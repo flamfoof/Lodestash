@@ -237,6 +237,8 @@ describe("actions.ts is the only place an intent is defined", () => {
 
   it("no other module casts to AssetIntent or writes an intent literal", () => {
     const offenders = others
+      // A test that asserts on an intent's shape reads one; it does not define one.
+      .filter(([file]) => !/\.test\.ts$/.test(file))
       .filter(([, text]) => /\bas\s+(unknown\s+as\s+)?AssetIntent\b/.test(text) || /\baction:\s*["'`](open|quick-look|play|reveal|favorite|stage|import|export|identify|trash|restore|tag-add|tag-remove)["'`]/.test(text))
       .map(([file]) => file);
     expect(offenders).toEqual([]);
