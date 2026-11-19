@@ -246,7 +246,18 @@ async fn unstage_removes_what_it_names_and_clear_empties_the_tray() {
         .await;
     assert_eq!(s, StatusCode::OK, "{w}");
     assert_eq!(w["op_id"], Value::Null);
+    assert_eq!(w["changed"], 1);
     assert_eq!(fr.staged().await, ["ash.png", "cork.png"]);
+
+    // `changed` is what left the tray: one staged, one already out, one that never existed.
+    let (_, w) = fr
+        .post(
+            "/v1/stage/remove",
+            json!({ "asset_ids": [fr.id("cork.png"), fr.id("birch.png"), 987654] }),
+        )
+        .await;
+    assert_eq!(w["changed"], 1, "{w}");
+    fr.stage(&["cork.png"]).await;
 
     let (s, e) = fr
         .post("/v1/stage/remove", json!({ "asset_ids": [] }))
@@ -395,4 +406,36 @@ async fn only_http_links_reach_the_shell() {
         ],
         "only the two links that passed were handed over"
     );
+}
+
+/// A set is staged in one write, in the order given; `changed` is what joined the tray, so an
+/// asset already staged is not counted. `stage_asset` (one asset, the agents') still works.
+#[tokio::test]
+async fn a_set_is_staged_in_one_write() {
+    let fr = Frame::new().await;
+    let (ash, birch, cork) = (fr.id("ash.png"), fr.id("birch.png"), fr.id("cork.png"));
+    let before = fr.f.engine.catalog_generation();
+    let (s, w) = fr
+        .post("/v1/stage/add", json!({ "asset_ids": [cork, ash] }))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["changed"], 2);
+    assert_eq!(w["gen"].as_u64(), Some(before + 1), "one write");
+    assert_eq!(fr.staged().await, ["cork.png", "ash.png"]);
+
+    let (_, w) = fr
+        .post("/v1/stage/add", json!({ "asset_ids": [ash, birch] }))
+        .await;
+    assert_eq!(w["changed"], 1, "ash was already staged: {w}");
+    assert_eq!(fr.staged().await, ["cork.png", "ash.png", "birch.png"]);
+
+    let (s, e) = fr.post("/v1/stage/add", json!({ "asset_ids": [] })).await;
+    assert_eq!(
+        (s, e["error"]["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_argument"))
+    );
+
+    // The one-asset operation is unchanged, and now says nothing changed when nothing did.
+    let (s, w) = fr.f.post("/v1/stage", json!({ "asset_id": cork })).await;
+    assert_eq!((s, w["changed"].as_u64()), (StatusCode::OK, Some(0)));
 }

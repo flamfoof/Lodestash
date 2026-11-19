@@ -240,6 +240,10 @@ async fn confirm_sets_the_status_and_clearing_restores_what_was_earned() {
 /// the key is never in it.
 #[tokio::test]
 async fn the_cloud_estimate_honours_the_cap_and_names_the_endpoint() {
+    // Offline, and provably: from here every outbound request in this process is refused before
+    // it is sent, and counted. The end of the test asserts none was even attempted.
+    use lodestash_engine::egress::outbound;
+    outbound::deny_all();
     let i = Ident::new().await;
     let none = json!({
         "confirm": false, "queued": 0, "calls": 0, "capped": false,
@@ -288,5 +292,15 @@ async fn the_cloud_estimate_honours_the_cap_and_names_the_endpoint() {
     assert_eq!(
         (e["calls"].as_u64(), e["capped"].as_bool()),
         (Some(4), Some(false))
+    );
+
+    // Cloud tagging has been configured at a paid endpoint for the length of this test. Nothing
+    // — not the estimate, not a lane reacting to the config change — tried to reach it, here or
+    // in any other test of this binary. Long enough for a lane's next turn; well under 5 s.
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(
+        outbound::attempts(),
+        0,
+        "an outbound request was attempted while the estimate was being read"
     );
 }

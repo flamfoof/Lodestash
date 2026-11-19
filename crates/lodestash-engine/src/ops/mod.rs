@@ -745,6 +745,10 @@ impl Operations for Engine {
         self.activate_project(input.project_id)
     }
 
+    fn stage_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
+        self.stage(input.asset_ids)
+    }
+
     fn unstage_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
         self.unstage(input.asset_ids)
     }

@@ -5148,6 +5148,65 @@
         "type": "object"
       },
       "method": "POST",
+      "name": "stage_assets",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/stage/add",
+      "summary": "Add these assets to the active staging tray, in one write."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Some assets.",
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset_ids"
+        ],
+        "title": "AssetIdsArgs",
+        "type": "object"
+      },
+      "method": "POST",
       "name": "unstage_assets",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6532,7 +6591,7 @@
                 "type": "string"
               },
               "package_id": {
-                "description": "The pack's id, for its stats and for browsing it; `null` when no pack has that name.",
+                "description": "The pack's id, for its stats and for browsing it. Always present: packs are grouped by\nid, so two that share a name are two rows.",
                 "format": "int64",
                 "type": [
                   "integer",

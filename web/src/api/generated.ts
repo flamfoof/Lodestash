@@ -656,7 +656,10 @@ export interface PackStat {
   bytes: number;
   count: number;
   name: string;
-  /** The pack's id, for its stats and for browsing it; `null` when no pack has that name. */
+  /**
+   * The pack's id, for its stats and for browsing it. Always present: packs are grouped by
+   * id, so two that share a name are two rows.
+   */
   package_id?: number | null;
 }
 
@@ -1252,6 +1255,8 @@ export interface Operations {
   list_jobs: { input: NoInput; output: Jobs };
   /** Make a registered project the active one; the staging tray follows it. */
   set_active_project: { input: ProjectArgs; output: WriteAnswer };
+  /** Add these assets to the active staging tray, in one write. */
+  stage_assets: { input: AssetIdsArgs; output: WriteAnswer };
   /** Take these assets out of the active staging tray. */
   unstage_assets: { input: AssetIdsArgs; output: WriteAnswer };
   /** Empty the active staging tray. */
@@ -1362,6 +1367,7 @@ export const OPERATIONS = {
   pick_folder: { method: "POST", path: "/v1/system/pick-folder", audience: "ui", effect: "read", bytes: false },
   list_jobs: { method: "GET", path: "/v1/jobs", audience: "ui", effect: "read", bytes: false },
   set_active_project: { method: "POST", path: "/v1/projects/{project_id}/activate", audience: "ui", effect: "write", bytes: false },
+  stage_assets: { method: "POST", path: "/v1/stage/add", audience: "ui", effect: "write", bytes: false },
   unstage_assets: { method: "POST", path: "/v1/stage/remove", audience: "ui", effect: "write", bytes: false },
   clear_stage: { method: "DELETE", path: "/v1/stage", audience: "ui", effect: "write", bytes: false },
   get_ui_prefs: { method: "GET", path: "/v1/ui-prefs", audience: "ui", effect: "read", bytes: false },

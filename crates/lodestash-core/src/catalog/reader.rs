@@ -122,6 +122,7 @@ reads! {
     fn collections_of(&self, asset_id: i64) -> Result<Vec<i64>>;
     fn collection_name(&self, name: &str, except: Option<i64>) -> Result<String>;
     fn collection_is_staging(&self, id: i64) -> Result<Option<bool>>;
+    fn pack_weights(&self, limit: usize) -> Result<Vec<(i64, String, i64, i64)>>;
     fn collection_id_by_name(&self, name: &str) -> Result<Option<i64>>;
     fn import_records_for(&self, asset_ids: &[i64]) -> Result<HashMap<i64, Vec<ImportRecordRow>>>;
 

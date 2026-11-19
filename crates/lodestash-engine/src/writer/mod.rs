@@ -2104,12 +2104,14 @@ fn run(
             let tray = catalog
                 .ensure_active_staging_tray()
                 .map_err(|e| e.to_string())?;
+            // What actually joined the tray: an asset already staged is not a change.
             let mut changed = 0;
             for id in asset_ids {
-                catalog
-                    .collection_add_asset(tray, id)
-                    .map_err(|e| e.to_string())?;
-                changed += 1;
+                changed += usize::from(
+                    catalog
+                        .collection_add_asset(tray, id)
+                        .map_err(|e| e.to_string())?,
+                );
             }
             Ok(WriteResult {
                 changed,
@@ -2126,12 +2128,14 @@ fn run(
             else {
                 return Ok(WriteResult::default());
             };
+            // What actually left: an id that was not staged is not a change.
             let mut changed = 0;
             for id in asset_ids {
-                catalog
-                    .collection_remove_asset(tray, id)
-                    .map_err(|e| e.to_string())?;
-                changed += 1;
+                changed += usize::from(
+                    catalog
+                        .collection_remove_asset(tray, id)
+                        .map_err(|e| e.to_string())?,
+                );
             }
             Ok(WriteResult {
                 changed,
@@ -2362,8 +2366,8 @@ fn run(
             asset_id,
         } => catalog
             .collection_add_asset(collection_id, asset_id)
-            .map(|_| WriteResult {
-                changed: 1,
+            .map(|added| WriteResult {
+                changed: usize::from(added),
                 ..Default::default()
             })
             .map_err(|e| e.to_string()),

@@ -1165,7 +1165,7 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 | Trait quick-add, bulk tags | `tag_assets` / `untag_assets` (an agent's is `add_tag`) |
 | Similar in your hoard | `find_similar` |
 | Packages browse/extract | `list_packages`, `unpack_package` |
-| Stage / tray / import all | `stage_asset`, `staging_tray`, `unstage_assets`, `clear_stage`, `import_staged` |
+| Stage / tray / import all | `stage_assets` (a set; an agent's is `stage_asset`), `staging_tray`, `unstage_assets`, `clear_stage`, `import_staged` |
 | Inspector Import | `import_to_project` |
 | Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project` |
 | Quick Look preview | `get_asset_preview` |

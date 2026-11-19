@@ -97,6 +97,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "set_active_project",
             "set_confirmed",
             "set_favorite",
+            "stage_assets",
             "staging_tray",
             "tag_assets",
             "tag_graph",

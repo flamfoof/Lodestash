@@ -11,6 +11,9 @@
 //!   about the clip, and routing it to a remote model would be the prohibition with an extra step.
 
 use lodestash_ai::endpoint::{locality, Locality};
+/// The one gate every outbound request passes: a process can be switched offline
+/// ([`outbound::deny_all`]) and asked how many requests it tried ([`outbound::attempts`]).
+pub use lodestash_ai::outbound;
 
 use crate::config::AppConfig;
 

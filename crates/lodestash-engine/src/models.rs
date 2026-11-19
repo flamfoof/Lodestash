@@ -136,6 +136,7 @@ pub fn download_ort(progress: Arc<JobProgress>) -> Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("create runtime dir: {e}"))?;
 
     // Stream the zip to a temp file (progress by bytes), then extract just the dll(s).
+    lodestash_ai::outbound::begin(ORT_ZIP_URL)?;
     let resp = ureq::get(ORT_ZIP_URL)
         .call()
         .map_err(|e| format!("GET runtime: {e}"))?;
@@ -246,6 +247,7 @@ fn fetch_all(
             continue;
         }
         let url = format!("{base}/{rel}");
+        lodestash_ai::outbound::begin(&url)?;
         let resp = ureq::get(&url)
             .call()
             .map_err(|e| format!("GET {dest}: {e}"))?;

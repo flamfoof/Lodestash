@@ -10,6 +10,9 @@ use super::{core_err, invalid};
 use crate::read_model::DupGroup;
 use crate::Engine;
 
+/// How many packs the overview's "disk weight by pack" lists.
+const HEAVIEST_PACKS: usize = 12;
+
 fn read_err(e: crate::engine::ReadError) -> ApiError {
     ApiError::new(codes::UNAVAILABLE, e.to_string())
 }
@@ -64,7 +67,6 @@ impl Engine {
         let lib = self.read().map_err(read_err)?;
         let s = lib.stats();
         self.with_reader(|cat| {
-            let packages = cat.list_packages().map_err(core_err)?;
             let heaviest: Vec<i64> = s.heaviest.iter().map(|i| i.asset_id).collect();
             Ok(LibraryStats {
                 total_assets: s.total_assets,
@@ -87,14 +89,17 @@ impl Engine {
                         duration_ms: t.duration_ms,
                     })
                     .collect(),
-                by_pack: s
-                    .by_pack
+                // Grouped by the pack's id in the catalog, not by its name in the snapshot: two
+                // packs may share a name, and each is its own row.
+                by_pack: cat
+                    .pack_weights(HEAVIEST_PACKS)
+                    .map_err(core_err)?
                     .into_iter()
-                    .map(|p| PackStat {
-                        package_id: packages.iter().find(|k| k.name == p.name).map(|k| k.id),
-                        name: p.name,
-                        count: p.count,
-                        bytes: p.bytes,
+                    .map(|(id, name, count, bytes)| PackStat {
+                        package_id: Some(id),
+                        name,
+                        count: count.max(0) as usize,
+                        bytes,
                     })
                     .collect(),
                 heaviest: self.ui_summaries(&lib, cat, &heaviest)?,

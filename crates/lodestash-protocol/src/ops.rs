@@ -377,6 +377,8 @@ operations! {
         "The jobs tray: every job that has not finished and the most recent that have.";
     set_active_project: POST "/v1/projects/{project_id}/activate" (ProjectArgs) -> WriteAnswer, Ui, Write,
         "Make a registered project the active one; the staging tray follows it.";
+    stage_assets: POST "/v1/stage/add" (AssetIdsArgs) -> WriteAnswer, Ui, Write,
+        "Add these assets to the active staging tray, in one write.";
     unstage_assets: POST "/v1/stage/remove" (AssetIdsArgs) -> WriteAnswer, Ui, Write,
         "Take these assets out of the active staging tray.";
     clear_stage: DELETE "/v1/stage" (NoInput) -> WriteAnswer, Ui, Write,

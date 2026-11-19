@@ -140,6 +140,17 @@ impl Engine {
         )
     }
 
+    /// `stage_assets` — a set in one write (`stage_asset` is the one-asset agent operation).
+    pub(crate) fn stage(&self, asset_ids: Vec<i64>) -> Result<WriteAnswer, ApiError> {
+        if asset_ids.is_empty() {
+            return Err(invalid("asset_ids must name at least one asset"));
+        }
+        self.person(
+            Op::StageAssets { asset_ids },
+            ("stage_failed", "Staging refused."),
+        )
+    }
+
     /// `unstage_assets`. An empty list is refused: it must never read as "everything".
     pub(crate) fn unstage(&self, asset_ids: Vec<i64>) -> Result<WriteAnswer, ApiError> {
         if asset_ids.is_empty() {
