@@ -2,9 +2,16 @@
 //! `reveal_asset`, `open_asset` and `pick_folder` run here, in-process — the engine has no window
 //! and no UI dependency, so the shell attaches them ([`attach`]).
 //!
-//! Reveal and open hand the path to the platform's file manager / default-application launcher as
-//! one argument (no shell parses it); the folder dialog is `rfd`'s native one. The paths come from
-//! the catalog by asset id — never from the request.
+//! The paths come from the catalog by asset id — never from the request. Reveal and open hand a
+//! path to the platform's file manager / default-application launcher; no shell parses it:
+//!
+//! - **Windows.** `explorer` splits its command line on commas, so a path passed the way
+//!   `Command::arg` quotes it (only when it has spaces) would let a file named `a,b.png` make it act
+//!   on `a` — or on whatever the text after a comma names. Explorer reads a double-quoted path as
+//!   one path, commas and all, so the argument is written verbatim ([`explorer_arg`]) as
+//!   `/select,"<path>"` or `"<path>"`. A Windows path cannot contain `"`, so the quotes cannot be
+//!   broken out of; a path that has one anyway is refused.
+//! - **macOS / Linux.** `open` / `xdg-open` take the path as one argv entry.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -19,12 +26,39 @@ fn run(cmd: &mut Command) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// `explorer`'s argument for `path`, written verbatim: `/select,"<path>"` to reveal it, `"<path>"`
+/// to open it. `None` for a path that carries a `"` (no Windows path can) — it could close the
+/// quotes and give explorer a second argument.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn explorer_arg(path: &Path, reveal: bool) -> Option<String> {
+    let text = path.to_str()?;
+    if text.contains('"') || text.is_empty() {
+        return None;
+    }
+    Some(if reveal {
+        format!("/select,\"{text}\"")
+    } else {
+        format!("\"{text}\"")
+    })
+}
+
+#[cfg(windows)]
+fn explorer(path: &Path, reveal: bool) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let arg = explorer_arg(path, reveal)
+        .ok_or_else(|| format!("{} cannot be handed to Explorer", path.display()))?;
+    run(Command::new("explorer").raw_arg(arg))
+}
+
+#[cfg(not(windows))]
+fn explorer(_: &Path, _: bool) -> Result<(), String> {
+    Err("Explorer exists only on Windows".into())
+}
+
 impl Desktop for System {
     fn reveal(&self, path: &Path) -> Result<(), String> {
         if cfg!(windows) {
-            let mut arg = std::ffi::OsString::from("/select,");
-            arg.push(path);
-            run(Command::new("explorer").arg(arg))
+            explorer(path, true)
         } else if cfg!(target_os = "macos") {
             run(Command::new("open").arg("-R").arg(path))
         } else {
@@ -34,7 +68,7 @@ impl Desktop for System {
 
     fn open(&self, path: &Path) -> Result<(), String> {
         if cfg!(windows) {
-            run(Command::new("explorer").arg(path))
+            explorer(path, false)
         } else if cfg!(target_os = "macos") {
             run(Command::new("open").arg(path))
         } else {
@@ -50,4 +84,30 @@ impl Desktop for System {
 /// Give `engine` this desktop's actions.
 pub fn attach(engine: &Engine) {
     engine.set_desktop(Arc::new(System));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A comma in a name stays inside the one quoted path — explorer would otherwise split there
+    /// and act on another path.
+    #[test]
+    fn explorers_argument_is_one_quoted_path_whatever_the_name() {
+        let p = Path::new(r"C:\Lib\rock, mossy\a,b c.png");
+        assert_eq!(
+            explorer_arg(p, true).as_deref(),
+            Some(r#"/select,"C:\Lib\rock, mossy\a,b c.png""#)
+        );
+        assert_eq!(
+            explorer_arg(p, false).as_deref(),
+            Some(r#""C:\Lib\rock, mossy\a,b c.png""#)
+        );
+        assert_eq!(
+            explorer_arg(Path::new(r#"C:\x" /select,"C:\y"#), true),
+            None,
+            "a quote could end the path"
+        );
+        assert_eq!(explorer_arg(Path::new(""), false), None);
+    }
 }
