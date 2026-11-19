@@ -70,3 +70,29 @@ pub struct AckRequest {
     /// What was imported; empty when nothing was.
     pub imported: Vec<AckAsset>,
 }
+
+/// One registered editor, as `list_projects` answers it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectInfo {
+    pub id: i64,
+    pub name: String,
+    /// The project's root on this machine.
+    pub project_path: String,
+    /// The editor version the plugin reported, e.g. "6000.0.23f1"; `null` when it did not.
+    pub unity_version: Option<String>,
+    /// built_in | urp | hdrp; `null` when not reported.
+    pub pipeline: Option<String>,
+    pub is_active: bool,
+    /// Unix seconds of the last registration; `null` when never seen.
+    pub last_seen_at: Option<i64>,
+    /// The person's colour for it; `null` until set.
+    pub color: Option<String>,
+    /// Where under `Assets/` its imports land; `null` is the import default.
+    pub dest_subfolder: Option<String>,
+}
+
+/// `list_projects` — active first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectList {
+    pub projects: Vec<ProjectInfo>,
+}

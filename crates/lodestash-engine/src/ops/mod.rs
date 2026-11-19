@@ -323,6 +323,17 @@ impl Engine {
         v
     }
 
+    /// [`Self::status_for`] as the typed answer `get_status` declares — the same body.
+    fn typed_status(&self, caller: &Caller) -> Result<StatusReport, ApiError> {
+        serde_json::from_value(self.status_for(caller)).map_err(|e| {
+            tracing::error!(%e, "the status report does not fit its declared shape");
+            ApiError::new(
+                codes::INTERNAL,
+                "The engine's status could not be reported.",
+            )
+        })
+    }
+
     /// `{app, schema, api, …}` (ENGINE-API §4 "Versioning", "Capabilities").
     fn server_info(&self) -> Result<Value, ApiError> {
         let (schema, catalog_id) =
@@ -465,7 +476,7 @@ impl Operations for Engine {
         self.suggested_tags(input.id)
     }
 
-    fn list_tags(&self, _: &Caller, input: TagsArgs) -> Result<Value, ApiError> {
+    fn list_tags(&self, _: &Caller, input: TagsArgs) -> Result<TagList, ApiError> {
         self.tag_list(
             input.prefix.as_deref().unwrap_or(""),
             input.limit.unwrap_or(500),
@@ -520,7 +531,7 @@ impl Operations for Engine {
         Ok(json!({ "project_id": project_id, "is_active": is_active }))
     }
 
-    fn list_projects(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+    fn list_projects(&self, _: &Caller, _: NoInput) -> Result<ProjectList, ApiError> {
         self.projects()
     }
 
@@ -528,7 +539,7 @@ impl Operations for Engine {
         self.import(caller, input).map(|k| k.to_json())
     }
 
-    fn stage_asset(&self, caller: &Caller, input: StageArgs) -> Result<Value, ApiError> {
+    fn stage_asset(&self, caller: &Caller, input: StageArgs) -> Result<WriteAnswer, ApiError> {
         let r = self.write_as(
             caller,
             Op::StageAssets {
@@ -536,7 +547,7 @@ impl Operations for Engine {
             },
             ("stage_failed", "Staging refused."),
         )?;
-        Ok(json!({ "changed": r.changed }))
+        Ok(self.answer(r))
     }
 
     fn list_staged(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
@@ -577,13 +588,17 @@ impl Operations for Engine {
         Ok(json!({}))
     }
 
-    fn get_status(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
-        Ok(self.status_for(caller))
+    fn get_status(&self, caller: &Caller, _: NoInput) -> Result<StatusReport, ApiError> {
+        self.typed_status(caller)
     }
 
-    fn dismiss_config_recovered(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+    fn dismiss_config_recovered(
+        &self,
+        caller: &Caller,
+        _: NoInput,
+    ) -> Result<StatusReport, ApiError> {
         self.dismiss_config_recovered();
-        serde_json::to_value(self.report()).map_err(|e| core_err(e.into()))
+        self.typed_status(caller)
     }
 
     fn asset_file(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {

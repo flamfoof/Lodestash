@@ -93,6 +93,7 @@ nothing of yours is read or written:
 | `LODESTASH_CACHE_DIR` | the preview cache and workspace (and, for the window, its webview store) |
 | `LODESTASH_ENGINE_JSON` | the handshake file |
 | `LODESTASH_WEB_DIST` | the UI's files (also: the debug window does not start Vite) |
+| `LODESTASH_MODELS_DIR` | the AI models folder. Under any of the first three overrides there are **no** models unless this names some — the real profile's are never read |
 
 ## Tests
 

@@ -24,7 +24,7 @@ pub use collections::{
     CollectionArgs, CollectionCard, CollectionCreated, CollectionList, CollectionThumb,
     CreateCollectionArgs, RenameCollectionArgs,
 };
-pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs};
+pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs, StatusReport};
 pub use discovery::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs, SimilarArgs};
 pub use frame::{
     JobRow, Jobs, OpenUrlArgs, ProjectArgs, UiGridSize, UiLayout, UiPrefs, UiPrefsPatch, UiSort,
@@ -40,12 +40,14 @@ pub use library::{
 };
 pub use packages::{ExportArgs, UnpackArgs};
 pub use projects::{
-    AckAsset, AckRequest, ImportQueueArgs, ImportRequest, RegisterProjectArgs, StageArgs,
+    AckAsset, AckRequest, ImportQueueArgs, ImportRequest, ProjectInfo, ProjectList,
+    RegisterProjectArgs, StageArgs,
 };
 pub use settings::{
     AgentSettings, AppearanceSettings, CloudSettings, IdentifySettings, LibrarySettings,
     PreviewQuality, Settings, StorageSettings,
 };
 pub use tags::{
-    AddTagArgs, IdentifyArgs, MappingArgs, TagBatchAsset, TagBatchRequest, TagIn, TagsArgs,
+    AddTagArgs, IdentifyArgs, MappingArgs, TagBatchAsset, TagBatchRequest, TagCount, TagIn,
+    TagList, TagsArgs,
 };

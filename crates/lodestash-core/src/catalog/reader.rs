@@ -55,6 +55,7 @@ reads! {
     fn asset_summaries_with_trash(&self, ids: &[i64]) -> Result<Vec<AssetSummaryRow>>;
     fn asset_description(&self, asset_id: i64) -> Result<Option<String>>;
     fn asset_tag_rows(&self, asset_id: i64) -> Result<Vec<AssetTagRow>>;
+    fn asset_tag_rows_written(&self, asset_id: i64) -> Result<Vec<(AssetTagRow, i64)>>;
     fn tags_for_asset(&self, asset_id: i64) -> Result<Vec<TagAssignment>>;
     fn annotation_revision(&self, asset_id: i64) -> Result<String>;
     fn analysis_revision(&self, asset_id: i64) -> Result<Option<String>>;

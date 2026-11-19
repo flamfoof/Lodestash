@@ -65,6 +65,9 @@ json_answers!(
     UiPrefs,
     CollectionList,
     CollectionCreated,
+    TagList,
+    ProjectList,
+    StatusReport,
 );
 
 /// Who an operation is for.
@@ -233,7 +236,7 @@ operations! {
          not been embedded yet.";
     suggest_tags: GET "/v1/assets/{id}/suggest-tags" (AssetArgs) -> Value, Agent, Read,
         "Read the tags proposed for an asset, with AI confidences. Empty for an untagged asset.";
-    list_tags: GET "/v1/tags" (TagsArgs) -> Value, Agent, Read,
+    list_tags: GET "/v1/tags" (TagsArgs) -> TagList, Agent, Read,
         "List the tag vocabulary with asset counts, most-used first.";
     add_tag: POST "/v1/assets/{asset_id}/tags" (AddTagArgs) -> Value, Agent, Write,
         "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer.";
@@ -263,13 +266,13 @@ operations! {
     register_project: POST "/v1/projects/register" (RegisterProjectArgs) -> Value, Agent, Write,
         "Register the open Unity editor as the active import target. Idempotent per project path; \
          returns { project_id, is_active }.";
-    list_projects: GET "/v1/projects" (NoInput) -> Value, Agent, Read,
+    list_projects: GET "/v1/projects" (NoInput) -> ProjectList, Agent, Read,
         "Registered Unity editors (path, version, pipeline) and which is active.";
     import_to_project: POST "/v1/import" (ImportRequest) -> Value, Agent, Gated,
         "Import assets — with their dependency closure — into the open Unity project. Returns a \
          job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), \
          reports assets already imported, or errors if no editor is registered.";
-    stage_asset: POST "/v1/stage" (StageArgs) -> Value, Agent, Write,
+    stage_asset: POST "/v1/stage" (StageArgs) -> WriteAnswer, Agent, Write,
         "Add an asset to the active project's staging tray (per-project shortlist). Requires a \
          registered editor.";
     list_staged: GET "/v1/stage" (NoInput) -> Value, Agent, Read,
@@ -289,7 +292,7 @@ operations! {
     import_queue_ack: POST "/v1/import-queue/{request_id}/ack" (AckRequest) -> Value, Engine, Write,
         "The Unity plugin reports what it imported for one polled request: the import records \
          are written with Unity's real paths and GUIDs, and the import job finishes.";
-    get_status: GET "/v1/status" (NoInput) -> Value, Engine, Read,
+    get_status: GET "/v1/status" (NoInput) -> StatusReport, Engine, Read,
         "What the engine is doing — starting, migrating, ready or failed (with a code and what to \
          do) — and whether the config was set aside or cannot be read. Answers while the library \
          cannot be read: that is what it is for.";
@@ -305,7 +308,7 @@ operations! {
     asset_slot_texture: GET "/v1/assets/{id}/slottex/{slot}" (SlotArgs) -> FileAnswer, Engine, Read,
         "The texture one material slot of a model is painted with, as a PNG.";
 
-    dismiss_config_recovered: POST "/v1/status/dismiss-config-recovered" (NoInput) -> Value, Ui, Write,
+    dismiss_config_recovered: POST "/v1/status/dismiss-config-recovered" (NoInput) -> StatusReport, Ui, Write,
         "The person has seen that their unreadable config was set aside and the app started on \
          defaults; stop reporting it. Answers the engine's status.";
 

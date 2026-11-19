@@ -487,8 +487,44 @@
       "method": "GET",
       "name": "list_tags",
       "output": {
+        "$defs": {
+          "TagCount": {
+            "description": "One tag of the vocabulary with how many live assets carry it.",
+            "properties": {
+              "count": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "namespace",
+              "value",
+              "count"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`list_tags` — most used first.",
+        "properties": {
+          "tags": {
+            "items": {
+              "$ref": "#/$defs/TagCount"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tags"
+        ],
+        "title": "TagList",
+        "type": "object"
       },
       "path": "/v1/tags",
       "summary": "List the tag vocabulary with asset counts, most-used first."
@@ -963,8 +999,85 @@
       "method": "GET",
       "name": "list_projects",
       "output": {
+        "$defs": {
+          "ProjectInfo": {
+            "description": "One registered editor, as `list_projects` answers it.",
+            "properties": {
+              "color": {
+                "description": "The person's colour for it; `null` until set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dest_subfolder": {
+                "description": "Where under `Assets/` its imports land; `null` is the import default.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "is_active": {
+                "type": "boolean"
+              },
+              "last_seen_at": {
+                "description": "Unix seconds of the last registration; `null` when never seen.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "pipeline": {
+                "description": "built_in | urp | hdrp; `null` when not reported.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "project_path": {
+                "description": "The project's root on this machine.",
+                "type": "string"
+              },
+              "unity_version": {
+                "description": "The editor version the plugin reported, e.g. \"6000.0.23f1\"; `null` when it did not.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "project_path",
+              "is_active"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`list_projects` — active first.",
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/$defs/ProjectInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "title": "ProjectList",
+        "type": "object"
       },
       "path": "/v1/projects",
       "summary": "Registered Unity editors (path, version, pipeline) and which is active."
@@ -1045,7 +1158,35 @@
       "name": "stage_asset",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
       },
       "path": "/v1/stage",
       "summary": "Add an asset to the active project's staging tray (per-project shortlist). Requires a registered editor."
@@ -1249,7 +1390,64 @@
       "name": "get_status",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`get_status` — what the engine is doing, and what the person should be told about its config\n(the change feed's `status` event carries the same body).",
+        "properties": {
+          "code": {
+            "description": "When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable\n| no_catalog_location. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_recovered": {
+            "description": "Where an unreadable config was set aside at start (its file name only, to an agent);\n`null` when it was not, or once dismissed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_unreadable": {
+            "description": "Why the config cannot be loaded, while it cannot; settings are not saved until it can.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "While `migrating`: the schema version the catalog is coming from. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "When `failed`: what to do about it. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "starting | migrating | ready | failed.",
+            "type": "string"
+          },
+          "to": {
+            "description": "While `migrating`: the schema version it is going to. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "StatusReport",
+        "type": "object"
       },
       "path": "/v1/status",
       "summary": "What the engine is doing — starting, migrating, ready or failed (with a code and what to do) — and whether the config was set aside or cannot be read. Answers while the library cannot be read: that is what it is for."
@@ -1455,7 +1653,64 @@
       "name": "dismiss_config_recovered",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`get_status` — what the engine is doing, and what the person should be told about its config\n(the change feed's `status` event carries the same body).",
+        "properties": {
+          "code": {
+            "description": "When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable\n| no_catalog_location. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_recovered": {
+            "description": "Where an unreadable config was set aside at start (its file name only, to an agent);\n`null` when it was not, or once dismissed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_unreadable": {
+            "description": "Why the config cannot be loaded, while it cannot; settings are not saved until it can.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "While `migrating`: the schema version the catalog is coming from. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "When `failed`: what to do about it. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "starting | migrating | ready | failed.",
+            "type": "string"
+          },
+          "to": {
+            "description": "While `migrating`: the schema version it is going to. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "StatusReport",
+        "type": "object"
       },
       "path": "/v1/status/dismiss-config-recovered",
       "summary": "The person has seen that their unreadable config was set aside and the app started on defaults; stop reporting it. Answers the engine's status."
@@ -1561,7 +1816,7 @@
             ]
           },
           "tags": {
-            "description": "Assets carrying every one of these tag values.",
+            "description": "Assets carrying any one of these tag values (UI-SPEC §2.3: chips within a group widen).",
             "items": {
               "type": "string"
             },
@@ -1667,7 +1922,7 @@
                 "type": "array"
               },
               "in_pack": {
-                "description": "The bytes are still inside a `.unitypackage`.",
+                "description": "The asset belongs to a package and has no file of its own: its bytes are inside a\n`.unitypackage`, or in the pack's extracted copy in the workspace.",
                 "type": "boolean"
               },
               "media_type": {
@@ -1780,6 +2035,14 @@
               },
               "value": {
                 "type": "string"
+              },
+              "written_at": {
+                "description": "When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,\nthen name; order by this for the order they were written, or by `confidence`. The engine\nalways sends it; it is optional in the schema so shapes built before it existed still fit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -1988,6 +2251,13 @@
             },
             "type": "array"
           },
+          "tags": {
+            "description": "The tag facet: tag values with how many live assets carry each, most used first, the 500\nmost used at most. A value used in several namespaces is one entry.",
+            "items": {
+              "$ref": "#/$defs/KeyCount"
+            },
+            "type": "array"
+          },
           "total": {
             "format": "uint",
             "minimum": 0,
@@ -2017,7 +2287,8 @@
           "duplicate_groups",
           "tabs",
           "media_types",
-          "libraries"
+          "libraries",
+          "tags"
         ],
         "title": "LibraryCounts",
         "type": "object"
@@ -2167,6 +2438,14 @@
               },
               "value": {
                 "type": "string"
+              },
+              "written_at": {
+                "description": "When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,\nthen name; order by this for the order they were written, or by `confidence`. The engine\nalways sends it; it is optional in the schema so shapes built before it existed still fit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -2335,7 +2614,7 @@
             "type": "array"
           },
           "in_pack": {
-            "description": "The bytes are still inside a `.unitypackage`.",
+            "description": "The asset belongs to a package and has no file of its own: its bytes are inside a\n`.unitypackage`, or in the pack's extracted copy in the workspace.",
             "type": "boolean"
           },
           "library": {
@@ -2528,7 +2807,7 @@
                 "type": "array"
               },
               "in_pack": {
-                "description": "The bytes are still inside a `.unitypackage`.",
+                "description": "The asset belongs to a package and has no file of its own: its bytes are inside a\n`.unitypackage`, or in the pack's extracted copy in the workspace.",
                 "type": "boolean"
               },
               "media_type": {
@@ -2641,6 +2920,14 @@
               },
               "value": {
                 "type": "string"
+              },
+              "written_at": {
+                "description": "When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,\nthen name; order by this for the order they were written, or by `confidence`. The engine\nalways sends it; it is optional in the schema so shapes built before it existed still fit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -2736,7 +3023,15 @@
                 ]
               },
               "engine": {
+                "description": "The engine the project is for. `unity` — the only one a project can be registered for.",
                 "type": "string"
+              },
+              "engine_version": {
+                "description": "The editor version the plugin reported (e.g. \"6000.0.23f1\"); `null` when it did not.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "id": {
                 "format": "int64",
@@ -3122,7 +3417,7 @@
             "description": "A trait from the person's vocabulary (UI-SPEC §9.1).",
             "properties": {
               "color": {
-                "description": "A CSS colour, or `null` for the default.",
+                "description": "A palette token name or `#RRGGBB`; `null` for the default.",
                 "type": [
                   "string",
                   "null"
@@ -4352,7 +4647,15 @@
             ]
           },
           "engine": {
+            "description": "The engine the project is for. `unity` — the only one a project can be registered for.",
             "type": "string"
+          },
+          "engine_version": {
+            "description": "The editor version the plugin reported (e.g. \"6000.0.23f1\"); `null` when it did not.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "format": "int64",

@@ -62,6 +62,13 @@ Every request, on all three, first passes the `Host`/`Origin` checks (item 4 bel
   (the handshake file), `LODESTASH_WEB_DIST` (the UI's files). A window started under any of the
   first four is not the person's app: it takes no single-instance lock, keeps no window geometry
   and stores its webview data under its own cache or config directory.
+  **Models follow the profile.** The AI models are read from `<data>/Lodestash/models` only by
+  the person's own profile. A process under `LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR` or
+  `LODESTASH_CACHE_DIR` has **no** models — it neither loads, downloads into nor removes the real
+  ones — unless `LODESTASH_MODELS_DIR` names a folder (which also works on its own, to keep
+  models elsewhere). So a test's result never depends on what the machine has installed
+  (`lodestash_engine::models::models_root_from`). The ONNX Runtime library is a program file, not
+  profile data, and stays where it is.
 
 Startup sequence:
 
@@ -188,7 +195,7 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 > asset's SVG or HTML opened as a page cannot run as this origin. An agent passes the byte-release
 > gate on each (`403 bytes_not_released` without `mcp_bytes_enabled`); the person does not. The
 > four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
-| `list_tags` | `GET /v1/tags?prefix=` | tags + counts |
+| `list_tags` | `GET /v1/tags?prefix=` | typed: `{tags: [{namespace, value, count}]}` — live-asset counts, most used first; `limit` (default 500) |
 | `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
 | `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3) |
 | `list_collections` | `GET /v1/collections` | typed: `{collections: [{id, name, is_staging, asset_count, preview}]}` — the named collections by name, then the active staging tray (`is_staging`); `asset_count` is live members; `preview` is the first five members in the order added (`id`, `name`, `media_type`, `preview_url`) |
@@ -200,8 +207,8 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 | `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path` |
 | `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5) |
 | `register_project` | `POST /v1/projects/register` | plugin announces the open editor (§5) |
-| `list_projects` | `GET /v1/projects` | registered editors, active first, each with `is_active` |
-| `stage_asset` / `list_staged` / `import_staged` | `POST` / `GET /v1/stage`, `POST /v1/stage/import` | the shortlist (§6); removing from it is the UI's (`unstage_assets`, `clear_stage`) |
+| `list_projects` | `GET /v1/projects` | typed: `{projects: [{id, name, project_path, unity_version, pipeline, is_active, last_seen_at, color, dest_subfolder}]}`, active first |
+| `stage_asset` / `list_staged` / `import_staged` | `POST` / `GET /v1/stage`, `POST /v1/stage/import` | the shortlist (§6); `stage_asset` answers `{op_id: null, changed, gen}`; removing from it is the UI's (`unstage_assets`, `clear_stage`) |
 | `get_job_status` | `GET /v1/jobs/{id}` | progress/result for long ops |
 | `cancel_job` | `POST /v1/jobs/{id}/cancel` | idempotent; job flips to `cancelled` |
 | `get_server_info` | `GET /v1/server-info` | app + schema + API version |
@@ -267,10 +274,14 @@ integer. Favourite, collection, link, staging and active-project writes are not 
 > the socket's buffers have stopped taking events) the stream ends instead of buffering; the client
 > reconnects and re-reads.
 >
-> **Every JSON read carries `X-Lodestash-Gen`**: the catalog generation it reflects — taken before
-> the read runs, so the read sees at least every write committed by then, and a read after a
-> `changed` event carries a generation at least the event's `catalog_gen`. A client compares the
-> two to know whether what it shows is current.
+> **Every JSON answer carries `X-Lodestash-Gen`.** On a read it is the catalog generation the
+> read reflects — taken before the read runs, so the read sees at least every write committed by
+> then, and a read after a `changed` event carries a generation at least the event's
+> `catalog_gen`. A client compares the two to know whether what it shows is current. On a write
+> (or a job it started) it is taken after the operation ran: the write is in every read at or
+> past it. That is the floor for a write whose body is not `{op_id, changed, gen}` —
+> `update_settings`, `update_project`, `update_ui_prefs` answer what is stored, and the header
+> says where to re-read from. An error answer carries none.
 
 `export` vs `import`: **`/v1/export`** writes a dependency closure to an arbitrary sandboxed path (no
 editor needed); **`/v1/import`** routes into the **currently open** Unity project and triggers an
@@ -417,8 +428,12 @@ has stopped — a job whose work cannot be interrupted finishes as `done`.
 exported with every operation in `crates/lodestash-protocol/protocol.schema.json`, from which the
 web client's types are generated. The UI's `AssetSummary` is the summary above (tags as objects)
 plus `source_id`, `package_id`, `package.publisher`, `size_bytes`, `stats` (`tris`, `width`,
-`height`, `duration_s` — absent when not known), `favorite`, `staged`, `trashed`, `in_pack` and
-`imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source` and `model_id`,
+`height`, `duration_s` — absent when not known), `favorite`, `staged`, `trashed`, `in_pack` (the
+asset belongs to a package and has no file of its own: inside the archive, or the pack's
+extracted copy) and
+`imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source`, `model_id`
+and `written_at` (Unix seconds — tags arrive ordered by source then name, and a client orders by
+`written_at` or `confidence` when it wants those),
 and its `preview_url` is the grid thumbnail (`/thumb`; `null` for a sound or a model with no
 traced preview). `delete_blocked` is present only when Delete would refuse the asset before
 looking at the disk — it is inside a package and has no file of its own — and carries the

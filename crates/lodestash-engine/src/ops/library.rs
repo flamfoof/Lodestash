@@ -166,15 +166,16 @@ impl Engine {
         rows.iter()
             .map(|row| {
                 let tags = cat
-                    .asset_tag_rows(row.id)
+                    .asset_tag_rows_written(row.id)
                     .map_err(core_err)?
                     .into_iter()
-                    .map(|t| AssetTag {
+                    .map(|(t, written_at)| AssetTag {
                         namespace: t.namespace,
                         value: t.value,
                         confidence: t.confidence,
                         source: t.source,
                         model_id: t.model_id,
+                        written_at: Some(written_at),
                     })
                     .collect();
                 Ok(self.ui_summary(
@@ -367,7 +368,17 @@ impl Engine {
     pub(crate) fn counts(&self) -> Result<LibraryCounts, ApiError> {
         let lib = self.read().map_err(read_err)?;
         let s = lib.status();
+        // One entry per value, most used first: the facet filters by value (`query_assets.tags`).
+        let mut tags: Vec<KeyCount> = Vec::new();
+        for (_, value, count) in self.with_reader(|cat| cat.tag_usage(500).map_err(core_err))? {
+            let count = count.max(0) as usize;
+            match tags.iter_mut().find(|t| t.key == value) {
+                Some(seen) => seen.count = seen.count.max(count),
+                None => tags.push(KeyCount { key: value, count }),
+            }
+        }
         Ok(LibraryCounts {
+            tags,
             total: s.total_assets,
             unidentified: s.unidentified,
             identified: s.identified,
@@ -857,6 +868,7 @@ fn project_ref(p: lodestash_core::catalog::ProjectRow) -> ProjectRef {
         id: p.id,
         name: p.name,
         engine: "unity".into(),
+        engine_version: p.unity_version,
         dest_subfolder: p.dest_subfolder,
         color: p.color,
         is_active: p.is_active,

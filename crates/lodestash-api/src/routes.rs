@@ -21,7 +21,8 @@
 //!    preview render — and the server is one current-thread runtime, so every operation runs on a
 //!    pool thread and a slow one never holds up `jobs/{id}` or `cancel`.
 //! 6. **The answer.** JSON (`200`; `202` when a job or gated operation started a job), or the bytes
-//!    of the file a byte operation names. An `ApiError` is the ENGINE-API §4 envelope with the
+//!    of the file a byte operation names. Every JSON answer carries the catalog generation
+//!    ([`GENERATION`]): the one a read reflects, or the one a write is in by. An `ApiError` is the ENGINE-API §4 envelope with the
 //!    status its code maps to ([`status_for`]).
 
 use std::collections::BTreeMap;
@@ -125,7 +126,9 @@ fn operations() -> Router<Shared> {
     router.route("/v1/events", axum::routing::get(crate::events::events))
 }
 
-/// The header a JSON read carries: the catalog generation it reflects (v2 spec §4.3).
+/// The header every JSON answer carries (v2 spec §4.3): the catalog generation a read reflects,
+/// or the generation a write is in by — so a write that answers something other than a
+/// `WriteAnswer` still gives its caller a floor to re-read from.
 pub const GENERATION: &str = "x-lodestash-gen";
 
 /// `/v1/jobs/{job_id}` → `/v1/jobs/{p2}`: each parameter named by its position.
@@ -219,8 +222,9 @@ async fn handle(st: Shared, candidates: Arc<[&'static OpSpec]>, req: Request) ->
     // Taken before the read runs: every write committed by now is in what it reads (the writer
     // moves the generation after its commit and before it answers), so the read reflects at
     // least this generation.
-    let generation = (op.effect == Effect::Read).then(|| engine.catalog_generation());
-    let answer = tokio::task::spawn_blocking(move || dispatch(&engine, op.name, &caller, input))
+    let before = (op.effect == Effect::Read).then(|| engine.catalog_generation());
+    let worker = engine.clone();
+    let answer = tokio::task::spawn_blocking(move || dispatch(&worker, op.name, &caller, input))
         .await
         .unwrap_or_else(|e| {
             tracing::error!(%e, op = op.name, "an operation's worker failed");
@@ -229,11 +233,14 @@ async fn handle(st: Shared, candidates: Arc<[&'static OpSpec]>, req: Request) ->
     match answer {
         Ok(body) if op.bytes => file(body, &parts.headers).await,
         Ok(body) => {
+            // A write's is taken after it ran: the writer moves the generation after its commit
+            // and before it answers, so the write is in every read at or past this generation —
+            // the floor for a write whose body is not a `WriteAnswer` (`update_settings`,
+            // `update_project`).
+            let generation = before.unwrap_or_else(|| engine.catalog_generation());
             let mut res = (success(op, &body), Json(body)).into_response();
-            if let Some(generation) = generation {
-                res.headers_mut()
-                    .insert(GENERATION, axum::http::HeaderValue::from(generation));
-            }
+            res.headers_mut()
+                .insert(GENERATION, axum::http::HeaderValue::from(generation));
             res
         }
         Err(e) => {

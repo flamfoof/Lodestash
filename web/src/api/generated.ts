@@ -54,7 +54,10 @@ export interface AssetDetail {
   format: string;
   id: number;
   imported_in: ImportRecord[];
-  /** The bytes are still inside a `.unitypackage`. */
+  /**
+   * The asset belongs to a package and has no file of its own: its bytes are inside a
+   * `.unitypackage`, or in the pack's extracted copy in the workspace.
+   */
   in_pack: boolean;
   library: LibraryRef;
   license?: License | null;
@@ -139,7 +142,10 @@ export interface AssetSummary {
   format: string;
   id: number;
   imported_in: ImportRecord[];
-  /** The bytes are still inside a `.unitypackage`. */
+  /**
+   * The asset belongs to a package and has no file of its own: its bytes are inside a
+   * `.unitypackage`, or in the pack's extracted copy in the workspace.
+   */
   in_pack: boolean;
   /** model_3d | texture | audio | image | sprite | material | font. */
   media_type: string;
@@ -173,6 +179,12 @@ export interface AssetTag {
   /** `manual` | `imported` | `ai:<producer>` (DATA-MODEL §2 `asset_tag.source`). */
   source: string;
   value: string;
+  /**
+   * When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,
+   * then name; order by this for the order they were written, or by `confidence`. The engine
+   * always sends it; it is optional in the schema so shapes built before it existed still fit.
+   */
+  written_at?: number | null;
 }
 
 /** The import closure of the staging tray: what importing it would copy. */
@@ -430,6 +442,11 @@ export interface LibraryCounts {
   staged: number;
   /** The top bar's tabs: all | models | materials | sounds | images. */
   tabs: KeyCount[];
+  /**
+   * The tag facet: tag values with how many live assets carry each, most used first, the 500
+   * most used at most. A value used in several namespaces is one entry.
+   */
+  tags: KeyCount[];
   total: number;
   /** Removed assets (the Trash screen). */
   trashed: number;
@@ -529,13 +546,40 @@ export interface ProjectArgs {
   project_id: number;
 }
 
+/** One registered editor, as `list_projects` answers it. */
+export interface ProjectInfo {
+  /** The person's colour for it; `null` until set. */
+  color?: string | null;
+  /** Where under `Assets/` its imports land; `null` is the import default. */
+  dest_subfolder?: string | null;
+  id: number;
+  is_active: boolean;
+  /** Unix seconds of the last registration; `null` when never seen. */
+  last_seen_at?: number | null;
+  name: string;
+  /** built_in | urp | hdrp; `null` when not reported. */
+  pipeline?: string | null;
+  /** The project's root on this machine. */
+  project_path: string;
+  /** The editor version the plugin reported, e.g. "6000.0.23f1"; `null` when it did not. */
+  unity_version?: string | null;
+}
+
+/** `list_projects` — active first. */
+export interface ProjectList {
+  projects: ProjectInfo[];
+}
+
 /** A registered project, as the switcher and the tray show it. */
 export interface ProjectRef {
   /** The person's colour for it; `null` until set. */
   color?: string | null;
   /** Where under `Assets/` imports land; `null` is the import default. */
   dest_subfolder?: string | null;
+  /** The engine the project is for. `unity` — the only one a project can be registered for. */
   engine: string;
+  /** The editor version the plugin reported (e.g. "6000.0.23f1"); `null` when it did not. */
+  engine_version?: string | null;
   id: number;
   is_active: boolean;
   name: string;
@@ -563,7 +607,7 @@ export interface QueryAssetsArgs {
   sort?: string | null;
   /** Only these statuses: unidentified | identified | confirmed (or the lifecycle codes). */
   statuses?: string[] | null;
-  /** Assets carrying every one of these tag values. */
+  /** Assets carrying any one of these tag values (UI-SPEC §2.3: chips within a group widen). */
   tags?: string[] | null;
   /** Words to match (name, tags, description). */
   text?: string | null;
@@ -715,6 +759,33 @@ export interface StagingTray {
   project?: ProjectRef | null;
 }
 
+/**
+ * `get_status` — what the engine is doing, and what the person should be told about its config
+ * (the change feed's `status` event carries the same body).
+ */
+export interface StatusReport {
+  /**
+   * When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable
+   * | no_catalog_location. Absent otherwise.
+   */
+  code?: string | null;
+  /**
+   * Where an unreadable config was set aside at start (its file name only, to an agent);
+   * `null` when it was not, or once dismissed.
+   */
+  config_recovered?: string | null;
+  /** Why the config cannot be loaded, while it cannot; settings are not saved until it can. */
+  config_unreadable?: string | null;
+  /** While `migrating`: the schema version the catalog is coming from. Absent otherwise. */
+  from?: number | null;
+  /** When `failed`: what to do about it. Absent otherwise. */
+  message?: string | null;
+  /** starting | migrating | ready | failed. */
+  state: string;
+  /** While `migrating`: the schema version it is going to. Absent otherwise. */
+  to?: number | null;
+}
+
 /** `tag_assets` / `untag_assets` — one tag on many assets, as the person. */
 export interface TagAssetsArgs {
   asset_ids: number[];
@@ -749,6 +820,13 @@ export interface TagBatchRequest {
   vocabulary_revision?: string | null;
 }
 
+/** One tag of the vocabulary with how many live assets carry it. */
+export interface TagCount {
+  count: number;
+  namespace: string;
+  value: string;
+}
+
 /** One proposed assignment. */
 export interface TagIn {
   /** Your confidence in [0, 1], or null. */
@@ -756,6 +834,11 @@ export interface TagIn {
   /** A facet a model may write: subject | style | material | mood | usage | free. */
   namespace: string;
   value: string;
+}
+
+/** `list_tags` — most used first. */
+export interface TagList {
+  tags: TagCount[];
 }
 
 /** `list_tags` ↔ `GET /v1/tags`. */
@@ -768,7 +851,7 @@ export interface TagsArgs {
 
 /** A trait from the person's vocabulary (UI-SPEC §9.1). */
 export interface TraitDef {
-  /** A CSS colour, or `null` for the default. */
+  /** A palette token name or `#RRGGBB`; `null` for the default. */
   color?: string | null;
   /** Live assets carrying it. */
   count: number;
@@ -881,7 +964,7 @@ export interface Operations {
   /** Read the tags proposed for an asset, with AI confidences. Empty for an untagged asset. */
   suggest_tags: { input: AssetArgs; output: unknown };
   /** List the tag vocabulary with asset counts, most-used first. */
-  list_tags: { input: TagsArgs; output: unknown };
+  list_tags: { input: TagsArgs; output: TagList };
   /** Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. */
   add_tag: { input: AddTagArgs; output: unknown };
   /** Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Never confirms an asset. */
@@ -901,11 +984,11 @@ export interface Operations {
   /** Register the open Unity editor as the active import target. Idempotent per project path; returns { project_id, is_active }. */
   register_project: { input: RegisterProjectArgs; output: unknown };
   /** Registered Unity editors (path, version, pipeline) and which is active. */
-  list_projects: { input: NoInput; output: unknown };
+  list_projects: { input: NoInput; output: ProjectList };
   /** Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), reports assets already imported, or errors if no editor is registered. */
   import_to_project: { input: ImportRequest; output: unknown };
   /** Add an asset to the active project's staging tray (per-project shortlist). Requires a registered editor. */
-  stage_asset: { input: StageArgs; output: unknown };
+  stage_asset: { input: StageArgs; output: WriteAnswer };
   /** List the active project's staged assets (the shortlist before import). */
   list_staged: { input: NoInput; output: unknown };
   /** Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id. */
@@ -919,7 +1002,7 @@ export interface Operations {
   /** The Unity plugin reports what it imported for one polled request: the import records are written with Unity's real paths and GUIDs, and the import job finishes. */
   import_queue_ack: { input: AckRequest; output: unknown };
   /** What the engine is doing — starting, migrating, ready or failed (with a code and what to do) — and whether the config was set aside or cannot be read. Answers while the library cannot be read: that is what it is for. */
-  get_status: { input: NoInput; output: unknown };
+  get_status: { input: NoInput; output: StatusReport };
   /** An asset's source bytes — an in-pack payload pulled and verified — when this catalog releases bytes. The target of an MCP resource link and of the plugin's file URLs. */
   asset_file: { input: AssetArgs; output: Blob };
   /** The grid thumbnail: a PNG for an image, texture, sprite, material or sound, generated on first request and cached; a model's traced vector preview (SVG). */
@@ -929,7 +1012,7 @@ export interface Operations {
   /** The texture one material slot of a model is painted with, as a PNG. */
   asset_slot_texture: { input: SlotArgs; output: Blob };
   /** The person has seen that their unreadable config was set aside and the app started on defaults; stop reporting it. Answers the engine's status. */
-  dismiss_config_recovered: { input: NoInput; output: unknown };
+  dismiss_config_recovered: { input: NoInput; output: StatusReport };
   /** The Library grid: the live library (or the Trash) filtered, sorted and paged by cursor, with the total. */
   query_assets: { input: QueryAssetsArgs; output: AssetPage };
   /** The status, library and type facets and the nav badges. */
