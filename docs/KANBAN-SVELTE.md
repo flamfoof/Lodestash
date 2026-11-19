@@ -111,7 +111,7 @@ this file stays the live board.
       ORT is set before `--mcp` and logs go to stderr (a spawned stdio test fails on any non-JSON-RPC
       line). Search embeds the query in SigLIP *and* CLAP space on every surface, so audio is found
       by description. Server info reports `catalog_id`, `writer`, `bytes_released`, `enabled_tools`.
-      *Open:* `job_not_found` is still `not_found`.
+      `job_not_found` answers a missing job since v2 plan Task 3.4 (it was `not_found`).
 - [x] **R5 · S12 — a bounded, resumable library walk** (MCP handoff Task 2; ENGINE-API §8.1).
       `list_libraries`, `list_assets` (keyset walk under a captured upper id, or a random sample) and
       `get_assets` on both planes, one validation and one error shape (`invalid_argument`,

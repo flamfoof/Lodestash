@@ -42,6 +42,27 @@ impl Answer for FileAnswer {
     const BYTES: bool = true;
 }
 
+/// The typed JSON answers (v2 plan Task 3.6).
+macro_rules! json_answers {
+    ($($t:ty),* $(,)?) => { $(impl Answer for $t {})* };
+}
+
+json_answers!(
+    AssetPage,
+    LibraryCounts,
+    AssetDetail,
+    StagingTray,
+    Waveform,
+    WriteAnswer,
+    DeleteAnswer,
+    History,
+    Settings,
+    Traits,
+    ProjectRef,
+    PickedFolder,
+    Done,
+);
+
 /// Who an operation is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Audience {
@@ -270,10 +291,73 @@ operations! {
     asset_file: GET "/v1/assets/{id}/file" (AssetArgs) -> FileAnswer, Engine, Read,
         "An asset's source bytes — an in-pack payload pulled and verified — when this catalog \
          releases bytes. The target of an MCP resource link and of the plugin's file URLs.";
+    asset_thumb: GET "/v1/assets/{id}/thumb" (AssetArgs) -> FileAnswer, Engine, Read,
+        "The grid thumbnail: a PNG for an image, texture, sprite, material or sound, generated on \
+         first request and cached; a model's traced vector preview (SVG).";
+    asset_mesh: GET "/v1/assets/{id}/mesh" (AssetArgs) -> FileAnswer, Engine, Read,
+        "A model's geometry as LSM1 for the viewer, split by material slot (a material's is its \
+         shader ball).";
+    asset_slot_texture: GET "/v1/assets/{id}/slottex/{slot}" (SlotArgs) -> FileAnswer, Engine, Read,
+        "The texture one material slot of a model is painted with, as a PNG.";
 
     dismiss_config_recovered: POST "/v1/status/dismiss-config-recovered" (NoInput) -> Value, Ui, Write,
         "The person has seen that their unreadable config was set aside and the app started on \
          defaults; stop reporting it. Answers the engine's status.";
+
+    query_assets: GET "/v1/library/assets" (QueryAssetsArgs) -> AssetPage, Ui, Read,
+        "The Library grid: the live library (or the Trash) filtered, sorted and paged by cursor, \
+         with the total.";
+    library_counts: GET "/v1/library/counts" (NoInput) -> LibraryCounts, Ui, Read,
+        "The status, library and type facets and the nav badges.";
+    asset_detail: GET "/v1/assets/{id}/detail" (AssetArgs) -> AssetDetail, Ui, Read,
+        "Everything the inspector shows for one asset: links, collections, licence, library.";
+    staging_tray: GET "/v1/stage/tray" (NoInput) -> StagingTray, Ui, Read,
+        "The active project's staging tray in staged order, and what importing it would copy.";
+    asset_waveform: GET "/v1/assets/{id}/waveform" (WaveformArgs) -> Waveform, Ui, Read,
+        "A sound's waveform peaks, for Quick Look and playback.";
+    recent_ops: GET "/v1/history" (HistoryArgs) -> History, Ui, Read,
+        "What undo and redo would reach, newest first.";
+    get_settings: GET "/v1/settings" (NoInput) -> Settings, Ui, Read,
+        "The Settings screen's state; the cloud key is never in it.";
+    list_traits: GET "/v1/traits" (NoInput) -> Traits, Ui, Read,
+        "The person's trait vocabulary: names, scopes, colours, icons, counts.";
+
+    set_favorite: POST "/v1/assets/favorite" (SetFavoriteArgs) -> WriteAnswer, Ui, Write,
+        "Star or unstar assets.";
+    trash_assets: POST "/v1/assets/trash" (AssetIdsArgs) -> WriteAnswer, Ui, Write,
+        "Remove assets: out of the library and into the Trash, files untouched. Undoable.";
+    restore_assets: POST "/v1/assets/restore" (AssetIdsArgs) -> WriteAnswer, Ui, Write,
+        "Restore removed assets from the Trash, with their tags, favourite and collections.";
+    delete_asset_files: POST "/v1/assets/delete-files" (DeleteFilesArgs) -> DeleteAnswer, Ui, Write,
+        "Delete: move the assets' files to the recycle bin (never unlinked). Per file: deleted, \
+         refused (inside a package, no recycle bin) or failed.";
+    tag_assets: POST "/v1/tags/assign" (TagAssetsArgs) -> WriteAnswer, Ui, Write,
+        "Add one tag to assets, as the person. Undoable.";
+    untag_assets: POST "/v1/tags/unassign" (TagAssetsArgs) -> WriteAnswer, Ui, Write,
+        "Remove one tag from assets — from every source: the person says it is wrong. Undoable.";
+    collection_add: POST "/v1/collections/{collection_id}/add" (CollectionAssetsArgs) -> WriteAnswer, Ui, Write,
+        "Add assets to a collection.";
+    collection_remove: POST "/v1/collections/{collection_id}/remove" (CollectionAssetsArgs) -> WriteAnswer, Ui, Write,
+        "Take assets out of a collection.";
+    ignore_link: POST "/v1/links/{link_id}/ignore" (LinkArgs) -> WriteAnswer, Ui, Write,
+        "Ignore one dependency link (it stays, muted; a rescan does not bring it back).";
+    restore_link: POST "/v1/links/{link_id}/restore" (LinkArgs) -> WriteAnswer, Ui, Write,
+        "Restore an ignored dependency link.";
+    undo: POST "/v1/undo" (OpArgs) -> WriteAnswer, Ui, Write,
+        "Undo the op named — that op, not whatever is newest.";
+    redo: POST "/v1/redo" (OpArgs) -> WriteAnswer, Ui, Write,
+        "Redo an undone op.";
+    update_settings: PUT "/v1/settings" (Settings) -> Settings, Ui, Write,
+        "Save the Settings screen; answers what is stored (a write is normalised).";
+    update_project: PUT "/v1/projects/{project_id}" (UpdateProjectArgs) -> ProjectRef, Ui, Write,
+        "Set a project's colour and the destination subfolder its imports land in.";
+
+    reveal_asset: POST "/v1/assets/{id}/reveal" (AssetArgs) -> Done, Ui, Read,
+        "Show the asset's file selected in the system file manager.";
+    open_asset: POST "/v1/assets/{id}/open" (AssetArgs) -> Done, Ui, Read,
+        "Open the asset's file with its default application.";
+    pick_folder: POST "/v1/system/pick-folder" (PickFolderArgs) -> PickedFolder, Ui, Read,
+        "The native folder dialog, on the person's screen.";
 }
 
 #[cfg(test)]

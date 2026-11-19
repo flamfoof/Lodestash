@@ -46,8 +46,8 @@ client. Startup sequence:
    own and does not. An optional `exe` (v2 spec §6) names the app binary, which `lodestash-mcp`
    may launch again when the app is gone — its last resort, after `LODESTASH_APP` and the binary
    installed beside it, and only as an absolute local path to a file named `lodestash-desktop`
-   ([ADR-0024](decisions/ADR-0024-the-boundary-fails-closed.md)). The protocol's `Handshake` reads
-   it; the app starts writing it in v2 plan P3.
+   ([ADR-0024](decisions/ADR-0024-the-boundary-fails-closed.md)). The app writes it from v2 plan
+   Task 3.5 (`std::env::current_exe`), in every mode — the window, `--serve` and `--background`.
 
    | OS | Handshake file |
    |---|---|
@@ -116,8 +116,22 @@ Each row is the **same core operation** as the matching MCP tool in
 | `get_assets` | `POST /v1/assets/read` | read-only: detail for 1–100 ids, unavailable ones listed (§8.1) |
 | `find_similar` | `GET /v1/assets/{id}/similar` | `limit`; cosine over `vec_asset` ("more like this") |
 | `get_asset` | `GET /v1/assets/{id}` | full **asset detail** (§3) |
-| `get_asset_preview` | `GET /v1/assets/{id}/preview?kind=` | streams PNG/JPEG (thumbnail/turntable/waveform) |
-| — | `GET /v1/assets/{id}/file` | streams the on-disk source bytes (the MCP `resource_link` target) |
+| `get_asset_preview` | `GET /v1/assets/{id}/preview` | streams a rendered PNG (turntable, texture, waveform) |
+| — `asset_file` | `GET /v1/assets/{id}/file` | streams the source bytes (the MCP `resource_link` target); an in-pack payload from its verified scratch copy, never an unpack |
+| — `asset_thumb` | `GET /v1/assets/{id}/thumb` | the grid thumbnail: PNG (image, texture, sprite, material, sound's waveform); a model's traced preview as SVG |
+| — `asset_mesh` | `GET /v1/assets/{id}/mesh` | a model's geometry as `LSM1` for the viewer (a material's: the shader ball) |
+| — `asset_slot_texture` | `GET /v1/assets/{id}/slottex/{slot}` | the PNG one material slot of a model is painted with |
+
+> **The byte routes** (v2 plan Task 3.4, `routes::file`). The five rows above answer bytes, not
+> JSON, and share one transport: the body is streamed from a file (generated media is cached by the
+> engine, keyed on its source's stamp); no `Range` is `200` with the whole file; one
+> `Range: bytes=…` range is `206` with `Content-Range` (`bytes=a-b`, `a-`, `-n`), one past the end
+> `416`; several ranges, or an `If-Range` that does not match, get the whole file. `ETag` is the
+> served file's stamp (path, length, mtime) and `If-None-Match` naming it is `304`. Every answer
+> carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` with `sandbox`, so an
+> asset's SVG or HTML opened as a page cannot run as this origin. An agent passes the byte-release
+> gate on each (`403 bytes_not_released` without `mcp_bytes_enabled`); the person does not. The
+> four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
 | `list_tags` | `GET /v1/tags?prefix=` | tags + counts |
 | `add_tag` / `retag` | `POST /v1/assets/{id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
 | `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3) |
@@ -138,6 +152,34 @@ Each row is the **same core operation** as the matching MCP tool in
 | — `get_status` | `GET /v1/status` | the engine's state — `{state: starting\|migrating\|ready\|failed, …, config_recovered, config_unreadable}` (`from`/`to` while migrating, `code`/`message` when failed). Either caller; not a tool and not on the allow-list; answers while the library cannot be read |
 | — (UI) `dismiss_config_recovered` | `POST /v1/status/dismiss-config-recovered` | the person has seen that the config was reset; answers the engine status. The UI session only (§1) |
 | — | `GET /v1/events` | the change feed (SSE) — below. Either caller; the adapter's own route, not a catalog operation |
+
+**The UI's own operations** (`Audience::Ui`, v2 plan Task 3.6; the UI session only — a bearer
+caller is `403 denied`; shapes in §3 "The Library's shapes"):
+
+| Operation | REST endpoint | Notes |
+|---|---|---|
+| `query_assets` | `GET /v1/library/assets` | the grid: `text`, `mode` (`tags`\|`ai`), repeated `media_types`, `statuses` (`unidentified`\|`identified`\|`confirmed` or the lifecycle codes), `library_ids`, `tags`, `tri_buckets`, `sizes`; `package_id`, `collection_id`, `favorites`, `trash`; `sort` = `default`\|`name`\|`size_desc`\|`size_asc`\|`tris` (each total, ties by name then id); `limit` (≤ 500), `cursor` → `{assets, total, next_cursor}`. Keyset paging: a page starts after the previous page's last place, so a write between pages repeats or skips nothing that was there; a cursor from another query is `400 invalid_cursor` |
+| `library_counts` | `GET /v1/library/counts` | status, type, tab and library facets; favourites, Trash, staged, duplicate groups |
+| `asset_detail` | `GET /v1/assets/{id}/detail` | the inspector's `AssetDetail` (a removed asset too; a deleted one is `404`) |
+| `staging_tray` | `GET /v1/stage/tray` | the active project's tray in staged order, `{project, assets, closure: {files, missing}}` |
+| `asset_waveform` | `GET /v1/assets/{id}/waveform?bars=` | a sound's normalised peaks and duration |
+| `recent_ops` | `GET /v1/history?limit=` | `{undo, redo}` — op ids, kinds, times |
+| `get_settings` / `update_settings` | `GET` / `PUT /v1/settings` | the `Settings` DTO; the PUT answers what is stored |
+| `list_traits` | `GET /v1/traits` | the trait vocabulary (name, scope, usage, colour, icon, count) |
+| `set_favorite` | `POST /v1/assets/favorite` | `{asset_ids, on}` |
+| `trash_assets` / `restore_assets` | `POST /v1/assets/trash` / `…/restore` | the UI's **Remove** / **Restore** (ADR-0027); undoable |
+| `delete_asset_files` | `POST /v1/assets/delete-files` | the UI's **Delete**: `{asset_ids, confirmed_paths}` → each file to the recycle bin, never unlinked; per file `deleted`/`refused`/`failed` with the reason; not undoable; never an agent operation (ADR-0027, DATA-MODEL §9) |
+| `tag_assets` / `untag_assets` | `POST /v1/tags/assign` / `…/unassign` | one tag on many assets, as the person (`manual`); undoable |
+| `collection_add` / `collection_remove` | `POST /v1/collections/{collection_id}/add` / `…/remove` | `{asset_ids}` |
+| `ignore_link` / `restore_link` | `POST /v1/links/{link_id}/ignore` / `…/restore` | one dependency edge |
+| `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |
+| `update_project` | `PUT /v1/projects/{project_id}` | `{color?, dest_subfolder?}` (`""` clears) → the project |
+| `reveal_asset` / `open_asset` | `POST /v1/assets/{id}/reveal` / `…/open` | through the desktop shell; `503 unavailable` with none attached |
+| `pick_folder` | `POST /v1/system/pick-folder` | the native folder dialog → `{path}` (`null`: cancelled) |
+
+Every write answers `{op_id, changed, gen}` — the undo-log row it recorded (`null` when the write
+is not undoable), the rows it changed, the catalog generation it committed at — except
+`update_settings` (the stored `Settings`) and `delete_asset_files` (`{…, outcomes}`).
 
 > **The change feed** (v2 plan Task 3.3, `crates/lodestash-api/src/events.rs`). Events:
 > `status` — `GET /v1/status`'s body, first on connect and again whenever it changes;
@@ -293,6 +335,18 @@ that has not started straight to `cancelled`; a running one is asked, and flips 
 has stopped — a job whose work cannot be interrupted finishes as `done`.
 
 `media_type`, `status`, and `content_kind` use the exact enums in [`DATA-MODEL.md`](DATA-MODEL.md) §2.
+
+**The Library's shapes** (v2 plan Task 3.6) are typed — `lodestash-protocol`'s `dto/library.rs`,
+exported with every operation in `crates/lodestash-protocol/protocol.schema.json`, from which the
+web client's types are generated. The UI's `AssetSummary` is the summary above (tags as objects)
+plus `source_id`, `package_id`, `package.publisher`, `size_bytes`, `stats` (`tris`, `width`,
+`height`, `duration_s` — absent when not known), `favorite`, `staged`, `trashed`, `in_pack` and
+`imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source` and `model_id`,
+and its `preview_url` is the grid thumbnail (`/thumb`; `null` for a sound or a model with no
+traced preview). The UI's `AssetDetail` adds `description`, `license: {name, url}`,
+`dependencies`, `library: {id, name}`, `links: [{id, kind, source, state, same_pack, asset_id,
+name, declared_path, outbound}]`, `collection_ids` and `abs_path`. The agent operations' answers
+are unchanged — the §3 shape plus §8.1's additions — and keep their own fields.
 
 ---
 
@@ -771,8 +825,8 @@ The MCP server re-reads the handshake for each operation, checks that the proces
 alive, then the API version, and sends the request to the app. Status/cancel use the app's job identity, not a nested local job; completed
 receipts remain discoverable after restart. An old missing job is `job_not_found`, never assumed
 successful. With no app answering, the MCP server launches one, else answers `app_unavailable`.
-*Shipped with S11 (2026-09-12)* except `job_not_found`: the app still answers a missing job with
-`not_found`. *v2 plan P4:* the server is the standalone `lodestash-mcp`; it has no catalog, so the
+*Shipped with S11 (2026-09-12)*; `job_not_found` since v2 plan Task 3.4 (`get_job_status` and
+`cancel_job` answered `not_found` before). *v2 plan P4:* the server is the standalone `lodestash-mcp`; it has no catalog, so the
 v1 catalog-identity check and "reads continue with the app closed" are gone (ADR-0022).
 
 ### 8.4 Failures and parity

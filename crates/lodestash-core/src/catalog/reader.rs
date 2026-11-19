@@ -52,6 +52,7 @@ reads! {
 
     // One asset
     fn asset_summaries(&self, ids: &[i64]) -> Result<Vec<AssetSummaryRow>>;
+    fn asset_summaries_with_trash(&self, ids: &[i64]) -> Result<Vec<AssetSummaryRow>>;
     fn asset_description(&self, asset_id: i64) -> Result<Option<String>>;
     fn asset_tag_rows(&self, asset_id: i64) -> Result<Vec<AssetTagRow>>;
     fn tags_for_asset(&self, asset_id: i64) -> Result<Vec<TagAssignment>>;
@@ -117,6 +118,8 @@ reads! {
     ) -> Result<Vec<PipelineAdvisory>>;
     fn list_collections(&self) -> Result<Vec<CollectionRow>>;
     fn collection_members(&self, id: i64) -> Result<Vec<i64>>;
+    fn collections_of(&self, asset_id: i64) -> Result<Vec<i64>>;
+    fn import_records_for(&self, asset_ids: &[i64]) -> Result<HashMap<i64, Vec<ImportRecordRow>>>;
 
     // Receipts of agent writes
     fn tag_request_receipt(&self, request_id: &str) -> Result<Option<TagReceipt>>;

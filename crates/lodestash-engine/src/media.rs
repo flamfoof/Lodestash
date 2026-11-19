@@ -1,10 +1,11 @@
 //! Media generation for the byte routes: thumbnails, viewer meshes, slot textures, preview fitting
 //! and byte ranges (v2 plan Task 2.3).
 //!
-//! Pure over paths and the read model's [`ThumbJob`]: no HTTP types and no Tauri. The
-//! `lodestash://` scheme handler in the desktop shell calls these today; the `/v1/assets/{id}/…`
-//! byte routes call them from P3. What a failure *means* is a [`MediaError`]; which status code
-//! says so is the adapter's business.
+//! Pure over paths and the read model's [`ThumbJob`]: no HTTP types and no Tauri. The old shell's
+//! `lodestash://` handler calls the byte-returning forms; the `/v1/assets/{id}/…` byte routes (P3
+//! Task 3.4) call the `*_file` forms, which leave what they generate in the engine's cache and
+//! answer its path, so the adapter streams a file. What a failure *means* is a [`MediaError`];
+//! which status code says so is the adapter's business.
 //!
 //! **Non-destructive by construction.** Nothing here writes to an asset, a pack, or anything
 //! outside the engine's own cache. A thumbnail may pull one in-pack payload into that cache, under
@@ -187,6 +188,16 @@ pub fn render_thumb(
     cache: &Path,
     quality: PreviewQuality,
 ) -> Result<Vec<u8>, MediaError> {
+    thumb_file(job, cache, quality)
+        .and_then(|p| std::fs::read(p).map_err(|_| MediaError::Io("thumb: read")))
+}
+
+/// [`render_thumb`], answering the cached file rather than its bytes — what a byte route streams.
+pub fn thumb_file(
+    job: &ThumbJob,
+    cache: &Path,
+    quality: PreviewQuality,
+) -> Result<PathBuf, MediaError> {
     let path = match job.path.clone().filter(|p| p.exists()) {
         Some(p) => p,
         None => {
@@ -257,7 +268,7 @@ pub fn render_thumb(
         .or_else(|_| lodestash_ingest::thumb::generate(&path, cache, &key, params)),
         _ => lodestash_ingest::thumb::generate(&path, cache, &key, params),
     };
-    made.and_then(std::fs::read).map_err(|e| {
+    made.map_err(|e| {
         tracing::debug!(%e, ?path, "thumbnail generation failed");
         MediaError::Unsupported("no thumbnail for this file")
     })
@@ -268,6 +279,100 @@ pub fn render_thumb(
 pub fn material_sphere() -> Vec<u8> {
     let ball = lodestash_ingest::material::uv_sphere(SPHERE_SEGMENTS, SPHERE_RINGS, 1.0);
     lodestash_ingest::mesh::encode_meshes(std::slice::from_ref(&ball))
+}
+
+/// Write `bytes` to `cache/<dir>/<name>` unless it is there, and answer the path. The name is a
+/// key of the bytes' source, so a file that is there is the answer.
+fn cached(
+    cache: &Path,
+    dir: &str,
+    name: &str,
+    make: impl FnOnce() -> Result<Vec<u8>, MediaError>,
+) -> Result<PathBuf, MediaError> {
+    let dest = cache.join(dir).join(name);
+    if dest.is_file() {
+        return Ok(dest);
+    }
+    let bytes = make()?;
+    crate::thumbs::publish(&dest, &bytes).map_err(|e| {
+        tracing::debug!(%e, ?dest, "media cache write failed");
+        MediaError::Io("media cache: write")
+    })?;
+    Ok(dest)
+}
+
+/// [`material_sphere`] as a file in the cache — the byte routes stream files.
+pub fn material_sphere_file(cache: &Path) -> Result<PathBuf, MediaError> {
+    cached(
+        cache,
+        "mesh",
+        &format!("sphere-{SPHERE_SEGMENTS}x{SPHERE_RINGS}.lsm"),
+        || Ok(material_sphere()),
+    )
+}
+
+/// [`model_mesh`] as a file in the cache, keyed on the model's path, size and modification time —
+/// an edited model is parsed again, an unchanged one never twice.
+pub fn mesh_file(path: &Path, cache: &Path) -> Result<PathBuf, MediaError> {
+    let meta = std::fs::metadata(path).map_err(|_| MediaError::NotFound("file missing"))?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64);
+    let key = lodestash_ingest::thumb::meta_key(path, meta.len(), mtime);
+    cached(cache, "mesh", &format!("{key}.lsm"), || model_mesh(path))
+}
+
+/// [`slot_texture_png`] as a file in the cache (where it caches itself).
+pub fn slot_texture_file(
+    path: &Path,
+    slot: u32,
+    slots: &std::collections::BTreeMap<u32, PathBuf>,
+    cache: &Path,
+) -> Result<PathBuf, MediaError> {
+    let dest = slot_texture_cache_path(path, slot, slots, cache);
+    if dest.is_file() {
+        return Ok(dest);
+    }
+    let bytes = slot_texture_png(path, slot, slots, Some(cache))?;
+    if !dest.is_file() {
+        crate::thumbs::publish(&dest, &bytes).map_err(|_| MediaError::Io("slottex: write"))?;
+    }
+    Ok(dest)
+}
+
+/// A model's stored traced-contour preview, fitted to its content ([`fit_preview_to_content`]),
+/// as a file in the cache — named for the asset and the bytes, so a regenerated preview is a new
+/// file.
+pub fn preview_svg_file(asset_id: i64, svg: &str, cache: &Path) -> Result<PathBuf, MediaError> {
+    let fitted = fit_preview_to_content(svg);
+    let digest = blake3::hash(fitted.as_bytes()).to_hex();
+    cached(
+        cache,
+        "svg",
+        &format!("{asset_id}-{}.svg", &digest[..16]),
+        || Ok(fitted.into_bytes()),
+    )
+}
+
+fn slot_texture_cache_path(
+    path: &Path,
+    slot: u32,
+    slots: &std::collections::BTreeMap<u32, PathBuf>,
+    cache: &Path,
+) -> PathBuf {
+    cache.join("slottex").join(format!(
+        "{}-{slot}.png",
+        lodestash_ingest::thumb::textured_model_key(
+            &lodestash_ingest::thumb::meta_key(
+                path,
+                std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+                0,
+            ),
+            slots,
+        )
+    ))
 }
 
 /// A model's geometry as `LSM1` for the WebGL viewer, split by material slot.
@@ -334,19 +439,7 @@ pub fn slot_texture_png(
     slots: &std::collections::BTreeMap<u32, PathBuf>,
     cache: Option<&Path>,
 ) -> Result<Vec<u8>, MediaError> {
-    let cached = cache.map(|c| {
-        c.join("slottex").join(format!(
-            "{}-{slot}.png",
-            lodestash_ingest::thumb::textured_model_key(
-                &lodestash_ingest::thumb::meta_key(
-                    path,
-                    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
-                    0,
-                ),
-                slots,
-            )
-        ))
-    });
+    let cached = cache.map(|c| slot_texture_cache_path(path, slot, slots, c));
     if let Some(hit) = cached.as_ref().filter(|p| p.exists()) {
         return std::fs::read(hit).map_err(|_| MediaError::Io("slottex: read"));
     }

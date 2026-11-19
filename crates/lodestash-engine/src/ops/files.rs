@@ -1,7 +1,7 @@
 //! Bytes: an asset's preview and its source file (ENGINE-API §2, §8.2), and the query encoder the
 //! semantic search uses. One resolver per kind, so no delivery path has a policy of its own.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -10,6 +10,7 @@ use lodestash_protocol::dto::FileAnswer;
 use lodestash_protocol::{codes, ApiError, Caller};
 
 use super::{core_err, discovery::source_path, refusal};
+use crate::media::{self, MediaError};
 use crate::Engine;
 
 /// Archive pulls allowed at once (ENGINE-API §8.2), and how long a caller waits for one.
@@ -50,6 +51,51 @@ fn bytes_not_released() -> ApiError {
         "this agent may read metadata and links; serving asset bytes needs `mcp_bytes_enabled` in \
          Settings",
     )
+}
+
+fn no_such_asset() -> ApiError {
+    refusal(
+        codes::NOT_FOUND,
+        "No such asset.",
+        "The catalog may have moved on since the id was issued.",
+    )
+}
+
+fn not_local() -> ApiError {
+    ApiError::new(
+        "not_local",
+        "the asset's file is not on this machine — its drive may be disconnected",
+    )
+}
+
+/// The library cannot be read right now: not `Ready`, or its snapshot could not be rebuilt.
+fn read_err(e: crate::engine::ReadError) -> ApiError {
+    ApiError::new(codes::UNAVAILABLE, e.to_string())
+}
+
+/// What a media failure answers (the byte routes): nothing to show is `not_found` with the
+/// reason, bytes out of reach are `not_local`, our own cache failing is `internal`.
+fn media_err(e: MediaError) -> ApiError {
+    match e {
+        MediaError::NotLocal(_) => not_local(),
+        MediaError::Io(why) => {
+            tracing::warn!(why, "a byte route's cache failed");
+            ApiError::new(
+                codes::INTERNAL,
+                "the media cache could not be written or read",
+            )
+        }
+        MediaError::NotFound(why) | MediaError::Unsupported(why) | MediaError::Empty(why) => {
+            refusal(codes::NOT_FOUND, "Nothing to show for this asset.", why)
+        }
+    }
+}
+
+fn file_answer(path: PathBuf, content_type: &str) -> FileAnswer {
+    FileAnswer {
+        path,
+        content_type: content_type.into(),
+    }
 }
 
 impl Engine {
@@ -306,6 +352,112 @@ impl Engine {
                 "the work did not finish in time; it continues, and a retry may find it done",
             ))
         })
+    }
+
+    /// `asset_thumb`: the grid's picture of one asset, generated into the cache on first request.
+    /// A model's is its stored traced-contour preview (SVG) — a raster model thumbnail costs a
+    /// full mesh parse, and a grid page would ask for a hundred; a sound's is its waveform PNG.
+    pub(crate) fn thumb_answer(&self, caller: &Caller, id: i64) -> Result<FileAnswer, ApiError> {
+        if !self.bytes_released_to(caller) {
+            return Err(bytes_not_released());
+        }
+        let quality = self.config_store().read(|c| c.preview_quality);
+        let (job, svg, cache) = {
+            let lib = self.read().map_err(read_err)?;
+            (
+                lib.thumb_job(id),
+                lib.preview_svg(id),
+                lib.thumb_cache_dir().map(Path::to_path_buf),
+            )
+        };
+        let (Some(job), Some(cache)) = (job, cache) else {
+            return Err(no_such_asset());
+        };
+        if job.media_type == "model_3d" {
+            let svg = svg.ok_or_else(|| {
+                refusal(
+                    codes::NOT_FOUND,
+                    "This model has no preview yet.",
+                    "Previews are traced in the background; ask again later.",
+                )
+            })?;
+            return media::preview_svg_file(id, &svg, &cache)
+                .map(|path| file_answer(path, "image/svg+xml"))
+                .map_err(media_err);
+        }
+        media::thumb_file(&job, &cache, quality)
+            .map(|path| file_answer(path, "image/png"))
+            .map_err(media_err)
+    }
+
+    /// `asset_mesh`: a model's geometry as `LSM1`, cached on the model's stamp; a material's is
+    /// the shader ball. An in-pack model is parsed from its one pulled payload, never an unpack.
+    pub(crate) fn mesh_answer(&self, caller: &Caller, id: i64) -> Result<FileAnswer, ApiError> {
+        if !self.bytes_released_to(caller) {
+            return Err(bytes_not_released());
+        }
+        let (path, known, media_type, cache, job) = {
+            let lib = self.read().map_err(read_err)?;
+            (
+                lib.asset_path(id).map(Path::to_path_buf),
+                lib.knows(id),
+                lib.media_type(id),
+                lib.thumb_cache_dir().map(Path::to_path_buf),
+                lib.thumb_job(id),
+            )
+        };
+        let Some(cache) = cache.filter(|_| known) else {
+            return Err(no_such_asset());
+        };
+        const LSM: &str = "application/octet-stream";
+        if media_type == Some(lodestash_core::types::MediaType::Material) {
+            return media::material_sphere_file(&cache)
+                .map(|p| file_answer(p, LSM))
+                .map_err(media_err);
+        }
+        let local = match path.filter(|p| p.is_file()) {
+            Some(p) => Some(p),
+            None => job
+                .as_ref()
+                .filter(|j| j.in_pack.is_some())
+                .and_then(|j| media::in_pack_scratch(j, &cache)),
+        };
+        let Some(local) = local else {
+            return Err(not_local());
+        };
+        media::mesh_file(&local, &cache)
+            .map(|p| file_answer(p, LSM))
+            .map_err(media_err)
+    }
+
+    /// `asset_slot_texture`: the PNG one material slot of a model is painted with.
+    pub(crate) fn slot_texture_answer(
+        &self,
+        caller: &Caller,
+        id: i64,
+        slot: u32,
+    ) -> Result<FileAnswer, ApiError> {
+        if !self.bytes_released_to(caller) {
+            return Err(bytes_not_released());
+        }
+        let (path, known, slots, cache) = {
+            let lib = self.read().map_err(read_err)?;
+            (
+                lib.asset_path(id).map(Path::to_path_buf),
+                lib.knows(id),
+                lib.slot_textures(id),
+                lib.thumb_cache_dir().map(Path::to_path_buf),
+            )
+        };
+        let Some(cache) = cache.filter(|_| known) else {
+            return Err(no_such_asset());
+        };
+        let Some(path) = path.filter(|p| p.is_file()) else {
+            return Err(not_local());
+        };
+        media::slot_texture_file(&path, slot, &slots, &cache)
+            .map(|p| file_answer(p, "image/png"))
+            .map_err(media_err)
     }
 
     #[cfg(test)]

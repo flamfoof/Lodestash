@@ -945,10 +945,16 @@ async fn get_job_status_answers_why_a_job_failed_and_that_one_was_cancelled() {
         .as_str()
         .is_some_and(|e| e.contains("without reporting")));
 
+    // ENGINE-API §8.4's code for a job this session never issued.
     let (s, b) = f.get("/v1/jobs/nope").await;
     assert_eq!(
         (s, b["error"]["code"].as_str()),
-        (StatusCode::NOT_FOUND, Some("not_found"))
+        (StatusCode::NOT_FOUND, Some("job_not_found"))
+    );
+    let (s, b) = f.post("/v1/jobs/nope/cancel", json!({})).await;
+    assert_eq!(
+        (s, b["error"]["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("job_not_found"))
     );
 }
 

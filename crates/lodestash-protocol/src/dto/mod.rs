@@ -12,13 +12,22 @@
 
 mod common;
 mod discovery;
+mod library;
 mod packages;
 mod projects;
 mod settings;
 mod tags;
 
-pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput};
+pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs};
 pub use discovery::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs, SimilarArgs};
+pub use library::{
+    AssetDetail, AssetIdsArgs, AssetLink, AssetPage, AssetStats, AssetSummary, AssetTag, Closure,
+    CollectionAssetsArgs, DeleteAnswer, DeleteFilesArgs, Dependencies, Done, FileOutcome, History,
+    HistoryArgs, HistoryEntry, ImportRecord, KeyCount, LibraryCount, LibraryCounts, LibraryRef,
+    License, LinkArgs, OpArgs, PackageRef, PickFolderArgs, PickedFolder, ProjectRef,
+    QueryAssetsArgs, SetFavoriteArgs, StagingTray, TagAssetsArgs, TraitDef, Traits,
+    UpdateProjectArgs, Waveform, WaveformArgs, WriteAnswer,
+};
 pub use packages::{ExportArgs, UnpackArgs};
 pub use projects::{
     AckAsset, AckRequest, ImportQueueArgs, ImportRequest, RegisterProjectArgs, StageArgs,

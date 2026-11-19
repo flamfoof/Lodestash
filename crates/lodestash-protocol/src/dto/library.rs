@@ -1,0 +1,445 @@
+//! The Library screen's operations (v2 plan P3 Task 3.6): the `Ui`-audience query, counts, writes
+//! as the person, history, settings, traits, the desktop's own actions — and the typed
+//! `AssetSummary` / `AssetDetail` they answer with (ENGINE-API §3, the UI's view model in
+//! `web/src/features/asset/model.ts`).
+//!
+//! **Every write answers [`WriteAnswer`]** — `{op_id, changed, gen}`: the undo-log row it recorded
+//! (`null` when the write is not undoable), how many rows it changed, and the catalog generation
+//! it committed at. `undo` / `redo` take that `op_id`. The one exception is `update_settings`,
+//! which answers the stored [`super::Settings`]: a write is normalised (size tiers), so what is
+//! stored is what the UI must show.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+// ---------------------------------------------------------------------------------------------
+// Shapes
+
+/// An asset's pack, as a card names it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackageRef {
+    pub id: i64,
+    pub name: String,
+    pub publisher: Option<String>,
+}
+
+/// One tag on an asset, with who wrote it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AssetTag {
+    pub namespace: String,
+    pub value: String,
+    /// 0–1; `null` for a tag a person or an importer wrote.
+    pub confidence: Option<f64>,
+    /// `manual` | `imported` | `ai:<producer>` (DATA-MODEL §2 `asset_tag.source`).
+    pub source: String,
+    pub model_id: Option<String>,
+}
+
+/// Modality-specific metrics. A field that is absent is "not known yet".
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AssetStats {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tris: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_s: Option<f64>,
+}
+
+/// Where an asset was imported (DATA-MODEL §9).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImportRecord {
+    pub project_id: i64,
+    /// The in-project path, e.g. `Assets/Wildlife/Beaver.fbx`.
+    pub dest_path: String,
+    /// The asset's file has changed on disk since that import: the project holds an older copy.
+    pub changed_since: bool,
+}
+
+/// One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AssetSummary {
+    pub id: i64,
+    pub uuid: String,
+    pub name: String,
+    /// model_3d | texture | audio | image | sprite | material | font.
+    pub media_type: String,
+    /// The primary file's extension, lowercased.
+    pub format: String,
+    /// discovered | indexed | identified | confirmed.
+    pub status: String,
+    pub package: Option<PackageRef>,
+    pub tags: Vec<AssetTag>,
+    /// The grid thumbnail's URL; `null` when there is nothing to draw (a sound draws its waveform,
+    /// a model with no traced preview yet).
+    pub preview_url: Option<String>,
+    pub file_url: String,
+    pub source_id: i64,
+    pub package_id: Option<i64>,
+    pub size_bytes: i64,
+    pub stats: AssetStats,
+    pub favorite: bool,
+    /// In the active staging tray (ENGINE-API §6).
+    pub staged: bool,
+    pub imported_in: Vec<ImportRecord>,
+    /// Removed (in the Trash).
+    pub trashed: bool,
+    /// The bytes are still inside a `.unitypackage`.
+    pub in_pack: bool,
+}
+
+/// The licence that applies: the asset's own, else its pack's (DATA-MODEL §9).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct License {
+    pub name: String,
+    pub url: Option<String>,
+}
+
+/// The library (source) an asset came from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryRef {
+    pub id: i64,
+    pub name: String,
+}
+
+/// One dependency edge of an asset (DATA-MODEL §10), as the inspector lists it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AssetLink {
+    /// The edge's id — what `ignore_link` / `restore_link` take.
+    pub id: i64,
+    /// uses_texture | uses_material | uses_mesh | …
+    pub kind: String,
+    /// Where the edge was read from: unity_meta | unity_prefab | fbx_binding | …
+    pub source: String,
+    /// resolved | library | missing | ignored.
+    pub state: String,
+    /// The other end lives in the same pack (travels with it).
+    pub same_pack: bool,
+    /// The other end, when it resolves to an asset.
+    pub asset_id: Option<i64>,
+    /// The other end's name, or what the edge declared when it resolves to nothing.
+    pub name: String,
+    pub declared_path: Option<String>,
+    /// `true`: this asset uses the other one; `false`: the other one uses this asset.
+    pub outbound: bool,
+}
+
+/// What an export with dependencies would copy besides the asset itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Dependencies {
+    pub count: usize,
+    pub asset_ids: Vec<i64>,
+}
+
+/// Everything the inspector shows for one asset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AssetDetail {
+    #[serde(flatten)]
+    pub summary: AssetSummary,
+    pub description: Option<String>,
+    pub license: Option<License>,
+    pub dependencies: Dependencies,
+    pub library: LibraryRef,
+    pub links: Vec<AssetLink>,
+    /// The named collections it is in.
+    pub collection_ids: Vec<i64>,
+    /// Where its file is on this machine (Copy path); `null` for an asset inside a pack.
+    pub abs_path: Option<String>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reads
+
+/// `query_assets` — the Library grid's query.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct QueryAssetsArgs {
+    /// Words to match (name, tags, description).
+    pub text: Option<String>,
+    /// `tags` (default: full-text) | `ai` (ranked by meaning; full-text when no model is loaded).
+    pub mode: Option<String>,
+    /// Only these media types.
+    pub media_types: Option<Vec<String>>,
+    /// Only these statuses: unidentified | identified | confirmed (or the lifecycle codes).
+    pub statuses: Option<Vec<String>>,
+    /// Only these libraries (`library_counts` ids).
+    pub library_ids: Option<Vec<i64>>,
+    pub package_id: Option<i64>,
+    pub collection_id: Option<i64>,
+    /// Assets carrying every one of these tag values.
+    pub tags: Option<Vec<String>>,
+    /// le1k | k1to3 | k3to6 | ge6k.
+    pub tri_buckets: Option<Vec<String>>,
+    /// s | m | l | xl (the person's size tiers).
+    pub sizes: Option<Vec<String>>,
+    /// Favourites only.
+    pub favorites: Option<bool>,
+    /// The Trash (removed assets) instead of the library.
+    pub trash: Option<bool>,
+    /// default | name | size_desc | size_asc | tris. Each a total order (ties by id).
+    pub sort: Option<String>,
+    /// Page size (default 100, maximum 500).
+    pub limit: Option<usize>,
+    /// `next_cursor` from the previous page of the same query.
+    pub cursor: Option<String>,
+}
+
+/// One page of `query_assets`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AssetPage {
+    pub assets: Vec<AssetSummary>,
+    /// Every match, not only this page.
+    pub total: usize,
+    /// Pass back for the next page; `null` on the last.
+    pub next_cursor: Option<String>,
+}
+
+/// A count under a key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeyCount {
+    pub key: String,
+    pub count: usize,
+}
+
+/// One library in the sidebar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryCount {
+    pub id: i64,
+    pub name: String,
+    /// How it was added: folder | the cache kinds.
+    pub kind: String,
+    /// available | paused | unavailable.
+    pub state: String,
+    pub count: usize,
+}
+
+/// `library_counts` — the facets and the nav badges, all over the live library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryCounts {
+    pub total: usize,
+    pub unidentified: usize,
+    pub identified: usize,
+    pub confirmed: usize,
+    pub favorites: usize,
+    /// Removed assets (the Trash screen).
+    pub trashed: usize,
+    pub staged: usize,
+    pub in_pack: usize,
+    /// Exact-duplicate groups (sets, not assets).
+    pub duplicate_groups: usize,
+    /// The top bar's tabs: all | models | materials | sounds | images.
+    pub tabs: Vec<KeyCount>,
+    pub media_types: Vec<KeyCount>,
+    pub libraries: Vec<LibraryCount>,
+}
+
+/// One undo-log row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct HistoryEntry {
+    pub op_id: i64,
+    /// set_trashed | tag_batch | create_collection | …
+    pub kind: String,
+    /// Unix seconds.
+    pub created_at: i64,
+}
+
+/// `recent_ops` input.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct HistoryArgs {
+    /// Rows per stack (default 20, maximum 200).
+    pub limit: Option<usize>,
+}
+
+/// `recent_ops` — what undo and redo would reach, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct History {
+    pub undo: Vec<HistoryEntry>,
+    pub redo: Vec<HistoryEntry>,
+}
+
+/// A trait from the person's vocabulary (UI-SPEC §9.1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TraitDef {
+    pub id: i64,
+    pub name: String,
+    pub namespace: String,
+    /// any | model | sound | image.
+    pub scope: String,
+    /// The note the identifier is taught with; `""` when none.
+    pub usage: String,
+    /// A CSS colour, or `null` for the default.
+    pub color: Option<String>,
+    pub icon: Option<String>,
+    /// Live assets carrying it.
+    pub count: i64,
+}
+
+/// `list_traits`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Traits {
+    pub traits: Vec<TraitDef>,
+}
+
+/// The import closure of the staging tray: what importing it would copy.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Closure {
+    /// Assets the import would copy — the staged ones and their dependencies.
+    pub files: usize,
+    /// Dependency links that resolve to nothing.
+    pub missing: usize,
+}
+
+/// A registered project, as the switcher and the tray show it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectRef {
+    pub id: i64,
+    pub name: String,
+    pub engine: String,
+    /// Where under `Assets/` imports land; `null` is the import default.
+    pub dest_subfolder: Option<String>,
+    /// The person's colour for it; `null` until set.
+    pub color: Option<String>,
+    pub is_active: bool,
+}
+
+/// `staging_tray` — the active project's shortlist, in the order it was staged.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StagingTray {
+    /// `null` for the project-less tray.
+    pub project: Option<ProjectRef>,
+    pub assets: Vec<AssetSummary>,
+    pub closure: Closure,
+}
+
+/// `asset_waveform` input.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WaveformArgs {
+    pub id: i64,
+    /// Peaks to return (default 200, 16–2000).
+    pub bars: Option<usize>,
+}
+
+/// A sound's waveform: normalised peaks, loudest 1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Waveform {
+    pub peaks: Vec<f32>,
+    pub duration_s: f64,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Writes
+
+/// What every write answers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WriteAnswer {
+    /// The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.
+    pub op_id: Option<i64>,
+    /// Rows the write changed.
+    pub changed: usize,
+    /// The catalog generation the write committed at.
+    pub gen: u64,
+}
+
+/// Some assets.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AssetIdsArgs {
+    pub asset_ids: Vec<i64>,
+}
+
+/// `set_favorite`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SetFavoriteArgs {
+    pub asset_ids: Vec<i64>,
+    pub on: bool,
+}
+
+/// `tag_assets` / `untag_assets` — one tag on many assets, as the person.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TagAssetsArgs {
+    pub asset_ids: Vec<i64>,
+    /// Namespace (default "free").
+    #[serde(default = "free")]
+    pub namespace: String,
+    pub value: String,
+}
+
+fn free() -> String {
+    "free".into()
+}
+
+/// `collection_add` / `collection_remove`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CollectionAssetsArgs {
+    pub collection_id: i64,
+    pub asset_ids: Vec<i64>,
+}
+
+/// `ignore_link` / `restore_link`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkArgs {
+    /// `AssetLink.id`.
+    pub link_id: i64,
+}
+
+/// `undo` / `redo`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OpArgs {
+    /// A `WriteAnswer.op_id`, or a `recent_ops` entry's.
+    pub op_id: i64,
+}
+
+/// `delete_asset_files` — the person's Delete (ADR-0027).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DeleteFilesArgs {
+    pub asset_ids: Vec<i64>,
+    /// The paths the confirmation showed, one per asset, in order. Any asset whose file is
+    /// elsewhere now refuses the whole command, nothing deleted.
+    pub confirmed_paths: Vec<String>,
+}
+
+/// What became of one file a Delete named.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FileOutcome {
+    pub asset_id: i64,
+    /// deleted | refused | failed.
+    pub result: String,
+    pub reason: Option<String>,
+}
+
+/// `delete_asset_files`' answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DeleteAnswer {
+    /// Always `null`: a Delete is not undoable (the recycle bin is the way back).
+    pub op_id: Option<i64>,
+    pub changed: usize,
+    pub gen: u64,
+    pub outcomes: Vec<FileOutcome>,
+}
+
+/// `update_project` — the person's preferences for one project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct UpdateProjectArgs {
+    pub project_id: i64,
+    /// A CSS colour; `""` clears it; absent leaves it.
+    pub color: Option<String>,
+    /// A plain relative path under `Assets/`; `""` clears it; absent leaves it.
+    pub dest_subfolder: Option<String>,
+}
+
+/// `pick_folder`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickFolderArgs {
+    /// The dialog's title.
+    pub title: Option<String>,
+}
+
+/// The folder the person chose; `null` when they cancelled.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickedFolder {
+    pub path: Option<String>,
+}
+
+/// An action that answers nothing but that it was done.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Done {}

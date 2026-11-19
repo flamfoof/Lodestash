@@ -7,7 +7,9 @@
 
 #[cfg(debug_assertions)]
 mod devserver;
+pub mod headless;
 pub mod protocol;
+mod system;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -440,8 +442,9 @@ fn remove_from_library(
     state.write(Op::RemoveFromLibrary { targets })
 }
 
-/// **Delete from disk — irreversible.** The frontend must confirm first; this command does not
-/// ask. Fenced by `under_known_root`, and only files that actually left the disk are recorded as
+/// **Delete** — the files to the recycle bin (ADR-0027), the same engine path as the UI's
+/// `delete_asset_files`. The frontend must confirm first; this command does not ask. Fenced by
+/// `under_known_root`, and only files that actually left the disk are recorded as
 /// gone.
 #[tauri::command]
 fn delete_from_disk(
@@ -451,10 +454,12 @@ fn delete_from_disk(
     let targets = state.targets(&asset_ids)?;
     let roots = state.read()?.roots();
     let workspace = Some(state.engine.config().workspace_dir.clone());
+    // ADR-0027: to the recycle bin, never unlinked — the same engine path the UI's Delete takes.
     state.write(Op::DeleteFromDisk {
         targets,
         roots,
         workspace,
+        bin: state.engine.recycle_bin(),
     })
 }
 
@@ -1814,6 +1819,13 @@ pub fn run() {
         std::process::exit(2);
     }
 
+    // No window: the engine and its UI on a loopback port (v2 spec §2). Before the dev server — a
+    // headless run serves its own UI and must not start Vite.
+    let mode = headless::Mode::from_args(std::env::args());
+    if mode != headless::Mode::Window {
+        std::process::exit(headless::run(mode));
+    }
+
     // A debug build's window loads the dev server, so the app starts it rather than expecting the
     // person launching to have started it in another terminal. Release builds serve `ui/dist` from
     // the bundle and skip this entirely.
@@ -1915,6 +1927,7 @@ pub fn run() {
                     (None, None, String::new())
                 }
                 _ => {
+                    system::attach(&engine);
                     let state =
                         std::sync::Arc::new(lodestash_api::ServerState::new(engine.clone()));
                     let token = state.token().to_string();

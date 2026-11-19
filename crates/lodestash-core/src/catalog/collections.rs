@@ -97,7 +97,8 @@ impl Catalog {
             .prepare(
                 "SELECT ca.asset_id FROM collection_asset ca
                    JOIN asset a ON a.id = ca.asset_id
-                  WHERE ca.collection_id = ?1 AND a.deleted_at IS NULL",
+                  WHERE ca.collection_id = ?1 AND a.deleted_at IS NULL
+                  ORDER BY ca.added_at, ca.rowid",
             )
             .map_err(|e| CoreError::Catalog(format!("collection_members: {e}")))?;
         let rows = stmt

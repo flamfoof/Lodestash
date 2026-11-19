@@ -22,6 +22,7 @@ mod discovery;
 mod export;
 mod files;
 mod gate;
+mod library;
 mod projects;
 mod tags;
 #[cfg(test)]
@@ -63,6 +64,22 @@ pub(crate) struct Agents {
     preview: RwLock<Option<Arc<PreviewFn>>>,
     payload: RwLock<Option<Arc<PayloadFn>>>,
     query: RwLock<Option<Arc<QueryEmbedFn>>>,
+    /// Where Delete sends files instead of the config's bin (a test's).
+    recycle: RwLock<Option<Arc<dyn crate::recycle::RecycleBin>>>,
+    /// The desktop's own actions — reveal, open, the folder dialog — when a shell attached them.
+    desktop: RwLock<Option<Arc<dyn Desktop>>>,
+}
+
+/// What only a desktop shell can do for the person at the machine (v2 spec §6 "System
+/// operations"): the shell attaches it ([`Engine::set_desktop`]); an engine without one answers
+/// these operations `unavailable`.
+pub trait Desktop: Send + Sync {
+    /// Show `path` selected in the system file manager.
+    fn reveal(&self, path: &std::path::Path) -> Result<(), String>;
+    /// Open `path` with its default application.
+    fn open(&self, path: &std::path::Path) -> Result<(), String>;
+    /// The native folder dialog; `None` when the person cancelled.
+    fn pick_folder(&self, title: &str) -> Result<Option<std::path::PathBuf>, String>;
 }
 
 impl Agents {
@@ -76,6 +93,8 @@ impl Agents {
             preview: RwLock::new(None),
             payload: RwLock::new(None),
             query: RwLock::new(query.map(Arc::new)),
+            recycle: RwLock::new(None),
+            desktop: RwLock::new(None),
         }
     }
 }
@@ -136,6 +155,47 @@ pub fn write_err(e: WriteError, failed: (&str, &str)) -> ApiError {
     }
 }
 
+/// What an agent may read of a status body: `config_recovered` as its file name, and the home
+/// directory written `~` in every other string.
+fn redact_paths(v: &mut Value) {
+    if let Some(recovered) = v.get_mut("config_recovered") {
+        if let Some(name) = recovered
+            .as_str()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+        {
+            *recovered = Value::String(name);
+        }
+    }
+    let Some(home) = dirs::home_dir().map(|h| h.to_string_lossy().into_owned()) else {
+        return;
+    };
+    if home.len() < 2 {
+        return;
+    }
+    fn walk(v: &mut Value, home: &str, alt: &str) {
+        match v {
+            Value::String(s) if s.contains(home) || s.contains(alt) => {
+                *s = s.replace(home, "~").replace(alt, "~");
+            }
+            Value::Array(items) => items.iter_mut().for_each(|i| walk(i, home, alt)),
+            Value::Object(fields) => fields.values_mut().for_each(|f| walk(f, home, alt)),
+            _ => {}
+        }
+    }
+    let alt = home.replace('\\', "/");
+    walk(v, &home, &alt);
+}
+
+/// ENGINE-API §8.4: a job id this session never issued (jobs live for the session).
+fn job_not_found() -> ApiError {
+    refusal(
+        "job_not_found",
+        "No such job.",
+        "Jobs live for the session that created them.",
+    )
+}
+
 /// The person at the machine, as opposed to anything holding the bearer token. A caller this
 /// engine does not know is an agent: the gates fail closed (ADR-0024).
 pub(crate) fn is_person(caller: &Caller) -> bool {
@@ -154,6 +214,48 @@ pub(crate) fn origin_of(caller: &Caller) -> Origin {
 impl Engine {
     pub(crate) fn agents(&self) -> &Agents {
         self.agents_slot()
+    }
+
+    /// Where Delete sends files: a bin set with [`Self::set_recycle_bin`], else the config's.
+    pub fn recycle_bin(&self) -> Arc<dyn crate::recycle::RecycleBin> {
+        self.agents()
+            .recycle
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+            .unwrap_or_else(|| self.config().recycle.bin())
+    }
+
+    /// Send deleted files to `bin` instead (a test's).
+    pub fn set_recycle_bin(&self, bin: Arc<dyn crate::recycle::RecycleBin>) {
+        *self
+            .agents()
+            .recycle
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(bin);
+    }
+
+    /// Attach the shell's desktop actions (reveal, open, the folder dialog).
+    pub fn set_desktop(&self, desktop: Arc<dyn Desktop>) {
+        *self
+            .agents()
+            .desktop
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(desktop);
+    }
+
+    pub(crate) fn desktop(&self) -> Result<Arc<dyn Desktop>, ApiError> {
+        self.agents()
+            .desktop
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::UNAVAILABLE,
+                    "no desktop shell is attached to this engine, so it cannot open windows",
+                )
+            })
     }
 
     /// Run `f` on the operations' read connection. `unavailable` while the engine is not `Ready`
@@ -202,6 +304,18 @@ impl Engine {
             .map_err(|e| write_err(e, failed))
     }
 
+    /// The engine's status as `caller` may read it (`GET /v1/status`, the `status` event). The
+    /// person reads it whole. An agent reads it with paths redacted (ADR-0024): the set-aside
+    /// config is named by its file name alone, and the home directory in any message is `~` — a
+    /// model has no use for where the user's profile is, and what it reads may be sent anywhere.
+    pub fn status_for(&self, caller: &Caller) -> Value {
+        let mut v = serde_json::to_value(self.report()).unwrap_or(Value::Null);
+        if !is_person(caller) {
+            redact_paths(&mut v);
+        }
+        v
+    }
+
     /// `{app, schema, api, …}` (ENGINE-API §4 "Versioning", "Capabilities").
     fn server_info(&self) -> Result<Value, ApiError> {
         let (schema, catalog_id) =
@@ -226,23 +340,18 @@ impl Engine {
         }))
     }
 
-    /// `get_job_status` — any job of the session, by its id.
+    /// `get_job_status` — any job of the session, by its id. A job this session does not know is
+    /// `job_not_found` (ENGINE-API §8.4), never assumed finished.
     fn job_status(&self, id: &str) -> Result<Value, ApiError> {
-        self.jobs().get(id).map(|j| j.to_wire()).ok_or_else(|| {
-            refusal(
-                codes::NOT_FOUND,
-                "No such job.",
-                "Jobs live for the session that created them.",
-            )
-        })
+        self.jobs()
+            .get(id)
+            .map(|j| j.to_wire())
+            .ok_or_else(job_not_found)
     }
 
     /// `cancel_job` — idempotent; a finished job is left alone.
     fn cancel(&self, id: &str) -> Result<Value, ApiError> {
-        let job = self
-            .jobs()
-            .get(id)
-            .ok_or_else(|| refusal(codes::NOT_FOUND, "No such job.", ""))?;
+        let job = self.jobs().get(id).ok_or_else(job_not_found)?;
         job.cancel();
         Ok(job.to_wire())
     }
@@ -461,8 +570,8 @@ impl Operations for Engine {
         Ok(json!({}))
     }
 
-    fn get_status(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
-        serde_json::to_value(self.report()).map_err(|e| core_err(e.into()))
+    fn get_status(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        Ok(self.status_for(caller))
     }
 
     fn dismiss_config_recovered(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
@@ -473,8 +582,135 @@ impl Operations for Engine {
     fn asset_file(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
         let path = self.resolve_file(caller, input.id)?;
         Ok(FileAnswer {
+            content_type: crate::media::mime_for(&path).into(),
             path,
-            content_type: "application/octet-stream".into(),
         })
+    }
+
+    fn asset_thumb(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
+        self.thumb_answer(caller, input.id)
+    }
+
+    fn asset_mesh(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
+        self.mesh_answer(caller, input.id)
+    }
+
+    fn asset_slot_texture(&self, caller: &Caller, input: SlotArgs) -> Result<FileAnswer, ApiError> {
+        self.slot_texture_answer(caller, input.id, input.slot)
+    }
+
+    // The Library's operations (v2 plan Task 3.6, `library.rs`): `Ui` audience — the router
+    // refuses a bearer caller before any of these runs.
+
+    fn query_assets(&self, _: &Caller, input: QueryAssetsArgs) -> Result<AssetPage, ApiError> {
+        self.library_query(input)
+    }
+
+    fn library_counts(&self, _: &Caller, _: NoInput) -> Result<LibraryCounts, ApiError> {
+        self.counts()
+    }
+
+    fn asset_detail(&self, _: &Caller, input: AssetArgs) -> Result<AssetDetail, ApiError> {
+        self.ui_detail(input.id)
+    }
+
+    fn staging_tray(&self, _: &Caller, _: NoInput) -> Result<StagingTray, ApiError> {
+        self.tray()
+    }
+
+    fn asset_waveform(&self, _: &Caller, input: WaveformArgs) -> Result<Waveform, ApiError> {
+        self.waveform(input)
+    }
+
+    fn recent_ops(&self, _: &Caller, input: HistoryArgs) -> Result<History, ApiError> {
+        self.history(input.limit)
+    }
+
+    fn get_settings(&self, _: &Caller, _: NoInput) -> Result<Settings, ApiError> {
+        Ok(self.config_store().settings())
+    }
+
+    fn list_traits(&self, _: &Caller, _: NoInput) -> Result<Traits, ApiError> {
+        self.traits()
+    }
+
+    fn set_favorite(&self, _: &Caller, input: SetFavoriteArgs) -> Result<WriteAnswer, ApiError> {
+        self.favorite(input)
+    }
+
+    fn trash_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
+        self.trash(input.asset_ids, true)
+    }
+
+    fn restore_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
+        self.trash(input.asset_ids, false)
+    }
+
+    fn delete_asset_files(
+        &self,
+        _: &Caller,
+        input: DeleteFilesArgs,
+    ) -> Result<DeleteAnswer, ApiError> {
+        self.delete_files(input)
+    }
+
+    fn tag_assets(&self, _: &Caller, input: TagAssetsArgs) -> Result<WriteAnswer, ApiError> {
+        self.tag(input, true)
+    }
+
+    fn untag_assets(&self, _: &Caller, input: TagAssetsArgs) -> Result<WriteAnswer, ApiError> {
+        self.tag(input, false)
+    }
+
+    fn collection_add(
+        &self,
+        _: &Caller,
+        input: CollectionAssetsArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.membership(input, true)
+    }
+
+    fn collection_remove(
+        &self,
+        _: &Caller,
+        input: CollectionAssetsArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.membership(input, false)
+    }
+
+    fn ignore_link(&self, _: &Caller, input: LinkArgs) -> Result<WriteAnswer, ApiError> {
+        self.link(input.link_id, true)
+    }
+
+    fn restore_link(&self, _: &Caller, input: LinkArgs) -> Result<WriteAnswer, ApiError> {
+        self.link(input.link_id, false)
+    }
+
+    fn undo(&self, _: &Caller, input: OpArgs) -> Result<WriteAnswer, ApiError> {
+        self.replay(input.op_id, true)
+    }
+
+    fn redo(&self, _: &Caller, input: OpArgs) -> Result<WriteAnswer, ApiError> {
+        self.replay(input.op_id, false)
+    }
+
+    fn update_settings(&self, _: &Caller, input: Settings) -> Result<Settings, ApiError> {
+        self.save_settings(input)
+    }
+
+    fn update_project(&self, _: &Caller, input: UpdateProjectArgs) -> Result<ProjectRef, ApiError> {
+        self.project_prefs(input)
+    }
+
+    fn reveal_asset(&self, _: &Caller, input: AssetArgs) -> Result<Done, ApiError> {
+        self.show(input.id, true)
+    }
+
+    fn open_asset(&self, _: &Caller, input: AssetArgs) -> Result<Done, ApiError> {
+        self.show(input.id, false)
+    }
+
+    fn pick_folder(&self, _: &Caller, input: PickFolderArgs) -> Result<PickedFolder, ApiError> {
+        self.folder_dialog(input.title)
     }
 }

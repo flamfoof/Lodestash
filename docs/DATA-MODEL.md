@@ -101,7 +101,8 @@ CREATE TABLE asset (
   embedding_dirty INTEGER NOT NULL DEFAULT 1,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
-  deleted_at      INTEGER                 -- soft delete
+  deleted_at      INTEGER,                -- soft delete
+  file_deleted_at INTEGER                 -- M33: the file went to the recycle bin (§9, ADR-0027)
 );
 CREATE INDEX idx_asset_source ON asset(source_id);
 CREATE INDEX idx_asset_media  ON asset(media_type_id);
@@ -669,7 +670,9 @@ CREATE TABLE project (
   project_path  TEXT NOT NULL UNIQUE,     -- absolute path to the Unity project root
   unity_version TEXT,
   last_seen_at  INTEGER,                  -- heartbeat; stale ⇒ editor considered closed
-  is_active     INTEGER NOT NULL DEFAULT 0
+  is_active     INTEGER NOT NULL DEFAULT 0,
+  color         TEXT,                     -- M33: the person's colour for it (UI-SPEC §16.1)
+  dest_subfolder TEXT                     -- M33: where under Assets/ its imports land
 );
 CREATE UNIQUE INDEX idx_project_active ON project(is_active) WHERE is_active=1;
 
@@ -735,16 +738,27 @@ ALTER TABLE asset ADD COLUMN license_url TEXT;
 **Delete is the one destructive exception, and it is recoverable**
 ([ADR-0027](decisions/ADR-0027-remove-and-delete.md), 2026-11-19): it moves the file to the OS
 recycle bin and never unlinks it; a file put back there is found by the next scan as the same
-asset. *(Until P3 Task 3.6 lands the engine still unlinks — the paragraphs below describe the
-fences, which do not change.)* The catalog is otherwise non-destructive —
+asset. The catalog is otherwise non-destructive —
 Trash (the UI's **Remove**) is a soft delete and originals are never touched. Undo of a trash/untrash flips back only the
 assets that toggle changed: `Catalog::set_trashed_recorded` applies it and logs the changed ids in
-one transaction, so trashing a selection that held an already-trashed asset never restores that one. The Settings danger flow may permanently
-remove a file, and it is fenced: an explicit confirmation modal naming the file count, a guard that
-refuses any path outside the user's source roots and the app's own extraction workspace (an unset
-root or workspace admits nothing, and a path with a `..` component is under no root), and the
-catalog row is marked trashed **only after** the file actually left the disk, so a failed delete
-cannot leave the catalog claiming otherwise.
+one transaction, so trashing a selection that held an already-trashed asset never restores that one.
+
+**Delete, as built** (v2 plan P3 Task 3.6; the UI's `delete_asset_files`, `Ui` audience only, and
+the old desktop's danger flow share the one writer path `writer::delete_from_disk`). Each file
+goes to the recycle bin through a seam (`lodestash_engine::recycle`): the OS bin (`trash` crate)
+for the app's own config, a folder for any engine laid out under a test's directory or a
+`LODESTASH_CONFIG_DIR` — so no test can reach the real bin. Fenced: an explicit confirmation naming
+the files (the request carries the confirmed paths); only a file under one of the user's source
+roots; an asset inside a package — in its archive, or its extracted copy in the workspace — has
+no file of its own and is **refused** with that reason; a volume with no recycle bin is refused
+with that reason and nothing falls back to unlinking. The answer lists each file as `deleted`,
+`refused` or `failed`. The row changes **only after** the file left: retired (below) and marked
+`asset.file_deleted_at` (M33) — out of the library, **not** in the Trash (Restore skips it), and
+kept: when a scan finds the **same content** at its recorded path (the hash when the crawl read
+one, else the crawl's own size-and-mtime gate) the same asset id is live again with its tags,
+favourite and collections; different content there is a new asset beside the kept row
+(`record_crawl` prefers the live row on a shared path). A kept row holds its path in the move
+pass (§6.1) like any trashed row.
 
 **The delete acts on the file that was confirmed, or on nothing.** The confirmation names paths
 the shell resolved from the read model — a snapshot, taken some time before the writer reaches
@@ -1116,6 +1130,7 @@ Shipped so far:
 | **M3** | Engine round-trip: `package` + `asset.package_id`, `project`, `import_record`, `asset.license/attribution/license_url` (§7, §9) |
 | **M4** | `asset.rating`, `package.pipeline`, `project.pipeline` (§12) |
 | **M32** | Lookup indexes (v2 plan Task 1.4, review P1): `idx_file_rel_path ON asset_file(rel_path)` and `idx_pkgentry_path ON package_entry(package_id, pathname)`. `record_crawl` looks every crawled path up in its source, and with no index led by `rel_path` SQLite walked the source's assets per file — persisting a crawl was quadratic (2,000 lookups over a 20k-asset replica: 4.5 s). Materializing an extracted pack walked the pack's manifest per file the same way. Indexes only; no row changes. The first catalog version the lifecycle above backs up before migrating |
+| **M33** | The Library's operations (v2 plan P3 Task 3.6): `project.color` and `project.dest_subfolder` (the person's colour for a project and where its imports land under `Assets/`; NULL until set — `update_project`), and `asset.file_deleted_at` (ADR-0027: the file was deleted to the recycle bin; the row is kept out of the library and out of the Trash, and a scan finding the same content at its path clears it — §9 "Delete, as built"). Columns only; no row changes. Backed up before migrating, as every step since M32 |
 | **M31** | Catalog identity (v1 plan S11): `catalog_meta(key, value)` holding a random `catalog_id`, minted by the migration. A path is not an identity — it changes when the file moves — and a headless MCP server must only forward to an app serving the same catalog (ENGINE-API §1). Readers refuse any schema but their own (`Catalog::open_reader`), so an agent host connecting first cannot upgrade a catalog the app has not |
 | **M30** | Embedding generations (v1 plan S09): `embedding_generation(model_id, generation, updated_at)`, bumped inside every `upsert_embedding` transaction. A resident vector snapshot (§3) is only safe if staleness is a fact in the catalog — a GUI process cannot notify an independent headless one. Existing models start at generation 1; no vector is touched and the cache starts empty on every restart |
 | **M29** | Texture roles (v1 plan S07): `asset_relationship.role` holds the material property a `uses_texture` edge fills (`_MainTex`, `_BumpMap`…), so a preview paints with the albedo instead of the lowest-id texture (§10). Every live material is queued for one more dependency scan to fill it; an edge without a role is judged by its texture's file name |

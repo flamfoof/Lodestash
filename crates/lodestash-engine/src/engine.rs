@@ -35,14 +35,26 @@ pub struct EngineConfig {
     /// Keep the cloud API key in the OS credential store. Only the app's own config does; a
     /// private config keeps it in its file, so a test never reads or clears the user's key.
     pub os_keychain: bool,
+    /// Where Delete sends a file (ADR-0027): the OS recycle bin for the app's own locations, a
+    /// folder for anything else — a test's engine can never reach the real bin.
+    pub recycle: crate::recycle::Recycle,
 }
 
 impl EngineConfig {
-    /// The app's own locations: `LODESTASH_CATALOG` or the data dir's catalog, the OS config dir,
-    /// the OS cache dir. `None` when the OS has no such directories.
+    /// The app's own locations: `LODESTASH_CATALOG` or the data dir's catalog,
+    /// `LODESTASH_CONFIG_DIR` or the OS config dir, `LODESTASH_CACHE_DIR` or the OS cache dir.
+    /// A config named by `LODESTASH_CONFIG_DIR` keeps its cloud key in its own file — a test or
+    /// the web gate never reads or clears the user's. `None` when the OS has no such directories.
     pub fn os_default() -> Option<Self> {
         let dirs = crate::paths::AppDirs::os()?;
-        Some(Self::for_catalog(crate::paths::catalog_db_path()?, &dirs))
+        let mut cfg = Self::for_catalog(crate::paths::catalog_db_path()?, &dirs);
+        if crate::paths::AppDirs::private_config() {
+            // Not the app's own config — a spawned test, the web gate: its key stays in its file,
+            // and Delete moves files into a folder beside its config, not the OS recycle bin.
+            cfg.os_keychain = false;
+            cfg.recycle = crate::recycle::Recycle::Folder(cfg.config_dir.join("recycle-bin"));
+        }
+        Some(cfg)
     }
 
     /// `catalog` laid out against the app's directories: the shared config and preview cache,
@@ -55,6 +67,7 @@ impl EngineConfig {
             config_dir: dirs.config_dir.clone(),
             cache_dir: dirs.cache_dir.clone(),
             os_keychain: true,
+            recycle: crate::recycle::Recycle::System,
         }
     }
 
@@ -67,6 +80,7 @@ impl EngineConfig {
             cache_dir: root.join("cache").join("thumbs"),
             workspace_dir: root.join("cache").join("workspace"),
             os_keychain: false,
+            recycle: crate::recycle::Recycle::Folder(root.join("recycle-bin")),
         }
     }
 
@@ -389,6 +403,7 @@ impl Engine {
             cache_dir: PathBuf::new(),
             workspace_dir: PathBuf::new(),
             os_keychain: false,
+            recycle: crate::recycle::Recycle::Folder(PathBuf::new()),
         };
         // Nowhere to keep a config either: defaults, held in memory.
         let config = Arc::new(ConfigStore::in_memory());

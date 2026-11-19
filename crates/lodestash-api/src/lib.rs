@@ -12,15 +12,19 @@ mod events;
 pub mod handshake;
 pub mod routes;
 mod session;
+pub mod static_ui;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use lodestash_engine::Engine;
 
 pub use events::EventTiming;
 pub use session::{CODE_LIFETIME, COOKIE};
+pub use static_ui::UiSource;
 
-pub use handshake::{handshake_path, remove_handshake, write_handshake, Handshake};
+pub use handshake::{handshake_file, handshake_path, remove_handshake, write_handshake, Handshake};
 pub use routes::router;
 
 /// Every agent-facing operation by MCP tool name: the catalog's `Agent` operations.
@@ -40,6 +44,25 @@ pub struct ServerState {
     port: OnceLock<u16>,
     /// The change feed's heartbeat and queue bound.
     event_timing: std::sync::Mutex<EventTiming>,
+    /// Where the app's own UI is served from.
+    ui: Mutex<UiSource>,
+    /// Requests (and event streams) running now, and when the last one ended — what
+    /// `--background` measures idleness by.
+    in_flight: Arc<AtomicUsize>,
+    last_activity: Arc<Mutex<Instant>>,
+}
+
+/// One request's share of [`ServerState::idle_for`]: activity until dropped.
+pub(crate) struct Busy {
+    in_flight: Arc<AtomicUsize>,
+    last: Arc<Mutex<Instant>>,
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        *self.last.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl ServerState {
@@ -50,7 +73,42 @@ impl ServerState {
             sessions: session::Sessions::default(),
             port: OnceLock::new(),
             event_timing: std::sync::Mutex::new(EventTiming::default()),
+            ui: Mutex::new(UiSource::for_build()),
+            in_flight: Arc::default(),
+            last_activity: Arc::new(Mutex::new(Instant::now())),
         }
+    }
+
+    /// Serve the UI from `source` instead of this build's own (a test's fixture).
+    pub fn set_ui(&self, source: UiSource) {
+        *self.ui.lock().unwrap_or_else(|p| p.into_inner()) = source;
+    }
+
+    pub(crate) fn ui(&self) -> UiSource {
+        self.ui.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Mark activity until the guard drops.
+    pub(crate) fn busy(&self) -> Busy {
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        Busy {
+            in_flight: self.in_flight.clone(),
+            last: self.last_activity.clone(),
+        }
+    }
+
+    /// How long nothing has been asked of this server: `None` while a request or an event stream
+    /// is open, else the time since the last one ended (or since the server started).
+    pub fn idle_for(&self) -> Option<Duration> {
+        if self.in_flight.load(Ordering::SeqCst) > 0 {
+            return None;
+        }
+        Some(
+            self.last_activity
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .elapsed(),
+        )
     }
 
     pub(crate) fn event_timing(&self) -> EventTiming {

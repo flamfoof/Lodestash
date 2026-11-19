@@ -2331,6 +2331,154 @@ fn sort_groups(groups: &mut [DupGroup]) {
 /// A facet id, taken from the type's **own** serde name rather than a string written out again
 /// here. The popover posts these ids straight back inside a `ContentFilter`, so deriving them from
 /// the same impl that parses them is what makes a round-trip impossible to get wrong.
+/// The Library's sort keys (owner decision 2026-11-19: the prototype's five). Each is a total
+/// order — ties fall to the lowercased name, then the asset id — so a cursor page is stable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LibrarySort {
+    /// Relevance to the search text, best first; with no text, name order.
+    #[default]
+    Default,
+    /// Name A–Z.
+    Name,
+    /// Largest file first.
+    SizeDesc,
+    /// Smallest file first.
+    SizeAsc,
+    /// Most triangles first; assets with no triangle count last.
+    Tris,
+}
+
+impl LibrarySort {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "default" => Self::Default,
+            "name" => Self::Name,
+            "size_desc" => Self::SizeDesc,
+            "size_asc" => Self::SizeAsc,
+            "tris" => Self::Tris,
+            _ => return None,
+        })
+    }
+}
+
+/// Where a page ends: the last asset's place in the sort, `(primary, name, id)`.
+pub type SortPosition = (i64, String, i64);
+
+/// One Library query (the `query_assets` operation, v2 plan Task 3.6): the snapshot's filters,
+/// sort and a keyset page.
+#[derive(Debug, Clone, Default)]
+pub struct LibraryQuery {
+    pub text: String,
+    /// Rank by meaning (falls back to full-text when no model is loaded).
+    pub ai: bool,
+    /// Empty: every media type.
+    pub media_types: Vec<MediaType>,
+    /// Empty: every status.
+    pub statuses: Vec<AssetStatus>,
+    /// Empty: every library.
+    pub source_ids: Vec<i64>,
+    /// Only these assets (a package's, a collection's) when set.
+    pub only: Option<std::collections::HashSet<i64>>,
+    /// Traits, triangle buckets and size tiers — the ⚑ popover's.
+    pub filter: ContentFilter,
+    pub favorites_only: bool,
+    /// The Trash instead of the library.
+    pub trashed_only: bool,
+    pub sort: LibrarySort,
+    /// Start after this place (the previous page's last).
+    pub after: Option<SortPosition>,
+    pub limit: usize,
+}
+
+/// A page of [`LibraryQuery`].
+#[derive(Debug, Clone)]
+pub struct LibraryPage {
+    pub items: Vec<GridItem>,
+    pub total: usize,
+    /// The last item's place, when more follow.
+    pub next: Option<SortPosition>,
+}
+
+impl Library {
+    /// Filter, sort and keyset-page the snapshot. A page begins strictly after `after` in the
+    /// sort's total order, so a write between two pages — an asset added, starred, tagged — can
+    /// neither repeat an asset nor skip one that was there at the first page.
+    pub fn query(&self, q: &LibraryQuery) -> LibraryPage {
+        let needle = q.text.trim().to_lowercase();
+        let ranks = if needle.is_empty() {
+            None
+        } else if q.ai {
+            self.ai_ranks(&needle)
+                .or_else(|| self.search_ranks(&needle))
+        } else {
+            self.search_ranks(&needle)
+        };
+        let mut matched: Vec<(SortPosition, &Row)> = self
+            .rows
+            .iter()
+            .filter(|r| r.trashed == q.trashed_only)
+            .filter(|r| {
+                q.media_types.is_empty() || r.media_type.is_some_and(|m| q.media_types.contains(&m))
+            })
+            .filter(|r| q.statuses.is_empty() || q.statuses.contains(&r.status))
+            .filter(|r| q.source_ids.is_empty() || q.source_ids.contains(&r.item.source_id))
+            .filter(|r| q.only.as_ref().is_none_or(|s| s.contains(&r.item.asset_id)))
+            .filter(|r| !q.favorites_only || r.item.favorite)
+            .filter(|r| self.keeps(r, Category::All, StatusFilter::All, &q.filter))
+            .filter(|r| needle.is_empty() || self.hits(r, &needle, ranks.as_ref()))
+            .map(|r| {
+                let primary = match q.sort {
+                    LibrarySort::Default => ranks
+                        .as_ref()
+                        .and_then(|m| m.get(&r.item.asset_id))
+                        .map_or(i64::MAX, |&rank| rank as i64),
+                    LibrarySort::Name => 0,
+                    LibrarySort::SizeDesc => -r.item.size_bytes,
+                    LibrarySort::SizeAsc => r.item.size_bytes,
+                    LibrarySort::Tris => r.item.triangles.map_or(i64::MAX, |t| -t),
+                };
+                ((primary, r.search_key.clone(), r.item.asset_id), r)
+            })
+            .collect();
+        matched.sort_by(|a, b| a.0.cmp(&b.0));
+        let total = matched.len();
+        let start = match &q.after {
+            Some(after) => matched.partition_point(|(k, _)| k <= after),
+            None => 0,
+        };
+        let limit = q.limit.max(1);
+        let page: Vec<&(SortPosition, &Row)> = matched[start..].iter().take(limit).collect();
+        let next = (start + page.len() < total)
+            .then(|| page.last().map(|(k, _)| k.clone()))
+            .flatten();
+        LibraryPage {
+            items: page.iter().map(|(_, r)| r.item.clone()).collect(),
+            total,
+            next,
+        }
+    }
+
+    /// Live assets per `media_type` code, in code order.
+    pub fn media_type_counts(&self) -> Vec<(String, usize)> {
+        let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
+        for r in self.live() {
+            *counts.entry(r.item.media_type.as_str()).or_default() += 1;
+        }
+        counts
+            .into_iter()
+            .map(|(k, n)| (k.to_string(), n))
+            .collect()
+    }
+
+    /// The snapshot's row for `asset_id` (live or removed), as the grid has it.
+    pub fn item(&self, asset_id: i64) -> Option<(&GridItem, bool)> {
+        self.rows
+            .iter()
+            .find(|r| r.item.asset_id == asset_id)
+            .map(|r| (&r.item, r.trashed))
+    }
+}
+
 fn serde_id<T: Serialize>(v: &T) -> String {
     serde_json::to_value(v)
         .ok()

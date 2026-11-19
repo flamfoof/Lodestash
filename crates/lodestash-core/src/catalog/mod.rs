@@ -53,7 +53,19 @@ const PKG_WRITE_CHUNK: usize = 500;
 
 /// `record_crawl`'s per-file lookup: is this path already a row of this source? Runs once per
 /// crawled file, so it must be an index search, not a walk of the source (M32, `idx_file_rel_path`).
-const CRAWL_LOOKUP_SQL: &str = "SELECT af.id, af.size_bytes, af.mtime, af.asset_id, a.content_hash
+/// One path's row. A path can hold a row whose file the person deleted (ADR-0027) beside the
+/// asset a different file at that path became; the live one answers.
+const CRAWL_LOOKUP_SQL: &str = "SELECT af.id, af.size_bytes, af.mtime, af.asset_id, a.content_hash,
+            a.file_deleted_at IS NOT NULL
+     FROM asset_file af JOIN asset a ON a.id = af.asset_id
+     WHERE a.source_id = ?1 AND af.rel_path = ?2
+     ORDER BY a.file_deleted_at IS NOT NULL, a.id DESC
+     LIMIT 1";
+
+/// [`CRAWL_LOOKUP_SQL`] before M33, when no row could be a deleted file — what a catalog a
+/// migration test holds at an older version is crawled with.
+const CRAWL_LOOKUP_SQL_PRE_33: &str = "SELECT af.id, af.size_bytes, af.mtime, af.asset_id,
+            a.content_hash, 0
      FROM asset_file af JOIN asset a ON a.id = af.asset_id
      WHERE a.source_id = ?1 AND af.rel_path = ?2";
 
@@ -80,6 +92,8 @@ pub struct CrawlStats {
     pub inserted: usize,
     pub updated: usize,
     pub unchanged: usize,
+    /// Deleted files found again at their own path with their content (ADR-0027): live again.
+    pub revived: usize,
 }
 
 /// Catalog metadata for one `import_source` row — feeds the Settings Sources panel
@@ -434,7 +448,7 @@ impl AppraiseScope {
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 32;
+pub const SCHEMA_VERSION: u32 = 33;
 
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
@@ -689,6 +703,7 @@ impl Catalog {
             (30, MIGRATION_30_EMBEDDING_GENERATION),
             (31, MIGRATION_31_CATALOG_IDENTITY),
             (32, MIGRATION_32_LOOKUP_INDEXES),
+            (33, MIGRATION_33_PROJECT_PREFS),
         ];
 
         for &(version, sql) in migrations {
@@ -968,6 +983,7 @@ impl Catalog {
     ) -> Result<CrawlStats> {
         let now = unix_now();
         let mut stats = CrawlStats::default();
+        let version = self.schema_version()?;
 
         let tx = self
             .conn
@@ -990,8 +1006,13 @@ impl Catalog {
                 }
             }
 
+            let lookup_sql = if version >= 33 {
+                CRAWL_LOOKUP_SQL
+            } else {
+                CRAWL_LOOKUP_SQL_PRE_33
+            };
             let mut lookup = tx
-                .prepare(CRAWL_LOOKUP_SQL)
+                .prepare(lookup_sql)
                 .map_err(|e| CoreError::Catalog(format!("lookup prep: {e}")))?;
 
             for rec in records {
@@ -1001,13 +1022,54 @@ impl Catalog {
                         rec.media_type
                     )));
                 };
-                type Existing = (i64, Option<i64>, Option<i64>, i64, Option<String>);
-                let existing: Option<Existing> = lookup
+                type Existing = (i64, Option<i64>, Option<i64>, i64, Option<String>, bool);
+                let found: Option<Existing> = lookup
                     .query_row(params![source_id, rec.rel_path], |r| {
-                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                        ))
                     })
                     .optional()
                     .map_err(|e| CoreError::Catalog(format!("lookup: {e}")))?;
+                // A deleted file at its own path again (ADR-0027): the same content — the hash
+                // when the crawl read one, else the size-and-mtime gate the crawl itself trusts —
+                // is that asset back from the recycle bin, live with what it had. Anything else
+                // there is a new asset; the deleted row stays as it was.
+                let existing = match found {
+                    Some((file_id, size, mtime, asset_id, recorded, true)) => {
+                        let same = match (&rec.content_hash, &recorded) {
+                            (Some(new), Some(old)) => new == old,
+                            _ => size == Some(rec.size_bytes) && mtime == Some(rec.mtime),
+                        };
+                        if same {
+                            tx.execute(
+                                "UPDATE asset SET deleted_at = NULL, file_deleted_at = NULL,
+                                                  updated_at = ?2
+                                 WHERE id = ?1",
+                                params![asset_id, now],
+                            )
+                            .map_err(|e| CoreError::Catalog(format!("revive: {e}")))?;
+                            tx.execute(
+                                "UPDATE asset_file SET missing = 0 WHERE id = ?1",
+                                params![file_id],
+                            )
+                            .map_err(|e| CoreError::Catalog(format!("revive file: {e}")))?;
+                            stats.revived += 1;
+                            Some((file_id, size, mtime, asset_id, recorded))
+                        } else {
+                            None
+                        }
+                    }
+                    Some((file_id, size, mtime, asset_id, recorded, false)) => {
+                        Some((file_id, size, mtime, asset_id, recorded))
+                    }
+                    None => None,
+                };
 
                 match existing {
                     None => {
@@ -1367,7 +1429,7 @@ impl Catalog {
                 "SELECT af.rel_path, a.id, a.status, a.deleted_at IS NOT NULL, a.rating,
                         a.tri_count, a.width_px, a.height_px, a.duration_ms, a.content_hash
                  FROM asset a JOIN asset_file af ON af.id = a.primary_file_id
-                 WHERE a.source_id = ?1",
+                 WHERE a.source_id = ?1 AND a.file_deleted_at IS NULL",
             )
             .map_err(|e| CoreError::Catalog(format!("assets prep: {e}")))?;
         let rows = stmt
@@ -1402,7 +1464,8 @@ impl Catalog {
                  FROM asset a
                  JOIN asset_file af ON af.id = a.primary_file_id
                  JOIN media_type mt ON mt.id = a.media_type_id
-                 WHERE a.source_id = ?1 AND af.missing = 0 AND a.package_id IS NULL",
+                 WHERE a.source_id = ?1 AND af.missing = 0 AND a.package_id IS NULL
+                   AND a.file_deleted_at IS NULL",
             )
             .map_err(|e| CoreError::Catalog(format!("hydrate prep: {e}")))?;
         let rows = stmt
@@ -1552,8 +1615,11 @@ impl Catalog {
         } else {
             // Only rows that are in the Trash: the count is what callers report and what undo
             // logs, and a row that was never trashed did not change.
+            // A row whose file the person deleted is not in the Trash: only a scan that finds
+            // its content again brings it back (ADR-0027).
             format!(
-                "UPDATE asset SET deleted_at = NULL WHERE id IN ({id_list}) AND deleted_at IS NOT NULL"
+                "UPDATE asset SET deleted_at = NULL WHERE id IN ({id_list}) AND deleted_at IS NOT NULL
+                   AND file_deleted_at IS NULL"
             )
         };
         self.conn
@@ -2230,6 +2296,8 @@ pub struct RelatedAsset {
     /// across packs is exactly what ENGINE-API §5.5 flags, because Unity reassigns GUIDs per
     /// import and the reference will not survive the trip.
     pub same_pack: Option<bool>,
+    /// Where the edge was read from (`unity_meta`, `unity_prefab`, `fbx_binding`, …).
+    pub source: String,
 }
 
 /// M10 — dependency-graph queue (§10). `deps_dirty` is the third drain flag, next to
@@ -2464,6 +2532,21 @@ CREATE INDEX IF NOT EXISTS idx_file_pkgentry
 /// so persisting a crawl was quadratic: 2,000 lookups over a 20k-asset replica took 4.5 s.
 /// `materialize_in_pack_assets` finds each extracted file's entry by `(package_id, pathname)`
 /// (`MATERIALIZE_SQL`) and walked the whole pack's manifest per file. Indexes only — no row changes.
+/// M33 — the Library's operations (v2 plan P3 Task 3.6).
+///
+/// - What the person sets per project (UI-SPEC §16.1–§16.2): the project's colour (its dot in the
+///   switcher and the staging tray) and the destination subfolder under `Assets/` its imports land
+///   in. Both NULL until set: NULL colour is "the UI picks one", NULL subfolder the import default.
+/// - `asset.file_deleted_at` (ADR-0027):
+///   the person deleted the asset's file (to the recycle bin). The row is kept — out of the
+///   library (`deleted_at` is set too) and **not** in the Trash — and a scan that finds the same
+///   content at its path brings it back live ([`Catalog::record_crawl`]).
+const MIGRATION_33_PROJECT_PREFS: &str = "
+ALTER TABLE project ADD COLUMN color TEXT;
+ALTER TABLE project ADD COLUMN dest_subfolder TEXT;
+ALTER TABLE asset ADD COLUMN file_deleted_at INTEGER;
+";
+
 const MIGRATION_32_LOOKUP_INDEXES: &str = "
 CREATE INDEX IF NOT EXISTS idx_file_rel_path ON asset_file(rel_path);
 CREATE INDEX IF NOT EXISTS idx_pkgentry_path ON package_entry(package_id, pathname);
@@ -2763,6 +2846,10 @@ pub struct ProjectRow {
     pub pipeline: Option<String>,
     pub is_active: bool,
     pub last_seen_at: Option<i64>,
+    /// The person's colour for it (M33); `None` until set.
+    pub color: Option<String>,
+    /// Where under `Assets/` its imports land (M33); `None` is the import default.
+    pub dest_subfolder: Option<String>,
 }
 
 /// One asset to record as imported into a project (the durable outcome of the ENGINE-API §5 flow).
@@ -3809,7 +3896,8 @@ impl Catalog {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, name, project_path, unity_version, pipeline, is_active, last_seen_at
+                "SELECT id, name, project_path, unity_version, pipeline, is_active, last_seen_at,
+                        color, dest_subfolder
                    FROM project
                   ORDER BY is_active DESC, last_seen_at DESC, name",
             )
@@ -3824,6 +3912,8 @@ impl Catalog {
                     pipeline: r.get(4)?,
                     is_active: r.get::<_, i64>(5)? != 0,
                     last_seen_at: r.get(6)?,
+                    color: r.get(7)?,
+                    dest_subfolder: r.get(8)?,
                 })
             })
             .map_err(|e| CoreError::Catalog(format!("projects query: {e}")))?;
@@ -5523,7 +5613,7 @@ impl Catalog {
                         CASE WHEN t.id IS NULL THEN NULL
                              WHEN t.package_id IS NOT NULL
                               AND t.package_id = (SELECT package_id FROM asset WHERE id = ?1)
-                             THEN 1 ELSE 0 END
+                             THEN 1 ELSE 0 END, r.source
                    FROM asset_relationship r
                    LEFT JOIN asset t      ON t.id = r.to_asset_id AND t.deleted_at IS NULL
                    LEFT JOIN media_type mt ON mt.id = t.media_type_id
@@ -5532,9 +5622,9 @@ impl Catalog {
                  SELECT 0, r.kind, r.state, r.declared_path, f.id, f.name, mt.code, r.id,
                         CASE WHEN f.package_id IS NOT NULL
                               AND f.package_id = (SELECT package_id FROM asset WHERE id = ?1)
-                             THEN 1 ELSE 0 END
+                             THEN 1 ELSE 0 END, r.source
                    FROM asset_relationship r
-                   JOIN asset f            ON f.id = r.from_asset_id AND f.deleted_at IS NULL
+                   JOIN asset f           ON f.id = r.from_asset_id AND f.deleted_at IS NULL
                    LEFT JOIN media_type mt ON mt.id = f.media_type_id
                   WHERE r.to_asset_id = ?1
                   ORDER BY 1 DESC, 6",
@@ -5552,6 +5642,7 @@ impl Catalog {
                     media_code: r.get(6)?,
                     edge_id: r.get(7)?,
                     same_pack: r.get::<_, Option<i64>>(8)?.map(|n| n == 1),
+                    source: r.get(9)?,
                 })
             })
             .map_err(|e| CoreError::Catalog(format!("related query: {e}")))?;
@@ -6080,10 +6171,20 @@ impl Catalog {
     /// Unknown or soft-deleted ids are dropped rather than erroring — a stale id from a client
     /// is a miss, not a fault.
     pub fn asset_summaries(&self, ids: &[i64]) -> Result<Vec<AssetSummaryRow>> {
+        self.summaries_where(ids, "a.deleted_at IS NULL")
+    }
+
+    /// [`Self::asset_summaries`], removed assets (the Trash) included — what the UI's Trash screen
+    /// and inspector read. A row whose file was deleted is in neither (ADR-0027).
+    pub fn asset_summaries_with_trash(&self, ids: &[i64]) -> Result<Vec<AssetSummaryRow>> {
+        self.summaries_where(ids, "a.file_deleted_at IS NULL")
+    }
+
+    fn summaries_where(&self, ids: &[i64], live: &str) -> Result<Vec<AssetSummaryRow>> {
         let mut found: HashMap<i64, AssetSummaryRow> = HashMap::new();
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT a.id, a.uuid, a.name, mt.code, af.ext, a.status,
                         COALESCE(af.size_bytes, 0),
                         a.package_id, p.name,
@@ -6096,8 +6197,8 @@ impl Catalog {
                  JOIN import_source s  ON s.id = a.source_id
                  JOIN asset_file af    ON af.id = a.primary_file_id
                  LEFT JOIN package p   ON p.id = a.package_id
-                 WHERE a.id = ?1 AND a.deleted_at IS NULL",
-            )
+                 WHERE a.id = ?1 AND {live}"
+            ))
             .map_err(|e| CoreError::Catalog(format!("summary prep: {e}")))?;
         for id in ids {
             let row = stmt
@@ -6629,6 +6730,7 @@ mod browse;
 mod collections;
 mod excludes;
 mod graph;
+mod library_ui;
 mod material_inputs;
 mod moves;
 mod oplog;
@@ -6655,6 +6757,7 @@ mod tests_snapshots;
 mod tests_tagbatch;
 
 pub use browse::{AssetScope, LibraryRow, TagState};
+pub use library_ui::ImportRecordRow;
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
 pub use moves::{Reconciled, SUPERSEDED_DIR};
 pub use prefab::{PrefabBindingRow, PrefabFileScan, LEGACY_PREFAB_SCOPE};

@@ -170,6 +170,9 @@ pub(crate) fn project_json(p: &lodestash_core::catalog::ProjectRow) -> Value {
         "pipeline": p.pipeline,
         "is_active": p.is_active,
         "last_seen_at": p.last_seen_at,
+        // The person's preferences (M33, Task 3.6): additions, null until set.
+        "color": p.color,
+        "dest_subfolder": p.dest_subfolder,
     })
 }
 
