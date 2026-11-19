@@ -46,7 +46,9 @@ truth**. This file is the rule set for working in this repo.
 - **Local-first & private.** Fully functional offline; cloud AI (Claude vision, etc.) is strictly
   opt-in, per-modality. Embeddings stay local.
 - **Non-destructive.** Original asset files and the Unity Asset Store cache are never modified or
-  moved; the catalog only references them.
+  moved; the catalog only references them. The one exception is the person's explicit **Delete**,
+  which moves a file to the OS recycle bin — never a permanent delete, never an agent operation
+  ([ADR-0027](docs/decisions/ADR-0027-remove-and-delete.md)). **Remove** is catalog-only.
 - **MCP ↔ REST are 1:1** for the agent-facing surface (`ENGINE-API.md` §2); add an operation to both
   planes or neither.
 - **Status lifecycle** is `discovered → indexed → identified → confirmed` (`DATA-MODEL.md` §8); the

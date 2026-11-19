@@ -8,7 +8,7 @@
     "setup": "bun install --cwd crates/lodestash-desktop/ui && bun install --cwd web",
     "web:dev": "bun run --cwd web dev",
     "web:build": "bun run --cwd web build",
-    "web:check": "bun run --cwd web check && node scripts/design/check-styles.mjs && node scripts/design/gen-icons.mjs --check",
+    "web:check": "bun run --cwd web check && node scripts/design/check-styles.mjs && node scripts/design/check-imports.mjs && node scripts/design/gen-icons.mjs --check && node scripts/gen-api-types.mjs --check",
     "web:test": "bun run --cwd web test",
     "web:gate": "node web/e2e/gate.mjs",
     "build": "bun run --cwd crates/lodestash-desktop/ui build",
@@ -19,6 +19,8 @@
     "design:check": "node scripts/design/extract-contract.mjs --check",
     "design:tokens": "node scripts/design/check-tokens.mjs",
     "design:test": "node --test \"scripts/design/**/*.test.mjs\"",
+    "api:types": "node scripts/gen-api-types.mjs",
+    "scripts:test": "node --test \"scripts/**/*.test.mjs\"",
     "check-board": "node scripts/check-board.mjs"
   }
 }

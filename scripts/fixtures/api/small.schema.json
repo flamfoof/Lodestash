@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A small protocol for gen-api-types.test.mjs",
+  "$defs": {
+    "MediaType": {
+      "description": "What an asset is.",
+      "type": "string",
+      "enum": ["model_3d", "texture", "audio"]
+    },
+    "Origin": {
+      "oneOf": [
+        { "const": "user", "description": "The person." },
+        { "const": "agent" }
+      ]
+    },
+    "EngineStatus": {
+      "oneOf": [
+        { "type": "object", "properties": { "state": { "type": "string", "const": "ready" } }, "required": ["state"] },
+        {
+          "type": "object",
+          "properties": {
+            "state": { "type": "string", "const": "failed" },
+            "code": { "type": "string" },
+            "message": { "type": "string" }
+          },
+          "required": ["state", "code", "message"]
+        }
+      ]
+    },
+    "Tag": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "namespace": { "type": "string" },
+        "value": { "type": "string" },
+        "confidence": { "type": ["number", "null"], "format": "double", "default": null }
+      },
+      "required": ["namespace", "value"]
+    },
+    "WriteResult": {
+      "description": "What every write answers.\nThe op id is what undo targets.",
+      "type": "object",
+      "properties": {
+        "op_id": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+        "gen": { "type": "integer", "format": "uint64", "minimum": 0 },
+        "changed": { "type": "array", "items": { "type": "integer" } }
+      },
+      "required": ["gen", "changed"]
+    }
+  },
+  "operations": [
+    {
+      "name": "get_asset",
+      "method": "GET",
+      "path": "/v1/assets/{id}",
+      "audience": "agent",
+      "effect": "read",
+      "summary": "Full metadata for one asset.",
+      "bytes": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AssetArgs",
+        "type": "object",
+        "properties": { "id": { "type": "integer", "format": "int64" } },
+        "required": ["id"]
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AssetDetail",
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "media_type": { "$ref": "#/$defs/MediaType" },
+          "tags": { "type": "array", "items": { "$ref": "#/$defs/Tag" } },
+          "stats": { "type": "object", "additionalProperties": { "type": "number" } },
+          "bounds": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }], "items": false },
+          "content-stamp": { "type": ["string", "null"] },
+          "license": { "allOf": [{ "$ref": "#/$defs/Licence" }], "description": "Effective licence." }
+        },
+        "required": ["id", "media_type", "tags"],
+        "$defs": {
+          "Licence": { "type": "string", "enum": ["cc0", "asset_store_eula"] },
+          "Tag": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "namespace": { "type": "string" },
+              "value": { "type": "string" },
+              "confidence": { "type": ["number", "null"], "format": "double", "default": null }
+            },
+            "required": ["namespace", "value"]
+          },
+          "MediaType": {
+            "description": "What an asset is.",
+            "type": "string",
+            "enum": ["model_3d", "texture", "audio"]
+          }
+        }
+      }
+    },
+    {
+      "name": "get_asset_preview",
+      "method": "GET",
+      "path": "/v1/assets/{id}/preview",
+      "audience": "agent",
+      "effect": "read",
+      "summary": "A rendered preview image.",
+      "bytes": true,
+      "input": { "title": "AssetArgs", "type": "object", "properties": { "id": { "type": "integer", "format": "int64" } }, "required": ["id"] },
+      "output": { "title": "FileAnswer", "type": "object" }
+    },
+    {
+      "name": "set_favorite",
+      "method": "POST",
+      "path": "/v1/assets/{id}/favorite",
+      "audience": "ui",
+      "effect": "write",
+      "summary": "Mark or unmark a favourite.",
+      "bytes": false,
+      "input": {
+        "type": "object",
+        "properties": { "id": { "type": "integer" }, "on": { "type": "boolean" } },
+        "required": ["id", "on"]
+      },
+      "output": { "$ref": "#/$defs/WriteResult" }
+    },
+    {
+      "name": "get_server_info",
+      "method": "GET",
+      "path": "/v1/server-info",
+      "audience": "agent",
+      "effect": "read",
+      "summary": "App, schema and API versions.",
+      "bytes": false,
+      "input": { "title": "NoInput", "type": "object" },
+      "output": { "title": "AnyValue" }
+    }
+  ]
+}

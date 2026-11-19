@@ -534,11 +534,15 @@ Grid of collection cards: ⟡ + name + count; strip of up to 5 member thumbs (ty
 
 ## 7. Trash
 
-Catalog-only soft delete (`asset.deleted_at` — DESIGN-GUIDELINES §7 "Trash & restore"). Subtitle:
-*"Removed from the catalog only — files stay on disk. Restore any time."* Table rows: type diamond ·
-name (muted) · `library · pack · stats` (mono) · **↩ Restore**. Empty state: ⊘ *"Trash is empty."*
-Trashed assets leave search, dup groups, and staging everywhere. (Explicit delete-from-disk stays a
-separate danger modal per DESIGN-GUIDELINES §7; not on this screen's happy path.)
+Where **removed** assets wait ([ADR-0027](decisions/ADR-0027-remove-and-delete.md): Remove is the
+catalog-only soft delete, `asset.deleted_at`; Delete moves the file to the OS recycle bin).
+Subtitle: *"Removed from the library — files stay on disk. Restore any time, or delete the file to
+the Recycle Bin."* Table rows: type diamond · name (muted) · `library · pack · stats` (mono) ·
+**↩ Restore** · **Delete file…** (danger outline; absent for an asset inside a package, with the
+reason as the row's tooltip). Empty state: ⊘ *"Trash is empty."* Removed assets leave search, dup
+groups, and staging everywhere, and a rescan does not bring them back. **Delete file…** always
+opens the danger modal (count, "goes to the Recycle Bin", the paths on demand); a deleted asset
+leaves this screen — it comes back from the OS recycle bin, not from here.
 
 ---
 
@@ -848,6 +852,12 @@ Opens when an asset is selected; ✕ / Esc closes.
 `INSPECTOR ‹` label — it never holds 300px open to print an instruction. Selecting anything reopens
 it; the tab reopens it manually (for a pinned read of the last selection). A manual collapse sticks
 until the next selection. *(Replaces the "Select an asset." empty state — ALIGNMENT-AUDIT N5.3.)*
+
+**Resizable (owner decision 2026-11-19).** The open rail's left edge is a drag handle
+(`col-resize`; `←`/`→` move it 16px when the handle has focus; double-click returns to 300px).
+Width is clamped to 260–520px and never lets the grid fall below one card column; it is a
+per-viewer preference that survives a restart. 300px is the default and the width the design
+contract measures. Compare's 460px is a minimum while two are picked, not a second stored width.
 
 **Compare (exactly two picked).** The rail widens to **460px** and shows the two side by side:
 preview over preview, then one stat table with a column each. Rows where the two **differ** are gold

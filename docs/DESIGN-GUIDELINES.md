@@ -546,11 +546,12 @@ preview-pane content above, read-only) without leaving the grid; Space/Esc close
 the next asset. Mirrors OS "quick look" muscle memory.
 
 ### Trash & restore
-Soft delete (`asset.deleted_at`, [`DATA-MODEL.md`](DATA-MODEL.md) §8) surfaces as a **Trash** view in
-the sidebar. **Move to Trash** removes an asset from the catalog views (recoverable); **Restore**
-returns it. A separate, explicit **Delete file from disk** is a danger-accent modal — rare, and it
-breaks the non-destructive default, so warn clearly. Emptying Trash purges catalog rows only, never
-originals unless the on-disk delete was explicitly chosen.
+Two verbs, and only two ([ADR-0027](decisions/ADR-0027-remove-and-delete.md)). **Remove** is the
+soft delete (`asset.deleted_at`, [`DATA-MODEL.md`](DATA-MODEL.md) §8): the asset leaves every
+catalog view, a rescan does not bring it back, and it waits in the **Trash** view in the sidebar,
+where **Restore** returns it. **Delete file…** is a danger-accent modal that moves the file to the
+OS recycle bin — never a permanent delete — so the copy says where the file goes and that the
+recycle bin is where it comes back from. There is no "Empty Trash": a removed asset costs a row.
 
 ### Settings / Preferences
 A scrollable screen (max content width ≈ 760px, section cards on `--ls-surface`, `--r-lg` radius,

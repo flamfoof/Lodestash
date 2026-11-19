@@ -732,8 +732,12 @@ ALTER TABLE asset ADD COLUMN license_url TEXT;
   still discards the base for both.) A project root that does not resolve refuses the undo whole.
   The records are forgotten only when no file was left behind; a batch that could not finish
   stays listed.
-**Delete from disk is the one destructive exception.** The catalog is otherwise non-destructive —
-Trash is a soft delete and originals are never touched. Undo of a trash/untrash flips back only the
+**Delete is the one destructive exception, and it is recoverable**
+([ADR-0027](decisions/ADR-0027-remove-and-delete.md), 2026-11-19): it moves the file to the OS
+recycle bin and never unlinks it; a file put back there is found by the next scan as the same
+asset. *(Until P3 Task 3.6 lands the engine still unlinks — the paragraphs below describe the
+fences, which do not change.)* The catalog is otherwise non-destructive —
+Trash (the UI's **Remove**) is a soft delete and originals are never touched. Undo of a trash/untrash flips back only the
 assets that toggle changed: `Catalog::set_trashed_recorded` applies it and logs the changed ids in
 one transaction, so trashing a selection that held an already-trashed asset never restores that one. The Settings danger flow may permanently
 remove a file, and it is fenced: an explicit confirmation modal naming the file count, a guard that

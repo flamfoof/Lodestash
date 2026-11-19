@@ -197,6 +197,41 @@ tab — their screens' tasks (P7).
 backoff), `web/src/api/media.ts` (URL builders for `/v1/assets/{id}/…`). No other module calls
 `fetch` (lint rule in `check-styles.mjs`' sibling `check-imports.mjs`).
 
+- [x] Vitest (fake fetch, fake `EventSource`; no network): an envelope becomes a typed `ApiError`
+  with its policy; network, bare 5xx, non-JSON and aborted failures are typed too; the generation
+  header is read; an input is put on the wire as `lodestash-protocol`'s `wire.rs` does; the feed
+  surfaces `status`/`changed`, backs off and says a later open is a reconnect
+- [x] `node --test scripts/gen-api-types.test.mjs`: a hand-written schema maps to the expected
+  TypeScript, which type-checks (and a wrong field does not); refused keywords name their path
+- [x] `check-imports.mjs` flags a seeded `fetch` and passes on `web/src`; it and
+  `gen-api-types.mjs --check` run in `bun run web:check`
+- [x] Commit `feat(web): the API client, the change feed, and types generated from the catalog`
+
+*As built (2026-11-19):* `web/src/api/{client,wire,events,media,generated}.ts`.
+`createClient({fetch?, base?, operations?}) → Client` with `request(method, path, {signal, query?,
+body?, bytes?})`, `call(name, input, {signal})` (typed by `generated.ts`) and `callByName` (the
+seam for an operation the generated table does not have yet); each answers `Answer<T> = {data, gen,
+status}`. The signal is a **required** option. `ApiError {code, message, status, kind, detail,
+policy}` — `kind` is `envelope | http | network | decode | aborted | client` (`client`: refused
+before sending — the wire rule, an unknown operation); `policyFor` is the one map: `inline` for
+input refusals (`invalid`, `invalid_argument`, `path_traversal`, …), `blocking` for
+`unauthorized`, `misdirected_request`, `forbidden_origin`, `unavailable` and no answer at all,
+`none` for an abort, `toast` otherwise. `wire.ts` is the TypeScript twin of `wire.rs` (path
+binding, sorted repeated-key query, fixed `?mode=` query). `connectFeed` closes the `EventSource` on
+error and reconnects itself (500 ms doubling to 15 s, reset by an open) — the browser's retry
+ignores a backoff and gives up on a 401; `EventSource` hides comments, so the 15 s heartbeat cannot
+be watched from here. `media` builds `thumb`, `preview(kind?)`, `mesh`, `slotTexture`, `file` (Task
+3.4 serves them). **Generated types:** `scripts/gen-api-types.mjs` reads a document of `$defs` and
+`operations[{name, method, path, audience, effect, summary, bytes, input, output}]` (each schema as
+schemars writes it, 2020-12), merges every `$defs`, names a root by its `title`, and writes the
+types plus `Operations`, `OPERATIONS` (as data) and `OpInput`/`OpOutput`. It refuses `not`,
+`if/then/else`, `dependentSchemas`, dynamic and non-local `$ref` rather than widen them; validation
+keywords are ignored. **The app does not export `protocol.schema.json` yet** (P3 Task 3.6), so
+`generated.ts` is generated from `scripts/fixtures/api/catalog-1ae66c8.schema.json`, dumped from
+`OPERATIONS` at 1ae66c8 in that format (every output is still `serde_json::Value`, so answers are
+`unknown`); once the export exists at `crates/lodestash-protocol/protocol.schema.json`, `--check`
+fails until the file is regenerated from it. The test doubles are `web/src/api/test/fakes.ts`.
+
 ### Task 6.7: Resource cache and mutations
 
 `web/src/data/query.svelte.ts`: key → `{ data, error, status, gen }`; dedupe in-flight; abort and
@@ -204,6 +239,45 @@ discard superseded responses; invalidate by tag on SSE `changed`; refetch only a
 `web/src/data/mutations.ts`: each mutation declares the tags it invalidates and returns the op id;
 undo/redo address that id. Vitest covers: dedupe; a late response for an old key is discarded; an
 SSE event refetches an active resource and not an inactive one; undo sends the returned op id.
+
+- [x] Vitest: dedupe; a late answer for a key the view left is discarded (and its request aborted);
+  a superseded answer of the same key is dropped; an older generation never overwrites a newer
+  one; `changed` refetches a shown resource and only marks a hidden one; a resource already at the
+  event's generation is left alone; jobs/config invalidate by tag; a feed reconnect re-validates;
+  inline errors stay on the resource, toast ones are reported; undo sends the op id the person's
+  write returned while an agent's op is newer; a component (`data/test/TagChips.svelte`) never
+  renders the pre-write tags after its own write — neither from a read in flight nor from a read
+  answered late with an older generation (review U3)
+- [x] Each guard is load-bearing: removing the sequence check, the generation check, the floor,
+  active-only refetch, dedupe, the reconnect re-validation or the abort on release fails a test
+- [x] Commit `feat(web): the resource cache and mutations, kept current by the change feed`
+
+*As built (2026-11-19):* `web/src/data/{query.svelte,resources,mutations,live}.ts` (the spec's
+`resources/*` is one `resources.ts` until screens add their own). **Cache:** `new QueryCache({report?,
+keepInactive?})`; `resource(spec)` (get-or-create, fetches nothing), `acquire(res) → release`,
+`fetch(spec)`, `invalidate(tags, {gen?})`, `applyChanged(event)`, `revalidateActive()`. A
+`ResourceSpec<T>` is `{key, tags, load(signal) → Promise<Answer<T>>}`; `opResource(client, name,
+input, tags)` derives one from a catalog operation (key: name + key-sorted JSON). Components read
+`useResource(cache, () => spec | null)` — getters over the resource of the moment (`data, error,
+status, gen, fetching, stale, refetch`), acquired in an `$effect` and released when the key changes.
+**Staleness:** every fetch aborts the previous one and takes a sequence number — only the latest
+request's answer lands; releasing the last viewer aborts its request; an answer whose
+`X-Lodestash-Gen` is below the resource's is dropped; a write's generation is a **floor** — a catalog
+read below it is re-read (twice, then `stale_read`), never shown, and a catalog resource already at
+or above it is not refetched. `applyChanged` invalidates a domain whose generation moved past the
+last seen (the first event invalidates all three). `connectLive(cache, {status, …})` re-validates on
+**every** open, not only reconnects: a first open may follow reads made before the feed listened
+(the app should connect before it mounts, so that set is usually empty), and a reconnect also
+forgets generations (the app may have restarted, which resets them). **Mutations:** `new
+Mutations(cache, transport, {report?})`; `run(spec, input) → {opId, gen, data}` resolves after the
+shown resources of `spec.invalidates` (required) re-read; `undo(opId = this person's latest)` and
+`redo` send that id, and invalidate what the original write did; `undoTarget`/`redoTarget` are
+reactive. `opMutation(client, name, tags)` and `opUndo(client)` (`undo`/`redo` operations taking
+`{op_id}` — Task 3.6's names, assumed) reach the UI operations through `callByName` until
+`generated.ts` has them. Failures are thrown as `ApiError`; toast and blocking ones also go to the
+`report` sink, so a caller handles only `inline`. Not built: optimistic updates, a toast store
+(the sink is wired in 6.8), holding a scrolled grid still while an agent's change arrives
+(ADR-0016's origins are passed through, unused).
 
 ### Task 6.8: Fixture catalog and the app gate
 
