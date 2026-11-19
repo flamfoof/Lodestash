@@ -150,6 +150,8 @@ export interface ProjectRef {
   engine: string;
   /** Destination folder inside the project. */
   dest: string;
+  /** The project's own colour — its dot in the switcher and the staging tray (UI-SPEC §16.1). */
+  color?: string;
 }
 
 /** Settings → file-size labels (UI-SPEC §11.4): the KB boundaries of M, L and XL. */

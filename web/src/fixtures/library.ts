@@ -70,7 +70,17 @@ type PackKey = keyof typeof PACKS;
 
 export const PACKAGES: PackageRef[] = Object.values(PACKS).map(({ id, name }) => ({ id, name }));
 
-export const PROJECT: ProjectRef = { id: 1, name: "MyRPG", engine: "Unity 6", dest: "Assets/Imported/" };
+export const PROJECT: ProjectRef = { id: 1, name: "MyRPG", engine: "Unity 6", dest: "Assets/Imported/", color: "var(--ls-success)" };
+
+/**
+ * How many files an import of `staged` would copy: each pick and what it links to, minus missing
+ * links (UI-SPEC §16.2). The engine answers this for the real tray; this is the prototype's sum.
+ */
+export function stagedFileCount(staged: readonly AssetDetail[]): { files: number; missing: number } {
+  const links = staged.flatMap((a) => a.links);
+  const missing = links.filter((l) => l.state === "missing").length;
+  return { files: staged.length + links.length - missing, missing };
+}
 
 export const SIZE_THRESHOLDS: SizeThresholds = { m: 1024, l: 4096, xl: 8192 };
 

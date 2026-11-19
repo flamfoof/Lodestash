@@ -84,6 +84,7 @@ const PAGES = [
   screen("quicklook", "#quicklook", "quicklook"),
   screen("quicklook-sound", "#quicklook-sound", "quicklook+sound"),
   screen("quicklook-image", "#quicklook-image", "quicklook+image"),
+  screen("staging", "#staging", "staging"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */
@@ -100,9 +101,7 @@ const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).ma
  * start here and leave when its specimen page exists (the plan is
  * docs/superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).
  */
-const DEFERRED = {
-  staging: defer("staging", "gallery.html#staging — plan P7b Task 7b.6"),
-};
+const DEFERRED = {};
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 
 // ---- run ----

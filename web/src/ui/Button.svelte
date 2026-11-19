@@ -155,6 +155,14 @@
     border-radius: var(--r-4);
   }
 
+  /* A label longer than its column is cut, not spilled (a long project name in "Import all → …"). */
+  .block .label,
+  .block-sm .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .block {
     padding: var(--space-8) 0;
     font-size: var(--fs-13);

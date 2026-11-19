@@ -33,6 +33,8 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#quicklook": { quickLook: 1 },
   "#quicklook-sound": { quickLook: 8 },
   "#quicklook-image": { quickLook: 13 },
+  // `staging`: two models and a sound staged — the tray
+  "#staging": { staged: [1, 2, 8] },
 };
 
 // `#shell` is the frame alone; anything else that is not a Library page is the primitive sheet.

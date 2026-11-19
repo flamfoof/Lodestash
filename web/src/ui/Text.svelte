@@ -8,6 +8,9 @@
    * - `label` — a result count beside a toolbar ("19 assets · all libraries"): 12 px, muted;
    * - `selection` — how many are picked, in the bulk bar ("3 selected"): 12 px, bright gold, bold;
    * - `hint` — a keyboard hint in a toolbar: 11 px, dim;
+   * - `count` — how many, in mono figures beside a title ("3 assets"): 11 px, muted;
+   * - `prefix` — what a field's value is appended to ("→ MyRPG /"): 11 px, muted, one line, cut
+   *   with an ellipsis when the name is long;
    * - `note` — a line under a group ("quick-tag from your trait library"): 10 px, dim;
    * - `empty` — what a group says when it has nothing ("No traits yet — run Identify."): italic;
    * - `nothing` — the same for a list a search narrowed to nothing ("No traits match."): 11 px;
@@ -22,7 +25,7 @@
     children,
     ...rest
   }: HTMLAttributes<HTMLSpanElement> & {
-    variant?: "label" | "selection" | "hint" | "note" | "empty" | "nothing" | "warning" | "caption";
+    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "empty" | "nothing" | "warning" | "caption";
     center?: boolean;
     children: Snippet;
   } = $props();
@@ -46,6 +49,22 @@
   .hint {
     font-size: var(--fs-11);
     color: var(--ls-text-dim);
+    white-space: nowrap;
+  }
+
+  .count {
+    font-family: var(--ff-mono);
+    font-size: var(--fs-11);
+    color: var(--ls-text-muted);
+    white-space: nowrap;
+  }
+
+  .prefix {
+    max-width: var(--field-prefix-max-w);
+    font-size: var(--fs-11);
+    color: var(--ls-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 

@@ -10,6 +10,7 @@
     ContextMenu,
     Dialog,
     Divider,
+    DotLabel,
     EmptyState,
     FilterChip,
     FilterToken,
@@ -56,6 +57,7 @@
     Toolbar,
     tooltip,
     TraitChip,
+    Tray,
     TreeRow,
     Waveform,
     TypeMark,
@@ -402,6 +404,37 @@
   </section>
 
   <section>
+    <h2>Staging tray</h2>
+    <!-- The tray docks to the window's corner; this slot is its window here (a transformed box
+         contains a fixed child). Drawn as ADR-0010's project-less tray: no dot, no destination,
+         Import disabled with the reason. The project's form is gallery.html#staging. -->
+    <div class="row top">
+      <div class="dock">
+        <Tray title="Staging" icon="action-stage" iconBox="8">
+          {#snippet meta()}<Text variant="count">2 assets</Text>{/snippet}
+          {#snippet action()}<TextLink tone="dim" hover="danger" size="11">clear</TextLink>{/snippet}
+          <div class="stack">
+            <span class="row tight">
+              <Thumb size="tile" tone="model" />
+              <Thumb size="tile" tone="sound"><TypeMark tone="sound" size="lg" /></Thumb>
+            </span>
+            <Text variant="note">2 picks → 7 files incl. materials &amp; textures</Text>
+            <span class="pair">
+              <Button variant="primary" size="block" disabled title="No project is connected — Export to folder works without one">Import all</Button>
+              <Button icon="download" iconBox="10">Export to folder…</Button>
+            </span>
+          </div>
+        </Tray>
+      </div>
+      <div class="stack narrow">
+        <DotLabel label="MyRPG" dot="var(--ls-success)" />
+        <span class="clip"><DotLabel label="A project with a name far too long for the tray's head" /></span>
+        <span class="row tight"><Text variant="prefix">→ A long project name /</Text><Text variant="count">3 assets</Text></span>
+      </div>
+    </div>
+  </section>
+
+  <section>
     <h2>Inspector parts</h2>
     <div class="row top">
       <div class="panel-slot">
@@ -687,6 +720,18 @@
     flex-direction: column;
     gap: var(--space-22);
     width: var(--quicklook-stage-w);
+  }
+
+  .dock {
+    position: relative;
+    width: calc(var(--tray-w) + var(--space-80));
+    height: calc(var(--tray-w) * 0.75);
+    transform: translateZ(0);
+  }
+
+  .clip {
+    display: flex;
+    width: var(--field-prefix-max-w);
   }
 
   .context-target {

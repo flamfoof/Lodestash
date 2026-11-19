@@ -8,8 +8,9 @@
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, passes, traitCounts, type LibraryFilters } from "../features/filters/filters";
   import Inspector from "../features/inspector/Inspector.svelte";
+  import StagingTray from "../features/staging/StagingTray.svelte";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
-  import { ASSETS, COLLECTIONS, PROJECT, SIZE_THRESHOLDS, TRAITS, shellData, wavePeaks } from "../fixtures/library";
+  import { ASSETS, COLLECTIONS, PROJECT, SIZE_THRESHOLDS, TRAITS, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
   import type { Playback } from "../state/playback";
   import { Selection } from "../state/selection.svelte";
@@ -21,7 +22,8 @@
    * state (gallery/main.ts lists them): `#library`, `#library-inspector` (the first asset
    * selected), `#library-filters` (⚑ open with rock ∧ ≤ 1k ∧ M chosen), `#library-picks` (three
    * cards picked: the bulk bar), `#library-list` (the ☰ stop), `#quicklook`,
-   * `#quicklook-sound` and `#quicklook-image` (Quick Look on a model, a sound, an image).
+   * `#quicklook-sound` and `#quicklook-image` (Quick Look on a model, a sound, an image),
+   * `#staging` (two models and a sound staged: the tray).
    *
    * This is the only owner of data on the page: it stands in for the resource cache, the library
    * query and the mutation layer of plan P6b. Intents change its copy of the fixture, and the
@@ -35,6 +37,7 @@
     layout = "grid",
     quickLook: startQuickLook = null,
     open = null,
+    staged = [],
   }: {
     /** The asset Quick Look shows when the page loads (it is selected too, as its ⤢ would). */
     quickLook?: number | null;
@@ -46,6 +49,8 @@
     filters?: LibraryFilters;
     /** Assets picked for bulk actions when the page loads. */
     picks?: readonly number[];
+    /** Assets in the staging tray when the page loads. */
+    staged?: readonly number[];
     /** An overlay to open once the page is up, the way a person would. */
     open?: "filters" | null;
   } = $props();
@@ -57,7 +62,9 @@
     for (const id of picks) selection.toggle(id);
   });
 
-  let assets = $state<AssetDetail[]>(ASSETS.map((a) => ({ ...a })));
+  let assets = $state<AssetDetail[]>(untrack(() => ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id) }))));
+  // The active project, with the destination the tray edits (UI-SPEC §16.2: persisted per project).
+  let project = $state({ ...PROJECT });
   let shell = $state<ShellData>(shellData());
   let view = $state<LibraryView>(untrack(() => ({ ...DEFAULT_VIEW, layout })));
   let filters = $state<LibraryFilters>(untrack(() => startFilters));
@@ -160,6 +167,11 @@
 
   const peeked = $derived(assets.find((a) => a.id === quickLook) ?? null);
 
+  // The tray's members and what an import of them would copy: the engine's answers (ENGINE-API
+  // §6 `list_staged`, the dependency closure) — here, the fixture's.
+  const stagedAssets = $derived(assets.filter((a) => a.staged));
+  const closure = $derived(stagedFileCount(stagedAssets));
+
   function carryOut(intent: AssetIntent) {
     const hit = (a: AssetDetail) => intent.ids.includes(a.id);
     if (intent.action === "quick-look") {
@@ -173,6 +185,11 @@
       say(intent.on ? "★ Added to Favorites" : "Removed from Favorites");
     } else if (intent.action === "stage") {
       assets = assets.map((a) => (hit(a) ? { ...a, staged: intent.on ?? !a.staged } : a));
+    } else if (intent.action === "import") {
+      const n = intent.ids.length;
+      say(`Import ${n} ${n === 1 ? "asset" : "assets"} + linked files → ${project.name}/${project.dest}`);
+    } else if (intent.action === "export") {
+      say(`Export ${intent.ids.length} to a folder — the folder dialog opens in the app`);
     } else if (intent.action === "trash") {
       assets = assets.filter((a) => !hit(a));
       say(`Moved ${intent.ids.length} to Trash`);
@@ -196,7 +213,7 @@
       asset={inspected}
       collections={COLLECTIONS}
       traits={TRAITS}
-      project={PROJECT}
+      {project}
       anchored
       onintent={carryOut}
       onclose={() => (selection.lead = null)}
@@ -231,7 +248,7 @@
     {constraints}
     favoriteCount={assets.filter((a) => a.favorite).length}
     {selection}
-    project={PROJECT}
+    {project}
     traits={TRAITS}
     thresholds={SIZE_THRESHOLDS}
     {quickLook}
@@ -250,6 +267,15 @@
     onsearchtag={(tag) => (shell.query = tag)}
   />
 </Shell>
+
+<StagingTray
+  items={stagedAssets}
+  fileCount={closure.files}
+  missing={closure.missing}
+  {project}
+  onintent={carryOut}
+  ondest={(dest) => (project = { ...project, dest })}
+/>
 
 {#if said}
   <div class="said">

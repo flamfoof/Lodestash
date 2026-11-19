@@ -9,14 +9,15 @@
   /**
    * The small diamond before an asset's name, in its type's colour. `label` names the type for
    * assistive technology ("Model") — the colour never carries it alone.
-   * `sm` is the card's 8 px mark, `md` the inspector's 9 px one.
+   * `sm` is the card's 8 px mark, `md` the inspector's 9 px one, `lg` the 10 px one that stands in
+   * for a picture in a staging tile.
    */
   let {
     tone,
     size = "sm",
     label,
     ...rest
-  }: HTMLAttributes<HTMLSpanElement> & { tone: TypeTone; size?: "sm" | "md"; label?: string } = $props();
+  }: HTMLAttributes<HTMLSpanElement> & { tone: TypeTone; size?: "sm" | "md" | "lg"; label?: string } = $props();
 </script>
 
 <span class="mark {tone} {size}" role={label ? "img" : undefined} aria-label={label} title={label} {...rest}></span>
@@ -37,6 +38,11 @@
   .md {
     width: var(--space-9);
     height: var(--space-9);
+  }
+
+  .lg {
+    width: var(--space-10);
+    height: var(--space-10);
   }
 
   .model {

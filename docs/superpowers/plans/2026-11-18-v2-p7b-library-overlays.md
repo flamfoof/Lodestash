@@ -283,12 +283,45 @@ specimen, the gate.
   <project>**, its caption, **⤓ Export to folder…**. Props `items`, `fileCount`, `project`; events
   `onintent`, `ondest`. Not rendered when nothing is staged.
 - `staging.ts` (pure): `dependencyLine(picks, files)`.
-- [ ] Vitest: the count follows the items; staging and unstaging through `actions.ts` intents adds
+- [x] Vitest: the count follows the items; staging and unstaging through `actions.ts` intents adds
   and removes a tile; `clear` emits one unstage intent for every item; Import all is disabled
   without a project and Export is not
-- [ ] Gate: `#staging` passes every `staging` anchor with positions or has a DEVIATIONS row;
+- [x] Gate: `#staging` passes every `staging` anchor with positions or has a DEVIATIONS row;
   `DEFERRED` is empty again
-- [ ] Commit `feat(web): the staging tray`
+- [x] Commit `feat(web): the staging tray`
+
+*As built:* 16/16 `staging` anchors with positions (`card.stage.on` included — the staged card's
+button now carries that anchor). One measured exemption: `staging.import` `w`, because **⤓ Export to
+folder…** shares the primary's row (UI-SPEC §16.2: it "sits beside Import rather than behind a
+menu"); putting it on a row of its own would have moved every anchor in a tray docked by its bottom
+edge. One row for what is not measured: the project-less tray (ADR-0010). `DEFERRED` is empty.
+
+- **New primitives** `Tray` (the dock: fixed bottom-right on `--z-tray`, between the page and every
+  overlay; an `<aside>` named by its title) and `DotLabel` (a name behind its own dot). `TypeMark`
+  has `lg` (the 10 px mark a sound's tile holds); `Text` has `count` and `prefix`; `Button`'s block
+  sizes cut a long label with an ellipsis ("Import all → <a long project name>"). `Thumb`'s `tile`
+  came with Quick Look; `TextLink` needed nothing new. Metrics `--tray-w`, `--field-prefix-max-w`.
+- **The tray holds nothing.** `items` are the staged assets; `fileCount` and `missing` are props (the
+  dependency closure is the engine's); every button asks `actions.ts`: **clear** is the `stage`
+  toggle on a fully staged set — one intent, `on: false`, every id. A missing link adds the §13.6
+  warning line ("N missing links will be skipped"); the line only claims "incl. materials &
+  textures" when the closure is larger than the picks.
+- **`ProjectRef.color`** — the project's own dot colour (UI-SPEC §0.4 item 6, §16.1). Optional; the
+  dot is the dim neutral without it.
+- **Keys and focus: a dock, not an overlay.** It pushes no keymap scope and traps nothing — the page's
+  keys keep their rules (none fire while typing in the destination field). It lives in the app root,
+  so a modal makes it inert with the page. What it shares with the overlays is focus return:
+  **Escape** inside it hands focus back to where it came from (and does not reach the page's own
+  Escape, which would clear the selection), and when it disappears with focus inside — the last pick
+  unstaged — focus goes back there rather than to the document. Both proved by tests that fail with
+  the restore removed.
+- **The specimen** (`gallery.html#staging`) stages Beaver_LowPoly, Rock_Mossy_03 and rock_pickup_01
+  at load instead of clicking "+ stage" three times, so there are no toasts to wait out. Its tray
+  lists staged assets in page order; the prototype's, in the order they were staged — the same here,
+  and `GET /v1/stage`'s order once wired. The gallery sheet draws the project-less tray, docked into
+  a transformed box.
+- Tests: `staging.test.ts` (the lines and the fixture's closure), `StagingTray.svelte.test.ts` (13,
+  with the test as the owner of the data).
 
 ### Task 7b.7: Reconcile the docs
 
