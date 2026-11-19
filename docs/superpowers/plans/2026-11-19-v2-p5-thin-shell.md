@@ -78,19 +78,43 @@ made sticky or the preference becomes a `/v1` setting (listed under Gaps).
   a clean exit only while it names this pid.
 - Window: 1440×900, floor 900×600 (ADR-0009), created in code (`tauri.conf.json` lists none).
 
-- [ ] Unit tests: the session URL (engine and dev origin); a logged URL never carries the code;
+- [x] Unit tests: the session URL (engine and dev origin); a logged URL never carries the code;
   the gate (own page on each platform's asset origin; nothing before `open`; the opened origin;
   other port / `localhost` vs `127.0.0.1` / https / user-info / look-alike hosts / `file:` /
   `data:` / `javascript:` refused; only a loopback `http` origin can be opened); every non-ready
   status has a notice and `Ready` has none; a notice round-trips through the query; the profile
   rule; the flags; `has_ui`; the dev port and the env name match `web/vite.config.ts`;
   `scripts/dev-proxy.test.mjs` for the origin translation
-- [ ] `crates/lodestash-desktop/tests/serve.rs` and the MCP launch/e2e tests pass unchanged
-- [ ] Spawned-window smoke tests (`tests/window.rs`, `#[ignore]` — they open a real window, on
+- [x] `crates/lodestash-desktop/tests/serve.rs` and the MCP launch/e2e tests pass unchanged
+- [x] Spawned-window smoke tests (`tests/window.rs`, `#[ignore]` — they open a real window, on
   temp dirs under every override, and the test ends the process): a ready start lands on the UI
   through `/session`; a held catalog shows the notice and leaves the owner's handshake alone; a
   page that tries to leave the origin is refused
-- [ ] Commit `feat(desktop): the window is a client of the engine's own server`
+- [x] Commit `feat(desktop): the window is a client of the engine's own server`
+
+*As built (2026-11-19):* `window.rs`, `landing.rs`, `boot.rs`, `shell/{index.html,status.css,
+status.js}`; `ServerState::has_ui` / `UiSource::has_index` in `lodestash-api`. The commands and
+`protocol.rs` could not outlive `lib.rs`'s rewrite, so they went in this commit and Task 5.2's
+commit removed `ui/` and what only it used. Found by the window tests, not by reading:
+
+- **A window asked for its URL before its first navigation answers `about:blank`**, so a notice
+  shown early (a held catalog fails within milliseconds) was built on the wrong page and refused
+  by the gate. The shell page's origin is now stated (`landing::SHELL_ORIGIN`:
+  `http://tauri.localhost` on Windows, `tauri://localhost` elsewhere), not read back.
+- The shell sees its window only through what it logs — the page that finished loading (query
+  removed, so the one-time code is never logged) and the page's title. The shell page sets its
+  title from the notice, which is how a test knows the page rendered.
+- **Exercised:** the three window tests ran on Windows 11 / WebView2 — a ready start (shell page →
+  `/session` → the fixture UI at the engine's origin, `/v1/status` ready, the handshake naming the
+  window's pid, no code in the log), a held catalog (the notice; the owner's handshake byte-equal
+  afterwards), and a page setting `location.href` to another site (refused, never loaded). The
+  proxy rule ran against a real `--serve` engine through a real Vite: a write from the dev
+  server's origin `200`; from another site, another local port, or with no `Origin` `403`; the same
+  dev-origin write sent straight to the engine `403` (the server check is as it was).
+- **Not exercised:** the single-instance focus (it applies only to the person's own profile, which
+  no test may use); the debug window's own Vite spawn (`devserver::start` — its pieces are the
+  proxy and the port test); macOS and Linux; `Migrating` and the `ui_missing` / `api_unavailable`
+  notices on screen (their words and URLs are unit-tested).
 
 ### Task 5.2: Delete the commands, the scheme and the old UI
 
@@ -107,10 +131,24 @@ made sticky or the preference becomes a `/v1` setting (listed under Gaps).
   `config_unreadable` test that read `ui/src/App.svelte`.
 - Tests that covered only deleted code are deleted and listed in the report; no gate is weakened.
 
-- [ ] `grep -rn "tauri::command" crates` is empty; no `register_uri_scheme_protocol`; no
+- [x] `grep -rn "tauri::command" crates` is empty; no `register_uri_scheme_protocol`; no
   `invoke_handler`
-- [ ] `cargo test --workspace`, clippy, fmt; `bun run design:tokens`, `design:check`, `design:test`
-- [ ] Commit `refactor(desktop)!: no commands, no lodestash://, no ui/ — the shell is a window`
+- [x] `cargo test --workspace`, clippy, fmt; `bun run design:tokens`, `design:check`, `design:test`
+- [x] Commit `refactor(desktop)!: no commands, no lodestash://, no ui/ — the shell is a window`
+
+*As built (2026-11-19):* deleted — **108** `#[tauri::command]`s and `generate_handler!`
+(`lib.rs` 2,083 → 58 lines), the `lodestash://` handler (`protocol.rs`, 398 lines, five routes),
+`capabilities/default.json`, the `ls:changed` event bridge, and `ui/` (63 files, about 26,200
+lines). Tests that went because their subject did: `protocol.rs`
+`the_route_comes_from_the_path_whatever_the_host_is` (the route parser of the deleted scheme; the
+byte routes are covered by `crates/lodestash-api/tests/bytes.rs`), `devserver.rs`
+`dev_url_matches_tauri_conf` (there is no `devUrl`; replaced by two tests against
+`web/vite.config.ts`), the old UI's own e2e suite (`ui/e2e/`, which drove the person's real app
+over CDP), `check-tokens.test.mjs` "a legacy token does not satisfy a drawn value" (the `legacy`
+block is gone), and the second half of the engine's `config_unreadable` test, which read
+`ui/src/App.svelte` (the first half stays as `an_unreadable_config_is_in_the_report`).
+`ALIGNMENT-AUDIT.md` — an audit of the deleted UI, already retired by ADR-0023 — carries the
+doc checker's `historical` marker; `KANBAN-SVELTE.md` says it is a record.
 
 ### Task 5.3: Root scripts and the run guide
 
@@ -120,9 +158,12 @@ made sticky or the preference becomes a `/v1` setting (listed under Gaps).
 - `setup` installs `web/`; `build` builds `web/`; `check` is `web:check`; `e2e` is the web gate.
   `dev` runs the debug app (which starts Vite itself — only the app knows the engine's port);
   `dev:release` builds `web/` then runs the release app, which embeds it.
-- [ ] Each script runs and means what its name says; the README describes the three modes, the
+- [x] Each script runs and means what its name says; the README describes the three modes, the
   overrides and how to run the window on a fixture profile
-- [ ] Commit `chore: root scripts and the run guide point at web/`
+- [x] Commit `chore: root scripts and the run guide point at web/`
+
+*As built:* in Task 5.2's commit — the scripts named a directory that commit deletes.
+`scripts/dev.mjs` no longer starts Vite (the debug app does, once it has a port).
 
 ### Task 5.4: Docs agree
 
@@ -132,7 +173,7 @@ the old viewer and e2e as current), `ARCHITECTURE.md` where it names the shell, 
 (V2-P5, and cards this makes false), `docs/design` notes that say the legacy tokens still exist.
 `node scripts/check-docs.mjs`, `node scripts/check-board.mjs`.
 
-- [ ] Commit `docs: the shell as built`
+- [x] Commit `docs: the shell as built`
 
 ### Task 5.5: Gates and the rewrite plan's P5 entry
 
