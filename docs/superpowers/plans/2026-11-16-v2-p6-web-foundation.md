@@ -197,6 +197,41 @@ tab — their screens' tasks (P7).
 backoff), `web/src/api/media.ts` (URL builders for `/v1/assets/{id}/…`). No other module calls
 `fetch` (lint rule in `check-styles.mjs`' sibling `check-imports.mjs`).
 
+- [x] Vitest (fake fetch, fake `EventSource`; no network): an envelope becomes a typed `ApiError`
+  with its policy; network, bare 5xx, non-JSON and aborted failures are typed too; the generation
+  header is read; an input is put on the wire as `lodestash-protocol`'s `wire.rs` does; the feed
+  surfaces `status`/`changed`, backs off and says a later open is a reconnect
+- [x] `node --test scripts/gen-api-types.test.mjs`: a hand-written schema maps to the expected
+  TypeScript, which type-checks (and a wrong field does not); refused keywords name their path
+- [x] `check-imports.mjs` flags a seeded `fetch` and passes on `web/src`; it and
+  `gen-api-types.mjs --check` run in `bun run web:check`
+- [x] Commit `feat(web): the API client, the change feed, and types generated from the catalog`
+
+*As built (2026-11-19):* `web/src/api/{client,wire,events,media,generated}.ts`.
+`createClient({fetch?, base?, operations?}) → Client` with `request(method, path, {signal, query?,
+body?, bytes?})`, `call(name, input, {signal})` (typed by `generated.ts`) and `callByName` (the
+seam for an operation the generated table does not have yet); each answers `Answer<T> = {data, gen,
+status}`. The signal is a **required** option. `ApiError {code, message, status, kind, detail,
+policy}` — `kind` is `envelope | http | network | decode | aborted | client` (`client`: refused
+before sending — the wire rule, an unknown operation); `policyFor` is the one map: `inline` for
+input refusals (`invalid`, `invalid_argument`, `path_traversal`, …), `blocking` for
+`unauthorized`, `misdirected_request`, `forbidden_origin`, `unavailable` and no answer at all,
+`none` for an abort, `toast` otherwise. `wire.ts` is the TypeScript twin of `wire.rs` (path
+binding, sorted repeated-key query, fixed `?mode=` query). `connectFeed` closes the `EventSource` on
+error and reconnects itself (500 ms doubling to 15 s, reset by an open) — the browser's retry
+ignores a backoff and gives up on a 401; `EventSource` hides comments, so the 15 s heartbeat cannot
+be watched from here. `media` builds `thumb`, `preview(kind?)`, `mesh`, `slotTexture`, `file` (Task
+3.4 serves them). **Generated types:** `scripts/gen-api-types.mjs` reads a document of `$defs` and
+`operations[{name, method, path, audience, effect, summary, bytes, input, output}]` (each schema as
+schemars writes it, 2020-12), merges every `$defs`, names a root by its `title`, and writes the
+types plus `Operations`, `OPERATIONS` (as data) and `OpInput`/`OpOutput`. It refuses `not`,
+`if/then/else`, `dependentSchemas`, dynamic and non-local `$ref` rather than widen them; validation
+keywords are ignored. **The app does not export `protocol.schema.json` yet** (P3 Task 3.6), so
+`generated.ts` is generated from `scripts/fixtures/api/catalog-1ae66c8.schema.json`, dumped from
+`OPERATIONS` at 1ae66c8 in that format (every output is still `serde_json::Value`, so answers are
+`unknown`); once the export exists at `crates/lodestash-protocol/protocol.schema.json`, `--check`
+fails until the file is regenerated from it. The test doubles are `web/src/api/test/fakes.ts`.
+
 ### Task 6.7: Resource cache and mutations
 
 `web/src/data/query.svelte.ts`: key → `{ data, error, status, gen }`; dedupe in-flight; abort and
