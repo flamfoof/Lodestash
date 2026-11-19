@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button, DotLabel, Input, Text, TextLink, Thumb, Tray, TypeMark } from "../../ui";
+  import { tick } from "svelte";
+  import { Button, DockTab, DotLabel, Input, Text, TextLink, Thumb, Tray, TypeMark } from "../../ui";
   import { ACTIONS, intentFor, whyNot, type AssetActionId, type AssetIntent } from "../asset/actions";
   import type { AssetSummary, ProjectRef } from "../asset/model";
   import { typeLabel, typeTone } from "../asset/present";
@@ -20,15 +21,26 @@
    * It holds nothing: the tiles are `items`, the counts are props (the dependency closure is the
    * engine's to compute), and every button asks `actions.ts` for its intent — `clear` is the one
    * stage toggle on a fully staged set, so it unstages them all. The destination field reports
-   * what was typed; whoever owns the project persists it. With nothing staged it is not rendered.
+   * what was typed; whoever owns the project persists it.
+   *
+   * **With nothing staged** (DESIGN-GUIDELINES §7) the tray is not hidden, and does not sit over
+   * the grid either: it is put away as its **tab** in the same corner, and pressing the tab opens
+   * the empty tray — the head, and the line that says what the tray is for. `hide` (or Escape
+   * inside it) puts the tab back. Open or put away is the owner's view state (`open`, `onopen`)
+   * and only matters while the tray is empty: a tray with picks in it is always open. Focus
+   * follows the swap — into the tray when it opens, back to the tab when it is hidden. `tab`
+   * false is for a screen nothing is staged from: there an empty tray draws nothing.
    */
   let {
     items,
     fileCount,
     missing = 0,
     project,
+    open = false,
+    tab = true,
     onintent,
     ondest,
+    onopen,
   }: {
     /** The staged assets, in the tray's order. */
     items: readonly AssetSummary[];
@@ -39,9 +51,36 @@
     /** The active import target; null before any project is connected. */
     project: ProjectRef | null;
     onintent?: (intent: AssetIntent) => void;
+    /** With nothing staged: whether the empty tray is open, rather than put away as its tab. */
+    open?: boolean;
+    /** With nothing staged and not open: whether the tab is offered. */
+    tab?: boolean;
     /** The destination subfolder inside the project was edited. */
     ondest?: (dest: string) => void;
+    /** The tab was pressed (true), or the empty tray hidden (false). */
+    onopen?: (open: boolean) => void;
   } = $props();
+
+  // The two controls that stand in for each other, so focus can follow the swap.
+  const at: { tab: HTMLElement | null; hide: HTMLElement | null } = { tab: null, hide: null };
+  const mark = (which: "tab" | "hide") => (el: HTMLElement) => {
+    at[which] = el;
+    return () => {
+      if (at[which] === el) at[which] = null;
+    };
+  };
+
+  async function setOpen(next: boolean) {
+    onopen?.(next);
+    await tick();
+    (next ? at.hide : at.tab)?.focus();
+  }
+
+  function hideOnEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape") return;
+    event.preventDefault(); // the tray's Escape, not the page's
+    void setOpen(false);
+  }
 
   const ctx = $derived({ targets: items, project });
   const blocked = $derived(whyNot("import", ctx));
@@ -116,6 +155,29 @@
     </div>
     <div class="caption"><Text variant="note" center data-anchor="staging.caption">picks + linked files only — never the whole pack</Text></div>
   </Tray>
+{:else if open}
+  <Tray title="Staging" icon="action-stage" iconBox="8" titleAttrs={{ "data-anchor": "staging.title" }} data-anchor="staging" onkeydown={hideOnEscape}>
+    {#snippet meta()}
+      {#if project}
+        <DotLabel label={project.name} dot={project.color} data-anchor="staging.project" dotAttrs={{ "data-anchor": "staging.project.dot" }} />
+      {/if}
+      <Text variant="count" data-anchor="staging.count">{countLabel(0)}</Text>
+    {/snippet}
+    {#snippet action()}
+      <TextLink tone="dim" hover="text" size="11" title="Put the tray away" onclick={() => setOpen(false)} data-anchor="staging.hide" {@attach mark("hide")}>hide</TextLink>
+    {/snippet}
+    <Text variant="empty" data-anchor="staging.empty">Stage candidates as you browse, then import the keepers together.</Text>
+  </Tray>
+{:else if tab}
+  <DockTab
+    label="Staging"
+    icon="action-stage"
+    iconBox="7"
+    title="Open the staging tray — nothing is staged yet"
+    onclick={() => setOpen(true)}
+    data-anchor="staging.tab"
+    {@attach mark("tab")}
+  />
 {/if}
 
 <style>

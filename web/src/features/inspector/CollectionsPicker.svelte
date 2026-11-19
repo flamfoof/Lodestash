@@ -3,8 +3,8 @@
   import type { Collection } from "../asset/model";
 
   /**
-   * COLLECTIONS (UI-SPEC §13.7): one toggle chip per collection — "+name" to add the asset,
-   * "✓name" (gold) when it is in. Membership is read from the asset every time (`memberOf`); a
+   * COLLECTIONS (UI-SPEC §13.7): one toggle chip per collection — "+ name" to add the asset,
+   * "✓ name" (gold) when it is in. Membership is read from the asset every time (`memberOf`); a
    * toggle reports what was asked (`ontoggle`) and waits to be told the result.
    */
   let {
@@ -29,7 +29,7 @@
       <Chip
         tone="toggle"
         size="md"
-        label="{on ? '✓' : '+'}{collection.name}"
+        label="{on ? '✓' : '+'} {collection.name}"
         selected={on}
         aria-label="{on ? 'Remove from' : 'Add to'} {collection.name}"
         onclick={() => ontoggle?.(collection.id, !on)}

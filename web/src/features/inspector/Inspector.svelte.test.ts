@@ -60,7 +60,7 @@ describe("Inspector — what it shows", () => {
   it("offers library traits that fit the asset and are not on it", () => {
     const { onaddtag } = render();
     const offers = [...section("Traits")!.querySelectorAll<HTMLElement>(".offers .chip")];
-    expect(offers.map(text)).toEqual(["+hero-prop"]);
+    expect(offers.map(text)).toEqual(["+ hero-prop"]);
     offers[0].click();
     expect(onaddtag).toHaveBeenCalledWith("hero-prop");
   });
@@ -177,8 +177,8 @@ describe("Inspector — it keeps no copy of the asset (review U3)", () => {
     const { props, oncollection } = render(byName("Rock_Mossy_03"));
     const chips = () => [...section("Collections")!.querySelectorAll<HTMLElement>(".chip")];
     expect(chips().map((c) => [text(c), c.getAttribute("aria-pressed")])).toEqual([
-      ["✓Dungeon tileset picks", "true"],
-      ["+Forest ambience", "false"],
+      ["✓ Dungeon tileset picks", "true"],
+      ["+ Forest ambience", "false"],
     ]);
     chips()[1].click();
     chips()[0].click();
@@ -201,6 +201,6 @@ describe("Inspector — it keeps no copy of the asset (review U3)", () => {
     expect(text(panel().querySelector(".line"))).toBe("Confirmed · Sound");
     expect(traitChips()).toEqual(["pickup", "rock", "sfx"]);
     expect(section("Linked files")).toBeNull();
-    expect([...section("Traits")!.querySelectorAll(".offers .chip")].map(text)).toEqual(["+loopable"]);
+    expect([...section("Traits")!.querySelectorAll(".offers .chip")].map(text)).toEqual(["+ loopable"]);
   });
 });

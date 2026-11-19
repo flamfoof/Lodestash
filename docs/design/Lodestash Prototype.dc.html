@@ -118,7 +118,7 @@ input[type=range]{accent-color:#49C9E0}
       </div>
 
       <div style="display:inline-flex;gap:5px;flex-shrink:0">
-        <sc-for list="{{ cats }}" as="c" hint-placeholder-count="4">
+        <sc-for list="{{ cats }}" as="c" hint-placeholder-count="5">
           <div onClick="{{ c.onClick }}" style="cursor:pointer;display:flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid {{ c.bd }};border-radius:6px;font-size:12px;color:{{ c.fg }};white-space:nowrap" style-hover="border-color:#6E7689">{{ c.label }}</div>
         </sc-for>
       </div>
@@ -1326,7 +1326,7 @@ input[type=range]{accent-color:#49C9E0}
               <sc-if value="{{ hasSelTraitAdds }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px">
                   <sc-for list="{{ selTraitAdds }}" as="ut" hint-placeholder-count="0">
-                    <div onClick="{{ ut.onAdd }}" title="{{ ut.tip }}" style="cursor:pointer;display:inline-flex;align-items:center;font-size:11px;padding:2px 9px;border-radius:999px;color:#6E7689;border:1px dashed #3A465C" style-hover="color:#FFD98A;border-color:rgba(231,183,101,.5)">+ {{ ut.name }}</div>
+                    <div onClick="{{ ut.onAdd }}" title="{{ ut.tip }}" style="cursor:pointer;display:inline-flex;align-items:center;white-space:pre;font-size:11px;padding:2px 9px;border-radius:999px;color:#6E7689;border:1px dashed #3A465C" style-hover="color:#FFD98A;border-color:rgba(231,183,101,.5)">+ {{ ut.name }}</div>
                   </sc-for>
                 </div>
                 <div style="font-size:10px;color:#6E7689;margin-top:5px">quick-tag from your trait library</div>
@@ -1381,7 +1381,7 @@ input[type=range]{accent-color:#49C9E0}
                 <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">COLLECTIONS</div>
                 <div style="display:flex;flex-wrap:wrap;gap:5px">
                   <sc-for list="{{ selColls }}" as="c" hint-placeholder-count="0">
-                    <div onClick="{{ c.onToggle }}" style="cursor:pointer;display:inline-flex;align-items:center;font-size:11px;padding:2px 9px;border-radius:999px;color:{{ c.fg }};border:1px solid {{ c.bd }}" style-hover="border-color:#E7B765">{{ c.mark }}{{ c.name }}</div>
+                    <div onClick="{{ c.onToggle }}" style="cursor:pointer;display:inline-flex;align-items:center;white-space:pre;font-size:11px;padding:2px 9px;border-radius:999px;color:{{ c.fg }};border:1px solid {{ c.bd }}" style-hover="border-color:#E7B765">{{ c.mark }}{{ c.name }}</div>
                   </sc-for>
                 </div>
               </div>
@@ -1427,7 +1427,30 @@ input[type=range]{accent-color:#49C9E0}
           </div>
         </div>
       </sc-if>
+      <!-- Inspector, collapsed: the 26px edge tab (UI-SPEC §13). It reopens the last selection. -->
+      <sc-if value="{{ showInspTab }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="Inspector tab" onClick="{{ reopenSel }}" title="{{ inspTabTip }}" style="width:25px;flex-shrink:0;background:#161B26;border-left:1px solid #2C3547;display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 0;cursor:pointer;color:#6E7689;user-select:none" style-hover="color:#E6E9F0">
+          <span style="writing-mode:vertical-rl;font-size:10px;letter-spacing:1.2px;font-weight:600">INSPECTOR</span>
+          <span style="font-size:11px">‹</span>
+        </div>
+      </sc-if>
     </div>
+
+    <!-- Staging tray with nothing staged: collapsed to its tab; the tab opens the empty tray -->
+    <sc-if value="{{ showTrayTab }}" hint-placeholder-val="{{ false }}">
+      <div onClick="{{ openTray }}" title="Open the staging tray" style="position:fixed;right:16px;bottom:16px;cursor:pointer;display:flex;align-items:center;background:#1E2533;border:1px solid rgba(231,183,101,.45);border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:4px 12px;font-size:11px;font-weight:600;color:#E7B765;z-index:30" style-hover="border-color:#E7B765;box-shadow:0 0 10px rgba(231,183,101,.25)">⟡ Staging</div>
+    </sc-if>
+    <sc-if value="{{ showTrayEmpty }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Staging tray" style="position:fixed;right:16px;bottom:16px;width:300px;background:#1E2533;border:1px solid #E7B765;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.45), 0 0 16px rgba(231,183,101,.15);padding:12px 14px;z-index:30;animation:lsRise .2s ease">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+          <span style="color:#E7B765;font-weight:600;font-size:12px">⟡ Staging</span>
+          <span style="display:flex;align-items:center;gap:5px;font-size:11px;color:#E6E9F0;font-weight:600;min-width:0"><span style="width:7px;height:7px;border-radius:99px;background:{{ trayProjDot }};flex-shrink:0"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ trayProjName }}</span></span>
+          <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0">{{ stagedCount }}</span>
+          <div onClick="{{ hideTray }}" style="margin-left:auto;cursor:pointer;color:#6E7689;font-size:11px" style-hover="color:#E6E9F0">hide</div>
+        </div>
+        <div style="font-size:12px;color:#6E7689;font-style:italic">Stage candidates as you browse, then import the keepers together.</div>
+      </div>
+    </sc-if>
 
     <!-- Staging tray -->
     <sc-if value="{{ hasStaged }}" hint-placeholder-val="{{ false }}">
@@ -1795,7 +1818,7 @@ class Component extends DCLogic {
     ],
     unityLibOpen: null, unitySel: null, unityPinned: [],
     aiThinking: false, aiResults: null,
-    selId: null,
+    selId: null, trayOpen: false,
     projects: this.defaultProjects(),
     activePid: 'p1', stagedBy: { p1: [], p2: [], p3: [] }, projMenuOpen: false, exportRun: null,
     historyBy: { p1: [], p2: [], p3: [] }, wiz: null, relinkKey: null,
@@ -3170,6 +3193,11 @@ class Component extends DCLogic {
 
     const sel = s.assets.find(a => a.id === s.selId) || null;
     const selUnid = sel ? sel.status === 'unid' : false;
+    // The screens whose cards open the inspector and stage: where its edge tab and the tray's tab are drawn.
+    const libraryFamily = ['library', 'favorites', 'identify'].includes(s.screen);
+    // The last asset inspected, for the edge tab to reopen (not state: it changes nothing drawn).
+    if (sel) this.lastSelId = sel.id;
+    const lastSel = s.assets.find(a => a.id === this.lastSelId) || null;
     const selThumb = sel && this.thumbs ? (this.thumbs[sel.id] || '') : '';
 
     // quick look
@@ -3234,8 +3262,8 @@ class Component extends DCLogic {
       onClick: () => { if (k === 'library') this.setState({ screen: 'library', lib: 'all', cat: 'all', statusF: 'all', packF: 'all', collF: 'all', query: '', aiResults: null, fTags: [], fSizes: [], fTris: [] }); else this.setState({ screen: k }); }
     }));
 
-    const catDefs = [['all', '◆ All'], ['model', '⬡ Models'], ['sound', '♪ Sounds'], ['image', '▦ Images']];
-    const catColors = { all: '#E7B765', model: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' };
+    const catDefs = [['all', '◆ All'], ['model', '⬡ Models'], ['material', '◇ Materials'], ['sound', '♪ Sounds'], ['image', '▦ Images']];
+    const catColors = { all: '#E7B765', model: '#A98BFF', material: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' };
     const cats = catDefs.map(([k, label]) => ({
       label,
       fg: s.cat === k ? catColors[k] : '#A7B0C0',
@@ -3876,6 +3904,10 @@ class Component extends DCLogic {
       dupsEmpty: dupGroups.length === 0,
       // inspector
       hasSel: !!sel,
+      // …collapsed: the edge tab, on the screens whose cards open the inspector
+      showInspTab: !sel && libraryFamily,
+      inspTabTip: lastSel ? 'Reopen the inspector — ' + lastSel.name : 'Inspector — select an asset to open it',
+      reopenSel: () => { if (lastSel) { this.resetAudio(); this.setState({ selId: lastSel.id }); } },
       selName: sel ? sel.name : '',
       selNameColor: selUnid ? '#8A93A6' : '#E6E9F0',
       selTypeColor: sel ? { model: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' }[sel.type] : '#8A93A6',
@@ -3962,7 +3994,11 @@ class Component extends DCLogic {
       qlImportLabel: ql && this.isImported(ql) ? '✓ Imported' : '↧ Import',
       qlPrev: () => this.qlStep(-1),
       qlNext: () => this.qlStep(1),
-      // staging
+      // staging — a tray with picks is always open; an empty one is its tab until the tab is pressed
+      showTrayTab: stagedCur.length === 0 && !s.trayOpen && libraryFamily,
+      showTrayEmpty: stagedCur.length === 0 && !!s.trayOpen && libraryFamily,
+      openTray: () => this.setState({ trayOpen: true }),
+      hideTray: () => this.setState({ trayOpen: false }),
       hasStaged: stagedCur.length > 0,
       trayProjName: proj.name, trayProjDot: proj.dot,
       stagedCount: stagedCur.length + (stagedCur.length === 1 ? ' asset' : ' assets'),

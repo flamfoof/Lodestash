@@ -85,6 +85,7 @@ const PAGES = [
   screen("quicklook-sound", "#quicklook-sound", "quicklook+sound"),
   screen("quicklook-image", "#quicklook-image", "quicklook+image"),
   screen("staging", "#staging", "staging"),
+  screen("staging-empty", "#staging-empty", "staging+empty"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */

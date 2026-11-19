@@ -327,7 +327,8 @@
   --topbar-h: 48px;
   --sidebar-w: 210px;
   --rail-w: 48px; /* the sidebar as an icon rail, below a 1120 px window (ADR-0009) */
-  --inspector-w: 300px;
+  --inspector-w: 300px; /* the default; the panel is resizable 260–520 px (UI-SPEC §13) */
+  --inspector-tab-w: 26px; /* the collapsed inspector: its edge tab, hairline included */
   --search-max-w: 400px; /* the top-bar search stops growing here */
   --meter-w: 180px; /* the top-bar health meter's minimum width */
   --dialog-w-sm: 460px; /* "Add a source" */

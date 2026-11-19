@@ -377,7 +377,8 @@ Scrollable, max content width ~760px, section cards on `SURFACE`. Sections:
   source…` and Settings `+ Add source`.
 - **7.5 Connect Unity project wizard** — multi-step: pick project, engine, destination folder; on
   finish, registers an export target and starts the bridge watching it.
-- **7.6 Staging tray** — fixed bottom-right; accumulates staged assets per project. Shows conflict
+- **7.6 Staging tray** — fixed bottom-right; accumulates staged assets per project. With nothing
+  staged it is put away as a small tab that opens its empty-state message (UI-SPEC §16.2). Shows conflict
   warnings (files already exported), an **export** run with progress lines, and writes a recent-export
   history entry (undoable via §7.1). Uses the same file+deps export path as Unity “Add to project”.
 

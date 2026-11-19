@@ -339,9 +339,11 @@ The browse-everything grid. Composition top→bottom:
    active **pack** and **collection** filter chips (gold outline pill with ✕ to clear — activate
    once the P2 packages model / P3 collections exist); hint text
    `Space quick-looks · ⤢ full size · ⟡ stage` (dim, hidden < 1200px); **sort select**
-   (⚖ resolution: shipped sort keys are name / date / size / type ± direction per
-   DESIGN-GUIDELINES §7 — richer than the prototype's list; tri count joins with P1 metadata;
-   sort is disabled while AI-ranked results are shown); **⚑ Filters** button; **grid-density
+   (⚖ resolution, **owner decision 2026-11-19: the prototype's five ship first** — default ·
+   name A–Z · largest first · smallest first · tri count, direction being part of the choice.
+   The longer list of DESIGN-GUIDELINES §7 — type, date modified, date added, status — and a
+   separate asc/desc caret are a later addition; sort is disabled while AI-ranked results are
+   shown); **⚑ Filters** button; **grid-density
    segmented** (▪ Compact ▦ Cozy ▣ Large — card min-widths **150 / 205 / 288px**); **view
    toggle** ⊞ grid / ☰ list / 📁 folders — three stops in the Tauri shell (the egui build still
    offers only Grid / Folders), DESIGN-GUIDELINES §7 "Browse views". The **active-filter bar**
@@ -853,11 +855,28 @@ Opens when an asset is selected; ✕ / Esc closes.
 it; the tab reopens it manually (for a pinned read of the last selection). A manual collapse sticks
 until the next selection. *(Replaces the "Select an asset." empty state — ALIGNMENT-AUDIT N5.3.)*
 
+*(v2 web UI, 2026-11-19 — plan Task D.1.)* Built, and drawn in the prototype: the tab stands in the
+inspector's column on the screens whose cards open it (Library, Favorites, Identify) — 26px
+including its hairline, the panel's own surface, `INSPECTOR` written down it over a `‹`. Closing the
+panel (✕ / Esc) clears the selection, as it always has; the tab reopens the panel on the asset it
+last described while the page still shows that asset, and is disabled — with a tooltip saying how
+the panel opens — when there is nothing to go back to. Below 1280px the column stays 26px wide
+whether the panel is open or not, so the overlaying panel covers the grid without moving it
+(DESIGN-GUIDELINES §4).
+
 **Resizable (owner decision 2026-11-19).** The open rail's left edge is a drag handle
 (`col-resize`; `←`/`→` move it 16px when the handle has focus; double-click returns to 300px).
 Width is clamped to 260–520px and never lets the grid fall below one card column; it is a
 per-viewer preference that survives a restart. 300px is the default and the width the design
 contract measures. Compare's 460px is a minimum while two are picked, not a second stored width.
+
+*(v2 web UI, 2026-11-19 — plan Task D.1.)* Built as above. The handle is a focusable
+`role="separator"` whose value is the width, so `Home` / `End` also go to the widest / narrowest
+and `Enter` resets, as double-click does. "One card column" is the card minimum of the grid size in
+use plus the grid's gutters; where a window is too narrow for both, the 260px floor wins. The
+preference is kept in the viewer's browser storage (`lodestash.inspector.width`; the default is
+remembered by forgetting it) and the panel works at 300px where storage is unavailable. The width
+is shared by every screen that shows the inspector.
 
 **Compare (exactly two picked).** The rail widens to **460px** and shows the two side by side:
 preview over preview, then one stat table with a column each. Rows where the two **differ** are gold
@@ -1075,14 +1094,24 @@ Contents:
 - **Running state**: mono log lines (resolve → overwrite/skip note → missing-links warning →
   copying → done). Completion writes `import_record`s (one **batch**), clears the tray, pushes a
   history row, toasts.
+- **Empty state** (owner decision 2026-11-19): with nothing staged the tray shows a message, it
+  does not disappear — *"Stage candidates as you browse, then import the keepers together."*
+  (DESIGN-GUIDELINES §7) under the usual head (`⟡ Staging` + project + `0 assets`), with **hide**
+  where `clear` is. So that an empty tray never sits over the grid, it is **put away as its tab**
+  by default: a small gold-edged `⟡ Staging` pill in the tray's corner, on the tray's layer. The tab
+  opens the empty tray; **hide**, or `Esc` inside it, puts the tab back, and focus follows the swap
+  both ways. Open-or-tab is view state and only matters while the tray is empty: staging anything
+  shows the full tray, and a tray with picks cannot be put away. The tab is offered on the screens
+  things are staged from (Library, Favorites, Identify); elsewhere an empty tray draws nothing.
 
 *(v2 web UI, 2026-11-19 — plan [P7b Library overlays](superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).)* Built: the
 header, tiles, dependency line (with the §13.6 warning when links are missing), destination row,
 **Import all → <project>** and **⤓ Export to folder…** side by side on one row, and the caption.
 Without a project the head names none, the destination row is absent, and Import all is disabled
-with the reason; Export still works. **clear** is one unstage intent for every pick. The tray is
-not rendered when nothing is staged. Not built: the conflict and running states (they belong to
-the import run and need §5.4's dup-guard answer).
+with the reason; Export still works. **clear** is one unstage intent for every pick. With nothing
+staged the tray is its tab, and the tab opens the empty state above (plan Task D.1; contract state
+`staging+empty`). Not built: the conflict and running states (they belong to the import run and
+need §5.4's dup-guard answer).
 
 ### 16.3 Bridge levels
 - **Level 1 — file-copy (no plugin)**: Lodestash copies files into the project; Unity imports on

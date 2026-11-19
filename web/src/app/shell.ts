@@ -49,8 +49,8 @@ export const CATEGORIES: readonly {
   // Each icon keeps the advance of the glyph the prototype draws (◆ ⬡ ◇ ♪ ▦) — DEVIATIONS row 1.
   { value: "all", label: "All", icon: "type-all", iconBox: "13", tone: "gold" },
   { value: "model", label: "Models", icon: "type-model", iconBox: "9", tone: "model" },
-  { value: "material", label: "Materials", icon: "type-material", iconBox: "12", iconSize: "11", tone: "material" },
-  { value: "sound", label: "Sounds", icon: "type-sound", iconBox: "6", iconSize: "10", tone: "sound" },
+  { value: "material", label: "Materials", icon: "type-material", iconBox: "12", tone: "material" },
+  { value: "sound", label: "Sounds", icon: "type-sound", iconBox: "6", tone: "sound" },
   { value: "image", label: "Images", icon: "type-image", iconBox: "10", tone: "image" },
 ];
 

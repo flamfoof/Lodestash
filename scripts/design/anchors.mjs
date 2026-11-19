@@ -37,6 +37,7 @@ const frame = {
 
 const LIBRARY = '[data-screen-label="Library"]';
 const INSPECTOR = '[data-screen-label="Inspector"]';
+const INSPECTOR_TAB = '[data-screen-label="Inspector tab"]';
 
 const library = {
   "library.banner": { proto: { text: "Open Identify mode →", up: 1 }, compare: ["box", "fill", "space"] },
@@ -53,6 +54,12 @@ const library = {
   "library.view": { proto: { text: "⊞", within: LIBRARY, up: 1 }, compare: ["box", "pos", "fill", "edge", "space"] },
   "library.view.on": { proto: { text: "⊞", within: LIBRARY }, compare: ["box", "color", "fill", "edge", "space"] },
   "library.grid": { proto: { text: "Beaver_LowPoly", up: 5 }, compare: ["pos", "space"] },
+
+  // Nothing selected: the inspector is its 26 px edge tab (UI-SPEC §13) — 25 px and a hairline on
+  // its left, which the ruler does not read; the width carries it. Nothing staged: the tray is its tab.
+  "inspector.tab": { proto: { css: INSPECTOR_TAB }, compare: ["box", "pos", "fill", "space"] },
+  "inspector.tab.label": { proto: { text: "INSPECTOR", within: INSPECTOR_TAB }, compare: ["box", "pos", "type", "color"] },
+  "staging.tab": { proto: { text: "⟡ Staging" }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
 
   "card": { proto: { text: "Beaver_LowPoly", up: 4 }, compare: ["box", "fill", "edge"] },
   "card.thumb": { proto: { text: "Beaver_LowPoly", up: 4, child: 0 }, compare: ["box", "fill"] },
@@ -244,6 +251,21 @@ const staging = {
   "card.stage.on": { proto: inLibrary("✓ staged", 1), compare: control },
 };
 
+// The tray opened with nothing in it (its tab pressed): the head as ever, "hide" where "clear" is,
+// and DESIGN-GUIDELINES §7's line.
+const stagingEmpty = {
+  "staging": staging["staging"],
+  "staging.title": staging["staging.title"],
+  "staging.project": staging["staging.project"],
+  "staging.project.dot": staging["staging.project.dot"],
+  "staging.count": { proto: inTray("0 assets", 1), compare: ["pos", "type", "color"] },
+  "staging.hide": { proto: inTray("hide"), compare: ["box", "pos", "type", "color"] },
+  "staging.empty": {
+    proto: inTray("Stage candidates as you browse, then import the keepers together."),
+    compare: ["box", "pos", "type", "color"],
+  },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -258,4 +280,5 @@ export const ANCHORS = {
   "quicklook+sound": quicklookSound,
   "quicklook+image": quicklookImage,
   staging,
+  "staging+empty": stagingEmpty,
 };

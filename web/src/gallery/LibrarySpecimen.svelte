@@ -8,6 +8,7 @@
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, passes, traitCounts, type LibraryFilters } from "../features/filters/filters";
   import Inspector from "../features/inspector/Inspector.svelte";
+  import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import StagingTray from "../features/staging/StagingTray.svelte";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
   import { ASSETS, COLLECTIONS, PROJECT, SIZE_THRESHOLDS, TRAITS, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
@@ -23,7 +24,8 @@
    * selected), `#library-filters` (⚑ open with rock ∧ ≤ 1k ∧ M chosen), `#library-picks` (three
    * cards picked: the bulk bar), `#library-list` (the ☰ stop), `#quicklook`,
    * `#quicklook-sound` and `#quicklook-image` (Quick Look on a model, a sound, an image),
-   * `#staging` (two models and a sound staged: the tray).
+   * `#staging` (two models and a sound staged: the tray), `#staging-empty` (nothing staged and the
+   * tray's tab pressed: the empty tray).
    *
    * This is the only owner of data on the page: it stands in for the resource cache, the library
    * query and the mutation layer of plan P6b. Intents change its copy of the fixture, and the
@@ -38,7 +40,10 @@
     quickLook: startQuickLook = null,
     open = null,
     staged = [],
+    trayOpen: startTrayOpen = false,
   }: {
+    /** With nothing staged: whether the empty tray is open when the page loads, not its tab. */
+    trayOpen?: boolean;
     /** The asset Quick Look shows when the page loads (it is selected too, as its ⤢ would). */
     quickLook?: number | null;
     /** The view toggle's stop when the page loads. */
@@ -83,6 +88,15 @@
 
   // The inspector describes the lead — looked up in the data every time, never kept.
   const inspected = $derived(assets.find((a) => a.id === selection.lead) ?? null);
+
+  // View state the frame's owner keeps: whether the empty tray is open, and which asset the
+  // inspector last described — what its edge tab reopens (UI-SPEC §13), while the page shows it.
+  let trayOpen = $state(untrack(() => startTrayOpen));
+  let lastInspected = $state<number | null>(null);
+  $effect(() => {
+    if (selection.lead !== null) lastInspected = selection.lead;
+  });
+  const reopenable = $derived.by(() => page.find((a) => a.id === lastInspected) ?? null);
 
   function setCollection(id: number, on: boolean) {
     const lead = selection.lead;
@@ -223,12 +237,16 @@
       onsearchtag={(tag) => (shell.query = tag)}
       onpack={(pack) => say(`Pack stats · ${pack.name}`)}
     />
+  {:else}
+    <InspectorTab last={reopenable} anchored onreopen={() => reopenable && selection.moveTo(reopenable.id)} />
   {/if}
 {/snippet}
 
 <Shell
   data={shell}
-  inspector={inspected ? panel : undefined}
+  gridSize={view.size}
+  inspector={panel}
+  inspectorOpen={inspected !== null}
   onnavigate={(id) => (shell.route = id)}
   onmode={(m) => (shell.mode = m)}
   onquery={(q) => (shell.query = q)}
@@ -273,8 +291,10 @@
   fileCount={closure.files}
   missing={closure.missing}
   {project}
+  open={trayOpen}
   onintent={carryOut}
   ondest={(dest) => (project = { ...project, dest })}
+  onopen={(next) => (trayOpen = next)}
 />
 
 {#if said}
@@ -284,10 +304,10 @@
 {/if}
 
 <style>
-  /* The specimen's own feedback, out of the frame's way. */
+  /* The specimen's own feedback, left of the tray's corner (UI-SPEC §18). */
   .said {
     position: fixed;
-    right: var(--space-16);
+    right: calc(var(--tray-w) + var(--space-32));
     bottom: var(--space-16);
     z-index: var(--z-toast);
   }

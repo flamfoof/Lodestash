@@ -155,7 +155,7 @@ Consolidating sizes is a design decision taken in the prototype, not in code (AD
 
 ### Responsive ladder (ADR-0009)
 
-The shell spends a fixed 210px sidebar + 300px inspector before the grid gets anything, and the
+The shell spends a fixed 210px sidebar + the inspector (300px by default, 26px collapsed; UI-SPEC §13) before the grid gets anything, and the
 library toolbar carries about ten controls. One stated ladder, so the next control added has a known
 place to go when the window shrinks. Nothing is ever removed outright — each step moves something
 behind a gesture.
@@ -163,7 +163,7 @@ behind a gesture.
 | Below | What changes |
 |---|---|
 | **1400px** | The toolbar's keyboard hint hides. |
-| **1280px** | The inspector **overlays** the grid instead of pushing it, keeping its edge tab (§13). |
+| **1280px** | The inspector **overlays** the grid instead of pushing it, keeping its edge tab ([`UI-SPEC.md`](UI-SPEC.md) §13): the tab's 26px column stays whether the panel is open or not, so opening it moves nothing. |
 | **1120px** | The sidebar becomes a **48px icon rail**; labels, counts and both facet groups move into a flyout it opens. |
 | **960px** | Sort, density and undo/redo fold into one `⋯` overflow. ★, ⚑ and the view toggle **never** fold — they change what you are looking at. |
 
@@ -189,6 +189,28 @@ that changes state. **The grid is never what shrinks to make room for a control.
   `UI-SPEC.md` §0.1 a third reading (nav 16), so all three disagreed. Every `<Icon size>` in the
   shell is now one of these four rungs and nothing else — a fifth value in a diff is a bug, not a
   refinement.
+- **Top bar: every icon is the 16 rung** (owner decision 2026-11-19, "make it look good"; chosen
+  from screenshots of the v2 web UI at 1440 px and at each fold step — 1420, 1220, 1020 and the
+  900 px floor).
+
+  | Role | Rung | Why |
+  |---|---|---|
+  | Search-mode marks (Tags / AI) | 16 | sits beside a 12 px label; 16 is the cap-to-descender height of that line, so mark and word read as one weight |
+  | Search glass, in the well | 16 | the same stroke weight as the marks either side of it; 20 crowds a 32 px well and outweighs the 13 px placeholder |
+  | Category tab marks | 16 | as the search-mode marks; and the tabs fold to the icon alone, where 16 in a 38 px tab matches the 16 px nav icons of the rail below it |
+  | Project chip caret | 16 | the chevron fills half its grid, so it draws about 8 px wide — the size of the `▾` it replaces |
+  | Local-inference mark | 16 | one weight across the bar; folded, it is a 16 px mark in a pill the height of the project chip |
+
+  20 (the "toolbar" rung) was tried and rejected: beside 12 px labels in a 48 px bar the icons
+  become the loudest thing in it, and the prototype's control widths cannot hold them. The 16 px
+  icon is wider than the glyph the prototype drew, and the contract measures the control at the
+  glyph's width — so the label block is centred in the control and lets the difference out evenly
+  at both ends (2 to 5 px a side) rather than letting the icon run into its label. Folded to the
+  icon alone, a tab or chip is simply its icon and its padding; the two search-mode segments keep
+  their labelled icon-slot width, because the search well needs the 14 px at the floor.
+  *Known limit:* this is the top bar only. Elsewhere in the v2 web UI an icon given a glyph's slot
+  is still drawn at the smaller of its size and the slot — below the ladder — until the same pass
+  is made over the toolbar, cards and panels.
 - **Glyphs are not the fallback for a missing icon — and they are not missing.** Several notes in
   [`UI-SPEC.md`](UI-SPEC.md) (§1's ⌕, §15's ◉, §13.9's ⧉, §13.6's chain glyph) record a symbol being
   dropped *because the bundled fonts render it as tofu*. **Measured in the running app on
@@ -383,8 +405,14 @@ existing ([`UI-SPEC.md`](UI-SPEC.md) §16.2). Empty state: "Stage candidates as 
 import the keepers together." Use `--ls-gold` for its accent (it's an action surface, not an AI one).
 *(v2 web UI, 2026-11-19: the `Tray` primitive — fixed bottom-right on `--z-tray`, above the page and
 below every overlay, an `<aside>` landmark. It is a dock, not an overlay: no keymap scope, no
-trap; §9 has its focus rule. Built without the empty state above — UI-SPEC §16.2 and the
-prototype show no tray with nothing staged; which one is meant is open.)*
+trap; §9 has its focus rule.)*
+
+**Empty state** (owner decision 2026-11-19: a message, not a hidden tray). With nothing staged the
+tray is put away as its **tab** — a small gold-edged `⟡ Staging` pill in the same corner, floating
+on the tray's layer, so it takes nothing from the grid (§4: the grid is never what shrinks) — and
+the tab opens the tray on the line above, with **hide** in place of `clear`. Behaviour is
+[`UI-SPEC.md`](UI-SPEC.md) §16.2's; both forms are drawn in the prototype (contract states
+`library` and `staging+empty`).
 
 ### "Already imported" badge
 When an asset already has an `import_record` for the active project, mark it with a small **`ls-import`
@@ -488,6 +516,11 @@ count badge when any filter is active) · a **view toggle** (grid / list / detai
 selector** (Compact / Cozy / Large segmented control, grid only — the discrete-stop equivalent of a
 zoom slider, driving the single persisted `thumb_size`) · a **sort** dropdown (Relevance · Name ·
 Type · Size · Date modified · Date added · Status) with an asc/desc caret.
+
+**What ships first** (owner decision 2026-11-19): the prototype's five — **default · name A–Z ·
+largest first · smallest first · tri count** — with the direction as part of the choice, no caret.
+The list above (type, the two dates, status, relevance as a named key) and the asc/desc caret are
+a later addition, made when the engine's library query sorts by them (v2 plan P3 Task 3.6).
 
 *(Date added and Status shipped 2026-08-29; the dropdown had offered neither. **Date added is
 `asset.id`** — the row is assigned its id on insert, so that ordering already *is* "when Lodestash

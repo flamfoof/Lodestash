@@ -83,8 +83,8 @@
       data-anchor={on ? anchors.on : anchors.off}
       onclick={() => pick(tab.value)}
     >
-      <span class="label">
-        {#if tab.icon}<Icon name={tab.icon} size={tab.iconSize ?? "12"} box={tab.iconBox} />{/if}<span class="text">{tab.icon ? " " : ""}{tab.label}</span>
+      <span class="label" style:--lead-pull={tab.icon && tab.iconBox ? `calc((var(--space-${tab.iconBox}) - var(--fs-${tab.iconSize ?? "16"})) / 2)` : undefined}>
+        {#if tab.icon}<Icon name={tab.icon} size={tab.iconSize ?? "16"} bleed />{/if}<span class="text">{tab.icon ? " " : ""}{tab.label}</span>
       </span>
     </button>
   {/each}
@@ -114,7 +114,18 @@
     border-color: var(--ls-text-dim);
   }
 
+  /* A ladder-rung icon is wider than the glyph slot the contract measured: the label gives the
+     difference back evenly at both ends, so the control keeps its width and its content stays
+     centred in it. Folded to the icon alone, the control is simply as wide as its icon. */
+  .label {
+    margin-inline: var(--lead-pull, 0);
+  }
+
   @container appbar (width < 1200px) {
+    .collapse-lg .label {
+      margin-inline: 0;
+    }
+
     .collapse-lg .text {
       position: absolute;
       width: 1px;

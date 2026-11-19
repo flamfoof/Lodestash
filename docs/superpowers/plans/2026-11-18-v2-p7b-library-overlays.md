@@ -383,15 +383,20 @@ How each was settled:
   list view — the card's pick box over the row's thumb; DEVIATIONS row. Quick Look at the ends —
   wraps, and UI-SPEC §14 now says so.
 
-**Left for the owner** (built one way, documented, not decided):
+**Left for the owner** (built one way, documented, not decided). **Answered 2026-11-19**: the
+decisions are in the [v2 plan](2026-11-16-v2-rewrite.md), "Owner decisions (2026-11-19)".
 
 - **LINKS filter** — built with three sections (UI-SPEC and the prototype). FEATURES §1.4's fourth
   needs link data on the summary and a prototype drawing; adding it moves no measured anchor
-  below the popover's last section, but grows the popover.
+  below the popover's last section, but grows the popover. → *Decided by the lead: stays as built.*
 - **An empty staging tray** — DESIGN-GUIDELINES §7 gives it an empty-state line ("Stage candidates
   as you browse, then import the keepers together."); UI-SPEC §16.2 and the prototype draw no
-  tray with nothing staged. Built hidden. One of the two docs should change.
-- **The view toggle's third stop** and the other items P7 left open are unchanged.
+  tray with nothing staged. Built hidden. One of the two docs should change. → *Decided: a
+  message, not a hidden tray. UI-SPEC §16.2 changed; with nothing staged the tray is its tab, and
+  the tab opens the empty state — drawn in the prototype (state `staging+empty`) and built
+  (Task D.1).*
+- **The view toggle's third stop** and the other items P7 left open: see the P7 plan's list, which
+  now carries each decision.
 
 ### What the data wiring (P6b) needs beyond the P7 plan's list
 
@@ -417,4 +422,4 @@ dup-guard answer); the real orbit viewport (`features/viewer3d`, INGESTION §5) 
 playback (`state/player`) — Quick Look draws the surface and the transport and reports what was
 asked; the inline scrubber on a playing sound card (UI-SPEC §2 item 5); the `✦ NN%` pill and
 AI-ranked results; marquee selection; everything else P7's list still names (relink, SIMILAR,
-compare, the inspector's edge tab, the identify shimmer).
+compare, the identify shimmer; the inspector's edge tab has since been built — v2 plan Task D.1).

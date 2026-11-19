@@ -1,6 +1,6 @@
 // Runes are allowed here (the file name carries .svelte): the test is the owner of the data, as the
 // app's mutation layer will be — it carries out each intent and hands the tray what is staged.
-import { flushSync, mount, unmount } from "svelte";
+import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keymap } from "../../app/keymap.svelte";
 import { pushModal, resetOverlays, setAppRoot } from "../../app/overlay";
@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 /** Mount the tray under an owner that keeps the assets and carries out every intent. */
-function render({ staged = [] as number[], project = PROJECT as ProjectRef | null } = {}) {
+function render({ staged = [] as number[], project = PROJECT as ProjectRef | null, open = false, tab = true } = {}) {
   const intents: AssetIntent[] = [];
   const ondest = vi.fn();
   const owner = $state({
@@ -49,8 +49,14 @@ function render({ staged = [] as number[], project = PROJECT as ProjectRef | nul
       return owner.assets.filter((a) => a.staged);
     },
     project,
+    open,
+    tab,
     onintent: carryOut,
     ondest,
+    // The owner keeps whether the empty tray is open, as it keeps everything else.
+    onopen: (next: boolean) => {
+      props.open = next;
+    },
   });
   app = mount(StagingTray, { target: root, props });
   flushSync();
@@ -60,7 +66,14 @@ function render({ staged = [] as number[], project = PROJECT as ProjectRef | nul
     carryOut(intentFor("stage", { targets: [target], project })!);
     flushSync();
   };
-  return { intents, ondest, stage, owner };
+  return { intents, ondest, stage, owner, props };
+}
+
+const dockTab = () => document.querySelector<HTMLButtonElement>('[data-anchor="staging.tab"]');
+/** Let the tray's focus hand-over (it waits for the swap to be drawn) finish. */
+async function settled() {
+  await tick();
+  flushSync();
 }
 
 const tray = () => document.querySelector<HTMLElement>('aside[aria-labelledby]');
@@ -75,9 +88,65 @@ function key(target: Element, k: string) {
 }
 
 describe("StagingTray", () => {
-  it("is not rendered with nothing staged", () => {
+  it("with nothing staged the tray is not open: only its tab is there", () => {
     render();
     expect(tray()).toBeNull();
+    expect(dockTab()!.textContent).toContain("Staging");
+    expect(dockTab()!.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("the tab opens the empty tray, which says what the tray is for; hide puts the tab back", async () => {
+    render();
+    dockTab()!.click();
+    await settled();
+    expect(dockTab()).toBeNull();
+    expect(count()).toBe("0 assets");
+    expect(tray()!.textContent).toContain("MyRPG");
+    expect(tray()!.querySelector('[data-anchor="staging.empty"]')!.textContent).toBe(
+      "Stage candidates as you browse, then import the keepers together.",
+    );
+    // Nothing to act on: no clear, no import, no export.
+    expect([...tray()!.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["hide"]);
+    expect(document.activeElement).toBe(button("hide"));
+    button("hide").click();
+    await settled();
+    expect(tray()).toBeNull();
+    expect(document.activeElement).toBe(dockTab());
+  });
+
+  it("Escape in the empty tray hides it and does not reach the page's Escape", async () => {
+    const escape = vi.fn();
+    keymap.bind("Escape", () => escape());
+    render({ open: true });
+    button("hide").focus();
+    key(button("hide"), "Escape");
+    await settled();
+    expect(tray()).toBeNull();
+    expect(document.activeElement).toBe(dockTab());
+    expect(escape).not.toHaveBeenCalled();
+  });
+
+  it("a tray with picks is open whatever `open` says, and emptied it goes back to the tab", () => {
+    const { stage } = render({ staged: [1] });
+    expect(count()).toBe("1 asset");
+    expect(dockTab()).toBeNull();
+    stage(1);
+    expect(tray()).toBeNull();
+    expect(dockTab()).not.toBeNull();
+  });
+
+  it("emptied while it was opened by hand, it stays open on the empty line", () => {
+    const { stage } = render({ open: true });
+    stage(1);
+    expect(tiles()).toEqual(["Beaver_LowPoly"]);
+    stage(1);
+    expect(count()).toBe("0 assets");
+  });
+
+  it("draws nothing when empty on a screen that offers no tab", () => {
+    render({ tab: false });
+    expect(tray()).toBeNull();
+    expect(dockTab()).toBeNull();
   });
 
   it("names the project and counts what is staged; the deps line comes from fileCount", () => {
