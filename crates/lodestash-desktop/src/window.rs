@@ -163,13 +163,13 @@ fn boot(window: &WebviewWindow, gate: &Gate) {
             // write over its handshake. Any other failure is served, as `--serve` does, so an
             // agent reads the same reason the person does.
             if code != "catalog_locked" {
-                if let Err(e) = boot::serve(&engine) {
+                if let Err(e) = boot::serve(&engine, Some(window.clone())) {
                     tracing::error!(%e, "the engine API could not start");
                 }
             }
             show(&Notice::failed(&code, &message));
         }
-        _ => match boot::serve(&engine) {
+        _ => match boot::serve(&engine, Some(window.clone())) {
             Err(e) => show(&Notice::failed(
                 "api_unavailable",
                 &format!("The local server the window talks to could not start: {e}"),

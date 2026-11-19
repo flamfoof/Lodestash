@@ -61,6 +61,8 @@ json_answers!(
     ProjectRef,
     PickedFolder,
     Done,
+    Jobs,
+    UiPrefs,
 );
 
 /// Who an operation is for.
@@ -358,6 +360,21 @@ operations! {
         "Open the asset's file with its default application.";
     pick_folder: POST "/v1/system/pick-folder" (PickFolderArgs) -> PickedFolder, Ui, Read,
         "The native folder dialog, on the person's screen.";
+
+    list_jobs: GET "/v1/jobs" (NoInput) -> Jobs, Ui, Read,
+        "The jobs tray: every job that has not finished and the most recent that have.";
+    set_active_project: POST "/v1/projects/{project_id}/activate" (ProjectArgs) -> WriteAnswer, Ui, Write,
+        "Make a registered project the active one; the staging tray follows it.";
+    unstage_assets: POST "/v1/stage/remove" (AssetIdsArgs) -> WriteAnswer, Ui, Write,
+        "Take these assets out of the active staging tray.";
+    clear_stage: DELETE "/v1/stage" (NoInput) -> WriteAnswer, Ui, Write,
+        "Empty the active staging tray.";
+    get_ui_prefs: GET "/v1/ui-prefs" (NoInput) -> UiPrefs, Ui, Read,
+        "The window's view preferences: inspector width, layout, grid size, sort.";
+    update_ui_prefs: PUT "/v1/ui-prefs" (UiPrefsPatch) -> UiPrefs, Ui, Write,
+        "Change the view preferences named, and no others; answers what is stored.";
+    open_external: POST "/v1/system/open-url" (OpenUrlArgs) -> Done, Ui, Read,
+        "Open an http or https link in the person's browser.";
 }
 
 #[cfg(test)]

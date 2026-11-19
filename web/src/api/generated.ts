@@ -297,6 +297,44 @@ export interface JobArgs {
   job_id: string;
 }
 
+/** One job, as the tray draws it. */
+export interface JobRow {
+  /** Whether stopping it is offered (`cancel_job`). */
+  cancellable: boolean;
+  /** What a finished job changed (rows, files); `null` while it runs. */
+  changed?: number | null;
+  /** Units of work finished. */
+  done: number;
+  /** Why it failed; `null` unless `state` is `error`. */
+  error?: string | null;
+  /** When it ended, Unix seconds; `null` while it runs. */
+  finished_at?: number | null;
+  /** The job's id — what `get_job_status` and `cancel_job` take. */
+  job_id: string;
+  /** import | extract | unpack | identify | appraise | download | export | write_tags | … */
+  kind: string;
+  /** One line saying what the job is. */
+  label: string;
+  /** Who asked: user | agent | background. */
+  origin: string;
+  /**
+   * awaiting_approval | queued | running | done | error | cancelled — `get_job_status`'s
+   * spelling.
+   */
+  state: string;
+  /** Units of work in all; `0` while that is not known (draw a spinner, not a bar). */
+  total: number;
+}
+
+/**
+ * `list_jobs` — the tray: every job that has not finished, in the order they started, and the
+ * most recent that have, newest first.
+ */
+export interface Jobs {
+  active: JobRow[];
+  recent: JobRow[];
+}
+
 /** A count under a key. */
 export interface KeyCount {
   count: number;
@@ -394,6 +432,12 @@ export interface OpArgs {
   op_id: number;
 }
 
+/** `open_external`. */
+export interface OpenUrlArgs {
+  /** An absolute `http` or `https` URL. Anything else is refused and nothing is opened. */
+  url: string;
+}
+
 /** An asset's pack, as a card names it. */
 export interface PackageRef {
   id: number;
@@ -414,6 +458,11 @@ export interface PickedFolder {
 
 /** Grid-only preview render quality (UI-SPEC §11.3). Quick Look always renders full detail. */
 export type PreviewQuality = "low" | "medium" | "high";
+
+/** One registered project by id — `set_active_project`. */
+export interface ProjectArgs {
+  project_id: number;
+}
 
 /** A registered project, as the switcher and the tray show it. */
 export interface ProjectRef {
@@ -666,6 +715,39 @@ export interface Traits {
   traits: TraitDef[];
 }
 
+/** The grid's card size: the stops of the zoom control. */
+export type UiGridSize = "compact" | "cozy" | "large";
+
+/** How the Library's result is laid out. */
+export type UiLayout = "grid" | "list";
+
+/**
+ * The window's view preferences, kept by the engine: the window's origin has a new port on
+ * every launch, and browser storage is per origin.
+ */
+export interface UiPrefs {
+  grid_size: UiGridSize;
+  /** The inspector's width in CSS pixels, 260–520. */
+  inspector_width: number;
+  layout: UiLayout;
+  sort: UiSort;
+}
+
+/**
+ * `update_ui_prefs` — the fields to change. One that is absent (or `null`) keeps its stored
+ * value: a write never resets what it does not name. A field this type does not have is refused.
+ */
+export interface UiPrefsPatch {
+  grid_size?: UiGridSize | null;
+  /** CSS pixels; stored within 260–520 whatever is sent. */
+  inspector_width?: number | null;
+  layout?: UiLayout | null;
+  sort?: UiSort | null;
+}
+
+/** The Library's sort — `query_assets`' `sort` keys. */
+export type UiSort = "default" | "name" | "size_desc" | "size_asc" | "tris";
+
 /** `unpack_package`. */
 export interface UnpackArgs {
   /** The pack to extract into the workspace. */
@@ -826,6 +908,20 @@ export interface Operations {
   open_asset: { input: AssetArgs; output: Done };
   /** The native folder dialog, on the person's screen. */
   pick_folder: { input: PickFolderArgs; output: PickedFolder };
+  /** The jobs tray: every job that has not finished and the most recent that have. */
+  list_jobs: { input: NoInput; output: Jobs };
+  /** Make a registered project the active one; the staging tray follows it. */
+  set_active_project: { input: ProjectArgs; output: WriteAnswer };
+  /** Take these assets out of the active staging tray. */
+  unstage_assets: { input: AssetIdsArgs; output: WriteAnswer };
+  /** Empty the active staging tray. */
+  clear_stage: { input: NoInput; output: WriteAnswer };
+  /** The window's view preferences: inspector width, layout, grid size, sort. */
+  get_ui_prefs: { input: NoInput; output: UiPrefs };
+  /** Change the view preferences named, and no others; answers what is stored. */
+  update_ui_prefs: { input: UiPrefsPatch; output: UiPrefs };
+  /** Open an http or https link in the person's browser. */
+  open_external: { input: OpenUrlArgs; output: Done };
 }
 
 export type OperationName = keyof Operations;
@@ -904,4 +1000,11 @@ export const OPERATIONS = {
   reveal_asset: { method: "POST", path: "/v1/assets/{id}/reveal", audience: "ui", effect: "read", bytes: false },
   open_asset: { method: "POST", path: "/v1/assets/{id}/open", audience: "ui", effect: "read", bytes: false },
   pick_folder: { method: "POST", path: "/v1/system/pick-folder", audience: "ui", effect: "read", bytes: false },
+  list_jobs: { method: "GET", path: "/v1/jobs", audience: "ui", effect: "read", bytes: false },
+  set_active_project: { method: "POST", path: "/v1/projects/{project_id}/activate", audience: "ui", effect: "write", bytes: false },
+  unstage_assets: { method: "POST", path: "/v1/stage/remove", audience: "ui", effect: "write", bytes: false },
+  clear_stage: { method: "DELETE", path: "/v1/stage", audience: "ui", effect: "write", bytes: false },
+  get_ui_prefs: { method: "GET", path: "/v1/ui-prefs", audience: "ui", effect: "read", bytes: false },
+  update_ui_prefs: { method: "PUT", path: "/v1/ui-prefs", audience: "ui", effect: "write", bytes: false },
+  open_external: { method: "POST", path: "/v1/system/open-url", audience: "ui", effect: "read", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;

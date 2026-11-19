@@ -182,27 +182,30 @@ impl Default for ViewPrefs {
     }
 }
 
-// ── Svelte shell prefs ─────────────────────────────────────────────────────────
+// ── The window's view prefs ────────────────────────────────────────────────────
 
-/// The Svelte shell's own persisted view state (FEATURES §10 / design README "State
-/// Management"). Kept apart from the egui `ViewPrefs` until the B7 cutover retires it; the
-/// egui build never reads this group.
+/// The web UI's persisted view state (`get_ui_prefs` / `update_ui_prefs`, v2 P7 API plan slice 1).
+/// It lives here, not in browser storage, because the window's origin has a new port on every
+/// launch and browser storage is per origin.
 ///
-/// B8c: the design keeps two independent axes the egui tri-state `ViewMode` collapsed —
-/// **browse view** (Flat · Folders) × **row style** (Grid · List) — so both are stored here
-/// as their own fields, alongside the density stop and the sort.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// **Stored as text, read leniently.** A value this build does not know — written by another
+/// build, or by hand — reads as the default in `ops/frame.rs`; it must never fail the config,
+/// which would set the whole file aside. `#[serde(default)]` for the same reason: a config written
+/// before a field existed loads unchanged, and the old shell's `sort_by` / `sort_asc` are ignored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WebPrefs {
-    /// "flat" | "folders" — browse view (DESIGN-GUIDELINES §7 "Browse views").
+    /// "flat" | "folders" — browse view (DESIGN-GUIDELINES §7 "Browse views"). Not offered by an
+    /// operation until the Folders view exists.
     pub browse: String,
-    /// "grid" | "list" — row style.
+    /// "grid" | "list" — the layout.
     pub row_style: String,
-    /// "compact" | "cozy" | "large" — the 3-stop grid density (UI-SPEC §20.10).
+    /// "compact" | "cozy" | "large" — the grid's card size.
     pub density: String,
-    /// Sort key — `SortBy`'s serde name, which is what the frontend `SORTS` ids are.
-    pub sort_by: SortBy,
-    pub sort_asc: bool,
+    /// `query_assets`' sort key: default | name | size_desc | size_asc | tris.
+    pub sort: String,
+    /// The inspector's width in CSS pixels.
+    pub inspector_width: u32,
 }
 
 impl Default for WebPrefs {
@@ -211,8 +214,8 @@ impl Default for WebPrefs {
             browse: "flat".into(),
             row_style: "grid".into(),
             density: "cozy".into(),
-            sort_by: SortBy::Name,
-            sort_asc: true,
+            sort: "default".into(),
+            inspector_width: lodestash_protocol::dto::INSPECTOR_WIDTH_DEFAULT,
         }
     }
 }

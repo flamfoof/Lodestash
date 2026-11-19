@@ -4375,6 +4375,535 @@
       },
       "path": "/v1/system/pick-folder",
       "summary": "The native folder dialog, on the person's screen."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_jobs",
+      "output": {
+        "$defs": {
+          "JobRow": {
+            "description": "One job, as the tray draws it.",
+            "properties": {
+              "cancellable": {
+                "description": "Whether stopping it is offered (`cancel_job`).",
+                "type": "boolean"
+              },
+              "changed": {
+                "description": "What a finished job changed (rows, files); `null` while it runs.",
+                "format": "uint",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "done": {
+                "description": "Units of work finished.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "error": {
+                "description": "Why it failed; `null` unless `state` is `error`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "description": "When it ended, Unix seconds; `null` while it runs.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "job_id": {
+                "description": "The job's id — what `get_job_status` and `cancel_job` take.",
+                "type": "string"
+              },
+              "kind": {
+                "description": "import | extract | unpack | identify | appraise | download | export | write_tags | …",
+                "type": "string"
+              },
+              "label": {
+                "description": "One line saying what the job is.",
+                "type": "string"
+              },
+              "origin": {
+                "description": "Who asked: user | agent | background.",
+                "type": "string"
+              },
+              "state": {
+                "description": "awaiting_approval | queued | running | done | error | cancelled — `get_job_status`'s\nspelling.",
+                "type": "string"
+              },
+              "total": {
+                "description": "Units of work in all; `0` while that is not known (draw a spinner, not a bar).",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "job_id",
+              "kind",
+              "label",
+              "origin",
+              "state",
+              "done",
+              "total",
+              "cancellable"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_jobs` — the tray: every job that has not finished, in the order they started, and the\nmost recent that have, newest first.",
+        "properties": {
+          "active": {
+            "items": {
+              "$ref": "#/$defs/JobRow"
+            },
+            "type": "array"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/$defs/JobRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "active",
+          "recent"
+        ],
+        "title": "Jobs",
+        "type": "object"
+      },
+      "path": "/v1/jobs",
+      "summary": "The jobs tray: every job that has not finished and the most recent that have."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One registered project by id — `set_active_project`.",
+        "properties": {
+          "project_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "ProjectArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "set_active_project",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/projects/{project_id}/activate",
+      "summary": "Make a registered project the active one; the staging tray follows it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Some assets.",
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset_ids"
+        ],
+        "title": "AssetIdsArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "unstage_assets",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/stage/remove",
+      "summary": "Take these assets out of the active staging tray."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "clear_stage",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/stage",
+      "summary": "Empty the active staging tray."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get_ui_prefs",
+      "output": {
+        "$defs": {
+          "UiGridSize": {
+            "description": "The grid's card size: the stops of the zoom control.",
+            "enum": [
+              "compact",
+              "cozy",
+              "large"
+            ],
+            "type": "string"
+          },
+          "UiLayout": {
+            "description": "How the Library's result is laid out.",
+            "enum": [
+              "grid",
+              "list"
+            ],
+            "type": "string"
+          },
+          "UiSort": {
+            "description": "The Library's sort — `query_assets`' `sort` keys.",
+            "enum": [
+              "default",
+              "name",
+              "size_desc",
+              "size_asc",
+              "tris"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The window's view preferences, kept by the engine: the window's origin has a new port on\nevery launch, and browser storage is per origin.",
+        "properties": {
+          "grid_size": {
+            "$ref": "#/$defs/UiGridSize"
+          },
+          "inspector_width": {
+            "description": "The inspector's width in CSS pixels, 260–520.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "layout": {
+            "$ref": "#/$defs/UiLayout"
+          },
+          "sort": {
+            "$ref": "#/$defs/UiSort"
+          }
+        },
+        "required": [
+          "inspector_width",
+          "layout",
+          "grid_size",
+          "sort"
+        ],
+        "title": "UiPrefs",
+        "type": "object"
+      },
+      "path": "/v1/ui-prefs",
+      "summary": "The window's view preferences: inspector width, layout, grid size, sort."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$defs": {
+          "UiGridSize": {
+            "description": "The grid's card size: the stops of the zoom control.",
+            "enum": [
+              "compact",
+              "cozy",
+              "large"
+            ],
+            "type": "string"
+          },
+          "UiLayout": {
+            "description": "How the Library's result is laid out.",
+            "enum": [
+              "grid",
+              "list"
+            ],
+            "type": "string"
+          },
+          "UiSort": {
+            "description": "The Library's sort — `query_assets`' `sort` keys.",
+            "enum": [
+              "default",
+              "name",
+              "size_desc",
+              "size_asc",
+              "tris"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`update_ui_prefs` — the fields to change. One that is absent (or `null`) keeps its stored\nvalue: a write never resets what it does not name. A field this type does not have is refused.",
+        "properties": {
+          "grid_size": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/UiGridSize"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inspector_width": {
+            "description": "CSS pixels; stored within 260–520 whatever is sent.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/UiLayout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/UiSort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "UiPrefsPatch",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "update_ui_prefs",
+      "output": {
+        "$defs": {
+          "UiGridSize": {
+            "description": "The grid's card size: the stops of the zoom control.",
+            "enum": [
+              "compact",
+              "cozy",
+              "large"
+            ],
+            "type": "string"
+          },
+          "UiLayout": {
+            "description": "How the Library's result is laid out.",
+            "enum": [
+              "grid",
+              "list"
+            ],
+            "type": "string"
+          },
+          "UiSort": {
+            "description": "The Library's sort — `query_assets`' `sort` keys.",
+            "enum": [
+              "default",
+              "name",
+              "size_desc",
+              "size_asc",
+              "tris"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The window's view preferences, kept by the engine: the window's origin has a new port on\nevery launch, and browser storage is per origin.",
+        "properties": {
+          "grid_size": {
+            "$ref": "#/$defs/UiGridSize"
+          },
+          "inspector_width": {
+            "description": "The inspector's width in CSS pixels, 260–520.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "layout": {
+            "$ref": "#/$defs/UiLayout"
+          },
+          "sort": {
+            "$ref": "#/$defs/UiSort"
+          }
+        },
+        "required": [
+          "inspector_width",
+          "layout",
+          "grid_size",
+          "sort"
+        ],
+        "title": "UiPrefs",
+        "type": "object"
+      },
+      "path": "/v1/ui-prefs",
+      "summary": "Change the view preferences named, and no others; answers what is stored."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`open_external`.",
+        "properties": {
+          "url": {
+            "description": "An absolute `http` or `https` URL. Anything else is refused and nothing is opened.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "OpenUrlArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "open_external",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "An action that answers nothing but that it was done.",
+        "title": "Done",
+        "type": "object"
+      },
+      "path": "/v1/system/open-url",
+      "summary": "Open an http or https link in the person's browser."
     }
   ],
   "title": "Lodestash protocol"

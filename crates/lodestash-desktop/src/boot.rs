@@ -21,9 +21,13 @@ pub fn start_engine() -> Option<Engine> {
 }
 
 /// Serve `engine` on a loopback port and publish the handshake (ENGINE-API §1). The engine gets
-/// this desktop's actions first (reveal, open, the folder dialog).
-pub fn serve(engine: &Engine) -> std::io::Result<(Arc<lodestash_api::ServerState>, u16)> {
-    crate::system::attach(engine);
+/// this desktop's actions first (reveal, open, the dialogs, links) — with `window` as the dialogs'
+/// parent when there is one.
+pub fn serve(
+    engine: &Engine,
+    window: Option<tauri::WebviewWindow>,
+) -> std::io::Result<(Arc<lodestash_api::ServerState>, u16)> {
+    crate::system::attach(engine, window);
     let state = Arc::new(lodestash_api::ServerState::new(engine.clone()));
     let handshake = lodestash_api::serve(state.clone())?;
     Ok((state, handshake.port))

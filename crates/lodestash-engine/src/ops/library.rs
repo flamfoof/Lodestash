@@ -132,7 +132,7 @@ fn preview_url(item: &GridItem) -> Option<String> {
 }
 
 impl Engine {
-    fn answer(&self, r: WriteResult) -> WriteAnswer {
+    pub(super) fn answer(&self, r: WriteResult) -> WriteAnswer {
         WriteAnswer {
             op_id: r.op_id,
             changed: r.changed,
@@ -140,7 +140,7 @@ impl Engine {
         }
     }
 
-    fn person(&self, op: Op, failed: (&str, &str)) -> Result<WriteAnswer, ApiError> {
+    pub(super) fn person(&self, op: Op, failed: (&str, &str)) -> Result<WriteAnswer, ApiError> {
         let r = self.write_as(&lodestash_protocol::Caller::Ui, op, failed)?;
         Ok(self.answer(r))
     }

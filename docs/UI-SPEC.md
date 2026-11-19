@@ -1154,13 +1154,16 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 |---|---|
 | Library search (Tags/AI) | `search_assets` / `semantic_search` |
 | Identify all / now / re-identify | `identify_asset`, `get_job_status`, `cancel_job` |
-| Trait quick-add, bulk tags | `add_tag` / `retag` |
+| Trait quick-add, bulk tags | `tag_assets` / `untag_assets` (an agent's is `add_tag`) |
 | Similar in your hoard | `find_similar` |
 | Packages browse/extract | `list_packages`, `unpack_package` |
-| Stage / tray / import all | `stage_asset`, `list_staged`, `import_staged` (+ `project_id`) |
+| Stage / tray / import all | `stage_asset`, `staging_tray`, `unstage_assets`, `clear_stage`, `import_staged` |
 | Inspector Import | `import_to_project` |
-| Project switcher / wizard | `list_projects`, `get_active_project`, `register_project` |
+| Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project` |
 | Quick Look preview | `get_asset_preview` |
+| Jobs tray | `list_jobs`, `cancel_job` |
+| View preferences (inspector width, layout, grid size, sort) | `get_ui_prefs`, `update_ui_prefs` |
+| A link that leaves the app (licence, docs) | `open_external` |
 
 ---
 

@@ -21,6 +21,7 @@
 mod discovery;
 mod export;
 mod files;
+mod frame;
 mod gate;
 mod library;
 mod projects;
@@ -44,6 +45,7 @@ use crate::Engine;
 
 pub use export::ExportReport;
 pub use files::{PayloadFn, PreviewFn, PreviewSubject, QueryEmbedFn, HEAVY_DEADLINE, HEAVY_SLOTS};
+pub use frame::external_url;
 pub use projects::{ImportError, ImportKickoff, ImportQueuePayload};
 
 /// What the operations keep between calls. One per engine.
@@ -80,6 +82,10 @@ pub trait Desktop: Send + Sync {
     fn open(&self, path: &std::path::Path) -> Result<(), String>;
     /// The native folder dialog; `None` when the person cancelled.
     fn pick_folder(&self, title: &str) -> Result<Option<std::path::PathBuf>, String>;
+    /// Open `url` in the person's browser. The engine has already checked it
+    /// ([`external_url`]): an absolute `http`/`https` URL with a host, no credentials, and no
+    /// whitespace, quote or backslash — so it is one argument to whatever opens it.
+    fn open_url(&self, url: &str) -> Result<(), String>;
 }
 
 impl Agents {
@@ -712,5 +718,35 @@ impl Operations for Engine {
 
     fn pick_folder(&self, _: &Caller, input: PickFolderArgs) -> Result<PickedFolder, ApiError> {
         self.folder_dialog(input.title)
+    }
+
+    // The frame's operations (v2 P7 API plan slice 1, `frame.rs`).
+
+    fn list_jobs(&self, _: &Caller, _: NoInput) -> Result<Jobs, ApiError> {
+        Ok(self.jobs_tray())
+    }
+
+    fn set_active_project(&self, _: &Caller, input: ProjectArgs) -> Result<WriteAnswer, ApiError> {
+        self.activate_project(input.project_id)
+    }
+
+    fn unstage_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
+        self.unstage(input.asset_ids)
+    }
+
+    fn clear_stage(&self, _: &Caller, _: NoInput) -> Result<WriteAnswer, ApiError> {
+        self.clear_tray()
+    }
+
+    fn get_ui_prefs(&self, _: &Caller, _: NoInput) -> Result<UiPrefs, ApiError> {
+        Ok(self.ui_prefs())
+    }
+
+    fn update_ui_prefs(&self, _: &Caller, input: UiPrefsPatch) -> Result<UiPrefs, ApiError> {
+        self.save_ui_prefs(input)
+    }
+
+    fn open_external(&self, _: &Caller, input: OpenUrlArgs) -> Result<Done, ApiError> {
+        self.open_link(&input.url)
     }
 }

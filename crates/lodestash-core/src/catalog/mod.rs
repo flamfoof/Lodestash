@@ -4006,6 +4006,21 @@ impl Catalog {
     /// Switch which registered Unity editor is active (ENGINE-API §5.1, UI-SPEC §16.1). The
     /// partial unique index guarantees at most one active row — clear first, then set.
     pub fn set_active_project(&self, project_id: i64) -> Result<()> {
+        // Looked up before anything is cleared: an unknown id used to deactivate every project
+        // and then fail, leaving the catalog with no active project at all.
+        let known: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM project WHERE id = ?1)",
+                params![project_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("project lookup: {e}")))?;
+        if !known {
+            return Err(CoreError::NotFound(format!(
+                "no project has id {project_id}"
+            )));
+        }
         self.conn
             .execute("UPDATE project SET is_active = 0", [])
             .map_err(|e| CoreError::Catalog(format!("project deactivate: {e}")))?;

@@ -1,0 +1,136 @@
+//! The frame around every screen (v2 P7 API plan, slice 1): the jobs tray, the project switcher,
+//! the window's view preferences and links that leave the app.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+// ---------------------------------------------------------------------------------------------
+// Jobs
+
+/// One job, as the tray draws it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct JobRow {
+    /// The job's id — what `get_job_status` and `cancel_job` take.
+    pub job_id: String,
+    /// import | extract | unpack | identify | appraise | download | export | write_tags | …
+    pub kind: String,
+    /// One line saying what the job is.
+    pub label: String,
+    /// Who asked: user | agent | background.
+    pub origin: String,
+    /// awaiting_approval | queued | running | done | error | cancelled — `get_job_status`'s
+    /// spelling.
+    pub state: String,
+    /// Units of work finished.
+    pub done: u64,
+    /// Units of work in all; `0` while that is not known (draw a spinner, not a bar).
+    pub total: u64,
+    /// Whether stopping it is offered (`cancel_job`).
+    pub cancellable: bool,
+    /// Why it failed; `null` unless `state` is `error`.
+    pub error: Option<String>,
+    /// What a finished job changed (rows, files); `null` while it runs.
+    pub changed: Option<usize>,
+    /// When it ended, Unix seconds; `null` while it runs.
+    pub finished_at: Option<i64>,
+}
+
+/// `list_jobs` — the tray: every job that has not finished, in the order they started, and the
+/// most recent that have, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Jobs {
+    pub active: Vec<JobRow>,
+    pub recent: Vec<JobRow>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Projects
+
+/// One registered project by id — `set_active_project`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectArgs {
+    pub project_id: i64,
+}
+
+// ---------------------------------------------------------------------------------------------
+// View preferences
+
+/// How the Library's result is laid out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UiLayout {
+    #[default]
+    Grid,
+    List,
+}
+
+/// The grid's card size: the stops of the zoom control.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UiGridSize {
+    Compact,
+    #[default]
+    Cozy,
+    Large,
+}
+
+/// The Library's sort — `query_assets`' `sort` keys.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UiSort {
+    #[default]
+    Default,
+    Name,
+    SizeDesc,
+    SizeAsc,
+    Tris,
+}
+
+/// The narrowest and widest the inspector is remembered at, and where it starts (UI-SPEC §13).
+pub const INSPECTOR_WIDTH_MIN: u32 = 260;
+pub const INSPECTOR_WIDTH_MAX: u32 = 520;
+pub const INSPECTOR_WIDTH_DEFAULT: u32 = 300;
+
+/// The window's view preferences, kept by the engine: the window's origin has a new port on
+/// every launch, and browser storage is per origin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UiPrefs {
+    /// The inspector's width in CSS pixels, 260–520.
+    pub inspector_width: u32,
+    pub layout: UiLayout,
+    pub grid_size: UiGridSize,
+    pub sort: UiSort,
+}
+
+impl Default for UiPrefs {
+    fn default() -> Self {
+        Self {
+            inspector_width: INSPECTOR_WIDTH_DEFAULT,
+            layout: UiLayout::default(),
+            grid_size: UiGridSize::default(),
+            sort: UiSort::default(),
+        }
+    }
+}
+
+/// `update_ui_prefs` — the fields to change. One that is absent (or `null`) keeps its stored
+/// value: a write never resets what it does not name. A field this type does not have is refused.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UiPrefsPatch {
+    /// CSS pixels; stored within 260–520 whatever is sent.
+    pub inspector_width: Option<u32>,
+    pub layout: Option<UiLayout>,
+    pub grid_size: Option<UiGridSize>,
+    pub sort: Option<UiSort>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Links
+
+/// `open_external`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OpenUrlArgs {
+    /// An absolute `http` or `https` URL. Anything else is refused and nothing is opened.
+    pub url: String,
+}

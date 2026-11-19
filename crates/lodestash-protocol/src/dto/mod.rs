@@ -12,6 +12,7 @@
 
 mod common;
 mod discovery;
+mod frame;
 mod library;
 mod packages;
 mod projects;
@@ -20,6 +21,10 @@ mod tags;
 
 pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs};
 pub use discovery::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs, SimilarArgs};
+pub use frame::{
+    JobRow, Jobs, OpenUrlArgs, ProjectArgs, UiGridSize, UiLayout, UiPrefs, UiPrefsPatch, UiSort,
+    INSPECTOR_WIDTH_DEFAULT, INSPECTOR_WIDTH_MAX, INSPECTOR_WIDTH_MIN,
+};
 pub use library::{
     AssetDetail, AssetIdsArgs, AssetLink, AssetPage, AssetStats, AssetSummary, AssetTag, Closure,
     CollectionAssetsArgs, DeleteAnswer, DeleteFilesArgs, Dependencies, Done, FileOutcome, History,

@@ -96,8 +96,15 @@ fn shape(path: &str) -> String {
 }
 
 /// A value of the type a schema property declares. `Option<T>` is `["T", "null"]`: the `T`. An
-/// enum (inline, or a `$ref` to one) is its first value.
+/// enum (inline, or a `$ref` to one) is its first value; an optional one (`anyOf` with `null`) is
+/// a value of its first branch that is not `null`.
 fn sample(op: &OpSpec, field: &str, property: &Value) -> Value {
+    if let Some(branch) = property["anyOf"]
+        .as_array()
+        .and_then(|branches| branches.iter().find(|b| b["type"] != "null"))
+    {
+        return sample(op, field, branch);
+    }
     if let Some(first) = property["enum"].as_array().and_then(|e| e.first()) {
         return first.clone();
     }

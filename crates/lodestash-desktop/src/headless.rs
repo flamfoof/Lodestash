@@ -71,7 +71,7 @@ pub fn run(mode: Mode) -> i32 {
         // Anything else is served: the UI shows the failure and what to do (v2 spec §4.2).
         tracing::error!(%code, %message, "the engine failed to start; serving its status");
     }
-    let (state, port) = match boot::serve(&engine) {
+    let (state, port) = match boot::serve(&engine, None) {
         Ok(served) => served,
         Err(e) => {
             eprintln!("lodestash: the engine API could not start: {e}");
