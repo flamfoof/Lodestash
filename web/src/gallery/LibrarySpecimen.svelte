@@ -27,8 +27,9 @@
    * `#staging` (two models and a sound staged: the tray), `#staging-empty` (nothing staged and the
    * tray's tab pressed: the empty tray).
    *
-   * This is the only owner of data on the page: it stands in for the resource cache, the library
-   * query and the mutation layer of plan P6b. Intents change its copy of the fixture, and the
+   * This is the only owner of data on the page: it stands in for what `app/LibraryApp.svelte`
+   * does on the engine — the resource cache, the library query and the mutations. Intents change
+   * its copy of the fixture, and the
    * shell's facets, the search box, ⚑ and ★ all narrow the page it hands the screen — so every
    * control can be tried by hand; an intent it has no stand-in for is shown as a toast.
    */

@@ -7,6 +7,13 @@ edition     = { workspace = true }
 rust-version = "1.89"
 license     = { workspace = true }
 
+# The web gate's fixture-catalog builder (v2 plan P6 Task 6.8). It lives outside `src/` on purpose:
+# it is a program that writes a brand-new catalog, not part of the engine, and the engine's
+# "one writing connection" rule (`tests_engine.rs`) is a property of `src/`.
+[[bin]]
+name = "fixture-catalog"
+path = "fixture/fixture-catalog.rs"
+
 [dependencies]
 # The service (v2 spec §3, ADR-0021): everything the application *does* that is not drawing or
 # serving. It absorbed `lodestash-app`; it must never gain a UI or HTTP-server dependency — the

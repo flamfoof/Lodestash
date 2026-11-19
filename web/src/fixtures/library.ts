@@ -9,7 +9,7 @@
 //
 // The values are shaped as the app's answers are (`features/asset/model.ts`: the generated wire
 // types, plus the fields under its "gap" comments, which only this file fills). The same library
-// as a real catalog is `crates/lodestash-engine/src/bin/fixture-catalog.rs`, which the app gate
+// as a real catalog is `crates/lodestash-engine/fixture/fixture-catalog.rs`, which the app gate
 // runs the app on.
 //
 // What is deliberately different from the prototype:

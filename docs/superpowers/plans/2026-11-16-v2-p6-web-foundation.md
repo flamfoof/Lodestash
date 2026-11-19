@@ -286,7 +286,7 @@ reading `web/src/fixtures` and runs on `/v1`; a catalog built for the purpose le
 the real app. What the server does is P3's *As built* notes ([plan](2026-11-18-v2-p3-api.md),
 Tasks 3.2–3.6); the exact contract is `web/src/api/generated.ts`.
 
-**Files:** `crates/lodestash-engine/src/bin/fixture-catalog.rs`; `web/src/{main.ts,App.svelte}`,
+**Files:** `crates/lodestash-engine/fixture/fixture-catalog.rs`; `web/src/{main.ts,App.svelte}`,
 `web/src/app/{services.svelte.ts,EngineScreen.svelte,LibraryApp.svelte,gaps.ts}`,
 `web/src/state/{toasts.svelte.ts,player.svelte.ts,prefs.ts}`, `web/src/data/{library.ts,untyped.ts}`,
 `web/src/features/asset/model.ts` (onto the generated types), `web/src/features/library/Pager.svelte`;
@@ -330,18 +330,90 @@ Tasks 3.2–3.6); the exact contract is `web/src/api/generated.ts`.
 
 **Tests**
 
-- [ ] Rust: the built catalog, read through an engine, has the prototype's counts (19; 5 / 9 / 5;
+- [x] Rust: the built catalog, read through an engine, has the prototype's counts (19; 5 / 9 / 5;
   one duplicate group; four libraries) and is unchanged after the idle lane has run; a directory
   with a catalog is refused
-- [ ] Vitest: the toast store (a failure becomes a toast with its message; an action; dismissal);
+- [x] Vitest: the toast store (a failure becomes a toast with its message; an action; dismissal);
   the error sink's routing (toast / blocking / a `blocking` code that is not the engine's state);
   the query a view state becomes (wire values for sort, status, size, triangle buckets; empty
   constraints are absent); the pager's arithmetic and its cursor stack; a blocked action is
-  unavailable with its reason everywhere `actions.ts` is asked
-- [ ] `bun run web:check`, `web:test`, `scripts:test`, `design:check`, `design:tokens` green
-- [ ] `node web/e2e/gate.mjs --gallery` green and unchanged
-- [ ] `node web/e2e/gate.mjs --app` green
-- [ ] `cargo test --workspace`, `clippy --workspace --tests -D warnings`, `fmt --check` green
-- [ ] Commits in slices: the fixture catalog; the model on the generated types; the app on `/v1`;
-  the gate
+  unavailable with its reason everywhere `actions.ts` is asked; the app on a scripted engine (the
+  engine screen until ready, a write that fails says so in a toast, a change from elsewhere
+  arrives by the feed)
+- [x] `bun run web:check`, `web:test`, `scripts:test`, `design:check`, `design:tokens` green
+- [x] `node web/e2e/gate.mjs --gallery` green and unchanged (268 checks)
+- [x] `node web/e2e/gate.mjs --app` green (219 checks)
+- [x] `cargo test --workspace`, `clippy --workspace --tests -D warnings`, `fmt --check` green
+- [x] Commits in slices: the fixture catalog; the model on the generated types; the engine fix the
+  first run found; the app on `/v1` with its gate
 
+*As built (2026-11-19).* **Services** — `web/src/app/services.svelte.ts` `createServices()`:
+the client, `QueryCache`, `Mutations`, `Toasts` (`state/toasts.svelte.ts`, drawn by
+`app/ToastHost.svelte`), `EngineState`, and `connectLive` listening; `main.ts` makes them, then
+mounts `App.svelte`, which shows `app/EngineScreen.svelte` until the engine is `ready` and
+`app/LibraryApp.svelte` after. The feed cannot say why it dropped, so a drop asks `get_status`;
+a `blocking` failure does the same, and is a toast when the engine answers that it is ready.
+**Model** — `features/asset/model.ts` is the generated types plus `asSummary` / `asDetail`
+(an unknown `media_type` or `status` fails the read; it is never drawn as something else), and the
+resources narrow in their loaders (`data/library.ts`), so a component is never handed a raw answer.
+
+**On real data:** the grid and the list (`query_assets`, keyset cursors under the pager, the
+total), the toolbar count and ★ count, the sidebar's status and library facets and its badges, the
+top bar's meter and project chip (`library_counts`, `staging_tray`), search in both modes, the
+type tabs, ⚑ (tags, triangle buckets, size tiers — the engine filters; `filters.ts` `passes` is
+the specimens' only), ★, the five sorts, the inspector (`asset_detail`: stats, traits, quick-add
+from `list_traits`, outbound links, collections, licence, provenance), Quick Look with a sound's
+real peaks (`asset_waveform`) and real playback (`state/player.svelte.ts`, the asset's `file_url`),
+the staging tray and its closure, and the writes: favourite, Remove and Restore, bulk and
+quick-add tags, collection membership, stage, the tray's destination (`update_project`), reveal,
+open, copy name / path, undo and redo by op id (also Ctrl/Cmd-Z, Shift-Z). Remove asks first when
+Settings says to. The size tiers are `get_settings`'.
+
+**Seams, each marked where it is:**
+- `data/untyped.ts` — three operations whose output the catalog still types as free JSON
+  (`list_collections`, `list_tags`, `get_status`), read narrowly in that one file.
+- `app/gaps.ts` — actions disabled with their reason: unstage (no operation); import, export,
+  identify (each answers a job, and the jobs tray is P7); the collection picker, the tag editor
+  and the similar panel (their surfaces are P7).
+- `model.ts` "gap" fields, filled by the fixture only: `AssetStats` materials, bones, sample rate,
+  channels, pixel format, colour space; a link's depth.
+- Not drawn for want of a source: the top bar's inference-device chip; the project's engine
+  version ("Unity", not "Unity 6").
+- Routes other than Library say they are not rebuilt yet.
+
+**API gaps found** (the list to route to the engine): no unstage operation; `AssetStats` lacks
+the six metrics above; `AssetLink` has no depth-1 edges and `AssetDetail` no categories (both
+already noted in P3 Task 3.6); `list_collections`, `list_tags`, `get_status` (and the feed's
+`status` event), `stage_asset`, `list_projects` answer untyped JSON; `library_counts` has no tag
+facet; nothing answers the inference device; `ProjectRef` has no engine version; `ProjectRef.engine`
+is the constant `"unity"`; an asset's tags come ordered by source then name, with no field to
+order them as written; `AssetSummary.in_pack` is `true` for an extracted pack asset (its doc says
+"still inside a `.unitypackage`"); `QueryAssetsArgs.tags` is documented as "every one of these"
+but the engine matches any (which is what UI-SPEC §2.3 wants); `TraitDef.color` is documented as
+"a CSS colour" but is a palette token name or `#RRGGBB`; `WriteAnswer` is not what
+`update_project` / `update_settings` answer, so those carry no generation.
+**Fixed here, on its own commit:** `query_assets` refused `media_types=model_3d` (it parsed the
+enum's serde spelling, `model3d`), so no query could ask for models.
+
+**Fixture catalog** — `crates/lodestash-engine/fixture/fixture-catalog.rs`, not `tests/fixtures/`:
+it needs the engine's layout (`EngineConfig::for_catalog`) and the catalog's writers, and a bin can
+be run by the gate. It sits beside `src/`, not in it: the engine opens one writing connection, and
+that rule is checked over `src/`. Its packs are extracted files in the catalog's own workspace; resolved links
+are the prototype's three cross-pack ones, since an in-pack link would be an asset beyond the 19.
+
+**The gate** — `web/e2e/lib/app.mjs`, reached by `gate.mjs --app`: ten contract states, 191
+anchors, positions included; 27 of them carry a `REAL_DATA` entry — the properties (or the
+element) real data cannot reproduce, with the reason, each verified to be needed — and 164 match
+outright. Then the behaviours, each read after the gate's own listener on `/v1/events` sees the
+catalog generation move: favourite, Remove and Undo, a bulk tag and Undo, a type tab with every
+sort and a status facet, paging at 8 per page, a write made by another client, a blocked action's
+reason, a window with no session, and the window noticing the app stop. It refuses to start the
+app unless the catalog, config, cache and handshake paths are inside its temp directory.
+
+**Not done, or done differently:** spec §10.4's screenshot baseline and side-by-side report are
+not built (neither gate has them); keyboard navigation does not cross a page boundary (UI-SPEC
+§2); the pager's Custom… is a field in the strip, not a dialog; the search box is not debounced
+(each keystroke supersedes the last request); no optimistic updates; the project switcher is not
+built, so the active project is whatever the catalog says. The dev proxy (`web/vite.config.ts`)
+now rewrites `Origin` as well as `Host` to the engine's, or every write from a dev page is
+refused `forbidden_origin`.
