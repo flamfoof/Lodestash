@@ -415,8 +415,9 @@ decisions are in the [v2 plan](2026-11-16-v2-rewrite.md), "Owner decisions (2026
 
 ## Not built here (and where it goes)
 
-The pager (UI-SPEC §2 pagination) and list virtualisation (spec §9.3) — both need paged data, so
-they arrive with P6b's library query; the Folders view (DESIGN-GUIDELINES "Browse views"); the tray's
+The pager (UI-SPEC §2 pagination — since built, with `/v1` wiring, real playback and waveform
+peaks: P6 [Task 6.8](2026-11-16-v2-p6-web-foundation.md)) and list virtualisation (spec §9.3) — both
+need paged data, so they arrive with P6b's library query; the Folders view (DESIGN-GUIDELINES "Browse views"); the tray's
 conflict and running states (UI-SPEC §16.2 — they are the import run's, and need ENGINE-API §5.4's
 dup-guard answer); the real orbit viewport (`features/viewer3d`, INGESTION §5) and real audio
 playback (`state/player`) — Quick Look draws the surface and the transport and reports what was

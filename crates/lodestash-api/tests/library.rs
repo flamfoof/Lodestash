@@ -214,6 +214,22 @@ async fn query_sorts_filters_and_counts() {
             .await,
         ["acorn.png", "bark.png"]
     );
+    // Every code of the enum is accepted as the catalog spells it — `model_3d`, with its
+    // underscore — and nothing else is.
+    for code in [
+        "model_3d", "texture", "audio", "image", "sprite", "material", "font",
+    ] {
+        let (s, page) = l
+            .get(&format!("/v1/library/assets?media_types={code}"))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{code}: {page}");
+    }
+    assert_eq!(l.names("media_types=model_3d").await.len(), 0);
+    let (s, bad) = l.get("/v1/library/assets?media_types=model3d").await;
+    assert_eq!(
+        (s, bad["error"]["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("invalid_argument"))
+    );
     assert_eq!(l.names("statuses=unidentified").await.len(), 7);
     assert_eq!(l.names("statuses=confirmed").await.len(), 0);
     let (s, bad) = l.get("/v1/library/assets?sort=rating").await;

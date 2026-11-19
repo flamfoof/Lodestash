@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // gate.mjs — the design-contract gate (spec §10.4, ADR-0023; plan P6 Tasks 6.4–6.5).
 //
-//   node web/e2e/gate.mjs --gallery
+//   node web/e2e/gate.mjs --gallery     the specimens, on fixtures (this file)
+//   node web/e2e/gate.mjs --app         the app, on the engine and a fixture catalog (lib/app.mjs)
 //
-// Builds web/, serves the build on loopback, opens each specimen page in headless Edge at the
+// `--gallery` builds web/, serves the build on loopback, opens each specimen page in headless Edge at the
 // contract's viewport (1440×900, DPR 1) and measures every element marked `data-anchor` with the
 // same in-page ruler the contract extractor used (scripts/design/lib/measure.mjs). Each anchor is
 // compared with its page's state in docs/design/contract.json by the groups anchors.mjs lists for
@@ -108,9 +109,14 @@ const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d
 // ---- run ----
 
 const args = process.argv.slice(2).filter((a) => a !== "--");
-if (!args.includes("--gallery")) {
-  console.error("usage: node web/e2e/gate.mjs --gallery [--only <page>]   (--app arrives with plan P6 Task 6.8)");
+if (args.includes("--app") === args.includes("--gallery")) {
+  console.error("usage: node web/e2e/gate.mjs --gallery [--only <page>]   the specimens, on fixtures\n       node web/e2e/gate.mjs --app                      the app, on the engine and the fixture catalog");
   process.exit(2);
+}
+if (args.includes("--app")) {
+  // The other gate: the real app on real data (lib/app.mjs says what it checks). Nothing below runs.
+  const { runApp } = await import("./lib/app.mjs");
+  process.exit(await runApp({ ROOT, WEB }));
 }
 // While building one page: measure it alone. A partial run says so and is never a gate result.
 const only = args.includes("--only") ? args[args.indexOf("--only") + 1] : null;

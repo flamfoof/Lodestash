@@ -1,0 +1,151 @@
+// The Library's resources and writes (spec §9.1 `data/`; plan P6 Task 6.8): which operation
+// answers what the screen shows, what each depends on, and what each write invalidates. Screens
+// declare their data with these — none of them names a path or builds a request.
+//
+// The query is the interesting one: `queryArgs` is the whole translation from the view's state
+// (the search box, the type tabs, the sidebar facets, a pack link, ⚑, ★, the sort) to
+// `query_assets`' input. It is pure, so a test can read what a filter puts on the wire.
+
+import type { Answer, Client } from "../api/client";
+import type { Closure, QueryAssetsArgs } from "../api/generated";
+import type { Category, SearchMode, StatusFacet } from "../app/shell";
+import { asDetail, asSummary, type AssetDetail, type AssetSummary, type MediaType, type ProjectRef } from "../features/asset/model";
+import type { LibraryFilters } from "../features/filters/filters";
+import type { SortKey } from "../features/library/view";
+import { opMutation } from "./mutations";
+import type { ResourceSpec } from "./query.svelte";
+import { opResource } from "./resources";
+
+/** The type tabs as media types (FEATURES §0.2): a presentation grouping over the enum. */
+export const CATEGORY_MEDIA: Record<Exclude<Category, "all">, readonly MediaType[]> = {
+  model: ["model_3d"],
+  material: ["material"],
+  sound: ["audio"],
+  image: ["image", "texture", "sprite"],
+};
+
+/** Everything that decides which assets the Library lists, and in what order. */
+export interface LibraryQueryState {
+  query: string;
+  mode: SearchMode;
+  category: Category;
+  status: StatusFacet;
+  /** "all", or a library's id. */
+  library: string;
+  /** The pack a link narrowed the library to; null for none. */
+  packageId: number | null;
+  filters: LibraryFilters;
+  favoritesOnly: boolean;
+  sort: SortKey;
+}
+
+/**
+ * `query_assets`' input for `state`, minus its page (`limit`, `cursor`). A constraint that is not
+ * set is absent — the cursor carries a digest of exactly these fields, so "no filter" must be one
+ * spelling.
+ */
+export function queryArgs(state: LibraryQueryState): QueryAssetsArgs {
+  const args: QueryAssetsArgs = {};
+  const text = state.query.trim();
+  if (text) args.text = text;
+  if (text && state.mode === "ai") args.mode = "ai";
+  if (state.category !== "all") args.media_types = [...CATEGORY_MEDIA[state.category]];
+  if (state.status !== "all") args.statuses = [state.status];
+  if (state.library !== "all") {
+    const id = Number(state.library);
+    if (Number.isSafeInteger(id)) args.library_ids = [id];
+  }
+  if (state.packageId !== null) args.package_id = state.packageId;
+  const { traits, tris, sizes } = state.filters;
+  if (traits.length) args.tags = [...traits];
+  if (tris.length) args.tri_buckets = [...tris];
+  // The tier letters are the UI's (S M L XL); the wire's are lower case.
+  if (sizes.length) args.sizes = sizes.map((tier) => tier.toLowerCase());
+  if (state.favoritesOnly) args.favorites = true;
+  if (state.sort !== "default") args.sort = state.sort;
+  return args;
+}
+
+/** How many pages `total` assets make at `perPage` — never fewer than one. */
+export const pageCount = (total: number, perPage: number): number => Math.max(1, Math.ceil(total / Math.max(1, perPage)));
+
+/**
+ * Where the pager is in one query's result. `query_assets` pages by keyset cursor — forward only —
+ * so the cursors of the pages already seen are kept: `cursors[i]` opens page `i` (null opens the
+ * first), and Prev is a step back along them. `key` names the query the cursors belong to; a
+ * cursor issued for another query is refused by the engine, so a new query starts again.
+ */
+export interface PageState {
+  key: string;
+  cursors: readonly (string | null)[];
+  index: number;
+}
+
+export const firstPage = (key: string): PageState => ({ key, cursors: [null], index: 0 });
+
+/** The page state to use for `key`: the one held, or a fresh one when the query changed. */
+export const pageFor = (held: PageState, key: string): PageState => (held.key === key ? held : firstPage(key));
+
+/** One page on, opened by the `next` cursor the current page answered; unchanged on the last page. */
+export function nextPage(at: PageState, next: string | null | undefined): PageState {
+  if (!next) return at;
+  return { key: at.key, cursors: [...at.cursors.slice(0, at.index + 1), next], index: at.index + 1 };
+}
+
+/** One page back; unchanged on the first. */
+export const prevPage = (at: PageState): PageState => (at.index === 0 ? at : { ...at, index: at.index - 1 });
+
+/** One page of the result, its assets narrowed (`asSummary`). */
+export interface LibraryPage {
+  assets: AssetSummary[];
+  total: number;
+  next_cursor: string | null;
+}
+
+/** The staging tray, its assets narrowed. */
+export interface Tray {
+  assets: AssetSummary[];
+  closure: Closure;
+  project: ProjectRef | null;
+}
+
+/**
+ * `spec` with its answer read through `read`. An answer `read` refuses (a vocabulary this build
+ * does not know) fails the load like any other failure — on the resource, and reported — rather
+ * than being drawn as something it is not.
+ */
+function through<A, B>(spec: ResourceSpec<A>, read: (data: A) => B): ResourceSpec<B> {
+  return { key: spec.key, tags: spec.tags, load: (signal) => spec.load(signal).then((a): Answer<B> => ({ ...a, data: read(a.data) })) };
+}
+
+/** The Library's reads. Size tiers come from the config, so the page depends on it too. */
+export function libraryResources(client: Client) {
+  return {
+    counts: () => opResource(client, "library_counts", {}, ["catalog"]),
+    page: (args: QueryAssetsArgs): ResourceSpec<LibraryPage> =>
+      through(opResource(client, "query_assets", args, ["catalog", "config"]), (p) => ({ assets: p.assets.map(asSummary), total: p.total, next_cursor: p.next_cursor ?? null })),
+    detail: (id: number): ResourceSpec<AssetDetail> => through(opResource(client, "asset_detail", { id }, ["catalog"]), asDetail),
+    tray: (): ResourceSpec<Tray> =>
+      through(opResource(client, "staging_tray", {}, ["catalog"]), (t) => ({ assets: t.assets.map(asSummary), closure: t.closure, project: t.project ?? null })),
+    traits: () => opResource(client, "list_traits", {}, ["catalog"]),
+    settings: () => opResource(client, "get_settings", {}, ["config"]),
+    waveform: (id: number, bars: number) => opResource(client, "asset_waveform", { id, bars }, ["catalog"]),
+  };
+}
+
+/** The Library's writes. Every one changes the catalog. */
+export function libraryMutations(client: Client) {
+  const catalog = ["catalog"] as const;
+  return {
+    favorite: opMutation(client, "set_favorite", catalog),
+    /** Remove (ADR-0027): out of the library, into the Trash, the file untouched. Undoable. */
+    remove: opMutation(client, "trash_assets", catalog),
+    restore: opMutation(client, "restore_assets", catalog),
+    tag: opMutation(client, "tag_assets", catalog),
+    untag: opMutation(client, "untag_assets", catalog),
+    collect: opMutation(client, "collection_add", catalog),
+    uncollect: opMutation(client, "collection_remove", catalog),
+    stage: opMutation(client, "stage_asset", catalog),
+    project: opMutation(client, "update_project", catalog),
+  };
+}

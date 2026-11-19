@@ -340,14 +340,14 @@ describe("LibraryScreen — the ⚑ filters and the active-filter bar", () => {
   });
 
   it("filters compose across groups, and Clear all hands back the empty set", () => {
-    const { onfilterschange } = render({ filters: { traits: ["rock"], tris: ["low"], sizes: [] } });
+    const { onfilterschange } = render({ filters: { traits: ["rock"], tris: ["le1k"], sizes: [] } });
     expect(filtersButton().textContent).toContain("2");
     openFilters();
     expect([chip("rock"), chip("≤ 1k"), chip("moss"), chip("M")].map((c) => c.getAttribute("aria-pressed"))).toEqual(["true", "true", "false", "false"]);
     chip("M").click();
-    expect(onfilterschange).toHaveBeenLastCalledWith({ traits: ["rock"], tris: ["low"], sizes: ["M"] });
+    expect(onfilterschange).toHaveBeenLastCalledWith({ traits: ["rock"], tris: ["le1k"], sizes: ["M"] });
     chip("rock").click();
-    expect(onfilterschange).toHaveBeenLastCalledWith({ traits: [], tris: ["low"], sizes: [] });
+    expect(onfilterschange).toHaveBeenLastCalledWith({ traits: [], tris: ["le1k"], sizes: [] });
     [...popover()!.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Clear all")!.click();
     expect(onfilterschange).toHaveBeenLastCalledWith(NO_FILTERS);
   });
@@ -390,7 +390,7 @@ describe("LibraryScreen — the ⚑ filters and the active-filter bar", () => {
       assets: ASSETS.slice(0, 2),
       total: 19,
       view: { ...DEFAULT_VIEW, favoritesOnly: true },
-      filters: { traits: ["rock"], tris: ["low"], sizes: ["M"] },
+      filters: { traits: ["rock"], tris: ["le1k"], sizes: ["M"] },
       constraints: { query: "moss", category: { id: "model", label: "Models" }, status: "identified", library: { id: 1, name: "Synty" } },
     });
     expect(tokens().map((t) => t.dataset.axis)).toEqual(["query", "type", "status", "library", "trait", "tris", "size", "favorite"]);
@@ -401,15 +401,15 @@ describe("LibraryScreen — the ⚑ filters and the active-filter bar", () => {
   it("removing a chip tells the owner of that axis — ⚑, ★ or the shell", () => {
     const { onfilterschange, onview, onunconstrain, onclearfilters } = render({
       view: { ...DEFAULT_VIEW, favoritesOnly: true },
-      filters: { traits: ["rock", "moss"], tris: ["low"], sizes: ["M"] },
+      filters: { traits: ["rock", "moss"], tris: ["le1k"], sizes: ["M"] },
       constraints: { query: "moss", status: "identified" },
     });
     remove("trait", 1);
-    expect(onfilterschange).toHaveBeenLastCalledWith({ traits: ["rock"], tris: ["low"], sizes: ["M"] });
+    expect(onfilterschange).toHaveBeenLastCalledWith({ traits: ["rock"], tris: ["le1k"], sizes: ["M"] });
     remove("tris");
     expect(onfilterschange).toHaveBeenLastCalledWith({ traits: ["rock", "moss"], tris: [], sizes: ["M"] });
     remove("size");
-    expect(onfilterschange).toHaveBeenLastCalledWith({ traits: ["rock", "moss"], tris: ["low"], sizes: [] });
+    expect(onfilterschange).toHaveBeenLastCalledWith({ traits: ["rock", "moss"], tris: ["le1k"], sizes: [] });
     remove("favorite");
     expect(onview).toHaveBeenLastCalledWith({ favoritesOnly: false });
     remove("status");
@@ -420,7 +420,7 @@ describe("LibraryScreen — the ⚑ filters and the active-filter bar", () => {
   });
 
   it("an empty result under a filter offers the reset, not only the Identify backlog", () => {
-    const { onclearfilters } = render({ assets: [], filters: { traits: ["rock"], tris: ["ultra"], sizes: [] } });
+    const { onclearfilters } = render({ assets: [], filters: { traits: ["rock"], tris: ["ge6k"], sizes: [] } });
     expect(document.body.textContent).toContain("Nothing matches");
     [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.trim() === "Clear all filters")!.click();
     expect(onclearfilters).toHaveBeenCalledOnce();

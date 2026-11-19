@@ -100,7 +100,7 @@ slow) — gate those behind `--features model-tests` for local/nightly runs; CI 
 
 **Web UI dev-dependencies** (`web/package.json`, v2 plan P6; never bundled, exact versions pinned):
 - `vitest` 5.0.5 (MIT) — unit tests for the primitives and app plumbing (keymap scopes, dialog focus trap, menu placement); runs on the Vite already in the tree.
-- `jsdom` 30.1.3 (MIT) — the DOM those tests run in. It has no layout, so tests stub geometry; real layout is the contract gate's job (`web/e2e/gate.mjs`, `playwright-core`).
+- `jsdom` 30.1.3 (MIT) — the DOM those tests run in. It has no layout, so tests stub geometry; real layout is the contract gate's job (`web/e2e/gate.mjs`, `playwright-core`) — `--gallery` measures the specimens on fixtures, `--app` runs `lodestash-desktop --serve` on a fixture catalog (`cargo run -p lodestash-engine --bin fixture-catalog -- <empty dir>`) and measures and drives the real app (v2 plan P6 Task 6.8). Both write `test-reports/*.csv`.
 - No Svelte testing library: tests use Svelte's own `mount` / `flushSync`.
 
 ### 5.1 QA matrix — what each layer tests

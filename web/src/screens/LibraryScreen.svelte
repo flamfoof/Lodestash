@@ -11,13 +11,14 @@
   import { filterCount, NO_FILTERS, toggleFilter, type LibraryFilters, type TraitCount, type TriBucket } from "../features/filters/filters";
   import BulkBar from "../features/library/BulkBar.svelte";
   import LibraryToolbar from "../features/library/LibraryToolbar.svelte";
+  import Pager from "../features/library/Pager.svelte";
   import UnidentifiedBanner from "../features/library/UnidentifiedBanner.svelte";
   import type { LibraryView } from "../features/library/view";
   import QuickLook from "../features/quicklook/QuickLook.svelte";
   import { stepId } from "../features/quicklook/step";
   import type { Playback } from "../state/playback";
   import type { Selection } from "../state/selection.svelte";
-  import { Button, EmptyState, Popover, type Tier } from "../ui";
+  import { Button, EmptyState, Popover, Spinner, type Tier } from "../ui";
 
   /**
    * The Library: the Unidentified nudge, the toolbar, the active-filter bar, and one page of the
@@ -34,6 +35,12 @@
    *
    * **Picks.** While anything is picked the bulk bar sits under the toolbar and acts on the pick
    * set; its intents go the way every intent goes.
+   *
+   * **Pages.** With `pager` the strip under the result steps through the pages and sets how many
+   * assets one holds (UI-SPEC §2 "Pagination"); the owner holds the page, the screen reports the
+   * step. Without it the result is one page, as on the specimens. `loading` is the first answer of
+   * a result still on its way, and `failure` a result that could not be read: in neither case is
+   * anything claimed about what matches.
    *
    * **Quick Look.** Which asset it shows is the owner's (`quickLook`) — the inspector opens it too.
    * The screen knows the page, so it resolves the asset, steps through the page in the order
@@ -62,6 +69,12 @@
     quickLook = null,
     playback = null,
     peaks = null,
+    pager = null,
+    loading = false,
+    failure = null,
+    onretry,
+    onpage,
+    onperpage,
     onintent,
     onview,
     onfilterschange,
@@ -103,6 +116,19 @@
     playback?: Playback | null;
     /** The waveform of the sound Quick Look is showing. */
     peaks?: readonly number[] | null;
+    /**
+     * Where the result is paged: the page asked for (from 1), how many there are, and the page
+     * size. `busy`: that page has not answered yet, and what is drawn is the answer before it —
+     * the result says so (`aria-busy`) and the steps wait.
+     */
+    pager?: { page: number; pages: number; perPage: number; busy?: boolean } | null;
+    /** The result has not answered yet (and there is no earlier page to keep showing). */
+    loading?: boolean;
+    /** Why the result could not be listed, in the app's words; null when it could. */
+    failure?: string | null;
+    onretry?: () => void;
+    onpage?: (dir: 1 | -1) => void;
+    onperpage?: (perPage: number) => void;
     onintent?: (intent: AssetIntent) => void;
     onview?: (patch: Partial<LibraryView>) => void;
     onfilterschange?: (next: LibraryFilters) => void;
@@ -235,8 +261,15 @@
   />
   <ActiveFilterBar filters={active} shown={count} {total} onremove={removeFilter} onclear={() => onclearfilters?.()} />
   <BulkBar targets={picked} {project} onintent={dispatch} onclear={() => selection.picks.clear()} />
-  <div class="body" class:list={view.layout === "list" && assets.length > 0}>
-    {#if assets.length === 0}
+  <div class="body" class:list={view.layout === "list" && assets.length > 0} aria-busy={pager?.busy ?? loading}>
+    {#if assets.length === 0 && failure}
+      <!-- Not "nothing matches": nothing is known about what matches. -->
+      <EmptyState icon="search" title="The library could not be listed" line={failure}>
+        {#snippet action()}<Button onclick={() => onretry?.()}>Try again</Button>{/snippet}
+      </EmptyState>
+    {:else if assets.length === 0 && loading}
+      <div class="waiting"><Spinner label="Loading the library" size="24" /></div>
+    {:else if assets.length === 0}
       <EmptyState
         icon="search"
         title="Nothing matches"
@@ -268,6 +301,9 @@
       />
     {/if}
   </div>
+  {#if pager}
+    <Pager page={pager.page} pages={pager.pages} perPage={pager.perPage} busy={pager.busy} onstep={onpage} {onperpage} />
+  {/if}
 </section>
 
 <AssetContextMenu bind:at={menuAt} targets={menuTargets} {project} onintent={dispatch} />
@@ -293,6 +329,12 @@
     min-height: 0;
     overflow-y: auto;
     padding: var(--space-16);
+  }
+
+  .waiting {
+    display: flex;
+    justify-content: center;
+    padding: var(--space-32);
   }
 
   /* The list sits a little closer to the toolbar than the grid does. */

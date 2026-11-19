@@ -163,6 +163,8 @@
               iconSize="13"
               iconBox="11"
               aria-pressed={asset.staged}
+              disabled={whyNot("stage", ctx) !== undefined}
+              title={whyNot("stage", ctx)}
               onclick={() => run("stage")}
               data-anchor="quicklook.stage"
             >

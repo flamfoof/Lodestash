@@ -9,18 +9,18 @@ export type GridSize = "compact" | "cozy" | "large";
 export type Layout = "grid" | "list";
 
 /**
- * The sort the toolbar offers. These are the prototype's five; direction is part of the choice
- * ("largest first" / "smallest first"), as the prototype has it. DESIGN-GUIDELINES §7's further
- * keys (type, date modified, date added, status) join when the engine's list operation takes a
- * sort — today none does (ENGINE-API §8.1 `list_assets` is id-ordered or random).
+ * The sort the toolbar offers: the prototype's five, which are `query_assets`' five — the values
+ * are the wire's. Direction is part of the choice ("largest first" / "smallest first"), as the
+ * prototype has it. DESIGN-GUIDELINES §7's further keys (type, date modified, date added, status)
+ * join when the engine sorts by them.
  */
-export type SortKey = "default" | "name" | "sizeDesc" | "sizeAsc" | "tris";
+export type SortKey = "default" | "name" | "size_desc" | "size_asc" | "tris";
 
 export const SORT_OPTIONS: readonly { value: SortKey; label: string }[] = [
   { value: "default", label: "sort · default" },
   { value: "name", label: "sort · name A–Z" },
-  { value: "sizeDesc", label: "sort · largest first" },
-  { value: "sizeAsc", label: "sort · smallest first" },
+  { value: "size_desc", label: "sort · largest first" },
+  { value: "size_asc", label: "sort · smallest first" },
   { value: "tris", label: "sort · tri count" },
 ];
 

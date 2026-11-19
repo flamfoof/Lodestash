@@ -20,7 +20,7 @@ describe("the fixture library is the prototype's", () => {
   it("counts each library's assets as the sidebar shows them", () => {
     const counted = LIBRARIES.map((l) => ASSETS.filter((a) => a.source_id === l.id).length);
     expect(counted).toEqual([3, 2, 8, 6]);
-    expect(LIBRARIES.map((l) => l.asset_count)).toEqual(counted);
+    expect(LIBRARIES.map((l) => l.count)).toEqual(counted);
   });
 
   it("derives the shell's counts from the assets", () => {
@@ -73,7 +73,7 @@ describe("the fixture library is the prototype's", () => {
     expect(byName("Beaver_LowPoly").links.map(linkState)).toEqual(Array(5).fill("in_pack"));
     const rock = byName("Rock_Mossy_03").links;
     expect(rock.map(linkState)).toEqual(["in_pack", "in_pack", "in_library"]);
-    expect(rock[2].to_asset_id).toBe(byName("cliff_rock_normal").id);
+    expect(rock[2].asset_id).toBe(byName("cliff_rock_normal").id);
     expect(byName("Sword_Iron_02").links.map(linkState)).toEqual(["in_pack", "in_pack", "missing"]);
     expect(ASSETS.filter((a) => a.media_type !== "model_3d").every((a) => a.links.length === 0)).toBe(true);
   });

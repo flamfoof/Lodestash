@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Checkbox, Chip, IconButton, ImportedBadge, ItemCard, MiniWave, SizeTier, StatusGem, TextLink, Thumb, TraitChip, TypeMark } from "../../ui";
-  import type { AssetActionId } from "./actions";
+  import { whyNot, type AssetActionId } from "./actions";
   import type { AssetSummary, PackageRef, ProjectRef, SizeThresholds, TraitDef } from "./model";
   import { chipOf, formatBytes, importedState, sizeTier, statLine, typeLabel, typeTone, userStatus } from "./present";
 
@@ -68,6 +68,8 @@
   const shown = $derived(expanded ? tags : tags.slice(0, VISIBLE_CHIPS));
   const imported = $derived(importedState(asset, project));
   const size = $derived(formatBytes(asset.size_bytes));
+  /** Why the stage toggle cannot run for this asset now — its tooltip, and it is disabled. */
+  const stageBlocked = $derived(whyNot("stage", { targets: [asset], project }));
   const anchor = (name?: string) => (anchored ? name : undefined);
 </script>
 
@@ -145,7 +147,7 @@
       onclick={() => onaction?.("quick-look")}
       data-anchor={anchor("card.quicklook")}
     />
-    <Button size="xs" onMedia active={asset.staged} aria-pressed={asset.staged} tabindex={-1} onclick={() => onaction?.("stage")} data-anchor={anchor(asset.staged ? "card.stage.on" : "card.stage")}>
+    <Button size="xs" onMedia active={asset.staged} aria-pressed={asset.staged} tabindex={-1} disabled={stageBlocked !== undefined} title={stageBlocked} onclick={() => onaction?.("stage")} data-anchor={anchor(asset.staged ? "card.stage.on" : "card.stage")}>
       {asset.staged ? "✓ staged" : "+ stage"}
     </Button>
   {/snippet}
