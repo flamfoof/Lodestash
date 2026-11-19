@@ -9167,6 +9167,470 @@
       },
       "path": "/v1/rules/{rule_id}",
       "summary": "Delete a mapping rule."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "models_status",
+      "output": {
+        "$defs": {
+          "ModelRow": {
+            "description": "One downloadable AI component.",
+            "properties": {
+              "id": {
+                "description": "siglip | clap | ort — what `download_model` takes.",
+                "type": "string"
+              },
+              "installed": {
+                "description": "Its files are on disk.",
+                "type": "boolean"
+              },
+              "label": {
+                "type": "string"
+              },
+              "size_mb": {
+                "description": "Approximate download size.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "installed",
+              "size_mb"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`models_status`.",
+        "properties": {
+          "device": {
+            "description": "What inference runs on. `cpu` — the only device this build uses.",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/$defs/ModelRow"
+            },
+            "type": "array"
+          },
+          "models_dir": {
+            "description": "Where the models are kept; `null` on a profile that has no models folder.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "device",
+          "models"
+        ],
+        "title": "ModelsStatus",
+        "type": "object"
+      },
+      "path": "/v1/models",
+      "summary": "Which AI models are installed, where, and the device inference runs on."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`download_model`.",
+        "properties": {
+          "model": {
+            "description": "siglip | clap | ort.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "DownloadModelArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "download_model",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/models/download",
+      "summary": "Download an AI model (or the ONNX Runtime), as a job."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "remove_models",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "An action that answers nothing but that it was done.",
+        "title": "Done",
+        "type": "object"
+      },
+      "path": "/v1/models/remove",
+      "summary": "Remove the downloaded SigLIP and CLAP models."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "storage_usage",
+      "output": {
+        "$defs": {
+          "WorkspacePack": {
+            "description": "A pack holding extracted bytes in the workspace.",
+            "properties": {
+              "archive_present": {
+                "description": "Its archive still resolves; when not, the extracted copy is the only one and is never\nreclaimed.",
+                "type": "boolean"
+              },
+              "files": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "keep_cached": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "package_path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "package_path",
+              "keep_cached",
+              "files",
+              "archive_present"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`storage_usage` — what the app is holding on disk, and what a reclaim would free. A look:\nnothing is removed.",
+        "properties": {
+          "kept_folders": {
+            "description": "Workspace folders a live asset still uses.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packs": {
+            "description": "Packs with extracted bytes, largest first.",
+            "items": {
+              "$ref": "#/$defs/WorkspacePack"
+            },
+            "type": "array"
+          },
+          "preview_cache_bytes": {
+            "description": "The preview cache: thumbnails and viewer scratch. All of it regenerates.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "preview_cache_files": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reclaimable_bytes": {
+            "description": "Workspace folders no live asset resolves through — what `reclaim_workspace` would remove.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reclaimable_files": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reclaimable_folders": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "preview_cache_bytes",
+          "preview_cache_files",
+          "reclaimable_bytes",
+          "reclaimable_files",
+          "reclaimable_folders",
+          "kept_folders",
+          "packs"
+        ],
+        "title": "StorageUsage",
+        "type": "object"
+      },
+      "path": "/v1/storage",
+      "summary": "What the app holds on disk — the preview cache, extracted packs — and what a reclaim would free. Removes nothing."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "reclaim_workspace",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`reclaim_workspace`'s answer: what actually went.",
+        "properties": {
+          "freed_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "log": {
+            "description": "The log that lists every folder removed; `null` when it could not be written.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "removed": {
+            "description": "Folders removed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed",
+          "freed_bytes"
+        ],
+        "title": "Reclaimed",
+        "type": "object"
+      },
+      "path": "/v1/storage/reclaim",
+      "summary": "Remove the extracted-pack folders no live asset uses."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "clear_preview_cache",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`clear_preview_cache`'s answer.",
+        "properties": {
+          "removed": {
+            "description": "Files and cache folders removed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "title": "CacheCleared",
+        "type": "object"
+      },
+      "path": "/v1/storage/clear-previews",
+      "summary": "Empty the preview cache; everything in it regenerates."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "api_presets",
+      "output": {
+        "$defs": {
+          "ApiPreset": {
+            "description": "One endpoint preset of the CLOUD card.",
+            "properties": {
+              "base_url": {
+                "type": "string"
+              },
+              "free": {
+                "description": "A run against it needs no budget confirm.",
+                "type": "boolean"
+              },
+              "label": {
+                "type": "string"
+              },
+              "model_hint": {
+                "description": "Guidance for the model field, not a model id.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "base_url",
+              "model_hint",
+              "free"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`api_presets`.",
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/ApiPreset"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "title": "ApiPresets",
+        "type": "object"
+      },
+      "path": "/v1/settings/api-presets",
+      "summary": "The cloud endpoint presets."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "test_tagger",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`test_tagger`'s answer: the model's raw reply, or the raw reason there was none.",
+        "properties": {
+          "endpoint": {
+            "description": "The endpoint that was asked; `null` when no request was made.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "Why there is no reply: nothing configured, or the endpoint's own error.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "reply": {
+            "description": "The assistant's text, unparsed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "TaggerTest",
+        "type": "object"
+      },
+      "path": "/v1/settings/test-tagger",
+      "summary": "Make one call to the saved cloud endpoint with a sample image and answer its raw reply."
     }
   ],
   "title": "Lodestash protocol"

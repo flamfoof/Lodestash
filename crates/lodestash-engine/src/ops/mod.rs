@@ -31,6 +31,7 @@ mod packages;
 mod projects;
 mod sources;
 mod stats;
+mod system;
 mod tags;
 #[cfg(test)]
 mod tests;
@@ -81,6 +82,8 @@ pub(crate) struct Agents {
     discovered: Mutex<std::collections::HashMap<String, packages::Discovery>>,
     /// Where to look for a Unity Asset Store cache instead of where Unity keeps it.
     unity_roots: Mutex<Option<Vec<std::path::PathBuf>>>,
+    /// Where this engine keeps its AI models instead of where its profile says (`system.rs`).
+    models_dir: Mutex<Option<std::path::PathBuf>>,
 }
 
 /// What only a desktop shell can do for the person at the machine (v2 spec §6 "System
@@ -121,6 +124,7 @@ impl Agents {
             desktop: RwLock::new(None),
             discovered: Mutex::default(),
             unity_roots: Mutex::new(None),
+            models_dir: Mutex::new(None),
         }
     }
 }
@@ -1022,5 +1026,39 @@ impl Operations for Engine {
 
     fn delete_rule(&self, _: &Caller, input: RuleArgs) -> Result<WriteAnswer, ApiError> {
         self.delete_rule(input.rule_id)
+    }
+
+    // Settings' own operations (slice 6b, `system.rs`).
+
+    fn models_status(&self, _: &Caller, _: NoInput) -> Result<ModelsStatus, ApiError> {
+        Ok(self.models_status())
+    }
+
+    fn download_model(&self, _: &Caller, input: DownloadModelArgs) -> Result<JobStatus, ApiError> {
+        self.download_model(&input.model)
+    }
+
+    fn remove_models(&self, _: &Caller, _: NoInput) -> Result<Done, ApiError> {
+        self.remove_models()
+    }
+
+    fn storage_usage(&self, _: &Caller, _: NoInput) -> Result<StorageUsage, ApiError> {
+        self.storage_usage()
+    }
+
+    fn reclaim_workspace(&self, _: &Caller, _: NoInput) -> Result<Reclaimed, ApiError> {
+        self.reclaim()
+    }
+
+    fn clear_preview_cache(&self, _: &Caller, _: NoInput) -> Result<CacheCleared, ApiError> {
+        self.clear_previews()
+    }
+
+    fn api_presets(&self, _: &Caller, _: NoInput) -> Result<ApiPresets, ApiError> {
+        Ok(self.api_presets())
+    }
+
+    fn test_tagger(&self, _: &Caller, _: NoInput) -> Result<TaggerTest, ApiError> {
+        Ok(self.test_tagger())
     }
 }

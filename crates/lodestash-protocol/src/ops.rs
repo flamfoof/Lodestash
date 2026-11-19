@@ -83,6 +83,12 @@ json_answers!(
     PickedFile,
     TaxonomyList,
     TaxonomyDetail,
+    ModelsStatus,
+    StorageUsage,
+    Reclaimed,
+    CacheCleared,
+    ApiPresets,
+    TaggerTest,
 );
 
 /// Who an operation is for.
@@ -487,6 +493,24 @@ operations! {
         "Add a mapping rule to a mapping library.";
     delete_rule: DELETE "/v1/rules/{rule_id}" (RuleArgs) -> WriteAnswer, Ui, Write,
         "Delete a mapping rule.";
+
+    models_status: GET "/v1/models" (NoInput) -> ModelsStatus, Ui, Read,
+        "Which AI models are installed, where, and the device inference runs on.";
+    download_model: POST "/v1/models/download" (DownloadModelArgs) -> JobStatus, Ui, Job,
+        "Download an AI model (or the ONNX Runtime), as a job.";
+    remove_models: POST "/v1/models/remove" (NoInput) -> Done, Ui, Write,
+        "Remove the downloaded SigLIP and CLAP models.";
+    storage_usage: GET "/v1/storage" (NoInput) -> StorageUsage, Ui, Read,
+        "What the app holds on disk — the preview cache, extracted packs — and what a reclaim \
+         would free. Removes nothing.";
+    reclaim_workspace: POST "/v1/storage/reclaim" (NoInput) -> Reclaimed, Ui, Write,
+        "Remove the extracted-pack folders no live asset uses.";
+    clear_preview_cache: POST "/v1/storage/clear-previews" (NoInput) -> CacheCleared, Ui, Write,
+        "Empty the preview cache; everything in it regenerates.";
+    api_presets: GET "/v1/settings/api-presets" (NoInput) -> ApiPresets, Ui, Read,
+        "The cloud endpoint presets.";
+    test_tagger: POST "/v1/settings/test-tagger" (NoInput) -> TaggerTest, Ui, Read,
+        "Make one call to the saved cloud endpoint with a sample image and answer its raw reply.";
 }
 
 #[cfg(test)]

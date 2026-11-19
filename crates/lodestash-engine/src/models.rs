@@ -94,16 +94,26 @@ const CLAP_FILES: &[(&str, &str)] = &[
 const CLAP_APPROX_TOTAL: u64 = 163_000_000;
 
 pub fn clap_installed() -> bool {
-    clap_dir().is_some_and(|d| CLAP_FILES.iter().all(|(_, dest)| d.join(dest).exists()))
+    models_root().is_some_and(|root| clap_installed_in(&root))
+}
+
+/// Are CLAP's files in the models folder `root`?
+pub fn clap_installed_in(root: &Path) -> bool {
+    let dir = root.join("clap");
+    CLAP_FILES.iter().all(|(_, dest)| dir.join(dest).exists())
 }
 
 /// Download the CLAP towers + tokenizer. Same streaming/`.part`/resume rules as SigLIP.
 pub fn download_clap(progress: Arc<JobProgress>) -> Result<(), String> {
-    let dir = clap_dir().ok_or(NO_MODELS_DIR)?;
+    download_clap_into(&models_root().ok_or(NO_MODELS_DIR)?, progress)
+}
+
+/// [`download_clap`] into the models folder `root`.
+pub fn download_clap_into(root: &Path, progress: Arc<JobProgress>) -> Result<(), String> {
     progress
         .total
         .fetch_add(CLAP_APPROX_TOTAL, Ordering::Relaxed);
-    fetch_all(&dir, CLAP_BASE, CLAP_FILES, &progress)
+    fetch_all(&root.join("clap"), CLAP_BASE, CLAP_FILES, &progress)
 }
 
 // ── ONNX Runtime (the native dll `ort` dlopens) ─────────────────────────────────────────────
@@ -220,16 +230,26 @@ pub fn apply_ort_dylib_env() {
 
 /// Are all three SigLIP files already on disk?
 pub fn siglip_installed() -> bool {
-    siglip_dir().is_some_and(|d| FILES.iter().all(|(_, dest)| d.join(dest).exists()))
+    models_root().is_some_and(|root| siglip_installed_in(&root))
+}
+
+/// Are SigLIP's files in the models folder `root`?
+pub fn siglip_installed_in(root: &Path) -> bool {
+    let dir = root.join("siglip");
+    FILES.iter().all(|(_, dest)| dir.join(dest).exists())
 }
 
 /// Download the SigLIP files into the models dir, streaming each to a `.part` and renaming on
 /// completion (so a crash never leaves a half-file that looks installed). Cooperative cancel via
 /// `progress.cancelled`. Runs on a worker thread; `progress` is shared with the job tray.
 pub fn download_siglip(progress: Arc<JobProgress>) -> Result<(), String> {
-    let dir = siglip_dir().ok_or(NO_MODELS_DIR)?;
+    download_siglip_into(&models_root().ok_or(NO_MODELS_DIR)?, progress)
+}
+
+/// [`download_siglip`] into the models folder `root`.
+pub fn download_siglip_into(root: &Path, progress: Arc<JobProgress>) -> Result<(), String> {
     progress.total.fetch_add(APPROX_TOTAL, Ordering::Relaxed);
-    fetch_all(&dir, BASE, FILES, &progress)
+    fetch_all(&root.join("siglip"), BASE, FILES, &progress)
 }
 
 /// Stream each `(remote, local)` file into `dir`, writing to a `.part` and renaming on completion
@@ -304,7 +324,15 @@ fn fetch_all(
 /// (the ONNX Runtime dll is left in place — it is reused and rarely the problem). Missing dirs are
 /// not an error. Returns the first delete error, if any.
 pub fn remove_models() -> Result<(), String> {
-    for dir in [siglip_dir(), clap_dir()].into_iter().flatten() {
+    match models_root() {
+        Some(root) => remove_models_in(&root),
+        None => Ok(()),
+    }
+}
+
+/// [`remove_models`] in the models folder `root`: its `siglip` and `clap` folders, nothing else.
+pub fn remove_models_in(root: &Path) -> Result<(), String> {
+    for dir in [root.join("siglip"), root.join("clap")] {
         if dir.exists() {
             std::fs::remove_dir_all(&dir).map_err(|e| format!("remove {}: {e}", dir.display()))?;
         }

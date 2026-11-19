@@ -22,6 +22,7 @@ mod projects;
 mod settings;
 mod sources;
 mod stats;
+mod system;
 mod tags;
 
 pub use collections::{
@@ -70,6 +71,10 @@ pub use sources::{
 pub use stats::{
     DependencyEdge, DuplicateGroup, DuplicateGroups, DuplicatesArgs, LibraryStats, PackStat,
     TagGraph, TagLink, TagNode, TypeStat,
+};
+pub use system::{
+    ApiPreset, ApiPresets, CacheCleared, DownloadModelArgs, ModelRow, ModelsStatus, Reclaimed,
+    StorageUsage, TaggerTest, WorkspacePack,
 };
 pub use tags::{
     AddTagArgs, IdentifyArgs, MappingArgs, TagBatchAsset, TagBatchRequest, TagCount, TagIn,

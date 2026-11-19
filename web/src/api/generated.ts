@@ -55,6 +55,21 @@ export interface AddTagArgs {
   value: string;
 }
 
+/** One endpoint preset of the CLOUD card. */
+export interface ApiPreset {
+  base_url: string;
+  /** A run against it needs no budget confirm. */
+  free: boolean;
+  label: string;
+  /** Guidance for the model field, not a model id. */
+  model_hint: string;
+}
+
+/** `api_presets`. */
+export interface ApiPresets {
+  presets: ApiPreset[];
+}
+
 /** One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`. */
 export interface AssetArgs {
   /** The asset's catalog id. */
@@ -224,6 +239,12 @@ export interface CacheCandidate {
 /** `unity_cache_candidates`. */
 export interface CacheCandidates {
   candidates: CacheCandidate[];
+}
+
+/** `clear_preview_cache`'s answer. */
+export interface CacheCleared {
+  /** Files and cache folders removed. */
+  removed: number;
 }
 
 /** One category by id — `delete_category`. */
@@ -401,6 +422,12 @@ export interface DiscoveredPackages {
 
 /** An action that answers nothing but that it was done. */
 export type Done = Record<string, unknown>;
+
+/** `download_model`. */
+export interface DownloadModelArgs {
+  /** siglip | clap | ort. */
+  model: string;
+}
 
 /** One group of duplicates. A review queue — nothing here is ever resolved for the person. */
 export interface DuplicateGroup {
@@ -746,6 +773,26 @@ export interface MappingArgs {
   taxonomy_id: number;
 }
 
+/** One downloadable AI component. */
+export interface ModelRow {
+  /** siglip | clap | ort — what `download_model` takes. */
+  id: string;
+  /** Its files are on disk. */
+  installed: boolean;
+  label: string;
+  /** Approximate download size. */
+  size_mb: number;
+}
+
+/** `models_status`. */
+export interface ModelsStatus {
+  /** What inference runs on. `cpu` — the only device this build uses. */
+  device: string;
+  models: ModelRow[];
+  /** Where the models are kept; `null` on a profile that has no models folder. */
+  models_dir?: string | null;
+}
+
 /** The input of an operation that takes none. An object, so a host may send `{}` (or nothing). */
 export type NoInput = Record<string, unknown>;
 
@@ -947,6 +994,15 @@ export interface QueryAssetsArgs {
   trash?: boolean | null;
   /** le1k | k1to3 | k3to6 | ge6k. */
   tri_buckets?: string[] | null;
+}
+
+/** `reclaim_workspace`'s answer: what actually went. */
+export interface Reclaimed {
+  freed_bytes: number;
+  /** The log that lists every folder removed; `null` when it could not be written. */
+  log?: string | null;
+  /** Folders removed. */
+  removed: number;
 }
 
 /**
@@ -1210,6 +1266,24 @@ export interface StatusReport {
   to?: number | null;
 }
 
+/**
+ * `storage_usage` — what the app is holding on disk, and what a reclaim would free. A look:
+ * nothing is removed.
+ */
+export interface StorageUsage {
+  /** Workspace folders a live asset still uses. */
+  kept_folders: number;
+  /** Packs with extracted bytes, largest first. */
+  packs: WorkspacePack[];
+  /** The preview cache: thumbnails and viewer scratch. All of it regenerates. */
+  preview_cache_bytes: number;
+  preview_cache_files: number;
+  /** Workspace folders no live asset resolves through — what `reclaim_workspace` would remove. */
+  reclaimable_bytes: number;
+  reclaimable_files: number;
+  reclaimable_folders: number;
+}
+
 /** `tag_assets` / `untag_assets` — one tag on many assets, as the person. */
 export interface TagAssetsArgs {
   asset_ids: number[];
@@ -1292,6 +1366,17 @@ export interface TagNode {
   id: number;
   namespace: string;
   value: string;
+}
+
+/** `test_tagger`'s answer: the model's raw reply, or the raw reason there was none. */
+export interface TaggerTest {
+  /** The endpoint that was asked; `null` when no request was made. */
+  endpoint?: string | null;
+  /** Why there is no reply: nothing configured, or the endpoint's own error. */
+  error?: string | null;
+  ok: boolean;
+  /** The assistant's text, unparsed. */
+  reply?: string | null;
 }
 
 /** `list_tags` ↔ `GET /v1/tags`. */
@@ -1468,6 +1553,20 @@ export interface WaveformArgs {
   /** Peaks to return (default 200, 16–2000). */
   bars?: number | null;
   id: number;
+}
+
+/** A pack holding extracted bytes in the workspace. */
+export interface WorkspacePack {
+  /**
+   * Its archive still resolves; when not, the extracted copy is the only one and is never
+   * reclaimed.
+   */
+  archive_present: boolean;
+  files: number;
+  id: number;
+  keep_cached: boolean;
+  name: string;
+  package_path: string;
 }
 
 /** What every write answers. */
@@ -1700,6 +1799,22 @@ export interface Operations {
   add_rule: { input: AddRuleArgs; output: WriteAnswer };
   /** Delete a mapping rule. */
   delete_rule: { input: RuleArgs; output: WriteAnswer };
+  /** Which AI models are installed, where, and the device inference runs on. */
+  models_status: { input: NoInput; output: ModelsStatus };
+  /** Download an AI model (or the ONNX Runtime), as a job. */
+  download_model: { input: DownloadModelArgs; output: JobStatus };
+  /** Remove the downloaded SigLIP and CLAP models. */
+  remove_models: { input: NoInput; output: Done };
+  /** What the app holds on disk — the preview cache, extracted packs — and what a reclaim would free. Removes nothing. */
+  storage_usage: { input: NoInput; output: StorageUsage };
+  /** Remove the extracted-pack folders no live asset uses. */
+  reclaim_workspace: { input: NoInput; output: Reclaimed };
+  /** Empty the preview cache; everything in it regenerates. */
+  clear_preview_cache: { input: NoInput; output: CacheCleared };
+  /** The cloud endpoint presets. */
+  api_presets: { input: NoInput; output: ApiPresets };
+  /** Make one call to the saved cloud endpoint with a sample image and answer its raw reply. */
+  test_tagger: { input: NoInput; output: TaggerTest };
 }
 
 export type OperationName = keyof Operations;
@@ -1827,4 +1942,12 @@ export const OPERATIONS = {
   delete_category: { method: "DELETE", path: "/v1/categories/{category_id}", audience: "ui", effect: "write", bytes: false },
   add_rule: { method: "POST", path: "/v1/taxonomies/{taxonomy_id}/rules", audience: "ui", effect: "write", bytes: false },
   delete_rule: { method: "DELETE", path: "/v1/rules/{rule_id}", audience: "ui", effect: "write", bytes: false },
+  models_status: { method: "GET", path: "/v1/models", audience: "ui", effect: "read", bytes: false },
+  download_model: { method: "POST", path: "/v1/models/download", audience: "ui", effect: "job", bytes: false },
+  remove_models: { method: "POST", path: "/v1/models/remove", audience: "ui", effect: "write", bytes: false },
+  storage_usage: { method: "GET", path: "/v1/storage", audience: "ui", effect: "read", bytes: false },
+  reclaim_workspace: { method: "POST", path: "/v1/storage/reclaim", audience: "ui", effect: "write", bytes: false },
+  clear_preview_cache: { method: "POST", path: "/v1/storage/clear-previews", audience: "ui", effect: "write", bytes: false },
+  api_presets: { method: "GET", path: "/v1/settings/api-presets", audience: "ui", effect: "read", bytes: false },
+  test_tagger: { method: "POST", path: "/v1/settings/test-tagger", audience: "ui", effect: "read", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;
