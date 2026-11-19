@@ -7,6 +7,7 @@
 
 #[cfg(debug_assertions)]
 mod devserver;
+pub mod headless;
 pub mod protocol;
 
 use std::path::PathBuf;
@@ -1812,6 +1813,13 @@ pub fn run() {
              host instead (crates/lodestash-mcp/README.md)"
         );
         std::process::exit(2);
+    }
+
+    // No window: the engine and its UI on a loopback port (v2 spec §2). Before the dev server — a
+    // headless run serves its own UI and must not start Vite.
+    let mode = headless::Mode::from_args(std::env::args());
+    if mode != headless::Mode::Window {
+        std::process::exit(headless::run(mode));
     }
 
     // A debug build's window loads the dev server, so the app starts it rather than expecting the

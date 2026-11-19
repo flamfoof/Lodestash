@@ -2711,6 +2711,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-window-state",
  "tempfile",
+ "tokio",
  "tracing",
  "tracing-subscriber",
 ]

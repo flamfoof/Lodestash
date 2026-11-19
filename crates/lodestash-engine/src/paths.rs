@@ -29,16 +29,44 @@ pub struct AppDirs {
     pub workspace_dir: PathBuf,
 }
 
+/// The config directory to use instead of the OS one — a spawned-process test, the web gate.
+/// Such a config is private: its cloud key rests in its own file, never in the OS credential
+/// store ([`AppDirs::private_config`]).
+pub const CONFIG_DIR_ENV: &str = "LODESTASH_CONFIG_DIR";
+/// The preview cache to use instead of the OS one, for the same callers.
+pub const CACHE_DIR_ENV: &str = "LODESTASH_CACHE_DIR";
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 impl AppDirs {
-    /// This machine's. `None` when the OS reports no data, config or cache directory.
+    /// This machine's — or, where `LODESTASH_CONFIG_DIR` / `LODESTASH_CACHE_DIR` name others,
+    /// those. `None` when the OS reports no data, config or cache directory.
     pub fn os() -> Option<Self> {
         let (cache, workspace) = default_cache_dirs();
+        let config_dir = match env_dir(CONFIG_DIR_ENV) {
+            Some(dir) => dir,
+            None => crate::config::config_file_path()?.parent()?.to_path_buf(),
+        };
+        let cache_dir = match env_dir(CACHE_DIR_ENV) {
+            Some(dir) => dir,
+            None => cache?,
+        };
         Some(Self {
             default_catalog: default_catalog_path()?,
-            config_dir: crate::config::config_file_path()?.parent()?.to_path_buf(),
-            cache_dir: cache?,
+            config_dir,
+            cache_dir,
             workspace_dir: workspace?,
         })
+    }
+
+    /// Is the config somewhere `LODESTASH_CONFIG_DIR` put it? Then it is not the app's own, and
+    /// nothing it holds goes near the user's credential store.
+    pub fn private_config() -> bool {
+        env_dir(CONFIG_DIR_ENV).is_some()
     }
 }
 

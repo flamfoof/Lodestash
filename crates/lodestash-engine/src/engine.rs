@@ -38,11 +38,15 @@ pub struct EngineConfig {
 }
 
 impl EngineConfig {
-    /// The app's own locations: `LODESTASH_CATALOG` or the data dir's catalog, the OS config dir,
-    /// the OS cache dir. `None` when the OS has no such directories.
+    /// The app's own locations: `LODESTASH_CATALOG` or the data dir's catalog,
+    /// `LODESTASH_CONFIG_DIR` or the OS config dir, `LODESTASH_CACHE_DIR` or the OS cache dir.
+    /// A config named by `LODESTASH_CONFIG_DIR` keeps its cloud key in its own file — a test or
+    /// the web gate never reads or clears the user's. `None` when the OS has no such directories.
     pub fn os_default() -> Option<Self> {
         let dirs = crate::paths::AppDirs::os()?;
-        Some(Self::for_catalog(crate::paths::catalog_db_path()?, &dirs))
+        let mut cfg = Self::for_catalog(crate::paths::catalog_db_path()?, &dirs);
+        cfg.os_keychain = !crate::paths::AppDirs::private_config();
+        Some(cfg)
     }
 
     /// `catalog` laid out against the app's directories: the shared config and preview cache,

@@ -63,7 +63,14 @@ fn changed(e: &ChangedEvent) -> Event {
     Event::default().event("changed").data(data.to_string())
 }
 
-pub(crate) async fn events(State(st): State<Arc<ServerState>>) -> Response {
+pub(crate) async fn events(
+    State(st): State<Arc<ServerState>>,
+    caller: Option<axum::Extension<lodestash_protocol::Caller>>,
+) -> Response {
+    // A caller this route was not told about is an agent: the redacted status (ADR-0024).
+    let caller = caller.map_or(lodestash_protocol::Caller::Agent, |c| c.0);
+    // The stream is activity for as long as it is open (`--background`'s idle exit).
+    let busy = st.busy();
     let timing = st.event_timing();
     let engine = st.engine().clone();
     let mut bus = engine.subscribe();
@@ -86,7 +93,7 @@ pub(crate) async fn events(State(st): State<Arc<ServerState>>) -> Response {
                     Err(ChangeRecvError::Closed) => return,
                 },
                 _ = status.tick() => {
-                    let now = serde_json::to_value(engine.report()).unwrap_or(Value::Null);
+                    let now = engine.status_for(&caller);
                     if last.as_ref() == Some(&now) {
                         continue;
                     }
@@ -103,15 +110,16 @@ pub(crate) async fn events(State(st): State<Arc<ServerState>>) -> Response {
         // Full, or fallen behind: the consumer is dropped, its queue with it.
         drop_flag.store(true, Ordering::SeqCst);
     });
-    let stream = futures_util::stream::unfold((rx, dropped), |(mut rx, dropped)| async move {
-        if dropped.load(Ordering::SeqCst) {
-            return None;
-        }
-        let event = rx.recv().await?;
-        if dropped.load(Ordering::SeqCst) {
-            return None;
-        }
-        Some((Ok::<_, Infallible>(event), (rx, dropped)))
-    });
+    let stream =
+        futures_util::stream::unfold((rx, dropped, busy), |(mut rx, dropped, busy)| async move {
+            if dropped.load(Ordering::SeqCst) {
+                return None;
+            }
+            let event = rx.recv().await?;
+            if dropped.load(Ordering::SeqCst) {
+                return None;
+            }
+            Some((Ok::<_, Infallible>(event), (rx, dropped, busy)))
+        });
     ([(header::CACHE_CONTROL, "no-store")], Sse::new(stream)).into_response()
 }

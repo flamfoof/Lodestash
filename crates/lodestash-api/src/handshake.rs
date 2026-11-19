@@ -17,6 +17,10 @@ pub struct Handshake {
     /// agent just read. Absent from a file written before v1 plan S11.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog_id: Option<String>,
+    /// The binary serving this port (v2 spec §6): `lodestash-mcp` launches it again when the app
+    /// is gone. Absent from a file written before v2 plan Task 3.5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<String>,
 }
 
 impl Handshake {
@@ -28,6 +32,9 @@ impl Handshake {
             pid: std::process::id(),
             api_version: "v1".into(),
             catalog_id: None,
+            exe: std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned()),
         }
     }
 
@@ -54,9 +61,23 @@ pub fn handshake_path() -> Option<PathBuf> {
     Some(dir.join(app).join("engine.json"))
 }
 
-/// Write the handshake file, replacing any previous session's. Returns the path written.
+/// The handshake file to write instead of the platform one — a spawned-process test, the web gate,
+/// and an app `lodestash-mcp` launched (it hands its own file over in this variable).
+pub const HANDSHAKE_ENV: &str = "LODESTASH_ENGINE_JSON";
+
+/// The file this process publishes its handshake to: `LODESTASH_ENGINE_JSON` when set, otherwise
+/// [`handshake_path`].
+pub fn handshake_file() -> Option<PathBuf> {
+    match std::env::var_os(HANDSHAKE_ENV) {
+        Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
+        _ => handshake_path(),
+    }
+}
+
+/// Write the handshake file ([`handshake_file`]), replacing any previous session's. Returns the
+/// path written.
 pub fn write_handshake(h: &Handshake) -> io::Result<PathBuf> {
-    let path = handshake_path()
+    let path = handshake_file()
         .ok_or_else(|| io::Error::other("no platform data directory for the handshake file"))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -83,7 +104,7 @@ pub(crate) fn write_handshake_to(h: &Handshake, path: &std::path::Path) -> io::R
 /// written by an app started since, and is that app's. A missing file is success. A crash runs
 /// nothing, which is why a client also checks that `pid` is alive before it trusts the file.
 pub fn remove_handshake() {
-    if let Some(path) = handshake_path() {
+    if let Some(path) = handshake_file() {
         remove_handshake_at(&path);
     }
 }

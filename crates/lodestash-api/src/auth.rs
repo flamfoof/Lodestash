@@ -88,34 +88,52 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
         .and_then(|v| v.strip_prefix("Bearer "))
 }
 
+/// Who is calling, or the refusal: the rules in the module docs.
+pub(crate) fn caller_of(
+    st: &ServerState,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Result<Caller, ApiError> {
+    let unauthorized = || {
+        ApiError::new("unauthorized", "Missing or invalid credentials.")
+            .with_detail(json!("Send the bearer token from engine.json."))
+    };
+    let caller = match bearer(headers) {
+        Some(token) if st.token_matches(token) => Caller::Agent,
+        Some(_) => return Err(unauthorized()),
+        None => match cookie_of(headers) {
+            Some(session) if st.sessions().knows(&session) => Caller::Ui,
+            _ => return Err(unauthorized()),
+        },
+    };
+    let safe = matches!(*method, Method::GET | Method::HEAD);
+    if matches!(caller, Caller::Ui) && !safe && !headers.contains_key(header::ORIGIN) {
+        return Err(ApiError::new(
+            "forbidden_origin",
+            "A request made with the session cookie must say which origin sent it.",
+        ));
+    }
+    Ok(caller)
+}
+
 /// Establish the caller, or refuse.
 pub(crate) async fn authenticate(
     State(st): State<Shared>,
     mut req: Request,
     next: Next,
 ) -> Response {
-    let unauthorized = || {
-        envelope(
-            ApiError::new("unauthorized", "Missing or invalid credentials.")
-                .with_detail(json!("Send the bearer token from engine.json.")),
-        )
-    };
-    let caller = match bearer(req.headers()) {
-        Some(token) if st.token_matches(token) => Caller::Agent,
-        Some(_) => return unauthorized(),
-        None => match cookie_of(req.headers()) {
-            Some(session) if st.sessions().knows(&session) => Caller::Ui,
-            _ => return unauthorized(),
-        },
-    };
-    let safe = matches!(*req.method(), Method::GET | Method::HEAD);
-    if matches!(caller, Caller::Ui) && !safe && !req.headers().contains_key(header::ORIGIN) {
-        return envelope(ApiError::new(
-            "forbidden_origin",
-            "A request made with the session cookie must say which origin sent it.",
-        ));
+    match caller_of(&st, req.method(), req.headers()) {
+        Ok(caller) => {
+            req.extensions_mut().insert(caller);
+            next.run(req).await
+        }
+        Err(refused) => envelope(refused),
     }
-    req.extensions_mut().insert(caller);
+}
+
+/// Count the request as activity for as long as its handler runs (`--background`'s idle exit).
+pub(crate) async fn activity(State(st): State<Shared>, req: Request, next: Next) -> Response {
+    let _busy = st.busy();
     next.run(req).await
 }
 

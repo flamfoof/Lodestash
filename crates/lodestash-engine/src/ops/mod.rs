@@ -136,6 +136,38 @@ pub fn write_err(e: WriteError, failed: (&str, &str)) -> ApiError {
     }
 }
 
+/// What an agent may read of a status body: `config_recovered` as its file name, and the home
+/// directory written `~` in every other string.
+fn redact_paths(v: &mut Value) {
+    if let Some(recovered) = v.get_mut("config_recovered") {
+        if let Some(name) = recovered
+            .as_str()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+        {
+            *recovered = Value::String(name);
+        }
+    }
+    let Some(home) = dirs::home_dir().map(|h| h.to_string_lossy().into_owned()) else {
+        return;
+    };
+    if home.len() < 2 {
+        return;
+    }
+    fn walk(v: &mut Value, home: &str, alt: &str) {
+        match v {
+            Value::String(s) if s.contains(home) || s.contains(alt) => {
+                *s = s.replace(home, "~").replace(alt, "~");
+            }
+            Value::Array(items) => items.iter_mut().for_each(|i| walk(i, home, alt)),
+            Value::Object(fields) => fields.values_mut().for_each(|f| walk(f, home, alt)),
+            _ => {}
+        }
+    }
+    let alt = home.replace('\\', "/");
+    walk(v, &home, &alt);
+}
+
 /// ENGINE-API §8.4: a job id this session never issued (jobs live for the session).
 fn job_not_found() -> ApiError {
     refusal(
@@ -209,6 +241,18 @@ impl Engine {
         self.writer()
             .run_as(op, origin_of(caller))
             .map_err(|e| write_err(e, failed))
+    }
+
+    /// The engine's status as `caller` may read it (`GET /v1/status`, the `status` event). The
+    /// person reads it whole. An agent reads it with paths redacted (ADR-0024): the set-aside
+    /// config is named by its file name alone, and the home directory in any message is `~` — a
+    /// model has no use for where the user's profile is, and what it reads may be sent anywhere.
+    pub fn status_for(&self, caller: &Caller) -> Value {
+        let mut v = serde_json::to_value(self.report()).unwrap_or(Value::Null);
+        if !is_person(caller) {
+            redact_paths(&mut v);
+        }
+        v
     }
 
     /// `{app, schema, api, …}` (ENGINE-API §4 "Versioning", "Capabilities").
@@ -465,8 +509,8 @@ impl Operations for Engine {
         Ok(json!({}))
     }
 
-    fn get_status(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
-        serde_json::to_value(self.report()).map_err(|e| core_err(e.into()))
+    fn get_status(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        Ok(self.status_for(caller))
     }
 
     fn dismiss_config_recovered(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {

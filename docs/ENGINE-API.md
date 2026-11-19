@@ -46,8 +46,8 @@ client. Startup sequence:
    own and does not. An optional `exe` (v2 spec §6) names the app binary, which `lodestash-mcp`
    may launch again when the app is gone — its last resort, after `LODESTASH_APP` and the binary
    installed beside it, and only as an absolute local path to a file named `lodestash-desktop`
-   ([ADR-0024](decisions/ADR-0024-the-boundary-fails-closed.md)). The protocol's `Handshake` reads
-   it; the app starts writing it in v2 plan P3.
+   ([ADR-0024](decisions/ADR-0024-the-boundary-fails-closed.md)). The app writes it from v2 plan
+   Task 3.5 (`std::env::current_exe`), in every mode — the window, `--serve` and `--background`.
 
    | OS | Handshake file |
    |---|---|

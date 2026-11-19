@@ -44,6 +44,9 @@ lodestash-ingest = { workspace = true }
 # `lodestash-mcp`, that talks to it (ADR-0022).
 lodestash-api = { workspace = true }
 lodestash-ai = { workspace = true }
+# `--serve` / `--background` wait on Ctrl-C, stdin's end or idleness (headless.rs). Already in the
+# tree through the engine and the API.
+tokio = { workspace = true }
 
 [dev-dependencies]
 # Real files under a real root, for the delete fence — the guard is about paths on disk, so a

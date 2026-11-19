@@ -49,22 +49,37 @@ type Shared = Arc<ServerState>;
 pub const MAX_BODY: usize = 2 << 20;
 
 /// The server: every operation in the catalog under `/v1`, behind the caller check
-/// (`auth::authenticate`) — there is no unauthenticated operation, not even `server-info` — and
-/// `GET /session`, where the UI signs in. Every request, both, passes the `Host`/`Origin` checks
-/// first (`auth::request_checks`).
+/// (`auth::authenticate`) — there is no unauthenticated operation, not even `server-info` —
+/// `GET /session`, where the UI signs in, and everything else the app's own UI (`static_ui`).
+/// Every request, all three, passes the `Host`/`Origin` checks first (`auth::request_checks`), and
+/// counts as activity while it runs (`auth::activity`).
 pub fn router(state: Shared) -> Router {
     Router::new()
         .route("/session", axum::routing::get(crate::auth::exchange))
         .merge(operations().layer(from_fn_with_state(state.clone(), crate::auth::authenticate)))
+        .fallback(fallback)
         .layer(from_fn_with_state(
             state.clone(),
             crate::auth::request_checks,
         ))
+        .layer(from_fn_with_state(state.clone(), crate::auth::activity))
         .with_state(state)
 }
 
-/// One route per catalog address, and a fallback that answers an unknown path with the envelope
-/// (only to a caller that passed the check — a probe learns nothing from 404 vs 401).
+/// A path no route has. Under `/v1` it is the envelope's `404` — but only to a caller that passed
+/// the check, so a probe learns nothing from 404 vs 401. Anywhere else it is the UI's.
+async fn fallback(State(st): State<Shared>, req: Request) -> Response {
+    let path = req.uri().path();
+    if path == "/v1" || path.starts_with("/v1/") {
+        if let Err(refused) = crate::auth::caller_of(&st, req.method(), req.headers()) {
+            return envelope(refused);
+        }
+        return envelope(ApiError::new(codes::NOT_FOUND, "No such route."));
+    }
+    crate::static_ui::serve(&st.ui(), req.method(), path)
+}
+
+/// One route per catalog address, and the change feed.
 fn operations() -> Router<Shared> {
     // Route templates name their parameters after the input field they fill, so two routes can
     // name the same position differently (`/v1/assets/{id}/…`, `/v1/assets/{asset_id}/tags`) —
@@ -106,10 +121,8 @@ fn operations() -> Router<Shared> {
         }
         router = router.route(&path, methods);
     }
-    router
-        // The change feed: the adapter's own route — a stream, not an operation's answer.
-        .route("/v1/events", axum::routing::get(crate::events::events))
-        .fallback(|| async { envelope(ApiError::new(codes::NOT_FOUND, "No such route.")) })
+    // The change feed: the adapter's own route — a stream, not an operation's answer.
+    router.route("/v1/events", axum::routing::get(crate::events::events))
 }
 
 /// The header a JSON read carries: the catalog generation it reflects (v2 spec §4.3).
