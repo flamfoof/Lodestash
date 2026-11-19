@@ -1,0 +1,274 @@
+# v2 P8 — Integrity and Reconciliation, the Engine Half
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development or
+> superpowers:executing-plans. Tasks state interfaces, tests and done criteria (owner's global
+> CLAUDE.md §6); they do not script every line.
+
+**Goal:** work that failed is recorded as failed — per asset and stage, with a reason and a time —
+is neither retried for ever nor counted as done, can be seen and retried by the person, and
+survives a restart. With it: pinned model downloads, a canonical delete fence, three decisions the
+P7 API plan left open, and three small defects.
+
+**Architecture:** [v2 spec](../specs/2026-11-16-v2-architecture-design.md) §4.1, §4.6, §12;
+[review](../../reviews/2026-11-16-architecture-review.md) R8, B3, B6, B7, B9, B14, B15;
+[ADR-0026](../../decisions/ADR-0026-one-appraisal-plan-and-a-stage-owns-its-media.md) ("Not decided
+here"), [ADR-0027](../../decisions/ADR-0027-remove-and-delete.md),
+[ADR-0024](../../decisions/ADR-0024-the-boundary-fails-closed.md). The three open items are the
+closing section of [`2026-11-19-v2-p7-api-ops.md`](2026-11-19-v2-p7-api-ops.md).
+
+**Branch:** `v2/p8-integrity` off `rewrite/v2` at `4ccce0c`. Not pushed. Rust and docs only: no
+edit under `web/src/**` or `web/e2e/**` except the regenerated `web/src/api/generated.ts`.
+
+**Out of scope:** the SQL-backed read model, MCP streamable HTTP, and the prose rewrites of
+`ARCHITECTURE.md`, `UI-SPEC.md` and `HANDOFF.md`.
+
+## Rules every task follows
+
+- One commit per task, gates green after each: `cargo test --workspace`;
+  `cargo clippy --workspace --tests -- -D warnings`; `cargo fmt --all --check`;
+  `cargo run -p lodestash-protocol --bin protocol-schema -- --check`; `bun run web:check`;
+  `bun run web:test`; `node scripts/check-docs.mjs`; `node scripts/check-board.mjs`.
+- **Additions only on the wire.** No field or operation is renamed or removed; a new field on a
+  shape the web already builds is optional in the schema. New operations are `Ui` — the agent
+  surface, its allow-list and MCP ↔ REST 1:1 do not change.
+- A bug's test reproduces the **original symptom** against the old code before the fix lands.
+- Tests use temp catalogs and stand-in embedders; none touches the owner's catalog, config,
+  keychain, recycle bin, models, network or `engine.json`; a test that could reach out shuts
+  `lodestash_ai::outbound` first; none waits over 5 s.
+- Each worktree has its own `CARGO_TARGET_DIR` (`CLAUDE.md`, "Trap").
+
+## Review ids — still true at `4ccce0c`?
+
+Checked against the code, not the board (`CLAUDE.md` rule 9).
+
+| Id | Claim | Still true? | Evidence at `4ccce0c` |
+|---|---|---|---|
+| R8 / B6 | A stage that cannot read its source records the work as finished | **Yes** | A missing file becomes a zero vector with the queue flag cleared (`crates/lodestash-engine/src/appraise/embed.rs`, `compute_visual_embeddings`: "zero vec clears the flag"; `audio.rs`, `compute_audio_embeddings`). An unreadable clip or preview becomes an empty tag set written `ReplaceSource` with `completes_queue` — the producer's earlier tags are deleted (`audio.rs` `compute_audio_tags`, `tag.rs` `compute_tags`, `cloud.rs` "No preview to send"). An unreadable material is `unwrap_or_default()` → no refs → `record_dependencies_with_roles` deletes its edges and clears `deps_dirty` (`deps.rs`). A file that cannot be measured stores empty metrics, clears `metrics_dirty` **and its perceptual hash** (`metrics.rs`) |
+| B7 | A result computed off the writer is stored against content that changed meanwhile | **Yes** | `WriterMsg::EmbeddingsDone` / `TagsDone` store by asset id alone; `upsert_embedding` clears `embedding_dirty` and `apply_tag_batch` clears `tags_dirty` whatever a rescan raised in between (`crates/lodestash-core/src/catalog/mod.rs` `upsert_embedding`; `tagbatch.rs` `completes_queue`) |
+| B9 | Zero vectors outrank real, negatively scoring matches | **Yes** | `cosine_similarity` answers `0.0` for a zero vector and `knn` / `knn_eligible` keep it as a candidate (`crates/lodestash-core/src/vector.rs`); the stages still write them |
+| B3 | The preview queue never drains in-pack models and re-inflates archives | **No — fixed in Task 2.5** | `assets_needing_preview_within` leaves out a model still in its pack; `drain_previews` resolves without pulling; `tests_appraise::an_in_pack_model_is_not_pulled_again_on_every_idle_turn`. **Residual, same shape:** a model whose render *fails* writes no preview row, so it is tried again on every pass — closed here by the preview stage's failure record |
+| B14 | The ONNX Runtime and the models download without a checksum from mutable URLs | **Yes** | `crates/lodestash-engine/src/models.rs`: `resolve/main` URLs, a release zip, a `Content-Length` check and nothing else; no read timeout |
+| B15 | The delete fence is lexical | **Partly** | The cited file's fence now refuses `..` and an empty root (R.2), and the Delete path refuses an in-pack or workspace file and re-resolves the path on the writer (R.4, ADR-0027). It still compares **spellings**: `under_known_root` is `Path::starts_with` on the path as composed, so a junction or symlink under a library folder that leads out of it passes (`crates/lodestash-engine/src/thumbs.rs`, `writer/mod.rs` `deletable`) |
+
+## Task 1 — A failed stage is recorded, not finished (R8, B6, B9; the B3 residual)
+
+**Decision record:** ADR-0028, *A failed stage is recorded, not finished* (written in this task,
+in `docs/decisions/`). It retires the *forward-progress* rule — "every stage clears every row it
+is handed" — which is how unread work came to be recorded as done.
+
+**Schema — M34** (`DATA-MODEL.md` §2, §8, §13):
+
+```sql
+CREATE TABLE asset_stage_failure (
+    asset_id  INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    stage     TEXT NOT NULL,   -- metrics | dependencies | preview | audio_embed | audio_tags | visual_embed | tags
+    kind      TEXT NOT NULL,   -- unreachable | unreadable | failed
+    reason    TEXT NOT NULL,
+    attempts  INTEGER NOT NULL DEFAULT 1,
+    failed_at INTEGER NOT NULL,
+    PRIMARY KEY (asset_id, stage)
+) WITHOUT ROWID;
+```
+
+and a data step for B9: every all-zero `asset_embedding` row is deleted and its asset's
+`embedding_dirty` raised, so the stage looks at it again and this time records why.
+
+**Core** (`crates/lodestash-core/src/catalog/failures.rs`, new): `StageKey`, `FailureKind`,
+`StageFailure`; `record_stage_failure`, `clear_stage_failure`, `stage_failures_of`,
+`stage_failure_counts`, `list_stage_failures`, `retry_stage_failures(ids, stage)`,
+`clear_unreachable_failures(source_id)`. Every appraisal queue leaves out an asset with a failure
+row for its stage; the dirty flag **stays raised**, so the work is neither done nor in the queue.
+
+**A failure row goes when** the stage later succeeds; the file's content changes (`record_crawl`);
+its pack is extracted (`materialize_in_pack_assets`); the person asks again for that asset
+(`flag_identify_assets`) or retries (`retry_stage_failures`); and, for `unreachable` only, when its
+library is seen reachable again (`refresh_source_health`, a completed scan). ✦ Identify all does
+**not** clear failures — pressing it would otherwise re-run every broken file each time.
+
+**Engine** (`crates/lodestash-engine/src/appraise/`): a `StageFault { kind, reason }`; a job's bytes
+are located by a function that says *why not* (`fault.rs`): the library folder is gone →
+`unreachable`; the file is not there, cannot be opened, cannot be decoded, is too large to pull from
+its pack → `unreadable`. `ComputedEmbedding` carries `Result<Vec<f32>, StageFault>`,
+`ComputedTags` an optional fault; the store phases record faults instead of writing a zero vector
+or an empty set. Metrics, dependencies and previews record the same way and leave what was stored
+(facets, perceptual hash, edges, preview) untouched.
+
+**Search** (`crates/lodestash-core/src/vector.rs`): a zero-magnitude or wrong-dimension vector is
+not a candidate.
+
+- [ ] Tests first, each failing on the old code (`crates/lodestash-engine/src/tests_failures.rs`,
+  through the real writer, read back through a `CatalogReader`):
+  - *B6, embed:* a picture whose file vanished after the scan is **not** embedded as a zero vector
+    with its flag cleared; it has a `visual_embed` failure, `kind: unreadable`, and is still dirty
+  - *B6, unreachable:* with the whole library folder gone, the failure is `unreachable`; when the
+    folder is back and health is refreshed, the failure is gone and the next pass embeds it
+  - *R8, tags:* a clip CLAP tagged, then made unreadable and re-queued, **keeps** its tags
+  - *R8, deps:* a material whose file becomes unreadable **keeps** its texture edges
+  - *R8, metrics:* an image that becomes unreadable keeps its dimensions and perceptual hash
+  - *not retried for ever:* a second and third pass make no further attempt (`attempts` stays 1)
+  - *retry:* `retry_stage_failures` clears the row; with the file restored the next pass succeeds
+  - *a restart loses nothing:* stop the engine, start another on the same catalog — the failure
+    is still there and still out of the queue
+  - *B9:* `vector.rs` — a zero vector is not returned ahead of (or at all with) a real match that
+    scores below zero; M34 on a catalog holding a zero vector deletes it and re-queues its asset
+  - *B3 residual:* a model that cannot be rendered is attempted once, not once per pass
+- [ ] Core tests for the table, the queue exclusion per stage, and each way a row is cleared
+- [ ] Docs: ADR-0028; `DATA-MODEL.md` §2, §8, §13 (M34); `AI-PIPELINE.md` §2.2; spec §4.6 note
+- [ ] Commit `fix(engine): a failed stage is recorded, not finished (R8, B6, B9)`
+
+## Task 2 — A result is stored only against the content it was computed from (B7)
+
+Every queued job carries its asset's **content stamp** — the content hash, size and mtime of its
+primary file as one string (`VisualEmbedJob::stamp`), and every computed result carries it back.
+The store phase asks the catalog whether the asset is still live with that stamp
+(`Catalog::stamp_is_current`) and drops a result that is not: nothing is written, the flag stays
+raised, the asset is read again. On the writer thread the check and the write are one turn.
+
+- [ ] Tests first (`tests_failures.rs`): a slice read before a rescan and landing after it — the
+  file changed in between — writes no vector and no tags and leaves the asset queued; the same for
+  an asset trashed in between; an unchanged asset's result is stored
+- [ ] Docs: `AI-PIPELINE.md` §2.2; spec §4.1 "As built"
+- [ ] Commit `fix(engine): a result is stored only against the content it was read from (B7)`
+
+## Task 3 — The person can see a failure and retry it
+
+**Wire (additive):**
+
+- `AssetDetail.stage_failures: [{stage, kind, reason, attempts, failed_at}]` — absent when none
+- `IdentifyProgress.failed_assets` (live assets with any failure) and `.stage_failures:
+  [{stage, kind, count}]` — both optional in the schema, always sent
+- `stage_failures` — `GET /v1/identify/failures` (`Ui`, read): the rows, newest first, with the
+  asset's name; `stage`, `limit` filters
+- `retry_failed_stages` — `POST /v1/identify/retry-failed` (`Ui`, write): `{asset_ids}` **or**
+  `{all: true}`, optionally one `stage`; neither is `422` (an absent field never widens a write,
+  ADR-0024). Answers `WriteAnswer`; the work itself is the next pass's
+
+- [ ] Tests through HTTP as the person (`crates/lodestash-api/tests/failures.rs`): a failure shows
+  in `asset_detail`, in `identify_progress` and in `stage_failures`; a retry clears it and is read
+  back; `{}` is `422`; a bearer caller is refused both operations (the catalog-wide test)
+- [ ] Docs: `ENGINE-API.md` §2, §3; schema export and `generated.ts` regenerated
+- [ ] Commit `feat(api): stage failures are visible and retryable`
+
+## Task 4 — Pinned downloads (B14)
+
+Every downloaded file is named by an **immutable** URL (a Hugging Face revision, a release tag) and
+pinned by SHA-256 and size (`models.rs` `Pin`). The bytes are hashed as they stream to `.part`; a
+file that is not the pinned one is deleted and never renamed into place. A file already present is
+checked against its pin before it counts as installed by a download. The ONNX Runtime — code that
+is loaded in-process — is pinned twice: the archive, and each DLL taken from it; `ORT_DYLIB_PATH` is
+pointed at the managed DLL only when its hash is the pinned one. Requests get connect and read
+timeouts. New dependency: `sha2` (`TECH-STACK.md`) — the publishers' digests are SHA-256.
+
+- [ ] Tests first, against a listener the test opens on loopback: bytes that are not the pinned
+  ones are refused and nothing is installed (today they are installed); the pinned bytes install;
+  a present file that is not the pinned one is reported, not trusted and not deleted; a stalled
+  server ends in an error within the read timeout
+- [ ] The pins' provenance (repository revision, where each digest came from) in
+  `AI-MODELS-BY-GPU.md` and the commit body
+- [ ] Commit `fix(engine): model and runtime downloads are pinned by digest (B14)`
+
+## Task 5 — The delete fence compares real paths (B15)
+
+`deletable` resolves the file and every library folder (`std::fs::canonicalize`) and requires the
+resolved file to be under a resolved folder; a path that cannot be resolved is refused. The lexical
+test stays as the first gate. Against the Delete path as it is now: the recycle bin (`recycle.rs`),
+`confirm_unmoved`, the in-pack and workspace refusals are unchanged.
+
+- [ ] Test first: a library folder holding a junction (Windows) or symlink (Unix) to a folder
+  outside it — Delete of a file reached through the link is refused, nothing is in the bin, the
+  file is where it was; a file really under the folder is still deleted
+- [ ] Docs: `DATA-MODEL.md` §9
+- [ ] Commit `fix(engine): the delete fence compares resolved paths (B15)`
+
+## Task 6 — `AssetStats`: materials, sample rate, channels, pixel format
+
+**Schema — M35:** `asset.material_count`, `sample_rate_hz`, `channels` (INTEGER), `pixel_format`
+(TEXT), and `metrics_version INTEGER NOT NULL DEFAULT 0`. Typed columns: they can be filtered and
+sorted in SQL. `set_metrics` stamps the current version.
+
+**Read where the file is already open:** sample rate and channels from the decoder that reads the
+clip's length (`appraise/audio.rs`); pixel format from the image header beside the dimensions
+(`lodestash-ingest` `metrics.rs`; a DDS's own format name); material slots from the mesh the
+metrics stage already parses.
+
+**Already-indexed assets** are re-measured **by the idle lane only** — a second, lower-priority
+queue (`metrics_version` behind, flag clear) the idle plan drains after the dirty one, in the same
+second. Not a blocking migration, and not on a kick. A re-measure that fails is a `metrics`
+failure like any other.
+
+**Not built — what each needs:** `bones` needs a skin read: FBX through `ufbx` (the scene is
+parsed, but the parse-once mesh cache keeps geometry only, so the count would cost a second full
+parse or a cache format change) and glTF skins, which `three-d-asset` does not surface.
+`color_space` needs a per-format reader (PNG `sRGB`/`gAMA`/`iCCP`, JPEG ICC, DDS format suffix) —
+`image` exposes the ICC profile bytes but not what they say — and a decision on whether the file's
+tag or Unity's `sRGBTexture` import setting is the answer.
+
+- [ ] Tests: each metric from a real small file; M35 on a catalog at M34 keeps every row and leaves
+  the four null; an idle turn fills them for an asset indexed before; a kick does not re-measure;
+  `asset_detail.stats` carries them
+- [ ] Docs: `DATA-MODEL.md` §2, §13, §14; `ENGINE-API.md` §3; the P7 API plan's item struck
+- [ ] Commit `feat(engine): four more measured facets, re-measured lazily`
+
+## Task 7 — Identify: pause, resume, throughput, estimate
+
+Pause is the person's, per session, in memory: a restart is *not paused*. While paused no model
+stage starts — a running pass stops at its next asset, a new one is refused (`409`), the idle lane
+measures but does not identify. An interrupted backlog pass is started again by Resume.
+
+- `pause_identify` — `POST /v1/identify/pause`; `resume_identify` — `POST /v1/identify/resume`
+  (`Ui`); both answer `IdentifyProgress`
+- `IdentifyProgress.paused`, `.throughput_per_min`, `.eta_seconds` — the last two `null` until
+  there is a basis: at least three assets identified over at least ten seconds of unpaused work in
+  the last five minutes. `null` is "unknown"; nothing is guessed
+
+- [ ] Tests: the rate meter as a pure function of a clock; a paused engine's idle turn measures
+  and embeds nothing; a kick while paused is `409`; resume clears it; a new engine on the same
+  catalog is not paused; no estimate before the basis, one after
+- [ ] Docs: `ENGINE-API.md` §2, §3; `AI-PIPELINE.md` §2.2; the P7 API plan's item struck
+- [ ] Commit `feat(api): Identify can be paused and resumed, and says how fast it is going`
+
+## Task 8 — Duplicates: *Keep both*
+
+**Schema — M36:** `duplicate_dismissal (kind, member_key, dismissed_at)`, unique on
+`(kind, member_key)`; `member_key` is the group's member asset ids, sorted. A new copy joining —
+or a member leaving — is a different set, so a different group, shown again.
+
+- `dismiss_duplicate_group` — `POST /v1/duplicates/dismiss` `{kind, asset_ids}`: the ids must be
+  exactly a current group (`409` otherwise — the group changed since it was shown)
+- `restore_duplicate_group` — `POST /v1/duplicates/restore` `{kind, asset_ids}`: the undo
+- `duplicate_groups` gains `dismissed`: `hide` (default) | `include` | `only`; each group carries
+  `dismissed`. The nav badge and the stats count leave dismissed groups out, like the default list
+
+- [ ] Tests: dismiss hides, `only` lists, restore brings back, a third copy re-opens the group,
+  a stale set is `409`, the counts follow
+- [ ] Docs: `DATA-MODEL.md` §5, §13; `ENGINE-API.md` §2, §3; the P7 API plan's item struck
+- [ ] Commit `feat(api): a duplicate group can be kept, and un-kept`
+
+## Task 9 — Three small defects
+
+- **Mixed separators.** `abs_path` is composed by `PathBuf::join` of a root and a `/`-separated
+  relative path, which on Windows reads `…\moved\sub/pine.png`. One composer joins by component.
+  Test: a nested file's `asset_detail.abs_path` holds only the platform's separator, and Delete
+  still accepts the path the detail showed
+- **`retarget_preview` reads a whole archive on the request thread.** The read moves to a worker;
+  the request waits a bounded time and answers `busy` ("still reading — ask again") if it is not
+  done; the finished read is kept (by path, size, mtime) so asking again answers. Shape unchanged.
+  Test: with a zero wait the first answer is `503 busy`, a later one the count
+- **A `scan` job's cancel does not interrupt the walk.** The crawler takes a `keep_going` test and
+  asks it at every directory. Test: a cancel raised when the walk enters the second directory
+  leaves the later directories unvisited and the catalog unwritten
+
+- [ ] Docs: `INGESTION.md` §1; `ENGINE-API.md` §2 (retarget); the P7 API plan's notes corrected
+- [ ] Commit per defect
+
+## Task 10 — Close-out
+
+- [ ] The v2 rewrite plan's P8 outline gets its *As built* note; `KANBAN.md` V2-P8; the spec's
+  §4.6 and §12 say what landed; the P7 API plan's "Still open" section is struck through to what
+  remains
+- [ ] `docs-conformance` pass over the branch's diff
+- [ ] Commit `docs: P8 engine half — as built`
+
+## As built
+
+*(Filled in as tasks land.)*
