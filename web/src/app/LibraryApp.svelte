@@ -1,12 +1,13 @@
 <script lang="ts">
   import { ApiError } from "../api/client";
-  import { firstPage, libraryMutations, libraryResources, nextPage, pageCount, pageFor, prevPage, queryArgs, type PageState } from "../data/library";
+  import { frameMutations } from "../data/frame";
+  import { firstPage, libraryMutations, libraryResources, nextPage, pageCount, pageFor, prevPage, queryArgs, tagFacet, type PageState } from "../data/library";
   import { useResource } from "../data/query.svelte";
   import { stableKey } from "../data/resources";
-  import { untypedResources } from "../data/untyped";
   import type { AssetIntent } from "../features/asset/actions";
   import { thresholdsOf, type AssetSummary, type PackageRef } from "../features/asset/model";
   import { engineLabel } from "../features/asset/present";
+  import ConfigNotice from "../features/engine/ConfigNotice.svelte";
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, type LibraryFilters } from "../features/filters/filters";
   import Inspector from "../features/inspector/Inspector.svelte";
@@ -15,10 +16,11 @@
   import StagingTray from "../features/staging/StagingTray.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
   import { Player } from "../state/player.svelte";
-  import { clampPerPage, loadPrefs, savePrefs } from "../state/prefs";
   import { Selection } from "../state/selection.svelte";
   import { ConfirmDialog, EmptyState, Spinner } from "../ui";
+  import JobsDock from "./JobsDock.svelte";
   import { keymap } from "./keymap.svelte";
+  import ProjectMenu from "./ProjectMenu.svelte";
   import type { Services } from "./services.svelte";
   import Shell from "./Shell.svelte";
   import { CATEGORIES, NAV, type Category, type NavId, type SearchMode, type ShellData, type StatusFacet } from "./shell";
@@ -38,11 +40,12 @@
 
   // The services are the app's one instance of each; they never change under a mounted screen.
   // svelte-ignore state_referenced_locally
-  const { client, cache, mutations, toasts } = services;
+  const { client, cache, mutations, toasts, prefs } = services;
   const reads = libraryResources(client);
-  const untyped = untypedResources(client);
   const writes = libraryMutations(client);
-  const prefs = loadPrefs();
+  const jobs = frameMutations(client);
+  // The view preferences are the engine's to keep: read once, then local state leads.
+  void prefs.hydrate();
   const selection = new Selection();
   const player = new Player({ failed: (_id, why) => toasts.show(`This sound could not be played: ${why}.`, { tone: "danger" }) });
 
@@ -55,28 +58,31 @@
   let library = $state("all");
   let pack = $state<PackageRef | null>(null);
   let filters = $state<LibraryFilters>(NO_FILTERS);
-  let view = $state<LibraryView>(prefs.view);
-  let perPage = $state(prefs.perPage);
+  const view = $derived(prefs.view);
+  const perPage = $derived(prefs.perPage);
   let paging = $state.raw<PageState>(firstPage(""));
   let nudgeDismissed = $state(false);
   let quickLook = $state<number | null>(null);
   let trayOpen = $state(false);
   /** The assets a Remove is waiting on the person's answer for. */
   let removing = $state<readonly number[] | null>(null);
+  /** The project switcher: whether it is open, and the chip it hangs from. */
+  let switcher = $state<{ open: boolean; chip: HTMLElement | null }>({ open: false, chip: null });
 
   // ---- server data: resources, nothing kept ----
   const counts = useResource(cache, () => reads.counts());
   const settings = useResource(cache, () => reads.settings());
   const traitLibrary = useResource(cache, () => reads.traits());
   const tray = useResource(cache, () => reads.tray());
-  const collections = useResource(cache, () => untyped.collections());
-  const tagCounts = useResource(cache, () => untyped.tagCounts());
+  const collections = useResource(cache, () => reads.collections());
+  const tagCounts = $derived(tagFacet(counts.data));
 
   const base = $derived(queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }));
   /** Names the result being paged: a cursor belongs to one query at one page size. */
   const resultKey = $derived(stableKey({ ...base, limit: perPage }));
   const at = $derived(pageFor(paging, resultKey));
-  const page = useResource(cache, () => reads.page({ ...base, limit: perPage, cursor: at.cursors[at.index] ?? undefined }));
+  // Nothing is asked until the stored preferences are in: the first question is the right one.
+  const page = useResource(cache, () => (prefs.hydrated ? reads.page({ ...base, limit: perPage, cursor: at.cursors[at.index] ?? undefined }) : null));
 
   // While the next page (or the next query) is on its way the grid keeps showing the last answer
   // rather than blinking empty. It is only ever a stand-in for an answer not here yet: the moment
@@ -125,7 +131,7 @@
       query,
       category,
       health: { identified: (c?.identified ?? 0) + (c?.confirmed ?? 0), total },
-      project: project ? { name: project.name, engine: engineLabel(project.engine), color: project.color ?? undefined } : null,
+      project: project ? { name: project.name, engine: engineLabel(project.engine, project.engine_version), color: project.color ?? undefined } : null,
       // No operation answers the inference device yet (an API gap): the chip is not drawn.
       device: null,
       status: { value: status, counts: { all: total, unidentified: c?.unidentified ?? 0, identified: c?.identified ?? 0, confirmed: c?.confirmed ?? 0 } },
@@ -162,7 +168,7 @@
     library = "all";
     pack = null;
     filters = NO_FILTERS;
-    view = { ...view, favoritesOnly: false };
+    prefs.setView({ favoritesOnly: false });
   }
 
   function navigate(id: NavId) {
@@ -170,15 +176,8 @@
     route = id;
   }
 
-  function setView(patch: Partial<LibraryView>) {
-    view = { ...view, ...patch };
-    savePrefs({ view, perPage });
-  }
-
-  function setPerPage(next: number) {
-    perPage = clampPerPage(next);
-    savePrefs({ view, perPage });
-  }
+  const setView = (patch: Partial<LibraryView>) => prefs.setView(patch);
+  const setPerPage = (next: number) => prefs.setPerPage(next);
 
   function step(dir: 1 | -1) {
     paging = dir === 1 ? nextPage(at, page.data?.next_cursor) : prevPage(at);
@@ -278,12 +277,28 @@
         return;
       }
       case "stage": {
-        // `stage_asset` takes one asset; unstaging has no operation and never reaches here (gaps.ts).
         const what = named(ids);
+        if (intent.on === false) {
+          // Everything in the tray is **clear**, its own operation; anything less names its assets.
+          const staged = tray.data?.assets ?? [];
+          const all = staged.length > 0 && staged.every((a) => ids.includes(a.id));
+          const done = await attempt(() => (all ? mutations.run(writes.clearStage, {}) : mutations.run(writes.unstage, { asset_ids: [...ids] })));
+          if (done) toasts.show(all ? "Staging cleared" : `Unstaged ${what}`, { tone: "muted" });
+          return;
+        }
+        // `stage_asset` takes one asset.
         for (const asset_id of ids) if (!(await attempt(() => mutations.run(writes.stage, { asset_id })))) return;
         toasts.show(`⟡ Staged ${what}${project ? ` → ${project.name}` : ""}`);
         return;
       }
+      case "identify": {
+        // A job: the tray shows it, and the change feed brings what it found.
+        const done = await attempt(() => mutations.run(jobs.identify, { asset_ids: [...ids] }));
+        if (done) toasts.show(`✦ Identifying ${named(ids)} — it runs in the background`, { tone: "arcane" });
+        return;
+      }
+      case "export":
+        return exportTo(ids);
       case "trash":
         // Settings → "Ask before moving assets to Trash" (UI-SPEC §11).
         if (settings.data?.confirm_before_trash) removing = ids;
@@ -308,6 +323,32 @@
       default:
         // Every other action is disabled with its reason before it can be asked for (gaps.ts).
         toasts.show(`${intent.action} is not available yet`, { tone: "muted" });
+    }
+  }
+
+  /**
+   * Export to folder… (UI-SPEC §16.2): the native folder dialog is the confirmation, so nothing is
+   * asked twice; the copy is a job. Where the app has no window to show a dialog on, it says so.
+   */
+  async function exportTo(ids: readonly number[]) {
+    let dest: string | null | undefined;
+    try {
+      dest = (await client.call("pick_folder", { title: "Export to folder" }, { signal: new AbortController().signal })).data.path;
+    } catch (e) {
+      return services.report(e as ApiError);
+    }
+    if (!dest) return; // cancelled
+    const dest_path = dest;
+    const done = await attempt(() => mutations.run(jobs.exportTo, { asset_ids: [...ids], dest_path, with_dependencies: true }));
+    if (done) toasts.show(`Exporting ${named(ids)} to ${dest_path}`);
+  }
+
+  /** A link that leaves the app: opened by the app in the person's browser, never by this window. */
+  async function openExternal(url: string) {
+    try {
+      await client.call("open_external", { url }, { signal: new AbortController().signal });
+    } catch (e) {
+      services.report(e as ApiError);
     }
   }
 
@@ -358,10 +399,19 @@
       onopenasset={openAsset}
       onsearchtag={(tag) => (query = tag)}
       onpack={(p) => (pack = p)}
+      onexternal={openExternal}
     />
   {:else if selection.lead === null}
     <InspectorTab last={reopenable} anchored onreopen={() => reopenable && selection.moveTo(reopenable.id)} />
   {/if}
+{/snippet}
+
+{#snippet notice()}
+  <ConfigNotice recovered={services.engine.report?.config_recovered} unreadable={services.engine.report?.config_unreadable} ondismiss={services.dismissRecovered} />
+{/snippet}
+
+{#snippet dock()}
+  <JobsDock {services} />
 {/snippet}
 
 <Shell
@@ -369,6 +419,12 @@
   gridSize={view.size}
   inspector={route === "library" ? panel : undefined}
   inspectorOpen={selection.lead !== null}
+  inspectorWidth={prefs.inspectorWidth}
+  oninspectorwidth={(width) => prefs.setInspectorWidth(width)}
+  {notice}
+  {dock}
+  projectOpen={switcher.open}
+  onproject={(chip) => (switcher = { open: !switcher.open, chip })}
   onnavigate={navigate}
   onmode={(m) => (mode = m)}
   onquery={(q) => (query = q)}
@@ -378,7 +434,7 @@
 >
   {#if route !== "library"}
     <EmptyState icon={here?.icon ?? "nav-library"} title="{here?.label ?? 'This screen'} is not rebuilt yet" line="The Library is the first screen on the new engine API; the others follow (v2 plan P7)." />
-  {:else if !thresholds}
+  {:else if !thresholds || !prefs.hydrated}
     <!-- The size tiers are the person's (Settings): no card is drawn until they are known. -->
     <div class="waiting"><Spinner label="Loading the library" size="24" /></div>
   {:else}
@@ -391,7 +447,7 @@
       {nudgeDismissed}
       {view}
       {filters}
-      traitOptions={tagCounts.data ?? []}
+      traitOptions={tagCounts}
       {constraints}
       favoriteCount={counts.data?.favorites ?? 0}
       {selection}
@@ -434,6 +490,8 @@
     onopen={(next) => (trayOpen = next)}
   />
 {/if}
+
+<ProjectMenu {services} bind:open={switcher.open} anchor={switcher.chip} />
 
 <ConfirmDialog
   open={removing !== null}

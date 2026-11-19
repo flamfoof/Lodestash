@@ -21,12 +21,18 @@
    * back to where it came from, and does not reach the page's own Escape; and when the tray goes
    * away with focus inside (its last pick unstaged), focus goes back there too instead of falling
    * to the document.
+   *
+   * `placement="inline"` is the same dock laid out by its owner instead of pinned to the corner,
+   * and `tone="neutral"` draws it on the strong hairline with no glow: the jobs tray, which sits
+   * at the main pane's other corner and is a report, not an action surface.
    */
   let {
     title,
     icon,
     iconBox,
     titleAttrs = {},
+    placement = "corner",
+    tone = "gold",
     meta,
     action,
     children,
@@ -37,6 +43,8 @@
     /** The width the icon takes: the advance of the glyph the prototype draws there. */
     iconBox?: IconBox;
     titleAttrs?: Record<`data-${string}`, string | undefined>;
+    placement?: "corner" | "inline";
+    tone?: "gold" | "neutral";
     meta?: Snippet;
     action?: Snippet;
     children: Snippet;
@@ -83,7 +91,7 @@
   }
 </script>
 
-<aside class="tray" aria-labelledby="{uid}-title" {...rest} {@attach dock}>
+<aside class="tray {placement} {tone}" aria-labelledby="{uid}-title" {...rest} {@attach dock}>
   <header class="head">
     <h2 id="{uid}-title" class="title" {...titleAttrs}>{#if icon}<Icon name={icon} size="12" box={iconBox} />{" "}{/if}{title}</h2>
     {@render meta?.()}
@@ -94,9 +102,6 @@
 
 <style>
   .tray {
-    position: fixed;
-    right: var(--space-16);
-    bottom: var(--space-16);
     z-index: var(--z-tray);
     box-sizing: content-box;
     width: var(--tray-w);
@@ -106,6 +111,21 @@
     border-radius: var(--r-10);
     box-shadow: var(--shadow-8-24-a45), var(--glow-gold-16-a15);
     animation: rise var(--dur-200) ease;
+  }
+
+  .corner {
+    position: fixed;
+    right: var(--space-16);
+    bottom: var(--space-16);
+  }
+
+  .neutral {
+    border-color: var(--ls-border-strong);
+    box-shadow: var(--shadow-8-24-a45);
+  }
+
+  .neutral .title {
+    color: var(--ls-text);
   }
 
   .head {

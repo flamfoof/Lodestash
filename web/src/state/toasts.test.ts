@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
-import { clampPerPage, DEFAULT_PREFS, loadPrefs, parsePrefs, savePrefs } from "./prefs";
 import { Player } from "./player.svelte";
 import { TOAST_HELD_MS, TOAST_MS, Toasts } from "./toasts.svelte";
 
@@ -57,47 +56,6 @@ describe("toasts", () => {
     expect(toasts.items.map((t) => t.message)).toEqual(["t3", "t4", "t5", "t6"]);
     toasts.clear();
     expect(toasts.items).toEqual([]);
-  });
-});
-
-describe("the Library's view preferences", () => {
-  const store = () => {
-    const kept = new Map<string, string>();
-    return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
-  };
-
-  it("round-trips sort, size, layout and the page size — never ★, which is not a preference", () => {
-    const s = store();
-    savePrefs({ view: { sort: "size_desc", size: "large", layout: "list", favoritesOnly: true }, perPage: 75 }, s);
-    expect(loadPrefs(s)).toEqual({ view: { sort: "size_desc", size: "large", layout: "list", favoritesOnly: false }, perPage: 75 });
-  });
-
-  it("anything it does not recognise is the default, field by field", () => {
-    expect(parsePrefs(null)).toEqual(DEFAULT_PREFS);
-    expect(parsePrefs("{not json")).toEqual(DEFAULT_PREFS);
-    expect(parsePrefs("42")).toEqual(DEFAULT_PREFS);
-    // An older build's sort key, a size that never existed: each falls back alone.
-    expect(parsePrefs(JSON.stringify({ view: { sort: "sizeDesc", size: "huge", layout: "list" }, perPage: "8" }))).toEqual({
-      view: { ...DEFAULT_PREFS.view, layout: "list" },
-      perPage: 8,
-    });
-  });
-
-  it("a page size is one the engine accepts: 1 to 500", () => {
-    expect([clampPerPage(8), clampPerPage(0), clampPerPage(9999), clampPerPage("75"), clampPerPage("many"), clampPerPage(12.6)]).toEqual([8, 1, 500, 75, 50, 13]);
-  });
-
-  it("a store that throws is as good as none", () => {
-    const broken = {
-      getItem: () => {
-        throw new Error("blocked");
-      },
-      setItem: () => {
-        throw new Error("full");
-      },
-    };
-    expect(loadPrefs(broken)).toEqual(DEFAULT_PREFS);
-    expect(() => savePrefs(DEFAULT_PREFS, broken)).not.toThrow();
   });
 });
 

@@ -14,21 +14,63 @@ import { ASSETS, LIBRARIES, PROJECT, TRAITS } from "./fixtures/library";
 let net: FakeFetch;
 let services: Services;
 let app: ReturnType<typeof mount> | null = null;
-let server: { favorites: Set<number>; gen: number; failWrites: Reply | null };
+let server: {
+  favorites: Set<number>;
+  staged: Set<number>;
+  gen: number;
+  failWrites: Reply | null;
+  prefs: Record<string, unknown>;
+  jobs: { active: unknown[]; recent: unknown[] };
+  recovered: string | null;
+  /** What the folder dialog answers: a path, null (cancelled), or a refusal. */
+  picked: string | null | Reply;
+};
 
-const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id)).map((a) => ({ ...a, favorite: server.favorites.has(a.id) }));
+const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id)).map((a) => ({ ...a, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id) }));
 
 function respond(req: Sent): Reply | undefined {
   const path = req.url.split("?")[0];
   const gen = server.gen;
-  if (path === "/v1/status") return { json: { state: "ready" } };
+  if (path === "/v1/status") return { json: { state: "ready", config_recovered: server.recovered } };
+  if (path === "/v1/status/dismiss-config-recovered") {
+    server.recovered = null;
+    return { json: { state: "ready", config_recovered: null } };
+  }
+  if (path === "/v1/ui-prefs") {
+    if (req.method === "PUT") Object.assign(server.prefs, req.body);
+    return { json: server.prefs, gen };
+  }
+  if (path === "/v1/jobs") return { json: server.jobs };
+  if (path === "/v1/system/pick-folder") return typeof server.picked === "object" && server.picked !== null ? server.picked : { json: { path: server.picked } };
+  if (path === "/v1/export") return { status: 202, json: { job_id: "x1", kind: "export", state: "queued", progress: 0, summary: "Export 1 asset" } };
+  if (path === "/v1/identify") {
+    const ids = (req.body as { asset_ids: number[] }).asset_ids;
+    const job = { job_id: "j1", kind: "identify", label: `Identify ${ids.length} asset`, origin: "user", state: "running", done: 0, total: ids.length, cancellable: true };
+    server.jobs = { active: [job], recent: [] };
+    return { status: 202, json: { job_id: "j1", kind: "identify", state: "running", progress: 0, summary: job.label } };
+  }
+  if (path === "/v1/jobs/j1/cancel") {
+    server.jobs = { active: [], recent: [] };
+    return { json: { job_id: "j1", kind: "identify", state: "cancelled", progress: 0, summary: "Identify 1 asset" } };
+  }
   if (path === "/v1/library/counts")
-    return { json: { total: 19, unidentified: 5, identified: 9, confirmed: 5, favorites: server.favorites.size, trashed: 0, staged: 0, in_pack: 0, duplicate_groups: 1, tabs: [], media_types: [], libraries: LIBRARIES }, gen };
+    return {
+      json: { total: 19, unidentified: 5, identified: 9, confirmed: 5, favorites: server.favorites.size, trashed: 0, staged: server.staged.size, in_pack: 0, duplicate_groups: 1, tabs: [], media_types: [], libraries: LIBRARIES, tags: [{ key: "rock", count: 3 }] },
+      gen,
+    };
   if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true }, gen };
   if (path === "/v1/traits") return { json: { traits: TRAITS }, gen };
-  if (path === "/v1/stage/tray") return { json: { assets: [], closure: { files: 0, missing: 0 }, project: PROJECT }, gen };
-  if (path === "/v1/collections") return { json: { collections: [{ id: 1, name: "Dungeon tileset picks", is_staging: false }] }, gen };
-  if (path === "/v1/tags") return { json: { tags: [{ value: "rock", count: 3 }] }, gen };
+  if (path === "/v1/stage/tray") return { json: { assets: page([...server.staged]), closure: { files: server.staged.size, missing: 0 }, project: PROJECT }, gen };
+  if (path === "/v1/stage") {
+    if (req.method === "DELETE") server.staged.clear();
+    else server.staged.add((req.body as { asset_id: number }).asset_id);
+    return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  }
+  if (path === "/v1/stage/remove") {
+    for (const id of (req.body as { asset_ids: number[] }).asset_ids) server.staged.delete(id);
+    return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  }
+  if (path === "/v1/collections") return { json: { collections: [{ id: 1, name: "Dungeon tileset picks", is_staging: false, asset_count: 0, preview: [] }] }, gen };
   if (path === "/v1/library/assets") return { json: { assets: page([1, 2, 3]), total: 3, next_cursor: null }, gen };
   if (path === "/v1/assets/favorite") {
     if (server.failWrites) return server.failWrites;
@@ -42,7 +84,7 @@ function respond(req: Sent): Reply | undefined {
 beforeEach(() => {
   FakeEventSource.reset();
   keymap.reset();
-  server = { favorites: new Set(), gen: 1, failWrites: null };
+  server = { favorites: new Set(), staged: new Set(), gen: 1, failWrites: null, prefs: { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 }, jobs: { active: [], recent: [] }, recovered: null, picked: null };
   net = new FakeFetch();
   net.respond = respond;
   services = createServices({ client: createClient({ fetch: net.fetch }), live: { EventSource: FakeEventSource } });
@@ -152,6 +194,105 @@ describe("the app", () => {
     await settle();
     flushSync();
     expect(names()).toEqual(["Beaver_LowPoly", "Rock_Mossy_03", "Sword_Iron_02"]);
+  });
+
+  it("the view opens as the engine stored it, and a change is drawn at once and written back", async () => {
+    server.prefs = { sort: "name", grid_size: "cozy", layout: "list", inspector_width: 300 };
+    await ready();
+    // The first question already carries the stored sort: no page was asked for in the default order.
+    expect(net.to("/v1/library/assets").map((s) => s.url)).toEqual(["/v1/library/assets?limit=50&sort=name"]);
+    expect(document.querySelector('[data-anchor="list"]')).not.toBeNull();
+    const sort = document.querySelector<HTMLSelectElement>('[data-anchor="library.sort"]')!;
+    sort.value = "tris";
+    sort.dispatchEvent(new Event("change", { bubbles: true }));
+    flushSync();
+    await settle();
+    expect(net.to("/v1/library/assets").at(-1)?.url).toBe("/v1/library/assets?limit=50&sort=tris");
+    await services.prefs.flush();
+    expect(net.sent.filter((s) => s.method === "PUT" && s.url === "/v1/ui-prefs").map((s) => s.body)).toEqual([{ sort: "tris" }]);
+  });
+
+  it("staging goes both ways: a staged card unstages by name, and the tray's clear empties it in one operation", async () => {
+    await ready();
+    const stage = (name: string) => [...cards().find((c) => c.textContent?.includes(name))!.querySelectorAll<HTMLButtonElement>("button")].find((b) => /stage/.test(b.textContent ?? ""))!;
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03"]) {
+      stage(name).click();
+      await settle();
+      flushSync();
+    }
+    expect(document.querySelector('[data-anchor="staging.count"]')?.textContent).toBe("2 assets");
+    stage("Beaver_LowPoly").click(); // "✓ staged": pressing it takes this one out
+    await settle();
+    flushSync();
+    expect(net.to("/v1/stage/remove").map((s) => s.body)).toEqual([{ asset_ids: [1] }]);
+    expect(document.querySelector('[data-anchor="staging.count"]')?.textContent).toBe("1 asset");
+    document.querySelector<HTMLButtonElement>('[data-anchor="staging.clear"]')!.click();
+    await settle();
+    flushSync();
+    expect(net.sent.filter((s) => s.method === "DELETE").map((s) => s.url)).toEqual(["/v1/stage"]);
+    expect(document.querySelector('[data-anchor="staging"]')).toBeNull();
+  });
+
+  it("identify starts a job the tray shows, and Stop cancels that job", async () => {
+    await ready();
+    expect(document.querySelector("[data-jobs]")).toBeNull();
+    cards()[1].querySelector<HTMLElement>(".open")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => /identify/i.test(m.textContent ?? ""))!.click();
+    await settle();
+    flushSync();
+    expect(net.to("/v1/identify").map((s) => s.body)).toEqual([{ asset_ids: [2] }]);
+    const tray = document.querySelector<HTMLElement>("[data-jobs]")!;
+    expect(tray.textContent).toContain("Identify 1 asset");
+    tray.querySelector<HTMLButtonElement>('button[aria-label^="Stop"]')!.click();
+    await settle();
+    flushSync();
+    expect(net.to("/v1/jobs/j1/cancel")).toHaveLength(1);
+    expect(document.querySelector("[data-jobs]")).toBeNull();
+  });
+
+  it("Export to folder… asks for the folder first: chosen, the copy starts there; cancelled, nothing does; refused, the window says why", async () => {
+    await ready();
+    const exportIt = async () => {
+      cards()[0].querySelector<HTMLElement>(".open")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      flushSync();
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Export to folder…"))!.click();
+      await settle();
+      flushSync();
+      await settle();
+      flushSync();
+    };
+    await exportIt(); // cancelled: the dialog answered no path
+    expect(net.to("/v1/export")).toEqual([]);
+    expect(toasts()).toEqual([]);
+    server.picked = { status: 503, json: { error: { code: "unavailable", message: "This app has no window to show that on." } } };
+    await exportIt();
+    expect(net.to("/v1/export")).toEqual([]);
+    expect(toasts()).toEqual(["This app has no window to show that on."]);
+    expect(document.querySelector("[data-engine]")).toBeNull(); // one operation's refusal is not a dead engine
+    services.toasts.clear();
+    server.picked = "D:/Exports/Forest";
+    await exportIt();
+    expect(net.to("/v1/export").map((s) => s.body)).toEqual([{ asset_ids: [1], dest_path: "D:/Exports/Forest", with_dependencies: true }]);
+    expect(toasts()).toEqual(["Exporting Beaver_LowPoly to D:/Exports/Forest"]);
+  });
+
+  it("a config the engine set aside is a standing line until it is dismissed", async () => {
+    await ready();
+    expect(document.querySelector("[data-config-notice]")).toBeNull();
+    feed().emit("status", { state: "ready", config_recovered: "config.json.unreadable-1", config_unreadable: null });
+    flushSync();
+    server.recovered = "config.json.unreadable-1";
+    const notice = document.querySelector<HTMLElement>('[data-config-notice="recovered"]')!;
+    expect(notice.textContent).toContain("config.json.unreadable-1");
+    expect(document.querySelector('[data-screen="library"]')).not.toBeNull(); // the library is still there
+    notice.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!.click();
+    await settle();
+    flushSync();
+    expect(document.querySelector("[data-config-notice]")).toBeNull();
+    feed().emit("status", { state: "ready", config_recovered: null, config_unreadable: "config.json: expected a value" });
+    flushSync();
+    expect(document.querySelector('[data-config-notice="unreadable"]')?.textContent).toContain("expected a value");
   });
 
   it("the Library leaves the screen when the engine does", async () => {

@@ -10,6 +10,12 @@
 // keychain, recycle bin or `engine.json`: the gate refuses to start the app unless every one of
 // those paths is inside its own temp directory, and no window is opened (`--serve` has none).
 //
+// **The desktop seam is fenced.** A window-less app still has a desktop: under `--serve`,
+// `pick_folder` opens a real folder dialog, `open_external` the person's browser, and
+// `reveal_asset` / `open_asset` their file manager. Those four requests never leave the gate's
+// browser — it answers them itself with the `503 unavailable` a shell-less app is specified to
+// answer (ENGINE-API §2), and its last check is that only the requests it expected were made.
+//
 // Then, in headless Edge at the contract's viewport:
 //
 // (a) **The contract, on real data.** The app is driven into each contract state the way a person
@@ -22,7 +28,9 @@
 // (b) **Behaviour.** A favourite toggle, a Remove and its undo, a tag write, a filter and a sort
 //     change, paging, and a write made by another client — each read back from the UI after the
 //     change feed has fired (the gate listens to `/v1/events` itself and waits for the catalog
-//     generation to move before it reads the page).
+//     generation to move before it reads the page). And the frame (plan P7 Screens A, item 0):
+//     unstage and clear, view preferences that survive a reload with browser storage emptied, a
+//     job in the tray, the project switcher, and what a window-less app says about a folder dialog.
 //
 // Writes `test-reports/MM-DD-HH-MM.csv` like the gallery gate. A check over 5 s fails unless it
 // declares its budget; building and starting declare theirs.
@@ -48,7 +56,6 @@ const WHY = {
   stats: "API gap: AssetStats carries tris, width, height and duration only — the prototype's Materials and Rig rows (two rows of 21 px) have no source, so what is under the stat block sits higher",
   links: "the fixture catalog has no in-pack links (they would be assets beyond the 19): Beaver_LowPoly has no LINKED FILES section, and a staged pick brings no linked files",
   device: "API gap: no operation answers the detected inference device, so the hardware chip is not drawn",
-  engine: "API gap: ProjectRef carries the engine's code (\"unity\") and no version — the chip reads \"MyRPG · Unity\", not \"MyRPG · Unity 6\"",
   importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
   wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
 };
@@ -63,9 +70,8 @@ const CHIP = ["w", "color", "background", "borderColor"];
 const REAL_DATA = {
   library: {
     "topbar.hardware": { absent: true, why: WHY.device },
-    "topbar.project": { ignore: ["w"], why: WHY.engine },
     // The search well takes the room the chips beside it leave.
-    "topbar.search": { ignore: ["w"], why: `${WHY.device}; ${WHY.engine}` },
+    "topbar.search": { ignore: ["w"], why: WHY.device },
     "card.type": { ignore: ["background"], why: WHY.order },
     "card.imported": { absent: true, why: WHY.order },
     "card.chip.lead": { ignore: CHIP, why: `${WHY.order}; ${WHY.tagOrder}` },
@@ -102,6 +108,9 @@ const REAL_DATA = {
     "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats} (for an image: Channels and Color space); ${WHY.tagOrder}` },
   },
 };
+
+/** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
+const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
 
 // ---- processes ----
 
@@ -285,6 +294,8 @@ export async function runApp({ ROOT, WEB }) {
   let browser = null;
   let context = null;
   let page = null;
+  /** Requests for the desktop seam the page made, each answered by the gate and never sent. */
+  const fenced = [];
   const errors = [];
   /** Requests the gate expects to fail, by a substring of the URL (each said where it is added). */
   const expected = [];
@@ -296,6 +307,11 @@ export async function runApp({ ROOT, WEB }) {
       browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
       context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
       page = await context.newPage();
+      // The fence: nothing the page asks may act on this machine's desktop.
+      await context.route(DESKTOP_SEAM, (route) => {
+        fenced.push(new URL(route.request().url()).pathname);
+        return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "unavailable", message: "This app has no window to show that on." } }) });
+      });
       const unexpected = (url) => !expected.some((part) => url.includes(part));
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (m) => m.type() === "error" && unexpected(m.location()?.url ?? "") && errors.push(m.text()));
@@ -322,8 +338,24 @@ export async function runApp({ ROOT, WEB }) {
   const names = () => page.locator('[role="gridcell"] .open').allTextContents();
   const text = (selector) => page.locator(selector).first().textContent();
 
-  /** The Library as a person finds it on opening the app: no filter, nothing selected. */
+  /** Ask the app something as the person, from outside the page (the session's cookie). */
+  async function api(method, path, body) {
+    const res = await fetch(`${origin}${path}`, { method, headers: { cookie, origin, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (!res.ok) throw new Error(`${method} ${path} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return res.status === 204 ? null : res.json();
+  }
+
+  /** The preferences a new profile starts with — what `fresh` puts back. */
+  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 };
+
+  /**
+   * The Library as a person finds it on opening the app: no filter, nothing selected, nothing
+   * staged, the view as a new profile has it. The view preferences and the tray are the engine's
+   * to keep, so they are put back there — emptying browser storage no longer resets them.
+   */
   async function fresh() {
+    await api("PUT", "/v1/ui-prefs", DEFAULT_PREFS);
+    await api("DELETE", "/v1/stage");
     await page.evaluate(() => localStorage.clear());
     await page.goto(`${origin}/`, { waitUntil: "load" });
     await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 4000 });
@@ -378,8 +410,6 @@ export async function runApp({ ROOT, WEB }) {
     { state: "quicklook+sound", reach: () => quickLook("rock_pickup_01") },
     { state: "quicklook+image", reach: () => quickLook("bark_oak_albedo") },
     { state: "staging+empty", reach: async () => void (await page.locator(q("staging.tab")).click()) },
-    // Last: nothing takes an asset out of the tray again (an API gap), so every state after this
-    // would have a tray in it.
     {
       state: "staging",
       reach: async () => {
@@ -466,7 +496,15 @@ export async function runApp({ ROOT, WEB }) {
       name,
       async () => {
         await fresh();
-        const said = await fn();
+        let said;
+        try {
+          said = await fn();
+        } catch (e) {
+          // What the window was saying when the step failed: its toasts, and what the page logged.
+          const toasts = await page.locator("[data-toasts] .msg").allTextContents().catch(() => []);
+          const context = [...toasts.map((t) => `toast "${t}"`), ...new Set(errors)];
+          throw context.length ? new Error(`${e.message.split("\n")[0]} — ${context.join("; ")}`) : e;
+        }
         if (errors.length) throw new Error([...new Set(errors)].join("; "));
         return said;
       },
@@ -597,12 +635,142 @@ export async function runApp({ ROOT, WEB }) {
     await card("Beaver_LowPoly").locator(".open").click({ button: "right" });
     const item = page.getByRole("menuitem", { name: /Import into MyRPG/ });
     await item.waitFor({ timeout: 4000 });
-    if ((await item.getAttribute("aria-disabled")) !== "true" && !(await item.isDisabled())) throw new Error("Import is offered though nothing would show its job");
+    if ((await item.getAttribute("aria-disabled")) !== "true" && !(await item.isDisabled())) throw new Error("Import is offered though the window could not say what it did");
     const why = await item.getAttribute("title");
-    if (!why || !/jobs tray/.test(why)) throw new Error(`Import is disabled without its reason (title: ${why})`);
+    if (!why || !/not typed/.test(why)) throw new Error(`Import is disabled without its reason (title: ${why})`);
     await page.keyboard.press("Escape");
     return "Import…: disabled, says why";
   });
+
+  // ---- the frame (plan P7 Screens A, item 0) ----
+
+  const trayCount = () => text(q("staging.count"));
+  const stageButton = (name, label) => card(name).locator("button", { hasText: label });
+
+  await behaviour("staging: a staged card unstages by name, and clear empties the tray in one step", async () => {
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Cart_Wooden"]) {
+      const cell = card(name);
+      await cell.scrollIntoViewIfNeeded();
+      await cell.hover();
+      await afterFeed(() => stageButton(name, "+ stage").click());
+    }
+    await until("the tray counts 3", (s) => document.querySelector(s)?.textContent === "3 assets", q("staging.count"));
+    await card("Rock_Mossy_03").hover();
+    await afterFeed(() => stageButton("Rock_Mossy_03", "✓ staged").click());
+    await until("the tray counts 2", (s) => document.querySelector(s)?.textContent === "2 assets", q("staging.count"));
+    await stageButton("Rock_Mossy_03", "+ stage").waitFor({ timeout: 4000 });
+    const left = (await api("GET", "/v1/stage/tray")).assets.map((a) => a.name);
+    if (left.join() !== "Beaver_LowPoly,Cart_Wooden") throw new Error(`the engine's tray holds ${left}`);
+    await afterFeed(() => page.locator(q("staging.clear")).click());
+    await until("the tray is put away as its tab", ([tray, tab]) => !document.querySelector(tray) && !!document.querySelector(tab), [q("staging"), q("staging.tab")]);
+    if ((await api("GET", "/v1/stage/tray")).assets.length) throw new Error("clear left picks in the engine's tray");
+    return "3 staged, 1 unstaged from its card, the rest cleared";
+  });
+
+  await behaviour("view preferences are the engine's: sort, layout and the inspector's width survive a reload with browser storage emptied", async () => {
+    await card("Beaver_LowPoly").locator(".open").click();
+    const handle = page.getByRole("separator", { name: "Inspector width" });
+    await handle.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.locator(q("library.sort")).selectOption("name");
+    await page.getByRole("button", { name: "List view" }).click();
+    await page.locator(q("list")).waitFor({ timeout: 4000 });
+    // The write is debounced; the engine has it once it answers these values.
+    const want = { sort: "name", grid_size: "cozy", layout: "list", inspector_width: 332 };
+    const stored = async () => JSON.stringify(await api("GET", "/v1/ui-prefs"), Object.keys(want).sort());
+    for (let i = 0; i < 40 && (await stored()) !== JSON.stringify(want, Object.keys(want).sort()); i++) await page.waitForTimeout(100);
+    if ((await stored()) !== JSON.stringify(want, Object.keys(want).sort())) throw new Error(`the engine stored ${await stored()}`);
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.goto(`${origin}/`, { waitUntil: "load" });
+    await page.locator(q("list")).waitFor({ timeout: 4000 });
+    await settled();
+    if ((await page.locator(q("library.sort")).inputValue()) !== "name") throw new Error("the sort was not restored");
+    const order = await names();
+    if (order.join() !== [...order].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).join()) throw new Error(`restored as "name" but listed ${order.slice(0, 4)}…`);
+    await card("Beaver_LowPoly").locator(".open").click();
+    await page.locator(q("inspector")).waitFor({ timeout: 4000 });
+    const width = await page.locator(q("inspector")).evaluate((el) => el.getBoundingClientRect().width);
+    if (Math.abs(width - 333) > 1) throw new Error(`the inspector reopened ${width} px wide, not the 332 px (+ its hairline) it was left at`);
+    return "sort name · list · inspector 332 px, restored from the engine";
+  });
+
+  await behaviour("jobs: Identify on an asset starts a job, the tray shows it, and it ends there", async () => {
+    if (await page.locator("[data-jobs]").count()) throw new Error("the jobs tray is drawn with nothing to report");
+    await card("SM_Asset_0117").locator(".open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Identify/ }).click();
+    const tray = page.locator("[data-jobs]");
+    await tray.waitFor({ timeout: 4000 });
+    // With no model in the gate's profile the pass has little to do; it is queued behind the
+    // writer's turn and ends within a few seconds, as done.
+    await tray.locator('[data-job][data-state="done"]').waitFor({ timeout: 12_000 });
+    const said = (await tray.locator("[data-job]").first().textContent()).replace(/\s+/g, " ").trim();
+    await tray.locator("[data-jobs-dismiss]").click();
+    await until("the tray leaves once dismissed", () => !document.querySelector("[data-jobs]"));
+    return `tray: "${said}"; dismissed`;
+  });
+
+  await behaviour("export: Export to folder… asks the app for a folder dialog first — refused (by the gate's fence), the window says so and starts nothing", async () => {
+    expected.push("/v1/system/pick-folder"); // the fence's 503: no dialog may open on this machine
+    const before = (await api("GET", "/v1/jobs")).recent.length;
+    const asked = fenced.length;
+    await card("Beaver_LowPoly").locator(".open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Export to folder…" }).click();
+    const toast = page.locator("[data-toasts]").getByRole("alert");
+    await toast.waitFor({ timeout: 4000 });
+    const said = (await toast.first().textContent()).trim();
+    if (fenced.slice(asked).join() !== "/v1/system/pick-folder") throw new Error(`Export asked the desktop for ${fenced.slice(asked)}`);
+    if (await page.locator("[data-engine]").count()) throw new Error("one operation's refusal blanked the window");
+    const jobs = await api("GET", "/v1/jobs");
+    if (jobs.active.length || jobs.recent.length !== before) throw new Error("an export job was started without a destination");
+    return `toast: "${said.slice(0, 80)}"`;
+  });
+
+  await behaviour("the project switcher: choosing a project makes it the active one, and each project keeps its own tray", async () => {
+    const chip = page.locator(q("topbar.project"));
+    const cell = card("Beaver_LowPoly");
+    await cell.hover();
+    await afterFeed(() => stageButton("Beaver_LowPoly", "+ stage").click());
+    await until("MyRPG's tray counts 1", (s) => document.querySelector(s)?.textContent === "1 asset", q("staging.count"));
+    // A second editor registers itself (as the Unity plugin would): it becomes the active project.
+    const second = path.join(sandbox, "projects", "Platformer");
+    fs.mkdirSync(path.join(second, "Assets"), { recursive: true });
+    await afterFeed(() => api("POST", "/v1/projects/register", { project_path: second, unity_version: "2022.3.10f1", pipeline: "built_in" }));
+    await until("the chip names Platformer", (s) => document.querySelector(s)?.textContent?.includes("Platformer"), q("topbar.project"));
+    await until("Platformer's tray is empty: the tab, not MyRPG's pick", ([tray, tab]) => !document.querySelector(tray) && !!document.querySelector(tab), [q("staging"), q("staging.tab")]);
+    // By keyboard: the chip opens the switcher, Escape closes it and focus returns to the chip.
+    await chip.focus();
+    await page.keyboard.press("Enter");
+    const switcher = page.locator("[data-project-switcher]");
+    await switcher.waitFor({ timeout: 4000 });
+    await switcher.locator("[data-project]").nth(1).waitFor({ timeout: 4000 });
+    const rows = await switcher.locator("[data-project]").evaluateAll((els) => els.map((el) => `${el.querySelector(".title").textContent}${el.getAttribute("aria-current") ? " ✓" : ""}`));
+    if (rows.join() !== "Platformer ✓,MyRPG") throw new Error(`the switcher lists ${rows}`);
+    await page.keyboard.press("Escape");
+    await switcher.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await chip.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to the chip");
+    // Choosing MyRPG switches back, and its pick is still in its tray.
+    await chip.click();
+    await afterFeed(() => switcher.locator("[data-project]", { hasText: "MyRPG" }).click());
+    await until("the chip names MyRPG", (s) => document.querySelector(s)?.textContent?.includes("MyRPG"), q("topbar.project"));
+    await until("MyRPG's tray still counts 1", (s) => document.querySelector(s)?.textContent === "1 asset", q("staging.count"));
+    const connect = await chip.click().then(() => switcher.getByRole("button", { name: /Connect Unity project/ }));
+    if (!(await connect.isDisabled()) || !/wizard/.test((await connect.getAttribute("title")) ?? "")) throw new Error("Connect is offered, or disabled without its reason");
+    await page.keyboard.press("Escape");
+    return `switched Platformer → MyRPG; trays kept apart (${await trayCount()})`;
+  });
+
+  if (setupError) report.notRun("the page reached the desktop seam only where a check expected it", setupError);
+  else {
+    await report.check("the page reached the desktop seam only where a check expected it", async () => {
+      const stray = fenced.filter((p) => !expected.includes(p));
+      if (stray.length) throw new Error(`fenced, and not expected by any check: ${[...new Set(stray)].join(", ")}`);
+      return `${fenced.length} request(s) answered by the gate, none sent to the app`;
+    });
+  }
 
   // ---- the engine screen ----
 

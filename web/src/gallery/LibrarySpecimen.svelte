@@ -42,7 +42,13 @@
     open = null,
     staged = [],
     trayOpen: startTrayOpen = false,
+    inspectorWidth: startWidth = 300,
+    oninspectorwidth,
   }: {
+    /** The inspector's width when the page loads (the app's is the engine's stored preference). */
+    inspectorWidth?: number;
+    /** Told when a resize settles — what the app writes to the engine. */
+    oninspectorwidth?: (width: number) => void;
     /** With nothing staged: whether the empty tray is open when the page loads, not its tab. */
     trayOpen?: boolean;
     /** The asset Quick Look shows when the page loads (it is selected too, as its ⤢ would). */
@@ -79,6 +85,9 @@
   // Quick Look and playback: view state the page's owner keeps (plan P6b: `state/player`).
   let quickLook = $state<number | null>(untrack(() => startQuickLook));
   let playback = $state<Playback | null>(null);
+
+  // The frame's view preference, kept by whoever owns the page (in the app: the engine).
+  let inspectorWidth = $state(untrack(() => startWidth));
 
   const say = (message: string) => (said = message);
 
@@ -248,6 +257,11 @@
   gridSize={view.size}
   inspector={panel}
   inspectorOpen={inspected !== null}
+  {inspectorWidth}
+  oninspectorwidth={(width) => {
+    inspectorWidth = width;
+    oninspectorwidth?.(width);
+  }}
   onnavigate={(id) => (shell.route = id)}
   onmode={(m) => (shell.mode = m)}
   onquery={(q) => (shell.query = q)}

@@ -14,6 +14,7 @@
     health,
     project,
     device,
+    projectOpen = false,
     onmode,
     onquery,
     oncategory,
@@ -29,8 +30,13 @@
     onmode?: (mode: SearchMode) => void;
     onquery?: (query: string) => void;
     oncategory?: (category: Category) => void;
-    onproject?: () => void;
+    /** Whether the project switcher the chip opens is showing. */
+    projectOpen?: boolean;
+    /** The chip was pressed; it is handed over as what the switcher hangs from. */
+    onproject?: (chip: HTMLElement) => void;
   } = $props();
+
+  const pressed = (event: MouseEvent) => onproject?.(event.currentTarget as HTMLElement);
 
   const placeholder = $derived(
     mode === "ai" ? 'describe what you need — e.g. "pickup sound for rocks" — then Enter' : "filter by tag, name, or pack…",
@@ -79,9 +85,9 @@
     />
   </div>
   {#if project}
-    <Pill label="{project.name} · {project.engine}" dot={project.color} caret open={false} onclick={() => onproject?.()} data-anchor="topbar.project" />
+    <Pill label="{project.name} · {project.engine}" dot={project.color} caret open={projectOpen} aria-controls="project-switcher" onclick={pressed} data-anchor="topbar.project" />
   {:else}
-    <Pill label="Connect a Unity project…" caret open={false} onclick={() => onproject?.()} data-anchor="topbar.project" />
+    <Pill label="Connect a Unity project…" caret open={projectOpen} aria-controls="project-switcher" onclick={pressed} data-anchor="topbar.project" />
   {/if}
   {#if device}<Pill label="local · {device}" tone="arcane" icon="action-ai-sieve" iconBox="9" collapse="xl" data-anchor="topbar.hardware" />{/if}
 </AppBar>

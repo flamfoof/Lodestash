@@ -7,13 +7,11 @@ import LibrarySpecimen from "../gallery/LibrarySpecimen.svelte";
 import { keymap } from "./keymap.svelte";
 import { resetOverlays, setAppRoot } from "./overlay";
 
-const KEY = "lodestash.inspector.width";
 let app: ReturnType<typeof mount> | null = null;
 let detach: () => void;
 let root: HTMLElement;
 
 beforeEach(() => {
-  localStorage.clear();
   keymap.reset();
   detach = keymap.attach(window);
   root = document.createElement("div");
@@ -138,15 +136,15 @@ describe("resizing the inspector", () => {
     handle()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     flushSync();
     expect(width()).toBe("300px");
-    expect(localStorage.getItem(KEY)).toBeNull();
   });
 
-  it("is remembered: the next start opens at the width it was left at", () => {
-    render({ select: 1 });
+  it("is the owner's to remember: a resize is reported, and the frame opens at the width it is handed", () => {
+    const oninspectorwidth = vi.fn();
+    render({ select: 1, oninspectorwidth });
     key("ArrowLeft");
     key("ArrowLeft");
-    expect(localStorage.getItem(KEY)).toBe("332");
-    remount({ select: 1 });
+    expect(oninspectorwidth.mock.calls).toEqual([[316], [332]]);
+    remount({ select: 1, inspectorWidth: 332 });
     expect(width()).toBe("332px");
   });
 
@@ -158,18 +156,5 @@ describe("resizing the inspector", () => {
     edgeTab()!.click();
     flushSync();
     expect(width()).toBe("260px");
-  });
-
-  it("works where storage is refused: the width simply lasts for the visit", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("SecurityError");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("QuotaExceededError");
-    });
-    render({ select: 1 });
-    expect(width()).toBe("300px");
-    key("ArrowLeft");
-    expect(width()).toBe("316px");
   });
 });

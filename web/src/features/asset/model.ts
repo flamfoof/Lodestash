@@ -57,14 +57,8 @@ export type AssetLink = wire.AssetLink & {
 
 export type AssetDetail = Omit<Narrowed<wire.AssetDetail>, "links"> & { links: AssetLink[] };
 
-/**
- * A named collection, to offer membership in.
- * ---- gap: `list_collections` answers untyped JSON (`data/untyped.ts` reads these two fields) ----
- */
-export interface Collection {
-  id: number;
-  name: string;
-}
+/** A named collection, to offer membership in: the two fields of `list_collections`' card it needs. */
+export type Collection = Pick<wire.CollectionCard, "id" | "name">;
 
 /** Settings → file-size labels (UI-SPEC §11.4): the KB boundaries of M, L and XL. */
 export interface SizeThresholds {
