@@ -96,8 +96,11 @@
   /** A list is one column; a grid's count is given, or measured. */
   const fixed = $derived(list ? 1 : columns);
   const cols = $derived(fixed ?? measured ?? undefined);
-  /** The first Unidentified asset: the gate marks one unknown name in the list. */
-  const firstUnknown = $derived(assets.find((a) => userStatus(a.status) === "unidentified")?.id);
+  /**
+   * The first Unidentified asset after the first two rows: the gate marks one unknown name in the
+   * list, and the first two rows carry marks of their own (`first`, `alt`) — a row has one.
+   */
+  const firstUnknown = $derived(assets.slice(2).find((a) => userStatus(a.status) === "unidentified")?.id);
   /** Until the width is measured the grid is one row as far as it can tell. */
   const perRow = $derived(cols ?? Math.max(1, assets.length));
   const tabStop = $derived.by(() => {

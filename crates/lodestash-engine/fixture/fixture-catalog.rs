@@ -1,0 +1,892 @@
+//! Build the **fixture catalog** the web gate runs the app on (v2 plan P6 Task 6.8).
+//!
+//! `cargo run -p lodestash-engine --bin fixture-catalog -- <dir>`
+//!
+//! `<dir>` must be empty or absent — this never opens a catalog that already exists, so it cannot
+//! be pointed at a real one. It writes `<dir>/catalog.db`, `<dir>/config/config.json` and the
+//! library folders, then prints one line of JSON: the environment `lodestash-desktop --serve`
+//! needs to run on it (`LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`, `LODESTASH_CACHE_DIR`,
+//! `LODESTASH_ENGINE_JSON`, `LODESTASH_NO_PREVIEW_DRAIN`).
+//!
+//! **What is in it.** The 19 assets the design prototype draws — the same names, types, packs,
+//! libraries, statuses, tags, sizes and metrics as `web/src/fixtures/library.ts`, which the
+//! fixture gallery renders — so the app on real data can be measured against the same contract.
+//! Also its two collections, three traits, the active project `MyRPG` with three imports, and one
+//! exact-duplicate pair.
+//!
+//! **What is deliberately different from `library.ts`:**
+//! - *Linked files.* A resolved link points at a catalogued asset, so only the prototype's
+//!   cross-pack links (three) and its missing ones (seven) are here. Its in-pack materials and
+//!   textures would be assets beyond the 19, and are left out.
+//! - *Files.* Sizes and metrics are what the prototype states; the files themselves are tiny
+//!   stand-ins (a flat-colour PNG, a short PCM WAV — also under the one `.ogg` name, no Vorbis
+//!   encoder being in the tree — and placeholder bytes for a model). Nothing re-measures them:
+//!   every backfill flag is cleared and the config turns auto-identify and watching off.
+//! - *Thumbnails.* A model's stored preview is a flat tint, as the gallery's placeholder is.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use lodestash_core::catalog::{AssetMetrics, Catalog, CrawlRecord, ImportSpec, TagAssignment};
+use lodestash_engine::EngineConfig;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Status {
+    Unidentified,
+    Identified,
+    Confirmed,
+}
+use Status::*;
+
+/// `(name, kind)` per library, in the sidebar's order.
+const LIBRARIES: &[(&str, &str)] = &[
+    ("Synty", "folder"),
+    ("Human3", "folder"),
+    ("Asset Store", "asset_store_cache"),
+    ("Humble", "folder"),
+];
+
+/// `(name, library index, licence)` per pack.
+const PACKS: &[(&str, usize, &str)] = &[
+    ("Forest Pack", 0, "Synty EULA"),
+    ("Medieval Props", 1, "CC-BY 4.0"),
+    ("POLYGON City", 2, "Unity Asset Store"),
+    ("Mega Fantasy Pack", 3, "Humble Bundle"),
+    ("RPG SFX", 2, "Unity Asset Store"),
+    ("Ambience Bundle", 3, "Humble Bundle"),
+    ("Nature Textures", 2, "Unity Asset Store"),
+    ("Fantasy UI Kit", 3, "Humble Bundle"),
+];
+
+/// A dependency the prototype lists: another of the 19, or a file that was not found.
+enum Link {
+    Asset(&'static str),
+    Missing(&'static str),
+}
+use Link::*;
+
+struct Row {
+    name: &'static str,
+    media: &'static str,
+    ext: &'static str,
+    pack: usize,
+    status: Status,
+    size: i64,
+    metrics: AssetMetrics,
+    /// The placeholder picture's `(hue, saturation %)`; a sound has none.
+    hue: Option<(f32, f32)>,
+    manual: &'static [&'static str],
+    /// `(value, confidence %)`.
+    ai: &'static [(&'static str, u8)],
+    links: &'static [Link],
+    imported: bool,
+}
+
+fn mb(n: f64) -> i64 {
+    (n * 1024.0 * 1024.0).round() as i64
+}
+
+fn kb(n: i64) -> i64 {
+    n * 1024
+}
+
+fn tris(n: i64) -> AssetMetrics {
+    AssetMetrics {
+        tri_count: Some(n),
+        ..Default::default()
+    }
+}
+
+fn secs(s: f64) -> AssetMetrics {
+    AssetMetrics {
+        duration_ms: Some((s * 1000.0).round() as i64),
+        ..Default::default()
+    }
+}
+
+fn px(side: i64) -> AssetMetrics {
+    AssetMetrics {
+        width_px: Some(side),
+        height_px: Some(side),
+        ..Default::default()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn model(
+    name: &'static str,
+    ext: &'static str,
+    pack: usize,
+    status: Status,
+    size: f64,
+    tri_count: i64,
+    hue: (f32, f32),
+    manual: &'static [&'static str],
+    ai: &'static [(&'static str, u8)],
+    links: &'static [Link],
+) -> Row {
+    Row {
+        name,
+        media: "model_3d",
+        ext,
+        pack,
+        status,
+        size: mb(size),
+        metrics: tris(tri_count),
+        hue: Some(hue),
+        manual,
+        ai,
+        links,
+        imported: false,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sound(
+    name: &'static str,
+    ext: &'static str,
+    pack: usize,
+    status: Status,
+    size: i64,
+    seconds: f64,
+    manual: &'static [&'static str],
+    ai: &'static [(&'static str, u8)],
+) -> Row {
+    Row {
+        name,
+        media: "audio",
+        ext,
+        pack,
+        status,
+        size,
+        metrics: secs(seconds),
+        hue: None,
+        manual,
+        ai,
+        links: &[],
+        imported: false,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn image(
+    name: &'static str,
+    pack: usize,
+    status: Status,
+    size: i64,
+    side: i64,
+    hue: (f32, f32),
+    manual: &'static [&'static str],
+    ai: &'static [(&'static str, u8)],
+) -> Row {
+    Row {
+        name,
+        media: "image",
+        ext: "png",
+        pack,
+        status,
+        size,
+        metrics: px(side),
+        hue: Some(hue),
+        manual,
+        ai,
+        links: &[],
+        imported: false,
+    }
+}
+
+/// The 19 assets, in the prototype's order (`buildAssets()`; `library.ts` `ROWS`).
+fn rows() -> Vec<Row> {
+    let imported = |mut r: Row| {
+        r.imported = true;
+        r
+    };
+    vec![
+        imported(model(
+            "Beaver_LowPoly",
+            "fbx",
+            0,
+            Confirmed,
+            4.1,
+            1248,
+            (28.0, 50.0),
+            &["animal"],
+            &[("lowpoly", 94), ("creature", 81), ("forest", 72)],
+            &[],
+        )),
+        model(
+            "Rock_Mossy_03",
+            "fbx",
+            0,
+            Identified,
+            1.8,
+            640,
+            (95.0, 22.0),
+            &["environment"],
+            &[("rock", 96), ("moss", 84)],
+            &[Asset("cliff_rock_normal")],
+        ),
+        model(
+            "Sword_Iron_02",
+            "fbx",
+            1,
+            Confirmed,
+            3.2,
+            2104,
+            (212.0, 18.0),
+            &["weapon"],
+            &[("sword", 97), ("medieval", 88)],
+            &[Missing("T_Sword_Metallic.png")],
+        ),
+        model(
+            "Cart_Wooden",
+            "fbx",
+            1,
+            Identified,
+            6.8,
+            3410,
+            (32.0, 45.0),
+            &[],
+            &[("prop", 91), ("wood", 87), ("vehicle", 64)],
+            &[Asset("bark_oak_albedo"), Missing("T_Rope_Albedo.png")],
+        ),
+        model(
+            "SM_Asset_0117",
+            "fbx",
+            2,
+            Unidentified,
+            9.4,
+            5102,
+            (38.0, 35.0),
+            &[],
+            &[],
+            &[Asset("tex_0042"), Missing("tex_0087.png")],
+        ),
+        model(
+            "mesh_export_final2",
+            "obj",
+            3,
+            Unidentified,
+            3.7,
+            1922,
+            (205.0, 20.0),
+            &[],
+            &[],
+            &[Missing("well_diffuse.png"), Missing("well_wood_diff.png")],
+        ),
+        model(
+            "Fern_Cluster_01",
+            "fbx",
+            0,
+            Identified,
+            0.9,
+            420,
+            (122.0, 42.0),
+            &[],
+            &[("plant", 93), ("foliage", 90)],
+            &[],
+        ),
+        imported(sound(
+            "rock_pickup_01",
+            "wav",
+            4,
+            Confirmed,
+            kb(210),
+            1.2,
+            &["pickup"],
+            &[("rock", 90), ("sfx", 95)],
+        )),
+        sound(
+            "footstep_grass_03",
+            "wav",
+            4,
+            Identified,
+            kb(140),
+            0.8,
+            &[],
+            &[("footstep", 96), ("grass", 90)],
+        ),
+        sound(
+            "ambience_cave_loop",
+            "ogg",
+            5,
+            Identified,
+            mb(12.4),
+            84.0,
+            &["loop"],
+            &[("ambience", 94), ("cave", 88)],
+        ),
+        sound(
+            "audio_23_final",
+            "wav",
+            5,
+            Unidentified,
+            kb(120),
+            0.6,
+            &[],
+            &[],
+        ),
+        sound(
+            "sword_swing_02",
+            "wav",
+            4,
+            Confirmed,
+            kb(98),
+            0.5,
+            &["whoosh"],
+            &[("swing", 93), ("weapon", 87)],
+        ),
+        imported(image(
+            "bark_oak_albedo",
+            6,
+            Confirmed,
+            mb(5.2),
+            2048,
+            (26.0, 42.0),
+            &["albedo"],
+            &[("bark", 95), ("tileable", 82)],
+        )),
+        image(
+            "cliff_rock_normal",
+            6,
+            Identified,
+            mb(4.8),
+            2048,
+            (246.0, 55.0),
+            &[],
+            &[("normalmap", 93), ("cliff", 90)],
+        ),
+        image(
+            "ui_frame_gold",
+            7,
+            Identified,
+            kb(240),
+            512,
+            (44.0, 60.0),
+            &["gold"],
+            &[("ui", 96), ("frame", 88)],
+        ),
+        image(
+            "tex_0042",
+            2,
+            Unidentified,
+            mb(1.1),
+            1024,
+            (220.0, 8.0),
+            &[],
+            &[],
+        ),
+        image(
+            "grass_tile_02",
+            6,
+            Identified,
+            mb(2.0),
+            1024,
+            (112.0, 45.0),
+            &[],
+            &[("grass", 94), ("tileable", 90)],
+        ),
+        model(
+            "untitled_scan_08",
+            "obj",
+            3,
+            Unidentified,
+            4.9,
+            2614,
+            (30.0, 40.0),
+            &[],
+            &[],
+            &[Missing("barrel_nrm.jpg")],
+        ),
+        model(
+            "Rock_Mossy_L",
+            "obj",
+            3,
+            Identified,
+            1.9,
+            655,
+            (96.0, 20.0),
+            &[],
+            &[("rock", 95), ("moss", 82)],
+            &[],
+        ),
+    ]
+}
+
+/// `(name, members)` per collection.
+const COLLECTIONS: &[(&str, &[&str])] = &[
+    (
+        "Dungeon tileset picks",
+        &["Rock_Mossy_03", "Sword_Iron_02", "untitled_scan_08"],
+    ),
+    (
+        "Forest ambience",
+        &["Fern_Cluster_01", "ambience_cave_loop"],
+    ),
+];
+
+/// `(name, scope, usage note, colour, icon)` per trait of the person's vocabulary. A colour is one
+/// of the six palette tokens or `#RRGGBB` (`Catalog::set_trait_style`); the first is the value of
+/// `--ls-gold-bright`, which is not one of the six.
+const TRAITS: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "hero-prop",
+        "model_3d",
+        "Set-dressing props important enough for close-ups — higher poly budget is fine.",
+        "#ffd98a",
+        "★",
+    ),
+    ("loopable", "audio", "", "--ls-type-sound", "∞"),
+    (
+        "trim-sheet",
+        "image",
+        "Textures laid out as reusable trim strips, not unique unwraps.",
+        "--ls-type-image",
+        "▦",
+    ),
+];
+
+/// The two rocks are one file twice: the prototype's single duplicate group.
+const DUPLICATE: [&str; 2] = ["Rock_Mossy_03", "Rock_Mossy_L"];
+
+const PROJECT: &str = "MyRPG";
+const PROJECT_DEST: &str = "Imported";
+const PROJECT_COLOR: &str = "var(--ls-success)";
+
+/// `hsl(h, s%, 24%)` as RGB — the gallery's placeholder tint.
+fn tint(hue: f32, sat: f32) -> [u8; 3] {
+    let (s, l) = (sat / 100.0, 0.24f32);
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let h = hue.rem_euclid(360.0) / 60.0;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r, g, b) = match h as u8 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    let m = l - c / 2.0;
+    [r, g, b].map(|v| ((v + m) * 255.0).round() as u8)
+}
+
+fn png(rgb: [u8; 3]) -> Result<Vec<u8>, String> {
+    let img = image::RgbImage::from_pixel(16, 16, image::Rgb(rgb));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|e| format!("png: {e}"))?;
+    Ok(out.into_inner())
+}
+
+/// Mono 16-bit PCM at 8 kHz, `seconds` long: a decaying tone, so its waveform has a shape.
+fn wav(seconds: f64) -> Vec<u8> {
+    const RATE: u32 = 8000;
+    let n = (seconds * RATE as f64).round() as usize;
+    let data_len = (n * 2) as u32;
+    let mut b = Vec::with_capacity(44 + n * 2);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data_len).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes());
+    b.extend_from_slice(&RATE.to_le_bytes());
+    b.extend_from_slice(&(RATE * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data_len.to_le_bytes());
+    for i in 0..n {
+        let t = i as f32 / n.max(1) as f32;
+        let envelope = (t * std::f32::consts::PI).sin();
+        let s = ((i as f32 * 0.35).sin() * envelope * 12000.0) as i16;
+        b.extend_from_slice(&s.to_le_bytes());
+    }
+    b
+}
+
+fn svg(rgb: [u8; 3]) -> String {
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 80\">\
+         <rect width=\"96\" height=\"80\" fill=\"#{:02x}{:02x}{:02x}\"/></svg>",
+        rgb[0], rgb[1], rgb[2]
+    )
+}
+
+fn core<T>(what: &str, r: lodestash_core::error::Result<T>) -> Result<T, String> {
+    r.map_err(|e| format!("{what}: {e}"))
+}
+
+fn io<T>(what: &Path, r: std::io::Result<T>) -> Result<T, String> {
+    r.map_err(|e| format!("{}: {e}", what.display()))
+}
+
+/// What was built: the engine layout under `root`, and each asset's id by name.
+pub struct Built {
+    pub cfg: EngineConfig,
+    pub ids: HashMap<String, i64>,
+}
+
+/// The engine's layout under `root` — exactly what `lodestash-desktop --serve` derives from the
+/// environment [`env_for`] prints (`EngineConfig::os_default` with a private config): the catalog's
+/// own workspace beside it, the config's own recycle folder, no OS credential store.
+fn layout(root: &Path) -> EngineConfig {
+    let dirs = lodestash_engine::paths::AppDirs {
+        // Somewhere this catalog is not, so it gets a workspace of its own.
+        default_catalog: root.join("no-default").join("catalog.db"),
+        config_dir: root.join("config"),
+        cache_dir: root.join("cache"),
+        workspace_dir: root.join("no-default").join("workspace"),
+    };
+    let mut cfg = EngineConfig::for_catalog(root.join("catalog.db"), &dirs);
+    cfg.os_keychain = false;
+    cfg.recycle = lodestash_engine::recycle::Recycle::Folder(cfg.config_dir.join("recycle-bin"));
+    cfg
+}
+
+/// Build the fixture under `root`, which must hold no catalog.
+pub fn build(root: &Path) -> Result<Built, String> {
+    let cfg = layout(root);
+    if cfg.catalog.exists() {
+        return Err(format!(
+            "{} already exists — the fixture is only ever built into an empty folder",
+            cfg.catalog.display()
+        ));
+    }
+    io(root, std::fs::create_dir_all(root))?;
+    // Nothing identifies, watches or re-scans: the catalog stays exactly what is written here.
+    cfg.open_config()
+        .update(|c| {
+            c.auto_identify = false;
+            c.watch_sources = false;
+        })
+        .map_err(|e| format!("config: {e}"))?;
+
+    let mut cat = core("open", Catalog::open(&cfg.catalog))?;
+    core("media types", cat.seed_media_types())?;
+
+    let lib_root = |i: usize| root.join("libraries").join(LIBRARIES[i].0);
+    let mut sources = Vec::new();
+    for (i, (name, kind)) in LIBRARIES.iter().enumerate() {
+        let dir = lib_root(i);
+        io(&dir, std::fs::create_dir_all(&dir))?;
+        sources.push(core(
+            "library",
+            cat.upsert_import_source(name, &dir.to_string_lossy(), kind),
+        )?);
+    }
+    let mut packs = Vec::new();
+    for (name, lib, license) in PACKS {
+        // A pack is its archive's path; the fixture's packs are already extracted, so no archive
+        // is written.
+        let archive = lib_root(*lib).join(format!("{name}.unitypackage"));
+        let id = core(
+            "pack",
+            cat.upsert_package(sources[*lib], &archive.to_string_lossy(), name, None, None),
+        )?;
+        core(
+            "licence",
+            cat.set_package_metadata(id, None, Some(license), None, None),
+        )?;
+        packs.push(id);
+    }
+
+    let rows = rows();
+    let mut ids: HashMap<String, i64> = HashMap::new();
+    // One crawl per asset, in the prototype's order, so ids ascend in that order.
+    for (n, row) in rows.iter().enumerate() {
+        let (pack_name, lib, _) = PACKS[row.pack];
+        // An asset of a pack is a file extracted into the catalog's workspace (DATA-MODEL §7).
+        let rel = format!("{pack_name}/{}.{}", row.name, row.ext);
+        let file = cfg
+            .workspace_dir
+            .join(pack_name)
+            .join(format!("{}.{}", row.name, row.ext));
+        if let Some(dir) = file.parent() {
+            io(dir, std::fs::create_dir_all(dir))?;
+        }
+        let bytes = match (row.media, row.hue) {
+            ("image", Some((h, s))) => png(tint(h, s))?,
+            ("audio", _) => wav(row.metrics.duration_ms.unwrap_or(0) as f64 / 1000.0),
+            _ => format!("fixture stand-in for {}\n", row.name).into_bytes(),
+        };
+        io(&file, std::fs::write(&file, bytes))?;
+        let hash = if DUPLICATE.contains(&row.name) {
+            "fixture-duplicate-rock".to_string()
+        } else {
+            format!("fixture-{}", row.name)
+        };
+        core(
+            "crawl",
+            cat.record_crawl(
+                sources[lib],
+                Some(packs[row.pack]),
+                &[CrawlRecord {
+                    rel_path: rel.clone(),
+                    name: row.name.into(),
+                    media_type: row.media.into(),
+                    size_bytes: row.size,
+                    mtime: 1_700_000_000 + n as i64,
+                    workspace_rel: Some(rel.clone()),
+                    content_hash: Some(hash),
+                }],
+            ),
+        )?;
+        let id = core("ids", cat.assets_for_source(sources[lib]))?
+            .into_iter()
+            .find(|a| a.rel_path == rel)
+            .map(|a| a.asset_id)
+            .ok_or_else(|| format!("{} was not catalogued", row.name))?;
+        ids.insert(row.name.to_string(), id);
+    }
+
+    for row in &rows {
+        let id = ids[row.name];
+        core("metrics", cat.set_metrics(id, row.metrics))?;
+        let assign = |value: &str, confidence: Option<f64>| TagAssignment {
+            namespace: "free".into(),
+            value: value.into(),
+            confidence,
+        };
+        let manual: Vec<_> = row.manual.iter().map(|v| assign(v, None)).collect();
+        let ai: Vec<_> = row
+            .ai
+            .iter()
+            .map(|(v, pct)| assign(v, Some(f64::from(*pct) / 100.0)))
+            .collect();
+        // Written even when empty: that is what clears the "needs tagging" flag.
+        core("tags", cat.set_tags(id, "manual", None, &manual))?;
+        core("tags", cat.set_tags(id, "ai", Some("fixture"), &ai))?;
+        if row.media == "model_3d" {
+            if let Some((h, s)) = row.hue {
+                core(
+                    "preview",
+                    cat.set_vector_preview(id, &svg(tint(h, s)), 1, "fixture"),
+                )?;
+            }
+        }
+        if row.status != Unidentified {
+            // An identified asset is one that is embedded and tagged (DATA-MODEL §8).
+            let media = core("media type", cat.media_type_id(row.media))?;
+            core(
+                "embedding",
+                cat.upsert_embedding(
+                    id,
+                    "fixture",
+                    if row.media == "audio" {
+                        "audio"
+                    } else {
+                        "visual"
+                    },
+                    media,
+                    Some(sources[PACKS[row.pack].1]),
+                    &[1.0, 0.0, 0.0, 0.0],
+                ),
+            )?;
+        }
+    }
+
+    // Links: every asset gets a GUID and its edges in one call — which also clears its
+    // dependency-scan flag, so the stand-in bytes are never parsed.
+    let guid = |name: &str| format!("fixture-guid-{name}");
+    for row in &rows {
+        core(
+            "guid",
+            cat.record_dependencies(ids[row.name], Some(&guid(row.name)), "uses_texture", &[]),
+        )?;
+    }
+    for row in rows.iter().filter(|r| !r.links.is_empty()) {
+        let refs: Vec<String> = row
+            .links
+            .iter()
+            .map(|l| match l {
+                Asset(name) => guid(name),
+                Missing(file) => (*file).to_string(),
+            })
+            .collect();
+        core(
+            "links",
+            cat.record_dependencies(ids[row.name], Some(&guid(row.name)), "uses_texture", &refs),
+        )?;
+    }
+
+    core("statuses", cat.promote_statuses())?;
+    for row in rows.iter().filter(|r| r.status == Confirmed) {
+        core("confirm", cat.set_confirmed(ids[row.name], true))?;
+    }
+
+    for (name, members) in COLLECTIONS {
+        let collection = core("collection", cat.create_collection(name))?;
+        for member in *members {
+            core(
+                "collection member",
+                cat.collection_add_asset(collection, ids[*member]),
+            )?;
+        }
+    }
+    for (name, scope, usage, color, icon) in TRAITS {
+        let usage = Some(*usage).filter(|u| !u.is_empty());
+        let id = core(
+            "trait",
+            cat.upsert_trait("free", name, Some(scope), usage, false),
+        )?;
+        core(
+            "trait style",
+            cat.set_trait_style(id, Some(color), Some(icon)),
+        )?;
+    }
+
+    let project_dir = root.join("projects").join(PROJECT);
+    let assets_dir = project_dir.join("Assets");
+    io(&assets_dir, std::fs::create_dir_all(&assets_dir))?;
+    let project = core(
+        "project",
+        cat.register_project(
+            &project_dir.to_string_lossy(),
+            Some("6000.0.23f1"),
+            Some("urp"),
+        ),
+    )?;
+    core("active project", cat.set_active_project(project))?;
+    core(
+        "project prefs",
+        cat.set_project_prefs(project, Some(PROJECT_COLOR), Some(PROJECT_DEST)),
+    )?;
+    let specs: Vec<ImportSpec> = rows
+        .iter()
+        .filter(|r| r.imported)
+        .map(|r| ImportSpec {
+            asset_id: ids[r.name],
+            source_package_id: Some(packs[r.pack]),
+            dest_path: format!("Assets/{PROJECT_DEST}/{}.{}", r.name, r.ext),
+            unity_guid: None,
+            with_deps: false,
+        })
+        .collect();
+    core(
+        "imports",
+        cat.record_imports(project, &specs, "fixture-imports"),
+    )?;
+
+    Ok(Built { cfg, ids })
+}
+
+/// The environment `lodestash-desktop --serve` runs the fixture with.
+fn env_for(root: &Path) -> serde_json::Value {
+    let cfg = layout(root);
+    let s = |p: PathBuf| p.to_string_lossy().into_owned();
+    serde_json::json!({
+        "LODESTASH_CATALOG": s(cfg.catalog),
+        "LODESTASH_CONFIG_DIR": s(cfg.config_dir),
+        "LODESTASH_CACHE_DIR": s(cfg.cache_dir),
+        "LODESTASH_ENGINE_JSON": s(root.join("engine.json")),
+        // The stand-in model files are not meshes: nothing should try to trace them.
+        "LODESTASH_NO_PREVIEW_DRAIN": "1",
+    })
+}
+
+fn main() {
+    let Some(dir) = std::env::args().nth(1) else {
+        eprintln!("usage: fixture-catalog <empty dir>");
+        std::process::exit(2);
+    };
+    let root = PathBuf::from(dir);
+    match build(&root) {
+        Ok(built) => {
+            println!(
+                "{}",
+                serde_json::json!({ "assets": built.ids.len(), "env": env_for(&root) })
+            );
+        }
+        Err(e) => {
+            eprintln!("fixture-catalog: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use lodestash_engine::appraise::Models;
+    use lodestash_engine::{Engine, EngineStatus};
+
+    use super::*;
+
+    /// The engine serves what the prototype draws, and an idle turn leaves it as built.
+    #[test]
+    fn the_engine_reads_the_prototypes_library_and_leaves_it_alone() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let built = build(dir.path()).expect("build");
+        assert_eq!(built.ids.len(), 19);
+
+        let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        let check = |when: &str| {
+            let lib = engine.read().expect("read model");
+            let s = lib.status();
+            assert_eq!(
+                (s.total_assets, s.unidentified, s.identified, s.confirmed),
+                (19, 5, 9, 5),
+                "{when}"
+            );
+            assert_eq!(s.duplicate_groups, 1, "{when}");
+            let libraries: Vec<(String, i64)> = s
+                .sources
+                .iter()
+                .map(|l| (l.name.clone(), l.asset_count))
+                .collect();
+            assert_eq!(
+                libraries,
+                // The engine lists libraries by name.
+                [
+                    ("Asset Store".to_string(), 8),
+                    ("Human3".to_string(), 2),
+                    ("Humble".to_string(), 6),
+                    ("Synty".to_string(), 3)
+                ],
+                "{when}"
+            );
+        };
+        check("as built");
+        // The backfills find nothing to measure, trace or scan, and promote nothing. The idle
+        // lane ticks on its own; 1.5 s (declared) is several of its turns.
+        std::thread::sleep(Duration::from_millis(1500));
+        check("after the idle lane has run");
+
+        let cat =
+            lodestash_core::catalog::Catalog::open_reader(&built.cfg.catalog).expect("reader");
+        let beaver = built.ids["Beaver_LowPoly"];
+        let row = &cat.asset_summaries_with_trash(&[beaver]).expect("summary")[0];
+        assert_eq!(row.status, "confirmed");
+        assert_eq!(row.size_bytes, mb(4.1));
+        assert_eq!(row.metrics.tri_count, Some(1248));
+        assert_eq!(cat.asset_tag_rows(beaver).expect("tags").len(), 4);
+        let cart = cat.related_assets(built.ids["Cart_Wooden"]).expect("links");
+        assert_eq!(
+            cart.iter()
+                .filter(|l| l.outbound)
+                .map(|l| l.state.as_str())
+                .collect::<Vec<_>>()
+                .len(),
+            2
+        );
+        assert!(cart.iter().any(|l| l.state == "missing"));
+        assert!(cart
+            .iter()
+            .any(|l| l.asset_id == Some(built.ids["bark_oak_albedo"])));
+    }
+
+    /// It never writes into a folder that already has a catalog.
+    #[test]
+    fn a_folder_with_a_catalog_is_refused() {
+        let dir = tempfile::tempdir().expect("tmp");
+        build(dir.path()).expect("first build");
+        assert!(build(dir.path()).is_err());
+    }
+}

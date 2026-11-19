@@ -1,30 +1,37 @@
 // Where an asset's bytes are: `/v1/assets/{id}/{thumb,preview,mesh,slottex/{slot},file}` (spec §6
 // "Bytes"; plan P3 Task 3.4). These are URLs for `<img src>`, `<audio src>` and the 3D viewer, not
 // calls: the browser fetches them with the session cookie, and the server's `ETag` keeps them fresh.
-// Building them here keeps the paths in one place, encoded the way `wire.ts` encodes a segment.
+//
+// An answered asset already carries the two a card needs — `preview_url` (its `/thumb`, or null
+// when there is nothing to draw) and `file_url` — and those are used as given. The builders here
+// are for what an answer does not carry: a model's mesh and slot textures, and the rendered
+// preview. Each path is the operation catalog's (`OPERATIONS`), so a route that moves fails here.
 
-import { percentEncode } from "./wire";
+import { OPERATIONS } from "./generated";
 
-export type PreviewKind = "auto" | "thumbnail" | "model_views" | "text";
+type ByteOp = { [N in keyof typeof OPERATIONS]: (typeof OPERATIONS)[N]["bytes"] extends true ? N : never }[keyof typeof OPERATIONS];
 
-const asset = (id: number) => {
-  if (!Number.isSafeInteger(id) || id < 0) throw new RangeError(`not an asset id: ${id}`);
-  return `/v1/assets/${id}`;
+const natural = (what: string, n: number) => {
+  if (!Number.isSafeInteger(n) || n < 0) throw new RangeError(`not ${what}: ${n}`);
+  return String(n);
 };
 
+/** `op`'s path with its `{field}`s filled. */
+function path(op: ByteOp, fields: Record<string, string>): string {
+  return OPERATIONS[op].path.replace(/\{(\w+)\}/g, (_, name: string) => fields[name]);
+}
+
+const asset = (op: ByteOp) => (id: number) => path(op, { id: natural("an asset id", id) });
+
 export const media = {
-  /** The grid's thumbnail. */
-  thumb: (id: number) => `${asset(id)}/thumb`,
-  /** A rendered preview (ENGINE-API §8.2 `kind`; the server's default is `auto`). */
-  preview: (id: number, kind?: PreviewKind) => `${asset(id)}/preview${kind ? `?kind=${percentEncode(kind)}` : ""}`,
-  /** The 3D viewer's mesh. */
-  mesh: (id: number) => `${asset(id)}/mesh`,
-  /** One material slot's texture, for the 3D viewer (ADR-0019). */
-  slotTexture: (id: number, slot: string | number) => {
-    const s = String(slot);
-    if (s === "" || s === "." || s === "..") throw new RangeError(`not a slot: ${JSON.stringify(s)}`);
-    return `${asset(id)}/slottex/${percentEncode(s)}`;
-  },
-  /** The source file's bytes. */
-  file: (id: number) => `${asset(id)}/file`,
+  /** The grid's thumbnail (`asset_thumb`) — what `preview_url` is, when an asset has one. */
+  thumb: asset("asset_thumb"),
+  /** A rendered preview image (`get_asset_preview`). */
+  preview: asset("get_asset_preview"),
+  /** The 3D viewer's mesh (`asset_mesh`). */
+  mesh: asset("asset_mesh"),
+  /** One material slot's texture, for the 3D viewer (`asset_slot_texture`, ADR-0019). */
+  slotTexture: (id: number, slot: number) => path("asset_slot_texture", { id: natural("an asset id", id), slot: natural("a slot", slot) }),
+  /** The source file's bytes (`asset_file`) — what `file_url` is. */
+  file: asset("asset_file"),
 } as const;

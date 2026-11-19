@@ -155,7 +155,7 @@ describe("Inspector — its actions are the ones actions.ts defines", () => {
 describe("Inspector — it keeps no copy of the asset (review U3)", () => {
   it("the chips are the asset's tags the moment the asset changes", () => {
     const { props } = render();
-    props.asset = { ...beaver, tags: [...beaver.tags, { namespace: null, value: "hero-prop", confidence: null, source: "manual" }] };
+    props.asset = { ...beaver, tags: [...beaver.tags, { namespace: "free", value: "hero-prop", confidence: null, source: "manual" }] };
     flushSync();
     expect(traitChips()).toEqual(["animal", "lowpoly", "creature", "forest", "★ hero-prop"]);
     // …and the trait is no longer offered.

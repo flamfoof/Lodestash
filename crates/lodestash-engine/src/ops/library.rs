@@ -37,9 +37,11 @@ fn cursor_err(message: &str) -> ApiError {
     ApiError::new("invalid_cursor", message)
 }
 
-/// `"name" → MediaType`, as the catalog spells the code.
+/// `"name" → MediaType`, as the catalog spells the code — `MediaType::from_code`, not the type's
+/// serde form: serde's `snake_case` spells `Model3d` as `model3d`, so the documented `model_3d`
+/// was refused and no query could ask for models.
 fn media_type(code: &str) -> Option<MediaType> {
-    serde_json::from_value(serde_json::json!(code)).ok()
+    MediaType::from_code(code)
 }
 
 /// A status the UI filters by: one of the lifecycle codes, or `unidentified` (both of the first

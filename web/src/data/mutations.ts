@@ -11,23 +11,27 @@
 // - **Errors.** A failure is an `ApiError`, thrown to the caller; one whose policy is a toast or the
 //   blocking screen is also reported to the cache's sink, so a caller handles only `inline` ones.
 //
-// The UI operations themselves (`set_favorite`, `tag_assets`, `undo`, …) are plan P3 Task 3.6's;
-// `opMutation` and `opUndo` reach them by name through the client until `generated.ts` has them.
+// The UI operations themselves (`set_favorite`, `tag_assets`, `undo`, …) are the operation
+// catalog's (plan P3 Task 3.6); `opMutation` and `opUndo` call them with their generated types.
 
 import { createSubscriber } from "svelte/reactivity";
 import { ApiError, type Answer, type Client } from "../api/client";
+import type { OperationName, OpInput, OpOutput, WriteAnswer } from "../api/generated";
 import type { QueryCache, Tag } from "./query.svelte";
 
-/** What every UI write answers (plan P3 Task 3.6: `{op_id?, changed, gen}`). */
-export interface WriteResult {
-  /** The op this write created — what undo targets. Absent when the write is not undoable. */
-  op_id?: string | null;
-  /** The catalog generation the write committed at. */
-  gen?: number | null;
-  changed?: unknown;
-}
+/** An undo-log row's id (`WriteAnswer.op_id`): an integer. */
+export type OpId = number;
 
-export interface MutationSpec<I, O extends WriteResult = WriteResult> {
+/**
+ * What a write answers, as far as this layer reads it: `WriteAnswer`'s op and generation. A write
+ * that answers something else (`update_project` answers the project) simply carries neither — it
+ * is not undoable, and what it invalidated is re-read without a floor.
+ */
+export type WriteResult = Partial<Pick<WriteAnswer, "op_id" | "gen">>;
+
+const written = (data: unknown): WriteResult => (data !== null && typeof data === "object" ? (data as WriteResult) : {});
+
+export interface MutationSpec<I, O = WriteAnswer> {
   /** For messages and diagnostics. */
   name: string;
   /** The domains this write changes: their resources are invalidated after it. Required. */
@@ -37,30 +41,32 @@ export interface MutationSpec<I, O extends WriteResult = WriteResult> {
 }
 
 export interface Outcome<O> {
-  opId: string | null;
+  opId: OpId | null;
   gen: number | null;
   data: O;
 }
 
 /** How undo and redo reach the app. */
 export interface UndoTransport {
-  undo(opId: string, signal: AbortSignal): Promise<Answer<WriteResult>>;
-  redo(opId: string, signal: AbortSignal): Promise<Answer<WriteResult>>;
+  undo(opId: OpId, signal: AbortSignal): Promise<Answer<WriteResult>>;
+  redo(opId: OpId, signal: AbortSignal): Promise<Answer<WriteResult>>;
 }
 
-/** A catalog operation as a mutation, called by name. */
-export function opMutation<I extends object, O extends WriteResult = WriteResult>(client: Client, name: string, invalidates: readonly Tag[]): MutationSpec<I, O> {
+/** A catalog operation as a mutation, with the catalog's input and answer types. */
+export function opMutation<N extends OperationName>(client: Client, name: N, invalidates: readonly Tag[]): MutationSpec<OpInput<N>, OpOutput<N>> {
   return {
     name,
     invalidates,
-    send: (input, signal) => client.callByName(name, input as Readonly<Record<string, unknown>>, { signal }) as Promise<Answer<O>>,
+    send: (input, signal) => client.call(name, input, { signal }),
   };
 }
 
 /** Undo and redo as the `undo` / `redo` operations, each taking `{op_id}`. */
 export function opUndo(client: Client): UndoTransport {
-  const send = (name: string) => (opId: string, signal: AbortSignal) => client.callByName(name, { op_id: opId }, { signal }) as Promise<Answer<WriteResult>>;
-  return { undo: send("undo"), redo: send("redo") };
+  return {
+    undo: (op_id, signal) => client.call("undo", { op_id }, { signal }),
+    redo: (op_id, signal) => client.call("redo", { op_id }, { signal }),
+  };
 }
 
 function asApiError(e: unknown): ApiError {
@@ -78,9 +84,9 @@ export class Mutations {
   #transport: UndoTransport;
   #report: (e: ApiError) => void;
   /** This person's undoable writes, oldest first, and what each invalidated. */
-  #undo: string[] = [];
-  #redo: string[] = [];
-  #tags = new Map<string, readonly Tag[]>();
+  #undo: OpId[] = [];
+  #redo: OpId[] = [];
+  #tags = new Map<OpId, readonly Tag[]>();
   #subscribe: () => void;
   #changed: () => void = () => {};
 
@@ -97,23 +103,23 @@ export class Mutations {
   }
 
   /** The op `undo()` would send, or null (reactive). */
-  get undoTarget(): string | null {
+  get undoTarget(): OpId | null {
     this.#subscribe();
     return this.#undo.at(-1) ?? null;
   }
 
   /** The op `redo()` would send, or null (reactive). */
-  get redoTarget(): string | null {
+  get redoTarget(): OpId | null {
     this.#subscribe();
     return this.#redo.at(-1) ?? null;
   }
 
   /** Perform `spec` with `input`; resolves once the resources it invalidated have re-read. */
-  async run<I, O extends WriteResult>(spec: MutationSpec<I, O>, input: I, options: { signal?: AbortSignal } = {}): Promise<Outcome<O>> {
+  async run<I, O>(spec: MutationSpec<I, O>, input: I, options: { signal?: AbortSignal } = {}): Promise<Outcome<O>> {
     const answer = await this.#send(() => spec.send(input, options.signal ?? new AbortController().signal));
-    const opId = answer.data?.op_id ?? null;
-    const gen = answer.data?.gen ?? answer.gen ?? null;
-    if (opId) {
+    const opId = written(answer.data).op_id ?? null;
+    const gen = written(answer.data).gen ?? answer.gen ?? null;
+    if (opId !== null) {
       this.#undo.push(opId);
       this.#redo = [];
       this.#tags.set(opId, spec.invalidates);
@@ -127,30 +133,30 @@ export class Mutations {
    * Undo op `opId` — by default this person's latest undoable write. Sends that id; never asks the
    * app to undo "the newest". Resolves to null when there is nothing to undo.
    */
-  async undo(opId: string | null = this.#undo.at(-1) ?? null, options: { signal?: AbortSignal } = {}): Promise<Outcome<WriteResult> | null> {
-    if (!opId) return null;
+  async undo(opId: OpId | null = this.#undo.at(-1) ?? null, options: { signal?: AbortSignal } = {}): Promise<Outcome<WriteResult> | null> {
+    if (opId === null) return null;
     const outcome = await this.#reverse(opId, (signal) => this.#transport.undo(opId, signal), options.signal);
     this.#move(opId, this.#undo, this.#redo);
     return outcome;
   }
 
   /** Redo op `opId` — by default the latest one undone here. */
-  async redo(opId: string | null = this.#redo.at(-1) ?? null, options: { signal?: AbortSignal } = {}): Promise<Outcome<WriteResult> | null> {
-    if (!opId) return null;
+  async redo(opId: OpId | null = this.#redo.at(-1) ?? null, options: { signal?: AbortSignal } = {}): Promise<Outcome<WriteResult> | null> {
+    if (opId === null) return null;
     const outcome = await this.#reverse(opId, (signal) => this.#transport.redo(opId, signal), options.signal);
     this.#move(opId, this.#redo, this.#undo);
     return outcome;
   }
 
-  async #reverse(opId: string, send: (signal: AbortSignal) => Promise<Answer<WriteResult>>, signal?: AbortSignal): Promise<Outcome<WriteResult>> {
+  async #reverse(opId: OpId, send: (signal: AbortSignal) => Promise<Answer<WriteResult>>, signal?: AbortSignal): Promise<Outcome<WriteResult>> {
     const answer = await this.#send(() => send(signal ?? new AbortController().signal));
-    const gen = answer.data?.gen ?? answer.gen ?? null;
+    const gen = written(answer.data).gen ?? answer.gen ?? null;
     // An op made before this page loaded has no recorded tags: assume the catalog.
     await this.#cache.invalidate(this.#tags.get(opId) ?? ["catalog"], { gen });
     return { opId, gen, data: answer.data };
   }
 
-  #move(opId: string, from: string[], to: string[]): void {
+  #move(opId: OpId, from: OpId[], to: OpId[]): void {
     const i = from.lastIndexOf(opId);
     if (i >= 0) from.splice(i, 1);
     to.push(opId);

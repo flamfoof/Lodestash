@@ -24,7 +24,8 @@
     category: Category;
     health: { identified: number; total: number };
     project: Project | null;
-    device: string;
+    /** The detected inference device; null while the app cannot say — then no chip is drawn. */
+    device: string | null;
     onmode?: (mode: SearchMode) => void;
     onquery?: (query: string) => void;
     oncategory?: (category: Category) => void;
@@ -82,7 +83,7 @@
   {:else}
     <Pill label="Connect a Unity project…" caret open={false} onclick={() => onproject?.()} data-anchor="topbar.project" />
   {/if}
-  <Pill label="local · {device}" tone="arcane" icon="action-ai-sieve" iconBox="9" collapse="xl" data-anchor="topbar.hardware" />
+  {#if device}<Pill label="local · {device}" tone="arcane" icon="action-ai-sieve" iconBox="9" collapse="xl" data-anchor="topbar.hardware" />{/if}
 </AppBar>
 
 <style>

@@ -3,7 +3,7 @@
   import { Button, DockTab, DotLabel, Input, Text, TextLink, Thumb, Tray, TypeMark } from "../../ui";
   import { ACTIONS, intentFor, whyNot, type AssetActionId, type AssetIntent } from "../asset/actions";
   import type { AssetSummary, ProjectRef } from "../asset/model";
-  import { typeLabel, typeTone } from "../asset/present";
+  import { destPath, destSubfolder, typeLabel, typeTone } from "../asset/present";
   import { countLabel, dependencyLine, missingLine } from "./staging";
 
   /**
@@ -20,8 +20,9 @@
    *
    * It holds nothing: the tiles are `items`, the counts are props (the dependency closure is the
    * engine's to compute), and every button asks `actions.ts` for its intent — `clear` is the one
-   * stage toggle on a fully staged set, so it unstages them all. The destination field reports
-   * what was typed; whoever owns the project persists it.
+   * stage toggle on a fully staged set, so it unstages them all. The destination field shows
+   * `Assets/<subfolder>/` and, when an edit is committed (Enter or leaving the field), reports the
+   * subfolder; whoever owns the project persists it.
    *
    * **With nothing staged** (DESIGN-GUIDELINES §7) the tray is not hidden, and does not sit over
    * the grid either: it is put away as its **tab** in the same corner, and pressing the tab opens
@@ -55,7 +56,7 @@
     open?: boolean;
     /** With nothing staged and not open: whether the tab is offered. */
     tab?: boolean;
-    /** The destination subfolder inside the project was edited. */
+    /** The destination was edited and committed: the subfolder under `Assets/` to store. */
     ondest?: (dest: string) => void;
     /** The tab was pressed (true), or the empty tray hidden (false). */
     onopen?: (open: boolean) => void;
@@ -97,12 +98,12 @@
   <Tray title="Staging" icon="action-stage" iconBox="8" titleAttrs={{ "data-anchor": "staging.title" }} data-anchor="staging">
     {#snippet meta()}
       {#if project}
-        <DotLabel label={project.name} dot={project.color} data-anchor="staging.project" dotAttrs={{ "data-anchor": "staging.project.dot" }} />
+        <DotLabel label={project.name} dot={project.color ?? undefined} data-anchor="staging.project" dotAttrs={{ "data-anchor": "staging.project.dot" }} />
       {/if}
       <Text variant="count" aria-live="polite" data-anchor="staging.count">{countLabel(items.length)}</Text>
     {/snippet}
     {#snippet action()}
-      <TextLink tone="dim" hover="danger" size="11" title="Unstage everything" onclick={() => run("stage")} data-anchor="staging.clear">clear</TextLink>
+      <TextLink tone="dim" hover="danger" size="11" disabled={whyNot("stage", ctx) !== undefined} title={whyNot("stage", ctx) ?? "Unstage everything"} onclick={() => run("stage")} data-anchor="staging.clear">clear</TextLink>
     {/snippet}
 
     <ul class="tiles" aria-label="Staged assets" data-anchor="staging.tiles">
@@ -135,9 +136,9 @@
           size="dense"
           mono
           fill
-          value={project.dest}
+          value={destPath(project)}
           spellcheck={false}
-          oninput={(event) => ondest?.(event.currentTarget.value)}
+          onchange={(event) => ondest?.(destSubfolder(event.currentTarget.value))}
           data-anchor="staging.dest"
         />
       </div>
@@ -149,7 +150,7 @@
           {importLabel}
         </Button>
       </span>
-      <Button icon={ACTIONS.export.icon} iconBox="10" title="Copy these files to a folder you choose — no project needed" onclick={() => run("export")}>
+      <Button icon={ACTIONS.export.icon} iconBox="10" disabled={whyNot("export", ctx) !== undefined} title={whyNot("export", ctx) ?? "Copy these files to a folder you choose — no project needed"} onclick={() => run("export")}>
         Export to folder…
       </Button>
     </div>
@@ -159,7 +160,7 @@
   <Tray title="Staging" icon="action-stage" iconBox="8" titleAttrs={{ "data-anchor": "staging.title" }} data-anchor="staging" onkeydown={hideOnEscape}>
     {#snippet meta()}
       {#if project}
-        <DotLabel label={project.name} dot={project.color} data-anchor="staging.project" dotAttrs={{ "data-anchor": "staging.project.dot" }} />
+        <DotLabel label={project.name} dot={project.color ?? undefined} data-anchor="staging.project" dotAttrs={{ "data-anchor": "staging.project.dot" }} />
       {/if}
       <Text variant="count" data-anchor="staging.count">{countLabel(0)}</Text>
     {/snippet}

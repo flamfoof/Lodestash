@@ -97,7 +97,7 @@ describe("the context menu", () => {
       "Re-identify",
       "Find similar",
       "—",
-      "Move to Trash",
+      "Remove",
     ]);
   });
 

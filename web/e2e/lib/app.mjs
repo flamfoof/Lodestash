@@ -1,0 +1,657 @@
+// The app gate (spec §10.4; plan P6 Task 6.8): the real app, on the real engine, on a catalog
+// built for the purpose.
+//
+//   node web/e2e/gate.mjs --app
+//
+// It builds `web/` and the two binaries, builds the fixture catalog into a fresh temp directory
+// (`fixture-catalog`, the prototype's 19 assets), starts `lodestash-desktop --serve` on it — the
+// catalog, config, cache and handshake all named by environment, all inside that directory — and
+// follows the one sign-in URL the app prints. Nothing here can reach the owner's catalog, config,
+// keychain, recycle bin or `engine.json`: the gate refuses to start the app unless every one of
+// those paths is inside its own temp directory, and no window is opened (`--serve` has none).
+//
+// Then, in headless Edge at the contract's viewport:
+//
+// (a) **The contract, on real data.** The app is driven into each contract state the way a person
+//     would get there, and every anchor of the state is measured and compared, positions included.
+//     Real data is not the prototype's data in a few places (the engine lists by name, orders
+//     tags its own way, answers fewer metrics than the prototype draws); each anchor that cannot
+//     match for such a reason is listed in `REAL_DATA` **with the reason** and checked for
+//     everything the reason does not cover. An entry that is no longer needed fails the gate, so
+//     the list cannot outlive its reasons. Nothing is skipped silently.
+// (b) **Behaviour.** A favourite toggle, a Remove and its undo, a tag write, a filter and a sort
+//     change, paging, and a write made by another client — each read back from the UI after the
+//     change feed has fired (the gate listens to `/v1/events` itself and waits for the catalog
+//     generation to move before it reads the page).
+//
+// Writes `test-reports/MM-DD-HH-MM.csv` like the gallery gate. A check over 5 s fails unless it
+// declares its budget; building and starting declare theirs.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { ANCHORS } from "../../../scripts/design/anchors.mjs";
+import { compare, describe, exemptionsFor, GROUPS, readDeviations } from "../../../scripts/design/lib/compare.mjs";
+import { measureInPage } from "../../../scripts/design/lib/measure.mjs";
+import { loadPlaywright } from "../../../scripts/design/lib/prototype.mjs";
+import { createReport } from "./report.mjs";
+
+const EXE = process.platform === "win32" ? ".exe" : "";
+
+// ---- why real data differs from the prototype's ----
+
+const WHY = {
+  order:
+    "query_assets' default order is by name (plan P3 Task 3.6), the prototype's is the order its data was written in: the first card is ambience_cave_loop — a sound, identified, not imported, three traits — where the prototype's is Beaver_LowPoly",
+  tagOrder: "the engine answers an asset's tags by source, then name (ai before manual); the prototype lists them in the order its data was written in",
+  stats: "API gap: AssetStats carries tris, width, height and duration only — the prototype's Materials and Rig rows (two rows of 21 px) have no source, so what is under the stat block sits higher",
+  links: "the fixture catalog has no in-pack links (they would be assets beyond the 19): Beaver_LowPoly has no LINKED FILES section, and a staged pick brings no linked files",
+  device: "API gap: no operation answers the detected inference device, so the hardware chip is not drawn",
+  engine: "API gap: ProjectRef carries the engine's code (\"unity\") and no version — the chip reads \"MyRPG · Unity\", not \"MyRPG · Unity 6\"",
+  importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
+  wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
+};
+
+const CHIP = ["w", "color", "background", "borderColor"];
+
+/**
+ * Per state, the anchors real data cannot reproduce: `{ ignore: [property…], why }` exempts those
+ * properties and still checks the rest; `{ absent: true, why }` is an element the data gives the
+ * app no reason to draw. Each entry is verified to be needed.
+ */
+const REAL_DATA = {
+  library: {
+    "topbar.hardware": { absent: true, why: WHY.device },
+    "topbar.project": { ignore: ["w"], why: WHY.engine },
+    // The search well takes the room the chips beside it leave.
+    "topbar.search": { ignore: ["w"], why: `${WHY.device}; ${WHY.engine}` },
+    "card.type": { ignore: ["background"], why: WHY.order },
+    "card.imported": { absent: true, why: WHY.order },
+    "card.chip.lead": { ignore: CHIP, why: `${WHY.order}; ${WHY.tagOrder}` },
+    "card.chip": { ignore: ["w"], why: WHY.order },
+    "card.chip.more": { absent: true, why: WHY.order },
+    "card.size": { ignore: ["color", "borderColor"], why: WHY.order },
+    "card.status": { ignore: ["color"], why: WHY.order },
+  },
+  "library+inspector": {
+    "inspector.chip.lead": { ignore: CHIP, why: WHY.tagOrder },
+    "inspector.chip": { ignore: ["w"], why: WHY.tagOrder },
+    "inspector.link": { absent: true, why: WHY.links },
+    "inspector.link.name": { absent: true, why: WHY.links },
+    "inspector.link.state": { absent: true, why: WHY.links },
+    "inspector.provenance": { ignore: ["h"], why: WHY.importPath },
+    "inspector.stage": { ignore: ["y"], why: `${WHY.stats}; ${WHY.links}` },
+    "inspector.reidentify": { ignore: ["y"], why: `${WHY.stats}; ${WHY.links}` },
+  },
+  "library+list": {
+    "row.type": { ignore: ["background"], why: WHY.order },
+    "row.size": { ignore: ["color"], why: WHY.order },
+    "row.status": { ignore: ["color"], why: WHY.order },
+  },
+  quicklook: {
+    "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats}; ${WHY.tagOrder}` },
+    "quicklook.chip": { ignore: ["w"], why: WHY.tagOrder },
+  },
+  "quicklook+sound": {
+    "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats} (for a sound: Sample rate and Channels); ${WHY.tagOrder}` },
+    "quicklook.wave.bar": { ignore: ["h", "y"], why: WHY.wave },
+    "quicklook.wave.bar.last": { ignore: ["h", "y"], why: WHY.wave },
+  },
+  "quicklook+image": {
+    "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats} (for an image: Channels and Color space); ${WHY.tagOrder}` },
+  },
+};
+
+// ---- processes ----
+
+/** Run a command to its end; resolves its stdout, rejects with the tail of what it printed. */
+function run(cmd, args, { cwd, env } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, env: env ?? process.env, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("exit", (code) => (code === 0 ? resolve(out) : reject(new Error(`${cmd} ${args[0] ?? ""} exited ${code}: ${(err || out).trim().split("\n").slice(-3).join(" | ")}`))));
+  });
+}
+
+const inside = (dir, p) => {
+  const rel = path.relative(path.resolve(dir), path.resolve(p));
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+};
+
+/** Start `lodestash-desktop --serve`; resolves once it has printed its sign-in URL. */
+function startApp(exe, env) {
+  const child = spawn(exe, ["--serve"], { env, stdio: ["pipe", "pipe", "pipe"] });
+  let log = "";
+  child.stderr.on("data", (d) => (log = (log + d).slice(-4000)));
+  const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
+  const url = new Promise((resolve, reject) => {
+    let buf = "";
+    child.stdout.on("data", (d) => {
+      buf += d;
+      const nl = buf.indexOf("\n");
+      if (nl >= 0) resolve(buf.slice(0, nl).trim());
+    });
+    child.on("error", reject);
+    exited.then((code) => reject(new Error(`the app exited (${code}) before printing its URL: ${log.trim().split("\n").slice(-2).join(" | ")}`)));
+  });
+  return {
+    url,
+    exited,
+    /** Closing stdin is how `--serve` is told to stop. */
+    stop() {
+      child.stdin.end();
+      return exited;
+    },
+    kill: () => child.kill(),
+    log: () => log,
+  };
+}
+
+/** The gate's own ear on the change feed: the catalog generation, and a wait for it to move. */
+async function listen(origin, cookie) {
+  const abort = new AbortController();
+  const res = await fetch(`${origin}/v1/events`, { headers: { cookie, accept: "text/event-stream" }, signal: abort.signal });
+  if (!res.ok) throw new Error(`/v1/events answered ${res.status}`);
+  let gen = -1;
+  let waiters = [];
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  (async () => {
+    let buf = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let end;
+        while ((end = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, end);
+          buf = buf.slice(end + 2);
+          if (!/^event: changed$/m.test(block)) continue;
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (!data) continue;
+          gen = Math.max(gen, JSON.parse(data).catalog_gen);
+          waiters = waiters.filter((w) => (gen > w.past ? (w.resolve(gen), false) : true));
+        }
+      }
+    } catch {
+      /* the gate closed the stream */
+    }
+  })();
+  return {
+    get gen() {
+      return gen;
+    },
+    /** Resolves once a `changed` event carries a catalog generation above `past`. */
+    past(past) {
+      if (gen > past) return Promise.resolve(gen);
+      return new Promise((resolve) => waiters.push({ past, resolve }));
+    },
+    close: () => abort.abort(),
+  };
+}
+
+// ---- the gate ----
+
+export async function runApp({ ROOT, WEB }) {
+  const report = createReport({ origin: "web/e2e/gate.mjs --app", root: ROOT });
+  const contract = JSON.parse(fs.readFileSync(path.join(ROOT, "docs", "design", "contract.json"), "utf8"));
+  const VIEWPORT = { width: contract.viewport.width, height: contract.viewport.height };
+  console.log("\napp gate — lodestash-desktop --serve on the fixture catalog, against the design contract\n");
+
+  let deviations = [];
+  await report.check("DEVIATIONS.md parses", async () => {
+    deviations = readDeviations(fs.readFileSync(path.join(ROOT, "docs", "design", "DEVIATIONS.md"), "utf8"));
+    return `${deviations.length} row(s) exempt measured properties`;
+  });
+
+  await report.check("REAL_DATA names only anchors and properties the contract has", async () => {
+    const properties = new Set(Object.values(GROUPS).flat());
+    const wrong = [];
+    for (const [state, entries] of Object.entries(REAL_DATA)) {
+      for (const [anchor, e] of Object.entries(entries)) {
+        if (!ANCHORS[state]?.[anchor]) wrong.push(`${state}: ${anchor} is not an anchor`);
+        if (!e.why) wrong.push(`${state}: ${anchor} gives no reason`);
+        for (const p of e.ignore ?? []) if (!properties.has(p)) wrong.push(`${state}: ${anchor}: ${p} is not a measured property`);
+      }
+    }
+    if (wrong.length) throw new Error(wrong.join("; "));
+    return `${Object.values(REAL_DATA).reduce((n, e) => n + Object.keys(e).length, 0)} anchor(s) differ on real data, each with its reason`;
+  });
+
+  // ---- build ----
+  let setupError = null;
+  const need = async (name, fn, budget) => {
+    if (setupError) return report.notRun(name, setupError);
+    const r = await report.check(name, fn, { budget });
+    if (!r.ok) setupError = `"${name}" failed`;
+    return r;
+  };
+
+  // vite compiles every component: longer than a check's 5 s.
+  await need(
+    "build web/",
+    () => run(process.execPath, [path.join(WEB, "node_modules", "vite", "bin", "vite.js"), "build", "--logLevel", "warn"], { cwd: WEB }).then(() => ""),
+    90_000,
+  );
+  // A cold Rust build of the app is minutes; a warm one is seconds. Either is the build, not a hang.
+  await need("build lodestash-desktop and fixture-catalog", () => run("cargo", ["build", "--quiet", "-p", "lodestash-desktop", "-p", "lodestash-engine", "--bins"], { cwd: ROOT }).then(() => ""), 40 * 60_000);
+
+  const target = process.env.CARGO_TARGET_DIR ? path.resolve(ROOT, process.env.CARGO_TARGET_DIR) : path.join(ROOT, "target");
+  const bin = (name) => path.join(target, "debug", name + EXE);
+
+  // ---- the fixture, in a directory of its own ----
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "lodestash-app-gate-"));
+  let env = null;
+  await need(
+    "build the fixture catalog in a temp directory",
+    async () => {
+      const out = await run(bin("fixture-catalog"), [path.join(sandbox, "fixture")]);
+      const built = JSON.parse(out.trim().split("\n").at(-1));
+      if (built.assets !== 19) throw new Error(`the fixture has ${built.assets} assets, not the prototype's 19`);
+      // Every LODESTASH_* the gate itself inherited is dropped: only the fixture's reach the app.
+      env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LODESTASH_")));
+      Object.assign(env, built.env, { LODESTASH_WEB_DIST: path.join(WEB, "dist"), RUST_LOG: "warn" });
+      for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON"]) {
+        if (!env[key] || !inside(sandbox, env[key])) throw new Error(`${key} (${env[key]}) is not inside the gate's temp directory — refusing to start the app`);
+      }
+      return "19 assets; catalog, config, cache and handshake inside the temp directory";
+    },
+    20_000, // creating a catalog runs every migration
+  );
+
+  // ---- the app ----
+  let app = null;
+  let origin = "";
+  let signIn = "";
+  await need(
+    "start lodestash-desktop --serve (no window) and read its sign-in URL",
+    async () => {
+      app = startApp(bin("lodestash-desktop"), env);
+      signIn = await app.url;
+      const u = new URL(signIn);
+      if (u.hostname !== "127.0.0.1" || u.pathname !== "/session" || !u.searchParams.get("code")) throw new Error("the printed line is not a sign-in URL");
+      origin = u.origin;
+      return origin;
+    },
+    60_000, // a debug build starting, opening the catalog and loading what models the machine has
+  );
+
+  let browser = null;
+  let context = null;
+  let page = null;
+  const errors = [];
+  /** Requests the gate expects to fail, by a substring of the URL (each said where it is added). */
+  const expected = [];
+  await need(
+    "launch the browser and follow the sign-in URL",
+    async () => {
+      const { chromium } = loadPlaywright();
+      const channel = process.env.LS_BROWSER_CHANNEL ?? "msedge";
+      browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
+      context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+      page = await context.newPage();
+      const unexpected = (url) => !expected.some((part) => url.includes(part));
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (m) => m.type() === "error" && unexpected(m.location()?.url ?? "") && errors.push(m.text()));
+      page.on("response", (r) => r.status() >= 400 && unexpected(r.url()) && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
+      await page.goto(signIn, { waitUntil: "load", timeout: 20_000 });
+      if (new URL(page.url()).pathname !== "/") throw new Error(`signing in ended at ${page.url()}`);
+      return channel || "bundled chromium";
+    },
+    30_000, // a cold start of Edge
+  );
+
+  let feed = null;
+  let cookie = "";
+  await need("the gate listens to the change feed with the session's cookie", async () => {
+    cookie = (await context.cookies(origin)).map((c) => `${c.name}=${c.value}`).join("; ");
+    if (!cookie) throw new Error("the session set no cookie");
+    feed = await listen(origin, cookie);
+  });
+
+  // ---- driving the page ----
+
+  const q = (name) => `[data-anchor="${name}"]`;
+  const card = (name) => page.locator('[role="gridcell"]').filter({ has: page.locator(".open", { hasText: new RegExp(`^${name}$`) }) });
+  const names = () => page.locator('[role="gridcell"] .open').allTextContents();
+  const text = (selector) => page.locator(selector).first().textContent();
+
+  /** The Library as a person finds it on opening the app: no filter, nothing selected. */
+  async function fresh() {
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(`${origin}/`, { waitUntil: "load" });
+    await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 4000 });
+    await settled();
+  }
+
+  /** The result drawn is the one asked for; fonts in, pictures decoded, entry animations over. */
+  async function settled() {
+    await page.waitForFunction(() => !document.querySelector('[data-screen="library"] [aria-busy="true"]'), null, { timeout: 4000 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 4000 });
+    await page.waitForTimeout(200);
+  }
+
+  /** Wait until `probe` (run in the page) is true; says what it last saw when it never is. */
+  async function until(what, probe, arg) {
+    try {
+      // Never while the grid still shows the answer before the one asked for.
+      await page.waitForFunction(() => !document.querySelector('[data-screen="library"] [aria-busy="true"]'), null, { timeout: 4000 });
+      await page.waitForFunction(probe, arg, { timeout: 4000 });
+    } catch {
+      throw new Error(`never happened: ${what}`);
+    }
+  }
+
+  // ---- (a) the contract on real data ----
+
+  const STATES = [
+    { state: "library", reach: async () => {} },
+    { state: "library+inspector", reach: async () => void (await card("Beaver_LowPoly").locator(".open").click()) },
+    {
+      state: "library+filters",
+      reach: async () => {
+        await page.locator(q("library.filters")).click();
+        const panel = page.locator(q("filters"));
+        await panel.getByRole("button", { name: "rock", exact: true }).click();
+        await panel.getByRole("button", { name: "≤ 1k", exact: true }).click();
+        await panel.getByRole("button", { name: /^Size M,/ }).click();
+        await until("the filtered result (2 assets)", (s) => document.querySelector(s)?.textContent?.startsWith("2 assets"), q("library.toolbar.count"));
+      },
+    },
+    {
+      state: "library+picks",
+      reach: async () => {
+        for (const cell of (await page.locator('[role="gridcell"]').all()).slice(0, 3)) await cell.locator(".open").click({ modifiers: ["ControlOrMeta"] });
+        await page.locator(q("bulk")).waitFor();
+        await page.mouse.move(0, 0); // off the cards: nothing hovered
+      },
+    },
+    { state: "library+list", reach: async () => void (await page.getByRole("button", { name: "List view" }).click()) },
+    { state: "quicklook", reach: () => quickLook("Beaver_LowPoly") },
+    { state: "quicklook+sound", reach: () => quickLook("rock_pickup_01") },
+    { state: "quicklook+image", reach: () => quickLook("bark_oak_albedo") },
+    { state: "staging+empty", reach: async () => void (await page.locator(q("staging.tab")).click()) },
+    // Last: nothing takes an asset out of the tray again (an API gap), so every state after this
+    // would have a tray in it.
+    {
+      state: "staging",
+      reach: async () => {
+        // Two models and a sound, as the prototype's tray has — the sound being the first card,
+        // which is where the contract's "staged" card button is measured.
+        for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "ambience_cave_loop"]) {
+          const before = feed.gen;
+          const cell = card(name);
+          await cell.scrollIntoViewIfNeeded();
+          await cell.hover();
+          await cell.locator("button", { hasText: "+ stage" }).click();
+          await feed.past(before);
+        }
+        await page.locator(q("staging")).waitFor();
+        await page.locator(q("library.grid")).evaluate((g) => g.closest(".body")?.scrollTo(0, 0));
+        await page.mouse.move(0, 0);
+      },
+    },
+  ];
+
+  async function quickLook(name) {
+    const cell = card(name);
+    await cell.scrollIntoViewIfNeeded();
+    await cell.hover();
+    await cell.getByRole("button", { name: "Quick Look" }).click();
+    await page.locator(q("quicklook")).waitFor();
+  }
+
+  const tally = [];
+  for (const { state, reach } of STATES) {
+    const anchors = Object.keys(ANCHORS[state]);
+    const real = REAL_DATA[state] ?? {};
+    if (setupError) {
+      for (const n of anchors) report.notRun(`${state}: ${n}`, setupError);
+      tally.push({ state, passed: 0, of: anchors.length });
+      continue;
+    }
+    errors.length = 0;
+    const reached = await report.check(`${state}: the app reaches the state on real data, cleanly`, async () => {
+      await fresh();
+      await reach();
+      await settled();
+      if (errors.length) throw new Error([...new Set(errors)].join("; "));
+    }, { budget: 15_000 }); // a page load, a handful of clicks and each write's change event
+    let passed = 0;
+    for (const name of anchors) {
+      if (!reached.ok) {
+        report.notRun(`${state}: ${name}`, "the state was not reached");
+        continue;
+      }
+      const r = await report.check(`${state}: ${name}`, async () => {
+        const entry = real[name];
+        const m = await page.evaluate(measureInPage, { anchor: name });
+        if (entry?.absent) {
+          if (m.ok) throw new Error(`REAL_DATA says this is not drawn on real data, but it is — remove the entry (${entry.why})`);
+          return `not drawn on real data: ${entry.why}`;
+        }
+        if (!m.ok) throw new Error(`missing — ${m.reason}`);
+        const expectedBox = contract.states[state].anchors[name];
+        const groups = ANCHORS[state][name].compare;
+        const design = exemptionsFor(deviations, state, name);
+        const diffs = compare(expectedBox, m, groups, { ignore: [...design, ...(entry?.ignore ?? [])] });
+        if (diffs.length) throw new Error(describe(diffs));
+        if (entry) {
+          // The exemption must be what makes it pass: every property it names really differs.
+          const without = compare(expectedBox, m, groups, { ignore: [...design] }).map((d) => d.property);
+          const idle = entry.ignore.filter((p) => !without.includes(p));
+          if (idle.length) throw new Error(`REAL_DATA exempts ${idle.join(", ")}, which match — remove them`);
+          return `real data differs in ${entry.ignore.join(", ")}: ${entry.why}`;
+        }
+        return design.size ? `exempt by DEVIATIONS: ${[...design].join(", ")}` : "";
+      });
+      if (r.ok) passed++;
+    }
+    tally.push({ state, passed, of: anchors.length });
+  }
+
+  // ---- (b) behaviour, read back from the UI after the change feed fires ----
+
+  const behaviour = async (name, fn) => {
+    if (setupError) return report.notRun(name, setupError);
+    errors.length = 0;
+    await report.check(
+      name,
+      async () => {
+        await fresh();
+        const said = await fn();
+        if (errors.length) throw new Error([...new Set(errors)].join("; "));
+        return said;
+      },
+      { budget: 20_000 }, // a page load, the steps, and a change event per write
+    );
+  };
+
+  /** Do `act` (a write), and resolve once the feed has announced a newer catalog generation. */
+  async function afterFeed(act) {
+    const before = feed.gen;
+    await act();
+    return feed.past(before);
+  }
+
+  const count = () => text(q("library.toolbar.count"));
+  const badge = (label) => page.locator(`nav[aria-label="Main"] button`, { hasText: label }).locator(q("sidebar.nav.badge")).count();
+
+  await behaviour("favourite: ★ on a card is stored, counted in the toolbar, and comes off again", async () => {
+    const cell = card("Fern_Cluster_01");
+    await cell.scrollIntoViewIfNeeded();
+    await cell.hover();
+    await afterFeed(() => cell.getByRole("button", { name: "Add to Favorites" }).click());
+    await cell.getByRole("button", { name: "Remove from Favorites" }).waitFor({ timeout: 4000 });
+    await until("the Favorites button counts 1", (s) => document.querySelector(s)?.textContent?.includes("1"), q("library.favorites"));
+    // ★ Favorites narrows the result to it — the engine's answer, not a client filter.
+    await page.locator(q("library.favorites")).click();
+    await until("only the favourite is listed", () => document.querySelectorAll('[role="gridcell"]').length === 1);
+    if ((await names()).join() !== "Fern_Cluster_01") throw new Error(`★ lists ${await names()}`);
+    await page.locator(q("library.favorites")).click();
+    await until("all 19 again", () => document.querySelectorAll('[role="gridcell"]').length === 19);
+    await cell.hover();
+    await afterFeed(() => cell.getByRole("button", { name: "Remove from Favorites" }).click());
+    await cell.getByRole("button", { name: "Add to Favorites" }).waitFor({ timeout: 4000 });
+    return "stored, counted, filtered by, removed";
+  });
+
+  await behaviour("remove: Delete asks, removes to the Trash, and Undo brings the asset back", async () => {
+    await card("Fern_Cluster_01").locator(".open").click();
+    await page.keyboard.press("Delete");
+    const dialog = page.getByRole("dialog", { name: "Remove from the library?" });
+    await dialog.waitFor({ timeout: 4000 });
+    await afterFeed(() => dialog.getByRole("button", { name: "Remove", exact: true }).click());
+    await until("the card is gone and 18 assets are counted", (s) => document.querySelector(s)?.textContent?.startsWith("18 assets") && document.querySelectorAll('[role="gridcell"]').length === 18, q("library.toolbar.count"));
+    if ((await names()).includes("Fern_Cluster_01")) throw new Error("the removed asset is still listed");
+    await until("the Trash row shows 1", () => [...document.querySelectorAll('nav[aria-label="Main"] button')].some((b) => /Trash/.test(b.textContent) && /1/.test(b.textContent)));
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Removed Fern_Cluster_01" });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await until("the card is back and 19 assets are counted", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets") && document.querySelectorAll('[role="gridcell"]').length === 19, q("library.toolbar.count"));
+    if (!(await names()).includes("Fern_Cluster_01")) throw new Error("undo did not bring the asset back");
+    if (await badge("Trash")) throw new Error("the Trash row still shows a count");
+    return "removed (18), undone by op id (19)";
+  });
+
+  await behaviour("tags: the bulk bar writes a tag to the picked assets, the inspector shows it, and Undo takes it off", async () => {
+    for (const name of ["Fern_Cluster_01", "Cart_Wooden"]) await card(name).locator(".open").click({ modifiers: ["ControlOrMeta"] });
+    await page.locator(q("bulk.tag")).fill("gate-checked");
+    await afterFeed(() => page.locator(q("bulk.add")).click());
+    await page.locator(q("bulk.clear")).click();
+    await card("Cart_Wooden").locator(".open").click();
+    const traits = page.locator(q("inspector")).getByRole("region", { name: "Traits" });
+    await traits.getByRole("button", { name: /gate-checked/ }).waitFor({ timeout: 4000 });
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Added "gate-checked"' });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await until("the tag has left the inspector", (s) => !document.querySelector(s)?.textContent?.includes("gate-checked"), q("inspector"));
+    return "written to 2 assets, read back in the inspector, undone";
+  });
+
+  await behaviour("filter and sort: a type tab, a status facet and each sort order are the engine's answers", async () => {
+    const SIZE = ["SM_Asset_0117", "Cart_Wooden", "untitled_scan_08", "Beaver_LowPoly", "mesh_export_final2", "Sword_Iron_02", "Rock_Mossy_L", "Rock_Mossy_03", "Fern_Cluster_01"];
+    const TRIS = ["SM_Asset_0117", "Cart_Wooden", "untitled_scan_08", "Sword_Iron_02", "mesh_export_final2", "Beaver_LowPoly", "Rock_Mossy_L", "Rock_Mossy_03", "Fern_Cluster_01"];
+    const listed = async (what, want) => {
+      await until(`${what}: ${want.join(", ")}`, (w) => [...document.querySelectorAll('[role="gridcell"] .open')].map((e) => e.textContent).join() === w, want.join());
+    };
+    await page.getByRole("tab", { name: "Models" }).click();
+    await until("9 models", (s) => document.querySelector(s)?.textContent?.startsWith("9 assets"), q("library.toolbar.count"));
+    await listed("by name", [...SIZE].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
+    await page.locator(q("library.sort")).selectOption("size_desc");
+    await listed("largest first", SIZE);
+    await page.locator(q("library.sort")).selectOption("size_asc");
+    await listed("smallest first", [...SIZE].reverse());
+    await page.locator(q("library.sort")).selectOption("tris");
+    await listed("most triangles first", TRIS);
+    await page.locator(q("sidebar")).getByRole("button", { name: /^Unidentified/ }).click();
+    await listed("unidentified models, most triangles first", ["SM_Asset_0117", "untitled_scan_08", "mesh_export_final2"]);
+    await page.getByRole("button", { name: "Clear all", exact: true }).click();
+    await until("19 assets again", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    return "Models (9) · name, size ↓, size ↑, tris · Unidentified (3) · cleared (19)";
+  });
+
+  await behaviour("paging: at 8 per page the 19 assets are three pages, each asset once, and Prev returns", async () => {
+    await page.locator("[data-pager-size]").selectOption("custom");
+    await page.locator("[data-pager-custom]").fill("8");
+    await page.locator("[data-pager-custom]").press("Enter");
+    const at = (label, n) => until(`${label} with ${n} cards`, ([l, k]) => document.querySelector("[data-pager-page]")?.textContent?.trim() === l && document.querySelectorAll('[role="gridcell"]').length === k, [label, n]);
+    await at("Page 1 / 3", 8);
+    const one = await names();
+    await page.locator("[data-pager-next]").click();
+    await at("Page 2 / 3", 8);
+    const two = await names();
+    await page.locator("[data-pager-next]").click();
+    await at("Page 3 / 3", 3);
+    const three = await names();
+    if (!(await page.locator("[data-pager-next]").isDisabled())) throw new Error("Next is offered on the last page");
+    const all = [...one, ...two, ...three];
+    if (new Set(all).size !== 19) throw new Error(`the pages hold ${new Set(all).size} distinct assets of ${all.length} listed`);
+    await page.locator("[data-pager-prev]").click();
+    await at("Page 2 / 3", 8);
+    if ((await names()).join() !== two.join()) throw new Error("Prev did not return to the page that was shown");
+    if ((await count()) !== "19 assets · all libraries") throw new Error(`the toolbar counts "${await count()}" on a page of 8`);
+    return "8 + 8 + 3, no asset twice, Prev returns to page 2";
+  });
+
+  await behaviour("the change feed: a write by another client appears without a reload", async () => {
+    const id = Number(await card("Cart_Wooden").getAttribute("data-id"));
+    const write = (on) =>
+      fetch(`${origin}/v1/assets/favorite`, { method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify({ asset_ids: [id], on }) }).then((r) => {
+        if (!r.ok) throw new Error(`set_favorite answered ${r.status}`);
+      });
+    await afterFeed(() => write(true));
+    await card("Cart_Wooden").hover();
+    await card("Cart_Wooden").getByRole("button", { name: "Remove from Favorites" }).waitFor({ timeout: 4000 });
+    await afterFeed(() => write(false));
+    await card("Cart_Wooden").getByRole("button", { name: "Add to Favorites" }).waitFor({ timeout: 4000 });
+    return "favourited and unfavourited from outside the page; the card followed both";
+  });
+
+  await behaviour("an action the API cannot carry out is disabled, with its reason", async () => {
+    await card("Beaver_LowPoly").locator(".open").click({ button: "right" });
+    const item = page.getByRole("menuitem", { name: /Import into MyRPG/ });
+    await item.waitFor({ timeout: 4000 });
+    if ((await item.getAttribute("aria-disabled")) !== "true" && !(await item.isDisabled())) throw new Error("Import is offered though nothing would show its job");
+    const why = await item.getAttribute("title");
+    if (!why || !/jobs tray/.test(why)) throw new Error(`Import is disabled without its reason (title: ${why})`);
+    await page.keyboard.press("Escape");
+    return "Import…: disabled, says why";
+  });
+
+  // ---- the engine screen ----
+
+  if (setupError) report.notRun("a window with no session is told it is signed out", setupError);
+  else {
+    await report.check("a window with no session is told it is signed out", async () => {
+      const stranger = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+      const p = await stranger.newPage();
+      await p.goto(`${origin}/`, { waitUntil: "load" });
+      await p.locator('[data-engine="signed-out"]').waitFor({ timeout: 4000 });
+      const library = await p.locator('[data-screen="library"]').count();
+      await stranger.close();
+      if (library) throw new Error("the Library is drawn for a window that is not signed in");
+    });
+  }
+
+  feed?.close();
+  if (setupError || !app) report.notRun("stopping the app is seen by the open window, and the app exits", setupError ?? "the app did not start");
+  else {
+    await report.check(
+      "stopping the app is seen by the open window, and the app exits",
+      async () => {
+        // The page's requests fail from here on: that is the point of the check.
+        expected.push(origin);
+        const code = await app.stop();
+        if (code !== 0) throw new Error(`the app exited ${code}`);
+        // The window's feed fails, it asks the engine's status, and gets no answer.
+        await page.locator('[data-engine="unreachable"]').waitFor({ timeout: 8000 });
+        return "exit 0; the window shows the engine screen";
+      },
+      { budget: 15_000 }, // the app closes its catalog; the page notices on its feed's next attempt
+    );
+  }
+
+  if (browser) await browser.close();
+  app?.kill();
+  if (app) await Promise.race([app.exited, new Promise((r) => setTimeout(r, 3000))]);
+  await report.check("the temp directory is removed", async () => {
+    fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if (fs.existsSync(sandbox)) throw new Error(`${sandbox} is still there`);
+  });
+
+  const file = report.write();
+  const failures = report.failures;
+  const exempt = Object.values(REAL_DATA).reduce((n, e) => n + Object.keys(e).length, 0);
+  console.log(
+    `\n${tally.map((t) => `${t.passed}/${t.of} ${t.state}`).join(", ")} match the contract on real data (with positions); ` +
+      `${exempt} of them differ where real data does, each with its reason.\n` +
+      `${report.rows.length} checks, ${failures.length} failed — ${path.relative(process.cwd(), file)}\n`,
+  );
+  return failures.length || report.rows.length === 0 ? 1 : 0;
+}

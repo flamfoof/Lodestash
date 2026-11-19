@@ -1,157 +1,69 @@
 // The asset view model: what the Library screen and the Inspector are handed.
 //
-// Field names are ENGINE-API.md §3's (`AssetSummary`, `AssetDetail`) and §8.1's additions, so the
-// data wiring (plan P6b) is a mapping of names that already agree. `api/generated.ts` replaces
-// these declarations when it exists. Every field the UI needs that §3 does not carry yet sits
-// under a "beyond §3" comment — that list is the API gap, readable in one place.
+// **The wire shapes are `api/generated.ts`'s** (generated from the operation catalog) — nothing
+// here restates one. What this file adds is only what the generated types cannot say:
+//
+// - the closed vocabularies the wire carries as plain strings (`media_type`, `status`), narrowed
+//   once, where an answer enters the UI (`asSummary`, `asDetail`);
+// - **the API gap**: what a screen draws that no operation answers yet. Each such field is optional,
+//   sits under a "gap" comment, and is filled only by the fixture (`fixtures/library.ts`) — on real
+//   data it is absent and its row or mark is simply not drawn. That list is the one place to read
+//   what the engine still owes the UI.
+
+import { ApiError } from "../../api/client";
+import type * as wire from "../../api/generated";
 
 /** DATA-MODEL §2 — the seven-value enum; the top-bar tabs are a grouping over it. */
-export type MediaType = "model_3d" | "texture" | "audio" | "image" | "sprite" | "material" | "font";
+export const MEDIA_TYPES = ["model_3d", "texture", "audio", "image", "sprite", "material", "font"] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
 
 /** DATA-MODEL §8. `discovered` and `indexed` are both "Unidentified" to the user. */
-export type AssetStatus = "discovered" | "indexed" | "identified" | "confirmed";
+export const ASSET_STATUSES = ["discovered", "indexed", "identified", "confirmed"] as const;
+export type AssetStatus = (typeof ASSET_STATUSES)[number];
 
-export interface PackageRef {
-  id: number;
-  name: string;
-  publisher?: string | null;
-}
+export type PackageRef = wire.PackageRef;
+export type AssetTag = wire.AssetTag;
+export type ImportRecord = wire.ImportRecord;
+export type License = wire.License;
+export type TraitDef = wire.TraitDef;
+/** The active import target (`staging_tray.project`, `update_project`). */
+export type ProjectRef = wire.ProjectRef;
+/** One library in the sidebar (`library_counts.libraries`). */
+export type Library = wire.LibraryCount;
 
-/** A tag as `get_asset` ships it (ENGINE-API §8.1): the object, not §3's string shorthand. */
-export interface AssetTag {
-  namespace: string | null;
-  value: string;
-  /** 0–1; null for a tag a person or an importer wrote. */
-  confidence: number | null;
-  /** `manual` | `imported` | `ai:<producer>` (DATA-MODEL §2 `asset_tag.source`). */
-  source: string;
-  model_id?: string | null;
-}
-
-/** Modality-specific metrics (§3 `AssetDetail.stats`). Absent means "not known yet". */
-export interface AssetStats {
-  tris?: number;
-  verts?: number;
+/** Modality-specific metrics. Absent or null means "not known yet". */
+export type AssetStats = wire.AssetStats & {
+  // ---- gap: `AssetStats` carries tris, width, height and duration only (UI-SPEC §13.4 lists these too) ----
   materials?: number;
   bones?: number;
-  duration_s?: number;
   sample_rate_hz?: number;
   /** Audio channel count (1 mono, 2 stereo). */
   channels?: number;
-  width?: number;
-  height?: number;
   /** Image channel layout: `RGB`, `RGBA`. */
   pixel_format?: string;
   color_space?: string;
-}
+};
 
-export interface ImportRecord {
-  project_id: number;
-  dest_path: string;
-}
+type Narrowed<T> = Omit<T, "media_type" | "status" | "stats"> & { media_type: MediaType; status: AssetStatus; stats: AssetStats };
 
-export interface AssetSummary {
-  id: number;
-  uuid: string;
-  name: string;
-  media_type: MediaType;
-  format: string;
-  status: AssetStatus;
-  package: PackageRef | null;
-  tags: AssetTag[];
-  /** Null when there is nothing to draw (a sound has a waveform, not a thumbnail). */
-  preview_url: string | null;
-  file_url: string;
-  // §8.1 summary additions
-  source_id: number;
-  package_id: number | null;
+export type AssetSummary = Narrowed<wire.AssetSummary>;
 
-  // ---- beyond §3: the card draws these, so the summary must carry them ----
-  /** The size tier badge and the stat line. */
-  size_bytes: number;
-  /** The stat line ("1.2k tris · 4.1 MB"); §3 has `stats` on the detail only. */
-  stats: AssetStats;
-  /** DATA-MODEL §12 — the ☆/★ tile and the Favorites filter. */
-  favorite: boolean;
-  /** In the active staging tray (ENGINE-API §6) — "+ stage" / "✓ staged". */
-  staged: boolean;
-  /** §3 has this on the detail; the card's "✓ in <project>" badge needs it per card. */
-  imported_in: ImportRecord[];
-}
+/** One dependency edge of an asset (DATA-MODEL §10), as the inspector lists it. */
+export type AssetLink = wire.AssetLink & {
+  // ---- gap: edges are answered at depth 0 only (a material's textures under a model are not) ----
+  /** 1 for a dependency of the row above. */
+  depth?: 0 | 1;
+};
 
-/** One `asset_relationship` edge from this asset (DATA-MODEL §10), as the inspector lists it. */
-export interface AssetLink {
-  id: number;
-  kind: "uses_texture" | "uses_material" | "uses_mesh" | "uses_audio" | "uses_script" | "variant_of" | "derived_from";
-  /** Where the edge was read from: the caption under LINKED FILES. */
-  source: "unity_meta" | "unity_prefab" | "fbx_binding" | "mtl_sidecar" | "inferred" | "manual";
-  state: "resolved" | "missing" | "ignored";
-  /** Resolved inside this asset's pack (travels with it) rather than across packs. */
-  same_pack: boolean;
-  to_asset_id: number | null;
-  /** The linked asset's name, or the declared name when unresolved. */
-  name: string;
-  declared_path: string | null;
-  /** 0 for a direct dependency, 1 for a dependency of the row above (a material's texture). */
-  depth: 0 | 1;
-}
+export type AssetDetail = Omit<Narrowed<wire.AssetDetail>, "links"> & { links: AssetLink[] };
 
-export interface License {
-  name: string;
-  attribution?: string | null;
-  url?: string | null;
-}
-
-export interface AssetDetail extends AssetSummary {
-  description: string | null;
-  categories: string[];
-  /** The effective licence: the asset's own, else its pack's (DATA-MODEL §9). Null = none stated. */
-  license: License | null;
-  dependencies: { count: number; asset_ids: number[] };
-
-  // ---- beyond §3 ----
-  /** The Library Source this asset came from (DATA-MODEL §10): "Source · Synty · Forest Pack". */
-  library: { id: number; name: string };
-  /** The dependency edges with their state — §3's `dependencies` is ids only. */
-  links: AssetLink[];
-  /** Ids of the collections this asset is in (§3 `collections` is unspecified). */
-  collection_ids: number[];
-}
-
-/** `list_libraries` (ENGINE-API §8.1). */
-export interface Library {
-  id: number;
-  name: string;
-  kind: string;
-  asset_count: number;
-}
-
+/**
+ * A named collection, to offer membership in.
+ * ---- gap: `list_collections` answers untyped JSON (`data/untyped.ts` reads these two fields) ----
+ */
 export interface Collection {
   id: number;
   name: string;
-  asset_ids: number[];
-}
-
-/** A trait from the user's trait library (UI-SPEC §9.1): the quick-add chips, a manual chip's colour. */
-export interface TraitDef {
-  id: number;
-  name: string;
-  scope: "any" | "model" | "sound" | "image";
-  usage: string;
-  /** A CSS colour from data. */
-  color: string;
-  icon: string;
-}
-
-/** The active import target (ENGINE-API §5). */
-export interface ProjectRef {
-  id: number;
-  name: string;
-  engine: string;
-  /** Destination folder inside the project. */
-  dest: string;
-  /** The project's own colour — its dot in the switcher and the staging tray (UI-SPEC §16.1). */
-  color?: string;
 }
 
 /** Settings → file-size labels (UI-SPEC §11.4): the KB boundaries of M, L and XL. */
@@ -159,4 +71,23 @@ export interface SizeThresholds {
   m: number;
   l: number;
   xl: number;
+}
+
+/** `Settings`' three boundaries as the tiers read them. */
+export const thresholdsOf = (s: Pick<wire.Settings, "m_kb" | "l_kb" | "xl_kb">): SizeThresholds => ({ m: s.m_kb, l: s.l_kb, xl: s.xl_kb });
+
+function known<T extends string>(what: string, value: string, all: readonly T[]): T {
+  if ((all as readonly string[]).includes(value)) return value as T;
+  // A code this build does not know: the two sides have drifted. Loud, never drawn as something else.
+  throw new ApiError("internal", `The app answered an unknown ${what}: ${JSON.stringify(value)}.`, 0, "decode");
+}
+
+/** An answered summary, its vocabularies checked. */
+export function asSummary(a: wire.AssetSummary): AssetSummary {
+  return { ...a, media_type: known("media type", a.media_type, MEDIA_TYPES), status: known("status", a.status, ASSET_STATUSES) };
+}
+
+/** An answered detail, its vocabularies checked. */
+export function asDetail(a: wire.AssetDetail): AssetDetail {
+  return { ...a, media_type: known("media type", a.media_type, MEDIA_TYPES), status: known("status", a.status, ASSET_STATUSES) };
 }

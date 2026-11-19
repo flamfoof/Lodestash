@@ -497,7 +497,10 @@ rules 1, 2 and 5 are `web/src/api/client.ts` (`ApiError`, `policyFor` — plus `
 caller aborted), `web/src/data/query.svelte.ts` (sequence + generation guards, a write's generation
 as a floor) and `web/src/data/mutations.ts`; `scripts/design/check-imports.mjs` enforces "never
 fetch" in `bun run web:check`. Beside §9.1's files: `api/wire.ts` (the input-to-request rule),
-`data/live.ts` (the feed bound to the cache), and one `data/resources.ts`.
+`data/live.ts` (the feed bound to the cache), and one `data/resources.ts`. *(P6 Task 6.8:)* the
+app's one of each is `app/services.svelte.ts`; the Library's resources and writes are
+`data/library.ts`; rule 6's actions can be blocked with a reason (`app/gaps.ts`) where the API
+cannot carry one out, and `state/` has `toasts`, `player` and `prefs`.
 
 ### 9.3 Component library
 
@@ -563,6 +566,14 @@ statuses and libraries). Per screen/state it:
 The suite never touches the user's catalog or config (`LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`
 point into a temp dir), never returns early, and fails a check that exceeds 5 s unless it
 declares a longer budget (the existing CSV report per run is kept).
+
+*As built (2026-11-19, P6 Task 6.8;* [plan](../plans/2026-11-16-v2-p6-web-foundation.md)*):*
+`node web/e2e/gate.mjs --app` (`web/e2e/lib/app.mjs`). The fixture catalog is built by
+`crates/lodestash-engine/fixture/fixture-catalog.rs` (a bin the gate runs, not `tests/fixtures/`).
+Step 1 is built, with one addition: where real data cannot equal the prototype's (the engine's
+order, fields no operation answers), the anchor is listed in the gate with the reason and checked
+for everything else. It also checks behaviour through the change feed. Steps 2 and 3 — the
+screenshot baseline and the side-by-side report — are not built.
 
 ## 11. Compatibility
 

@@ -431,6 +431,10 @@ time — a bottom pager bar shows `‹ Prev · Page x / y · Next ›` plus an *
 selector (50 default / 75 / 100 / Custom…, persisted in the view prefs). Only the current
 page decodes thumbnails; keyboard navigation follows the selection across page boundaries.
 The future list view is exempt (rows are cheap; it stays a single virtualized scroll).
+*As built in the web UI (v2 plan P6 Task 6.8):* pages are `query_assets`' keyset cursors — Prev
+walks back along the cursors of the pages already seen — and Custom… is a number field in the
+bar (1–500). The list view is paged like the grid until it is virtualised, and keyboard
+navigation does not yet cross a page boundary.
 
 ---
 
@@ -1071,7 +1075,9 @@ Contents:
 - Thumb strip (34px tiles, type-color border, name tooltip).
 - Dependency line: `N picks → M files incl. materials & textures` (dependency closure minus missing
   links, which are skipped with the §13.6 warning).
-- Destination row: `→ <project> /` + editable dest subfolder (persists per project).
+- Destination row: `→ <project> /` + editable dest subfolder (persists per project). The field
+  shows `Assets/<subfolder>/`; the stored value is the subfolder alone (`update_project`
+  `dest_subfolder`), written when the edit is committed (Enter or leaving the field), not per key.
 - Primary: **Import all → <project>** *(⚖ user-facing verb is **Import** for into-project; "Export
   to folder" is reserved for the arbitrary-path `export_asset` flow)*; caption *"picks + linked
   files only — never the whole pack."*

@@ -80,12 +80,12 @@ const isPicture = (m: MediaType) => m === "image" || m === "texture" || m === "s
 export function statLine(asset: AssetSummary): string {
   const { stats } = asset;
   const size = formatBytes(asset.size_bytes);
-  if (asset.media_type === "model_3d" && stats.tris !== undefined) return `${compact(stats.tris)} tris · ${size}`;
-  if (asset.media_type === "audio" && stats.duration_s !== undefined) {
-    const rate = stats.sample_rate_hz === undefined ? "" : ` · ${kHz(stats.sample_rate_hz)}`;
+  if (asset.media_type === "model_3d" && stats.tris != null) return `${compact(stats.tris)} tris · ${size}`;
+  if (asset.media_type === "audio" && stats.duration_s != null) {
+    const rate = stats.sample_rate_hz == null ? "" : ` · ${kHz(stats.sample_rate_hz)}`;
     return `${shortDuration(stats.duration_s)}${rate}`;
   }
-  if (isPicture(asset.media_type) && stats.width !== undefined && stats.height !== undefined) {
+  if (isPicture(asset.media_type) && stats.width != null && stats.height != null) {
     const dims = stats.width === stats.height ? `${stats.width}²` : `${stats.width}×${stats.height}`;
     return `${dims} · ${size}`;
   }
@@ -97,17 +97,17 @@ export function statRows(asset: AssetSummary): [key: string, value: string][] {
   const { stats } = asset;
   const rows: [string, string][] = [["Format", asset.format.toUpperCase()]];
   if (asset.media_type === "audio") {
-    if (stats.duration_s !== undefined) rows.push(["Duration", longDuration(stats.duration_s)]);
-    if (stats.sample_rate_hz !== undefined) rows.push(["Sample rate", kHz(stats.sample_rate_hz)]);
-    if (stats.channels !== undefined) rows.push(["Channels", stats.channels === 1 ? "mono" : stats.channels === 2 ? "stereo" : String(stats.channels)]);
+    if (stats.duration_s != null) rows.push(["Duration", longDuration(stats.duration_s)]);
+    if (stats.sample_rate_hz != null) rows.push(["Sample rate", kHz(stats.sample_rate_hz)]);
+    if (stats.channels != null) rows.push(["Channels", stats.channels === 1 ? "mono" : stats.channels === 2 ? "stereo" : String(stats.channels)]);
   } else if (isPicture(asset.media_type)) {
-    if (stats.width !== undefined && stats.height !== undefined) rows.push(["Resolution", `${stats.width} × ${stats.height}`]);
+    if (stats.width != null && stats.height != null) rows.push(["Resolution", `${stats.width} × ${stats.height}`]);
     if (stats.pixel_format) rows.push(["Channels", stats.pixel_format]);
     if (stats.color_space) rows.push(["Color space", stats.color_space]);
   } else {
-    if (stats.tris !== undefined) rows.push(["Tris", grouped(stats.tris)]);
-    if (stats.materials !== undefined) rows.push(["Materials", String(stats.materials)]);
-    if (stats.bones !== undefined) rows.push(["Rig", stats.bones === 0 ? "none" : `${stats.bones} bones`]);
+    if (stats.tris != null) rows.push(["Tris", grouped(stats.tris)]);
+    if (stats.materials != null) rows.push(["Materials", String(stats.materials)]);
+    if (stats.bones != null) rows.push(["Rig", stats.bones === 0 ? "none" : `${stats.bones} bones`]);
   }
   rows.push(["Size", formatBytes(asset.size_bytes)]);
   return rows;
@@ -128,7 +128,18 @@ export function chipOf(tag: AssetTag, traits: readonly TraitDef[] = []): ChipVie
   if (tag.source.startsWith("ai")) return { name: tag.value, source: "ai", confidence: tag.confidence ?? undefined };
   if (tag.source === "imported") return { name: tag.value, source: "imported" };
   const trait = traits.find((t) => t.name === tag.value);
-  return { name: tag.value, source: "human", color: trait?.color, icon: trait?.icon };
+  return { name: tag.value, source: "human", color: traitColor(trait?.color), icon: trait?.icon ?? undefined };
+}
+
+/**
+ * A trait's stored colour as CSS. The catalog keeps one of the six palette token names
+ * (`--ls-type-sound`) or a `#RRGGBB` (`Catalog::set_trait_style`); anything else is not a colour
+ * it would have stored, and draws as the default chip.
+ */
+export function traitColor(color: string | null | undefined): string | undefined {
+  if (!color) return undefined;
+  if (/^--ls-[a-z0-9-]+$/.test(color)) return `var(${color})`;
+  return /^#[0-9a-fA-F]{6}$/.test(color) ? color : undefined;
 }
 
 export type LinkState = "in_pack" | "in_library" | "missing" | "ignored";
@@ -136,11 +147,11 @@ export type LinkState = "in_pack" | "in_library" | "missing" | "ignored";
 /** The four row states of LINKED FILES (UI-SPEC §13.6). */
 export function linkState(link: AssetLink): LinkState {
   if (link.state === "ignored") return "ignored";
-  if (link.state === "missing" || link.to_asset_id === null) return "missing";
+  if (link.state === "missing" || link.asset_id == null) return "missing";
   return link.same_pack ? "in_pack" : "in_library";
 }
 
-const VIA: Record<AssetLink["source"], string> = {
+const VIA: Record<string, string> = {
   fbx_binding: "FBX bindings",
   mtl_sidecar: ".mtl sidecar",
   unity_meta: ".meta GUID refs",
@@ -151,7 +162,7 @@ const VIA: Record<AssetLink["source"], string> = {
 
 /** The caption beside LINKED FILES: where the edges were read from. */
 export function linksCaption(links: readonly AssetLink[]): string {
-  const sources = [...new Set(links.map((l) => VIA[l.source]))];
+  const sources = [...new Set(links.map((l) => VIA[l.source] ?? l.source))];
   return sources.length ? `parsed from ${sources.join(" · ")}` : "";
 }
 
@@ -172,6 +183,26 @@ export function importedState(asset: Pick<AssetSummary, "imported_in">, project:
   }
   const n = asset.imported_in.length;
   return { tone: "others", label: `in ${n} other${n === 1 ? "" : "s"}` };
+}
+
+/** "Unity", "Godot": an engine's code as a name. */
+export const engineLabel = (engine: string): string => (engine ? engine[0].toUpperCase() + engine.slice(1) : "");
+
+/**
+ * Where a project's imports land, as the tray's field shows it: `Assets/<subfolder>/`. The stored
+ * value is the subfolder alone (`ProjectRef.dest_subfolder`; null is the import default).
+ */
+export const DEFAULT_DEST = "Lodestash";
+export const destPath = (project: Pick<ProjectRef, "dest_subfolder">): string => `Assets/${project.dest_subfolder || DEFAULT_DEST}/`;
+
+/** What was typed in that field, as the subfolder to store: no `Assets/` prefix, no outer slashes. */
+export function destSubfolder(typed: string): string {
+  return typed
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/^Assets(\/|$)/i, "")
+    .replace(/^\/+|\/+$/g, "");
 }
 
 /** Traits from the library that fit this asset and are not on it yet: the quick-add chips. */

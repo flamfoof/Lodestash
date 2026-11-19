@@ -1,20 +1,11 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiError, createClient, type Client } from "../api/client";
-import type { OperationSpec } from "../api/generated";
 import { FakeFetch, settle, type Reply, type Sent } from "../api/test/fakes";
 import { Mutations, opMutation, opUndo } from "./mutations";
 import { QueryCache } from "./query.svelte";
 import { opResource } from "./resources";
 import TagChips from "./test/TagChips.svelte";
-
-// The UI operations are plan P3 Task 3.6's; until generated.ts has them, a test declares the
-// shapes this layer is written against.
-const UI_OPS: Record<string, OperationSpec> = {
-  tag_assets: { method: "POST", path: "/v1/tags/assign", audience: "ui", effect: "write", bytes: false },
-  undo: { method: "POST", path: "/v1/undo", audience: "ui", effect: "write", bytes: false },
-  redo: { method: "POST", path: "/v1/redo", audience: "ui", effect: "write", bytes: false },
-};
 
 let net: FakeFetch;
 let client: Client;
@@ -25,7 +16,7 @@ let app: ReturnType<typeof mount> | null = null;
 
 beforeEach(() => {
   net = new FakeFetch();
-  client = createClient({ fetch: net.fetch, operations: UI_OPS });
+  client = createClient({ fetch: net.fetch });
   reported = [];
   cache = new QueryCache({ report: (e) => reported.push(e) });
   muts = new Mutations(cache, opUndo(client), { report: (e) => reported.push(e) });
@@ -36,52 +27,66 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const tagAssets = () => opMutation<{ ids: number[]; tag: string }>(client, "tag_assets", ["catalog"]);
+const tagAssets = () => opMutation(client, "tag_assets", ["catalog"]);
+const tag = (id: number, value: string) => ({ asset_ids: [id], value });
 
 describe("mutations", () => {
   it("undo sends the op id the person's write returned — not the newest op, which is an agent's", async () => {
     let gen = 10;
     net.respond = (req) => {
-      if (req.url === "/v1/tags/assign") return { json: { op_id: "op-7", gen: ++gen, changed: [7] } };
-      if (req.url === "/v1/undo" || req.url === "/v1/redo") return { json: { op_id: null, gen: ++gen, changed: [7] } };
+      if (req.url === "/v1/tags/assign") return { json: { op_id: 7, gen: ++gen, changed: 1 } };
+      if (req.url === "/v1/undo" || req.url === "/v1/redo") return { json: { op_id: 7, gen: ++gen, changed: 1 } };
       return { json: {}, gen };
     };
-    const outcome = await muts.run(tagAssets(), { ids: [7], tag: "rusty" });
-    expect([outcome.opId, outcome.gen]).toEqual(["op-7", 11]);
-    expect(muts.undoTarget).toBe("op-7");
+    const outcome = await muts.run(tagAssets(), tag(7, "rusty"));
+    expect([outcome.opId, outcome.gen]).toEqual([7, 11]);
+    expect(muts.undoTarget).toBe(7);
 
-    // An agent writes meanwhile: the log's newest op is now op-8.
+    // An agent writes meanwhile: the log's newest op is now 8.
     gen = 12;
     await cache.applyChanged({ catalog_gen: 12, jobs_gen: 0, config_gen: 0, origins: ["agent"] });
 
     await muts.undo();
-    expect(net.to("/v1/undo").map((s) => s.body)).toEqual([{ op_id: "op-7" }]);
-    expect([muts.undoTarget, muts.redoTarget]).toEqual([null, "op-7"]);
+    expect(net.to("/v1/undo").map((s) => s.body)).toEqual([{ op_id: 7 }]);
+    expect([muts.undoTarget, muts.redoTarget]).toEqual([null, 7]);
     // Nothing of this person's is left to undo: undo does not fall back to "the newest".
     expect(await muts.undo()).toBeNull();
     expect(net.to("/v1/undo")).toHaveLength(1);
 
     await muts.redo();
-    expect(net.to("/v1/redo").map((s) => s.body)).toEqual([{ op_id: "op-7" }]);
-    expect(muts.undoTarget).toBe("op-7");
+    expect(net.to("/v1/redo").map((s) => s.body)).toEqual([{ op_id: 7 }]);
+    expect(muts.undoTarget).toBe(7);
   });
 
   it("a new write clears what could be redone", async () => {
     let n = 0;
-    net.respond = (req) => ({ json: { op_id: req.url === "/v1/tags/assign" ? `op-${++n}` : null, gen: 1 } });
-    await muts.run(tagAssets(), { ids: [1], tag: "a" });
+    net.respond = (req) => ({ json: { op_id: req.url === "/v1/tags/assign" ? ++n : 1, gen: 1, changed: 1 } });
+    await muts.run(tagAssets(), tag(1, "a"));
     await muts.undo();
-    expect(muts.redoTarget).toBe("op-1");
-    await muts.run(tagAssets(), { ids: [1], tag: "b" });
-    expect([muts.undoTarget, muts.redoTarget]).toEqual(["op-2", null]);
+    expect(muts.redoTarget).toBe(1);
+    await muts.run(tagAssets(), tag(1, "b"));
+    expect([muts.undoTarget, muts.redoTarget]).toEqual([2, null]);
+  });
+
+  it("a write that answers no op is not undoable, and op 0 is an op", async () => {
+    net.respond = () => ({ json: { op_id: null, gen: 3, changed: 1 } });
+    const fav = await muts.run(opMutation(client, "set_favorite", ["catalog"]), { asset_ids: [1], on: true });
+    expect([fav.opId, fav.gen, muts.undoTarget]).toEqual([null, 3, null]);
+    // `update_project` answers the project, not a `WriteAnswer`: neither an op nor a generation.
+    net.respond = () => ({ json: { id: 1, name: "MyRPG", engine: "unity", is_active: true } });
+    const prefs = await muts.run(opMutation(client, "update_project", ["catalog"]), { project_id: 1, dest_subfolder: "Props" });
+    expect([prefs.opId, prefs.gen, prefs.data.name]).toEqual([null, null, "MyRPG"]);
+    net.respond = () => ({ json: { op_id: 0, gen: 4, changed: 1 } });
+    await muts.run(tagAssets(), tag(1, "c"));
+    expect(muts.undoTarget).toBe(0);
   });
 
   it("throws every failure as an ApiError, and reports only what is not the form's to show", async () => {
     net.respond = () => ({ status: 422, json: { error: { code: "invalid", message: "Unknown tag." } } });
-    await expect(muts.run(tagAssets(), { ids: [1], tag: "" })).rejects.toMatchObject({ code: "invalid", policy: "inline" });
+    await expect(muts.run(tagAssets(), tag(1, ""))).rejects.toMatchObject({ code: "invalid", policy: "inline" });
     expect(reported).toEqual([]);
     net.respond = () => ({ status: 429, json: { error: { code: "busy", message: "The writer is busy." } } });
-    await expect(muts.run(tagAssets(), { ids: [1], tag: "x" })).rejects.toBeInstanceOf(ApiError);
+    await expect(muts.run(tagAssets(), tag(1, "x"))).rejects.toBeInstanceOf(ApiError);
     expect(reported.map((e) => e.code)).toEqual(["busy"]);
   });
 });
@@ -93,9 +98,9 @@ describe("a component never sees a stale value after a write it made (review U3)
     net.ignoreAbort = true; // answers already on the wire still arrive
     net.respond = (req: Sent) => {
       if (req.url === "/v1/tags/assign") {
-        s.tags = [...s.tags, (req.body as { tag: string }).tag];
+        s.tags = [...s.tags, (req.body as { value: string }).value];
         s.gen += 1;
-        return { json: { op_id: "op-1", gen: s.gen, changed: [7] } };
+        return { json: { op_id: 1, gen: s.gen, changed: 1 } };
       }
       if (s.hold) return undefined;
       return s.script.shift() ?? { json: { tags: s.tags }, gen: s.gen };
@@ -126,7 +131,7 @@ describe("a component never sees a stale value after a write it made (review U3)
     const before = net.pending.at(-1)!;
     s.hold = false;
 
-    await muts.run(tagAssets(), { ids: [7], tag: "rusty" });
+    await muts.run(tagAssets(), tag(7, "rusty"));
     flushSync();
     const afterWrite = rendered.length;
     expect(chips()).toEqual(["oak", "rusty"]);
@@ -144,7 +149,7 @@ describe("a component never sees a stale value after a write it made (review U3)
     await settle();
     // The first read after the write reflects generation 10 — older than the write's 11.
     s.script.push({ json: { tags: ["oak"] }, gen: 10 });
-    await muts.run(tagAssets(), { ids: [7], tag: "rusty" });
+    await muts.run(tagAssets(), tag(7, "rusty"));
     flushSync();
     expect(chips()).toEqual(["oak", "rusty"]);
     // Once the write's tag was shown, nothing without it ever was.

@@ -3,7 +3,7 @@ import { ASSETS, PROJECT, TRAITS } from "../../fixtures/library";
 import type { AssetLink, AssetTag } from "./model";
 import { chipOf, formatBytes, importedState, linksCaption, linkState, quickAddTraits, sizeTier, statLine, typeLabel, typeTone, userStatus } from "./present";
 
-const tag = (value: string, source: string, confidence: number | null = null): AssetTag => ({ namespace: null, value, confidence, source });
+const tag = (value: string, source: string, confidence: number | null = null): AssetTag => ({ namespace: "free", value, confidence, source });
 
 describe("present", () => {
   it("folds discovered and indexed into Unidentified", () => {
@@ -47,11 +47,11 @@ describe("present", () => {
   });
 
   it("reads a link's four states", () => {
-    const base: AssetLink = { id: 1, kind: "uses_texture", source: "unity_meta", state: "resolved", same_pack: true, to_asset_id: 9, name: "t", declared_path: null, depth: 1 };
+    const base: AssetLink = { id: 1, kind: "uses_texture", source: "unity_meta", state: "resolved", same_pack: true, asset_id: 9, outbound: true, name: "t", declared_path: null, depth: 1 };
     expect(linkState(base)).toBe("in_pack");
     expect(linkState({ ...base, same_pack: false })).toBe("in_library");
-    expect(linkState({ ...base, state: "missing", to_asset_id: null })).toBe("missing");
-    expect(linkState({ ...base, to_asset_id: null })).toBe("missing");
+    expect(linkState({ ...base, state: "missing", asset_id: null })).toBe("missing");
+    expect(linkState({ ...base, asset_id: null })).toBe("missing");
     expect(linkState({ ...base, state: "ignored" })).toBe("ignored");
   });
 
@@ -68,7 +68,7 @@ describe("present", () => {
 
   it("distinguishes imported here, imported elsewhere and never imported", () => {
     expect(importedState(ASSETS[0], PROJECT)).toEqual({ tone: "active", label: "in MyRPG", line: "imported in MyRPG → Assets/Imported/" });
-    expect(importedState({ imported_in: [{ project_id: 7, dest_path: "Assets/X" }] }, PROJECT)).toEqual({ tone: "others", label: "in 1 other" });
+    expect(importedState({ imported_in: [{ project_id: 7, dest_path: "Assets/X", changed_since: false }] }, PROJECT)).toEqual({ tone: "others", label: "in 1 other" });
     expect(importedState(ASSETS[0], null)).toEqual({ tone: "others", label: "in 1 other" });
     expect(importedState(ASSETS[1], PROJECT)).toBeNull();
   });

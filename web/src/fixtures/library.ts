@@ -7,6 +7,11 @@
 // #library-inspector) and the tests render this, so the app is measured showing the same content
 // the prototype was measured with. When the prototype's data changes, change this to match.
 //
+// The values are shaped as the app's answers are (`features/asset/model.ts`: the generated wire
+// types, plus the fields under its "gap" comments, which only this file fills). The same library
+// as a real catalog is `crates/lodestash-engine/fixture/fixture-catalog.rs`, which the app gate
+// runs the app on.
+//
 // What is deliberately different from the prototype:
 //   - Thumbnails. The prototype paints procedural pixel art on a canvas; the app shows real images,
 //     so each asset has a plain placeholder (a flat tint from its hue). Sounds have no thumbnail.
@@ -33,12 +38,12 @@ import type {
 const mb = (n: number) => Math.round(n * 1024 * 1024);
 const kb = (n: number) => n * 1024;
 
-const manual = (value: string): AssetTag => ({ namespace: null, value, confidence: null, source: "manual" });
+const manual = (value: string): AssetTag => ({ namespace: "free", value, confidence: null, source: "manual" });
 const ai = (value: string, pct: number): AssetTag => ({
-  namespace: null,
+  namespace: "free",
   value,
   confidence: pct / 100,
-  source: "ai:fixture",
+  source: "ai",
   model_id: "fixture",
 });
 
@@ -50,10 +55,10 @@ const tint = (hue: number, sat: number) =>
   );
 
 export const LIBRARIES: Library[] = [
-  { id: 1, name: "Synty", kind: "folder", asset_count: 3 },
-  { id: 2, name: "Human3", kind: "folder", asset_count: 2 },
-  { id: 3, name: "Asset Store", kind: "asset_store_cache", asset_count: 8 },
-  { id: 4, name: "Humble", kind: "folder", asset_count: 6 },
+  { id: 1, name: "Synty", kind: "folder", state: "available", count: 3 },
+  { id: 2, name: "Human3", kind: "folder", state: "available", count: 2 },
+  { id: 3, name: "Asset Store", kind: "asset_store_cache", state: "available", count: 8 },
+  { id: 4, name: "Humble", kind: "folder", state: "available", count: 6 },
 ];
 
 const PACKS = {
@@ -70,42 +75,51 @@ type PackKey = keyof typeof PACKS;
 
 export const PACKAGES: PackageRef[] = Object.values(PACKS).map(({ id, name }) => ({ id, name }));
 
-export const PROJECT: ProjectRef = { id: 1, name: "MyRPG", engine: "Unity 6", dest: "Assets/Imported/", color: "var(--ls-success)" };
+export const PROJECT: ProjectRef = { id: 1, name: "MyRPG", engine: "unity", dest_subfolder: "Imported", color: "var(--ls-success)", is_active: true };
+/** The prototype's project chip: "MyRPG · Unity 6" (a label — `ProjectRef` carries no version). */
+const PROJECT_ENGINE_LABEL = "Unity 6";
 
 /**
  * How many files an import of `staged` would copy: each pick and what it links to, minus missing
  * links (UI-SPEC §16.2). The engine answers this for the real tray; this is the prototype's sum.
  */
 export function stagedFileCount(staged: readonly AssetDetail[]): { files: number; missing: number } {
-  const links = staged.flatMap((a) => a.links);
+  const links = staged.flatMap((a) => a.links.filter((l) => l.outbound));
   const missing = links.filter((l) => l.state === "missing").length;
   return { files: staged.length + links.length - missing, missing };
 }
 
 export const SIZE_THRESHOLDS: SizeThresholds = { m: 1024, l: 4096, xl: 8192 };
 
-export const COLLECTIONS: Collection[] = [
+/** The collections, each with its members (the fixture's own: membership is on the asset). */
+export const COLLECTIONS: (Collection & { asset_ids: number[] })[] = [
   { id: 1, name: "Dungeon tileset picks", asset_ids: [2, 3, 18] },
   { id: 2, name: "Forest ambience", asset_ids: [7, 10] },
 ];
 
 export const TRAITS: TraitDef[] = [
+  // A colour is a palette token's name or `#RRGGBB`, as the catalog stores one; the first is the
+  // value of `--ls-gold-bright`, which is not one of the six tokens.
   {
     id: 1,
     name: "hero-prop",
+    namespace: "free",
     scope: "model",
     usage: "Set-dressing props important enough for close-ups — higher poly budget is fine.",
-    color: "var(--ls-gold-bright)",
+    color: "#ffd98a",
     icon: "★",
+    count: 0,
   },
-  { id: 2, name: "loopable", scope: "sound", usage: "", color: "var(--ls-type-sound)", icon: "∞" },
+  { id: 2, name: "loopable", namespace: "free", scope: "sound", usage: "", color: "--ls-type-sound", icon: "∞", count: 0 },
   {
     id: 3,
     name: "trim-sheet",
+    namespace: "free",
     scope: "image",
     usage: "Textures laid out as reusable trim strips, not unique unwraps.",
-    color: "var(--ls-type-image)",
+    color: "--ls-type-image",
     icon: "▦",
+    count: 0,
   },
 ];
 
@@ -247,9 +261,10 @@ function links(row: Row): AssetLink[] {
     state: state === "miss" ? "missing" : "resolved",
     same_pack: state === "ok",
     // A resolved edge points at an asset; the fixture gives in-pack ones a synthetic id.
-    to_asset_id: typeof state === "number" ? state : state === "ok" ? row.id * 1000 + i : null,
+    asset_id: typeof state === "number" ? state : state === "ok" ? row.id * 1000 + i : null,
     name,
     declared_path: `Textures/${name}`,
+    outbound: true,
     depth: kind === "tex" ? 1 : 0,
   }));
 }
@@ -275,11 +290,12 @@ function build(row: Row): AssetDetail {
     stats: row.stats,
     favorite: false,
     staged: false,
-    imported_in: row.imported ? [{ project_id: PROJECT.id, dest_path: PROJECT.dest }] : [],
+    trashed: false,
+    in_pack: false,
+    imported_in: row.imported ? [{ project_id: PROJECT.id, dest_path: "Assets/Imported/", changed_since: false }] : [],
     description: null,
-    categories: [],
     license: { name: pack.license },
-    dependencies: { count: edges.length, asset_ids: edges.flatMap((e) => (e.to_asset_id === null ? [] : [e.to_asset_id])) },
+    dependencies: { count: edges.length, asset_ids: edges.flatMap((e) => (e.asset_id == null ? [] : [e.asset_id])) },
     library: { id: library.id, name: library.name },
     links: edges,
     collection_ids: COLLECTIONS.filter((c) => c.asset_ids.includes(row.id)).map((c) => c.id),
@@ -321,7 +337,7 @@ export function shellData(): ShellData {
     query: "",
     category: "all",
     health: { identified: ASSETS.length - unidentified, total: ASSETS.length },
-    project: { name: PROJECT.name, engine: PROJECT.engine, color: "var(--ls-success)" },
+    project: { name: PROJECT.name, engine: PROJECT_ENGINE_LABEL, color: "var(--ls-success)" },
     device: "RTX 4070",
     status: {
       value: "all",
@@ -331,7 +347,7 @@ export function shellData(): ShellData {
       value: "all",
       options: [
         { id: "all", label: "All libraries", count: ASSETS.length },
-        ...LIBRARIES.map((l) => ({ id: String(l.id), label: l.name, count: l.asset_count })),
+        ...LIBRARIES.map((l) => ({ id: String(l.id), label: l.name, count: l.count })),
       ],
     },
   };

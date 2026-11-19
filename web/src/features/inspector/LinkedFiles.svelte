@@ -4,7 +4,8 @@
   import { linksCaption, linkState } from "../asset/present";
 
   /**
-   * LINKED FILES (UI-SPEC §13.6): the asset's dependency edges, one row each, with where each was
+   * LINKED FILES (UI-SPEC §13.6): what the asset uses — its outbound dependency edges (the
+   * owner hands these; what uses *it* is not listed here) — one row each, with where each was
    * found — in the pack, elsewhere in the library, missing, or ignored — under a caption saying
    * what they were parsed from. A file found in another pack is a button that opens that asset;
    * a dependency inside the pack travels with it and has nothing to open.
@@ -36,7 +37,7 @@
   <div class="rows">
     {#each links as link, i (link.id)}
       {@const state = linkState(link)}
-      {@const target = state === "in_library" ? link.to_asset_id : null}
+      {@const target = state === "in_library" ? (link.asset_id ?? null) : null}
       <LinkRow
         name={link.name}
         kind={kindOf(link)}
