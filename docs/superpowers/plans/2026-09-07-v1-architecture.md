@@ -36,7 +36,7 @@ Paths and citations below are relative to the repository. The README doc map, ow
 
 | Finding | Consequence for the plan |
 |---|---|
-| The desktop `writer.rs` (line 899 then; `crates/lodestash-engine/src/writer/mod.rs` since v2 Task 2.3) emitted catalog and jobs after every ordinary op, including errors/no-ops; idle paths at 1147/1158 also emit. `crates/lodestash-desktop/ui/src/App.svelte:105` fetches status and increments the broad version. | Fix the emitter and all producers first. Quieting only forwarded writes misses the continuously active source. Count mounted effect executions/IPC calls, not every textual reference as a simultaneous fetch. |
+| The desktop `writer.rs` (line 899 then; `crates/lodestash-engine/src/writer/mod.rs` since v2 Task 2.3) emitted catalog and jobs after every ordinary op, including errors/no-ops; idle paths at 1147/1158 also emit. `crates/lodestash-desktop/ui/src/App.svelte` fetches status and increments the broad version. | Fix the emitter and all producers first. Quieting only forwarded writes misses the continuously active source. Count mounted effect executions/IPC calls, not every textual reference as a simultaneous fetch. |
 | The zero-duration receive in the desktop `writer.rs` (line 1048 then) consumed and discards a queued message. | R1 must also preserve that message. A responsiveness change cannot leave writes occasionally disappearing at the idle boundary. |
 | BulkTag records one history entry already, but mutates assets in separate transactions before recording it (the pre-S04 `BulkTag` handler and `record_bulk_tag_op`; fixed by S04, ADR-0017). | No new grouped-undo concept. Make data and full before/after history atomic; a failure midway must leave neither partial changes nor orphaned history. |
 | Current undo inverses can remove other sources and restore manual rows without their confidence/model (the pre-S04 `revert_bulk_tag` / `revert_set_tags`; fixed by S04, ADR-0017). | Undo needs complete association snapshots and explicit scope, not merely fewer log rows. |
@@ -326,20 +326,20 @@ The checker currently exits 0 with 516 citations and “23 absence claims.” Ac
 
 | # | Reported item | Disposition / current evidence |
 |---|---|---|
-| 1 | request_repaint_after | Retired egui scheduling; native lazy images at `crates/lodestash-desktop/ui/src/lib/Card.svelte:276`. Archive. |
-| 2 | fonts.rs | Retired UI font loader; CSS fonts at `crates/lodestash-desktop/ui/src/styles/fonts.css:10`. Archive. This is unrelated to asset font specimens. |
-| 3 | Sink::try_seek | Replaced by HTML audio at `crates/lodestash-desktop/ui/src/lib/audio.svelte.ts:31`. Archive. |
-| 4 | ScrollArea::show_rows | Virtualization did not survive; ordinary paged grid at `crates/lodestash-desktop/ui/src/lib/LibraryScreen.svelte:582`. Correct spec/current board. |
-| 5 | spawn_thumbnails | Old explicit throttle retired; protocol generation at `crates/lodestash-desktop/src/protocol.rs:273`. S16 owns bounded demand. |
+| 1 | request_repaint_after | Retired egui scheduling; native lazy images at `crates/lodestash-desktop/ui/src/lib/Card.svelte`. Archive. |
+| 2 | fonts.rs | Retired UI font loader; CSS fonts at `crates/lodestash-desktop/ui/src/styles/fonts.css`. Archive. This is unrelated to asset font specimens. |
+| 3 | Sink::try_seek | Replaced by HTML audio at `crates/lodestash-desktop/ui/src/lib/audio.svelte.ts`. Archive. |
+| 4 | ScrollArea::show_rows | Virtualization did not survive; ordinary paged grid at `crates/lodestash-desktop/ui/src/lib/LibraryScreen.svelte`. Correct spec/current board. |
+| 5 | spawn_thumbnails | Old explicit throttle retired; protocol generation at `crates/lodestash-desktop/src/protocol.rs`. S16 owns bounded demand. |
 | 6 | pending_thumbs | Same throttle; egui-era `lodestash-app/src/grid.rs:214` helper had no callers (deleted in v2 Task 2.2). Do not claim it limits current requests. |
 | 7 | extract_whole_pack | Helper retired, extraction survives in `crates/lodestash-ingest/src/unitypackage.rs:422` and desktop writer. Archive name. |
 | 8 | in_pack_scratch_pulls_once_and_is_stable | Old test absent; production scratch at `crates/lodestash-engine/src/thumbs.rs:69` remains. Replace proof with S14/S18 checks. |
 | 9 | storage_size_rx | Old egui receiver analogy in cloud history. Archive. |
-| 10 | api_test_rx | Test restored through `crates/lodestash-desktop/src/lib.rs:1129`, `crates/lodestash-desktop/ui/src/lib/api.ts:314`. Archive name. |
+| 10 | api_test_rx | Test restored through `the desktop's `test_api_tagger` command`, `crates/lodestash-desktop/ui/src/lib/api.ts`. Archive name. |
 | 11 | receive_api_test | Same restoration as #10. |
-| 12 | pending_paid_run | Current UI is `pendingPaidRun`, `crates/lodestash-desktop/ui/src/lib/IdentifyScreen.svelte:444`. Archive old name. |
-| 13 | warm_thumbnails | Replaced by protocol demand at `crates/lodestash-desktop/src/protocol.rs:177`. Archive. |
-| 14 | Inspector gaps | Relink/provenance exist (`crates/lodestash-engine/src/read_model.rs:2015`, `crates/lodestash-desktop/ui/src/lib/Inspector.svelte:385`); numeric confidence lacks specified underbar. Narrow residual. |
+| 12 | pending_paid_run | Current UI is `pendingPaidRun`, `crates/lodestash-desktop/ui/src/lib/IdentifyScreen.svelte`. Archive old name. |
+| 13 | warm_thumbnails | Replaced by protocol demand at `crates/lodestash-desktop/src/protocol.rs`. Archive. |
+| 14 | Inspector gaps | Relink/provenance exist (`crates/lodestash-engine/src/read_model.rs:2015`, `crates/lodestash-desktop/ui/src/lib/Inspector.svelte`); numeric confidence lacks specified underbar. Narrow residual. |
 | 15 | variants/color | Accurate DDL-only claim (`crates/lodestash-core/src/catalog/mod.rs:1641`). Split color backlog from deferred variants. |
 | 16 | remove_tag | Missing public op is a negative statement inside a done card; internal removal exists. Explicit scoped removal belongs to R2 parity, not a checker false Done. |
 | 17 | with_intra_threads | Reverted experiment described historically; current idle duty-cycle fix is ADR-0014. Archive. |

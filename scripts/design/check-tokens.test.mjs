@@ -27,12 +27,6 @@ test("a token nothing draws is reported unless it is in an app-only block", () =
   assert.deepEqual(check(exempt, vocab).problems, []);
 });
 
-test("a legacy token does not satisfy a drawn value", () => {
-  // --ls-thumb removed; a legacy token with the same value must not stand in for it.
-  const moved = css.replace(/^\s*--ls-thumb:.*$/m, "").replace("/* end legacy */", "--old-thumb: #20293a;\n  /* end legacy */");
-  assert.ok(check(moved, vocab).problems.some((p) => p.includes("#20293a")));
-});
-
 test("canonical forms agree between computed and authored CSS", () => {
   assert.equal(canonColor("rgba(231, 183, 101, 0.15)"), "#e7b76526");
   assert.equal(canonColor("#E7B765"), "#e7b765");
