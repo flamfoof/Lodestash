@@ -279,12 +279,69 @@ reactive. `opMutation(client, name, tags)` and `opUndo(client)` (`undo`/`redo` o
 (the sink is wired in 6.8), holding a scrolled grid still while an agent's change arrives
 (ADR-0016's origins are passed through, unused).
 
-### Task 6.8: Fixture catalog and the app gate
+### Task 6.8: The Library on the engine, a fixture catalog, and the app gate
 
-A Rust test helper (in `lodestash-engine`, `#[cfg(feature = "fixtures")]` or a small bin in
-`crates/lodestash-desktop` behind `--build-fixture <dir>`) creates a catalog with the prototype's
-19 assets, packs, libraries, statuses, tags and sizes, plus tiny generated media files.
-`web/e2e/gate.mjs --app` starts `lodestash-desktop --serve` on that fixture with
-`LODESTASH_CATALOG`/`LODESTASH_CONFIG_DIR` in a temp dir, opens the printed session URL, drives the
-app into each contract state, and compares all anchors (with `pos`). Done when the shell (top bar,
-sidebar with live counts from the fixture) passes against `contract.json` state `library`.
+*(Expanded 2026-11-19 from a five-line outline, before building.)* The Library screen stops
+reading `web/src/fixtures` and runs on `/v1`; a catalog built for the purpose lets a gate drive
+the real app. What the server does is P3's *As built* notes ([plan](2026-11-18-v2-p3-api.md),
+Tasks 3.2–3.6); the exact contract is `web/src/api/generated.ts`.
+
+**Files:** `crates/lodestash-engine/src/bin/fixture-catalog.rs`; `web/src/{main.ts,App.svelte}`,
+`web/src/app/{services.svelte.ts,EngineScreen.svelte,LibraryApp.svelte,gaps.ts}`,
+`web/src/state/{toasts.svelte.ts,player.svelte.ts,prefs.ts}`, `web/src/data/{library.ts,untyped.ts}`,
+`web/src/features/asset/model.ts` (onto the generated types), `web/src/features/library/Pager.svelte`;
+`web/vite.config.ts` (dev proxy); `web/e2e/gate.mjs` (`--app`), `web/e2e/lib/app.mjs`.
+
+**Interfaces**
+
+- **One of each, made before mount** (`createServices`): a `Client`, a `QueryCache`, a `Mutations`,
+  a toast store, the engine's status, and `connectLive` already listening. Their one error sink:
+  a `toast` failure goes to the toast store, a `blocking` one to the engine screen — after asking
+  `get_status`, so a refusal that is not the engine's state is a toast, not a dead window.
+- **Session.** The app is opened at `/session?code=…`; the server sets the cookie and redirects to
+  `/`. The UI holds no token. `401` anywhere is the engine screen saying the session ended.
+- **Engine screen** for `starting`, `migrating`, `failed` (its code and what to do), unreachable
+  (with Retry) and signed out. The Library mounts only when the engine is `ready`.
+- **The model is the wire's.** `features/asset/model.ts` re-exports the generated shapes; it adds
+  only the narrowing of `media_type` / `status`, and — under "gap" comments — fields a screen draws
+  that no operation answers, filled by the fixture alone. No hand-kept copy of a wire shape.
+- **`LibraryApp`** owns what `LibrarySpecimen` owns on the fixture: the view state (search, tabs,
+  facets, ⚑, ★, sort, page), and for server data only resources (`query_assets` by cursor,
+  `library_counts`, `asset_detail`, `staging_tray`, `list_traits`, `get_settings`,
+  `asset_waveform`) and mutations (`set_favorite`, `trash_assets` / `restore_assets`,
+  `tag_assets` / `untag_assets`, `collection_add` / `collection_remove`, `stage_asset`,
+  `update_project`, `reveal_asset`, `open_asset`, undo / redo by op id).
+- **Paging** is UI-SPEC §2's pager: `‹ Prev · Page x / y · Next ›` and assets-per-page, over
+  `query_assets`' keyset cursors (the cursors of the pages already seen are what Prev walks back).
+- **What the API cannot do yet is not faked.** An action with no operation is disabled with its
+  reason through `actions.ts` (`app/gaps.ts` is the list); a field with no source is not drawn.
+- **Fixture catalog.** `fixture-catalog <empty dir>` writes a catalog, config and files under that
+  directory only — it refuses a directory that already has a catalog — reproducing the 19 assets
+  of `web/src/fixtures/library.ts`, and prints the environment `--serve` needs to run on it.
+- **`gate.mjs --app`.** Builds `web/` and the two binaries, builds a fixture catalog in a temp
+  dir, starts `lodestash-desktop --serve` on it (`LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`,
+  `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`, `LODESTASH_WEB_DIST`), follows the printed URL,
+  then (a) drives the app into each contract state it can reach and compares every anchor, with
+  positions; an anchor real data cannot reproduce is listed in the gate with the reason, never
+  skipped silently; (b) checks behaviour, each read back from the UI after the change feed fires:
+  a favourite toggle, a Remove and its undo, a tag write, a filter and a sort change, paging.
+  Same CSV report, same 5 s rule (build and start-up declare their budgets). `--gallery` is
+  untouched.
+
+**Tests**
+
+- [ ] Rust: the built catalog, read through an engine, has the prototype's counts (19; 5 / 9 / 5;
+  one duplicate group; four libraries) and is unchanged after the idle lane has run; a directory
+  with a catalog is refused
+- [ ] Vitest: the toast store (a failure becomes a toast with its message; an action; dismissal);
+  the error sink's routing (toast / blocking / a `blocking` code that is not the engine's state);
+  the query a view state becomes (wire values for sort, status, size, triangle buckets; empty
+  constraints are absent); the pager's arithmetic and its cursor stack; a blocked action is
+  unavailable with its reason everywhere `actions.ts` is asked
+- [ ] `bun run web:check`, `web:test`, `scripts:test`, `design:check`, `design:tokens` green
+- [ ] `node web/e2e/gate.mjs --gallery` green and unchanged
+- [ ] `node web/e2e/gate.mjs --app` green
+- [ ] `cargo test --workspace`, `clippy --workspace --tests -D warnings`, `fmt --check` green
+- [ ] Commits in slices: the fixture catalog; the model on the generated types; the app on `/v1`;
+  the gate
+
