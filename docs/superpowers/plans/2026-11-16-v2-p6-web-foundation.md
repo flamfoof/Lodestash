@@ -240,6 +240,45 @@ discard superseded responses; invalidate by tag on SSE `changed`; refetch only a
 undo/redo address that id. Vitest covers: dedupe; a late response for an old key is discarded; an
 SSE event refetches an active resource and not an inactive one; undo sends the returned op id.
 
+- [x] Vitest: dedupe; a late answer for a key the view left is discarded (and its request aborted);
+  a superseded answer of the same key is dropped; an older generation never overwrites a newer
+  one; `changed` refetches a shown resource and only marks a hidden one; a resource already at the
+  event's generation is left alone; jobs/config invalidate by tag; a feed reconnect re-validates;
+  inline errors stay on the resource, toast ones are reported; undo sends the op id the person's
+  write returned while an agent's op is newer; a component (`data/test/TagChips.svelte`) never
+  renders the pre-write tags after its own write — neither from a read in flight nor from a read
+  answered late with an older generation (review U3)
+- [x] Each guard is load-bearing: removing the sequence check, the generation check, the floor,
+  active-only refetch, dedupe, the reconnect re-validation or the abort on release fails a test
+- [x] Commit `feat(web): the resource cache and mutations, kept current by the change feed`
+
+*As built (2026-11-19):* `web/src/data/{query.svelte,resources,mutations,live}.ts` (the spec's
+`resources/*` is one `resources.ts` until screens add their own). **Cache:** `new QueryCache({report?,
+keepInactive?})`; `resource(spec)` (get-or-create, fetches nothing), `acquire(res) → release`,
+`fetch(spec)`, `invalidate(tags, {gen?})`, `applyChanged(event)`, `revalidateActive()`. A
+`ResourceSpec<T>` is `{key, tags, load(signal) → Promise<Answer<T>>}`; `opResource(client, name,
+input, tags)` derives one from a catalog operation (key: name + key-sorted JSON). Components read
+`useResource(cache, () => spec | null)` — getters over the resource of the moment (`data, error,
+status, gen, fetching, stale, refetch`), acquired in an `$effect` and released when the key changes.
+**Staleness:** every fetch aborts the previous one and takes a sequence number — only the latest
+request's answer lands; releasing the last viewer aborts its request; an answer whose
+`X-Lodestash-Gen` is below the resource's is dropped; a write's generation is a **floor** — a catalog
+read below it is re-read (twice, then `stale_read`), never shown, and a catalog resource already at
+or above it is not refetched. `applyChanged` invalidates a domain whose generation moved past the
+last seen (the first event invalidates all three). `connectLive(cache, {status, …})` re-validates on
+**every** open, not only reconnects: a first open may follow reads made before the feed listened
+(the app should connect before it mounts, so that set is usually empty), and a reconnect also
+forgets generations (the app may have restarted, which resets them). **Mutations:** `new
+Mutations(cache, transport, {report?})`; `run(spec, input) → {opId, gen, data}` resolves after the
+shown resources of `spec.invalidates` (required) re-read; `undo(opId = this person's latest)` and
+`redo` send that id, and invalidate what the original write did; `undoTarget`/`redoTarget` are
+reactive. `opMutation(client, name, tags)` and `opUndo(client)` (`undo`/`redo` operations taking
+`{op_id}` — Task 3.6's names, assumed) reach the UI operations through `callByName` until
+`generated.ts` has them. Failures are thrown as `ApiError`; toast and blocking ones also go to the
+`report` sink, so a caller handles only `inline`. Not built: optimistic updates, a toast store
+(the sink is wired in 6.8), holding a scrolled grid still while an agent's change arrives
+(ADR-0016's origins are passed through, unused).
+
 ### Task 6.8: Fixture catalog and the app gate
 
 A Rust test helper (in `lodestash-engine`, `#[cfg(feature = "fixtures")]` or a small bin in

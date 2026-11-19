@@ -464,6 +464,13 @@ web/src/
 6. **Leaves emit intents.** Asset actions (favourite, trash, restore, identify, stage, export,
    import) live in one `features/asset/actions.ts` used by card, row, menu, inspector and keymap.
 
+*As built (2026-11-19, P6 Tasks 6.6–6.7;* [plan](../plans/2026-11-16-v2-p6-web-foundation.md)*):*
+rules 1, 2 and 5 are `web/src/api/client.ts` (`ApiError`, `policyFor` — plus `none` for a call the
+caller aborted), `web/src/data/query.svelte.ts` (sequence + generation guards, a write's generation
+as a floor) and `web/src/data/mutations.ts`; `scripts/design/check-imports.mjs` enforces "never
+fetch" in `bun run web:check`. Beside §9.1's files: `api/wire.ts` (the input-to-request rule),
+`data/live.ts` (the feed bound to the cache), and one `data/resources.ts`.
+
 ### 9.3 Component library
 
 Primitives: Button (primary, secondary, ghost, danger, link × sizes), IconButton, ToggleButton,
