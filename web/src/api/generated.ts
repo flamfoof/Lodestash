@@ -40,6 +40,12 @@ export interface AssetDetail {
   abs_path?: string | null;
   /** The named collections it is in. */
   collection_ids: number[];
+  /**
+   * Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and
+   * has no file of its own. Absent when Delete is offered; the delete itself still checks the
+   * file where it is at that moment.
+   */
+  delete_blocked?: string | null;
   dependencies: Dependencies;
   description?: string | null;
   favorite: boolean;
@@ -121,6 +127,12 @@ export interface AssetStats {
 
 /** One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions). */
 export interface AssetSummary {
+  /**
+   * Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and
+   * has no file of its own. Absent when Delete is offered; the delete itself still checks the
+   * file where it is at that moment.
+   */
+  delete_blocked?: string | null;
   favorite: boolean;
   file_url: string;
   /** The primary file's extension, lowercased. */
@@ -171,10 +183,63 @@ export interface Closure {
   missing: number;
 }
 
+/** One collection by id — `delete_collection`. */
+export interface CollectionArgs {
+  collection_id: number;
+}
+
 /** `collection_add` / `collection_remove`. */
 export interface CollectionAssetsArgs {
   asset_ids: number[];
   collection_id: number;
+}
+
+/** One collection. */
+export interface CollectionCard {
+  /** Live members: a removed asset is not counted. */
+  asset_count: number;
+  id: number;
+  /** The active project's staging tray, listed so a client can render it apart (ADR-0010). */
+  is_staging: boolean;
+  name: string;
+  /** The first members in the order they were added, five at most. */
+  preview: CollectionThumb[];
+}
+
+/** `create_collection`'s answer: a write's answer, and the collection it made. */
+export interface CollectionCreated {
+  changed: number;
+  gen: number;
+  /** The new collection's id. */
+  id: number;
+  /** Its name as stored (trimmed). */
+  name: string;
+  /** What `undo` takes to remove the collection again. */
+  op_id?: number | null;
+}
+
+/** `list_collections`. */
+export interface CollectionList {
+  collections: CollectionCard[];
+}
+
+/** One member of a collection, as a card's thumb strip draws it. */
+export interface CollectionThumb {
+  id: number;
+  /** model_3d | texture | audio | image | sprite | material | font. */
+  media_type: string;
+  name: string;
+  /**
+   * The thumbnail's URL; `null` when there is nothing to draw (a sound, a font, a model with
+   * no traced preview yet).
+   */
+  preview_url?: string | null;
+}
+
+/** `create_collection`. */
+export interface CreateCollectionArgs {
+  /** 1–80 characters once trimmed; not the name of another collection (case is ignored). */
+  name: string;
 }
 
 /** `delete_asset_files`' answer. */
@@ -523,6 +588,13 @@ export interface RegisterProjectArgs {
   unity_version?: string | null;
 }
 
+/** `rename_collection`. */
+export interface RenameCollectionArgs {
+  collection_id: number;
+  /** As `create_collection`'s. */
+  name: string;
+}
+
 /** `search_assets` and `semantic_search` — the text, a limit and the §8.1 scope. */
 export interface SearchArgs {
   /** Maximum results (default 50, maximum 500). */
@@ -814,8 +886,8 @@ export interface Operations {
   add_tag: { input: AddTagArgs; output: unknown };
   /** Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Never confirms an asset. */
   write_tags: { input: TagBatchRequest; output: unknown };
-  /** List the user's collections (and the active project's staging tray, flagged is_staging). */
-  list_collections: { input: NoInput; output: unknown };
+  /** List the user's collections (and the active project's staging tray, flagged is_staging), each with its live member count and its first few members. */
+  list_collections: { input: NoInput; output: CollectionList };
   /** Run the deterministic mapping engine over one taxonomy, writing category assignments. Mutating. */
   apply_mapping: { input: MappingArgs; output: unknown };
   /** Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status. */
@@ -922,6 +994,12 @@ export interface Operations {
   update_ui_prefs: { input: UiPrefsPatch; output: UiPrefs };
   /** Open an http or https link in the person's browser. */
   open_external: { input: OpenUrlArgs; output: Done };
+  /** Create a named collection; answers its id. Undoable. */
+  create_collection: { input: CreateCollectionArgs; output: CollectionCreated };
+  /** Rename a collection. */
+  rename_collection: { input: RenameCollectionArgs; output: WriteAnswer };
+  /** Delete a collection and its memberships; the assets are untouched. */
+  delete_collection: { input: CollectionArgs; output: WriteAnswer };
 }
 
 export type OperationName = keyof Operations;
@@ -1007,4 +1085,7 @@ export const OPERATIONS = {
   get_ui_prefs: { method: "GET", path: "/v1/ui-prefs", audience: "ui", effect: "read", bytes: false },
   update_ui_prefs: { method: "PUT", path: "/v1/ui-prefs", audience: "ui", effect: "write", bytes: false },
   open_external: { method: "POST", path: "/v1/system/open-url", audience: "ui", effect: "read", bytes: false },
+  create_collection: { method: "POST", path: "/v1/collections", audience: "ui", effect: "write", bytes: false },
+  rename_collection: { method: "PUT", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },
+  delete_collection: { method: "DELETE", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;

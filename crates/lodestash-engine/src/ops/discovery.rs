@@ -546,31 +546,6 @@ impl Engine {
         Ok(json!({ "tags": tags }))
     }
 
-    /// `list_collections` — the named collections plus the active project's staging tray,
-    /// flagged so a client can render it apart (ADR-0010).
-    pub(crate) fn collections(&self) -> Result<Value, ApiError> {
-        self.with_reader(|cat| {
-            let mut rows: Vec<Value> = cat
-                .list_collections()
-                .map_err(core_err)?
-                .into_iter()
-                .map(|r| {
-                    json!({
-                        "id": r.id, "name": r.name, "is_staging": false,
-                        "asset_count": r.asset_count,
-                    })
-                })
-                .collect();
-            if let Some(tray) = cat.active_staging_tray_id().map_err(core_err)? {
-                let count = cat.collection_members(tray).map_err(core_err)?.len();
-                rows.push(json!({
-                    "id": tray, "name": "Staging", "is_staging": true, "asset_count": count,
-                }));
-            }
-            Ok(json!({ "collections": rows }))
-        })
-    }
-
     /// `list_packages` (ENGINE-API §3 `Package`).
     pub(crate) fn packages(&self) -> Result<Value, ApiError> {
         let rows = self.with_reader(|cat| cat.list_packages().map_err(core_err))?;

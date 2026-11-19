@@ -88,6 +88,11 @@ pub struct AssetSummary {
     pub trashed: bool,
     /// The bytes are still inside a `.unitypackage`.
     pub in_pack: bool,
+    /// Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and
+    /// has no file of its own. Absent when Delete is offered; the delete itself still checks the
+    /// file where it is at that moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_blocked: Option<String>,
 }
 
 /// The licence that applies: the asset's own, else its pack's (DATA-MODEL §9).

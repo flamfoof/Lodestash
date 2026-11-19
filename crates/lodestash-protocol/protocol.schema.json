@@ -671,11 +671,91 @@
       "method": "GET",
       "name": "list_collections",
       "output": {
+        "$defs": {
+          "CollectionCard": {
+            "description": "One collection.",
+            "properties": {
+              "asset_count": {
+                "description": "Live members: a removed asset is not counted.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "is_staging": {
+                "description": "The active project's staging tray, listed so a client can render it apart (ADR-0010).",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "preview": {
+                "description": "The first members in the order they were added, five at most.",
+                "items": {
+                  "$ref": "#/$defs/CollectionThumb"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "is_staging",
+              "asset_count",
+              "preview"
+            ],
+            "type": "object"
+          },
+          "CollectionThumb": {
+            "description": "One member of a collection, as a card's thumb strip draws it.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "media_type": {
+                "description": "model_3d | texture | audio | image | sprite | material | font.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "preview_url": {
+                "description": "The thumbnail's URL; `null` when there is nothing to draw (a sound, a font, a model with\nno traced preview yet).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "media_type"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`list_collections`.",
+        "properties": {
+          "collections": {
+            "items": {
+              "$ref": "#/$defs/CollectionCard"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "collections"
+        ],
+        "title": "CollectionList",
+        "type": "object"
       },
       "path": "/v1/collections",
-      "summary": "List the user's collections (and the active project's staging tray, flagged is_staging)."
+      "summary": "List the user's collections (and the active project's staging tray, flagged is_staging), each with its live member count and its first few members."
     },
     {
       "audience": "agent",
@@ -1559,6 +1639,13 @@
           "AssetSummary": {
             "description": "One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions).",
             "properties": {
+              "delete_blocked": {
+                "description": "Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and\nhas no file of its own. Absent when Delete is offered; the delete itself still checks the\nfile where it is at that moment.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "favorite": {
                 "type": "boolean"
               },
@@ -2211,6 +2298,13 @@
             },
             "type": "array"
           },
+          "delete_blocked": {
+            "description": "Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and\nhas no file of its own. Absent when Delete is offered; the delete itself still checks the\nfile where it is at that moment.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "dependencies": {
             "$ref": "#/$defs/Dependencies"
           },
@@ -2406,6 +2500,13 @@
           "AssetSummary": {
             "description": "One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions).",
             "properties": {
+              "delete_blocked": {
+                "description": "Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and\nhas no file of its own. Absent when Delete is offered; the delete itself still checks the\nfile where it is at that moment.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "favorite": {
                 "type": "boolean"
               },
@@ -4904,6 +5005,188 @@
       },
       "path": "/v1/system/open-url",
       "summary": "Open an http or https link in the person's browser."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`create_collection`.",
+        "properties": {
+          "name": {
+            "description": "1–80 characters once trimmed; not the name of another collection (case is ignored).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateCollectionArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "create_collection",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`create_collection`'s answer: a write's answer, and the collection it made.",
+        "properties": {
+          "changed": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "The new collection's id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Its name as stored (trimmed).",
+            "type": "string"
+          },
+          "op_id": {
+            "description": "What `undo` takes to remove the collection again.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen",
+          "id",
+          "name"
+        ],
+        "title": "CollectionCreated",
+        "type": "object"
+      },
+      "path": "/v1/collections",
+      "summary": "Create a named collection; answers its id. Undoable."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`rename_collection`.",
+        "properties": {
+          "collection_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "As `create_collection`'s.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection_id",
+          "name"
+        ],
+        "title": "RenameCollectionArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "rename_collection",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/collections/{collection_id}",
+      "summary": "Rename a collection."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One collection by id — `delete_collection`.",
+        "properties": {
+          "collection_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "collection_id"
+        ],
+        "title": "CollectionArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete_collection",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/collections/{collection_id}",
+      "summary": "Delete a collection and its memberships; the assets are untouched."
     }
   ],
   "title": "Lodestash protocol"

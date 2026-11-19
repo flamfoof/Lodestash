@@ -1162,6 +1162,9 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 | Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project` |
 | Quick Look preview | `get_asset_preview` |
 | Jobs tray | `list_jobs`, `cancel_job` |
+| Collections | `list_collections`, `create_collection`, `rename_collection`, `delete_collection`, `collection_add` / `collection_remove`; a card's **Browse →** is `query_assets` with `collection_id` |
+| Trash | `query_assets` with `trash` (each row's `delete_blocked`), `restore_assets`, `delete_asset_files` |
+| Favorites | `query_assets` with `favorites`, `set_favorite` |
 | View preferences (inspector width, layout, grid size, sort) | `get_ui_prefs`, `update_ui_prefs` |
 | A link that leaves the app (licence, docs) | `open_external` |
 

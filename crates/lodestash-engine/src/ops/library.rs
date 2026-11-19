@@ -123,7 +123,7 @@ fn decode_cursor(cursor: &str, sig: &str) -> Result<SortPosition, ApiError> {
 }
 
 /// The thumbnail URL a card draws, or `None` when it draws something else.
-fn preview_url(item: &GridItem) -> Option<String> {
+pub(super) fn preview_url(item: &GridItem) -> Option<String> {
     match item.media_type.as_str() {
         "audio" | "font" => None,
         "model_3d" if !item.has_preview => None,
@@ -233,7 +233,18 @@ impl Engine {
                 .collect(),
             trashed: item.is_some_and(|(_, trashed)| trashed),
             in_pack: item.is_some_and(|(i, _)| i.in_pack),
+            delete_blocked: self.delete_blocked(lib, row.id),
         }
+    }
+
+    /// Why Delete would refuse `id` before it looks at the disk: the asset has no file of its
+    /// own — it is inside an archive, or it is a pack's extracted copy in the workspace. The
+    /// writer's fence (`writer::deletable`) says the same sentence and decides.
+    fn delete_blocked(&self, lib: &Library, id: i64) -> Option<String> {
+        let own_file = lib
+            .asset_path(id)
+            .is_some_and(|p| !p.starts_with(&self.config().workspace_dir));
+        (!own_file).then(|| crate::writer::IN_PACKAGE.to_string())
     }
 
     /// `query_assets`.

@@ -192,6 +192,11 @@ pub enum Op {
     DeleteCollection {
         id: i64,
     },
+    /// Rename a collection (UI-SPEC §6). A staging tray is refused.
+    RenameCollection {
+        id: i64,
+        name: String,
+    },
     /// Pin/unpin a `.unitypackage` as a library (FEATURES §5.4) — pinned packs surface in the
     /// sidebar's LIBRARIES facet and get the "Add all to project" affordance.
     SetPackagePinned {
@@ -1894,14 +1899,23 @@ fn run(
             let id = catalog
                 .create_collection(&name)
                 .map_err(|e| e.to_string())?;
-            catalog
+            let op_id = catalog
                 .record_collection_create_op(id, &name)
                 .map_err(|e| e.to_string())?;
             Ok(WriteResult {
                 changed: 1,
+                op_id: Some(op_id),
                 ..Default::default()
             })
         }
+
+        Op::RenameCollection { id, name } => catalog
+            .rename_collection(id, &name)
+            .map(|_| WriteResult {
+                changed: 1,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
 
         Op::DeleteCollection { id } => catalog
             .delete_collection(id)
@@ -2922,13 +2936,16 @@ fn sync_source_exclude_to_config(
 /// `false` for an **in-pack** asset — it has no file of its own, and its `abs_path` would be the
 /// `.unitypackage` holding hundreds of other assets — and `false` for anything outside every
 /// source root the user opened (or the workspace this app owns).
+/// Why an asset inside a package is not deleted (ADR-0027). The UI's summaries carry the same
+/// sentence (`AssetSummary.delete_blocked`).
+pub(crate) const IN_PACKAGE: &str =
+    "this asset lives inside a package and has no file of its own — Remove it instead";
+
 fn deletable<'a>(
     t: &'a Target,
     roots: &[PathBuf],
     workspace: Option<&Path>,
 ) -> Result<&'a Path, String> {
-    const IN_PACKAGE: &str =
-        "this asset lives inside a package and has no file of its own — Remove it instead";
     let Some(path) = t.abs_path.as_deref() else {
         return Err(IN_PACKAGE.into());
     };

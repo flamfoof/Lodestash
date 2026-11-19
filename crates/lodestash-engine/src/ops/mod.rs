@@ -18,6 +18,7 @@
 //! origin (ADR-0016). The per-tool allow-list is the adapter's (it gates a request before it
 //! reaches the engine).
 
+mod collections;
 mod discovery;
 mod export;
 mod files;
@@ -479,7 +480,7 @@ impl Operations for Engine {
         self.request_tag_batch(caller, input).map(|k| k.to_json())
     }
 
-    fn list_collections(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+    fn list_collections(&self, _: &Caller, _: NoInput) -> Result<CollectionList, ApiError> {
         self.collections()
     }
 
@@ -748,5 +749,31 @@ impl Operations for Engine {
 
     fn open_external(&self, _: &Caller, input: OpenUrlArgs) -> Result<Done, ApiError> {
         self.open_link(&input.url)
+    }
+
+    // Collections (slice 2, `collections.rs`).
+
+    fn create_collection(
+        &self,
+        _: &Caller,
+        input: CreateCollectionArgs,
+    ) -> Result<CollectionCreated, ApiError> {
+        self.create_collection(&input.name)
+    }
+
+    fn rename_collection(
+        &self,
+        _: &Caller,
+        input: RenameCollectionArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.rename_collection(input)
+    }
+
+    fn delete_collection(
+        &self,
+        _: &Caller,
+        input: CollectionArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.delete_collection(input.collection_id)
     }
 }

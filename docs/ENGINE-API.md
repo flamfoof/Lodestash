@@ -191,7 +191,7 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 | `list_tags` | `GET /v1/tags?prefix=` | tags + counts |
 | `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
 | `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3) |
-| `list_collections` | `GET /v1/collections` | incl. the staging collection (§staging) |
+| `list_collections` | `GET /v1/collections` | typed: `{collections: [{id, name, is_staging, asset_count, preview}]}` — the named collections by name, then the active staging tray (`is_staging`); `asset_count` is live members; `preview` is the first five members in the order added (`id`, `name`, `media_type`, `preview_url`) |
 | `apply_mapping` | `POST /v1/mapping/apply` | *mutating*; `{taxonomy_id}` — the whole taxonomy; there is no narrower scope |
 | `identify_asset` | `POST /v1/identify` | *long-running* → `job_id`; `{asset_ids}` — every tier the appraisal plan has for each asset (ADR-0026); a caller does not pick tiers |
 | `suggest_tags` | `GET /v1/assets/{id}/suggest-tags` | read-only tag proposals + confidences |
@@ -227,6 +227,9 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `delete_asset_files` | `POST /v1/assets/delete-files` | the UI's **Delete**: `{asset_ids, confirmed_paths}` → each file to the recycle bin, never unlinked; per file `deleted`/`refused`/`failed` with the reason; not undoable; never an agent operation (ADR-0027, DATA-MODEL §9) |
 | `tag_assets` / `untag_assets` | `POST /v1/tags/assign` / `…/unassign` | one tag on many assets, as the person (`manual`); undoable |
 | `collection_add` / `collection_remove` | `POST /v1/collections/{collection_id}/add` / `…/remove` | `{asset_ids}` |
+| `create_collection` | `POST /v1/collections` | `{name}` → `{op_id, changed, gen, id, name}`; the name is trimmed, 1–80 characters (`422 invalid`) and not another collection's, case ignored (`409 conflict`); undoable by its `op_id` |
+| `rename_collection` | `PUT /v1/collections/{collection_id}` | `{name}`, the same rule; an unknown id is `404`, a staging tray `422` |
+| `delete_collection` | `DELETE /v1/collections/{collection_id}` | the collection and its memberships; assets untouched; an unknown id is `404`, a staging tray `422`; not undoable |
 | `ignore_link` / `restore_link` | `POST /v1/links/{link_id}/ignore` / `…/restore` | one dependency edge |
 | `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |
 | `update_project` | `PUT /v1/projects/{project_id}` | `{color?, dest_subfolder?}` (`""` clears) → the project |
@@ -417,7 +420,10 @@ plus `source_id`, `package_id`, `package.publisher`, `size_bytes`, `stats` (`tri
 `height`, `duration_s` — absent when not known), `favorite`, `staged`, `trashed`, `in_pack` and
 `imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source` and `model_id`,
 and its `preview_url` is the grid thumbnail (`/thumb`; `null` for a sound or a model with no
-traced preview). The UI's `AssetDetail` adds `description`, `license: {name, url}`,
+traced preview). `delete_blocked` is present only when Delete would refuse the asset before
+looking at the disk — it is inside a package and has no file of its own — and carries the
+sentence `delete_asset_files` answers; the Trash screen is `query_assets` with `trash`, and reads
+it to leave **Delete file…** off a row (UI-SPEC §7). The UI's `AssetDetail` adds `description`, `license: {name, url}`,
 `dependencies`, `library: {id, name}`, `links: [{id, kind, source, state, same_pack, asset_id,
 name, declared_path, outbound}]`, `collection_ids` and `abs_path`. The agent operations' answers
 are unchanged — the §3 shape plus §8.1's additions — and keep their own fields.

@@ -63,6 +63,8 @@ json_answers!(
     Done,
     Jobs,
     UiPrefs,
+    CollectionList,
+    CollectionCreated,
 );
 
 /// Who an operation is for.
@@ -241,8 +243,9 @@ operations! {
          a job in state 'awaiting_approval' until the desktop owner approves (poll \
          get_job_status); retrying the same request_id and body returns the original result. \
          Never confirms an asset.";
-    list_collections: GET "/v1/collections" (NoInput) -> Value, Agent, Read,
-        "List the user's collections (and the active project's staging tray, flagged is_staging).";
+    list_collections: GET "/v1/collections" (NoInput) -> CollectionList, Agent, Read,
+        "List the user's collections (and the active project's staging tray, flagged is_staging), \
+         each with its live member count and its first few members.";
     apply_mapping: POST "/v1/mapping/apply" (MappingArgs) -> Value, Agent, Write,
         "Run the deterministic mapping engine over one taxonomy, writing category assignments. \
          Mutating.";
@@ -375,6 +378,13 @@ operations! {
         "Change the view preferences named, and no others; answers what is stored.";
     open_external: POST "/v1/system/open-url" (OpenUrlArgs) -> Done, Ui, Read,
         "Open an http or https link in the person's browser.";
+
+    create_collection: POST "/v1/collections" (CreateCollectionArgs) -> CollectionCreated, Ui, Write,
+        "Create a named collection; answers its id. Undoable.";
+    rename_collection: PUT "/v1/collections/{collection_id}" (RenameCollectionArgs) -> WriteAnswer, Ui, Write,
+        "Rename a collection.";
+    delete_collection: DELETE "/v1/collections/{collection_id}" (CollectionArgs) -> WriteAnswer, Ui, Write,
+        "Delete a collection and its memberships; the assets are untouched.";
 }
 
 #[cfg(test)]

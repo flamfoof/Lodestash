@@ -6546,6 +6546,9 @@ fn fts_match_query(query: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" "))
 }
 
+/// The longest name a collection may have, in characters.
+pub const COLLECTION_NAME_MAX: usize = 80;
+
 /// One row of the Collections screen (DATA-MODEL §9): a pinned loadout and its live member
 /// count. The staging tray (`is_staging = 1`) is the shortlist and never appears here.
 #[derive(Debug, Clone, serde::Serialize)]

@@ -10,6 +10,7 @@
 //!   `with_dependencies`); a limit's default and cap belong to the operation, because they come as a
 //!   pair and differ per operation.
 
+mod collections;
 mod common;
 mod discovery;
 mod frame;
@@ -19,6 +20,10 @@ mod projects;
 mod settings;
 mod tags;
 
+pub use collections::{
+    CollectionArgs, CollectionCard, CollectionCreated, CollectionList, CollectionThumb,
+    CreateCollectionArgs, RenameCollectionArgs,
+};
 pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs};
 pub use discovery::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs, SimilarArgs};
 pub use frame::{
