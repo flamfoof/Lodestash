@@ -70,10 +70,26 @@ client. Startup sequence:
    `Origin` checks in §4 are what stand between that and a hostile local process.
 3. The plugin reads `engine.json`, then sends every request with
    `Authorization: Bearer <token>` and a loopback `Origin`/`Host`.
-4. The server **validates token + `Origin`/host** on every request:
-   - missing/!= token → **`401 Unauthorized`**;
-   - non-loopback `Origin`/`Host` → **`403 Forbidden`** (blocks other local processes and
-     DNS-rebinding-style attacks).
+4. The server **validates `Host`, `Origin` and the caller** on every request (as built, v2 plan
+   Task 3.2, `crates/lodestash-api/src/auth.rs`):
+   - `Host` other than `127.0.0.1:<port>` or `localhost:<port>` — another name that resolves
+     here (DNS rebinding), another port, none — → **`421 misdirected_request`**;
+   - an `Origin` that is not this server's own origin as the request addressed it
+     (`http://<Host>`) → **`403 forbidden_origin`**;
+   - then, on `/v1`: `Authorization: Bearer <token>` is an **agent**; a bearer that is not the
+     token is **`401 unauthorized`** whatever else is sent. Without one, the UI's session cookie
+     is **the person**; with neither, `401`. A cookie-authenticated request other than GET/HEAD
+     must carry a (same-origin) `Origin`, else `403 forbidden_origin` (CSRF). Token, code and
+     session comparisons are constant-time in the secret's length.
+
+   **The UI's session.** The app mints a one-time code in-process (`ServerState::mint_ui_code`:
+   60 s, single use — redeeming spends it, valid or not) and opens `GET /session?code=<code>`,
+   which answers `303` to `/` with `Set-Cookie: lodestash_session=<244 random bits>; HttpOnly;
+   SameSite=Strict; Path=/` (no `Max-Age`: good until the app exits), or `401 unauthorized` for a
+   code that is unknown, used or expired. The cookie is never in a response body or a log line.
+   **The person is not an agent:** no tool switch (§8.4) and no approval gate (§2) applies to a
+   cookie caller, and bytes are theirs without `mcp_bytes_enabled`; the UI's own operations
+   (`Audience::Ui`) refuse a bearer caller, **`403 denied`**.
 
 > The GUI can also **display** the token/port for a manual paste flow when a plugin can't read the
 > file (sandboxed editors, remote-ish setups). The stdio MCP server opens no network surface of its
@@ -119,6 +135,7 @@ Each row is the **same core operation** as the matching MCP tool in
 | `get_job_status` | `GET /v1/jobs/{id}` | progress/result for long ops |
 | `cancel_job` | `POST /v1/jobs/{id}/cancel` | idempotent; job flips to `cancelled` |
 | `get_server_info` | `GET /v1/server-info` | app + schema + API version |
+| — (UI) `dismiss_config_recovered` | `POST /v1/status/dismiss-config-recovered` | the person has seen that the config was reset; answers the engine status. The UI session only (§1) |
 
 `export` vs `import`: **`/v1/export`** writes a dependency closure to an arbitrary sandboxed path (no
 editor needed); **`/v1/import`** routes into the **currently open** Unity project and triggers an
@@ -281,8 +298,8 @@ has stopped — a job whose work cannot be interrupted finishes as `done`.
   **The status is the code's** (v2 plan Task 3.1): the engine answers an `ApiError` (`code`,
   `message`, optional `detail`) and the router maps the code to its status
   (`routes::status_for`) — the codes here and in §8.4, plus `invalid_request`/`write_failed`
-  (400), `stage_failed` (409), `ai_unavailable` (501), `unsupported_media_type` (415) and
-  `internal` (500). The envelope always carries `detail` (`""` when there is none). **A malformed
+  (400), `denied` (403, §1), `stage_failed` (409), `misdirected_request` (421, §1),
+  `ai_unavailable` (501), `unsupported_media_type` (415) and `internal` (500). The envelope always carries `detail` (`""` when there is none). **A malformed
   request** — a field missing or of the wrong type, an unknown field where the input refuses one,
   a path parameter that is not a number — is `400 invalid_argument` before the engine sees it; it
   used to be axum's plain-text 400/422 for some routes. **A writer refusal** answers by its kind:

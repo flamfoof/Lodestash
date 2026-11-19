@@ -265,6 +265,10 @@ operations! {
     asset_file: GET "/v1/assets/{id}/file" (AssetArgs) -> FileAnswer, Engine, Read,
         "An asset's source bytes — an in-pack payload pulled and verified — when this catalog \
          releases bytes. The target of an MCP resource link and of the plugin's file URLs.";
+
+    dismiss_config_recovered: POST "/v1/status/dismiss-config-recovered" (NoInput) -> Value, Ui, Write,
+        "The person has seen that their unreadable config was set aside and the app started on \
+         defaults; stop reporting it. Answers the engine's status.";
 }
 
 #[cfg(test)]

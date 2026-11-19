@@ -1,0 +1,146 @@
+//! Who is calling, and whether the request may be answered at all (v2 spec §6, plan Task 3.2,
+//! ADR-0024: the boundary fails closed).
+//!
+//! **Every request** ([`request_checks`]):
+//! - `Host` must name this server as a browser on this machine reaches it — `127.0.0.1:<port>`
+//!   or `localhost:<port>` — or the answer is `421 misdirected_request`. A page on another site
+//!   that rebinds its own name to 127.0.0.1 sends *its* name as the Host and is refused here (DNS
+//!   rebinding). With no port bound yet, nothing is answered.
+//! - An `Origin`, when one is sent, must be this server's own origin as the request addressed it
+//!   (`http://<Host>`), or the answer is `403 forbidden_origin`.
+//!
+//! **Every `/v1` request** ([`authenticate`]), then:
+//! - `Authorization: Bearer <engine.json token>` is an **agent** (`Caller::Agent`). A bearer that
+//!   is not the token is `401`, whatever else the request carries.
+//! - Otherwise the session cookie is **the person** (`Caller::Ui`).
+//! - Otherwise `401 unauthorized`.
+//! - A cookie-authenticated request that is not a GET or HEAD must carry an `Origin` (CSRF): a
+//!   browser sends one on every such request a page of ours makes, so its absence is refused,
+//!   `403 forbidden_origin`. (`SameSite=Strict` already keeps other sites' requests from carrying
+//!   the cookie; this is the second lock.)
+//!
+//! `GET /session?code=` ([`exchange`]) is the one route without a caller: it is how the person
+//! becomes one.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::extract::{Query, Request, State};
+use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use lodestash_protocol::{ApiError, Caller};
+use serde_json::json;
+
+use crate::routes::envelope;
+use crate::session::{cookie_of, set_cookie};
+use crate::ServerState;
+
+type Shared = Arc<ServerState>;
+
+/// The authority the request addressed: the `Host` header, or an HTTP/2 request's `:authority`.
+fn authority(req: &Request) -> Option<String> {
+    req.headers()
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+        .or_else(|| req.uri().authority().map(|a| a.to_string()))
+        .map(|a| a.to_ascii_lowercase())
+}
+
+/// `Host` names this server; any `Origin` is its own.
+pub(crate) async fn request_checks(State(st): State<Shared>, req: Request, next: Next) -> Response {
+    let host = authority(&req);
+    let ours = st.port().is_some_and(|port| {
+        host.as_deref()
+            .is_some_and(|h| h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}"))
+    });
+    if !ours {
+        return envelope(
+            ApiError::new(
+                "misdirected_request",
+                "This server answers only requests addressed to it on this machine.",
+            )
+            .with_detail(json!("Use http://127.0.0.1:<port> from engine.json.")),
+        );
+    }
+    if let Some(origin) = req.headers().get(header::ORIGIN) {
+        let same = origin
+            .to_str()
+            .ok()
+            .map(str::to_ascii_lowercase)
+            .zip(host)
+            .is_some_and(|(origin, host)| origin == format!("http://{host}"));
+        if !same {
+            return envelope(ApiError::new(
+                "forbidden_origin",
+                "Requests must come from this server's own origin.",
+            ));
+        }
+    }
+    next.run(req).await
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+}
+
+/// Establish the caller, or refuse.
+pub(crate) async fn authenticate(
+    State(st): State<Shared>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let unauthorized = || {
+        envelope(
+            ApiError::new("unauthorized", "Missing or invalid credentials.")
+                .with_detail(json!("Send the bearer token from engine.json.")),
+        )
+    };
+    let caller = match bearer(req.headers()) {
+        Some(token) if st.token_matches(token) => Caller::Agent,
+        Some(_) => return unauthorized(),
+        None => match cookie_of(req.headers()) {
+            Some(session) if st.sessions().knows(&session) => Caller::Ui,
+            _ => return unauthorized(),
+        },
+    };
+    let safe = matches!(*req.method(), Method::GET | Method::HEAD);
+    if matches!(caller, Caller::Ui) && !safe && !req.headers().contains_key(header::ORIGIN) {
+        return envelope(ApiError::new(
+            "forbidden_origin",
+            "A request made with the session cookie must say which origin sent it.",
+        ));
+    }
+    req.extensions_mut().insert(caller);
+    next.run(req).await
+}
+
+/// `GET /session?code=` — spend a one-time code for the session cookie, then go to the UI.
+pub(crate) async fn exchange(
+    State(st): State<Shared>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
+    let Some(session) = query.get("code").and_then(|c| st.sessions().redeem(c)) else {
+        return envelope(
+            ApiError::new(
+                "unauthorized",
+                "This sign-in link is unknown, already used or expired.",
+            )
+            .with_detail(json!("Open Lodestash again for a new one.")),
+        );
+    };
+    (
+        StatusCode::SEE_OTHER,
+        [
+            (header::LOCATION, "/".to_string()),
+            (header::SET_COOKIE, set_cookie(&session)),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (header::REFERRER_POLICY, "no-referrer".to_string()),
+        ],
+    )
+        .into_response()
+}

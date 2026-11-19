@@ -7,12 +7,16 @@
 //! owns: who is calling (the bearer token today), the per-tool allow-list view, and turning an
 //! answer or an `ApiError` into a response.
 
+mod auth;
 pub mod handshake;
 pub mod routes;
+mod session;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use lodestash_engine::Engine;
+
+pub use session::{CODE_LIFETIME, COOKIE};
 
 pub use handshake::{handshake_path, remove_handshake, write_handshake, Handshake};
 pub use routes::router;
@@ -20,13 +24,18 @@ pub use routes::router;
 /// Every agent-facing operation by MCP tool name: the catalog's `Agent` operations.
 pub use lodestash_engine::config::agent_tool_names;
 
-/// What the adapter keeps: the engine it serves and the credentials it checks. Everything the
+/// What the adapter keeps: the engine it serves and the credentials it checks — the bearer token,
+/// the UI's sign-in codes and sessions, and the port its `Host` check expects. Everything the
 /// operations remember between calls — the approval gate, the import queue, the limiter — is the
 /// engine's.
 pub struct ServerState {
     engine: Engine,
     /// The per-session bearer token (ENGINE-API §1) an agent caller presents.
     token: String,
+    /// The UI's one-time codes and the sessions they became.
+    sessions: session::Sessions,
+    /// The port this state is served on — `Host` must name it. Unset, nothing is answered.
+    port: OnceLock<u16>,
 }
 
 impl ServerState {
@@ -34,11 +43,44 @@ impl ServerState {
         Self {
             engine,
             token: new_token(),
+            sessions: session::Sessions::default(),
+            port: OnceLock::new(),
         }
     }
 
     pub fn token(&self) -> &str {
         &self.token
+    }
+
+    /// Is `presented` the bearer token? Constant-time in the token's length.
+    pub fn token_matches(&self, presented: &str) -> bool {
+        session::same(presented.as_bytes(), self.token.as_bytes())
+    }
+
+    /// The port this state answers on. [`serve`] binds it; a caller serving the router on a
+    /// listener of its own (a test) says which. The first port bound stays.
+    pub fn bind_port(&self, port: u16) {
+        let _ = self.port.set(port);
+    }
+
+    pub fn port(&self) -> Option<u16> {
+        self.port.get().copied()
+    }
+
+    /// A one-time sign-in code for the UI (60 s, single use): `GET /session?code=<it>` answers
+    /// the session cookie. Minted in-process only — no request can ask for one.
+    pub fn mint_ui_code(&self) -> String {
+        self.sessions.mint(session::CODE_LIFETIME)
+    }
+
+    #[doc(hidden)]
+    /// [`Self::mint_ui_code`] with another lifetime — how a test reaches expiry.
+    pub fn mint_ui_code_valid_for(&self, ttl: std::time::Duration) -> String {
+        self.sessions.mint(ttl)
+    }
+
+    pub(crate) fn sessions(&self) -> &session::Sessions {
+        &self.sessions
     }
 
     pub fn engine(&self) -> &Engine {
@@ -66,6 +108,7 @@ pub fn serve(state: Arc<ServerState>) -> std::io::Result<Handshake> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
+    state.bind_port(port);
     let mut handshake = Handshake::new(port, state.token());
     handshake.catalog_id = catalog_id(&state.engine);
     let path = write_handshake(&handshake)?;

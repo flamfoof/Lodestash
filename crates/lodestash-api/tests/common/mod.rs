@@ -18,7 +18,9 @@ use serde_json::Value;
 use tower::ServiceExt;
 
 pub const SETTLE: Duration = Duration::from_secs(5);
+pub const PORT: u16 = 51731;
 pub const HOST: &str = "127.0.0.1:51731";
+pub const ORIGIN: &str = "http://127.0.0.1:51731";
 
 pub struct Fixture {
     pub dir: tempfile::TempDir,
@@ -47,6 +49,7 @@ impl Fixture {
         let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
         assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
         let state = Arc::new(ServerState::new(engine.clone()));
+        state.bind_port(PORT);
         Fixture {
             dir,
             cfg,

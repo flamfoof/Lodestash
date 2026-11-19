@@ -27,3 +27,5 @@ tempfile = { workspace = true }
 # Fixtures only: a test seeds a catalog file before the engine opens it.
 lodestash-core = { workspace = true }
 rusqlite = { workspace = true }
+# One test captures every log line to prove no credential is in one.
+tracing-subscriber = { workspace = true }

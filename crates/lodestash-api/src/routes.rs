@@ -30,7 +30,7 @@ use std::sync::Arc;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
-use axum::middleware::{from_fn_with_state, Next};
+use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{on, MethodFilter, MethodRouter};
 use axum::{Json, Router};
@@ -48,9 +48,24 @@ type Shared = Arc<ServerState>;
 /// (ENGINE-API §8.3); this bound is the adapter's, so a body is never read without one.
 pub const MAX_BODY: usize = 2 << 20;
 
-/// The `/v1/` surface: every operation in the catalog, behind [`guard`]. There is no
-/// unauthenticated route, not even `server-info` (a probe should not learn the schema version).
+/// The server: every operation in the catalog under `/v1`, behind the caller check
+/// (`auth::authenticate`) — there is no unauthenticated operation, not even `server-info` — and
+/// `GET /session`, where the UI signs in. Every request, both, passes the `Host`/`Origin` checks
+/// first (`auth::request_checks`).
 pub fn router(state: Shared) -> Router {
+    Router::new()
+        .route("/session", axum::routing::get(crate::auth::exchange))
+        .merge(operations().layer(from_fn_with_state(state.clone(), crate::auth::authenticate)))
+        .layer(from_fn_with_state(
+            state.clone(),
+            crate::auth::request_checks,
+        ))
+        .with_state(state)
+}
+
+/// One route per catalog address, and a fallback that answers an unknown path with the envelope
+/// (only to a caller that passed the check — a probe learns nothing from 404 vs 401).
+fn operations() -> Router<Shared> {
     // Route templates name their parameters after the input field they fill, so two routes can
     // name the same position differently (`/v1/assets/{id}/…`, `/v1/assets/{asset_id}/tags`) —
     // which axum refuses. Each is registered with positional names instead; the handler maps
@@ -91,9 +106,7 @@ pub fn router(state: Shared) -> Router {
         }
         router = router.route(&path, methods);
     }
-    router
-        .layer(from_fn_with_state(state.clone(), guard))
-        .with_state(state)
+    router.fallback(|| async { envelope(ApiError::new(codes::NOT_FOUND, "No such route.")) })
 }
 
 /// `/v1/jobs/{job_id}` → `/v1/jobs/{p2}`: each parameter named by its position.
@@ -193,7 +206,11 @@ async fn handle(st: Shared, candidates: Arc<[&'static OpSpec]>, req: Request) ->
     match answer {
         Ok(body) if op.bytes => file(body).await,
         Ok(body) => (success(op, &body), Json(body)).into_response(),
-        Err(e) => envelope(e),
+        Err(e) => {
+            // The operation and the code — never the request's headers, which carry credentials.
+            tracing::debug!(op = op.name, code = %e.code, "operation refused");
+            envelope(e)
+        }
     }
 }
 
@@ -201,6 +218,13 @@ async fn handle(st: Shared, candidates: Arc<[&'static OpSpec]>, req: Request) ->
 /// while its tool is switched on (UI-SPEC §11.5).
 fn refuse_caller(st: &ServerState, caller: &Caller, op: &OpSpec) -> Option<ApiError> {
     let person = matches!(caller, Caller::Ui);
+    // The UI's own operations are the person's: a bearer token is not the person.
+    if !person && op.audience == Audience::Ui {
+        return Some(ApiError::new(
+            codes::DENIED,
+            "This operation is the app's own; a bearer-token caller may not call it.",
+        ));
+    }
     if !person && op.audience == Audience::Agent && !st.allows(op.name) {
         return Some(
             ApiError::new(
@@ -414,6 +438,7 @@ pub fn status_for(code: &str) -> StatusCode {
         | "forbidden_destination"
         | "write_failed" => StatusCode::BAD_REQUEST,
         "unauthorized" => StatusCode::UNAUTHORIZED,
+        "misdirected_request" => StatusCode::MISDIRECTED_REQUEST,
         codes::DENIED
         | "forbidden_origin"
         | "tool_disabled"
@@ -452,55 +477,4 @@ pub fn envelope(e: ApiError) -> Response {
         Json(json!({ "error": { "code": e.code, "message": e.message, "detail": detail } })),
     )
         .into_response()
-}
-
-// ---------------------------------------------------------------------------------------------
-// Auth
-// ---------------------------------------------------------------------------------------------
-
-/// Token + loopback check on every request (ENGINE-API §1.4). Origin is checked *before* the
-/// token: a cross-origin browser request is refused on its origin alone.
-async fn guard(State(state): State<Shared>, mut req: Request, next: Next) -> Response {
-    if !loopback_ok(req.headers()) {
-        return envelope(ApiError::new(
-            "forbidden_origin",
-            "Requests must originate from loopback.",
-        ));
-    }
-    let ok = req
-        .headers()
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|t| t == state.token());
-    if !ok {
-        return envelope(
-            ApiError::new("unauthorized", "Missing or invalid bearer token.")
-                .with_detail(json!("Read the token from engine.json.")),
-        );
-    }
-    req.extensions_mut().insert(Caller::Agent);
-    next.run(req).await
-}
-
-/// `Host` must be loopback, and `Origin` — sent by browsers, absent from plugin calls — must be
-/// loopback when present. That pair is what blocks DNS-rebinding.
-fn loopback_ok(headers: &HeaderMap) -> bool {
-    // ponytail: map_or, not is_none_or — the workspace MSRV is 1.80.
-    let host_ok = headers
-        .get(header::HOST)
-        .and_then(|v| v.to_str().ok())
-        .map_or(true, is_loopback_authority);
-    let origin_ok = headers
-        .get(header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-        .map_or(true, |o| {
-            o.strip_prefix("http://").is_some_and(is_loopback_authority)
-        });
-    host_ok && origin_ok
-}
-
-fn is_loopback_authority(authority: &str) -> bool {
-    let host = authority.rsplit_once(':').map_or(authority, |(h, _)| h);
-    host == "127.0.0.1" || host == "localhost" || host == "[::1]" || host == "::1"
 }

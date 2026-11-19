@@ -461,6 +461,11 @@ impl Operations for Engine {
         Ok(json!({}))
     }
 
+    fn dismiss_config_recovered(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        self.dismiss_config_recovered();
+        serde_json::to_value(self.report()).map_err(|e| core_err(e.into()))
+    }
+
     fn asset_file(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
         let path = self.resolve_file(caller, input.id)?;
         Ok(FileAnswer {

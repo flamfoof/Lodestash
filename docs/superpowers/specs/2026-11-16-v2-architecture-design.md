@@ -336,6 +336,12 @@ REST paths under the same conventions.
 - **Request checks:** `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS-rebinding
   defence). Any request carrying an `Origin` header must be same-origin; requests with a cookie
   and no matching `Origin` on a non-GET method are refused (CSRF).
+  - *As built (2026-11-19, P3 Task 3.2;* `crates/lodestash-api/src/{auth,session}.rs`*):* wrong
+    `Host` is `421 misdirected_request`; a state with no bound port answers nothing. "Same-origin"
+    is exact: `Origin` must equal `http://<the request's Host>` (so `localhost` vs `127.0.0.1` is
+    cross-origin). A present-but-wrong bearer is `401` even beside a valid cookie. The code is
+    32 hex (UUID v4), the session 64 hex (two); sessions live until exit, 32 at most. The first
+    `Ui` operation is `dismiss_config_recovered`, so the bearer refusal (`403 denied`) is real.
 - **Static UI:** the built `web/dist` is embedded in release builds and read from disk in debug.
   The server sets the CSP; no inline script.
 - **Bytes:** thumbnails, previews, meshes, slot textures and files are `/v1/assets/{id}/…` routes,

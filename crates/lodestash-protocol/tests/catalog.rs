@@ -44,15 +44,19 @@ fn find_op_finds_exactly_the_declared_operations() {
     assert!(find_op("delete_everything").is_none());
 }
 
-/// Today's surface: the 27 agent tools and the three Unity-plugin routes, no `Ui` operation yet.
+/// The surface: the 27 agent tools, the three Unity-plugin routes, and the UI's own operations
+/// (P3: the first, the status notice's dismissal).
 #[test]
-fn the_catalog_is_todays_agent_surface_plus_the_plugin_routes() {
+fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
     assert_eq!(names(|o| o.audience == Audience::Agent).len(), 27);
     assert_eq!(
         names(|o| o.audience == Audience::Engine),
         BTreeSet::from(["asset_file", "import_queue", "import_queue_ack"])
     );
-    assert!(names(|o| o.audience == Audience::Ui).is_empty());
+    assert_eq!(
+        names(|o| o.audience == Audience::Ui),
+        BTreeSet::from(["dismiss_config_recovered"])
+    );
 }
 
 /// Exactly the operations today's server parks on the person's approval gate are `Gated`, and the
