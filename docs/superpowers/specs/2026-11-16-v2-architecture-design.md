@@ -113,14 +113,16 @@ to top-level `web/`: it is a client of `/v1`, not a Tauri frontend.
     `JobRegistry`, `Job`, `JobState`, `Outcome`, and the R.2 guard (`JobGuard`), which now ends
     an abandoned job as failed *with a reason*. A job has a public id (`<kind>_<uuid>`, what
     `/v1/jobs/{id}` takes) and a number (the tray's). The tray (`JobRegistry::snapshot`) and
-    `lodestash-api`'s `Jobs` are views over it; the app hands its registry to the API state
-    (`ServerState::with_jobs`). The wire keeps `error` for `failed` (`/v1` only grows). The
+    `get_job_status` (`Job::to_wire`, since Task 3.1 the engine's own operation) read it. The wire
+    keeps `error` for `failed` (`/v1` only grows). The
     registry keeps every job of the session; the tray shows the unfinished ones and the last 20.
-    **Still two records for one piece of work:** `identify_asset` and `unpack_package` open an
-    agent job, and the writer command they send opens its own (`appraise`, `extract`) — and the
-    `unpack` job is `done` when the unpack is *accepted*; the outcome is the `extract` job's.
-    Making the writer adopt the caller's job needs the command to carry it, which belongs with
-    Task 3.1 (the agent plane's domain half moving into the engine).
+    *As built (2026-11-19, P3 Task 3.1):* **one record per piece of work.** `Op::IdentifyIds` and
+    `Op::ExtractPackage` carry the caller's job, and the writer adopts it
+    (`JobRegistry::adopt`) instead of opening its own `appraise`/`extract` job — an unpack's job
+    goes through both phases (analyse, extract) and ends with the unpack's real outcome, not when
+    the command is accepted. The `unpack` kind counts toward the one-at-a-time extract gate once it
+    is `running`; queued, it does not (it would hold the gate shut against its own command). A
+    job that ends with a count and no result answers `result: {changed}`.
 - **Change bus:** the existing mark-then-publish design (ADR-0016) moves here unchanged in
   behaviour: catalog and job generations, origins, at most one publication per 250 ms. It feeds
   `/v1/events` and the read model.
@@ -187,6 +189,13 @@ with its text logged, not sent). The writer has its first typed refusal: `WriteE
 (code `conflict`), answered by Delete from disk when an asset moved after the delete was
 confirmed (`DATA-MODEL.md` §9). Every other command still refuses as `WriteError::Failed`.
 
+*As built (2026-11-19, P3 Task 3.1):* the operations answer `Result<_, ApiError>` — there is no
+separate `EngineError` type; `ApiError { code, message, detail }` is the kind-carrying error, and
+the engine builds it with `ops::core_err` (by `CoreError::kind()`, the mapping `db_err` had) and
+`ops::write_err` (`Busy`/`StillRunning` → `busy`, `Conflict` → `conflict`, `Unavailable` →
+`unavailable`, `Internal` → `internal`, its text logged; `Failed` keeps each operation's v1
+code). The router maps a code to its status in one table (`routes::status_for`).
+
 ### 4.5 Config
 
 - One `ConfigStore` in the engine; all reads go through it (no direct `AppConfig::load()`).
@@ -208,8 +217,9 @@ confirmed (`DATA-MODEL.md` §9). Every other command still refuses as `WriteErro
   flat on the wire — the sections are `#[serde(flatten)]`, so the object is the one the old
   shell's `get_settings`/`set_settings` already exchange. The secret is write-only: a read carries
   `api_key_configured: bool` and no `api_key`. Live application: `ConfigStore::on_change`
-  observers; the agent planes subscribe with `ServerState::follow_config` (allow-list, byte
-  release, agent producer), and every appraise pass reads the consent from the store when it starts.
+  observers; every appraise pass reads the consent from the store when it starts. *Since P3 Task
+  3.1* the agent surface keeps no copy at all: the allow-list, byte release and agent producer are
+  read from the store on every request.
 - *As built (boundary review, 2026-11-17;
   [ADR-0024](../../decisions/ADR-0024-the-boundary-fails-closed.md)):*
   - **What a write does not say changes nothing.** `api_key` absent, `null`, empty or blank keeps
@@ -315,6 +325,10 @@ REST paths under the same conventions.
     (`routes::operation_for`) rather than in a list of its own, and where two operations share a
     route (`GET /v1/search`) the handler asks the same function which one a request is — the
     decoded, last `mode` — so the gate and the handler cannot read one request two ways.
+    *As built (2026-11-19, P3 Task 3.1):* the router itself is derived — one handler for every
+    route, input assembled from path + query/body and read by the input schema (`ENGINE-API.md`
+    §2, "The routes are the catalog"); the engine implements `Operations`; `ServerState` holds the
+    engine, the token and the allow-list view, nothing else.
   - *UI*: the shell opens the window at `/session?code=<one-time, 60 s>`; the server exchanges it
     for an `HttpOnly; SameSite=Strict; Path=/` cookie and redirects to `/`. A UI caller is the
     human; agent approval gates do not apply to it, the destructive-action confirmations in the UI
@@ -322,6 +336,12 @@ REST paths under the same conventions.
 - **Request checks:** `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS-rebinding
   defence). Any request carrying an `Origin` header must be same-origin; requests with a cookie
   and no matching `Origin` on a non-GET method are refused (CSRF).
+  - *As built (2026-11-19, P3 Task 3.2;* `crates/lodestash-api/src/{auth,session}.rs`*):* wrong
+    `Host` is `421 misdirected_request`; a state with no bound port answers nothing. "Same-origin"
+    is exact: `Origin` must equal `http://<the request's Host>` (so `localhost` vs `127.0.0.1` is
+    cross-origin). A present-but-wrong bearer is `401` even beside a valid cookie. The code is
+    32 hex (UUID v4), the session 64 hex (two); sessions live until exit, 32 at most. The first
+    `Ui` operation is `dismiss_config_recovered`, so the bearer refusal (`403 denied`) is real.
 - **Static UI:** the built `web/dist` is embedded in release builds and read from disk in debug.
   The server sets the CSP; no inline script.
 - **Bytes:** thumbnails, previews, meshes, slot textures and files are `/v1/assets/{id}/…` routes,
@@ -330,6 +350,14 @@ REST paths under the same conventions.
   `lodestash://` scheme).
 - **Events:** `GET /v1/events` (SSE): `changed {catalog_gen, jobs_gen, config_gen, origins[]}`
   and `status {engine status}`. Heartbeat every 15 s.
+  - *As built (2026-11-19, P3 Task 3.3):* the adapter's own route (a stream, not a catalog
+    operation), behind the same caller check; one stream for both callers — payloads are
+    generations, origins and the status, nothing that names an operation. `status` is sent on
+    connect and whenever `Engine::report()` changes (compared every 250 ms). The change bus gained
+    the `config` domain (ADR-0016 amendment). A connection's queue holds 16 events; when it is full
+    the feed ends rather than buffer. `GET /v1/status` is the catalog operation `get_status`
+    (`Audience::Engine`: HTTP only, either caller, not on the allow-list). `X-Lodestash-Gen` is on
+    every successful `Effect::Read` JSON answer (§4.3).
 - **System operations** (UI audience): pick folder/file, reveal in Explorer, open external URL.
   They run in-process via `rfd`/`opener`. With these, the UI needs no Tauri IPC at all.
 

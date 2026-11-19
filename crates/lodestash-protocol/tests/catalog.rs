@@ -44,15 +44,24 @@ fn find_op_finds_exactly_the_declared_operations() {
     assert!(find_op("delete_everything").is_none());
 }
 
-/// Today's surface: the 27 agent tools and the three Unity-plugin routes, no `Ui` operation yet.
+/// The surface: the 27 agent tools, the three Unity-plugin routes, and the UI's own operations
+/// (P3: the first, the status notice's dismissal).
 #[test]
-fn the_catalog_is_todays_agent_surface_plus_the_plugin_routes() {
+fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
     assert_eq!(names(|o| o.audience == Audience::Agent).len(), 27);
     assert_eq!(
         names(|o| o.audience == Audience::Engine),
-        BTreeSet::from(["asset_file", "import_queue", "import_queue_ack"])
+        BTreeSet::from([
+            "asset_file",
+            "get_status",
+            "import_queue",
+            "import_queue_ack"
+        ])
     );
-    assert!(names(|o| o.audience == Audience::Ui).is_empty());
+    assert_eq!(
+        names(|o| o.audience == Audience::Ui),
+        BTreeSet::from(["dismiss_config_recovered"])
+    );
 }
 
 /// Exactly the operations today's server parks on the person's approval gate are `Gated`, and the
@@ -81,6 +90,19 @@ fn effects_name_the_approval_gate_and_the_jobs() {
                 op.name
             );
         }
+    }
+}
+
+/// The operations whose answer is bytes are named by their output type, and they are exactly the
+/// two byte routes ENGINE-API §2 lists — both GETs, so an adapter never has a body to stream into.
+#[test]
+fn the_byte_answers_are_the_preview_and_the_file() {
+    assert_eq!(
+        names(|o| o.bytes),
+        BTreeSet::from(["asset_file", "get_asset_preview"])
+    );
+    for op in OPERATIONS.iter().filter(|o| o.bytes) {
+        assert_eq!(op.method, HttpMethod::Get, "{}", op.name);
     }
 }
 

@@ -242,12 +242,14 @@ surfaces as an error rather than a silently stale answer.
 
 - **Single core process**, async runtime (**tokio**) for IO/orchestration + **rayon** for CPU-bound
   batch work (hashing, image decode/resize, offscreen 3D thumbnail renders).
-- **The agent planes read, and ask the writer** (v1 plan S11). The engine's `ServerState` holds a
-  read-only connection (`Catalog::open_reader`) and routes its few writes — project registration,
-  import records, export history — through the same bridge as agent writes. A headless `--mcp`
-  process owns no writer, jobs or approvals at all: it forwards those tools to the app
-  ([ADR-0011](decisions/ADR-0011-headless-mcp-forwards-writes.md)). Its REST and MCP handlers run on
-  tokio's blocking pool, because the runtime is one thread and the state they call is synchronous.
+- **The operations are the engine's; the HTTP server is an adapter** (v2 plan Task 3.1). The
+  engine implements every catalog operation (`impl Operations for Engine`,
+  `crates/lodestash-engine/src/ops/`): it reads through a read-only connection of its own
+  (`Catalog::open_reader`, opened once the engine is `Ready`) and writes through its one writer,
+  and it keeps the approval gate's parked work, the import queue and the heavy-work limiter.
+  `lodestash-api` derives its router from the catalog and keeps only the token and the allow-list
+  view; every operation runs on tokio's blocking pool, because the runtime is one thread and the
+  engine is synchronous. The MCP server is a separate client of that router (ADR-0022).
 - **The engine owns the catalog** (v2 plan Task 2.3, [ADR-0021](decisions/ADR-0021-engine-owns-the-catalog-ui-is-a-web-client.md)):
   `lodestash-engine`'s `Engine::start` takes `<catalog>.lock` (`File::try_lock` — a second engine
   reports `catalog_locked`), and its one writer thread creates, migrates and holds the only writing

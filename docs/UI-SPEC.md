@@ -753,9 +753,10 @@ resolution): one toggle per real agent tool from the canonical inventory — the
 `list_packages`, `export_asset`, `get_job_status`, `cancel_job` and the rest; the list is whatever
 the catalog declares. **Default: every tool enabled** — a fresh install
 behaves exactly as before, and the user switches tools **off**. A disabled tool is gated on **both**
-planes at once: REST answers `403 tool_disabled`, MCP refuses the tool — because both consult one
-allow-list on `ServerState` (`set_allowed` / `allows`), which is what keeps the gate MCP↔REST 1:1
-rather than two lists that can drift. Persisted as `config.mcp_disabled_tools` (the names switched
+planes at once: REST answers `403 tool_disabled`, MCP refuses the tool — because the MCP server
+forwards every tool to that REST route, and the route consults one allow-list (`ServerState::allows`,
+reading the engine's config on every request), which is what keeps the gate MCP↔REST 1:1 rather
+than two lists that can drift. Persisted as `config.mcp_disabled_tools` (the names switched
 off). Side-effecting export/import stays **additionally** confirm-gated per call server-side
 (MCP-AND-ENGINES §5): the allow-list decides whether a tool exists for the agent at all; the approval
 modal still gates each mutation. The REST-only `…/file` byte route carries no tool name and is never

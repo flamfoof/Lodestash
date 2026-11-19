@@ -1,0 +1,480 @@
+//! The operations (v2 spec §5, plan Task 3.1): the engine implements
+//! [`lodestash_protocol::Operations`], one method per catalog entry, so an operation declared
+//! there with no implementation here does not compile.
+//!
+//! This is the domain half of what used to be `lodestash-api`'s `ServerState`: discovery and its
+//! cursors, the approval gate and the work parked on it, the import queue and its leases, the
+//! export sandbox and copy, the heavy-work limiter and the byte resolvers. The HTTP adapter keeps
+//! only what an adapter owns — tokens, sessions, the allow-list view — and reaches all of this
+//! through [`lodestash_protocol::dispatch`].
+//!
+//! Every answer is a `Result<_, ApiError>`. A catalog error is mapped by its kind
+//! ([`core_err`]), a writer refusal by its variant ([`write_err`]); the codes are ENGINE-API §4 and
+//! §8.4's, and the adapter maps each to its status.
+//!
+//! **Who is asking** ([`Caller`]) decides three things here and nothing else: an agent's gated
+//! operation parks on the person's approval and a person's runs; an agent receives bytes only when
+//! `mcp_bytes_enabled` releases them; and a write is reported to the shell under the caller's
+//! origin (ADR-0016). The per-tool allow-list is the adapter's (it gates a request before it
+//! reaches the engine).
+
+mod discovery;
+mod export;
+mod files;
+mod gate;
+mod projects;
+mod tags;
+#[cfg(test)]
+mod tests;
+
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex, RwLock};
+
+use lodestash_core::catalog::{Catalog, CatalogReader};
+use lodestash_core::error::{CoreError, ErrorKind};
+use lodestash_protocol::dto::*;
+use lodestash_protocol::{codes, ApiError, Caller, Operations};
+use serde_json::{json, Value};
+
+use crate::changes::Origin;
+use crate::engine::{EngineStatus, ReadError};
+use crate::writer::{Op, WriteError};
+use crate::Engine;
+
+pub use export::ExportReport;
+pub use files::{PayloadFn, PreviewFn, PreviewSubject, QueryEmbedFn, HEAVY_DEADLINE, HEAVY_SLOTS};
+pub use projects::{ImportError, ImportKickoff, ImportQueuePayload};
+
+/// What the operations keep between calls. One per engine.
+pub(crate) struct Agents {
+    /// The operations' own read-only connection (as the API's was): opened on first use once the
+    /// engine is `Ready`, so it never races the writer's migration.
+    reader: Mutex<Option<CatalogReader>>,
+    /// Work parked on the person's approval, by job id (ENGINE-API §2 "Server-side
+    /// confirmation"). The jobs themselves are in the registry, `awaiting_approval`.
+    gate: Mutex<std::collections::HashMap<String, gate::Parked>>,
+    /// Approved imports waiting for a Unity plugin to drain and ack (ENGINE-API §5.3).
+    import_queue: Mutex<Vec<projects::QueueEntry>>,
+    /// Archive pulls in flight, bounded by [`HEAVY_SLOTS`].
+    heavy_in_flight: Arc<AtomicUsize>,
+    /// How long a caller waits for one heavy job; a test shortens it.
+    heavy_deadline: Mutex<std::time::Duration>,
+    /// Overrides for the byte resolvers and the query encoder. `None` is the engine's own.
+    preview: RwLock<Option<Arc<PreviewFn>>>,
+    payload: RwLock<Option<Arc<PayloadFn>>>,
+    query: RwLock<Option<Arc<QueryEmbedFn>>>,
+}
+
+impl Agents {
+    pub(crate) fn new(query: Option<QueryEmbedFn>) -> Self {
+        Self {
+            reader: Mutex::new(None),
+            gate: Mutex::default(),
+            import_queue: Mutex::default(),
+            heavy_in_flight: Arc::default(),
+            heavy_deadline: Mutex::new(HEAVY_DEADLINE),
+            preview: RwLock::new(None),
+            payload: RwLock::new(None),
+            query: RwLock::new(query.map(Arc::new)),
+        }
+    }
+}
+
+/// A lock whose holder panicked still holds plain data.
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// An error with a code, a message and a `detail` sentence (v1 envelopes carry one).
+pub(crate) fn refusal(code: &str, message: impl Into<String>, detail: &str) -> ApiError {
+    ApiError::new(code, message).with_detail(json!(detail))
+}
+
+/// ENGINE-API §8.4 `invalid_argument` (400): the request is malformed or out of range.
+pub(crate) fn invalid(message: impl Into<String>) -> ApiError {
+    ApiError::new("invalid_argument", message)
+}
+
+/// A catalog error as the code its **kind** calls for (ENGINE-API §4, v2 spec §4.4): the failures
+/// a caller can act on carry core's sentence; anything else is a fault of ours — `job_failed`, its
+/// text logged and not sent.
+pub fn core_err(e: CoreError) -> ApiError {
+    let code = match e.kind() {
+        ErrorKind::NotFound => codes::NOT_FOUND,
+        ErrorKind::Invalid => codes::INVALID,
+        ErrorKind::Conflict => codes::CONFLICT,
+        ErrorKind::Unavailable => codes::UNAVAILABLE,
+        ErrorKind::Internal => {
+            tracing::warn!(%e, "catalog query failed");
+            return ApiError::new("job_failed", "The catalog query failed.");
+        }
+    };
+    tracing::debug!(%e, code, "request refused");
+    ApiError::new(code, e.to_string())
+}
+
+/// A writer refusal as ENGINE-API §4 codes it. `Failed` — the command ran and said no — keeps the
+/// code each operation has always answered (`failed`), with the writer's reason as the detail; the
+/// typed variants answer their own kinds: `busy` (not run, or still running — the message says
+/// which), `conflict`, `unavailable`, and `internal` for a command that panicked (its text logged,
+/// not sent).
+pub fn write_err(e: WriteError, failed: (&str, &str)) -> ApiError {
+    match e {
+        WriteError::Failed(why) => refusal(failed.0, failed.1, &why),
+        WriteError::Conflict(why) => ApiError::new(codes::CONFLICT, why),
+        e @ (WriteError::Busy | WriteError::StillRunning) => {
+            ApiError::new(codes::BUSY, e.to_string())
+        }
+        WriteError::Unavailable(why) => ApiError::new(codes::UNAVAILABLE, why),
+        WriteError::Internal(why) => {
+            tracing::error!(%why, "a writer command failed unexpectedly");
+            ApiError::new(
+                codes::INTERNAL,
+                "the write failed unexpectedly; the writer is still running",
+            )
+        }
+    }
+}
+
+/// The person at the machine, as opposed to anything holding the bearer token. A caller this
+/// engine does not know is an agent: the gates fail closed (ADR-0024).
+pub(crate) fn is_person(caller: &Caller) -> bool {
+    matches!(caller, Caller::Ui)
+}
+
+/// Who a write is reported as (ADR-0016).
+pub(crate) fn origin_of(caller: &Caller) -> Origin {
+    if is_person(caller) {
+        Origin::User
+    } else {
+        Origin::Agent
+    }
+}
+
+impl Engine {
+    pub(crate) fn agents(&self) -> &Agents {
+        self.agents_slot()
+    }
+
+    /// Run `f` on the operations' read connection. `unavailable` while the engine is not `Ready`
+    /// — a read is never answered from a catalog that is still opening or failed to.
+    pub(crate) fn with_reader<T>(
+        &self,
+        f: impl FnOnce(&CatalogReader) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        let status = self.status();
+        if status != EngineStatus::Ready {
+            return Err(ApiError::new(
+                codes::UNAVAILABLE,
+                ReadError::NotReady(status).to_string(),
+            ));
+        }
+        let mut slot = lock(&self.agents().reader);
+        if slot.is_none() {
+            *slot = Some(Catalog::open_reader(&self.config().catalog).map_err(core_err)?);
+        }
+        f(slot.as_ref().expect("opened above"))
+    }
+
+    /// May `caller` receive asset bytes? The person always may; an agent when Settings releases
+    /// them (`mcp_bytes_enabled`, v1 plan S10).
+    pub(crate) fn bytes_released_to(&self, caller: &Caller) -> bool {
+        is_person(caller) || self.config_store().read(|c| c.mcp_bytes_enabled)
+    }
+
+    /// Is the agent tool `name` switched on (UI-SPEC §11.5)? Read from the config on every call,
+    /// so a Settings change applies to the next request.
+    pub fn agent_tool_enabled(&self, name: &str) -> bool {
+        self.config_store()
+            .read(|c| c.mcp_enabled_tools())
+            .is_none_or(|on| on.contains(name))
+    }
+
+    /// One writer command on `caller`'s behalf.
+    pub(crate) fn write_as(
+        &self,
+        caller: &Caller,
+        op: Op,
+        failed: (&str, &str),
+    ) -> Result<crate::WriteResult, ApiError> {
+        self.writer()
+            .run_as(op, origin_of(caller))
+            .map_err(|e| write_err(e, failed))
+    }
+
+    /// `{app, schema, api, …}` (ENGINE-API §4 "Versioning", "Capabilities").
+    fn server_info(&self) -> Result<Value, ApiError> {
+        let (schema, catalog_id) =
+            self.with_reader(|cat| Ok((cat.schema_version(), cat.catalog_id())))?;
+        let enabled: Vec<&str> = crate::config::agent_tool_names()
+            .filter(|name| self.agent_tool_enabled(name))
+            .collect();
+        let writer = if self.writer().is_available() {
+            "in_process"
+        } else {
+            "none"
+        };
+        Ok(json!({
+            "app": env!("CARGO_PKG_VERSION"),
+            "schema": schema.map_err(core_err)?,
+            "api": "v1",
+            "catalog_id": catalog_id.map_err(core_err)?,
+            "writer": writer,
+            "writer_detail": Value::Null,
+            "bytes_released": self.config_store().read(|c| c.mcp_bytes_enabled),
+            "enabled_tools": enabled,
+        }))
+    }
+
+    /// `get_job_status` — any job of the session, by its id.
+    fn job_status(&self, id: &str) -> Result<Value, ApiError> {
+        self.jobs().get(id).map(|j| j.to_wire()).ok_or_else(|| {
+            refusal(
+                codes::NOT_FOUND,
+                "No such job.",
+                "Jobs live for the session that created them.",
+            )
+        })
+    }
+
+    /// `cancel_job` — idempotent; a finished job is left alone.
+    fn cancel(&self, id: &str) -> Result<Value, ApiError> {
+        let job = self
+            .jobs()
+            .get(id)
+            .ok_or_else(|| refusal(codes::NOT_FOUND, "No such job.", ""))?;
+        job.cancel();
+        Ok(job.to_wire())
+    }
+
+    /// `identify_asset` — one job, the writer's pass reporting through it (v2 plan Task 3.1).
+    fn identify(&self, caller: &Caller, asset_ids: Vec<i64>) -> Result<Value, ApiError> {
+        if asset_ids.is_empty() {
+            return Err(refusal(
+                "invalid_request",
+                "Identify refused.",
+                "asset_ids must not be empty",
+            ));
+        }
+        let job = self.jobs().create(
+            "identify",
+            format!("Identify {} assets", asset_ids.len()),
+            origin_of(caller),
+            crate::jobs::JobState::Queued,
+            false,
+        );
+        let (engine, carried, origin) = (self.clone(), job.clone(), origin_of(caller));
+        // The pass is bounded but long; the caller polls the job rather than wait for it.
+        std::thread::spawn(move || {
+            let op = Op::IdentifyIds {
+                asset_ids,
+                job: Some(carried.clone()),
+            };
+            if let Err(e) = engine.writer().run_as(op, origin) {
+                carried.fail(e.to_string());
+            }
+        });
+        Ok(job.to_wire())
+    }
+
+    /// `unpack_package` — one job that ends with the unpack's real outcome, not when the writer
+    /// accepts it (v2 plan Task 3.1).
+    fn unpack(&self, caller: &Caller, package_id: i64) -> Result<Value, ApiError> {
+        let job = self.jobs().create(
+            "unpack",
+            format!("Unpack package {package_id}"),
+            origin_of(caller),
+            crate::jobs::JobState::Queued,
+            true,
+        );
+        let (engine, carried, origin) = (self.clone(), job.clone(), origin_of(caller));
+        // The writer answers on acceptance, but may be busy with a pass first: off this thread.
+        std::thread::spawn(move || {
+            let op = Op::ExtractPackage {
+                package_id,
+                job: Some(carried.clone()),
+            };
+            if let Err(e) = engine.writer().run_as(op, origin) {
+                carried.fail(e.to_string());
+            }
+        });
+        Ok(job.to_wire())
+    }
+}
+
+impl Operations for Engine {
+    fn get_server_info(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        self.server_info()
+    }
+
+    fn search_assets(&self, caller: &Caller, input: SearchArgs) -> Result<Value, ApiError> {
+        self.search(caller, &input, false)
+    }
+
+    fn semantic_search(&self, caller: &Caller, input: SearchArgs) -> Result<Value, ApiError> {
+        self.search(caller, &input, true)
+    }
+
+    fn list_libraries(&self, _: &Caller, input: ListLibrariesArgs) -> Result<Value, ApiError> {
+        self.libraries(&input)
+    }
+
+    fn list_assets(&self, caller: &Caller, input: ListAssetsArgs) -> Result<Value, ApiError> {
+        self.walk(caller, &input)
+    }
+
+    fn get_assets(&self, caller: &Caller, input: GetAssetsArgs) -> Result<Value, ApiError> {
+        self.read_assets(caller, &input)
+    }
+
+    fn get_asset(&self, caller: &Caller, input: AssetArgs) -> Result<Value, ApiError> {
+        self.asset_detail(caller, input.id)?.ok_or_else(|| {
+            refusal(
+                codes::NOT_FOUND,
+                "No such asset.",
+                "The catalog may have moved on since the id was issued.",
+            )
+        })
+    }
+
+    fn get_asset_preview(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
+        self.preview_answer(caller, input.id)
+    }
+
+    fn find_similar(&self, caller: &Caller, input: SimilarArgs) -> Result<Value, ApiError> {
+        self.similar(caller, input.id, input.limit.unwrap_or(20).clamp(1, 200))
+    }
+
+    fn suggest_tags(&self, _: &Caller, input: AssetArgs) -> Result<Value, ApiError> {
+        self.suggested_tags(input.id)
+    }
+
+    fn list_tags(&self, _: &Caller, input: TagsArgs) -> Result<Value, ApiError> {
+        self.tag_list(
+            input.prefix.as_deref().unwrap_or(""),
+            input.limit.unwrap_or(500),
+        )
+    }
+
+    fn add_tag(&self, caller: &Caller, input: AddTagArgs) -> Result<Value, ApiError> {
+        self.legacy_add_tag(caller, input)
+    }
+
+    fn write_tags(&self, caller: &Caller, input: TagBatchRequest) -> Result<Value, ApiError> {
+        self.request_tag_batch(caller, input).map(|k| k.to_json())
+    }
+
+    fn list_collections(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        self.collections()
+    }
+
+    fn apply_mapping(&self, caller: &Caller, input: MappingArgs) -> Result<Value, ApiError> {
+        let r = self.write_as(
+            caller,
+            Op::ApplyMapping {
+                taxonomy_id: input.taxonomy_id,
+            },
+            ("write_failed", "The mapping run failed."),
+        )?;
+        Ok(json!({ "changed": r.changed }))
+    }
+
+    fn identify_asset(&self, caller: &Caller, input: IdentifyArgs) -> Result<Value, ApiError> {
+        self.identify(caller, input.asset_ids)
+    }
+
+    fn list_packages(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        self.packages()
+    }
+
+    fn unpack_package(&self, caller: &Caller, input: UnpackArgs) -> Result<Value, ApiError> {
+        self.unpack(caller, input.package_id)
+    }
+
+    fn export_asset(&self, caller: &Caller, input: ExportArgs) -> Result<Value, ApiError> {
+        self.request_export(caller, input).map(|job| job.to_wire())
+    }
+
+    fn register_project(
+        &self,
+        caller: &Caller,
+        input: RegisterProjectArgs,
+    ) -> Result<Value, ApiError> {
+        let (project_id, is_active) = self.register(caller, &input)?;
+        Ok(json!({ "project_id": project_id, "is_active": is_active }))
+    }
+
+    fn list_projects(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        self.projects()
+    }
+
+    fn import_to_project(&self, caller: &Caller, input: ImportRequest) -> Result<Value, ApiError> {
+        self.import(caller, input).map(|k| k.to_json())
+    }
+
+    fn stage_asset(&self, caller: &Caller, input: StageArgs) -> Result<Value, ApiError> {
+        let r = self.write_as(
+            caller,
+            Op::StageAssets {
+                asset_ids: vec![input.asset_id],
+            },
+            ("stage_failed", "Staging refused."),
+        )?;
+        Ok(json!({ "changed": r.changed }))
+    }
+
+    fn list_staged(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        self.staged(caller)
+    }
+
+    fn import_staged(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        self.import_the_tray(caller).map(|k| k.to_json())
+    }
+
+    fn get_job_status(&self, _: &Caller, input: JobArgs) -> Result<Value, ApiError> {
+        self.job_status(&input.job_id)
+    }
+
+    fn cancel_job(&self, _: &Caller, input: JobArgs) -> Result<Value, ApiError> {
+        self.cancel(&input.job_id)
+    }
+
+    fn import_queue(&self, _: &Caller, input: ImportQueueArgs) -> Result<Value, ApiError> {
+        let requests = self.poll_import_queue(input.project_id)?;
+        Ok(Value::Array(
+            requests
+                .iter()
+                .map(|r| {
+                    json!({
+                        "request_id": r.request_id,
+                        "job_id": r.job_id,
+                        "dest_subfolder": r.dest_subfolder,
+                        "assets": r.assets.iter().map(discovery::summary_json).collect::<Vec<_>>(),
+                    })
+                })
+                .collect(),
+        ))
+    }
+
+    fn import_queue_ack(&self, _: &Caller, input: AckRequest) -> Result<Value, ApiError> {
+        self.ack_import(&input.request_id, input.imported)?;
+        Ok(json!({}))
+    }
+
+    fn get_status(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        serde_json::to_value(self.report()).map_err(|e| core_err(e.into()))
+    }
+
+    fn dismiss_config_recovered(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        self.dismiss_config_recovered();
+        serde_json::to_value(self.report()).map_err(|e| core_err(e.into()))
+    }
+
+    fn asset_file(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
+        let path = self.resolve_file(caller, input.id)?;
+        Ok(FileAnswer {
+            path,
+            content_type: "application/octet-stream".into(),
+        })
+    }
+}

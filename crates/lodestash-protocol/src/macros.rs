@@ -32,6 +32,7 @@ macro_rules! operations {
                 summary: $summary,
                 input_schema: schema_for::<$input>,
                 output_schema: schema_for::<$output>,
+                bytes: <$output as Answer>::BYTES,
                 canonical_input: canonical_input::<$input>,
             },
         )*];

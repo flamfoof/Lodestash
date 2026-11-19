@@ -189,9 +189,10 @@ type, so the agent plane could not see a single asset in the library. Two causes
 handed only a **source path**, and the summary query fabricates `root_path/rel_path` for an in-pack
 asset — a file that is not there — so every one of the 5,963 in-pack assets failed; and a
 **material** has no pixels of its own, so decoding its `.mat` was never going to produce an image.
-`ServerState::preview_subject` now resolves the whole subject from the catalog — verified on-disk
-path, in-pack locator for a surgical pull, albedo texture for a shader ball — and the desktop's
-renderer uses the same in-pack scratch the grid's own thumbnail route uses, so the two cannot
+`preview_subject` (the engine's since v2 plan Task 3.1, `Engine::preview_subject`) now resolves
+the whole subject from the catalog — verified on-disk path, in-pack locator for a surgical pull,
+albedo texture for a shader ball — and the renderer (the engine's own since Task 3.1) uses the same
+in-pack scratch the grid's own thumbnail route uses, so the two cannot
 disagree. Same sample afterwards: **57 of 60**, the remainder being assets whose render genuinely
 fails, which now answer with metadata instead of an error.)*
 

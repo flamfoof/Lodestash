@@ -70,10 +70,26 @@ client. Startup sequence:
    `Origin` checks in §4 are what stand between that and a hostile local process.
 3. The plugin reads `engine.json`, then sends every request with
    `Authorization: Bearer <token>` and a loopback `Origin`/`Host`.
-4. The server **validates token + `Origin`/host** on every request:
-   - missing/!= token → **`401 Unauthorized`**;
-   - non-loopback `Origin`/`Host` → **`403 Forbidden`** (blocks other local processes and
-     DNS-rebinding-style attacks).
+4. The server **validates `Host`, `Origin` and the caller** on every request (as built, v2 plan
+   Task 3.2, `crates/lodestash-api/src/auth.rs`):
+   - `Host` other than `127.0.0.1:<port>` or `localhost:<port>` — another name that resolves
+     here (DNS rebinding), another port, none — → **`421 misdirected_request`**;
+   - an `Origin` that is not this server's own origin as the request addressed it
+     (`http://<Host>`) → **`403 forbidden_origin`**;
+   - then, on `/v1`: `Authorization: Bearer <token>` is an **agent**; a bearer that is not the
+     token is **`401 unauthorized`** whatever else is sent. Without one, the UI's session cookie
+     is **the person**; with neither, `401`. A cookie-authenticated request other than GET/HEAD
+     must carry a (same-origin) `Origin`, else `403 forbidden_origin` (CSRF). Token, code and
+     session comparisons are constant-time in the secret's length.
+
+   **The UI's session.** The app mints a one-time code in-process (`ServerState::mint_ui_code`:
+   60 s, single use — redeeming spends it, valid or not) and opens `GET /session?code=<code>`,
+   which answers `303` to `/` with `Set-Cookie: lodestash_session=<244 random bits>; HttpOnly;
+   SameSite=Strict; Path=/` (no `Max-Age`: good until the app exits), or `401 unauthorized` for a
+   code that is unknown, used or expired. The cookie is never in a response body or a log line.
+   **The person is not an agent:** no tool switch (§8.4) and no approval gate (§2) applies to a
+   cookie caller, and bytes are theirs without `mcp_bytes_enabled`; the UI's own operations
+   (`Audience::Ui`) refuse a bearer caller, **`403 denied`**.
 
 > The GUI can also **display** the token/port for a manual paste flow when a plugin can't read the
 > file (sandboxed editors, remote-ish setups). The stdio MCP server opens no network surface of its
@@ -119,6 +135,23 @@ Each row is the **same core operation** as the matching MCP tool in
 | `get_job_status` | `GET /v1/jobs/{id}` | progress/result for long ops |
 | `cancel_job` | `POST /v1/jobs/{id}/cancel` | idempotent; job flips to `cancelled` |
 | `get_server_info` | `GET /v1/server-info` | app + schema + API version |
+| — `get_status` | `GET /v1/status` | the engine's state — `{state: starting\|migrating\|ready\|failed, …, config_recovered, config_unreadable}` (`from`/`to` while migrating, `code`/`message` when failed). Either caller; not a tool and not on the allow-list; answers while the library cannot be read |
+| — (UI) `dismiss_config_recovered` | `POST /v1/status/dismiss-config-recovered` | the person has seen that the config was reset; answers the engine status. The UI session only (§1) |
+| — | `GET /v1/events` | the change feed (SSE) — below. Either caller; the adapter's own route, not a catalog operation |
+
+> **The change feed** (v2 plan Task 3.3, `crates/lodestash-api/src/events.rs`). Events:
+> `status` — `GET /v1/status`'s body, first on connect and again whenever it changes;
+> `changed` — `{catalog_gen, jobs_gen, config_gen, origins}`, at most one per 250 ms window
+> (ADR-0016), `origins` ⊆ `user|agent|background`; and a `: heartbeat` comment every 15 s. A
+> payload names no operation, asset or setting — one stream serves both callers. **A slow
+> consumer is dropped:** each connection has a 16-event queue, and when it is full (the client and
+> the socket's buffers have stopped taking events) the stream ends instead of buffering; the client
+> reconnects and re-reads.
+>
+> **Every JSON read carries `X-Lodestash-Gen`**: the catalog generation it reflects — taken before
+> the read runs, so the read sees at least every write committed by then, and a read after a
+> `changed` event carries a generation at least the event's `catalog_gen`. A client compares the
+> two to know whether what it shows is current.
 
 `export` vs `import`: **`/v1/export`** writes a dependency closure to an arbitrary sandboxed path (no
 editor needed); **`/v1/import`** routes into the **currently open** Unity project and triggers an
@@ -138,9 +171,28 @@ in-editor import (§5). Both reuse the **same dependency-closure resolution** de
 
 > **Two operations, one route.** `GET /v1/search` is `semantic_search` when the request's `mode`
 > is `ai` and `search_assets` otherwise. The query is percent-decoded first and the **last** `mode`
-> decides — for the handler *and* for the per-tool allow-list (§8.4), which ask one function
+> decides — for the dispatch *and* for the per-tool allow-list (§8.4), which ask one function
 > (`routes::operation_for`, reading the operation catalog). They used to decide separately, and
 > `?mode=%61i` ran semantic search under `search_assets`'s permission (fixed 2026-11-17, ADR-0024).
+
+> **The routes are the catalog (v2 plan Task 3.1, 2026-11-19).** Every row above is an operation
+> in `lodestash-protocol`'s `OPERATIONS`; the engine implements each (`impl Operations for Engine`,
+> `crates/lodestash-engine/src/ops/`), and the router is generated from the list — one handler for
+> every route (`crates/lodestash-api/src/routes.rs`). Its input is assembled the same way for all
+> of them: path parameters plus the query (GET) or the JSON body (POST), one object, decoded into
+> the operation's input type. A query value is read as the type the input schema gives its field —
+> a number for an `integer`, `true`/`false` for a `boolean`, and **every** value of a repeated key
+> for an `array` (so `tags=a` is a list of one); a repeated scalar keeps its last value, as v1 did.
+> A query key the operation does not name is ignored. A body must be `application/json` (else `415
+> unsupported_media_type`) and at most 2 MiB (else `413 resource_too_large`); an empty body is `{}`.
+> A job or gated operation answers `202` when it started a job (its answer carries `job_id`) and
+> `200` otherwise — a replayed `write_tags`, an import the dup-guard emptied.
+>
+> **One job per piece of work.** `identify_asset` (kind `identify`) and `unpack_package` (kind
+> `unpack`) answer with a job the writer then runs the work *under* — there is no second
+> `appraise`/`extract` record — and it ends with the work's real outcome: an unpack is `done` when
+> the pack is extracted (its `result` is `{changed}`), `error` with why when it is not, never `done`
+> because the writer accepted it. A job queued behind another unpack is `queued` until its turn.
 
 > **Parity scope.** "1:1" covers the **agent-facing** surface. A few routes are **REST-only by
 > design** — `GET /v1/assets/{id}/file` (the MCP `resource_link` target) and the plugin-transport
@@ -259,7 +311,20 @@ has stopped — a job whose work cannot be interrupted finishes as `done`.
   `job_failed` (500). **`already_imported` is advisory, not an error** — it is a field in the `200`
   body of `/v1/import` (§5.4), letting callers warn before duplicating rather than fail.
 
-  **A catalog failure answers the status of its kind** (v2 spec §4.4; `routes::db_err`). Core
+  **The status is the code's** (v2 plan Task 3.1): the engine answers an `ApiError` (`code`,
+  `message`, optional `detail`) and the router maps the code to its status
+  (`routes::status_for`) — the codes here and in §8.4, plus `invalid_request`/`write_failed`
+  (400), `denied` (403, §1), `stage_failed` (409), `misdirected_request` (421, §1),
+  `ai_unavailable` (501), `unsupported_media_type` (415) and `internal` (500). The envelope always carries `detail` (`""` when there is none). **A malformed
+  request** — a field missing or of the wrong type, an unknown field where the input refuses one,
+  a path parameter that is not a number — is `400 invalid_argument` before the engine sees it; it
+  used to be axum's plain-text 400/422 for some routes. **A writer refusal** answers by its kind:
+  `busy` (429 — not run and safe to retry, or still running and not to be resent; the message
+  says which), `conflict` (409), `unavailable` (503 — no writer), `internal` (500 — the command
+  panicked; its text is logged, not sent); a command that ran and refused keeps its operation's
+  v1 code (`write_failed`, `stage_failed`, `job_failed`) with the writer's reason as `detail`.
+
+  **A catalog failure answers the status of its kind** (v2 spec §4.4; the engine's `core_err`). Core
   names the failures a caller can act on, and each maps to one status with core's sentence as
   the `message`: `not_found` (404), `invalid` (422 — the request breaks a rule and nothing was
   written), `conflict` (409 — the catalog moved on since the caller's view of it) and
@@ -351,7 +416,7 @@ POST /v1/import-queue/req_3a…/ack
 { "imported": [ { "asset_id": 4821,
                   "dest_path": "Assets/Wildlife/Beaver_LowPoly.fbx",
                   "unity_guid": "8e1c…" } ] }
-→ 200
+→ 200 {}
 ```
 
 On ack the core writes an **`import_record`** per asset (provenance + dup-guard, §dup) and flips the
@@ -619,7 +684,8 @@ same OS user. Hosts remain responsible for what they do with bytes after authori
 
 *As shipped (S12b, 2026-09-12) — file access only:*
 
-- **One resolver** (`ServerState::resolve_file`) behind `GET /v1/assets/{id}/file` and MCP
+- **One resolver** (the engine's `resolve_file`, `crates/lodestash-engine/src/ops/files.rs`, since
+  v2 plan Task 3.1) behind `GET /v1/assets/{id}/file` and MCP
   `resources/read` of `asset://{id}/file` (template listed by `resources/templates/list`; since v2
   plan P4 `lodestash-mcp` reads it through that route, MIME type `application/octet-stream`). Byte
   release is checked first (`bytes_not_released`, 403); an on-disk file is served in place; an
@@ -661,7 +727,9 @@ same OS user. Hosts remain responsible for what they do with bytes after authori
 }
 ```
 
-Require 1–100 unique asset IDs, at most 1 MiB serialized UTF-8 request bytes, a UUID `request_id`,
+Require 1–100 unique asset IDs, at most 1 MiB serialized UTF-8 request bytes (measured, since v2
+plan Task 3.1, on the request's canonical serialization — the bytes its receipt digest is taken
+over — so whitespace in the body no longer counts), a UUID `request_id`,
 the applicable `vocabulary_revision` (§8.5),
 nonempty revision and configured producer ID. `mode` is `append` or `replace_producer`; no global
 replace/delete. The submitted producer must match trusted host configuration; the server records

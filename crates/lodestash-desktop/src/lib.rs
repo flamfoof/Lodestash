@@ -22,7 +22,7 @@ use lodestash_engine::read_model::{
     AssetDetail, DupGroup, ExportBatchRow, Facets, FolderPage, FolderQuery, GridPage, GridQuery,
     LibraryStatus, PackDirNode, PackageRow, RelinkCount, Stats, VocabRow,
 };
-use lodestash_engine::writer::{Op, WriteResult, WriterHandle};
+use lodestash_engine::writer::{Op, WriteResult};
 use lodestash_engine::{Engine, EngineConfig, EngineStatus};
 
 /// Throttle for the geometry save on Moved/Resized (see the `on_window_event` in [`run`]) —
@@ -1049,8 +1049,8 @@ fn clear_preview_cache(state: tauri::State<'_, AppState>) -> Result<usize, Strin
 }
 
 /// Persist the Settings snapshot and re-read the library so the size tiers and source rows the
-/// grid draws follow immediately (badges, ⚑ size facet, watch toggles). The agent planes follow
-/// the allow-list and byte release on their own (`ServerState::follow_config`).
+/// grid draws follow immediately (badges, ⚑ size facet, watch toggles). The agent surface reads
+/// the allow-list, byte release and producer from the engine's config on every request.
 #[tauri::command]
 fn set_settings(state: tauri::State<'_, AppState>, settings: Settings) -> Result<(), String> {
     state
@@ -1302,7 +1302,10 @@ fn identify_ids(
     state: tauri::State<'_, AppState>,
     asset_ids: Vec<i64>,
 ) -> Result<WriteResult, String> {
-    state.write(Op::IdentifyIds { asset_ids })
+    state.write(Op::IdentifyIds {
+        asset_ids,
+        job: None,
+    })
 }
 
 /// Appraise one asset now (per-card ✦, KANBAN B11b).
@@ -1394,34 +1397,34 @@ fn engine_import(
     state: tauri::State<'_, AppState>,
     asset_ids: Vec<i64>,
 ) -> Result<EngineImportOutcome, String> {
-    let engine = state
-        .agents
-        .as_ref()
-        .ok_or_else(|| "the engine bridge isn't running yet — no catalog on disk".to_string())?;
-    match engine.request_import(lodestash_api::ImportRequest {
-        project_id: None,
-        asset_ids,
-        dest_subfolder: None,
-        with_dependencies: true,
-    }) {
-        Ok(lodestash_api::ImportKickoff::Awaiting {
+    use lodestash_engine::ops::{ImportError, ImportKickoff};
+    match state
+        .engine
+        .request_import(lodestash_engine::protocol::dto::ImportRequest {
+            project_id: None,
+            asset_ids,
+            dest_subfolder: None,
+            with_dependencies: true,
+        }) {
+        Ok(ImportKickoff::Started {
             job,
             pipeline_mismatch,
         }) => Ok(EngineImportOutcome::AwaitingApproval {
-            job: lodestash_api::jobs::JobWire::to_json(job.as_ref()),
+            job: job.to_wire(),
             pipeline_mismatch,
         }),
-        Ok(lodestash_api::ImportKickoff::AllAlreadyImported {
+        Ok(ImportKickoff::AllAlreadyImported {
             imported_existing,
             pipeline_mismatch,
         }) => Ok(EngineImportOutcome::AlreadyImported {
             ids: imported_existing,
             pipeline_mismatch,
         }),
-        Err(lodestash_api::ImportError::NoProject) => Err(
+        Err(ImportError::NoProject) => Err(
             "no Unity project registered — open Lodestash in Unity (Settings → Unity Editors), or export to a folder instead".into(),
         ),
-        Err(lodestash_api::ImportError::Empty) => Err("nothing to import".into()),
+        Err(ImportError::Empty) => Err("nothing to import".into()),
+        Err(ImportError::Catalog(e)) => Err(e.message),
     }
 }
 
@@ -1446,56 +1449,44 @@ fn export_assets(
     asset_ids: Vec<i64>,
     dest_path: String,
     with_dependencies: bool,
-) -> Result<lodestash_api::export::ExportReport, String> {
+) -> Result<lodestash_engine::ops::ExportReport, String> {
     if asset_ids.is_empty() {
         return Err("nothing to export".into());
     }
-    let engine = state
-        .agents
-        .as_ref()
-        .ok_or_else(|| "no catalog is open — there is nothing to export".to_string())?;
-    engine.export_now(lodestash_api::export::ExportRequest {
-        asset_ids,
-        dest_path,
-        with_dependencies,
-    })
+    state
+        .engine
+        .export_now(lodestash_engine::protocol::dto::ExportArgs {
+            asset_ids,
+            dest_path,
+            with_dependencies,
+        })
 }
 
 /// Approve an engine job on the approval gate (ENGINE-API §4) — the import then goes to the
 /// Unity plugin's queue.
 #[tauri::command]
 fn engine_approve(state: tauri::State<'_, AppState>, job_id: String) -> bool {
-    match state.agents.as_ref() {
-        Some(engine) => {
-            engine.approve_job(&job_id);
-            true
-        }
-        None => false,
-    }
+    state.engine.approve_job(&job_id);
+    true
 }
 
 /// Deny (reject) a job on the approval gate — the pending request is dropped.
 #[tauri::command]
 fn engine_deny(state: tauri::State<'_, AppState>, job_id: String) -> bool {
-    match state.agents.as_ref() {
-        Some(engine) => {
-            engine.deny_job(&job_id);
-            true
-        }
-        None => false,
-    }
+    state.engine.deny_job(&job_id);
+    true
 }
 
 /// The engine jobs currently waiting on human approval (ENGINE-API §4) — the job tray's
 /// "agent imports" section.
 #[tauri::command]
 fn engine_approvals(state: tauri::State<'_, AppState>) -> Vec<serde_json::Value> {
-    let Some(engine) = state.agents.as_ref() else {
-        return Vec::new();
-    };
-    let jobs = engine.jobs.awaiting_approval();
-    jobs.iter()
-        .map(|j| lodestash_api::jobs::JobWire::to_json(j.as_ref()))
+    state
+        .engine
+        .jobs()
+        .awaiting_approval()
+        .iter()
+        .map(|j| j.to_wire())
         .collect()
 }
 
@@ -1590,7 +1581,10 @@ fn extract_package(
     state: tauri::State<'_, AppState>,
     package_id: i64,
 ) -> Result<WriteResult, String> {
-    state.write(Op::ExtractPackage { package_id })
+    state.write(Op::ExtractPackage {
+        package_id,
+        job: None,
+    })
 }
 
 /// The job tray (B2b): every job that has not finished + the session ring of finished ones —
@@ -1785,266 +1779,6 @@ fn bulk_tag(
     })
 }
 
-/// The REST/MCP `PreviewFn` (ENGINE-API preview endpoints): resolve the asset's cached thumbnail,
-/// generating on a miss — the same deterministic key the `lodestash://thumb` route uses, for the
-/// embedded engine (B12).
-fn engine_preview_fn(
-    cache_root: Option<std::path::PathBuf>,
-    config: std::sync::Arc<lodestash_engine::ConfigStore>,
-) -> lodestash_api::PreviewFn {
-    Box::new(move |subject| {
-        use lodestash_ingest::thumb::{generate, generate_material, meta_key, ThumbParams};
-        let cache = cache_root.as_deref()?;
-        let q = config.read(|c| c.preview_quality);
-        let params = ThumbParams {
-            width: q.thumb_px(),
-            height: q.thumb_px(),
-            proxy: q.proxy_budget(),
-        };
-
-        // A material has no pixels of its own — it wears a texture reached through the graph
-        // (DATA-MODEL §10), so it is rendered as a shader ball rather than decoded.
-        //
-        // Both halves of that picture can still be inside a pack, and the old shape assumed
-        // neither was: it read the key off the material's own `disk_path`, which an in-pack
-        // material does not have, so it returned `None` before rendering anything — every
-        // material in every un-extracted pack. Key off whichever locator exists, and pull an
-        // in-pack albedo through the same scratch the asset payload uses.
-        if subject.media_type == "material" {
-            let albedo = match (&subject.albedo, &subject.albedo_in_pack) {
-                (Some(p), _) => Some(p.clone()),
-                (None, Some((pack, offset, size, ext))) => {
-                    lodestash_engine::thumbs::ensure_in_pack_scratch(
-                        Some(cache),
-                        pack,
-                        *offset,
-                        *size,
-                        ext,
-                    )
-                    .map(|(p, _)| p)
-                }
-                _ => None,
-            };
-            let key = match (&subject.disk_path, &subject.in_pack) {
-                (Some(p), _) => meta_key(p, std::fs::metadata(p).map(|m| m.len()).unwrap_or(0), 0),
-                // The same formula `ensure_in_pack_scratch` keys its scratch with: a pack payload
-                // is identified by its archive, offset and size, and there is no file to stat.
-                (None, Some((pack, offset, size, _))) => {
-                    meta_key(std::path::Path::new(pack), *size as u64, *offset)
-                }
-                _ => return None,
-            };
-            // The texture is part of the picture, so it is part of the key (INGESTION
-            // "Material previews"): swapping a material's albedo must not serve the old ball.
-            let key = match &albedo {
-                Some(a) => format!("{key}-{}", meta_key(a, 0, 0)),
-                None => format!("{key}-flat"),
-            };
-            return generate_material(cache, &key, params, albedo.as_deref()).ok();
-        }
-
-        // On disk: render from the file. Still in a pack: pull just this payload into the shared
-        // in-pack scratch first (INGESTION §2 surgical pull) — one gzip skip-scan, cached, and
-        // the same scratch the grid's own thumbnail route uses, so the two never disagree.
-        let owned;
-        let src = match (&subject.disk_path, &subject.in_pack) {
-            (Some(p), _) => p.as_path(),
-            (None, Some((pack, offset, size, ext))) => {
-                let (path, _) = lodestash_engine::thumbs::ensure_in_pack_scratch(
-                    Some(cache),
-                    pack,
-                    *offset,
-                    *size,
-                    ext,
-                )?;
-                owned = path;
-                owned.as_path()
-            }
-            _ => return None,
-        };
-        let key = meta_key(src, std::fs::metadata(src).map(|m| m.len()).unwrap_or(0), 0);
-        // A model is painted the same way here as on the grid (v1 plan S08) — one resolution, so an
-        // agent and the person at the machine are shown the same picture. Anything unpainted, too
-        // big, or unparseable falls back to the untextured hero render.
-        if subject.media_type == "model_3d" {
-            if let Ok(p) = lodestash_ingest::thumb::generate_model_textured(
-                src,
-                cache,
-                &key,
-                params,
-                &subject.slot_textures,
-            ) {
-                return Some(p);
-            }
-        }
-        generate(src, cache, &key, params).ok()
-    })
-}
-
-/// The agent planes' write bridge (ADR-0002): each [`lodestash_api::AgentWrite`] maps to the
-/// single-writer `Op` and blocks on its reply — the API crate never touches the catalog itself.
-fn engine_write_bridge(writer: WriterHandle) -> lodestash_api::AgentWriteFn {
-    use lodestash_api::AgentWrite;
-    use lodestash_core::catalog::TagMode;
-    // Everything through here is an agent's write — the shell shows it as a pending update
-    // instead of re-reading under the user (ADR-0016).
-    let run = move |op: Op| {
-        writer
-            .run_as(op, lodestash_engine::Origin::Agent)
-            .map_err(|e| e.to_string())
-    };
-    Box::new(move |w: AgentWrite| match w {
-        // The legacy one-tag operations write as the agent they are — never as the person at the
-        // machine (v1 plan S05). They carry no producer of their own, so they land under
-        // `ai:legacy-agent`, and a removal reaches only what that producer added.
-        AgentWrite::AddTag {
-            asset_id,
-            namespace,
-            value,
-        } => run(Op::TagBatch {
-            batch: legacy_agent_batch(asset_id, namespace, value, TagMode::Append),
-        })
-        .map(|r| r.changed),
-        AgentWrite::RemoveTag {
-            asset_id,
-            namespace,
-            value,
-        } => run(Op::TagBatch {
-            batch: legacy_agent_batch(asset_id, namespace, value, TagMode::RemoveScoped),
-        })
-        .map(|r| r.changed),
-        AgentWrite::TagBatch { request, digest } => run(Op::TagBatch {
-            batch: request.to_core_batch(&digest),
-        })
-        .map(|r| r.changed),
-        AgentWrite::ApplyMapping { taxonomy_id } => {
-            run(Op::ApplyMapping { taxonomy_id }).map(|r| r.changed)
-        }
-        AgentWrite::Identify { asset_ids } => run(Op::IdentifyIds { asset_ids }).map(|r| r.changed),
-        AgentWrite::UnpackPackage { package_id } => {
-            run(Op::ExtractPackage { package_id }).map(|r| r.changed)
-        }
-        AgentWrite::StageAsset { asset_id } => run(Op::StageAssets {
-            asset_ids: vec![asset_id],
-        })
-        .map(|r| r.changed),
-        AgentWrite::UnstageAsset { asset_id } => run(Op::UnstageAssets {
-            asset_ids: vec![asset_id],
-        })
-        .map(|r| r.changed),
-        AgentWrite::RegisterProject {
-            project_path,
-            unity_version,
-            pipeline,
-        } => run(Op::RegisterProject {
-            project_path,
-            unity_version,
-            pipeline,
-        })
-        .map(|r| r.changed),
-        AgentWrite::RecordImports {
-            project_id,
-            specs,
-            batch_id,
-        } => run(Op::RecordImports {
-            project_id,
-            specs,
-            batch_id,
-        })
-        .map(|r| r.changed),
-        AgentWrite::RecordExports {
-            batch_id,
-            dest_path,
-            files,
-        } => run(Op::RecordExports {
-            batch_id,
-            dest_path,
-            files,
-        })
-        .map(|r| r.changed),
-    })
-}
-
-/// A legacy agent tag operation as a batch under `ai:legacy-agent` (v1 plan S05).
-fn legacy_agent_batch(
-    asset_id: i64,
-    namespace: String,
-    value: String,
-    mode: lodestash_core::catalog::TagMode,
-) -> lodestash_core::catalog::TagBatch {
-    use lodestash_core::catalog::{
-        ai_source, HistoryOrigin, TagAssignment, TagBatch, TagBatchItem,
-    };
-    TagBatch {
-        items: vec![TagBatchItem {
-            asset_id,
-            source: ai_source("legacy-agent"),
-            model_id: None,
-            mode,
-            tags: vec![TagAssignment {
-                namespace,
-                value,
-                confidence: None,
-            }],
-            description: None,
-            expected_revision: None,
-        }],
-        completes_queue: false,
-        history: Some(HistoryOrigin::Agent),
-        receipt: None,
-    }
-}
-
-/// Build the shared engine `ServerState` (B12) over the engine's catalog and paths — one read-only
-/// catalog connection, the allow-list applied, the per-session token minted. `Err` says why there
-/// is none (the engine is not ready, or the API could not read the catalog).
-fn build_engine_state(
-    engine: &Engine,
-) -> Result<(std::sync::Arc<lodestash_api::ServerState>, String), String> {
-    if let EngineStatus::Failed { message, .. } = engine.status() {
-        return Err(message);
-    }
-    let paths = engine.config();
-    let cache_root = Some(paths.cache_dir.clone());
-    let config = engine.config_store().clone();
-    let state = lodestash_api::ServerState::new(
-        &paths.catalog,
-        paths.workspace_dir.clone(),
-        engine_preview_fn(cache_root, config.clone()),
-    )
-    .map_err(|e| e.to_string())?
-    // One set of jobs: an agent's job is in the tray, and the app's own answer `get_job_status`.
-    .with_jobs(engine.jobs().clone());
-    // In-pack files are served from a verified pull of just their payload (ENGINE-API §8.2, v1 plan
-    // S12b) — never an unpack, never a catalog write.
-    let cache = paths.cache_dir.clone();
-    state.set_payload_resolver(Box::new(move |entry| {
-        use lodestash_api::AgentError;
-        use lodestash_ingest::unitypackage::PayloadError;
-        lodestash_engine::thumbs::materialize_in_pack_entry(&cache, entry).map_err(|e| {
-            let why = e.to_string();
-            match e {
-                PayloadError::ArchiveMissing(_) => AgentError::archive_missing(why),
-                PayloadError::SourceChanged(_) => AgentError::source_changed(why),
-                PayloadError::TooLarge { .. } => AgentError::asset_too_large(why),
-                PayloadError::Io(_) => AgentError::not_local(why),
-            }
-        })
-    }));
-    let state = std::sync::Arc::new(state);
-    // The allow-list (UI-SPEC §11.5), the producer `write_tags` writes under (ENGINE-API §8.3) and
-    // whether an agent may receive bytes at all (v1 plan S10) — now, and after every settings
-    // change, without a restart (v2 spec §4.5).
-    lodestash_api::ServerState::follow_config(&state, &config);
-    // The REST/MCP semantic-search plane (ENGINE-API §2 `mode=ai`) embeds the query exactly as the
-    // grid's AI mode does — SigLIP and CLAP, resolved lazily on the first ai search (model load is
-    // seconds; a startup resolve would slow every launch). No spaces means no model → the route
-    // answers `ai_unavailable` instead of degrading.
-    state.set_query_embedder(Box::new(lodestash_engine::appraise::query_spaces));
-    let token = state.token().to_string();
-    Ok((state, token))
-}
-
 pub fn run() {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -2172,23 +1906,23 @@ pub fn run() {
 
             // B12 — the agent plane (ENGINE-API §1–2) lives in this process: the REST server
             // binds an ephemeral loopback port and writes engine.json for the Unity plugin, the
-            // Connect wizard and the `lodestash-mcp` server (ADR-0022). Its ServerState has its
-            // own read-only catalog connection — the API never writes the catalog, so the
-            // single-writer rule holds.
-            let (agents, engine_port, engine_token) = match build_engine_state(&engine) {
-                Ok((state, token)) => {
-                    // Wire the write bridge before serving: mutating agent ops (add_tag,
-                    // apply_mapping, identify, unpack, staging) go through the single writer.
-                    state.set_write(engine_write_bridge(engine.writer().clone()));
+            // Connect wizard and the `lodestash-mcp` server (ADR-0022). It is an adapter over the
+            // engine (v2 plan Task 3.1): every operation is the engine's, and writes go through
+            // its one writer.
+            let (agents, engine_port, engine_token) = match engine.status() {
+                EngineStatus::Failed { message, .. } => {
+                    tracing::warn!(why = %message, "agent planes not started");
+                    (None, None, String::new())
+                }
+                _ => {
+                    let state =
+                        std::sync::Arc::new(lodestash_api::ServerState::new(engine.clone()));
+                    let token = state.token().to_string();
                     let port = lodestash_api::serve(state.clone())
                         .map(|h| h.port)
                         .map_err(|e| tracing::error!(%e, "engine API failed to bind"))
                         .ok();
                     (Some(state), port, token)
-                }
-                Err(why) => {
-                    tracing::warn!(%why, "agent planes not started");
-                    (None, None, String::new())
                 }
             };
             app.manage(AppState {

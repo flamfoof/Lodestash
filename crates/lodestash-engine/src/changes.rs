@@ -29,25 +29,30 @@ pub enum Origin {
 pub struct ChangedEvent {
     pub catalog: bool,
     pub jobs: bool,
+    /// The settings changed (v2 plan Task 3.3): a client re-reads them, and what they gate.
+    pub config: bool,
     pub origins: Vec<&'static str>,
     pub catalog_gen: u64,
     pub jobs_gen: u64,
+    pub config_gen: u64,
 }
 
 #[derive(Default)]
 struct Pending {
     catalog: bool,
     jobs: bool,
+    config: bool,
     user: bool,
     agent: bool,
     background: bool,
     catalog_gen: u64,
     jobs_gen: u64,
+    config_gen: u64,
 }
 
 impl Pending {
     fn dirty(&self) -> bool {
-        self.catalog || self.jobs
+        self.catalog || self.jobs || self.config
     }
 
     /// Everything pending, as one event. The flags reset; the generations only ever climb.
@@ -63,12 +68,15 @@ impl Pending {
         let event = ChangedEvent {
             catalog: self.catalog,
             jobs: self.jobs,
+            config: self.config,
             origins,
             catalog_gen: self.catalog_gen,
             jobs_gen: self.jobs_gen,
+            config_gen: self.config_gen,
         };
         self.catalog = false;
         self.jobs = false;
+        self.config = false;
         self.user = false;
         self.agent = false;
         self.background = false;
@@ -107,6 +115,15 @@ impl Changes {
         let mut p = lock.lock().expect("changes lock");
         p.jobs = true;
         p.jobs_gen += 1;
+        cv.notify_one();
+    }
+
+    /// The settings were saved. No origin: a settings edit is the person's, or nobody's.
+    pub fn config(&self) {
+        let (lock, cv) = &*self.inner;
+        let mut p = lock.lock().expect("changes lock");
+        p.config = true;
+        p.config_gen += 1;
         cv.notify_one();
     }
 
@@ -209,9 +226,11 @@ mod tests {
             ChangedEvent {
                 catalog: true,
                 jobs: false,
+                config: false,
                 origins: vec!["user"],
                 catalog_gen: 50,
                 jobs_gen: 0,
+                config_gen: 0,
             },
             "one event carrying every write's generation, and no jobs change nobody caused"
         );
