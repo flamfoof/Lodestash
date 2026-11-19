@@ -229,6 +229,34 @@ export interface AssetTag {
   written_at?: number | null;
 }
 
+/** One import or export run by id — `undo_import`, `undo_export`. */
+export interface BatchArgs {
+  batch_id: string;
+}
+
+/** `recent_imports` / `recent_exports` input. */
+export interface BatchesArgs {
+  /** How many runs, newest first (default 4, maximum 50). */
+  limit?: number | null;
+}
+
+/** `bridge_status` — what an agent or the Unity plugin can reach. */
+export interface BridgeStatus {
+  /** The producer agents write tags as; `null` when none is configured. */
+  agent_producer?: string | null;
+  /** An agent may receive asset bytes, not only metadata. */
+  bytes_released: boolean;
+  /** The API is being served. */
+  live: boolean;
+  /** The loopback port it answers on (also in the handshake file); `null` when not served. */
+  port?: number | null;
+  /** A bearer token exists for this session. The token itself is never in an answer. */
+  token_set: boolean;
+  /** Agent tools switched on, out of `tools_total`. */
+  tools_enabled: number;
+  tools_total: number;
+}
+
 /** A Unity Asset Store cache folder on this machine that is not a library yet. */
 export interface CacheCandidate {
   /** `.unitypackage` files in it. */
@@ -471,6 +499,22 @@ export interface ExportArgs {
   with_dependencies?: boolean;
 }
 
+/** One export run to a folder. */
+export interface ExportBatch {
+  batch_id: string;
+  /** The folder the run wrote into. */
+  dest_path: string;
+  /** Unix seconds. */
+  exported_at: number;
+  /** Files written — what an undo would delete. */
+  files: number;
+}
+
+/** `recent_exports`. */
+export interface ExportBatches {
+  batches: ExportBatch[];
+}
+
 /** What became of one file a Delete named. */
 export interface FileOutcome {
   asset_id: number;
@@ -535,6 +579,23 @@ export interface IdentifyProgress {
   total: number;
 }
 
+/** One import run into a project. */
+export interface ImportBatch {
+  batch_id: string;
+  /** The in-project folder the files landed in, e.g. `Assets/Wildlife`; `""` when not known. */
+  dest: string;
+  file_count: number;
+  /** Unix seconds. */
+  imported_at: number;
+  project_id: number;
+  project_name: string;
+}
+
+/** `recent_imports`. */
+export interface ImportBatches {
+  batches: ImportBatch[];
+}
+
 /** `import_packages`. */
 export interface ImportPackagesArgs {
   packs: ImportSelection[];
@@ -596,6 +657,11 @@ export interface JobRow {
   cancellable: boolean;
   /** What a finished job changed (rows, files); `null` while it runs. */
   changed?: number | null;
+  /**
+   * What an approval prompt shows beyond the label (`write_tags`: the tag and caption diff);
+   * `null` for a job with nothing more to show. (Optional in the schema; always sent.)
+   */
+  detail?: unknown;
   /** Units of work finished. */
   done: number;
   /** Why it failed; `null` unless `state` is `error`. */
@@ -771,6 +837,14 @@ export interface ListLibrariesArgs {
 export interface MappingArgs {
   /** Taxonomy to run the deterministic mapping engine over. */
   taxonomy_id: number;
+}
+
+/** How much of what the catalog holds the candidate accounts for. Reported, never a verdict. */
+export interface MatchCount {
+  /** Files (a relink) or entries by GUID (a retarget) the candidate has. */
+  matched: number;
+  /** How many the catalog holds. */
+  total: number;
 }
 
 /** One downloadable AI component. */
@@ -1020,6 +1094,13 @@ export interface RegisterProjectArgs {
   unity_version?: string | null;
 }
 
+/** A folder to judge a relink against — `relink_preview`, `relink_source`. */
+export interface RelinkArgs {
+  /** The library's new folder: an absolute path to a folder that exists. */
+  path: string;
+  source_id: number;
+}
+
 /** `rename_category`. */
 export interface RenameCategoryArgs {
   category_id: number;
@@ -1032,6 +1113,13 @@ export interface RenameCollectionArgs {
   collection_id: number;
   /** As `create_collection`'s. */
   name: string;
+}
+
+/** An archive to judge a retarget against — `retarget_preview`, `retarget_package`. */
+export interface RetargetArgs {
+  package_id: number;
+  /** The pack's `.unitypackage` now: an absolute path to a file that exists. */
+  path: string;
 }
 
 /** One rule by id — `delete_rule`. */
@@ -1499,6 +1587,19 @@ export interface UiPrefsPatch {
 /** The Library's sort — `query_assets`' `sort` keys. */
 export type UiSort = "default" | "name" | "size_desc" | "size_asc" | "tris";
 
+/** What an undo of a run did to the files it had copied. */
+export interface UndoneBatch {
+  /** Files removed. */
+  changed: number;
+  /** Files that should have gone and could not (in use, no permission). */
+  failed: number;
+  gen: number;
+  /** Always `null`: undoing a run is not itself undoable. */
+  op_id?: number | null;
+  /** Files left alone: no longer there, or outside the folder the run recorded. */
+  refused: number;
+}
+
 /** `unpack_package`. */
 export interface UnpackArgs {
   /** The pack to extract into the workspace. */
@@ -1815,6 +1916,28 @@ export interface Operations {
   api_presets: { input: NoInput; output: ApiPresets };
   /** Make one call to the saved cloud endpoint with a sample image and answer its raw reply. */
   test_tagger: { input: NoInput; output: TaggerTest };
+  /** Approve a job that is waiting on the person; the work it parked starts. */
+  approve_job: { input: JobArgs; output: JobStatus };
+  /** Deny a job that is waiting on the person; it is cancelled for good. */
+  deny_job: { input: JobArgs; output: JobStatus };
+  /** What agents and the Unity plugin can reach: the port, the tool switches, byte release. */
+  bridge_status: { input: NoInput; output: BridgeStatus };
+  /** How many of a library's files a folder has, before relinking to it. */
+  relink_preview: { input: RelinkArgs; output: MatchCount };
+  /** Point a library at the folder it moved to; every asset keeps its identity. */
+  relink_source: { input: RelinkArgs; output: WriteAnswer };
+  /** How many of a pack's entries another archive has, before retargeting to it. */
+  retarget_preview: { input: RetargetArgs; output: MatchCount };
+  /** Point a pack at the .unitypackage it moved to. */
+  retarget_package: { input: RetargetArgs; output: WriteAnswer };
+  /** The recent import runs into projects, newest first. */
+  recent_imports: { input: BatchesArgs; output: ImportBatches };
+  /** Undo an import run: remove the files it copied into the project and its records. */
+  undo_import: { input: BatchArgs; output: UndoneBatch };
+  /** The recent exports to a folder, newest first. */
+  recent_exports: { input: BatchesArgs; output: ExportBatches };
+  /** Undo an export run: remove the files it copied out, and forget it. */
+  undo_export: { input: BatchArgs; output: UndoneBatch };
 }
 
 export type OperationName = keyof Operations;
@@ -1950,4 +2073,15 @@ export const OPERATIONS = {
   clear_preview_cache: { method: "POST", path: "/v1/storage/clear-previews", audience: "ui", effect: "write", bytes: false },
   api_presets: { method: "GET", path: "/v1/settings/api-presets", audience: "ui", effect: "read", bytes: false },
   test_tagger: { method: "POST", path: "/v1/settings/test-tagger", audience: "ui", effect: "read", bytes: false },
+  approve_job: { method: "POST", path: "/v1/jobs/{job_id}/approve", audience: "ui", effect: "write", bytes: false },
+  deny_job: { method: "POST", path: "/v1/jobs/{job_id}/deny", audience: "ui", effect: "write", bytes: false },
+  bridge_status: { method: "GET", path: "/v1/bridge", audience: "ui", effect: "read", bytes: false },
+  relink_preview: { method: "GET", path: "/v1/sources/{source_id}/relink-preview", audience: "ui", effect: "read", bytes: false },
+  relink_source: { method: "POST", path: "/v1/sources/{source_id}/relink", audience: "ui", effect: "write", bytes: false },
+  retarget_preview: { method: "GET", path: "/v1/packages/{package_id}/retarget-preview", audience: "ui", effect: "read", bytes: false },
+  retarget_package: { method: "POST", path: "/v1/packages/{package_id}/retarget", audience: "ui", effect: "write", bytes: false },
+  recent_imports: { method: "GET", path: "/v1/history/imports", audience: "ui", effect: "read", bytes: false },
+  undo_import: { method: "POST", path: "/v1/history/imports/undo", audience: "ui", effect: "write", bytes: false },
+  recent_exports: { method: "GET", path: "/v1/history/exports", audience: "ui", effect: "read", bytes: false },
+  undo_export: { method: "POST", path: "/v1/history/exports/undo", audience: "ui", effect: "write", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;

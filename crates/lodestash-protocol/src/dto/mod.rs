@@ -10,6 +10,7 @@
 //!   `with_dependencies`); a limit's default and cap belong to the operation, because they come as a
 //!   pair and differ per operation.
 
+mod bridge;
 mod collections;
 mod common;
 mod discovery;
@@ -25,6 +26,10 @@ mod stats;
 mod system;
 mod tags;
 
+pub use bridge::{
+    BatchArgs, BatchesArgs, BridgeStatus, ExportBatch, ExportBatches, ImportBatch, ImportBatches,
+    MatchCount, RelinkArgs, RetargetArgs, UndoneBatch,
+};
 pub use collections::{
     CollectionArgs, CollectionCard, CollectionCreated, CollectionList, CollectionThumb,
     CreateCollectionArgs, RenameCollectionArgs,

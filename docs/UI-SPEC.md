@@ -1177,7 +1177,10 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 | Inspector Import | `import_to_project` |
 | Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project` |
 | Quick Look preview | `get_asset_preview` |
-| Jobs tray | `list_jobs`, `cancel_job` |
+| Jobs tray, and the agent approval prompt (§11.6b) | `list_jobs`, `cancel_job`, `approve_job`, `deny_job` |
+| Settings → Engine bridge, Connect | `bridge_status`, `list_projects`, `register_project` |
+| Relink a library / retarget a pack | `relink_preview` → `relink_source`; `pick_file` → `retarget_preview` → `retarget_package` |
+| Recent exports (project switcher) and their undo | `recent_imports`, `undo_import`, `recent_exports`, `undo_export` |
 | Collections | `list_collections`, `create_collection`, `rename_collection`, `delete_collection`, `collection_add` / `collection_remove`; a card's **Browse →** is `query_assets` with `collection_id` |
 | Trash | `query_assets` with `trash` (each row's `delete_blocked`), `restore_assets`, `delete_asset_files` |
 | Favorites | `query_assets` with `favorites`, `set_favorite` |

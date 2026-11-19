@@ -266,7 +266,7 @@ impl Engine {
     }
 
     /// `refresh_source_health` — re-derive every library's availability from disk.
-    pub(crate) fn refresh_sources(&self) -> Result<WriteAnswer, ApiError> {
+    pub(super) fn refresh_sources(&self) -> Result<WriteAnswer, ApiError> {
         self.person(
             Op::RefreshSourceHealth,
             ("write_failed", "The libraries could not be checked."),

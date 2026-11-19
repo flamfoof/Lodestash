@@ -89,6 +89,11 @@ json_answers!(
     CacheCleared,
     ApiPresets,
     TaggerTest,
+    BridgeStatus,
+    MatchCount,
+    ImportBatches,
+    ExportBatches,
+    UndoneBatch,
 );
 
 /// Who an operation is for.
@@ -511,6 +516,29 @@ operations! {
         "The cloud endpoint presets.";
     test_tagger: POST "/v1/settings/test-tagger" (NoInput) -> TaggerTest, Ui, Read,
         "Make one call to the saved cloud endpoint with a sample image and answer its raw reply.";
+
+    approve_job: POST "/v1/jobs/{job_id}/approve" (JobArgs) -> JobStatus, Ui, Write,
+        "Approve a job that is waiting on the person; the work it parked starts.";
+    deny_job: POST "/v1/jobs/{job_id}/deny" (JobArgs) -> JobStatus, Ui, Write,
+        "Deny a job that is waiting on the person; it is cancelled for good.";
+    bridge_status: GET "/v1/bridge" (NoInput) -> BridgeStatus, Ui, Read,
+        "What agents and the Unity plugin can reach: the port, the tool switches, byte release.";
+    relink_preview: GET "/v1/sources/{source_id}/relink-preview" (RelinkArgs) -> MatchCount, Ui, Read,
+        "How many of a library's files a folder has, before relinking to it.";
+    relink_source: POST "/v1/sources/{source_id}/relink" (RelinkArgs) -> WriteAnswer, Ui, Write,
+        "Point a library at the folder it moved to; every asset keeps its identity.";
+    retarget_preview: GET "/v1/packages/{package_id}/retarget-preview" (RetargetArgs) -> MatchCount, Ui, Read,
+        "How many of a pack's entries another archive has, before retargeting to it.";
+    retarget_package: POST "/v1/packages/{package_id}/retarget" (RetargetArgs) -> WriteAnswer, Ui, Write,
+        "Point a pack at the .unitypackage it moved to.";
+    recent_imports: GET "/v1/history/imports" (BatchesArgs) -> ImportBatches, Ui, Read,
+        "The recent import runs into projects, newest first.";
+    undo_import: POST "/v1/history/imports/undo" (BatchArgs) -> UndoneBatch, Ui, Write,
+        "Undo an import run: remove the files it copied into the project and its records.";
+    recent_exports: GET "/v1/history/exports" (BatchesArgs) -> ExportBatches, Ui, Read,
+        "The recent exports to a folder, newest first.";
+    undo_export: POST "/v1/history/exports/undo" (BatchArgs) -> UndoneBatch, Ui, Write,
+        "Undo an export run: remove the files it copied out, and forget it.";
 }
 
 #[cfg(test)]

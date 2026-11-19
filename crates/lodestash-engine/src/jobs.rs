@@ -364,6 +364,8 @@ pub struct JobSnapshot {
     /// `(done, total)`; `None` = indeterminate (spinner).
     pub progress: Option<(u64, u64)>,
     pub cancellable: bool,
+    /// What an approval prompt shows beyond the label.
+    pub detail: Option<Value>,
 }
 
 /// One finished job in the session ring.
@@ -567,6 +569,7 @@ impl JobRegistry {
                     state: j.state().as_str(),
                     progress: (j.cancellable || total > 0).then_some((done, total)),
                     cancellable: j.cancellable,
+                    detail: j.detail(),
                 }
             })
             .collect();

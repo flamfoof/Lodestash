@@ -96,6 +96,7 @@ impl Engine {
                         error: None,
                         changed: None,
                         finished_at: None,
+                        detail: j.detail,
                     }
                 })
                 .collect(),
@@ -114,6 +115,7 @@ impl Engine {
                     error: j.error,
                     changed: Some(j.changed),
                     finished_at: Some(j.at_unix),
+                    detail: None,
                 })
                 .collect(),
         }

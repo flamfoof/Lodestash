@@ -18,6 +18,7 @@
 //! origin (ADR-0016). The per-tool allow-list is the adapter's (it gates a request before it
 //! reaches the engine).
 
+mod bridge;
 mod collections;
 mod discovery;
 mod export;
@@ -84,6 +85,8 @@ pub(crate) struct Agents {
     unity_roots: Mutex<Option<Vec<std::path::PathBuf>>>,
     /// Where this engine keeps its AI models instead of where its profile says (`system.rs`).
     models_dir: Mutex<Option<std::path::PathBuf>>,
+    /// The loopback port the API adapter bound; `0` while none has.
+    bridge_port: std::sync::atomic::AtomicU32,
 }
 
 /// What only a desktop shell can do for the person at the machine (v2 spec §6 "System
@@ -125,6 +128,7 @@ impl Agents {
             discovered: Mutex::default(),
             unity_roots: Mutex::new(None),
             models_dir: Mutex::new(None),
+            bridge_port: std::sync::atomic::AtomicU32::new(0),
         }
     }
 }
@@ -1060,5 +1064,51 @@ impl Operations for Engine {
 
     fn test_tagger(&self, _: &Caller, _: NoInput) -> Result<TaggerTest, ApiError> {
         Ok(self.test_tagger())
+    }
+
+    // Approvals, the bridge, relink, history (slice 6c, `bridge.rs`).
+
+    fn approve_job(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
+        self.decide(&input.job_id, true)
+    }
+
+    fn deny_job(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
+        self.decide(&input.job_id, false)
+    }
+
+    fn bridge_status(&self, _: &Caller, _: NoInput) -> Result<BridgeStatus, ApiError> {
+        Ok(self.bridge_status())
+    }
+
+    fn relink_preview(&self, _: &Caller, input: RelinkArgs) -> Result<MatchCount, ApiError> {
+        self.relink_preview(input)
+    }
+
+    fn relink_source(&self, _: &Caller, input: RelinkArgs) -> Result<WriteAnswer, ApiError> {
+        self.relink_source(input)
+    }
+
+    fn retarget_preview(&self, _: &Caller, input: RetargetArgs) -> Result<MatchCount, ApiError> {
+        self.retarget_preview(input)
+    }
+
+    fn retarget_package(&self, _: &Caller, input: RetargetArgs) -> Result<WriteAnswer, ApiError> {
+        self.retarget_package(input)
+    }
+
+    fn recent_imports(&self, _: &Caller, input: BatchesArgs) -> Result<ImportBatches, ApiError> {
+        self.recent_imports(input.limit)
+    }
+
+    fn undo_import(&self, _: &Caller, input: BatchArgs) -> Result<UndoneBatch, ApiError> {
+        self.undo_batch(input.batch_id, true)
+    }
+
+    fn recent_exports(&self, _: &Caller, input: BatchesArgs) -> Result<ExportBatches, ApiError> {
+        self.recent_exports(input.limit)
+    }
+
+    fn undo_export(&self, _: &Caller, input: BatchArgs) -> Result<UndoneBatch, ApiError> {
+        self.undo_batch(input.batch_id, false)
     }
 }
