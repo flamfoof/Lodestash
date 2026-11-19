@@ -770,6 +770,10 @@ async fn reveal_open_and_the_folder_dialog_go_through_the_shell() {
             self.0.lock().unwrap().push(format!("pick {title}"));
             Ok(Some(PathBuf::from("C:/Exports")))
         }
+        fn open_url(&self, url: &str) -> Result<(), String> {
+            self.0.lock().unwrap().push(format!("url {url}"));
+            Ok(())
+        }
     }
     let l = Lib::new().await;
     let acorn = l.id("acorn.png");

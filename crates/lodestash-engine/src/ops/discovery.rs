@@ -8,7 +8,10 @@
 use std::path::{Path, PathBuf};
 
 use lodestash_core::catalog::{AssetScope, AssetSummaryRow, CatalogReader, TagState};
-use lodestash_protocol::dto::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs};
+use lodestash_protocol::dto::{
+    GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, ProjectInfo, ProjectList, SearchArgs,
+    TagCount, TagList,
+};
 use lodestash_protocol::{ApiError, Caller};
 use serde_json::{json, Value};
 
@@ -157,22 +160,6 @@ pub(crate) fn package_json(p: &lodestash_core::catalog::PackageListing) -> Value
         "license_url": p.license_url,
         "attribution": p.attribution,
         "pipeline": p.pipeline,
-    })
-}
-
-/// ENGINE-API §5.1 project row.
-pub(crate) fn project_json(p: &lodestash_core::catalog::ProjectRow) -> Value {
-    json!({
-        "id": p.id,
-        "name": p.name,
-        "project_path": p.project_path,
-        "unity_version": p.unity_version,
-        "pipeline": p.pipeline,
-        "is_active": p.is_active,
-        "last_seen_at": p.last_seen_at,
-        // The person's preferences (M33, Task 3.6): additions, null until set.
-        "color": p.color,
-        "dest_subfolder": p.dest_subfolder,
     })
 }
 
@@ -524,16 +511,20 @@ impl Engine {
     }
 
     /// `list_tags` — the vocabulary with usage counts, most-used first.
-    pub(crate) fn tag_list(&self, prefix: &str, limit: usize) -> Result<Value, ApiError> {
+    pub(crate) fn tag_list(&self, prefix: &str, limit: usize) -> Result<TagList, ApiError> {
         let rows = self.with_reader(|cat| cat.tag_usage(limit).map_err(core_err))?;
-        let tags: Vec<Value> = rows
+        let tags = rows
             .into_iter()
-            .filter(|(ns, v, _)| prefix.is_empty() || ns.starts_with(prefix) || v.starts_with(prefix))
-            .map(|(namespace, value, count)| {
-                json!({ "namespace": namespace, "value": value, "count": count })
+            .filter(|(ns, v, _)| {
+                prefix.is_empty() || ns.starts_with(prefix) || v.starts_with(prefix)
+            })
+            .map(|(namespace, value, count)| TagCount {
+                namespace,
+                value,
+                count,
             })
             .collect();
-        Ok(json!({ "tags": tags }))
+        Ok(TagList { tags })
     }
 
     /// `suggest_tags` — the asset's current tags with confidences (`[]` for an untagged asset).
@@ -546,31 +537,6 @@ impl Engine {
         Ok(json!({ "tags": tags }))
     }
 
-    /// `list_collections` — the named collections plus the active project's staging tray,
-    /// flagged so a client can render it apart (ADR-0010).
-    pub(crate) fn collections(&self) -> Result<Value, ApiError> {
-        self.with_reader(|cat| {
-            let mut rows: Vec<Value> = cat
-                .list_collections()
-                .map_err(core_err)?
-                .into_iter()
-                .map(|r| {
-                    json!({
-                        "id": r.id, "name": r.name, "is_staging": false,
-                        "asset_count": r.asset_count,
-                    })
-                })
-                .collect();
-            if let Some(tray) = cat.active_staging_tray_id().map_err(core_err)? {
-                let count = cat.collection_members(tray).map_err(core_err)?.len();
-                rows.push(json!({
-                    "id": tray, "name": "Staging", "is_staging": true, "asset_count": count,
-                }));
-            }
-            Ok(json!({ "collections": rows }))
-        })
-    }
-
     /// `list_packages` (ENGINE-API §3 `Package`).
     pub(crate) fn packages(&self) -> Result<Value, ApiError> {
         let rows = self.with_reader(|cat| cat.list_packages().map_err(core_err))?;
@@ -578,9 +544,24 @@ impl Engine {
     }
 
     /// `list_projects` — registered editors, active first.
-    pub(crate) fn projects(&self) -> Result<Value, ApiError> {
+    pub(crate) fn projects(&self) -> Result<ProjectList, ApiError> {
         let rows = self.with_reader(|cat| cat.list_projects().map_err(core_err))?;
-        Ok(json!({ "projects": rows.iter().map(project_json).collect::<Vec<_>>() }))
+        Ok(ProjectList {
+            projects: rows
+                .into_iter()
+                .map(|p| ProjectInfo {
+                    id: p.id,
+                    name: p.name,
+                    project_path: p.project_path,
+                    unity_version: p.unity_version,
+                    pipeline: p.pipeline,
+                    is_active: p.is_active,
+                    last_seen_at: p.last_seen_at,
+                    color: p.color,
+                    dest_subfolder: p.dest_subfolder,
+                })
+                .collect(),
+        })
     }
 
     /// The current staging tray's assets — the active project's, or the project-less one (M20).

@@ -1309,7 +1309,13 @@ fn set_active_project_switches_the_single_active_editor() {
         .collect();
     assert_eq!(active, vec![p1], "exactly one active, switched back to p1");
 
-    assert!(c.set_active_project(999).is_err(), "unknown editor");
+    let unknown = c.set_active_project(999).expect_err("unknown editor");
+    assert_eq!(unknown.kind(), crate::error::ErrorKind::NotFound);
+    assert_eq!(
+        c.active_project_id().unwrap(),
+        Some(p1),
+        "a refused switch leaves the active project as it was"
+    );
 }
 
 #[test]

@@ -66,30 +66,47 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
         BTreeSet::from([
             "asset_detail",
             "asset_waveform",
+            "clear_stage",
+            "cloud_run_estimate",
             "collection_add",
             "collection_remove",
+            "create_collection",
             "delete_asset_files",
+            "delete_collection",
             "dismiss_config_recovered",
+            "duplicate_groups",
             "get_settings",
+            "get_ui_prefs",
+            "identify_backlog",
+            "identify_progress",
             "ignore_link",
             "library_counts",
+            "library_stats",
+            "list_jobs",
             "list_traits",
             "open_asset",
+            "open_external",
             "pick_folder",
             "query_assets",
             "recent_ops",
             "redo",
+            "rename_collection",
             "restore_assets",
             "restore_link",
             "reveal_asset",
+            "set_active_project",
+            "set_confirmed",
             "set_favorite",
             "staging_tray",
             "tag_assets",
+            "tag_graph",
             "trash_assets",
             "undo",
+            "unstage_assets",
             "untag_assets",
             "update_project",
             "update_settings",
+            "update_ui_prefs",
         ])
     );
     // Delete is the person's alone (ADR-0027): never an agent or plugin operation.
@@ -114,7 +131,7 @@ fn effects_name_the_approval_gate_and_the_jobs() {
     );
     assert_eq!(
         names(|o| o.effect == Effect::Job),
-        BTreeSet::from(["identify_asset", "unpack_package"])
+        BTreeSet::from(["identify_asset", "identify_backlog", "unpack_package"])
     );
     for op in OPERATIONS {
         if op.method == HttpMethod::Get {

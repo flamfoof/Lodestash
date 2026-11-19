@@ -92,3 +92,17 @@ pub struct IdentifyArgs {
     /// Assets to flag + appraise.
     pub asset_ids: Vec<i64>,
 }
+
+/// One tag of the vocabulary with how many live assets carry it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TagCount {
+    pub namespace: String,
+    pub value: String,
+    pub count: i64,
+}
+
+/// `list_tags` — most used first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TagList {
+    pub tags: Vec<TagCount>,
+}

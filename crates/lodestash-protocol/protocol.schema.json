@@ -487,8 +487,44 @@
       "method": "GET",
       "name": "list_tags",
       "output": {
+        "$defs": {
+          "TagCount": {
+            "description": "One tag of the vocabulary with how many live assets carry it.",
+            "properties": {
+              "count": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "namespace",
+              "value",
+              "count"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`list_tags` — most used first.",
+        "properties": {
+          "tags": {
+            "items": {
+              "$ref": "#/$defs/TagCount"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tags"
+        ],
+        "title": "TagList",
+        "type": "object"
       },
       "path": "/v1/tags",
       "summary": "List the tag vocabulary with asset counts, most-used first."
@@ -671,11 +707,91 @@
       "method": "GET",
       "name": "list_collections",
       "output": {
+        "$defs": {
+          "CollectionCard": {
+            "description": "One collection.",
+            "properties": {
+              "asset_count": {
+                "description": "Live members: a removed asset is not counted.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "is_staging": {
+                "description": "The active project's staging tray, listed so a client can render it apart (ADR-0010).",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "preview": {
+                "description": "The first members in the order they were added, five at most.",
+                "items": {
+                  "$ref": "#/$defs/CollectionThumb"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "is_staging",
+              "asset_count",
+              "preview"
+            ],
+            "type": "object"
+          },
+          "CollectionThumb": {
+            "description": "One member of a collection, as a card's thumb strip draws it.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "media_type": {
+                "description": "model_3d | texture | audio | image | sprite | material | font.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "preview_url": {
+                "description": "The thumbnail's URL; `null` when there is nothing to draw (a sound, a font, a model with\nno traced preview yet).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "media_type"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`list_collections`.",
+        "properties": {
+          "collections": {
+            "items": {
+              "$ref": "#/$defs/CollectionCard"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "collections"
+        ],
+        "title": "CollectionList",
+        "type": "object"
       },
       "path": "/v1/collections",
-      "summary": "List the user's collections (and the active project's staging tray, flagged is_staging)."
+      "summary": "List the user's collections (and the active project's staging tray, flagged is_staging), each with its live member count and its first few members."
     },
     {
       "audience": "agent",
@@ -733,7 +849,50 @@
       "name": "identify_asset",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
       },
       "path": "/v1/identify",
       "summary": "Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status."
@@ -781,7 +940,50 @@
       "name": "unpack_package",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
       },
       "path": "/v1/packages/unpack",
       "summary": "Extract a .unitypackage into the workspace so its assets become local files. Long-running: returns a job id."
@@ -883,8 +1085,85 @@
       "method": "GET",
       "name": "list_projects",
       "output": {
+        "$defs": {
+          "ProjectInfo": {
+            "description": "One registered editor, as `list_projects` answers it.",
+            "properties": {
+              "color": {
+                "description": "The person's colour for it; `null` until set.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dest_subfolder": {
+                "description": "Where under `Assets/` its imports land; `null` is the import default.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "is_active": {
+                "type": "boolean"
+              },
+              "last_seen_at": {
+                "description": "Unix seconds of the last registration; `null` when never seen.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "pipeline": {
+                "description": "built_in | urp | hdrp; `null` when not reported.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "project_path": {
+                "description": "The project's root on this machine.",
+                "type": "string"
+              },
+              "unity_version": {
+                "description": "The editor version the plugin reported, e.g. \"6000.0.23f1\"; `null` when it did not.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "project_path",
+              "is_active"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`list_projects` — active first.",
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/$defs/ProjectInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "title": "ProjectList",
+        "type": "object"
       },
       "path": "/v1/projects",
       "summary": "Registered Unity editors (path, version, pipeline) and which is active."
@@ -965,7 +1244,35 @@
       "name": "stage_asset",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
       },
       "path": "/v1/stage",
       "summary": "Add an asset to the active project's staging tray (per-project shortlist). Requires a registered editor."
@@ -1031,7 +1338,50 @@
       "name": "get_job_status",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
       },
       "path": "/v1/jobs/{job_id}",
       "summary": "State and progress of a job (awaiting_approval | queued | running | done | error | cancelled)."
@@ -1059,7 +1409,50 @@
       "name": "cancel_job",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
       },
       "path": "/v1/jobs/{job_id}/cancel",
       "summary": "Request cancellation of a job. Idempotent; finished jobs are unaffected."
@@ -1169,7 +1562,64 @@
       "name": "get_status",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`get_status` — what the engine is doing, and what the person should be told about its config\n(the change feed's `status` event carries the same body).",
+        "properties": {
+          "code": {
+            "description": "When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable\n| no_catalog_location. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_recovered": {
+            "description": "Where an unreadable config was set aside at start (its file name only, to an agent);\n`null` when it was not, or once dismissed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_unreadable": {
+            "description": "Why the config cannot be loaded, while it cannot; settings are not saved until it can.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "While `migrating`: the schema version the catalog is coming from. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "When `failed`: what to do about it. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "starting | migrating | ready | failed.",
+            "type": "string"
+          },
+          "to": {
+            "description": "While `migrating`: the schema version it is going to. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "StatusReport",
+        "type": "object"
       },
       "path": "/v1/status",
       "summary": "What the engine is doing — starting, migrating, ready or failed (with a code and what to do) — and whether the config was set aside or cannot be read. Answers while the library cannot be read: that is what it is for."
@@ -1375,7 +1825,64 @@
       "name": "dismiss_config_recovered",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`get_status` — what the engine is doing, and what the person should be told about its config\n(the change feed's `status` event carries the same body).",
+        "properties": {
+          "code": {
+            "description": "When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable\n| no_catalog_location. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_recovered": {
+            "description": "Where an unreadable config was set aside at start (its file name only, to an agent);\n`null` when it was not, or once dismissed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "config_unreadable": {
+            "description": "Why the config cannot be loaded, while it cannot; settings are not saved until it can.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from": {
+            "description": "While `migrating`: the schema version the catalog is coming from. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "When `failed`: what to do about it. Absent otherwise.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "starting | migrating | ready | failed.",
+            "type": "string"
+          },
+          "to": {
+            "description": "While `migrating`: the schema version it is going to. Absent otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "StatusReport",
+        "type": "object"
       },
       "path": "/v1/status/dismiss-config-recovered",
       "summary": "The person has seen that their unreadable config was set aside and the app started on defaults; stop reporting it. Answers the engine's status."
@@ -1481,7 +1988,7 @@
             ]
           },
           "tags": {
-            "description": "Assets carrying every one of these tag values.",
+            "description": "Assets carrying any one of these tag values (UI-SPEC §2.3: chips within a group widen).",
             "items": {
               "type": "string"
             },
@@ -1559,6 +2066,13 @@
           "AssetSummary": {
             "description": "One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions).",
             "properties": {
+              "delete_blocked": {
+                "description": "Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and\nhas no file of its own. Absent when Delete is offered; the delete itself still checks the\nfile where it is at that moment.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "favorite": {
                 "type": "boolean"
               },
@@ -1580,7 +2094,7 @@
                 "type": "array"
               },
               "in_pack": {
-                "description": "The bytes are still inside a `.unitypackage`.",
+                "description": "The asset belongs to a package and has no file of its own: its bytes are inside a\n`.unitypackage`, or in the pack's extracted copy in the workspace.",
                 "type": "boolean"
               },
               "media_type": {
@@ -1693,6 +2207,14 @@
               },
               "value": {
                 "type": "string"
+              },
+              "written_at": {
+                "description": "When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,\nthen name; order by this for the order they were written, or by `confidence`. The engine\nalways sends it; it is optional in the schema so shapes built before it existed still fit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -1901,6 +2423,13 @@
             },
             "type": "array"
           },
+          "tags": {
+            "description": "The tag facet: tag values with how many live assets carry each, most used first, the 500\nmost used at most. A value used in several namespaces is one entry.",
+            "items": {
+              "$ref": "#/$defs/KeyCount"
+            },
+            "type": "array"
+          },
           "total": {
             "format": "uint",
             "minimum": 0,
@@ -1930,7 +2459,8 @@
           "duplicate_groups",
           "tabs",
           "media_types",
-          "libraries"
+          "libraries",
+          "tags"
         ],
         "title": "LibraryCounts",
         "type": "object"
@@ -2080,6 +2610,14 @@
               },
               "value": {
                 "type": "string"
+              },
+              "written_at": {
+                "description": "When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,\nthen name; order by this for the order they were written, or by `confidence`. The engine\nalways sends it; it is optional in the schema so shapes built before it existed still fit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -2211,6 +2749,13 @@
             },
             "type": "array"
           },
+          "delete_blocked": {
+            "description": "Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and\nhas no file of its own. Absent when Delete is offered; the delete itself still checks the\nfile where it is at that moment.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "dependencies": {
             "$ref": "#/$defs/Dependencies"
           },
@@ -2241,7 +2786,7 @@
             "type": "array"
           },
           "in_pack": {
-            "description": "The bytes are still inside a `.unitypackage`.",
+            "description": "The asset belongs to a package and has no file of its own: its bytes are inside a\n`.unitypackage`, or in the pack's extracted copy in the workspace.",
             "type": "boolean"
           },
           "library": {
@@ -2406,6 +2951,13 @@
           "AssetSummary": {
             "description": "One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions).",
             "properties": {
+              "delete_blocked": {
+                "description": "Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and\nhas no file of its own. Absent when Delete is offered; the delete itself still checks the\nfile where it is at that moment.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "favorite": {
                 "type": "boolean"
               },
@@ -2427,7 +2979,7 @@
                 "type": "array"
               },
               "in_pack": {
-                "description": "The bytes are still inside a `.unitypackage`.",
+                "description": "The asset belongs to a package and has no file of its own: its bytes are inside a\n`.unitypackage`, or in the pack's extracted copy in the workspace.",
                 "type": "boolean"
               },
               "media_type": {
@@ -2540,6 +3092,14 @@
               },
               "value": {
                 "type": "string"
+              },
+              "written_at": {
+                "description": "When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,\nthen name; order by this for the order they were written, or by `confidence`. The engine\nalways sends it; it is optional in the schema so shapes built before it existed still fit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -2635,7 +3195,15 @@
                 ]
               },
               "engine": {
+                "description": "The engine the project is for. `unity` — the only one a project can be registered for.",
                 "type": "string"
+              },
+              "engine_version": {
+                "description": "The editor version the plugin reported (e.g. \"6000.0.23f1\"); `null` when it did not.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "id": {
                 "format": "int64",
@@ -3021,7 +3589,7 @@
             "description": "A trait from the person's vocabulary (UI-SPEC §9.1).",
             "properties": {
               "color": {
-                "description": "A CSS colour, or `null` for the default.",
+                "description": "A palette token name or `#RRGGBB`; `null` for the default.",
                 "type": [
                   "string",
                   "null"
@@ -4251,7 +4819,15 @@
             ]
           },
           "engine": {
+            "description": "The engine the project is for. `unity` — the only one a project can be registered for.",
             "type": "string"
+          },
+          "engine_version": {
+            "description": "The editor version the plugin reported (e.g. \"6000.0.23f1\"); `null` when it did not.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "format": "int64",
@@ -4375,6 +4951,1894 @@
       },
       "path": "/v1/system/pick-folder",
       "summary": "The native folder dialog, on the person's screen."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_jobs",
+      "output": {
+        "$defs": {
+          "JobRow": {
+            "description": "One job, as the tray draws it.",
+            "properties": {
+              "cancellable": {
+                "description": "Whether stopping it is offered (`cancel_job`).",
+                "type": "boolean"
+              },
+              "changed": {
+                "description": "What a finished job changed (rows, files); `null` while it runs.",
+                "format": "uint",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "done": {
+                "description": "Units of work finished.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "error": {
+                "description": "Why it failed; `null` unless `state` is `error`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "finished_at": {
+                "description": "When it ended, Unix seconds; `null` while it runs.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "job_id": {
+                "description": "The job's id — what `get_job_status` and `cancel_job` take.",
+                "type": "string"
+              },
+              "kind": {
+                "description": "import | extract | unpack | identify | appraise | download | export | write_tags | …",
+                "type": "string"
+              },
+              "label": {
+                "description": "One line saying what the job is.",
+                "type": "string"
+              },
+              "origin": {
+                "description": "Who asked: user | agent | background.",
+                "type": "string"
+              },
+              "state": {
+                "description": "awaiting_approval | queued | running | done | error | cancelled — `get_job_status`'s\nspelling.",
+                "type": "string"
+              },
+              "total": {
+                "description": "Units of work in all; `0` while that is not known (draw a spinner, not a bar).",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "job_id",
+              "kind",
+              "label",
+              "origin",
+              "state",
+              "done",
+              "total",
+              "cancellable"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_jobs` — the tray: every job that has not finished, in the order they started, and the\nmost recent that have, newest first.",
+        "properties": {
+          "active": {
+            "items": {
+              "$ref": "#/$defs/JobRow"
+            },
+            "type": "array"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/$defs/JobRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "active",
+          "recent"
+        ],
+        "title": "Jobs",
+        "type": "object"
+      },
+      "path": "/v1/jobs",
+      "summary": "The jobs tray: every job that has not finished and the most recent that have."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One registered project by id — `set_active_project`.",
+        "properties": {
+          "project_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "ProjectArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "set_active_project",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/projects/{project_id}/activate",
+      "summary": "Make a registered project the active one; the staging tray follows it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Some assets.",
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset_ids"
+        ],
+        "title": "AssetIdsArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "unstage_assets",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/stage/remove",
+      "summary": "Take these assets out of the active staging tray."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "clear_stage",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/stage",
+      "summary": "Empty the active staging tray."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get_ui_prefs",
+      "output": {
+        "$defs": {
+          "UiGridSize": {
+            "description": "The grid's card size: the stops of the zoom control.",
+            "enum": [
+              "compact",
+              "cozy",
+              "large"
+            ],
+            "type": "string"
+          },
+          "UiLayout": {
+            "description": "How the Library's result is laid out.",
+            "enum": [
+              "grid",
+              "list"
+            ],
+            "type": "string"
+          },
+          "UiSort": {
+            "description": "The Library's sort — `query_assets`' `sort` keys.",
+            "enum": [
+              "default",
+              "name",
+              "size_desc",
+              "size_asc",
+              "tris"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The window's view preferences, kept by the engine: the window's origin has a new port on\nevery launch, and browser storage is per origin.",
+        "properties": {
+          "grid_size": {
+            "$ref": "#/$defs/UiGridSize"
+          },
+          "inspector_width": {
+            "description": "The inspector's width in CSS pixels, 260–520.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "layout": {
+            "$ref": "#/$defs/UiLayout"
+          },
+          "sort": {
+            "$ref": "#/$defs/UiSort"
+          }
+        },
+        "required": [
+          "inspector_width",
+          "layout",
+          "grid_size",
+          "sort"
+        ],
+        "title": "UiPrefs",
+        "type": "object"
+      },
+      "path": "/v1/ui-prefs",
+      "summary": "The window's view preferences: inspector width, layout, grid size, sort."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$defs": {
+          "UiGridSize": {
+            "description": "The grid's card size: the stops of the zoom control.",
+            "enum": [
+              "compact",
+              "cozy",
+              "large"
+            ],
+            "type": "string"
+          },
+          "UiLayout": {
+            "description": "How the Library's result is laid out.",
+            "enum": [
+              "grid",
+              "list"
+            ],
+            "type": "string"
+          },
+          "UiSort": {
+            "description": "The Library's sort — `query_assets`' `sort` keys.",
+            "enum": [
+              "default",
+              "name",
+              "size_desc",
+              "size_asc",
+              "tris"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`update_ui_prefs` — the fields to change. One that is absent (or `null`) keeps its stored\nvalue: a write never resets what it does not name. A field this type does not have is refused.",
+        "properties": {
+          "grid_size": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/UiGridSize"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inspector_width": {
+            "description": "CSS pixels; stored within 260–520 whatever is sent.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/UiLayout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/UiSort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "UiPrefsPatch",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "update_ui_prefs",
+      "output": {
+        "$defs": {
+          "UiGridSize": {
+            "description": "The grid's card size: the stops of the zoom control.",
+            "enum": [
+              "compact",
+              "cozy",
+              "large"
+            ],
+            "type": "string"
+          },
+          "UiLayout": {
+            "description": "How the Library's result is laid out.",
+            "enum": [
+              "grid",
+              "list"
+            ],
+            "type": "string"
+          },
+          "UiSort": {
+            "description": "The Library's sort — `query_assets`' `sort` keys.",
+            "enum": [
+              "default",
+              "name",
+              "size_desc",
+              "size_asc",
+              "tris"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The window's view preferences, kept by the engine: the window's origin has a new port on\nevery launch, and browser storage is per origin.",
+        "properties": {
+          "grid_size": {
+            "$ref": "#/$defs/UiGridSize"
+          },
+          "inspector_width": {
+            "description": "The inspector's width in CSS pixels, 260–520.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "layout": {
+            "$ref": "#/$defs/UiLayout"
+          },
+          "sort": {
+            "$ref": "#/$defs/UiSort"
+          }
+        },
+        "required": [
+          "inspector_width",
+          "layout",
+          "grid_size",
+          "sort"
+        ],
+        "title": "UiPrefs",
+        "type": "object"
+      },
+      "path": "/v1/ui-prefs",
+      "summary": "Change the view preferences named, and no others; answers what is stored."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`open_external`.",
+        "properties": {
+          "url": {
+            "description": "An absolute `http` or `https` URL. Anything else is refused and nothing is opened.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "OpenUrlArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "open_external",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "An action that answers nothing but that it was done.",
+        "title": "Done",
+        "type": "object"
+      },
+      "path": "/v1/system/open-url",
+      "summary": "Open an http or https link in the person's browser."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`create_collection`.",
+        "properties": {
+          "name": {
+            "description": "1–80 characters once trimmed; not the name of another collection (case is ignored).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateCollectionArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "create_collection",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`create_collection`'s answer: a write's answer, and the collection it made.",
+        "properties": {
+          "changed": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "The new collection's id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Its name as stored (trimmed).",
+            "type": "string"
+          },
+          "op_id": {
+            "description": "What `undo` takes to remove the collection again.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen",
+          "id",
+          "name"
+        ],
+        "title": "CollectionCreated",
+        "type": "object"
+      },
+      "path": "/v1/collections",
+      "summary": "Create a named collection; answers its id. Undoable."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`rename_collection`.",
+        "properties": {
+          "collection_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "As `create_collection`'s.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "collection_id",
+          "name"
+        ],
+        "title": "RenameCollectionArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "rename_collection",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/collections/{collection_id}",
+      "summary": "Rename a collection."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One collection by id — `delete_collection`.",
+        "properties": {
+          "collection_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "collection_id"
+        ],
+        "title": "CollectionArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete_collection",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/collections/{collection_id}",
+      "summary": "Delete a collection and its memberships; the assets are untouched."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`identify_backlog`.",
+        "properties": {
+          "library_id": {
+            "description": "Only this library's unidentified assets (`library_counts` ids); absent: the whole backlog.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "IdentifyBacklogArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "identify_backlog",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/identify/backlog",
+      "summary": "Run one appraisal pass over the unidentified backlog — all of it, or one library's — as a job."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "identify_progress",
+      "output": {
+        "$defs": {
+          "LibraryBacklog": {
+            "description": "One library's share of the backlog.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "remaining": {
+                "description": "Live assets still unidentified.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "remaining"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`identify_progress`.",
+        "properties": {
+          "active": {
+            "description": "An appraisal pass the person or an agent asked for is running now.",
+            "type": "boolean"
+          },
+          "done": {
+            "description": "The running (or last) pass's counters; `total: 0` while it is not known.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Assets the cloud tagger could not tag in that pass.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "libraries": {
+            "description": "The same, per library — every library, a cleared one with `0`.",
+            "items": {
+              "$ref": "#/$defs/LibraryBacklog"
+            },
+            "type": "array"
+          },
+          "remaining": {
+            "description": "Live assets still unidentified, in all.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "done",
+          "total",
+          "failed",
+          "remaining",
+          "libraries"
+        ],
+        "title": "IdentifyProgress",
+        "type": "object"
+      },
+      "path": "/v1/identify/progress",
+      "summary": "Whether a pass is running, its counters, and what is still unidentified per library."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`set_confirmed`.",
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "on": {
+            "description": "`true`: the person checked these. `false`: back to the status the appraisal earned.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset_ids",
+          "on"
+        ],
+        "title": "SetConfirmedArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "set_confirmed",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/assets/confirm",
+      "summary": "Mark assets confirmed — the person checked them — or clear that."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "cloud_run_estimate",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`cloud_run_estimate` — whether an Identify run would spend money, and on how much\n(AI-PIPELINE §5.1).",
+        "properties": {
+          "calls": {
+            "description": "API calls the run would make: the queue, bounded by the per-run cap.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "capped": {
+            "description": "The cap, not the queue, is what bounds this run.",
+            "type": "boolean"
+          },
+          "confirm": {
+            "description": "Ask before running: cloud tagging is configured and its endpoint is not known to be free.\n`false`: the run is local, or free — the other fields are then `0` / `null`.",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "description": "The endpoint that would be billed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "queued": {
+            "description": "Assets waiting for tags.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirm",
+          "queued",
+          "calls",
+          "capped"
+        ],
+        "title": "CloudEstimate",
+        "type": "object"
+      },
+      "path": "/v1/identify/cloud-estimate",
+      "summary": "Whether an Identify run would spend money at the cloud endpoint, and on how many assets."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`duplicate_groups`.",
+        "properties": {
+          "kind": {
+            "description": "`exact` (default: the same bytes) | `near` (the same picture in different bytes).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "DuplicatesArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "duplicate_groups",
+      "output": {
+        "$defs": {
+          "AssetStats": {
+            "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
+            "properties": {
+              "duration_s": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "height": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "tris": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "width": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "AssetSummary": {
+            "description": "One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions).",
+            "properties": {
+              "delete_blocked": {
+                "description": "Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and\nhas no file of its own. Absent when Delete is offered; the delete itself still checks the\nfile where it is at that moment.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "favorite": {
+                "type": "boolean"
+              },
+              "file_url": {
+                "type": "string"
+              },
+              "format": {
+                "description": "The primary file's extension, lowercased.",
+                "type": "string"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "imported_in": {
+                "items": {
+                  "$ref": "#/$defs/ImportRecord"
+                },
+                "type": "array"
+              },
+              "in_pack": {
+                "description": "The asset belongs to a package and has no file of its own: its bytes are inside a\n`.unitypackage`, or in the pack's extracted copy in the workspace.",
+                "type": "boolean"
+              },
+              "media_type": {
+                "description": "model_3d | texture | audio | image | sprite | material | font.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "package": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PackageRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "package_id": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "preview_url": {
+                "description": "The grid thumbnail's URL; `null` when there is nothing to draw (a sound draws its waveform,\na model with no traced preview yet).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size_bytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "source_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "staged": {
+                "description": "In the active staging tray (ENGINE-API §6).",
+                "type": "boolean"
+              },
+              "stats": {
+                "$ref": "#/$defs/AssetStats"
+              },
+              "status": {
+                "description": "discovered | indexed | identified | confirmed.",
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "$ref": "#/$defs/AssetTag"
+                },
+                "type": "array"
+              },
+              "trashed": {
+                "description": "Removed (in the Trash).",
+                "type": "boolean"
+              },
+              "uuid": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "uuid",
+              "name",
+              "media_type",
+              "format",
+              "status",
+              "tags",
+              "file_url",
+              "source_id",
+              "size_bytes",
+              "stats",
+              "favorite",
+              "staged",
+              "imported_in",
+              "trashed",
+              "in_pack"
+            ],
+            "type": "object"
+          },
+          "AssetTag": {
+            "description": "One tag on an asset, with who wrote it.",
+            "properties": {
+              "confidence": {
+                "description": "0–1; `null` for a tag a person or an importer wrote.",
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "model_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "source": {
+                "description": "`manual` | `imported` | `ai:<producer>` (DATA-MODEL §2 `asset_tag.source`).",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "written_at": {
+                "description": "When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,\nthen name; order by this for the order they were written, or by `confidence`. The engine\nalways sends it; it is optional in the schema so shapes built before it existed still fit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "namespace",
+              "value",
+              "source"
+            ],
+            "type": "object"
+          },
+          "DuplicateGroup": {
+            "description": "One group of duplicates. A review queue — nothing here is ever resolved for the person.",
+            "properties": {
+              "assets": {
+                "description": "The members, keeper first.",
+                "items": {
+                  "$ref": "#/$defs/AssetSummary"
+                },
+                "type": "array"
+              },
+              "cross_pack": {
+                "description": "The members come from different packs.",
+                "type": "boolean"
+              },
+              "keeper_id": {
+                "description": "The member to keep: the highest status, then the earliest indexed. It is `assets[0]`.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "key": {
+                "description": "The group's identity: the shared content hash, or a member's perceptual hash.",
+                "type": "string"
+              },
+              "kind": {
+                "description": "exact | near.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "One mono line saying why these are a group, e.g. `byte-identical · different packs`.",
+                "type": "string"
+              },
+              "size_bytes": {
+                "description": "The keeper's size.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "key",
+              "kind",
+              "reason",
+              "size_bytes",
+              "keeper_id",
+              "cross_pack",
+              "assets"
+            ],
+            "type": "object"
+          },
+          "ImportRecord": {
+            "description": "Where an asset was imported (DATA-MODEL §9).",
+            "properties": {
+              "changed_since": {
+                "description": "The asset's file has changed on disk since that import: the project holds an older copy.",
+                "type": "boolean"
+              },
+              "dest_path": {
+                "description": "The in-project path, e.g. `Assets/Wildlife/Beaver.fbx`.",
+                "type": "string"
+              },
+              "project_id": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "project_id",
+              "dest_path",
+              "changed_since"
+            ],
+            "type": "object"
+          },
+          "PackageRef": {
+            "description": "An asset's pack, as a card names it.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`duplicate_groups` — the groups whose removal would free the most first.",
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/$defs/DuplicateGroup"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "title": "DuplicateGroups",
+        "type": "object"
+      },
+      "path": "/v1/duplicates",
+      "summary": "Groups of duplicate assets for review — byte-identical, or the same picture in different bytes — each with the member to keep."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "library_stats",
+      "output": {
+        "$defs": {
+          "AssetStats": {
+            "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
+            "properties": {
+              "duration_s": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "height": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "tris": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "width": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "AssetSummary": {
+            "description": "One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions).",
+            "properties": {
+              "delete_blocked": {
+                "description": "Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and\nhas no file of its own. Absent when Delete is offered; the delete itself still checks the\nfile where it is at that moment.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "favorite": {
+                "type": "boolean"
+              },
+              "file_url": {
+                "type": "string"
+              },
+              "format": {
+                "description": "The primary file's extension, lowercased.",
+                "type": "string"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "imported_in": {
+                "items": {
+                  "$ref": "#/$defs/ImportRecord"
+                },
+                "type": "array"
+              },
+              "in_pack": {
+                "description": "The asset belongs to a package and has no file of its own: its bytes are inside a\n`.unitypackage`, or in the pack's extracted copy in the workspace.",
+                "type": "boolean"
+              },
+              "media_type": {
+                "description": "model_3d | texture | audio | image | sprite | material | font.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "package": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PackageRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "package_id": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "preview_url": {
+                "description": "The grid thumbnail's URL; `null` when there is nothing to draw (a sound draws its waveform,\na model with no traced preview yet).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size_bytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "source_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "staged": {
+                "description": "In the active staging tray (ENGINE-API §6).",
+                "type": "boolean"
+              },
+              "stats": {
+                "$ref": "#/$defs/AssetStats"
+              },
+              "status": {
+                "description": "discovered | indexed | identified | confirmed.",
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "$ref": "#/$defs/AssetTag"
+                },
+                "type": "array"
+              },
+              "trashed": {
+                "description": "Removed (in the Trash).",
+                "type": "boolean"
+              },
+              "uuid": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "uuid",
+              "name",
+              "media_type",
+              "format",
+              "status",
+              "tags",
+              "file_url",
+              "source_id",
+              "size_bytes",
+              "stats",
+              "favorite",
+              "staged",
+              "imported_in",
+              "trashed",
+              "in_pack"
+            ],
+            "type": "object"
+          },
+          "AssetTag": {
+            "description": "One tag on an asset, with who wrote it.",
+            "properties": {
+              "confidence": {
+                "description": "0–1; `null` for a tag a person or an importer wrote.",
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "model_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "source": {
+                "description": "`manual` | `imported` | `ai:<producer>` (DATA-MODEL §2 `asset_tag.source`).",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "written_at": {
+                "description": "When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,\nthen name; order by this for the order they were written, or by `confidence`. The engine\nalways sends it; it is optional in the schema so shapes built before it existed still fit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "namespace",
+              "value",
+              "source"
+            ],
+            "type": "object"
+          },
+          "ImportRecord": {
+            "description": "Where an asset was imported (DATA-MODEL §9).",
+            "properties": {
+              "changed_since": {
+                "description": "The asset's file has changed on disk since that import: the project holds an older copy.",
+                "type": "boolean"
+              },
+              "dest_path": {
+                "description": "The in-project path, e.g. `Assets/Wildlife/Beaver.fbx`.",
+                "type": "string"
+              },
+              "project_id": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "project_id",
+              "dest_path",
+              "changed_since"
+            ],
+            "type": "object"
+          },
+          "PackStat": {
+            "description": "One pack's share of the disk.",
+            "properties": {
+              "bytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "package_id": {
+                "description": "The pack's id, for its stats and for browsing it; `null` when no pack has that name.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "count",
+              "bytes"
+            ],
+            "type": "object"
+          },
+          "PackageRef": {
+            "description": "An asset's pack, as a card names it.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": "object"
+          },
+          "TypeStat": {
+            "description": "One media type's share of the library.",
+            "properties": {
+              "bytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "duration_ms": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "media_type": {
+                "type": "string"
+              },
+              "triangles": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "media_type",
+              "count",
+              "bytes",
+              "triangles",
+              "duration_ms"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`library_stats` — the Stats overview, over the live library.",
+        "properties": {
+          "by_pack": {
+            "description": "The twelve heaviest packs, heaviest first.",
+            "items": {
+              "$ref": "#/$defs/PackStat"
+            },
+            "type": "array"
+          },
+          "by_type": {
+            "description": "In the order of the type tabs.",
+            "items": {
+              "$ref": "#/$defs/TypeStat"
+            },
+            "type": "array"
+          },
+          "bytes_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "duplicate_groups": {
+            "description": "Exact-duplicate groups.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "duration_ms_total": {
+            "description": "Every sound's length, summed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "heaviest": {
+            "description": "The five largest assets, largest first.",
+            "items": {
+              "$ref": "#/$defs/AssetSummary"
+            },
+            "type": "array"
+          },
+          "identified": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "libraries": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "models": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packs": {
+            "description": "Distinct packs the live assets came out of.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_assets": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "triangles_total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unidentified": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_assets",
+          "libraries",
+          "packs",
+          "bytes_total",
+          "triangles_total",
+          "duration_ms_total",
+          "models",
+          "identified",
+          "unidentified",
+          "by_type",
+          "by_pack",
+          "heaviest",
+          "duplicate_groups"
+        ],
+        "title": "LibraryStats",
+        "type": "object"
+      },
+      "path": "/v1/library/stats",
+      "summary": "The Stats overview: totals, size by type, disk weight by pack, the heaviest assets."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "tag_graph",
+      "output": {
+        "$defs": {
+          "DependencyEdge": {
+            "description": "One asset using another (DATA-MODEL §10) — the graph's dashed arcs.",
+            "properties": {
+              "from": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "kind": {
+                "description": "uses_texture | uses_material | uses_mesh | …",
+                "type": "string"
+              },
+              "to": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "kind"
+            ],
+            "type": "object"
+          },
+          "TagLink": {
+            "description": "Two tags that appear together: `weight` assets carry both. Each pair appears once (`a < b`).",
+            "properties": {
+              "a": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "b": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "weight": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "a",
+              "b",
+              "weight"
+            ],
+            "type": "object"
+          },
+          "TagNode": {
+            "description": "A tag in the graph.",
+            "properties": {
+              "count": {
+                "description": "Live assets carrying it.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "namespace",
+              "value",
+              "count"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`tag_graph` (UI-SPEC §8.2).",
+        "properties": {
+          "asset_count": {
+            "description": "Live assets carrying at least one tag.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "dependency_edges": {
+            "items": {
+              "$ref": "#/$defs/DependencyEdge"
+            },
+            "type": "array"
+          },
+          "link_count": {
+            "description": "Resolved dependency links between live assets.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/$defs/TagLink"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/$defs/TagNode"
+            },
+            "type": "array"
+          },
+          "unidentified": {
+            "description": "Live assets with no tags yet — not in the graph (the amber footnote).",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tags",
+          "links",
+          "dependency_edges",
+          "asset_count",
+          "link_count",
+          "unidentified"
+        ],
+        "title": "TagGraph",
+        "type": "object"
+      },
+      "path": "/v1/library/tag-graph",
+      "summary": "The tag graph: tags, which appear together, and the dependency links between assets."
     }
   ],
   "title": "Lodestash protocol"

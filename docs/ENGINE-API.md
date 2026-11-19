@@ -62,6 +62,13 @@ Every request, on all three, first passes the `Host`/`Origin` checks (item 4 bel
   (the handshake file), `LODESTASH_WEB_DIST` (the UI's files). A window started under any of the
   first four is not the person's app: it takes no single-instance lock, keeps no window geometry
   and stores its webview data under its own cache or config directory.
+  **Models follow the profile.** The AI models are read from `<data>/Lodestash/models` only by
+  the person's own profile. A process under `LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR` or
+  `LODESTASH_CACHE_DIR` has **no** models — it neither loads, downloads into nor removes the real
+  ones — unless `LODESTASH_MODELS_DIR` names a folder (which also works on its own, to keep
+  models elsewhere). So a test's result never depends on what the machine has installed
+  (`lodestash_engine::models::models_root_from`). The ONNX Runtime library is a program file, not
+  profile data, and stays where it is.
 
 Startup sequence:
 
@@ -188,20 +195,20 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 > asset's SVG or HTML opened as a page cannot run as this origin. An agent passes the byte-release
 > gate on each (`403 bytes_not_released` without `mcp_bytes_enabled`); the person does not. The
 > four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
-| `list_tags` | `GET /v1/tags?prefix=` | tags + counts |
-| `add_tag` / `retag` | `POST /v1/assets/{id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
+| `list_tags` | `GET /v1/tags?prefix=` | typed: `{tags: [{namespace, value, count}]}` — live-asset counts, most used first; `limit` (default 500) |
+| `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
 | `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3) |
-| `list_collections` | `GET /v1/collections` | incl. the staging collection (§staging) |
-| `apply_mapping` | `POST /v1/mapping/apply` | *mutating*; `{scope, taxonomy_id}` |
-| `identify_asset` | `POST /v1/identify` | *long-running* → `job_id`; `{asset_ids, tiers?}` |
+| `list_collections` | `GET /v1/collections` | typed: `{collections: [{id, name, is_staging, asset_count, preview}]}` — the named collections by name, then the active staging tray (`is_staging`); `asset_count` is live members; `preview` is the first five members in the order added (`id`, `name`, `media_type`, `preview_url`) |
+| `apply_mapping` | `POST /v1/mapping/apply` | *mutating*; `{taxonomy_id}` — the whole taxonomy; there is no narrower scope |
+| `identify_asset` | `POST /v1/identify` | *long-running* → `job_id`; `{asset_ids}` — every tier the appraisal plan has for each asset (ADR-0026); a caller does not pick tiers |
 | `suggest_tags` | `GET /v1/assets/{id}/suggest-tags` | read-only tag proposals + confidences |
-| `list_packages` | `GET /v1/packages` | filters: `publisher`, `category`; `cursor` |
+| `list_packages` | `GET /v1/packages` | every pack, unfiltered and unpaged |
 | `unpack_package` | `POST /v1/packages/unpack` | *long-running* → returns `job_id` |
 | `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path` |
 | `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5) |
 | `register_project` | `POST /v1/projects/register` | plugin announces the open editor (§5) |
-| `list_projects` / `get_active_project` | `GET /v1/projects` | registered/active editors |
-| `stage_asset` / `list_staged` / `import_staged` | `GET/POST/DELETE /v1/stage`, `POST /v1/stage/import` | the shortlist (§6) |
+| `list_projects` | `GET /v1/projects` | typed: `{projects: [{id, name, project_path, unity_version, pipeline, is_active, last_seen_at, color, dest_subfolder}]}`, active first |
+| `stage_asset` / `list_staged` / `import_staged` | `POST` / `GET /v1/stage`, `POST /v1/stage/import` | the shortlist (§6); `stage_asset` answers `{op_id: null, changed, gen}`; removing from it is the UI's (`unstage_assets`, `clear_stage`) |
 | `get_job_status` | `GET /v1/jobs/{id}` | progress/result for long ops |
 | `cancel_job` | `POST /v1/jobs/{id}/cancel` | idempotent; job flips to `cancelled` |
 | `get_server_info` | `GET /v1/server-info` | app + schema + API version |
@@ -227,16 +234,33 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `delete_asset_files` | `POST /v1/assets/delete-files` | the UI's **Delete**: `{asset_ids, confirmed_paths}` → each file to the recycle bin, never unlinked; per file `deleted`/`refused`/`failed` with the reason; not undoable; never an agent operation (ADR-0027, DATA-MODEL §9) |
 | `tag_assets` / `untag_assets` | `POST /v1/tags/assign` / `…/unassign` | one tag on many assets, as the person (`manual`); undoable |
 | `collection_add` / `collection_remove` | `POST /v1/collections/{collection_id}/add` / `…/remove` | `{asset_ids}` |
+| `create_collection` | `POST /v1/collections` | `{name}` → `{op_id, changed, gen, id, name}`; the name is trimmed, 1–80 characters (`422 invalid`) and not another collection's, case ignored (`409 conflict`); undoable by its `op_id` |
+| `rename_collection` | `PUT /v1/collections/{collection_id}` | `{name}`, the same rule; an unknown id is `404`, a staging tray `422` |
+| `identify_backlog` | `POST /v1/identify/backlog` | `{library_id?}` → `202` with a job (kind `identify`): one appraisal pass over everything unidentified, or over one library's backlog. The pass is bounded, so the job ends when the pass does, with `result.changed`; what is left is `identify_progress.remaining`. Asking again while that job waits or runs answers the same job. An unknown library is `404` |
+| `identify_progress` | `GET /v1/identify/progress` | `{active, done, total, failed, remaining, libraries: [{id, name, remaining}]}` — whether a requested pass is running, its counters, and the live unidentified assets in all and per library |
+| `set_confirmed` | `POST /v1/assets/confirm` | `{asset_ids, on}` — the one status a person sets (DATA-MODEL §8); `on: false` returns each asset to the status its appraisal earned. Never an agent operation: `confirmed` is the claim that a person looked |
+| `cloud_run_estimate` | `GET /v1/identify/cloud-estimate` | `{confirm, queued, calls, capped, endpoint, model}` (AI-PIPELINE §5.1) — `confirm` only when cloud tagging is configured at an endpoint not known to be free; `calls` is the queue under the per-run cap. Reads settings and counts a queue; sends nothing |
+| `duplicate_groups` | `GET /v1/duplicates?kind=` | `kind` = `exact` (default: one content hash) \| `near` (perceptual hashes within 6 bits, over the first 4,000 hashed assets) → `{groups: [{key, kind, reason, size_bytes, keeper_id, cross_pack, assets}]}`. Members are full `AssetSummary`s, keeper first — the highest status, then the earliest indexed; the group that would free the most comes first. A review queue: nothing resolves itself, and a removed asset leaves its group |
+| `library_stats` | `GET /v1/library/stats` | the Stats overview over the live library: `total_assets`, `libraries`, `packs`, `bytes_total`, `triangles_total`, `duration_ms_total`, `models`, `identified`, `unidentified`, `by_type`, `by_pack` (the 12 heaviest, each with its `package_id`), `heaviest` (five `AssetSummary`s), `duplicate_groups` |
+| `tag_graph` | `GET /v1/library/tag-graph` | `{tags: [{id, namespace, value, count}], links: [{a, b, weight}], dependency_edges: [{from, to, kind}], asset_count, link_count, unidentified}` (UI-SPEC §8.2). A read that fails is an error, never an empty graph |
+| `delete_collection` | `DELETE /v1/collections/{collection_id}` | the collection and its memberships; assets untouched; an unknown id is `404`, a staging tray `422`; not undoable |
 | `ignore_link` / `restore_link` | `POST /v1/links/{link_id}/ignore` / `…/restore` | one dependency edge |
 | `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |
 | `update_project` | `PUT /v1/projects/{project_id}` | `{color?, dest_subfolder?}` (`""` clears) → the project |
 | `reveal_asset` / `open_asset` | `POST /v1/assets/{id}/reveal` / `…/open` | through the desktop shell; `503 unavailable` with none attached |
-| `pick_folder` | `POST /v1/system/pick-folder` | the native folder dialog → `{path}` (`null`: cancelled) |
+| `pick_folder` | `POST /v1/system/pick-folder` | the native folder dialog, owned by the app's window → `{path}` (`null`: cancelled) |
+| `list_jobs` | `GET /v1/jobs` | the jobs tray: `{active, recent}` — every unfinished job in start order and the last 20 finished, newest first. Each row: `job_id` (what `get_job_status` / `cancel_job` take), `kind`, `label`, `origin` (`user`\|`agent`\|`background`), `state` (as §3 `Job`: `error`, not `failed`), `done`/`total` (`total: 0` = not known), `cancellable`, and for a finished job `error`, `changed`, `finished_at`. `Ui`, not an agent read: a label can name a folder on the person's disk |
+| `set_active_project` | `POST /v1/projects/{project_id}/activate` | which project is active — nothing else about it changes (`register_project` again would overwrite version, pipeline and last-seen); the staging tray follows; an unknown id is `404` and changes nothing |
+| `unstage_assets` | `POST /v1/stage/remove` | `{asset_ids}` out of the active tray; an empty or absent list is `400` — it never means "all" |
+| `clear_stage` | `DELETE /v1/stage` | the active tray emptied; `changed` is how many picks it held |
+| `get_ui_prefs` / `update_ui_prefs` | `GET` / `PUT /v1/ui-prefs` | the window's view preferences `{inspector_width, layout: grid\|list, grid_size: compact\|cozy\|large, sort}` (`sort` is `query_assets`' key). The PUT takes any subset and changes only the fields it names (ADR-0024); a width is stored within 260–520; an unknown field or value is `400`; it answers what is stored. Kept in the engine's config because the window's origin has a new port each launch and browser storage is per origin |
+| `open_external` | `POST /v1/system/open-url` | `{url}` opened in the person's browser by the desktop shell. Only an absolute `http`/`https` URL with a host, no credentials and no whitespace, quote or backslash; anything else is `422 invalid` and the shell is never called; `503 unavailable` with no shell attached |
 
 Every write answers `{op_id, changed, gen}` — the undo-log row it recorded (`null` when the write
 is not undoable), the rows it changed, the catalog generation it committed at — except
 `update_settings` (the stored `Settings`) and `delete_asset_files` (`{…, outcomes}`). `op_id` is an
-integer. Favourite, collection and link writes are not undoable (`op_id: null`).
+integer. Favourite, collection, link, staging and active-project writes are not undoable
+(`op_id: null`). `update_ui_prefs` answers the stored preferences.
 
 **Stated limits of this slice:**
 - **`tris` sorts most triangles first**; assets with no triangle count (everything but models,
@@ -257,10 +281,14 @@ integer. Favourite, collection and link writes are not undoable (`op_id: null`).
 > the socket's buffers have stopped taking events) the stream ends instead of buffering; the client
 > reconnects and re-reads.
 >
-> **Every JSON read carries `X-Lodestash-Gen`**: the catalog generation it reflects — taken before
-> the read runs, so the read sees at least every write committed by then, and a read after a
-> `changed` event carries a generation at least the event's `catalog_gen`. A client compares the
-> two to know whether what it shows is current.
+> **Every JSON answer carries `X-Lodestash-Gen`.** On a read it is the catalog generation the
+> read reflects — taken before the read runs, so the read sees at least every write committed by
+> then, and a read after a `changed` event carries a generation at least the event's
+> `catalog_gen`. A client compares the two to know whether what it shows is current. On a write
+> (or a job it started) it is taken after the operation ran: the write is in every read at or
+> past it. That is the floor for a write whose body is not `{op_id, changed, gen}` —
+> `update_settings`, `update_project`, `update_ui_prefs` answer what is stored, and the header
+> says where to re-read from. An error answer carries none.
 
 `export` vs `import`: **`/v1/export`** writes a dependency closure to an arbitrary sandboxed path (no
 editor needed); **`/v1/import`** routes into the **currently open** Unity project and triggers an
@@ -394,7 +422,8 @@ than redefining, so summaries/details never diverge.
   "detail": null }                  // what an approval shows beyond the summary (write_tags: the diff)
 ```
 
-`get_job_status` answers **any job of the app's session** by its id — an agent's own, and the
+The job operations answer this shape typed (`JobStatus`): `get_job_status`, `cancel_job`,
+`identify_asset`, `unpack_package`, `identify_backlog`. `get_job_status` answers **any job of the app's session** by its id — an agent's own, and the
 app's own (a scan is `import`, an unpack `extract`, an appraisal kick `appraise`, a model download
 `download`): they are one registry (v2 plan Task 2.5). A job that failed says why in `error`; a
 job that was asked to stop and did says `cancelled`, with no `error`. `cancel_job` flips a job
@@ -407,10 +436,17 @@ has stopped — a job whose work cannot be interrupted finishes as `done`.
 exported with every operation in `crates/lodestash-protocol/protocol.schema.json`, from which the
 web client's types are generated. The UI's `AssetSummary` is the summary above (tags as objects)
 plus `source_id`, `package_id`, `package.publisher`, `size_bytes`, `stats` (`tris`, `width`,
-`height`, `duration_s` — absent when not known), `favorite`, `staged`, `trashed`, `in_pack` and
-`imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source` and `model_id`,
+`height`, `duration_s` — absent when not known), `favorite`, `staged`, `trashed`, `in_pack` (the
+asset belongs to a package and has no file of its own: inside the archive, or the pack's
+extracted copy) and
+`imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source`, `model_id`
+and `written_at` (Unix seconds — tags arrive ordered by source then name, and a client orders by
+`written_at` or `confidence` when it wants those),
 and its `preview_url` is the grid thumbnail (`/thumb`; `null` for a sound or a model with no
-traced preview). The UI's `AssetDetail` adds `description`, `license: {name, url}`,
+traced preview). `delete_blocked` is present only when Delete would refuse the asset before
+looking at the disk — it is inside a package and has no file of its own — and carries the
+sentence `delete_asset_files` answers; the Trash screen is `query_assets` with `trash`, and reads
+it to leave **Delete file…** off a row (UI-SPEC §7). The UI's `AssetDetail` adds `description`, `license: {name, url}`,
 `dependencies`, `library: {id, name}`, `links: [{id, kind, source, state, same_pack, asset_id,
 name, declared_path, outbound}]`, `collection_ids` and `abs_path`. The agent operations' answers
 are unchanged — the §3 shape plus §8.1's additions — and keep their own fields.
@@ -629,7 +665,7 @@ Still interim until the real **UPM plugin** lands:
 - **The queue poll returns immediately**, not the spec's ~25 s long-poll — a busy-poll cost, not a
   correctness gap (a `tokio::sync::Notify` wait slots in behind the same method).
 - **`get_active_project` is folded into `list_projects`** — active-first, each row carries
-  `is_active`, so no separate call. The §2 row keeps both names; only `list_projects` exists.
+  `is_active`, so no separate call; only `list_projects` exists, and §2 names only it.
 - **Staging (§6) is built** (ADR-0010) and the **`pipeline_mismatch` advisory (§5.4) shipped
   2026-08-28**, alongside the `already_imported` dup-guard. Only a real editor doing
   `AssetDatabase.ImportAsset` remains unbuilt — every step it talks to exists and is tested.
@@ -643,7 +679,8 @@ the picks, then import them together," matching the agent loop in
 [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2. There is **one staging collection per registered
 project** (`is_staging=1` + `project_id`, [`DATA-MODEL.md`](DATA-MODEL.md) §9) — an import target
 owns its shortlist, and switching projects never mixes picks ([`UI-SPEC.md`](UI-SPEC.md) §16).
-All stage endpoints take an optional `project_id`; omitted ⇒ the **active** project.
+Every stage operation acts on the **active** project's tray; switching the active project
+(`set_active_project`, §2) switches the tray.
 
 **With no project registered there is still a tray** — exactly one, with `project_id IS NULL`
 (M20, [ADR-0010](decisions/ADR-0010-one-staging-tray.md)). These endpoints used to answer `[]` and
@@ -654,12 +691,19 @@ while the user was looking at six picks. Both planes now resolve through
 first `register_project` **adopts** that tray rather than orphaning what it holds.
 
 ```http
-GET    /v1/stage?project_id=2          → AssetSummary[]   (that project's shortlist)
-POST   /v1/stage      { "asset_ids": [4821, 5099], "project_id": 2 }   (add)
-DELETE /v1/stage      { "asset_ids": [5099] }             (remove; empty body clears)
-POST   /v1/stage/import { "project_id": 2, "dest_subfolder": "Staged", "clear": true }
-       → 202 { "job_id": "imp_a1…" }   (imports that tray via §5, optionally clears it)
+GET    /v1/stage                        → the active tray's assets        (list_staged)
+POST   /v1/stage         { "asset_id": 4821 }                             (stage_asset)
+POST   /v1/stage/import                 → 202 { "job_id": "imp_a1…" }     (import_staged, via §5)
+GET    /v1/stage/tray                   → { project, assets, closure }    (staging_tray — UI)
+POST   /v1/stage/remove  { "asset_ids": [5099] }                          (unstage_assets — UI)
+DELETE /v1/stage                        → the tray emptied                (clear_stage — UI)
 ```
+
+*As built (v2 P7 API plan, slice 1).* An earlier draft of this section had one
+`DELETE /v1/stage` whose missing body cleared the tray, and `project_id`, `dest_subfolder` and
+`clear` parameters; none of those exist. Removing is two operations because an empty list must
+never mean "everything" (ADR-0024), and both are the UI's: an agent adds candidates, the person
+curates the tray.
 
 Because each tray is one collection, an asset Claude stages over MCP appears in the GUI tray and the
 Unity panel instantly, and vice-versa.

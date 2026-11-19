@@ -25,23 +25,54 @@ const FILES: &[(&str, &str)] = &[
 /// counts drive `done`; if HF sizes drift the bar just ends a hair off 100%). ~412 MB.
 const APPROX_TOTAL: u64 = 412_538_967;
 
+/// The folder to load models from (and download them into) instead of the app's own.
+pub const MODELS_DIR_ENV: &str = "LODESTASH_MODELS_DIR";
+
+/// The overrides that make this process another profile than the person's app (a test, the web
+/// gate, a fixture catalog) — `LODESTASH_CATALOG` and the config and cache directories.
+const PROFILE_ENVS: [&str; 3] = [
+    "LODESTASH_CATALOG",
+    crate::paths::CONFIG_DIR_ENV,
+    crate::paths::CACHE_DIR_ENV,
+];
+
+/// Where the models are, decided from the environment `var` reads and the OS data directory.
+///
+/// `LODESTASH_MODELS_DIR` names it outright. Otherwise the person's own profile uses
+/// `<data>/Lodestash/models`, and **an overridden profile has no models**: a process pointed at
+/// another catalog, config or cache must not read (or download into, or remove) the real
+/// profile's models unless it is told to — and a test's result must not depend on what the
+/// machine happens to have installed.
+pub fn models_root_from(
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+    data_dir: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let set = |name: &str| var(name).filter(|v| !v.is_empty());
+    if let Some(dir) = set(MODELS_DIR_ENV) {
+        return Some(PathBuf::from(dir));
+    }
+    if PROFILE_ENVS.iter().any(|name| set(name).is_some()) {
+        return None;
+    }
+    Some(data_dir?.join("Lodestash").join("models"))
+}
+
+/// Why a download has nowhere to go.
+const NO_MODELS_DIR: &str = "there is no models folder: this profile is not the app's own and \
+                             LODESTASH_MODELS_DIR names none";
+
+/// [`models_root_from`] for this process.
+pub fn models_root() -> Option<PathBuf> {
+    models_root_from(|name| std::env::var_os(name), dirs::data_dir())
+}
+
 pub fn siglip_dir() -> Option<PathBuf> {
-    Some(
-        dirs::data_dir()?
-            .join("Lodestash")
-            .join("models")
-            .join("siglip"),
-    )
+    Some(models_root()?.join("siglip"))
 }
 
 /// CLAP (audio↔text) lives beside SigLIP; separate model, separate vector space.
 pub fn clap_dir() -> Option<PathBuf> {
-    Some(
-        dirs::data_dir()?
-            .join("Lodestash")
-            .join("models")
-            .join("clap"),
-    )
+    Some(models_root()?.join("clap"))
 }
 
 const CLAP_BASE: &str = "https://huggingface.co/Xenova/clap-htsat-unfused/resolve/main";
@@ -60,7 +91,7 @@ pub fn clap_installed() -> bool {
 
 /// Download the CLAP towers + tokenizer. Same streaming/`.part`/resume rules as SigLIP.
 pub fn download_clap(progress: Arc<JobProgress>) -> Result<(), String> {
-    let dir = clap_dir().ok_or("no data directory")?;
+    let dir = clap_dir().ok_or(NO_MODELS_DIR)?;
     progress
         .total
         .fetch_add(CLAP_APPROX_TOTAL, Ordering::Relaxed);
@@ -187,7 +218,7 @@ pub fn siglip_installed() -> bool {
 /// completion (so a crash never leaves a half-file that looks installed). Cooperative cancel via
 /// `progress.cancelled`. Runs on a worker thread; `progress` is shared with the job tray.
 pub fn download_siglip(progress: Arc<JobProgress>) -> Result<(), String> {
-    let dir = siglip_dir().ok_or("no data directory")?;
+    let dir = siglip_dir().ok_or(NO_MODELS_DIR)?;
     progress.total.fetch_add(APPROX_TOTAL, Ordering::Relaxed);
     fetch_all(&dir, BASE, FILES, &progress)
 }
@@ -269,4 +300,51 @@ pub fn remove_models() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+
+    use super::*;
+
+    fn root(env: &[(&str, &str)]) -> Option<PathBuf> {
+        models_root_from(
+            |name| {
+                env.iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| OsString::from(v))
+            },
+            Some(PathBuf::from("D:/data")),
+        )
+    }
+
+    /// The person's own profile reads its own models; a process pointed at another catalog,
+    /// config or cache reads none — unless it is told where they are.
+    #[test]
+    fn an_overridden_profile_has_no_models_unless_told_where_they_are() {
+        assert_eq!(root(&[]), Some(PathBuf::from("D:/data/Lodestash/models")));
+        for name in [
+            "LODESTASH_CATALOG",
+            "LODESTASH_CONFIG_DIR",
+            "LODESTASH_CACHE_DIR",
+        ] {
+            assert_eq!(root(&[(name, "T:/tmp/x")]), None, "{name}");
+            assert_eq!(
+                root(&[(name, "T:/tmp/x"), (MODELS_DIR_ENV, "T:/models")]),
+                Some(PathBuf::from("T:/models")),
+                "{name}, with the models named"
+            );
+            assert_eq!(
+                root(&[(name, "")]),
+                Some(PathBuf::from("D:/data/Lodestash/models")),
+                "an empty {name} is not an override"
+            );
+        }
+        assert_eq!(
+            root(&[(MODELS_DIR_ENV, "E:/models")]),
+            Some(PathBuf::from("E:/models"))
+        );
+        assert_eq!(models_root_from(|_| None, None), None, "no data directory");
+    }
 }

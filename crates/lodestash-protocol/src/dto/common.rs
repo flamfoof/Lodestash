@@ -44,3 +44,29 @@ pub struct JobArgs {
     /// Job id returned by a long-running tool.
     pub job_id: String,
 }
+
+/// `get_status` — what the engine is doing, and what the person should be told about its config
+/// (the change feed's `status` event carries the same body).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StatusReport {
+    /// starting | migrating | ready | failed.
+    pub state: String,
+    /// While `migrating`: the schema version the catalog is coming from. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<u32>,
+    /// While `migrating`: the schema version it is going to. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<u32>,
+    /// When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable
+    /// | no_catalog_location. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// When `failed`: what to do about it. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// Where an unreadable config was set aside at start (its file name only, to an agent);
+    /// `null` when it was not, or once dismissed.
+    pub config_recovered: Option<String>,
+    /// Why the config cannot be loaded, while it cannot; settings are not saved until it can.
+    pub config_unreadable: Option<String>,
+}

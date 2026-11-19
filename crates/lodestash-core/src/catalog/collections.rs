@@ -43,8 +43,86 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("list_collections: {e}")))
     }
 
-    /// Create a named collection; returns its id (UI-SPEC §6 inline create).
+    /// `name` as a collection may be called: trimmed, 1–80 characters, and not the name of
+    /// another collection (compared without case; `except` is the collection being renamed).
+    /// `Invalid` or `Conflict` otherwise — nothing is written here.
+    pub fn collection_name(&self, name: &str, except: Option<i64>) -> Result<String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(CoreError::Invalid("a collection needs a name".into()));
+        }
+        if name.chars().count() > COLLECTION_NAME_MAX {
+            return Err(CoreError::Invalid(format!(
+                "a collection's name holds at most {COLLECTION_NAME_MAX} characters"
+            )));
+        }
+        let taken: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM collection
+                                WHERE is_staging = 0 AND name = ?1 COLLATE NOCASE
+                                  AND id IS NOT ?2)",
+                params![name, except],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("collection name lookup: {e}")))?;
+        if taken {
+            return Err(CoreError::Conflict(format!(
+                "a collection is already called {name:?}"
+            )));
+        }
+        Ok(name.to_string())
+    }
+
+    /// Whether collection `id` is a staging tray; `None` when there is no such collection.
+    pub fn collection_is_staging(&self, id: i64) -> Result<Option<bool>> {
+        self.conn
+            .query_row(
+                "SELECT is_staging FROM collection WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| CoreError::Catalog(format!("collection lookup: {e}")))
+    }
+
+    /// The id of the named (non-staging) collection, compared without case.
+    pub fn collection_id_by_name(&self, name: &str) -> Result<Option<i64>> {
+        self.conn
+            .query_row(
+                "SELECT id FROM collection WHERE is_staging = 0 AND name = ?1 COLLATE NOCASE",
+                params![name.trim()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| CoreError::Catalog(format!("collection lookup: {e}")))
+    }
+
+    /// Rename a collection (UI-SPEC §6). A staging tray keeps its name — it is the shortlist.
+    pub fn rename_collection(&self, id: i64, name: &str) -> Result<()> {
+        match self.collection_is_staging(id)? {
+            None => return Err(CoreError::NotFound(format!("no such collection {id}"))),
+            Some(true) => {
+                return Err(CoreError::Invalid(
+                    "the staging tray cannot be renamed".into(),
+                ))
+            }
+            Some(false) => {}
+        }
+        let name = self.collection_name(name, Some(id))?;
+        self.conn
+            .execute(
+                "UPDATE collection SET name = ?2 WHERE id = ?1",
+                params![id, name],
+            )
+            .map_err(|e| CoreError::Catalog(format!("rename_collection: {e}")))?;
+        Ok(())
+    }
+
+    /// Create a named collection; returns its id (UI-SPEC §6 inline create). The name is checked
+    /// by [`Self::collection_name`] and stored trimmed.
     pub fn create_collection(&self, name: &str) -> Result<i64> {
+        let name = self.collection_name(name, None)?;
         self.conn
             .execute(
                 "INSERT INTO collection (uuid, name) VALUES (lower(hex(randomblob(16))), ?1)",

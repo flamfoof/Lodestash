@@ -18,12 +18,16 @@
 //! origin (ADR-0016). The per-tool allow-list is the adapter's (it gates a request before it
 //! reaches the engine).
 
+mod collections;
 mod discovery;
 mod export;
 mod files;
+mod frame;
 mod gate;
+mod identify;
 mod library;
 mod projects;
+mod stats;
 mod tags;
 #[cfg(test)]
 mod tests;
@@ -44,6 +48,7 @@ use crate::Engine;
 
 pub use export::ExportReport;
 pub use files::{PayloadFn, PreviewFn, PreviewSubject, QueryEmbedFn, HEAVY_DEADLINE, HEAVY_SLOTS};
+pub use frame::external_url;
 pub use projects::{ImportError, ImportKickoff, ImportQueuePayload};
 
 /// What the operations keep between calls. One per engine.
@@ -80,6 +85,10 @@ pub trait Desktop: Send + Sync {
     fn open(&self, path: &std::path::Path) -> Result<(), String>;
     /// The native folder dialog; `None` when the person cancelled.
     fn pick_folder(&self, title: &str) -> Result<Option<std::path::PathBuf>, String>;
+    /// Open `url` in the person's browser. The engine has already checked it
+    /// ([`external_url`]): an absolute `http`/`https` URL with a host, no credentials, and no
+    /// whitespace, quote or backslash — so it is one argument to whatever opens it.
+    fn open_url(&self, url: &str) -> Result<(), String>;
 }
 
 impl Agents {
@@ -316,6 +325,17 @@ impl Engine {
         v
     }
 
+    /// [`Self::status_for`] as the typed answer `get_status` declares — the same body.
+    fn typed_status(&self, caller: &Caller) -> Result<StatusReport, ApiError> {
+        serde_json::from_value(self.status_for(caller)).map_err(|e| {
+            tracing::error!(%e, "the status report does not fit its declared shape");
+            ApiError::new(
+                codes::INTERNAL,
+                "The engine's status could not be reported.",
+            )
+        })
+    }
+
     /// `{app, schema, api, …}` (ENGINE-API §4 "Versioning", "Capabilities").
     fn server_info(&self) -> Result<Value, ApiError> {
         let (schema, catalog_id) =
@@ -342,22 +362,19 @@ impl Engine {
 
     /// `get_job_status` — any job of the session, by its id. A job this session does not know is
     /// `job_not_found` (ENGINE-API §8.4), never assumed finished.
-    fn job_status(&self, id: &str) -> Result<Value, ApiError> {
-        self.jobs()
-            .get(id)
-            .map(|j| j.to_wire())
-            .ok_or_else(job_not_found)
+    fn job_status(&self, id: &str) -> Result<JobStatus, ApiError> {
+        identify::job_status(&*self.jobs().get(id).ok_or_else(job_not_found)?)
     }
 
     /// `cancel_job` — idempotent; a finished job is left alone.
-    fn cancel(&self, id: &str) -> Result<Value, ApiError> {
+    fn cancel(&self, id: &str) -> Result<JobStatus, ApiError> {
         let job = self.jobs().get(id).ok_or_else(job_not_found)?;
         job.cancel();
-        Ok(job.to_wire())
+        identify::job_status(&job)
     }
 
     /// `identify_asset` — one job, the writer's pass reporting through it (v2 plan Task 3.1).
-    fn identify(&self, caller: &Caller, asset_ids: Vec<i64>) -> Result<Value, ApiError> {
+    fn identify(&self, caller: &Caller, asset_ids: Vec<i64>) -> Result<JobStatus, ApiError> {
         if asset_ids.is_empty() {
             return Err(refusal(
                 "invalid_request",
@@ -383,12 +400,12 @@ impl Engine {
                 carried.fail(e.to_string());
             }
         });
-        Ok(job.to_wire())
+        identify::job_status(&job)
     }
 
     /// `unpack_package` — one job that ends with the unpack's real outcome, not when the writer
     /// accepts it (v2 plan Task 3.1).
-    fn unpack(&self, caller: &Caller, package_id: i64) -> Result<Value, ApiError> {
+    fn unpack(&self, caller: &Caller, package_id: i64) -> Result<JobStatus, ApiError> {
         let job = self.jobs().create(
             "unpack",
             format!("Unpack package {package_id}"),
@@ -407,7 +424,7 @@ impl Engine {
                 carried.fail(e.to_string());
             }
         });
-        Ok(job.to_wire())
+        identify::job_status(&job)
     }
 }
 
@@ -458,7 +475,7 @@ impl Operations for Engine {
         self.suggested_tags(input.id)
     }
 
-    fn list_tags(&self, _: &Caller, input: TagsArgs) -> Result<Value, ApiError> {
+    fn list_tags(&self, _: &Caller, input: TagsArgs) -> Result<TagList, ApiError> {
         self.tag_list(
             input.prefix.as_deref().unwrap_or(""),
             input.limit.unwrap_or(500),
@@ -473,7 +490,7 @@ impl Operations for Engine {
         self.request_tag_batch(caller, input).map(|k| k.to_json())
     }
 
-    fn list_collections(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+    fn list_collections(&self, _: &Caller, _: NoInput) -> Result<CollectionList, ApiError> {
         self.collections()
     }
 
@@ -488,7 +505,7 @@ impl Operations for Engine {
         Ok(json!({ "changed": r.changed }))
     }
 
-    fn identify_asset(&self, caller: &Caller, input: IdentifyArgs) -> Result<Value, ApiError> {
+    fn identify_asset(&self, caller: &Caller, input: IdentifyArgs) -> Result<JobStatus, ApiError> {
         self.identify(caller, input.asset_ids)
     }
 
@@ -496,7 +513,7 @@ impl Operations for Engine {
         self.packages()
     }
 
-    fn unpack_package(&self, caller: &Caller, input: UnpackArgs) -> Result<Value, ApiError> {
+    fn unpack_package(&self, caller: &Caller, input: UnpackArgs) -> Result<JobStatus, ApiError> {
         self.unpack(caller, input.package_id)
     }
 
@@ -513,7 +530,7 @@ impl Operations for Engine {
         Ok(json!({ "project_id": project_id, "is_active": is_active }))
     }
 
-    fn list_projects(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+    fn list_projects(&self, _: &Caller, _: NoInput) -> Result<ProjectList, ApiError> {
         self.projects()
     }
 
@@ -521,7 +538,7 @@ impl Operations for Engine {
         self.import(caller, input).map(|k| k.to_json())
     }
 
-    fn stage_asset(&self, caller: &Caller, input: StageArgs) -> Result<Value, ApiError> {
+    fn stage_asset(&self, caller: &Caller, input: StageArgs) -> Result<WriteAnswer, ApiError> {
         let r = self.write_as(
             caller,
             Op::StageAssets {
@@ -529,7 +546,7 @@ impl Operations for Engine {
             },
             ("stage_failed", "Staging refused."),
         )?;
-        Ok(json!({ "changed": r.changed }))
+        Ok(self.answer(r))
     }
 
     fn list_staged(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
@@ -540,11 +557,11 @@ impl Operations for Engine {
         self.import_the_tray(caller).map(|k| k.to_json())
     }
 
-    fn get_job_status(&self, _: &Caller, input: JobArgs) -> Result<Value, ApiError> {
+    fn get_job_status(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
         self.job_status(&input.job_id)
     }
 
-    fn cancel_job(&self, _: &Caller, input: JobArgs) -> Result<Value, ApiError> {
+    fn cancel_job(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
         self.cancel(&input.job_id)
     }
 
@@ -570,13 +587,17 @@ impl Operations for Engine {
         Ok(json!({}))
     }
 
-    fn get_status(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
-        Ok(self.status_for(caller))
+    fn get_status(&self, caller: &Caller, _: NoInput) -> Result<StatusReport, ApiError> {
+        self.typed_status(caller)
     }
 
-    fn dismiss_config_recovered(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+    fn dismiss_config_recovered(
+        &self,
+        caller: &Caller,
+        _: NoInput,
+    ) -> Result<StatusReport, ApiError> {
         self.dismiss_config_recovered();
-        serde_json::to_value(self.report()).map_err(|e| core_err(e.into()))
+        self.typed_status(caller)
     }
 
     fn asset_file(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
@@ -712,5 +733,101 @@ impl Operations for Engine {
 
     fn pick_folder(&self, _: &Caller, input: PickFolderArgs) -> Result<PickedFolder, ApiError> {
         self.folder_dialog(input.title)
+    }
+
+    // The frame's operations (v2 P7 API plan slice 1, `frame.rs`).
+
+    fn list_jobs(&self, _: &Caller, _: NoInput) -> Result<Jobs, ApiError> {
+        Ok(self.jobs_tray())
+    }
+
+    fn set_active_project(&self, _: &Caller, input: ProjectArgs) -> Result<WriteAnswer, ApiError> {
+        self.activate_project(input.project_id)
+    }
+
+    fn unstage_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
+        self.unstage(input.asset_ids)
+    }
+
+    fn clear_stage(&self, _: &Caller, _: NoInput) -> Result<WriteAnswer, ApiError> {
+        self.clear_tray()
+    }
+
+    fn get_ui_prefs(&self, _: &Caller, _: NoInput) -> Result<UiPrefs, ApiError> {
+        Ok(self.ui_prefs())
+    }
+
+    fn update_ui_prefs(&self, _: &Caller, input: UiPrefsPatch) -> Result<UiPrefs, ApiError> {
+        self.save_ui_prefs(input)
+    }
+
+    fn open_external(&self, _: &Caller, input: OpenUrlArgs) -> Result<Done, ApiError> {
+        self.open_link(&input.url)
+    }
+
+    // Collections (slice 2, `collections.rs`).
+
+    fn create_collection(
+        &self,
+        _: &Caller,
+        input: CreateCollectionArgs,
+    ) -> Result<CollectionCreated, ApiError> {
+        self.create_collection(&input.name)
+    }
+
+    fn rename_collection(
+        &self,
+        _: &Caller,
+        input: RenameCollectionArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.rename_collection(input)
+    }
+
+    fn delete_collection(
+        &self,
+        _: &Caller,
+        input: CollectionArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.delete_collection(input.collection_id)
+    }
+
+    // Identify (slice 3, `identify.rs`).
+
+    fn identify_backlog(
+        &self,
+        _: &Caller,
+        input: IdentifyBacklogArgs,
+    ) -> Result<JobStatus, ApiError> {
+        self.identify_backlog(input)
+    }
+
+    fn identify_progress(&self, _: &Caller, _: NoInput) -> Result<IdentifyProgress, ApiError> {
+        self.identify_progress()
+    }
+
+    fn set_confirmed(&self, _: &Caller, input: SetConfirmedArgs) -> Result<WriteAnswer, ApiError> {
+        self.confirm(input)
+    }
+
+    fn cloud_run_estimate(&self, _: &Caller, _: NoInput) -> Result<CloudEstimate, ApiError> {
+        self.cloud_estimate()
+    }
+
+    // Duplicates and Stats (slice 4, `stats.rs`).
+
+    fn duplicate_groups(
+        &self,
+        _: &Caller,
+        input: DuplicatesArgs,
+    ) -> Result<DuplicateGroups, ApiError> {
+        self.duplicate_groups(input)
+    }
+
+    fn library_stats(&self, _: &Caller, _: NoInput) -> Result<LibraryStats, ApiError> {
+        self.library_stats()
+    }
+
+    fn tag_graph(&self, _: &Caller, _: NoInput) -> Result<TagGraph, ApiError> {
+        self.tag_graph()
     }
 }

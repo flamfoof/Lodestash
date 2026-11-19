@@ -4006,6 +4006,21 @@ impl Catalog {
     /// Switch which registered Unity editor is active (ENGINE-API §5.1, UI-SPEC §16.1). The
     /// partial unique index guarantees at most one active row — clear first, then set.
     pub fn set_active_project(&self, project_id: i64) -> Result<()> {
+        // Looked up before anything is cleared: an unknown id used to deactivate every project
+        // and then fail, leaving the catalog with no active project at all.
+        let known: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM project WHERE id = ?1)",
+                params![project_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("project lookup: {e}")))?;
+        if !known {
+            return Err(CoreError::NotFound(format!(
+                "no project has id {project_id}"
+            )));
+        }
         self.conn
             .execute("UPDATE project SET is_active = 0", [])
             .map_err(|e| CoreError::Catalog(format!("project deactivate: {e}")))?;
@@ -6530,6 +6545,9 @@ fn fts_match_query(query: &str) -> Option<String> {
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))
 }
+
+/// The longest name a collection may have, in characters.
+pub const COLLECTION_NAME_MAX: usize = 80;
 
 /// One row of the Collections screen (DATA-MODEL §9): a pinned loadout and its live member
 /// count. The staging tray (`is_staging = 1`) is the shortlist and never appears here.

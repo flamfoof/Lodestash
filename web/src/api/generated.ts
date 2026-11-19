@@ -40,6 +40,12 @@ export interface AssetDetail {
   abs_path?: string | null;
   /** The named collections it is in. */
   collection_ids: number[];
+  /**
+   * Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and
+   * has no file of its own. Absent when Delete is offered; the delete itself still checks the
+   * file where it is at that moment.
+   */
+  delete_blocked?: string | null;
   dependencies: Dependencies;
   description?: string | null;
   favorite: boolean;
@@ -48,7 +54,10 @@ export interface AssetDetail {
   format: string;
   id: number;
   imported_in: ImportRecord[];
-  /** The bytes are still inside a `.unitypackage`. */
+  /**
+   * The asset belongs to a package and has no file of its own: its bytes are inside a
+   * `.unitypackage`, or in the pack's extracted copy in the workspace.
+   */
   in_pack: boolean;
   library: LibraryRef;
   license?: License | null;
@@ -121,13 +130,22 @@ export interface AssetStats {
 
 /** One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions). */
 export interface AssetSummary {
+  /**
+   * Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and
+   * has no file of its own. Absent when Delete is offered; the delete itself still checks the
+   * file where it is at that moment.
+   */
+  delete_blocked?: string | null;
   favorite: boolean;
   file_url: string;
   /** The primary file's extension, lowercased. */
   format: string;
   id: number;
   imported_in: ImportRecord[];
-  /** The bytes are still inside a `.unitypackage`. */
+  /**
+   * The asset belongs to a package and has no file of its own: its bytes are inside a
+   * `.unitypackage`, or in the pack's extracted copy in the workspace.
+   */
   in_pack: boolean;
   /** model_3d | texture | audio | image | sprite | material | font. */
   media_type: string;
@@ -161,6 +179,12 @@ export interface AssetTag {
   /** `manual` | `imported` | `ai:<producer>` (DATA-MODEL §2 `asset_tag.source`). */
   source: string;
   value: string;
+  /**
+   * When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,
+   * then name; order by this for the order they were written, or by `confidence`. The engine
+   * always sends it; it is optional in the schema so shapes built before it existed still fit.
+   */
+  written_at?: number | null;
 }
 
 /** The import closure of the staging tray: what importing it would copy. */
@@ -171,10 +195,84 @@ export interface Closure {
   missing: number;
 }
 
+/**
+ * `cloud_run_estimate` — whether an Identify run would spend money, and on how much
+ * (AI-PIPELINE §5.1).
+ */
+export interface CloudEstimate {
+  /** API calls the run would make: the queue, bounded by the per-run cap. */
+  calls: number;
+  /** The cap, not the queue, is what bounds this run. */
+  capped: boolean;
+  /**
+   * Ask before running: cloud tagging is configured and its endpoint is not known to be free.
+   * `false`: the run is local, or free — the other fields are then `0` / `null`.
+   */
+  confirm: boolean;
+  /** The endpoint that would be billed. */
+  endpoint?: string | null;
+  model?: string | null;
+  /** Assets waiting for tags. */
+  queued: number;
+}
+
+/** One collection by id — `delete_collection`. */
+export interface CollectionArgs {
+  collection_id: number;
+}
+
 /** `collection_add` / `collection_remove`. */
 export interface CollectionAssetsArgs {
   asset_ids: number[];
   collection_id: number;
+}
+
+/** One collection. */
+export interface CollectionCard {
+  /** Live members: a removed asset is not counted. */
+  asset_count: number;
+  id: number;
+  /** The active project's staging tray, listed so a client can render it apart (ADR-0010). */
+  is_staging: boolean;
+  name: string;
+  /** The first members in the order they were added, five at most. */
+  preview: CollectionThumb[];
+}
+
+/** `create_collection`'s answer: a write's answer, and the collection it made. */
+export interface CollectionCreated {
+  changed: number;
+  gen: number;
+  /** The new collection's id. */
+  id: number;
+  /** Its name as stored (trimmed). */
+  name: string;
+  /** What `undo` takes to remove the collection again. */
+  op_id?: number | null;
+}
+
+/** `list_collections`. */
+export interface CollectionList {
+  collections: CollectionCard[];
+}
+
+/** One member of a collection, as a card's thumb strip draws it. */
+export interface CollectionThumb {
+  id: number;
+  /** model_3d | texture | audio | image | sprite | material | font. */
+  media_type: string;
+  name: string;
+  /**
+   * The thumbnail's URL; `null` when there is nothing to draw (a sound, a font, a model with
+   * no traced preview yet).
+   */
+  preview_url?: string | null;
+}
+
+/** `create_collection`. */
+export interface CreateCollectionArgs {
+  /** 1–80 characters once trimmed; not the name of another collection (case is ignored). */
+  name: string;
 }
 
 /** `delete_asset_files`' answer. */
@@ -202,8 +300,45 @@ export interface Dependencies {
   count: number;
 }
 
+/** One asset using another (DATA-MODEL §10) — the graph's dashed arcs. */
+export interface DependencyEdge {
+  from: number;
+  /** uses_texture | uses_material | uses_mesh | … */
+  kind: string;
+  to: number;
+}
+
 /** An action that answers nothing but that it was done. */
 export type Done = Record<string, unknown>;
+
+/** One group of duplicates. A review queue — nothing here is ever resolved for the person. */
+export interface DuplicateGroup {
+  /** The members, keeper first. */
+  assets: AssetSummary[];
+  /** The members come from different packs. */
+  cross_pack: boolean;
+  /** The member to keep: the highest status, then the earliest indexed. It is `assets[0]`. */
+  keeper_id: number;
+  /** The group's identity: the shared content hash, or a member's perceptual hash. */
+  key: string;
+  /** exact | near. */
+  kind: string;
+  /** One mono line saying why these are a group, e.g. `byte-identical · different packs`. */
+  reason: string;
+  /** The keeper's size. */
+  size_bytes: number;
+}
+
+/** `duplicate_groups` — the groups whose removal would free the most first. */
+export interface DuplicateGroups {
+  groups: DuplicateGroup[];
+}
+
+/** `duplicate_groups`. */
+export interface DuplicatesArgs {
+  /** `exact` (default: the same bytes) | `near` (the same picture in different bytes). */
+  kind?: string | null;
+}
 
 /** `export_asset` ↔ `POST /v1/export`. */
 export interface ExportArgs {
@@ -261,6 +396,27 @@ export interface IdentifyArgs {
   asset_ids: number[];
 }
 
+/** `identify_backlog`. */
+export interface IdentifyBacklogArgs {
+  /** Only this library's unidentified assets (`library_counts` ids); absent: the whole backlog. */
+  library_id?: number | null;
+}
+
+/** `identify_progress`. */
+export interface IdentifyProgress {
+  /** An appraisal pass the person or an agent asked for is running now. */
+  active: boolean;
+  /** The running (or last) pass's counters; `total: 0` while it is not known. */
+  done: number;
+  /** Assets the cloud tagger could not tag in that pass. */
+  failed: number;
+  /** The same, per library — every library, a cleared one with `0`. */
+  libraries: LibraryBacklog[];
+  /** Live assets still unidentified, in all. */
+  remaining: number;
+  total: number;
+}
+
 /** `import_queue` ↔ `GET /v1/import-queue` — the Unity plugin's poll (ENGINE-API §5.3). */
 export interface ImportQueueArgs {
   /** The registered project whose pending imports to hand out. */
@@ -297,10 +453,77 @@ export interface JobArgs {
   job_id: string;
 }
 
+/** One job, as the tray draws it. */
+export interface JobRow {
+  /** Whether stopping it is offered (`cancel_job`). */
+  cancellable: boolean;
+  /** What a finished job changed (rows, files); `null` while it runs. */
+  changed?: number | null;
+  /** Units of work finished. */
+  done: number;
+  /** Why it failed; `null` unless `state` is `error`. */
+  error?: string | null;
+  /** When it ended, Unix seconds; `null` while it runs. */
+  finished_at?: number | null;
+  /** The job's id — what `get_job_status` and `cancel_job` take. */
+  job_id: string;
+  /** import | extract | unpack | identify | appraise | download | export | write_tags | … */
+  kind: string;
+  /** One line saying what the job is. */
+  label: string;
+  /** Who asked: user | agent | background. */
+  origin: string;
+  /**
+   * awaiting_approval | queued | running | done | error | cancelled — `get_job_status`'s
+   * spelling.
+   */
+  state: string;
+  /** Units of work in all; `0` while that is not known (draw a spinner, not a bar). */
+  total: number;
+}
+
+/**
+ * One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that
+ * start a job answer.
+ */
+export interface JobStatus {
+  /** What an approval shows beyond the summary (`write_tags`: the diff). */
+  detail?: unknown;
+  /** Why it failed — a string exactly when `state` is `error`. */
+  error?: string | null;
+  job_id: string;
+  kind: string;
+  /** 0–1; `0` while the amount of work is not known. */
+  progress: number;
+  /** What the job produced, once `done`; `null` before. */
+  result?: unknown;
+  /** awaiting_approval | queued | running | done | error | cancelled. */
+  state: string;
+  /** One line saying what the job is. */
+  summary: string;
+}
+
+/**
+ * `list_jobs` — the tray: every job that has not finished, in the order they started, and the
+ * most recent that have, newest first.
+ */
+export interface Jobs {
+  active: JobRow[];
+  recent: JobRow[];
+}
+
 /** A count under a key. */
 export interface KeyCount {
   count: number;
   key: string;
+}
+
+/** One library's share of the backlog. */
+export interface LibraryBacklog {
+  id: number;
+  name: string;
+  /** Live assets still unidentified. */
+  remaining: number;
 }
 
 /** One library in the sidebar. */
@@ -327,6 +550,11 @@ export interface LibraryCounts {
   staged: number;
   /** The top bar's tabs: all | models | materials | sounds | images. */
   tabs: KeyCount[];
+  /**
+   * The tag facet: tag values with how many live assets carry each, most used first, the 500
+   * most used at most. A value used in several namespaces is one entry.
+   */
+  tags: KeyCount[];
   total: number;
   /** Removed assets (the Trash screen). */
   trashed: number;
@@ -337,6 +565,29 @@ export interface LibraryCounts {
 export interface LibraryRef {
   id: number;
   name: string;
+}
+
+/** `library_stats` — the Stats overview, over the live library. */
+export interface LibraryStats {
+  /** The twelve heaviest packs, heaviest first. */
+  by_pack: PackStat[];
+  /** In the order of the type tabs. */
+  by_type: TypeStat[];
+  bytes_total: number;
+  /** Exact-duplicate groups. */
+  duplicate_groups: number;
+  /** Every sound's length, summed. */
+  duration_ms_total: number;
+  /** The five largest assets, largest first. */
+  heaviest: AssetSummary[];
+  identified: number;
+  libraries: number;
+  models: number;
+  /** Distinct packs the live assets came out of. */
+  packs: number;
+  total_assets: number;
+  triangles_total: number;
+  unidentified: number;
 }
 
 /** The licence that applies: the asset's own, else its pack's (DATA-MODEL §9). */
@@ -394,6 +645,21 @@ export interface OpArgs {
   op_id: number;
 }
 
+/** `open_external`. */
+export interface OpenUrlArgs {
+  /** An absolute `http` or `https` URL. Anything else is refused and nothing is opened. */
+  url: string;
+}
+
+/** One pack's share of the disk. */
+export interface PackStat {
+  bytes: number;
+  count: number;
+  name: string;
+  /** The pack's id, for its stats and for browsing it; `null` when no pack has that name. */
+  package_id?: number | null;
+}
+
 /** An asset's pack, as a card names it. */
 export interface PackageRef {
   id: number;
@@ -415,13 +681,45 @@ export interface PickedFolder {
 /** Grid-only preview render quality (UI-SPEC §11.3). Quick Look always renders full detail. */
 export type PreviewQuality = "low" | "medium" | "high";
 
+/** One registered project by id — `set_active_project`. */
+export interface ProjectArgs {
+  project_id: number;
+}
+
+/** One registered editor, as `list_projects` answers it. */
+export interface ProjectInfo {
+  /** The person's colour for it; `null` until set. */
+  color?: string | null;
+  /** Where under `Assets/` its imports land; `null` is the import default. */
+  dest_subfolder?: string | null;
+  id: number;
+  is_active: boolean;
+  /** Unix seconds of the last registration; `null` when never seen. */
+  last_seen_at?: number | null;
+  name: string;
+  /** built_in | urp | hdrp; `null` when not reported. */
+  pipeline?: string | null;
+  /** The project's root on this machine. */
+  project_path: string;
+  /** The editor version the plugin reported, e.g. "6000.0.23f1"; `null` when it did not. */
+  unity_version?: string | null;
+}
+
+/** `list_projects` — active first. */
+export interface ProjectList {
+  projects: ProjectInfo[];
+}
+
 /** A registered project, as the switcher and the tray show it. */
 export interface ProjectRef {
   /** The person's colour for it; `null` until set. */
   color?: string | null;
   /** Where under `Assets/` imports land; `null` is the import default. */
   dest_subfolder?: string | null;
+  /** The engine the project is for. `unity` — the only one a project can be registered for. */
   engine: string;
+  /** The editor version the plugin reported (e.g. "6000.0.23f1"); `null` when it did not. */
+  engine_version?: string | null;
   id: number;
   is_active: boolean;
   name: string;
@@ -449,7 +747,7 @@ export interface QueryAssetsArgs {
   sort?: string | null;
   /** Only these statuses: unidentified | identified | confirmed (or the lifecycle codes). */
   statuses?: string[] | null;
-  /** Assets carrying every one of these tag values. */
+  /** Assets carrying any one of these tag values (UI-SPEC §2.3: chips within a group widen). */
   tags?: string[] | null;
   /** Words to match (name, tags, description). */
   text?: string | null;
@@ -474,6 +772,13 @@ export interface RegisterProjectArgs {
   unity_version?: string | null;
 }
 
+/** `rename_collection`. */
+export interface RenameCollectionArgs {
+  collection_id: number;
+  /** As `create_collection`'s. */
+  name: string;
+}
+
 /** `search_assets` and `semantic_search` — the text, a limit and the §8.1 scope. */
 export interface SearchArgs {
   /** Maximum results (default 50, maximum 500). */
@@ -491,6 +796,13 @@ export interface SearchArgs {
   source_id?: number | null;
   /** Canonical `namespace:value` tags, all of which must be present. */
   tags?: string[] | null;
+}
+
+/** `set_confirmed`. */
+export interface SetConfirmedArgs {
+  asset_ids: number[];
+  /** `true`: the person checked these. `false`: back to the status the appraisal earned. */
+  on: boolean;
 }
 
 /** `set_favorite`. */
@@ -594,6 +906,33 @@ export interface StagingTray {
   project?: ProjectRef | null;
 }
 
+/**
+ * `get_status` — what the engine is doing, and what the person should be told about its config
+ * (the change feed's `status` event carries the same body).
+ */
+export interface StatusReport {
+  /**
+   * When `failed`: catalog_locked | schema_too_new | catalog_open_failed | catalog_unreadable
+   * | no_catalog_location. Absent otherwise.
+   */
+  code?: string | null;
+  /**
+   * Where an unreadable config was set aside at start (its file name only, to an agent);
+   * `null` when it was not, or once dismissed.
+   */
+  config_recovered?: string | null;
+  /** Why the config cannot be loaded, while it cannot; settings are not saved until it can. */
+  config_unreadable?: string | null;
+  /** While `migrating`: the schema version the catalog is coming from. Absent otherwise. */
+  from?: number | null;
+  /** When `failed`: what to do about it. Absent otherwise. */
+  message?: string | null;
+  /** starting | migrating | ready | failed. */
+  state: string;
+  /** While `migrating`: the schema version it is going to. Absent otherwise. */
+  to?: number | null;
+}
+
 /** `tag_assets` / `untag_assets` — one tag on many assets, as the person. */
 export interface TagAssetsArgs {
   asset_ids: number[];
@@ -628,11 +967,52 @@ export interface TagBatchRequest {
   vocabulary_revision?: string | null;
 }
 
+/** One tag of the vocabulary with how many live assets carry it. */
+export interface TagCount {
+  count: number;
+  namespace: string;
+  value: string;
+}
+
+/** `tag_graph` (UI-SPEC §8.2). */
+export interface TagGraph {
+  /** Live assets carrying at least one tag. */
+  asset_count: number;
+  dependency_edges: DependencyEdge[];
+  /** Resolved dependency links between live assets. */
+  link_count: number;
+  links: TagLink[];
+  tags: TagNode[];
+  /** Live assets with no tags yet — not in the graph (the amber footnote). */
+  unidentified: number;
+}
+
 /** One proposed assignment. */
 export interface TagIn {
   /** Your confidence in [0, 1], or null. */
   confidence?: number | null;
   /** A facet a model may write: subject | style | material | mood | usage | free. */
+  namespace: string;
+  value: string;
+}
+
+/** Two tags that appear together: `weight` assets carry both. Each pair appears once (`a < b`). */
+export interface TagLink {
+  a: number;
+  b: number;
+  weight: number;
+}
+
+/** `list_tags` — most used first. */
+export interface TagList {
+  tags: TagCount[];
+}
+
+/** A tag in the graph. */
+export interface TagNode {
+  /** Live assets carrying it. */
+  count: number;
+  id: number;
   namespace: string;
   value: string;
 }
@@ -647,7 +1027,7 @@ export interface TagsArgs {
 
 /** A trait from the person's vocabulary (UI-SPEC §9.1). */
 export interface TraitDef {
-  /** A CSS colour, or `null` for the default. */
+  /** A palette token name or `#RRGGBB`; `null` for the default. */
   color?: string | null;
   /** Live assets carrying it. */
   count: number;
@@ -665,6 +1045,48 @@ export interface TraitDef {
 export interface Traits {
   traits: TraitDef[];
 }
+
+/** One media type's share of the library. */
+export interface TypeStat {
+  bytes: number;
+  count: number;
+  duration_ms: number;
+  media_type: string;
+  triangles: number;
+}
+
+/** The grid's card size: the stops of the zoom control. */
+export type UiGridSize = "compact" | "cozy" | "large";
+
+/** How the Library's result is laid out. */
+export type UiLayout = "grid" | "list";
+
+/**
+ * The window's view preferences, kept by the engine: the window's origin has a new port on
+ * every launch, and browser storage is per origin.
+ */
+export interface UiPrefs {
+  grid_size: UiGridSize;
+  /** The inspector's width in CSS pixels, 260–520. */
+  inspector_width: number;
+  layout: UiLayout;
+  sort: UiSort;
+}
+
+/**
+ * `update_ui_prefs` — the fields to change. One that is absent (or `null`) keeps its stored
+ * value: a write never resets what it does not name. A field this type does not have is refused.
+ */
+export interface UiPrefsPatch {
+  grid_size?: UiGridSize | null;
+  /** CSS pixels; stored within 260–520 whatever is sent. */
+  inspector_width?: number | null;
+  layout?: UiLayout | null;
+  sort?: UiSort | null;
+}
+
+/** The Library's sort — `query_assets`' `sort` keys. */
+export type UiSort = "default" | "name" | "size_desc" | "size_asc" | "tris";
 
 /** `unpack_package`. */
 export interface UnpackArgs {
@@ -727,45 +1149,45 @@ export interface Operations {
   /** Read the tags proposed for an asset, with AI confidences. Empty for an untagged asset. */
   suggest_tags: { input: AssetArgs; output: unknown };
   /** List the tag vocabulary with asset counts, most-used first. */
-  list_tags: { input: TagsArgs; output: unknown };
+  list_tags: { input: TagsArgs; output: TagList };
   /** Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. */
   add_tag: { input: AddTagArgs; output: unknown };
   /** Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Never confirms an asset. */
   write_tags: { input: TagBatchRequest; output: unknown };
-  /** List the user's collections (and the active project's staging tray, flagged is_staging). */
-  list_collections: { input: NoInput; output: unknown };
+  /** List the user's collections (and the active project's staging tray, flagged is_staging), each with its live member count and its first few members. */
+  list_collections: { input: NoInput; output: CollectionList };
   /** Run the deterministic mapping engine over one taxonomy, writing category assignments. Mutating. */
   apply_mapping: { input: MappingArgs; output: unknown };
   /** Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status. */
-  identify_asset: { input: IdentifyArgs; output: unknown };
+  identify_asset: { input: IdentifyArgs; output: JobStatus };
   /** Asset Store packages in the library (publisher, category, asset count). */
   list_packages: { input: NoInput; output: unknown };
   /** Extract a .unitypackage into the workspace so its assets become local files. Long-running: returns a job id. */
-  unpack_package: { input: UnpackArgs; output: unknown };
+  unpack_package: { input: UnpackArgs; output: JobStatus };
   /** Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status. */
   export_asset: { input: ExportArgs; output: unknown };
   /** Register the open Unity editor as the active import target. Idempotent per project path; returns { project_id, is_active }. */
   register_project: { input: RegisterProjectArgs; output: unknown };
   /** Registered Unity editors (path, version, pipeline) and which is active. */
-  list_projects: { input: NoInput; output: unknown };
+  list_projects: { input: NoInput; output: ProjectList };
   /** Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), reports assets already imported, or errors if no editor is registered. */
   import_to_project: { input: ImportRequest; output: unknown };
   /** Add an asset to the active project's staging tray (per-project shortlist). Requires a registered editor. */
-  stage_asset: { input: StageArgs; output: unknown };
+  stage_asset: { input: StageArgs; output: WriteAnswer };
   /** List the active project's staged assets (the shortlist before import). */
   list_staged: { input: NoInput; output: unknown };
   /** Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id. */
   import_staged: { input: NoInput; output: unknown };
   /** State and progress of a job (awaiting_approval | queued | running | done | error | cancelled). */
-  get_job_status: { input: JobArgs; output: unknown };
+  get_job_status: { input: JobArgs; output: JobStatus };
   /** Request cancellation of a job. Idempotent; finished jobs are unaffected. */
-  cancel_job: { input: JobArgs; output: unknown };
+  cancel_job: { input: JobArgs; output: JobStatus };
   /** The Unity plugin's poll: one project's approved imports, each with its assets' file URLs. A polled request is not handed out again until its lease lapses or it is acked. */
   import_queue: { input: ImportQueueArgs; output: unknown };
   /** The Unity plugin reports what it imported for one polled request: the import records are written with Unity's real paths and GUIDs, and the import job finishes. */
   import_queue_ack: { input: AckRequest; output: unknown };
   /** What the engine is doing — starting, migrating, ready or failed (with a code and what to do) — and whether the config was set aside or cannot be read. Answers while the library cannot be read: that is what it is for. */
-  get_status: { input: NoInput; output: unknown };
+  get_status: { input: NoInput; output: StatusReport };
   /** An asset's source bytes — an in-pack payload pulled and verified — when this catalog releases bytes. The target of an MCP resource link and of the plugin's file URLs. */
   asset_file: { input: AssetArgs; output: Blob };
   /** The grid thumbnail: a PNG for an image, texture, sprite, material or sound, generated on first request and cached; a model's traced vector preview (SVG). */
@@ -775,7 +1197,7 @@ export interface Operations {
   /** The texture one material slot of a model is painted with, as a PNG. */
   asset_slot_texture: { input: SlotArgs; output: Blob };
   /** The person has seen that their unreadable config was set aside and the app started on defaults; stop reporting it. Answers the engine's status. */
-  dismiss_config_recovered: { input: NoInput; output: unknown };
+  dismiss_config_recovered: { input: NoInput; output: StatusReport };
   /** The Library grid: the live library (or the Trash) filtered, sorted and paged by cursor, with the total. */
   query_assets: { input: QueryAssetsArgs; output: AssetPage };
   /** The status, library and type facets and the nav badges. */
@@ -826,6 +1248,40 @@ export interface Operations {
   open_asset: { input: AssetArgs; output: Done };
   /** The native folder dialog, on the person's screen. */
   pick_folder: { input: PickFolderArgs; output: PickedFolder };
+  /** The jobs tray: every job that has not finished and the most recent that have. */
+  list_jobs: { input: NoInput; output: Jobs };
+  /** Make a registered project the active one; the staging tray follows it. */
+  set_active_project: { input: ProjectArgs; output: WriteAnswer };
+  /** Take these assets out of the active staging tray. */
+  unstage_assets: { input: AssetIdsArgs; output: WriteAnswer };
+  /** Empty the active staging tray. */
+  clear_stage: { input: NoInput; output: WriteAnswer };
+  /** The window's view preferences: inspector width, layout, grid size, sort. */
+  get_ui_prefs: { input: NoInput; output: UiPrefs };
+  /** Change the view preferences named, and no others; answers what is stored. */
+  update_ui_prefs: { input: UiPrefsPatch; output: UiPrefs };
+  /** Open an http or https link in the person's browser. */
+  open_external: { input: OpenUrlArgs; output: Done };
+  /** Create a named collection; answers its id. Undoable. */
+  create_collection: { input: CreateCollectionArgs; output: CollectionCreated };
+  /** Rename a collection. */
+  rename_collection: { input: RenameCollectionArgs; output: WriteAnswer };
+  /** Delete a collection and its memberships; the assets are untouched. */
+  delete_collection: { input: CollectionArgs; output: WriteAnswer };
+  /** Run one appraisal pass over the unidentified backlog — all of it, or one library's — as a job. */
+  identify_backlog: { input: IdentifyBacklogArgs; output: JobStatus };
+  /** Whether a pass is running, its counters, and what is still unidentified per library. */
+  identify_progress: { input: NoInput; output: IdentifyProgress };
+  /** Mark assets confirmed — the person checked them — or clear that. */
+  set_confirmed: { input: SetConfirmedArgs; output: WriteAnswer };
+  /** Whether an Identify run would spend money at the cloud endpoint, and on how many assets. */
+  cloud_run_estimate: { input: NoInput; output: CloudEstimate };
+  /** Groups of duplicate assets for review — byte-identical, or the same picture in different bytes — each with the member to keep. */
+  duplicate_groups: { input: DuplicatesArgs; output: DuplicateGroups };
+  /** The Stats overview: totals, size by type, disk weight by pack, the heaviest assets. */
+  library_stats: { input: NoInput; output: LibraryStats };
+  /** The tag graph: tags, which appear together, and the dependency links between assets. */
+  tag_graph: { input: NoInput; output: TagGraph };
 }
 
 export type OperationName = keyof Operations;
@@ -904,4 +1360,21 @@ export const OPERATIONS = {
   reveal_asset: { method: "POST", path: "/v1/assets/{id}/reveal", audience: "ui", effect: "read", bytes: false },
   open_asset: { method: "POST", path: "/v1/assets/{id}/open", audience: "ui", effect: "read", bytes: false },
   pick_folder: { method: "POST", path: "/v1/system/pick-folder", audience: "ui", effect: "read", bytes: false },
+  list_jobs: { method: "GET", path: "/v1/jobs", audience: "ui", effect: "read", bytes: false },
+  set_active_project: { method: "POST", path: "/v1/projects/{project_id}/activate", audience: "ui", effect: "write", bytes: false },
+  unstage_assets: { method: "POST", path: "/v1/stage/remove", audience: "ui", effect: "write", bytes: false },
+  clear_stage: { method: "DELETE", path: "/v1/stage", audience: "ui", effect: "write", bytes: false },
+  get_ui_prefs: { method: "GET", path: "/v1/ui-prefs", audience: "ui", effect: "read", bytes: false },
+  update_ui_prefs: { method: "PUT", path: "/v1/ui-prefs", audience: "ui", effect: "write", bytes: false },
+  open_external: { method: "POST", path: "/v1/system/open-url", audience: "ui", effect: "read", bytes: false },
+  create_collection: { method: "POST", path: "/v1/collections", audience: "ui", effect: "write", bytes: false },
+  rename_collection: { method: "PUT", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },
+  delete_collection: { method: "DELETE", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },
+  identify_backlog: { method: "POST", path: "/v1/identify/backlog", audience: "ui", effect: "job", bytes: false },
+  identify_progress: { method: "GET", path: "/v1/identify/progress", audience: "ui", effect: "read", bytes: false },
+  set_confirmed: { method: "POST", path: "/v1/assets/confirm", audience: "ui", effect: "write", bytes: false },
+  cloud_run_estimate: { method: "GET", path: "/v1/identify/cloud-estimate", audience: "ui", effect: "read", bytes: false },
+  duplicate_groups: { method: "GET", path: "/v1/duplicates", audience: "ui", effect: "read", bytes: false },
+  library_stats: { method: "GET", path: "/v1/library/stats", audience: "ui", effect: "read", bytes: false },
+  tag_graph: { method: "GET", path: "/v1/library/tag-graph", audience: "ui", effect: "read", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;

@@ -33,6 +33,11 @@ pub struct AssetTag {
     /// `manual` | `imported` | `ai:<producer>` (DATA-MODEL §2 `asset_tag.source`).
     pub source: String,
     pub model_id: Option<String>,
+    /// When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,
+    /// then name; order by this for the order they were written, or by `confidence`. The engine
+    /// always sends it; it is optional in the schema so shapes built before it existed still fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_at: Option<i64>,
 }
 
 /// Modality-specific metrics. A field that is absent is "not known yet".
@@ -86,8 +91,14 @@ pub struct AssetSummary {
     pub imported_in: Vec<ImportRecord>,
     /// Removed (in the Trash).
     pub trashed: bool,
-    /// The bytes are still inside a `.unitypackage`.
+    /// The asset belongs to a package and has no file of its own: its bytes are inside a
+    /// `.unitypackage`, or in the pack's extracted copy in the workspace.
     pub in_pack: bool,
+    /// Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and
+    /// has no file of its own. Absent when Delete is offered; the delete itself still checks the
+    /// file where it is at that moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_blocked: Option<String>,
 }
 
 /// The licence that applies: the asset's own, else its pack's (DATA-MODEL §9).
@@ -167,7 +178,7 @@ pub struct QueryAssetsArgs {
     pub library_ids: Option<Vec<i64>>,
     pub package_id: Option<i64>,
     pub collection_id: Option<i64>,
-    /// Assets carrying every one of these tag values.
+    /// Assets carrying any one of these tag values (UI-SPEC §2.3: chips within a group widen).
     pub tags: Option<Vec<String>>,
     /// le1k | k1to3 | k3to6 | ge6k.
     pub tri_buckets: Option<Vec<String>>,
@@ -232,6 +243,9 @@ pub struct LibraryCounts {
     pub tabs: Vec<KeyCount>,
     pub media_types: Vec<KeyCount>,
     pub libraries: Vec<LibraryCount>,
+    /// The tag facet: tag values with how many live assets carry each, most used first, the 500
+    /// most used at most. A value used in several namespaces is one entry.
+    pub tags: Vec<KeyCount>,
 }
 
 /// One undo-log row.
@@ -268,7 +282,7 @@ pub struct TraitDef {
     pub scope: String,
     /// The note the identifier is taught with; `""` when none.
     pub usage: String,
-    /// A CSS colour, or `null` for the default.
+    /// A palette token name or `#RRGGBB`; `null` for the default.
     pub color: Option<String>,
     pub icon: Option<String>,
     /// Live assets carrying it.
@@ -295,7 +309,10 @@ pub struct Closure {
 pub struct ProjectRef {
     pub id: i64,
     pub name: String,
+    /// The engine the project is for. `unity` — the only one a project can be registered for.
     pub engine: String,
+    /// The editor version the plugin reported (e.g. "6000.0.23f1"); `null` when it did not.
+    pub engine_version: Option<String>,
     /// Where under `Assets/` imports land; `null` is the import default.
     pub dest_subfolder: Option<String>,
     /// The person's colour for it; `null` until set.

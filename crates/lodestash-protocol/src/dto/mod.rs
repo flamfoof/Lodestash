@@ -10,16 +10,32 @@
 //!   `with_dependencies`); a limit's default and cap belong to the operation, because they come as a
 //!   pair and differ per operation.
 
+mod collections;
 mod common;
 mod discovery;
+mod frame;
+mod identify;
 mod library;
 mod packages;
 mod projects;
 mod settings;
+mod stats;
 mod tags;
 
-pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs};
+pub use collections::{
+    CollectionArgs, CollectionCard, CollectionCreated, CollectionList, CollectionThumb,
+    CreateCollectionArgs, RenameCollectionArgs,
+};
+pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs, StatusReport};
 pub use discovery::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs, SimilarArgs};
+pub use frame::{
+    JobRow, Jobs, OpenUrlArgs, ProjectArgs, UiGridSize, UiLayout, UiPrefs, UiPrefsPatch, UiSort,
+    INSPECTOR_WIDTH_DEFAULT, INSPECTOR_WIDTH_MAX, INSPECTOR_WIDTH_MIN,
+};
+pub use identify::{
+    CloudEstimate, IdentifyBacklogArgs, IdentifyProgress, JobStatus, LibraryBacklog,
+    SetConfirmedArgs,
+};
 pub use library::{
     AssetDetail, AssetIdsArgs, AssetLink, AssetPage, AssetStats, AssetSummary, AssetTag, Closure,
     CollectionAssetsArgs, DeleteAnswer, DeleteFilesArgs, Dependencies, Done, FileOutcome, History,
@@ -30,12 +46,18 @@ pub use library::{
 };
 pub use packages::{ExportArgs, UnpackArgs};
 pub use projects::{
-    AckAsset, AckRequest, ImportQueueArgs, ImportRequest, RegisterProjectArgs, StageArgs,
+    AckAsset, AckRequest, ImportQueueArgs, ImportRequest, ProjectInfo, ProjectList,
+    RegisterProjectArgs, StageArgs,
 };
 pub use settings::{
     AgentSettings, AppearanceSettings, CloudSettings, IdentifySettings, LibrarySettings,
     PreviewQuality, Settings, StorageSettings,
 };
+pub use stats::{
+    DependencyEdge, DuplicateGroup, DuplicateGroups, DuplicatesArgs, LibraryStats, PackStat,
+    TagGraph, TagLink, TagNode, TypeStat,
+};
 pub use tags::{
-    AddTagArgs, IdentifyArgs, MappingArgs, TagBatchAsset, TagBatchRequest, TagIn, TagsArgs,
+    AddTagArgs, IdentifyArgs, MappingArgs, TagBatchAsset, TagBatchRequest, TagCount, TagIn,
+    TagList, TagsArgs,
 };

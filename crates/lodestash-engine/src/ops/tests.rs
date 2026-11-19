@@ -734,7 +734,7 @@ fn an_agents_identify_is_one_job_with_the_real_outcome() {
     let started = engine
         .identify_asset(&AGENT, IdentifyArgs { asset_ids: assets })
         .unwrap();
-    let done = settle(&engine, started["job_id"].as_str().unwrap());
+    let done = settle(&engine, &started.job_id);
     assert_eq!(done["state"], "done", "{done}");
     assert_eq!(done["kind"], "identify");
     assert!(done["result"]["changed"].is_u64(), "{done}");
@@ -784,7 +784,7 @@ fn an_agents_unpack_is_one_job_that_ends_with_the_unpacks_outcome() {
     let started = engine
         .unpack_package(&AGENT, UnpackArgs { package_id })
         .unwrap();
-    let ended = settle(&engine, started["job_id"].as_str().unwrap());
+    let ended = settle(&engine, &started.job_id);
     assert_eq!(ended["state"], "error", "{ended}");
     assert_eq!(ended["kind"], "unpack");
     assert!(
@@ -801,7 +801,7 @@ fn an_agents_unpack_is_one_job_that_ends_with_the_unpacks_outcome() {
     let missing = engine
         .unpack_package(&AGENT, UnpackArgs { package_id: 4242 })
         .unwrap();
-    let failed = settle(&engine, missing["job_id"].as_str().unwrap());
+    let failed = settle(&engine, &missing.job_id);
     assert_eq!(failed["state"], "error");
     assert!(
         failed["error"].as_str().unwrap().contains("4242"),

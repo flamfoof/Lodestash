@@ -381,6 +381,8 @@ pub struct RecentJob {
     pub error: Option<String>,
     pub changed: usize,
     pub at_unix: i64,
+    /// `(done, total)` as the job left them.
+    pub progress: (u64, u64),
 }
 
 /// The tray: every job that has not finished, and the most recent that have.
@@ -590,6 +592,10 @@ impl JobRegistry {
                     error: j.error(),
                     changed: j.changed(),
                     at_unix: j.finished_unix.load(Ordering::Relaxed),
+                    progress: (
+                        j.progress.done.load(Ordering::Relaxed),
+                        j.progress.total.load(Ordering::Relaxed),
+                    ),
                 }
             })
             .collect();

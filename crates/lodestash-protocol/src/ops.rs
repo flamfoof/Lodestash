@@ -61,6 +61,19 @@ json_answers!(
     ProjectRef,
     PickedFolder,
     Done,
+    Jobs,
+    UiPrefs,
+    CollectionList,
+    CollectionCreated,
+    TagList,
+    ProjectList,
+    StatusReport,
+    JobStatus,
+    IdentifyProgress,
+    CloudEstimate,
+    DuplicateGroups,
+    LibraryStats,
+    TagGraph,
 );
 
 /// Who an operation is for.
@@ -229,7 +242,7 @@ operations! {
          not been embedded yet.";
     suggest_tags: GET "/v1/assets/{id}/suggest-tags" (AssetArgs) -> Value, Agent, Read,
         "Read the tags proposed for an asset, with AI confidences. Empty for an untagged asset.";
-    list_tags: GET "/v1/tags" (TagsArgs) -> Value, Agent, Read,
+    list_tags: GET "/v1/tags" (TagsArgs) -> TagList, Agent, Read,
         "List the tag vocabulary with asset counts, most-used first.";
     add_tag: POST "/v1/assets/{asset_id}/tags" (AddTagArgs) -> Value, Agent, Write,
         "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer.";
@@ -239,17 +252,18 @@ operations! {
          a job in state 'awaiting_approval' until the desktop owner approves (poll \
          get_job_status); retrying the same request_id and body returns the original result. \
          Never confirms an asset.";
-    list_collections: GET "/v1/collections" (NoInput) -> Value, Agent, Read,
-        "List the user's collections (and the active project's staging tray, flagged is_staging).";
+    list_collections: GET "/v1/collections" (NoInput) -> CollectionList, Agent, Read,
+        "List the user's collections (and the active project's staging tray, flagged is_staging), \
+         each with its live member count and its first few members.";
     apply_mapping: POST "/v1/mapping/apply" (MappingArgs) -> Value, Agent, Write,
         "Run the deterministic mapping engine over one taxonomy, writing category assignments. \
          Mutating.";
-    identify_asset: POST "/v1/identify" (IdentifyArgs) -> Value, Agent, Job,
+    identify_asset: POST "/v1/identify" (IdentifyArgs) -> JobStatus, Agent, Job,
         "Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a \
          job id to poll with get_job_status.";
     list_packages: GET "/v1/packages" (NoInput) -> Value, Agent, Read,
         "Asset Store packages in the library (publisher, category, asset count).";
-    unpack_package: POST "/v1/packages/unpack" (UnpackArgs) -> Value, Agent, Job,
+    unpack_package: POST "/v1/packages/unpack" (UnpackArgs) -> JobStatus, Agent, Job,
         "Extract a .unitypackage into the workspace so its assets become local files. \
          Long-running: returns a job id.";
     export_asset: POST "/v1/export" (ExportArgs) -> Value, Agent, Gated,
@@ -258,13 +272,13 @@ operations! {
     register_project: POST "/v1/projects/register" (RegisterProjectArgs) -> Value, Agent, Write,
         "Register the open Unity editor as the active import target. Idempotent per project path; \
          returns { project_id, is_active }.";
-    list_projects: GET "/v1/projects" (NoInput) -> Value, Agent, Read,
+    list_projects: GET "/v1/projects" (NoInput) -> ProjectList, Agent, Read,
         "Registered Unity editors (path, version, pipeline) and which is active.";
     import_to_project: POST "/v1/import" (ImportRequest) -> Value, Agent, Gated,
         "Import assets — with their dependency closure — into the open Unity project. Returns a \
          job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), \
          reports assets already imported, or errors if no editor is registered.";
-    stage_asset: POST "/v1/stage" (StageArgs) -> Value, Agent, Write,
+    stage_asset: POST "/v1/stage" (StageArgs) -> WriteAnswer, Agent, Write,
         "Add an asset to the active project's staging tray (per-project shortlist). Requires a \
          registered editor.";
     list_staged: GET "/v1/stage" (NoInput) -> Value, Agent, Read,
@@ -272,10 +286,10 @@ operations! {
     import_staged: POST "/v1/stage/import" (NoInput) -> Value, Agent, Gated,
         "Queue every staged asset for import into the active project. Parks on the human approval \
          gate; returns a job id.";
-    get_job_status: GET "/v1/jobs/{job_id}" (JobArgs) -> Value, Agent, Read,
+    get_job_status: GET "/v1/jobs/{job_id}" (JobArgs) -> JobStatus, Agent, Read,
         "State and progress of a job (awaiting_approval | queued | running | done | error | \
          cancelled).";
-    cancel_job: POST "/v1/jobs/{job_id}/cancel" (JobArgs) -> Value, Agent, Write,
+    cancel_job: POST "/v1/jobs/{job_id}/cancel" (JobArgs) -> JobStatus, Agent, Write,
         "Request cancellation of a job. Idempotent; finished jobs are unaffected.";
 
     import_queue: GET "/v1/import-queue" (ImportQueueArgs) -> Value, Engine, Read,
@@ -284,7 +298,7 @@ operations! {
     import_queue_ack: POST "/v1/import-queue/{request_id}/ack" (AckRequest) -> Value, Engine, Write,
         "The Unity plugin reports what it imported for one polled request: the import records \
          are written with Unity's real paths and GUIDs, and the import job finishes.";
-    get_status: GET "/v1/status" (NoInput) -> Value, Engine, Read,
+    get_status: GET "/v1/status" (NoInput) -> StatusReport, Engine, Read,
         "What the engine is doing — starting, migrating, ready or failed (with a code and what to \
          do) — and whether the config was set aside or cannot be read. Answers while the library \
          cannot be read: that is what it is for.";
@@ -300,7 +314,7 @@ operations! {
     asset_slot_texture: GET "/v1/assets/{id}/slottex/{slot}" (SlotArgs) -> FileAnswer, Engine, Read,
         "The texture one material slot of a model is painted with, as a PNG.";
 
-    dismiss_config_recovered: POST "/v1/status/dismiss-config-recovered" (NoInput) -> Value, Ui, Write,
+    dismiss_config_recovered: POST "/v1/status/dismiss-config-recovered" (NoInput) -> StatusReport, Ui, Write,
         "The person has seen that their unreadable config was set aside and the app started on \
          defaults; stop reporting it. Answers the engine's status.";
 
@@ -358,6 +372,46 @@ operations! {
         "Open the asset's file with its default application.";
     pick_folder: POST "/v1/system/pick-folder" (PickFolderArgs) -> PickedFolder, Ui, Read,
         "The native folder dialog, on the person's screen.";
+
+    list_jobs: GET "/v1/jobs" (NoInput) -> Jobs, Ui, Read,
+        "The jobs tray: every job that has not finished and the most recent that have.";
+    set_active_project: POST "/v1/projects/{project_id}/activate" (ProjectArgs) -> WriteAnswer, Ui, Write,
+        "Make a registered project the active one; the staging tray follows it.";
+    unstage_assets: POST "/v1/stage/remove" (AssetIdsArgs) -> WriteAnswer, Ui, Write,
+        "Take these assets out of the active staging tray.";
+    clear_stage: DELETE "/v1/stage" (NoInput) -> WriteAnswer, Ui, Write,
+        "Empty the active staging tray.";
+    get_ui_prefs: GET "/v1/ui-prefs" (NoInput) -> UiPrefs, Ui, Read,
+        "The window's view preferences: inspector width, layout, grid size, sort.";
+    update_ui_prefs: PUT "/v1/ui-prefs" (UiPrefsPatch) -> UiPrefs, Ui, Write,
+        "Change the view preferences named, and no others; answers what is stored.";
+    open_external: POST "/v1/system/open-url" (OpenUrlArgs) -> Done, Ui, Read,
+        "Open an http or https link in the person's browser.";
+
+    create_collection: POST "/v1/collections" (CreateCollectionArgs) -> CollectionCreated, Ui, Write,
+        "Create a named collection; answers its id. Undoable.";
+    rename_collection: PUT "/v1/collections/{collection_id}" (RenameCollectionArgs) -> WriteAnswer, Ui, Write,
+        "Rename a collection.";
+    delete_collection: DELETE "/v1/collections/{collection_id}" (CollectionArgs) -> WriteAnswer, Ui, Write,
+        "Delete a collection and its memberships; the assets are untouched.";
+
+    identify_backlog: POST "/v1/identify/backlog" (IdentifyBacklogArgs) -> JobStatus, Ui, Job,
+        "Run one appraisal pass over the unidentified backlog — all of it, or one library's — as \
+         a job.";
+    identify_progress: GET "/v1/identify/progress" (NoInput) -> IdentifyProgress, Ui, Read,
+        "Whether a pass is running, its counters, and what is still unidentified per library.";
+    set_confirmed: POST "/v1/assets/confirm" (SetConfirmedArgs) -> WriteAnswer, Ui, Write,
+        "Mark assets confirmed — the person checked them — or clear that.";
+    cloud_run_estimate: GET "/v1/identify/cloud-estimate" (NoInput) -> CloudEstimate, Ui, Read,
+        "Whether an Identify run would spend money at the cloud endpoint, and on how many assets.";
+
+    duplicate_groups: GET "/v1/duplicates" (DuplicatesArgs) -> DuplicateGroups, Ui, Read,
+        "Groups of duplicate assets for review — byte-identical, or the same picture in different \
+         bytes — each with the member to keep.";
+    library_stats: GET "/v1/library/stats" (NoInput) -> LibraryStats, Ui, Read,
+        "The Stats overview: totals, size by type, disk weight by pack, the heaviest assets.";
+    tag_graph: GET "/v1/library/tag-graph" (NoInput) -> TagGraph, Ui, Read,
+        "The tag graph: tags, which appear together, and the dependency links between assets.";
 }
 
 #[cfg(test)]

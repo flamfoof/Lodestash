@@ -1,6 +1,6 @@
 //! The desktop's own actions for the UI's operations (v2 spec §6 "System operations"):
-//! `reveal_asset`, `open_asset` and `pick_folder` run here, in-process — the engine has no window
-//! and no UI dependency, so the shell attaches them ([`attach`]).
+//! `reveal_asset`, `open_asset`, `pick_folder` and `open_external` run here, in-process — the
+//! engine has no window and no UI dependency, so the shell attaches them ([`attach`]).
 //!
 //! The paths come from the catalog by asset id — never from the request. Reveal and open hand a
 //! path to the platform's file manager / default-application launcher; no shell parses it:
@@ -12,6 +12,11 @@
 //!   `/select,"<path>"` or `"<path>"`. A Windows path cannot contain `"`, so the quotes cannot be
 //!   broken out of; a path that has one anyway is refused.
 //! - **macOS / Linux.** `open` / `xdg-open` take the path as one argv entry.
+//!
+//! A link (`open_external`) arrives already checked by the engine
+//! (`lodestash_engine::ops::external_url`): `http`/`https`, a host, no credentials, and no
+//! whitespace, quote or backslash. It is checked again here before it reaches a launcher, and is
+//! always one argv entry — never a command line a shell reads.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,7 +25,10 @@ use std::sync::Arc;
 use lodestash_engine::ops::Desktop;
 use lodestash_engine::Engine;
 
-struct System;
+struct System {
+    /// The window the dialogs belong to; `None` for `--serve` / `--background`.
+    window: Option<tauri::WebviewWindow>,
+}
 
 fn run(cmd: &mut Command) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
@@ -77,13 +85,33 @@ impl Desktop for System {
     }
 
     fn pick_folder(&self, title: &str) -> Result<Option<PathBuf>, String> {
-        Ok(rfd::FileDialog::new().set_title(title).pick_folder())
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        // Owned by the window, so it opens over it and cannot be lost behind it.
+        if let Some(window) = &self.window {
+            dialog = dialog.set_parent(window);
+        }
+        Ok(dialog.pick_folder())
+    }
+
+    fn open_url(&self, url: &str) -> Result<(), String> {
+        let url = lodestash_engine::ops::external_url(url).map_err(|e| e.message)?;
+        if cfg!(windows) {
+            // The URL protocol handler, called directly: no shell, and (unlike `explorer`) no
+            // splitting on commas. The URL has no space or quote, so it is passed as it is.
+            run(Command::new("rundll32")
+                .arg("url.dll,FileProtocolHandler")
+                .arg(&url))
+        } else if cfg!(target_os = "macos") {
+            run(Command::new("open").arg(&url))
+        } else {
+            run(Command::new("xdg-open").arg(&url))
+        }
     }
 }
 
-/// Give `engine` this desktop's actions.
-pub fn attach(engine: &Engine) {
-    engine.set_desktop(Arc::new(System));
+/// Give `engine` this desktop's actions; `window` is the dialogs' parent.
+pub fn attach(engine: &Engine, window: Option<tauri::WebviewWindow>) {
+    engine.set_desktop(Arc::new(System { window }));
 }
 
 #[cfg(test)]

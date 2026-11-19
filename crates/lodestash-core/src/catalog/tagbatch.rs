@@ -836,6 +836,36 @@ pub struct AssetTagRow {
 }
 
 impl Catalog {
+    /// [`Self::asset_tag_rows`], each with when it was written (`asset_tag.created_at`, Unix
+    /// seconds) — in the same order, so a caller can re-order by time or confidence itself.
+    pub fn asset_tag_rows_written(&self, asset_id: i64) -> Result<Vec<(AssetTagRow, i64)>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT at.source, COALESCE(t.namespace, 'free'), t.name, at.confidence, at.model_id,
+                        at.created_at
+                   FROM asset_tag at JOIN tag t ON t.id = at.tag_id
+                  WHERE at.asset_id = ?1 ORDER BY at.source, t.name",
+            )
+            .map_err(|e| CoreError::Catalog(format!("tag rows prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![asset_id], |r| {
+                Ok((
+                    AssetTagRow {
+                        source: r.get(0)?,
+                        namespace: r.get(1)?,
+                        value: r.get(2)?,
+                        confidence: r.get(3)?,
+                        model_id: r.get(4)?,
+                    },
+                    r.get(5)?,
+                ))
+            })
+            .map_err(|e| CoreError::Catalog(format!("tag rows: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("tag row: {e}")))
+    }
+
     /// Every association on one asset with who wrote it, ordered by source, then label.
     pub fn asset_tag_rows(&self, asset_id: i64) -> Result<Vec<AssetTagRow>> {
         let mut stmt = self

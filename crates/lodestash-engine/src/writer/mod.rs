@@ -192,6 +192,11 @@ pub enum Op {
     DeleteCollection {
         id: i64,
     },
+    /// Rename a collection (UI-SPEC §6). A staging tray is refused.
+    RenameCollection {
+        id: i64,
+        name: String,
+    },
     /// Pin/unpin a `.unitypackage` as a library (FEATURES §5.4) — pinned packs surface in the
     /// sidebar's LIBRARIES facet and get the "Add all to project" affordance.
     SetPackagePinned {
@@ -245,6 +250,11 @@ pub enum Op {
     /// persist thread, so the catalog stays single-writer. Manual, like the egui build's
     /// Identify button (AI-PIPELINE §2); auto-identify stays a config opt-in.
     IdentifyAll,
+    /// The same pass under a job its caller registered (`identify_backlog`): the pass reports
+    /// through it, so the work has one record and the request did not wait for it.
+    IdentifyBacklog {
+        job: Arc<crate::jobs::Job>,
+    },
     RenameCategory {
         id: i64,
         label: String,
@@ -1297,7 +1307,13 @@ fn writer_main(
                 }
                 // Only the appraise kicks are slow enough to count as "the pump is running" —
                 // everything else is a quick write the frontend already waits on synchronously.
-                let appraising = matches!(op, Op::IdentifyAll | Op::IdentifyOne { .. });
+                let appraising = matches!(
+                    op,
+                    Op::IdentifyAll
+                        | Op::IdentifyBacklog { .. }
+                        | Op::IdentifyOne { .. }
+                        | Op::IdentifyIds { .. }
+                );
                 if appraising {
                     pump.store(true, Ordering::Relaxed);
                 }
@@ -1894,14 +1910,23 @@ fn run(
             let id = catalog
                 .create_collection(&name)
                 .map_err(|e| e.to_string())?;
-            catalog
+            let op_id = catalog
                 .record_collection_create_op(id, &name)
                 .map_err(|e| e.to_string())?;
             Ok(WriteResult {
                 changed: 1,
+                op_id: Some(op_id),
                 ..Default::default()
             })
         }
+
+        Op::RenameCollection { id, name } => catalog
+            .rename_collection(id, &name)
+            .map(|_| WriteResult {
+                changed: 1,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
 
         Op::DeleteCollection { id } => catalog
             .delete_collection(id)
@@ -2013,6 +2038,14 @@ fn run(
         Op::IdentifyAll => {
             // ✦ Identify all: the whole library.
             let (_, job) = jobs.open("Identify all".into(), "appraise", false);
+            let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
+            let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
+            job.finish(ended(&result, changed, false));
+            result
+        }
+
+        Op::IdentifyBacklog { job } => {
+            let (_, job) = jobs.adopt(job);
             let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));
@@ -2922,13 +2955,16 @@ fn sync_source_exclude_to_config(
 /// `false` for an **in-pack** asset — it has no file of its own, and its `abs_path` would be the
 /// `.unitypackage` holding hundreds of other assets — and `false` for anything outside every
 /// source root the user opened (or the workspace this app owns).
+/// Why an asset inside a package is not deleted (ADR-0027). The UI's summaries carry the same
+/// sentence (`AssetSummary.delete_blocked`).
+pub(crate) const IN_PACKAGE: &str =
+    "this asset lives inside a package and has no file of its own — Remove it instead";
+
 fn deletable<'a>(
     t: &'a Target,
     roots: &[PathBuf],
     workspace: Option<&Path>,
 ) -> Result<&'a Path, String> {
-    const IN_PACKAGE: &str =
-        "this asset lives inside a package and has no file of its own — Remove it instead";
     let Some(path) = t.abs_path.as_deref() else {
         return Err(IN_PACKAGE.into());
     };

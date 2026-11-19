@@ -1,0 +1,123 @@
+//! Duplicates and Stats (UI-SPEC §5, §8; v2 P7 API plan, slice 4).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::AssetSummary;
+
+/// `duplicate_groups`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DuplicatesArgs {
+    /// `exact` (default: the same bytes) | `near` (the same picture in different bytes).
+    pub kind: Option<String>,
+}
+
+/// One group of duplicates. A review queue — nothing here is ever resolved for the person.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DuplicateGroup {
+    /// The group's identity: the shared content hash, or a member's perceptual hash.
+    pub key: String,
+    /// exact | near.
+    pub kind: String,
+    /// One mono line saying why these are a group, e.g. `byte-identical · different packs`.
+    pub reason: String,
+    /// The keeper's size.
+    pub size_bytes: i64,
+    /// The member to keep: the highest status, then the earliest indexed. It is `assets[0]`.
+    pub keeper_id: i64,
+    /// The members come from different packs.
+    pub cross_pack: bool,
+    /// The members, keeper first.
+    pub assets: Vec<AssetSummary>,
+}
+
+/// `duplicate_groups` — the groups whose removal would free the most first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DuplicateGroups {
+    pub groups: Vec<DuplicateGroup>,
+}
+
+/// One media type's share of the library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TypeStat {
+    pub media_type: String,
+    pub count: usize,
+    pub bytes: i64,
+    pub triangles: i64,
+    pub duration_ms: i64,
+}
+
+/// One pack's share of the disk.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackStat {
+    /// The pack's id, for its stats and for browsing it; `null` when no pack has that name.
+    pub package_id: Option<i64>,
+    pub name: String,
+    pub count: usize,
+    pub bytes: i64,
+}
+
+/// `library_stats` — the Stats overview, over the live library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryStats {
+    pub total_assets: usize,
+    pub libraries: usize,
+    /// Distinct packs the live assets came out of.
+    pub packs: usize,
+    pub bytes_total: i64,
+    pub triangles_total: i64,
+    /// Every sound's length, summed.
+    pub duration_ms_total: i64,
+    pub models: usize,
+    pub identified: usize,
+    pub unidentified: usize,
+    /// In the order of the type tabs.
+    pub by_type: Vec<TypeStat>,
+    /// The twelve heaviest packs, heaviest first.
+    pub by_pack: Vec<PackStat>,
+    /// The five largest assets, largest first.
+    pub heaviest: Vec<AssetSummary>,
+    /// Exact-duplicate groups.
+    pub duplicate_groups: usize,
+}
+
+/// A tag in the graph.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TagNode {
+    pub id: i64,
+    pub namespace: String,
+    pub value: String,
+    /// Live assets carrying it.
+    pub count: i64,
+}
+
+/// Two tags that appear together: `weight` assets carry both. Each pair appears once (`a < b`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TagLink {
+    pub a: i64,
+    pub b: i64,
+    pub weight: i64,
+}
+
+/// One asset using another (DATA-MODEL §10) — the graph's dashed arcs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DependencyEdge {
+    pub from: i64,
+    pub to: i64,
+    /// uses_texture | uses_material | uses_mesh | …
+    pub kind: String,
+}
+
+/// `tag_graph` (UI-SPEC §8.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TagGraph {
+    pub tags: Vec<TagNode>,
+    pub links: Vec<TagLink>,
+    pub dependency_edges: Vec<DependencyEdge>,
+    /// Live assets carrying at least one tag.
+    pub asset_count: i64,
+    /// Resolved dependency links between live assets.
+    pub link_count: i64,
+    /// Live assets with no tags yet — not in the graph (the amber footnote).
+    pub unidentified: usize,
+}
