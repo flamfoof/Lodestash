@@ -1,0 +1,851 @@
+//! The Library screen's operations (v2 plan P3 Task 3.6) — `Ui` audience: the router refuses a
+//! bearer caller before any of this runs. Reads come from the read model (the snapshot: its filter
+//! and sort semantics are the contract) and the operations' reader; writes go through the one
+//! writer as the person, and answer the op they recorded so undo can name it.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use lodestash_core::catalog::{AssetSummaryRow, CatalogReader};
+use lodestash_core::types::{AssetStatus, MediaType};
+use lodestash_protocol::dto::*;
+use lodestash_protocol::{codes, ApiError};
+
+use super::{core_err, invalid, refusal};
+use crate::read_model::{GridItem, Library, LibraryQuery, LibrarySort, SortPosition};
+use crate::types::{ContentFilter, TriBucket};
+use crate::writer::{Op, WriteResult};
+use crate::Engine;
+
+/// Default and largest `query_assets` page.
+pub const DEFAULT_PAGE: usize = 100;
+pub const MAX_PAGE: usize = 500;
+
+fn read_err(e: crate::engine::ReadError) -> ApiError {
+    ApiError::new(codes::UNAVAILABLE, e.to_string())
+}
+
+fn no_such_asset() -> ApiError {
+    refusal(
+        codes::NOT_FOUND,
+        "No such asset.",
+        "The catalog may have moved on since the id was issued.",
+    )
+}
+
+fn cursor_err(message: &str) -> ApiError {
+    ApiError::new("invalid_cursor", message)
+}
+
+/// `"name" → MediaType`, as the catalog spells the code.
+fn media_type(code: &str) -> Option<MediaType> {
+    serde_json::from_value(serde_json::json!(code)).ok()
+}
+
+/// A status the UI filters by: one of the lifecycle codes, or `unidentified` (both of the first
+/// two — DATA-MODEL §8).
+fn statuses(codes_in: &[String]) -> Result<Vec<AssetStatus>, ApiError> {
+    let mut out = Vec::new();
+    for s in codes_in {
+        match s.as_str() {
+            "unidentified" => out.extend([AssetStatus::Discovered, AssetStatus::Indexed]),
+            "discovered" => out.push(AssetStatus::Discovered),
+            "indexed" => out.push(AssetStatus::Indexed),
+            "identified" => out.push(AssetStatus::Identified),
+            "confirmed" => out.push(AssetStatus::Confirmed),
+            other => {
+                return Err(invalid(format!(
+                "unknown status {other:?} — unidentified, identified, confirmed (or discovered, \
+                     indexed)"
+            )))
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn parse_each<T: serde::de::DeserializeOwned>(
+    what: &str,
+    values: &[String],
+) -> Result<Vec<T>, ApiError> {
+    values
+        .iter()
+        .map(|v| {
+            serde_json::from_value(serde_json::json!(v))
+                .map_err(|_| invalid(format!("unknown {what} {v:?}")))
+        })
+        .collect()
+}
+
+/// The query, minus its page, as a short digest: a cursor carries it, and one issued for another
+/// query is refused rather than paging something else.
+fn signature(args: &QueryAssetsArgs) -> String {
+    let mut q = args.clone();
+    q.cursor = None;
+    q.limit = None;
+    let text = serde_json::to_string(&q).unwrap_or_default();
+    blake3::hash(text.as_bytes()).to_hex()[..16].to_string()
+}
+
+fn hex(s: &str) -> String {
+    s.bytes().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<String> {
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
+        .collect();
+    String::from_utf8(bytes?).ok()
+}
+
+fn encode_cursor(at: &SortPosition, sig: &str) -> String {
+    format!("q1.{}.{}.{sig}.{}", at.0, at.2, hex(&at.1))
+}
+
+fn decode_cursor(cursor: &str, sig: &str) -> Result<SortPosition, ApiError> {
+    let parts: Vec<&str> = cursor.split('.').collect();
+    let ["q1", primary, id, s, name] = parts.as_slice() else {
+        return Err(cursor_err("the cursor is malformed"));
+    };
+    if *s != sig {
+        return Err(cursor_err(
+            "the cursor was issued for a different query — start again from the first page",
+        ));
+    }
+    match (primary.parse::<i64>(), id.parse::<i64>(), unhex(name)) {
+        (Ok(p), Ok(i), Some(n)) => Ok((p, n, i)),
+        _ => Err(cursor_err("the cursor is malformed")),
+    }
+}
+
+/// The thumbnail URL a card draws, or `None` when it draws something else.
+fn preview_url(item: &GridItem) -> Option<String> {
+    match item.media_type.as_str() {
+        "audio" | "font" => None,
+        "model_3d" if !item.has_preview => None,
+        _ => Some(format!("/v1/assets/{}/thumb", item.asset_id)),
+    }
+}
+
+impl Engine {
+    fn answer(&self, r: WriteResult) -> WriteAnswer {
+        WriteAnswer {
+            op_id: r.op_id,
+            changed: r.changed,
+            gen: self.catalog_generation(),
+        }
+    }
+
+    fn person(&self, op: Op, failed: (&str, &str)) -> Result<WriteAnswer, ApiError> {
+        let r = self.write_as(&lodestash_protocol::Caller::Ui, op, failed)?;
+        Ok(self.answer(r))
+    }
+
+    /// Summaries for `ids` (in that order), as the UI draws them.
+    fn ui_summaries(
+        &self,
+        lib: &Library,
+        cat: &CatalogReader,
+        ids: &[i64],
+    ) -> Result<Vec<AssetSummary>, ApiError> {
+        let rows = cat.asset_summaries_with_trash(ids).map_err(core_err)?;
+        let publishers: HashMap<i64, Option<String>> = cat
+            .list_packages()
+            .map_err(core_err)?
+            .into_iter()
+            .map(|p| (p.id, p.publisher))
+            .collect();
+        let mut imports = cat.import_records_for(ids).map_err(core_err)?;
+        let staged: HashSet<i64> = lib.staged_ids().into_iter().collect();
+        rows.iter()
+            .map(|row| {
+                let tags = cat
+                    .asset_tag_rows(row.id)
+                    .map_err(core_err)?
+                    .into_iter()
+                    .map(|t| AssetTag {
+                        namespace: t.namespace,
+                        value: t.value,
+                        confidence: t.confidence,
+                        source: t.source,
+                        model_id: t.model_id,
+                    })
+                    .collect();
+                Ok(self.ui_summary(
+                    lib,
+                    row,
+                    tags,
+                    &publishers,
+                    imports.remove(&row.id).unwrap_or_default(),
+                    staged.contains(&row.id),
+                ))
+            })
+            .collect()
+    }
+
+    fn ui_summary(
+        &self,
+        lib: &Library,
+        row: &AssetSummaryRow,
+        tags: Vec<AssetTag>,
+        publishers: &HashMap<i64, Option<String>>,
+        imports: Vec<lodestash_core::catalog::ImportRecordRow>,
+        staged: bool,
+    ) -> AssetSummary {
+        let item = lib.item(row.id);
+        AssetSummary {
+            id: row.id,
+            uuid: row.uuid.clone(),
+            name: row.name.clone(),
+            media_type: row.media_type.clone(),
+            format: row.format.clone().unwrap_or_default(),
+            status: row.status.clone(),
+            package: row.package_id.map(|id| PackageRef {
+                id,
+                name: row.package_name.clone().unwrap_or_default(),
+                publisher: publishers.get(&id).cloned().flatten(),
+            }),
+            tags,
+            preview_url: item.and_then(|(i, _)| preview_url(i)),
+            file_url: format!("/v1/assets/{}/file", row.id),
+            source_id: row.source_id,
+            package_id: row.package_id,
+            size_bytes: row.size_bytes,
+            stats: AssetStats {
+                tris: row.metrics.tri_count,
+                width: row.metrics.width_px,
+                height: row.metrics.height_px,
+                duration_s: row.metrics.duration_ms.map(|ms| ms as f64 / 1000.0),
+            },
+            favorite: item.is_some_and(|(i, _)| i.favorite),
+            staged,
+            imported_in: imports
+                .into_iter()
+                .map(|r| ImportRecord {
+                    project_id: r.project_id,
+                    dest_path: r.dest_path,
+                    changed_since: r.changed_since,
+                })
+                .collect(),
+            trashed: item.is_some_and(|(_, trashed)| trashed),
+            in_pack: item.is_some_and(|(i, _)| i.in_pack),
+        }
+    }
+
+    /// `query_assets`.
+    pub(crate) fn library_query(&self, args: QueryAssetsArgs) -> Result<AssetPage, ApiError> {
+        let sort = match args.sort.as_deref() {
+            None => LibrarySort::Default,
+            Some(s) => LibrarySort::parse(s).ok_or_else(|| {
+                invalid(format!(
+                    "unknown sort {s:?} — default, name, size_desc, size_asc or tris"
+                ))
+            })?,
+        };
+        let ai = match args.mode.as_deref() {
+            None | Some("tags") => false,
+            Some("ai") => true,
+            Some(other) => return Err(invalid(format!("unknown mode {other:?} — tags or ai"))),
+        };
+        let limit = match args.limit {
+            None => DEFAULT_PAGE,
+            Some(n) if (1..=MAX_PAGE).contains(&n) => n,
+            Some(n) => {
+                return Err(invalid(format!(
+                    "limit must be between 1 and {MAX_PAGE}, not {n}"
+                )))
+            }
+        };
+        let media_types = args
+            .media_types
+            .iter()
+            .flatten()
+            .map(|c| {
+                media_type(c).ok_or_else(|| {
+                    invalid(format!(
+                        "unknown media type {c:?} — model_3d, texture, audio, image, sprite, \
+                         material or font"
+                    ))
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let filter = ContentFilter {
+            traits: args.tags.clone().unwrap_or_default().into_iter().collect(),
+            tri_buckets: parse_each::<TriBucket>(
+                "triangle bucket",
+                args.tri_buckets.as_deref().unwrap_or_default(),
+            )?
+            .into_iter()
+            .collect(),
+            sizes: parse_each::<crate::config::SizeTier>(
+                "size",
+                args.sizes.as_deref().unwrap_or_default(),
+            )?
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let sig = signature(&args);
+        let after = args
+            .cursor
+            .as_deref()
+            .map(|c| decode_cursor(c, &sig))
+            .transpose()?;
+        // A package's or a collection's members, from the catalog.
+        let only = self.with_reader(|cat| {
+            let mut only: Option<HashSet<i64>> = None;
+            let mut narrow = |set: HashSet<i64>| {
+                only = Some(match only.take() {
+                    Some(prev) => prev.intersection(&set).copied().collect(),
+                    None => set,
+                })
+            };
+            if let Some(package) = args.package_id {
+                let scope = lodestash_core::catalog::AssetScope {
+                    package_id: Some(package),
+                    ..Default::default()
+                };
+                let upper = cat.max_asset_id().map_err(core_err)?;
+                let ids = cat
+                    .browse_asset_ids(&scope, 0, upper, usize::MAX >> 1)
+                    .map_err(core_err)?;
+                narrow(ids.into_iter().collect());
+            }
+            if let Some(collection) = args.collection_id {
+                narrow(
+                    cat.collection_members(collection)
+                        .map_err(core_err)?
+                        .into_iter()
+                        .collect(),
+                );
+            }
+            Ok(only)
+        })?;
+        let q = LibraryQuery {
+            text: args.text.clone().unwrap_or_default(),
+            ai,
+            media_types,
+            statuses: statuses(args.statuses.as_deref().unwrap_or_default())?,
+            source_ids: args.library_ids.clone().unwrap_or_default(),
+            only,
+            filter,
+            favorites_only: args.favorites.unwrap_or(false),
+            trashed_only: args.trash.unwrap_or(false),
+            sort,
+            after,
+            limit,
+        };
+        let lib = self.read().map_err(read_err)?;
+        let page = lib.query(&q);
+        let ids: Vec<i64> = page.items.iter().map(|i| i.asset_id).collect();
+        let assets = self.with_reader(|cat| self.ui_summaries(&lib, cat, &ids))?;
+        Ok(AssetPage {
+            assets,
+            total: page.total,
+            next_cursor: page.next.map(|at| encode_cursor(&at, &sig)),
+        })
+    }
+
+    /// `library_counts`.
+    pub(crate) fn counts(&self) -> Result<LibraryCounts, ApiError> {
+        let lib = self.read().map_err(read_err)?;
+        let s = lib.status();
+        Ok(LibraryCounts {
+            total: s.total_assets,
+            unidentified: s.unidentified,
+            identified: s.identified,
+            confirmed: s.confirmed,
+            favorites: s.favorites,
+            trashed: s.trashed,
+            staged: lib.staged_ids().len(),
+            in_pack: s.in_pack,
+            duplicate_groups: s.duplicate_groups,
+            tabs: s
+                .tab_counts
+                .into_iter()
+                .map(|t| KeyCount {
+                    key: t.id,
+                    count: t.count,
+                })
+                .collect(),
+            media_types: lib
+                .media_type_counts()
+                .into_iter()
+                .map(|(key, count)| KeyCount { key, count })
+                .collect(),
+            libraries: s
+                .sources
+                .into_iter()
+                .map(|src| LibraryCount {
+                    id: src.id,
+                    name: src.name,
+                    kind: src.kind,
+                    state: src.state,
+                    count: src.asset_count.max(0) as usize,
+                })
+                .collect(),
+        })
+    }
+
+    /// `asset_detail` — a live or removed asset; a deleted one is `not_found`.
+    pub(crate) fn ui_detail(&self, id: i64) -> Result<AssetDetail, ApiError> {
+        let lib = self.read().map_err(read_err)?;
+        let abs_path = lib
+            .asset_path(id)
+            .filter(|p| p.is_file())
+            .map(|p| p.to_string_lossy().into_owned());
+        let library_name = |source_id: i64| {
+            lib.status()
+                .sources
+                .into_iter()
+                .find(|s| s.id == source_id)
+                .map(|s| s.name)
+                .unwrap_or_default()
+        };
+        self.with_reader(|cat| {
+            let summary = self
+                .ui_summaries(&lib, cat, &[id])?
+                .into_iter()
+                .next()
+                .ok_or_else(no_such_asset)?;
+            let mut deps = cat.dependency_closure(&[id]).unwrap_or_default();
+            deps.retain(|&d| d != id);
+            let links = cat
+                .related_assets(id)
+                .map_err(core_err)?
+                .into_iter()
+                .map(|r| AssetLink {
+                    id: r.edge_id,
+                    kind: r.kind,
+                    source: r.source,
+                    state: r.state,
+                    same_pack: r.same_pack.unwrap_or(false),
+                    asset_id: r.asset_id,
+                    name: r.name.or(r.declared_path.clone()).unwrap_or_default(),
+                    declared_path: r.declared_path,
+                    outbound: r.outbound,
+                })
+                .collect();
+            let license = cat
+                .effective_license(id)
+                .map_err(core_err)?
+                .map(|(name, url)| License { name, url });
+            let library = LibraryRef {
+                id: summary.source_id,
+                name: library_name(summary.source_id),
+            };
+            Ok(AssetDetail {
+                description: cat.asset_description(id).map_err(core_err)?,
+                license,
+                dependencies: Dependencies {
+                    count: deps.len(),
+                    asset_ids: deps,
+                },
+                library,
+                links,
+                collection_ids: cat.collections_of(id).map_err(core_err)?,
+                abs_path,
+                summary,
+            })
+        })
+    }
+
+    /// `staging_tray`.
+    pub(crate) fn tray(&self) -> Result<StagingTray, ApiError> {
+        let lib = self.read().map_err(read_err)?;
+        let ids = lib.staged_ids();
+        self.with_reader(|cat| {
+            let project = cat
+                .list_projects()
+                .map_err(core_err)?
+                .into_iter()
+                .find(|p| p.is_active)
+                .map(project_ref);
+            let closure = if ids.is_empty() {
+                Vec::new()
+            } else {
+                cat.dependency_closure(&ids).map_err(core_err)?
+            };
+            let mut files: HashSet<i64> = closure.iter().copied().collect();
+            files.extend(ids.iter().copied());
+            let mut missing = 0;
+            for &member in &files {
+                missing += cat
+                    .related_assets(member)
+                    .map_err(core_err)?
+                    .iter()
+                    .filter(|r| r.outbound && r.state == "missing")
+                    .count();
+            }
+            Ok(StagingTray {
+                project,
+                assets: self.ui_summaries(&lib, cat, &ids)?,
+                closure: Closure {
+                    files: files.len(),
+                    missing,
+                },
+            })
+        })
+    }
+
+    /// The asset's own file, readable now: on disk, or an in-pack payload pulled into the cache.
+    fn readable_file(&self, id: i64) -> Result<PathBuf, ApiError> {
+        let (path, job, cache, known) = {
+            let lib = self.read().map_err(read_err)?;
+            (
+                lib.asset_path(id).map(Path::to_path_buf),
+                lib.thumb_job(id),
+                lib.thumb_cache_dir().map(Path::to_path_buf),
+                lib.knows(id),
+            )
+        };
+        if !known {
+            return Err(no_such_asset());
+        }
+        if let Some(p) = path.filter(|p| p.is_file()) {
+            return Ok(p);
+        }
+        job.as_ref()
+            .zip(cache.as_ref())
+            .filter(|(j, _)| j.in_pack.is_some())
+            .and_then(|(j, c)| crate::media::in_pack_scratch(j, c))
+            .ok_or_else(|| {
+                ApiError::new(
+                    "not_local",
+                    "the asset's file is not on this machine — its drive may be disconnected",
+                )
+            })
+    }
+
+    /// `asset_waveform`.
+    pub(crate) fn waveform(&self, args: WaveformArgs) -> Result<Waveform, ApiError> {
+        let bars = args.bars.unwrap_or(200);
+        if !(16..=2000).contains(&bars) {
+            return Err(invalid(format!(
+                "bars must be between 16 and 2000, not {bars}"
+            )));
+        }
+        let lib = self.read().map_err(read_err)?;
+        if lib.media_type(args.id) != Some(MediaType::Audio) {
+            return Err(if lib.knows(args.id) {
+                ApiError::new(codes::INVALID, "only a sound has a waveform")
+            } else {
+                no_such_asset()
+            });
+        }
+        drop(lib);
+        let path = self.readable_file(args.id)?;
+        let meta = crate::audio::load_waveform(&path, bars)
+            .map_err(|why| refusal(codes::NOT_FOUND, "This sound could not be decoded.", &why))?;
+        Ok(Waveform {
+            peaks: meta.peaks,
+            duration_s: meta.duration as f64,
+        })
+    }
+
+    /// `recent_ops`.
+    pub(crate) fn history(&self, limit: Option<usize>) -> Result<History, ApiError> {
+        let limit = limit.unwrap_or(20).clamp(1, 200);
+        let entry = |r: lodestash_core::catalog::OpLogRow| HistoryEntry {
+            op_id: r.id,
+            kind: r.op_kind,
+            created_at: r.created_at,
+        };
+        self.with_reader(|cat| {
+            Ok(History {
+                undo: cat
+                    .recent_ops(limit)
+                    .map_err(core_err)?
+                    .into_iter()
+                    .map(entry)
+                    .collect(),
+                redo: cat
+                    .redo_candidates(limit)
+                    .map_err(core_err)?
+                    .into_iter()
+                    .map(entry)
+                    .collect(),
+            })
+        })
+    }
+
+    /// `list_traits`.
+    pub(crate) fn traits(&self) -> Result<Traits, ApiError> {
+        let rows = self.with_reader(|cat| cat.list_vocabulary().map_err(core_err))?;
+        let scope = |s: Option<&str>| {
+            match s {
+                None | Some("") => "any",
+                Some("model_3d" | "material") => "model",
+                Some("audio") => "sound",
+                Some(_) => "image",
+            }
+            .to_string()
+        };
+        Ok(Traits {
+            traits: rows
+                .into_iter()
+                .filter(|r| r.is_trait)
+                .map(|r| TraitDef {
+                    id: r.id,
+                    scope: scope(r.scope.as_deref()),
+                    name: r.value,
+                    namespace: r.namespace,
+                    usage: r.usage_note.unwrap_or_default(),
+                    color: r.color,
+                    icon: r.icon,
+                    count: r.usage_count,
+                })
+                .collect(),
+        })
+    }
+
+    /// `set_favorite`.
+    pub(crate) fn favorite(&self, args: SetFavoriteArgs) -> Result<WriteAnswer, ApiError> {
+        self.person(
+            Op::SetFavorite {
+                ids: args.asset_ids,
+                on: args.on,
+            },
+            ("write_failed", "The favourite was not saved."),
+        )
+    }
+
+    /// `trash_assets` (Remove) / `restore_assets` (Restore).
+    pub(crate) fn trash(&self, ids: Vec<i64>, trashed: bool) -> Result<WriteAnswer, ApiError> {
+        self.person(
+            Op::SetTrashed { ids, trashed },
+            ("write_failed", "The Trash was not changed."),
+        )
+    }
+
+    /// `tag_assets` / `untag_assets` — as the person (`manual`).
+    pub(crate) fn tag(&self, args: TagAssetsArgs, on: bool) -> Result<WriteAnswer, ApiError> {
+        if args.value.trim().is_empty() {
+            return Err(invalid("value must not be empty"));
+        }
+        self.person(
+            Op::BulkTag {
+                asset_ids: args.asset_ids,
+                namespace: args.namespace,
+                value: args.value,
+                on,
+            },
+            ("write_failed", "The tag was not saved."),
+        )
+    }
+
+    /// `collection_add` / `collection_remove` — one membership per asset; not undoable.
+    pub(crate) fn membership(
+        &self,
+        args: CollectionAssetsArgs,
+        add: bool,
+    ) -> Result<WriteAnswer, ApiError> {
+        let known = self.with_reader(|cat| {
+            Ok(cat
+                .list_collections()
+                .map_err(core_err)?
+                .iter()
+                .any(|c| c.id == args.collection_id))
+        })?;
+        if !known {
+            return Err(ApiError::new(
+                codes::NOT_FOUND,
+                format!("no collection has id {}", args.collection_id),
+            ));
+        }
+        let mut changed = 0;
+        for asset_id in args.asset_ids {
+            let op = if add {
+                Op::CollectionAddAsset {
+                    collection_id: args.collection_id,
+                    asset_id,
+                }
+            } else {
+                Op::CollectionRemoveAsset {
+                    collection_id: args.collection_id,
+                    asset_id,
+                }
+            };
+            changed += self
+                .write_as(
+                    &lodestash_protocol::Caller::Ui,
+                    op,
+                    ("write_failed", "The collection was not changed."),
+                )?
+                .changed;
+        }
+        Ok(WriteAnswer {
+            op_id: None,
+            changed,
+            gen: self.catalog_generation(),
+        })
+    }
+
+    /// `ignore_link` / `restore_link`.
+    pub(crate) fn link(&self, edge_id: i64, ignored: bool) -> Result<WriteAnswer, ApiError> {
+        self.person(
+            Op::SetLinkIgnored { edge_id, ignored },
+            ("write_failed", "The link was not changed."),
+        )
+    }
+
+    /// `undo` / `redo` — the op named, nothing else.
+    pub(crate) fn replay(&self, op_id: i64, undo: bool) -> Result<WriteAnswer, ApiError> {
+        let op = if undo {
+            Op::RevertOp { op_id }
+        } else {
+            Op::RedoOp { op_id }
+        };
+        let mut answer = self.person(op, ("write_failed", "That edit cannot be replayed."))?;
+        answer.op_id = Some(op_id);
+        Ok(answer)
+    }
+
+    /// `update_settings` — saved, applied live, answered as stored.
+    pub(crate) fn save_settings(&self, settings: Settings) -> Result<Settings, ApiError> {
+        let stored = self.config_store().set_settings(settings).map_err(|e| {
+            ApiError::new(
+                codes::UNAVAILABLE,
+                format!("the settings were not saved: {e}"),
+            )
+        })?;
+        // Size tiers and watch flags are config, which the catalog generation does not see.
+        self.reload();
+        Ok(stored)
+    }
+
+    /// `update_project`.
+    pub(crate) fn project_prefs(&self, args: UpdateProjectArgs) -> Result<ProjectRef, ApiError> {
+        let id = args.project_id;
+        let r = self.writer().run_as(
+            Op::SetProjectPrefs {
+                project_id: id,
+                color: args.color,
+                dest_subfolder: args.dest_subfolder,
+            },
+            crate::changes::Origin::User,
+        );
+        if let Err(e) = r {
+            // The writer's refusal carries core's sentence; an unknown project is `not_found`.
+            let text = e.to_string();
+            return Err(if text.contains("no project has id") {
+                ApiError::new(codes::NOT_FOUND, text)
+            } else {
+                super::write_err(e, ("invalid_argument", "The project was not changed."))
+            });
+        }
+        self.with_reader(|cat| {
+            cat.list_projects()
+                .map_err(core_err)?
+                .into_iter()
+                .find(|p| p.id == id)
+                .map(project_ref)
+                .ok_or_else(|| ApiError::new(codes::NOT_FOUND, format!("no project has id {id}")))
+        })
+    }
+
+    /// `delete_asset_files` (ADR-0027): the files the person confirmed, to the recycle bin.
+    pub(crate) fn delete_files(&self, args: DeleteFilesArgs) -> Result<DeleteAnswer, ApiError> {
+        if args.asset_ids.is_empty() || args.asset_ids.len() != args.confirmed_paths.len() {
+            return Err(invalid(
+                "name one confirmed path per asset, in the same order as asset_ids",
+            ));
+        }
+        let (targets, roots) = {
+            let lib = self.read().map_err(read_err)?;
+            (lib.write_targets(&args.asset_ids), lib.roots())
+        };
+        // What the confirmation showed must be where each file is now; the writer checks again in
+        // the turn that deletes (DATA-MODEL §9).
+        for (t, shown) in targets.iter().zip(&args.confirmed_paths) {
+            let now = t.abs_path.as_deref().map(Path::to_string_lossy);
+            if let Some(now) = now.filter(|now| now.as_ref() != shown.as_str()) {
+                return Err(ApiError::new(
+                    codes::CONFLICT,
+                    format!(
+                        "asset {} is at {now} now, not at the {shown} that was confirmed — \
+                         nothing was deleted",
+                        t.asset_id
+                    ),
+                ));
+            }
+        }
+        let r = self.write_as(
+            &lodestash_protocol::Caller::Ui,
+            Op::DeleteFromDisk {
+                targets,
+                roots,
+                workspace: Some(self.config().workspace_dir.clone()),
+                bin: self.recycle_bin(),
+            },
+            ("write_failed", "Nothing was deleted."),
+        )?;
+        Ok(DeleteAnswer {
+            op_id: None,
+            changed: r.changed,
+            gen: self.catalog_generation(),
+            outcomes: r
+                .outcomes
+                .into_iter()
+                .map(|o| FileOutcome {
+                    asset_id: o.asset_id,
+                    result: o.result.to_string(),
+                    reason: o.reason,
+                })
+                .collect(),
+        })
+    }
+
+    /// `reveal_asset` / `open_asset` — the file on disk, through the shell's desktop.
+    pub(crate) fn show(&self, id: i64, reveal: bool) -> Result<Done, ApiError> {
+        let desktop = self.desktop()?;
+        let path = {
+            let lib = self.read().map_err(read_err)?;
+            if !lib.knows(id) {
+                return Err(no_such_asset());
+            }
+            lib.asset_path(id).map(Path::to_path_buf)
+        };
+        let path = path.filter(|p| p.is_file()).ok_or_else(|| {
+            ApiError::new(
+                "not_local",
+                "the asset has no file of its own on this machine (inside a pack, or its drive \
+                 is disconnected)",
+            )
+        })?;
+        let done = if reveal {
+            desktop.reveal(&path)
+        } else {
+            desktop.open(&path)
+        };
+        done.map(|_| Done {})
+            .map_err(|why| ApiError::new(codes::UNAVAILABLE, why))
+    }
+
+    /// `pick_folder`.
+    pub(crate) fn folder_dialog(&self, title: Option<String>) -> Result<PickedFolder, ApiError> {
+        let desktop = self.desktop()?;
+        let title = title.unwrap_or_else(|| "Choose a folder".into());
+        desktop
+            .pick_folder(&title)
+            .map(|p| PickedFolder {
+                path: p.map(|p| p.to_string_lossy().into_owned()),
+            })
+            .map_err(|why| ApiError::new(codes::UNAVAILABLE, why))
+    }
+}
+
+fn project_ref(p: lodestash_core::catalog::ProjectRow) -> ProjectRef {
+    ProjectRef {
+        id: p.id,
+        name: p.name,
+        engine: "unity".into(),
+        dest_subfolder: p.dest_subfolder,
+        color: p.color,
+        is_active: p.is_active,
+    }
+}

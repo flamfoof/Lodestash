@@ -9,6 +9,7 @@
 mod devserver;
 pub mod headless;
 pub mod protocol;
+mod system;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -441,8 +442,9 @@ fn remove_from_library(
     state.write(Op::RemoveFromLibrary { targets })
 }
 
-/// **Delete from disk — irreversible.** The frontend must confirm first; this command does not
-/// ask. Fenced by `under_known_root`, and only files that actually left the disk are recorded as
+/// **Delete** — the files to the recycle bin (ADR-0027), the same engine path as the UI's
+/// `delete_asset_files`. The frontend must confirm first; this command does not ask. Fenced by
+/// `under_known_root`, and only files that actually left the disk are recorded as
 /// gone.
 #[tauri::command]
 fn delete_from_disk(
@@ -452,10 +454,12 @@ fn delete_from_disk(
     let targets = state.targets(&asset_ids)?;
     let roots = state.read()?.roots();
     let workspace = Some(state.engine.config().workspace_dir.clone());
+    // ADR-0027: to the recycle bin, never unlinked — the same engine path the UI's Delete takes.
     state.write(Op::DeleteFromDisk {
         targets,
         roots,
         workspace,
+        bin: state.engine.recycle_bin(),
     })
 }
 
@@ -1923,6 +1927,7 @@ pub fn run() {
                     (None, None, String::new())
                 }
                 _ => {
+                    system::attach(&engine);
                     let state =
                         std::sync::Arc::new(lodestash_api::ServerState::new(engine.clone()));
                     let token = state.token().to_string();

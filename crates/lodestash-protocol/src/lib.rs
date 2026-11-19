@@ -62,6 +62,7 @@ mod macros;
 
 pub mod dto;
 mod error;
+pub mod export;
 mod handshake;
 mod ops;
 mod wire;

@@ -95,8 +95,19 @@ fn shape(path: &str) -> String {
         .join("/")
 }
 
-/// A value of the type a schema property declares. `Option<T>` is `["T", "null"]`: the `T`.
+/// A value of the type a schema property declares. `Option<T>` is `["T", "null"]`: the `T`. An
+/// enum (inline, or a `$ref` to one) is its first value.
 fn sample(op: &OpSpec, field: &str, property: &Value) -> Value {
+    if let Some(first) = property["enum"].as_array().and_then(|e| e.first()) {
+        return first.clone();
+    }
+    if let Some(name) = property["$ref"]
+        .as_str()
+        .and_then(|r| r.strip_prefix("#/$defs/"))
+    {
+        let s = serde_json::to_value((op.input_schema)()).unwrap();
+        return sample(op, field, &s["$defs"][name]);
+    }
     let kind = match &property["type"] {
         Value::String(kind) => Some(kind.as_str()),
         Value::Array(kinds) => kinds
@@ -219,6 +230,28 @@ async fn every_agent_operation_is_gated_under_its_own_name() {
         let request = op.request(&minimal_input(op)).unwrap();
         let (status, _, body) = send(&state, &request).await;
         assert!(!disabled(status, &body), "{} was gated as a tool", op.name);
+    }
+}
+
+/// Every `Ui` operation refuses a bearer caller, `403 denied`, before it runs — whatever the
+/// allow-list says (v2 plan Task 3.6).
+#[tokio::test]
+async fn a_bearer_caller_is_refused_every_ui_operation() {
+    let (_f, state, _) = state();
+    let ui: Vec<&OpSpec> = OPERATIONS
+        .iter()
+        .filter(|op| op.audience == Audience::Ui)
+        .collect();
+    assert!(ui.len() > 20, "the catalog lost its UI operations");
+    for op in ui {
+        let request = op.request(&minimal_input(op)).unwrap();
+        let (status, _, body) = send(&state, &request).await;
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("denied")),
+            "{} let a bearer caller through: {body}",
+            op.name
+        );
     }
 }
 

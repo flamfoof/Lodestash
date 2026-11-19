@@ -63,7 +63,39 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
     );
     assert_eq!(
         names(|o| o.audience == Audience::Ui),
-        BTreeSet::from(["dismiss_config_recovered"])
+        BTreeSet::from([
+            "asset_detail",
+            "asset_waveform",
+            "collection_add",
+            "collection_remove",
+            "delete_asset_files",
+            "dismiss_config_recovered",
+            "get_settings",
+            "ignore_link",
+            "library_counts",
+            "list_traits",
+            "open_asset",
+            "pick_folder",
+            "query_assets",
+            "recent_ops",
+            "redo",
+            "restore_assets",
+            "restore_link",
+            "reveal_asset",
+            "set_favorite",
+            "staging_tray",
+            "tag_assets",
+            "trash_assets",
+            "undo",
+            "untag_assets",
+            "update_project",
+            "update_settings",
+        ])
+    );
+    // Delete is the person's alone (ADR-0027): never an agent or plugin operation.
+    assert_eq!(
+        find_op("delete_asset_files").unwrap().audience,
+        Audience::Ui
     );
 }
 

@@ -41,6 +41,8 @@ rodio            = { workspace = true }
 image            = { workspace = true }
 # Scratch pulls for in-pack identify (DATA-MODEL §7 / M14).
 tempfile         = { workspace = true }
+# Delete moves a file to the OS recycle bin, never unlinks it (ADR-0027, `recycle.rs`).
+trash            = "5"
 
 [dev-dependencies]
 # A real `.unitypackage` for the in-pack payload tests (v1 plan S12b): the archive format is the

@@ -72,6 +72,7 @@ pub fn run(mode: Mode) -> i32 {
         // Anything else is served: the UI shows the failure and what to do (v2 spec §4.2).
         tracing::error!(%code, %message, "the engine failed to start; serving its status");
     }
+    crate::system::attach(&engine);
     let state = Arc::new(lodestash_api::ServerState::new(engine.clone()));
     let handshake = match lodestash_api::serve(state.clone()) {
         Ok(h) => h,

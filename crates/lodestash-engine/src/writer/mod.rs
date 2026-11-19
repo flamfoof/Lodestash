@@ -119,11 +119,12 @@ pub enum Op {
     RemoveFromLibrary {
         targets: Vec<Target>,
     },
-    /// **Delete from disk** — the one irreversible action in this product.
+    /// **Delete** (ADR-0027): the files to the recycle bin `bin` — never unlinked.
     DeleteFromDisk {
         targets: Vec<Target>,
         roots: Vec<PathBuf>,
         workspace: Option<PathBuf>,
+        bin: std::sync::Arc<dyn crate::recycle::RecycleBin>,
     },
     /// Reclaim the workspace folders no live asset resolves through (UI-SPEC §11.4) — what it
     /// removed goes back on `outcome` ([`crate::storage::reclaim_workspace`]).
@@ -329,6 +330,12 @@ pub enum Op {
     RedoOp {
         op_id: i64,
     },
+    /// A project's colour and destination subfolder (M33): `None` leaves a field, `""` clears it.
+    SetProjectPrefs {
+        project_id: i64,
+        color: Option<String>,
+        dest_subfolder: Option<String>,
+    },
     /// Toggle one asset's membership in a collection (UI-SPEC §6, §13.5).
     CollectionAddAsset {
         collection_id: i64,
@@ -398,6 +405,10 @@ pub struct WriteResult {
     /// Asset ids the appraise pass just promoted to `identified` — the Identify screen's
     /// session set (UI-SPEC §3). Empty for every non-appraise op.
     pub promoted: Vec<i64>,
+    /// A Delete's answer per file: deleted, refused or failed, and why (ADR-0027).
+    pub outcomes: Vec<FileOutcome>,
+    /// The undo-log row this write recorded, when it recorded one — what `undo` names.
+    pub op_id: Option<i64>,
 }
 
 pub struct Job {
@@ -1686,9 +1697,10 @@ fn run(
         // in one transaction, recording only the ids whose state changed (review B13). Logging every
         // requested id made the undo of "trash {a, b}" restore an `a` that was already in the Trash.
         Op::SetTrashed { ids, trashed } => catalog
-            .set_trashed_recorded(&ids, trashed)
-            .map(|changed| WriteResult {
+            .set_trashed_logged(&ids, trashed)
+            .map(|(changed, op_id)| WriteResult {
                 changed,
+                op_id,
                 ..Default::default()
             })
             .map_err(|e| e.to_string()),
@@ -1701,7 +1713,8 @@ fn run(
             targets,
             roots,
             workspace,
-        } => return delete_from_disk(catalog, targets, &roots, workspace.as_deref()),
+            bin,
+        } => return delete_from_disk(catalog, targets, &roots, workspace.as_deref(), &*bin),
 
         Op::ReclaimWorkspace { outcome } => {
             let done =
@@ -2322,6 +2335,18 @@ fn run(
             })
             .map_err(|e| e.to_string()),
 
+        Op::SetProjectPrefs {
+            project_id,
+            color,
+            dest_subfolder,
+        } => catalog
+            .set_project_prefs(project_id, color.as_deref(), dest_subfolder.as_deref())
+            .map(|changed| WriteResult {
+                changed: changed as usize,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
+
         Op::CollectionRemoveAsset {
             collection_id,
             asset_id,
@@ -2378,6 +2403,7 @@ fn run(
                 })
                 .map(|out| WriteResult {
                     changed: out.changed_assets.len(),
+                    op_id: out.op_id,
                     ..Default::default()
                 })
                 .map_err(|e| e.to_string())
@@ -2386,6 +2412,7 @@ fn run(
             .apply_tag_batch(&batch)
             .map(|out| WriteResult {
                 changed: out.changed_assets.len(),
+                op_id: out.op_id,
                 ..Default::default()
             })
             .map_err(|e| e.to_string()),
@@ -2895,15 +2922,27 @@ fn sync_source_exclude_to_config(
 /// `false` for an **in-pack** asset — it has no file of its own, and its `abs_path` would be the
 /// `.unitypackage` holding hundreds of other assets — and `false` for anything outside every
 /// source root the user opened (or the workspace this app owns).
-fn deletable(t: &Target, roots: &[PathBuf], workspace: Option<&Path>) -> bool {
+fn deletable<'a>(
+    t: &'a Target,
+    roots: &[PathBuf],
+    workspace: Option<&Path>,
+) -> Result<&'a Path, String> {
+    const IN_PACKAGE: &str =
+        "this asset lives inside a package and has no file of its own — Remove it instead";
     let Some(path) = t.abs_path.as_deref() else {
-        return false;
+        return Err(IN_PACKAGE.into());
     };
-    if !path.is_file() || !crate::thumbs::under_known_root(path, roots, workspace) {
-        tracing::warn!(path = %path.display(), "refused to delete: outside every known root");
-        return false;
+    if workspace.is_some_and(|w| path.starts_with(w)) {
+        return Err(IN_PACKAGE.into());
     }
-    true
+    if !path.is_file() {
+        return Err("the file is not there".into());
+    }
+    if !crate::thumbs::under_known_root(path, roots, None) {
+        tracing::warn!(path = %path.display(), "refused to delete: outside every known root");
+        return Err("the file is outside every library folder".into());
+    }
+    Ok(path)
 }
 
 /// The file `asset_id` names **now**, composed the way the read model composes the paths it
@@ -2982,38 +3021,88 @@ fn confirm_unmoved(
 ///
 /// Trashing happens **after** the delete and only for files that succeeded: doing it first lets a
 /// failed delete leave the catalog claiming a file is gone while it sits on disk.
+/// **Delete** (ADR-0027): each file to the recycle bin `bin` names — never `remove_file` — with
+/// DATA-MODEL §9's fences: every path is resolved again in this turn and a moved file refuses the
+/// whole command (`confirm_unmoved`); only a file under a source root is touched; an asset inside
+/// a package (in the archive, or its extracted copy in the workspace) has no file of its own and
+/// is refused, as is a file on a volume with no recycle bin. The row changes only for a file that
+/// actually left: retired (no undo reaches it) and marked file-deleted — out of the library and
+/// out of the Trash, back when a scan finds its content at its path.
 fn delete_from_disk(
     catalog: &Catalog,
     targets: Vec<Target>,
     roots: &[PathBuf],
     workspace: Option<&Path>,
+    bin: &dyn crate::recycle::RecycleBin,
 ) -> Result<WriteResult, Refusal> {
+    use crate::recycle::RecycleError;
     confirm_unmoved(catalog, &targets, workspace)?;
     let mut out = WriteResult::default();
     let mut deleted = Vec::new();
     for t in &targets {
-        if !deletable(t, roots, workspace) {
-            out.refused += 1;
-            continue;
-        }
-        let path = t.abs_path.as_deref().expect("deletable implies a path");
-        match std::fs::remove_file(path) {
-            Ok(()) => {
-                tracing::info!(path = %path.display(), "deleted file from disk");
-                deleted.push(t.asset_id);
+        let path = match deletable(t, roots, workspace) {
+            Ok(path) => path,
+            Err(why) => {
+                out.refused += 1;
+                out.outcomes.push(FileOutcome::refused(t.asset_id, why));
+                continue;
             }
-            Err(e) => {
-                tracing::warn!(path = %path.display(), %e, "delete from disk failed");
+        };
+        match bin.recycle(path) {
+            Ok(()) => {
+                tracing::info!(path = %path.display(), "moved a file to the recycle bin");
+                deleted.push(t.asset_id);
+                out.outcomes.push(FileOutcome {
+                    asset_id: t.asset_id,
+                    result: "deleted",
+                    reason: None,
+                });
+            }
+            Err(RecycleError::NoBin(why)) => {
+                out.refused += 1;
+                out.outcomes.push(FileOutcome::refused(
+                    t.asset_id,
+                    format!(
+                        "this volume has no recycle bin, so the file was left where it is ({why})"
+                    ),
+                ));
+            }
+            Err(RecycleError::Failed(why)) => {
+                tracing::warn!(path = %path.display(), %why, "move to the recycle bin failed");
                 out.failed += 1;
+                out.outcomes.push(FileOutcome {
+                    asset_id: t.asset_id,
+                    result: "failed",
+                    reason: Some(why),
+                });
             }
         }
     }
-    // Retired, not merely trashed: the file is gone, so no earlier trash or restore of this
-    // asset may be undone or redone back into a live row (DATA-MODEL §9).
     if !deleted.is_empty() {
-        out.changed = catalog.retire_assets(&deleted).map_err(|e| e.to_string())?;
+        out.changed = catalog
+            .retire_deleted_files(&deleted)
+            .map_err(|e| e.to_string())?;
     }
     Ok(out)
+}
+
+/// What became of one file a Delete named.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FileOutcome {
+    pub asset_id: i64,
+    /// `deleted` | `refused` | `failed`.
+    pub result: &'static str,
+    pub reason: Option<String>,
+}
+
+impl FileOutcome {
+    fn refused(asset_id: i64, why: impl Into<String>) -> Self {
+        Self {
+            asset_id,
+            result: "refused",
+            reason: Some(why.into()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3619,11 +3708,11 @@ mod tests {
 
         let roots = vec![root];
         assert!(
-            !deletable(&target(outside.to_str()), &roots, None),
+            deletable(&target(outside.to_str()), &roots, None).is_err(),
             "a file outside every source root must be refused"
         );
         assert!(
-            !deletable(&target(None), &roots, None),
+            deletable(&target(None), &roots, None).is_err(),
             "an in-pack asset has no file of its own — deleting its archive would take every \
              other asset in that pack with it"
         );
@@ -3641,7 +3730,7 @@ mod tests {
         std::fs::write(&inside, b"mine").expect("write");
 
         assert!(
-            deletable(&target(inside.to_str()), std::slice::from_ref(&root), None),
+            deletable(&target(inside.to_str()), std::slice::from_ref(&root), None).is_ok(),
             "a file under a source root must pass the fence"
         );
     }

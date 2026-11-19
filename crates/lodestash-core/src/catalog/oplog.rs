@@ -118,8 +118,19 @@ impl Catalog {
     /// both, and the undo restored `a` too — an asset that trash never moved. Prefer this over
     /// `set_trashed` + `record_trash_op`.
     pub fn set_trashed_recorded(&self, asset_ids: &[i64], trashed: bool) -> Result<usize> {
+        self.set_trashed_logged(asset_ids, trashed)
+            .map(|(changed, _)| changed)
+    }
+
+    /// [`Self::set_trashed_recorded`], also answering the op it logged — the id an undo names
+    /// (`None` when nothing changed, so nothing was logged).
+    pub fn set_trashed_logged(
+        &self,
+        asset_ids: &[i64],
+        trashed: bool,
+    ) -> Result<(usize, Option<i64>)> {
         if asset_ids.is_empty() {
-            return Ok(0);
+            return Ok((0, None));
         }
         let tx = self
             .conn
@@ -131,7 +142,11 @@ impl Catalog {
             .map(i64::to_string)
             .collect::<Vec<_>>()
             .join(",");
-        let state = if trashed { "IS NULL" } else { "IS NOT NULL" };
+        let state = if trashed {
+            "IS NULL"
+        } else {
+            "IS NOT NULL AND file_deleted_at IS NULL"
+        };
         let changing: Vec<i64> = {
             let mut stmt = tx
                 .prepare(&format!(
@@ -145,13 +160,13 @@ impl Catalog {
                 .map_err(|e| CoreError::Catalog(format!("trash scope row: {e}")))?
         };
         if changing.is_empty() {
-            return Ok(0);
+            return Ok((0, None));
         }
         self.set_trashed(&changing, trashed)?;
-        self.record_trash_op(&changing, trashed)?;
+        let op = self.record_trash_op(&changing, trashed)?;
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("trash commit: {e}")))?;
-        Ok(changing.len())
+        Ok((changing.len(), Some(op)))
     }
 
     /// Take assets out of the library **for good**: move them to the Trash and retire them from
@@ -163,6 +178,18 @@ impl Catalog {
     /// un-trashed a row whose file no longer exists. So every `set_trashed` op — live or on the
     /// redo stack — forgets these ids, and an op left with nothing to flip is removed.
     pub fn retire_assets(&self, asset_ids: &[i64]) -> Result<usize> {
+        self.retire(asset_ids, false)
+    }
+
+    /// The person deleted these assets' files (to the recycle bin, ADR-0027): retired as
+    /// [`Self::retire_assets`] does, and marked `file_deleted_at` — out of the library and out of
+    /// the Trash, kept so a scan that finds the same content at the path brings the asset back.
+    /// Returns how many rows changed (an asset already in the Trash changes too: it leaves it).
+    pub fn retire_deleted_files(&self, asset_ids: &[i64]) -> Result<usize> {
+        self.retire(asset_ids, true)
+    }
+
+    fn retire(&self, asset_ids: &[i64], file_deleted: bool) -> Result<usize> {
         if asset_ids.is_empty() {
             return Ok(0);
         }
@@ -170,7 +197,23 @@ impl Catalog {
             .conn
             .unchecked_transaction()
             .map_err(|e| CoreError::Catalog(format!("retire begin: {e}")))?;
-        let changed = self.set_trashed(asset_ids, true)?;
+        let mut changed = self.set_trashed(asset_ids, true)?;
+        if file_deleted {
+            let id_list = asset_ids
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(",");
+            changed = tx
+                .execute(
+                    &format!(
+                        "UPDATE asset SET file_deleted_at = ?1
+                          WHERE id IN ({id_list}) AND file_deleted_at IS NULL"
+                    ),
+                    params![unix_now()],
+                )
+                .map_err(|e| CoreError::Catalog(format!("file deleted mark: {e}")))?;
+        }
         let retired: std::collections::HashSet<i64> = asset_ids.iter().copied().collect();
         let ops: Vec<(i64, String)> = {
             let mut stmt = tx

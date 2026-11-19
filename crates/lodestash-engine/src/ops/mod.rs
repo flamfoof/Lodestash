@@ -22,6 +22,7 @@ mod discovery;
 mod export;
 mod files;
 mod gate;
+mod library;
 mod projects;
 mod tags;
 #[cfg(test)]
@@ -63,6 +64,22 @@ pub(crate) struct Agents {
     preview: RwLock<Option<Arc<PreviewFn>>>,
     payload: RwLock<Option<Arc<PayloadFn>>>,
     query: RwLock<Option<Arc<QueryEmbedFn>>>,
+    /// Where Delete sends files instead of the config's bin (a test's).
+    recycle: RwLock<Option<Arc<dyn crate::recycle::RecycleBin>>>,
+    /// The desktop's own actions — reveal, open, the folder dialog — when a shell attached them.
+    desktop: RwLock<Option<Arc<dyn Desktop>>>,
+}
+
+/// What only a desktop shell can do for the person at the machine (v2 spec §6 "System
+/// operations"): the shell attaches it ([`Engine::set_desktop`]); an engine without one answers
+/// these operations `unavailable`.
+pub trait Desktop: Send + Sync {
+    /// Show `path` selected in the system file manager.
+    fn reveal(&self, path: &std::path::Path) -> Result<(), String>;
+    /// Open `path` with its default application.
+    fn open(&self, path: &std::path::Path) -> Result<(), String>;
+    /// The native folder dialog; `None` when the person cancelled.
+    fn pick_folder(&self, title: &str) -> Result<Option<std::path::PathBuf>, String>;
 }
 
 impl Agents {
@@ -76,6 +93,8 @@ impl Agents {
             preview: RwLock::new(None),
             payload: RwLock::new(None),
             query: RwLock::new(query.map(Arc::new)),
+            recycle: RwLock::new(None),
+            desktop: RwLock::new(None),
         }
     }
 }
@@ -195,6 +214,48 @@ pub(crate) fn origin_of(caller: &Caller) -> Origin {
 impl Engine {
     pub(crate) fn agents(&self) -> &Agents {
         self.agents_slot()
+    }
+
+    /// Where Delete sends files: a bin set with [`Self::set_recycle_bin`], else the config's.
+    pub fn recycle_bin(&self) -> Arc<dyn crate::recycle::RecycleBin> {
+        self.agents()
+            .recycle
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+            .unwrap_or_else(|| self.config().recycle.bin())
+    }
+
+    /// Send deleted files to `bin` instead (a test's).
+    pub fn set_recycle_bin(&self, bin: Arc<dyn crate::recycle::RecycleBin>) {
+        *self
+            .agents()
+            .recycle
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(bin);
+    }
+
+    /// Attach the shell's desktop actions (reveal, open, the folder dialog).
+    pub fn set_desktop(&self, desktop: Arc<dyn Desktop>) {
+        *self
+            .agents()
+            .desktop
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(desktop);
+    }
+
+    pub(crate) fn desktop(&self) -> Result<Arc<dyn Desktop>, ApiError> {
+        self.agents()
+            .desktop
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::UNAVAILABLE,
+                    "no desktop shell is attached to this engine, so it cannot open windows",
+                )
+            })
     }
 
     /// Run `f` on the operations' read connection. `unavailable` while the engine is not `Ready`
@@ -536,5 +597,120 @@ impl Operations for Engine {
 
     fn asset_slot_texture(&self, caller: &Caller, input: SlotArgs) -> Result<FileAnswer, ApiError> {
         self.slot_texture_answer(caller, input.id, input.slot)
+    }
+
+    // The Library's operations (v2 plan Task 3.6, `library.rs`): `Ui` audience — the router
+    // refuses a bearer caller before any of these runs.
+
+    fn query_assets(&self, _: &Caller, input: QueryAssetsArgs) -> Result<AssetPage, ApiError> {
+        self.library_query(input)
+    }
+
+    fn library_counts(&self, _: &Caller, _: NoInput) -> Result<LibraryCounts, ApiError> {
+        self.counts()
+    }
+
+    fn asset_detail(&self, _: &Caller, input: AssetArgs) -> Result<AssetDetail, ApiError> {
+        self.ui_detail(input.id)
+    }
+
+    fn staging_tray(&self, _: &Caller, _: NoInput) -> Result<StagingTray, ApiError> {
+        self.tray()
+    }
+
+    fn asset_waveform(&self, _: &Caller, input: WaveformArgs) -> Result<Waveform, ApiError> {
+        self.waveform(input)
+    }
+
+    fn recent_ops(&self, _: &Caller, input: HistoryArgs) -> Result<History, ApiError> {
+        self.history(input.limit)
+    }
+
+    fn get_settings(&self, _: &Caller, _: NoInput) -> Result<Settings, ApiError> {
+        Ok(self.config_store().settings())
+    }
+
+    fn list_traits(&self, _: &Caller, _: NoInput) -> Result<Traits, ApiError> {
+        self.traits()
+    }
+
+    fn set_favorite(&self, _: &Caller, input: SetFavoriteArgs) -> Result<WriteAnswer, ApiError> {
+        self.favorite(input)
+    }
+
+    fn trash_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
+        self.trash(input.asset_ids, true)
+    }
+
+    fn restore_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
+        self.trash(input.asset_ids, false)
+    }
+
+    fn delete_asset_files(
+        &self,
+        _: &Caller,
+        input: DeleteFilesArgs,
+    ) -> Result<DeleteAnswer, ApiError> {
+        self.delete_files(input)
+    }
+
+    fn tag_assets(&self, _: &Caller, input: TagAssetsArgs) -> Result<WriteAnswer, ApiError> {
+        self.tag(input, true)
+    }
+
+    fn untag_assets(&self, _: &Caller, input: TagAssetsArgs) -> Result<WriteAnswer, ApiError> {
+        self.tag(input, false)
+    }
+
+    fn collection_add(
+        &self,
+        _: &Caller,
+        input: CollectionAssetsArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.membership(input, true)
+    }
+
+    fn collection_remove(
+        &self,
+        _: &Caller,
+        input: CollectionAssetsArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.membership(input, false)
+    }
+
+    fn ignore_link(&self, _: &Caller, input: LinkArgs) -> Result<WriteAnswer, ApiError> {
+        self.link(input.link_id, true)
+    }
+
+    fn restore_link(&self, _: &Caller, input: LinkArgs) -> Result<WriteAnswer, ApiError> {
+        self.link(input.link_id, false)
+    }
+
+    fn undo(&self, _: &Caller, input: OpArgs) -> Result<WriteAnswer, ApiError> {
+        self.replay(input.op_id, true)
+    }
+
+    fn redo(&self, _: &Caller, input: OpArgs) -> Result<WriteAnswer, ApiError> {
+        self.replay(input.op_id, false)
+    }
+
+    fn update_settings(&self, _: &Caller, input: Settings) -> Result<Settings, ApiError> {
+        self.save_settings(input)
+    }
+
+    fn update_project(&self, _: &Caller, input: UpdateProjectArgs) -> Result<ProjectRef, ApiError> {
+        self.project_prefs(input)
+    }
+
+    fn reveal_asset(&self, _: &Caller, input: AssetArgs) -> Result<Done, ApiError> {
+        self.show(input.id, true)
+    }
+
+    fn open_asset(&self, _: &Caller, input: AssetArgs) -> Result<Done, ApiError> {
+        self.show(input.id, false)
+    }
+
+    fn pick_folder(&self, _: &Caller, input: PickFolderArgs) -> Result<PickedFolder, ApiError> {
+        self.folder_dialog(input.title)
     }
 }

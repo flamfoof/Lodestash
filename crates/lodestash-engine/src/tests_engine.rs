@@ -841,6 +841,7 @@ fn undo_never_restores_a_deleted_or_removed_asset() {
             targets,
             roots,
             workspace: Some(cfg.workspace_dir.clone()),
+            bin: engine.recycle_bin(),
         })
         .expect("delete from disk");
     assert_eq!((out.refused, out.failed), (0, 0), "the delete went through");
@@ -849,8 +850,18 @@ fn undo_never_restores_a_deleted_or_removed_asset() {
         w.run(Op::RevertOp { op_id: trash_a }).is_err(),
         "the trash of a deleted file is no longer an undoable op"
     );
+    // ADR-0027: the deleted file went to the (test) bin; its row is in neither the library nor
+    // the Trash — and the undo did not bring it back into either.
+    let bin = dir.path().join("recycle-bin");
+    assert_eq!(std::fs::read_dir(&bin).expect("the test bin").count(), 1);
+    let reader = Catalog::open_reader(&cfg.catalog).expect("separate read");
+    let source = reader.source_info_by_root(&lib).unwrap().unwrap();
     assert!(
-        trashed_on_disk(&cfg, &lib, a),
+        reader
+            .entries_for_source(source.id)
+            .unwrap()
+            .iter()
+            .all(|r| r.asset_id != a),
         "undo un-trashed an asset whose file was deleted"
     );
 
@@ -954,6 +965,7 @@ fn delete_from_disk_refuses_an_asset_that_moved_since_it_was_confirmed() {
             targets,
             roots: roots.clone(),
             workspace: Some(cfg.workspace_dir.clone()),
+            bin: engine.recycle_bin(),
         })
     };
     let refused = match delete(confirmed) {

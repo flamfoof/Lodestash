@@ -28,6 +28,9 @@ tauri = { version = "2", features = [] }
 # before the window shows (no resize flash). Persists to the app config dir, keyed by window.
 tauri-plugin-window-state = "2"
 tauri-plugin-dialog = "2"
+# The UI's `pick_folder` outside Tauri (system.rs, `--serve` included): the native folder dialog.
+# The same `rfd` 0.16 the dialog plugin already builds — its features unify with the plugin's.
+rfd = { version = "0.16", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }

@@ -18,7 +18,7 @@ fn open_in_memory_applies_migrations() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("user_version");
-    assert_eq!(version, 32, "all 32 migrations should have run");
+    assert_eq!(version, 33, "all 33 migrations should have run");
     assert_eq!(
         version, SCHEMA_VERSION,
         "SCHEMA_VERSION must name the last migration, or every reader refuses a current catalog"
@@ -2955,7 +2955,8 @@ fn record_crawl_inserts_then_skips_then_updates() {
         CrawlStats {
             inserted: 2,
             updated: 0,
-            unchanged: 0
+            unchanged: 0,
+            revived: 0
         }
     );
 
@@ -2972,7 +2973,8 @@ fn record_crawl_inserts_then_skips_then_updates() {
         CrawlStats {
             inserted: 0,
             updated: 1,
-            unchanged: 1
+            unchanged: 1,
+            revived: 0
         }
     );
 

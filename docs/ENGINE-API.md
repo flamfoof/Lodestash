@@ -153,6 +153,34 @@ Each row is the **same core operation** as the matching MCP tool in
 | — (UI) `dismiss_config_recovered` | `POST /v1/status/dismiss-config-recovered` | the person has seen that the config was reset; answers the engine status. The UI session only (§1) |
 | — | `GET /v1/events` | the change feed (SSE) — below. Either caller; the adapter's own route, not a catalog operation |
 
+**The UI's own operations** (`Audience::Ui`, v2 plan Task 3.6; the UI session only — a bearer
+caller is `403 denied`; shapes in §3 "The Library's shapes"):
+
+| Operation | REST endpoint | Notes |
+|---|---|---|
+| `query_assets` | `GET /v1/library/assets` | the grid: `text`, `mode` (`tags`\|`ai`), repeated `media_types`, `statuses` (`unidentified`\|`identified`\|`confirmed` or the lifecycle codes), `library_ids`, `tags`, `tri_buckets`, `sizes`; `package_id`, `collection_id`, `favorites`, `trash`; `sort` = `default`\|`name`\|`size_desc`\|`size_asc`\|`tris` (each total, ties by name then id); `limit` (≤ 500), `cursor` → `{assets, total, next_cursor}`. Keyset paging: a page starts after the previous page's last place, so a write between pages repeats or skips nothing that was there; a cursor from another query is `400 invalid_cursor` |
+| `library_counts` | `GET /v1/library/counts` | status, type, tab and library facets; favourites, Trash, staged, duplicate groups |
+| `asset_detail` | `GET /v1/assets/{id}/detail` | the inspector's `AssetDetail` (a removed asset too; a deleted one is `404`) |
+| `staging_tray` | `GET /v1/stage/tray` | the active project's tray in staged order, `{project, assets, closure: {files, missing}}` |
+| `asset_waveform` | `GET /v1/assets/{id}/waveform?bars=` | a sound's normalised peaks and duration |
+| `recent_ops` | `GET /v1/history?limit=` | `{undo, redo}` — op ids, kinds, times |
+| `get_settings` / `update_settings` | `GET` / `PUT /v1/settings` | the `Settings` DTO; the PUT answers what is stored |
+| `list_traits` | `GET /v1/traits` | the trait vocabulary (name, scope, usage, colour, icon, count) |
+| `set_favorite` | `POST /v1/assets/favorite` | `{asset_ids, on}` |
+| `trash_assets` / `restore_assets` | `POST /v1/assets/trash` / `…/restore` | the UI's **Remove** / **Restore** (ADR-0027); undoable |
+| `delete_asset_files` | `POST /v1/assets/delete-files` | the UI's **Delete**: `{asset_ids, confirmed_paths}` → each file to the recycle bin, never unlinked; per file `deleted`/`refused`/`failed` with the reason; not undoable; never an agent operation (ADR-0027, DATA-MODEL §9) |
+| `tag_assets` / `untag_assets` | `POST /v1/tags/assign` / `…/unassign` | one tag on many assets, as the person (`manual`); undoable |
+| `collection_add` / `collection_remove` | `POST /v1/collections/{collection_id}/add` / `…/remove` | `{asset_ids}` |
+| `ignore_link` / `restore_link` | `POST /v1/links/{link_id}/ignore` / `…/restore` | one dependency edge |
+| `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |
+| `update_project` | `PUT /v1/projects/{project_id}` | `{color?, dest_subfolder?}` (`""` clears) → the project |
+| `reveal_asset` / `open_asset` | `POST /v1/assets/{id}/reveal` / `…/open` | through the desktop shell; `503 unavailable` with none attached |
+| `pick_folder` | `POST /v1/system/pick-folder` | the native folder dialog → `{path}` (`null`: cancelled) |
+
+Every write answers `{op_id, changed, gen}` — the undo-log row it recorded (`null` when the write
+is not undoable), the rows it changed, the catalog generation it committed at — except
+`update_settings` (the stored `Settings`) and `delete_asset_files` (`{…, outcomes}`).
+
 > **The change feed** (v2 plan Task 3.3, `crates/lodestash-api/src/events.rs`). Events:
 > `status` — `GET /v1/status`'s body, first on connect and again whenever it changes;
 > `changed` — `{catalog_gen, jobs_gen, config_gen, origins}`, at most one per 250 ms window
@@ -307,6 +335,18 @@ that has not started straight to `cancelled`; a running one is asked, and flips 
 has stopped — a job whose work cannot be interrupted finishes as `done`.
 
 `media_type`, `status`, and `content_kind` use the exact enums in [`DATA-MODEL.md`](DATA-MODEL.md) §2.
+
+**The Library's shapes** (v2 plan Task 3.6) are typed — `lodestash-protocol`'s `dto/library.rs`,
+exported with every operation in `crates/lodestash-protocol/protocol.schema.json`, from which the
+web client's types are generated. The UI's `AssetSummary` is the summary above (tags as objects)
+plus `source_id`, `package_id`, `package.publisher`, `size_bytes`, `stats` (`tris`, `width`,
+`height`, `duration_s` — absent when not known), `favorite`, `staged`, `trashed`, `in_pack` and
+`imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source` and `model_id`,
+and its `preview_url` is the grid thumbnail (`/thumb`; `null` for a sound or a model with no
+traced preview). The UI's `AssetDetail` adds `description`, `license: {name, url}`,
+`dependencies`, `library: {id, name}`, `links: [{id, kind, source, state, same_pack, asset_id,
+name, declared_path, outbound}]`, `collection_ids` and `abs_path`. The agent operations' answers
+are unchanged — the §3 shape plus §8.1's additions — and keep their own fields.
 
 ---
 

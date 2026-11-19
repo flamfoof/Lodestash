@@ -22,6 +22,7 @@ pub mod ops;
 pub mod paths;
 pub mod persist;
 pub mod read_model;
+pub mod recycle;
 pub mod sandbox;
 pub mod scan;
 pub mod storage;
