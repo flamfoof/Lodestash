@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Checkbox, Icon, ItemRow, SizeTier, StatusLine, TextLink, Thumb, TypeMark } from "../../ui";
-  import type { AssetActionId } from "./actions";
+  import { whyNot, type AssetActionId } from "./actions";
   import type { AssetSummary, PackageRef, SizeThresholds } from "./model";
   import { formatBytes, sizeTier, statLine, typeLabel, typeTone, userStatus } from "./present";
 
@@ -63,6 +63,8 @@
   const status = $derived(userStatus(asset.status));
   const unidentified = $derived(status === "unidentified");
   const sound = $derived(asset.media_type === "audio");
+  /** Why the stage toggle cannot run for this asset now — its tooltip, and it is disabled. */
+  const stageBlocked = $derived(whyNot("stage", { targets: [asset], project: null }));
   const anchor = (name: string) => (anchors === "first" ? name : undefined);
 </script>
 
@@ -141,7 +143,7 @@
       onclick={() => onaction?.("quick-look")}
       data-anchor={anchor("row.quicklook")}
     />
-    <Button size="xs" accent="gold" active={asset.staged} aria-pressed={asset.staged} tabindex={-1} onclick={() => onaction?.("stage")} data-anchor={anchor("row.stage")}>
+    <Button size="xs" accent="gold" active={asset.staged} aria-pressed={asset.staged} tabindex={-1} disabled={stageBlocked !== undefined} title={stageBlocked} onclick={() => onaction?.("stage")} data-anchor={anchor("row.stage")}>
       {asset.staged ? "✓ staged" : "+ stage"}
     </Button>
   {/snippet}

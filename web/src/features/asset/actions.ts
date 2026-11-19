@@ -5,8 +5,8 @@
 // intent itself. `AssetIntent` is branded with a symbol this module does not export, so no other
 // module can construct one — a second definition of "stage" is a type error, not a review comment.
 //
-// An intent says what the person asked for. Whoever owns the data (the specimen today, the
-// mutation layer in plan P6b) carries it out; nothing here touches the catalog.
+// An intent says what the person asked for. Whoever owns the data (`app/LibraryApp.svelte` in the
+// app, the specimen in the gallery) carries it out; nothing here touches the catalog.
 
 import { isControl, type Keymap } from "../../app/keymap.svelte";
 import type { IconName, MenuEntry } from "../../ui";
@@ -130,14 +130,31 @@ export const ACTIONS: Record<AssetActionId, ActionDef> = {
     icon: "similar",
     unavailable: (ctx) => one(ctx) ?? (unidentified(ctx.targets[0]) ? "Unidentified assets cannot be compared yet" : undefined),
   },
-  trash: { label: () => "Move to Trash", icon: "nav-trash", shortcut: "Del", danger: true },
+  // ADR-0027: the verb the person sees is Remove (on the wire, `trash_assets`).
+  trash: { label: () => "Remove", icon: "nav-trash", shortcut: "Del", danger: true },
   restore: { label: () => "Restore", icon: "action-regenerate" },
 };
+
+/** Why this build cannot carry an action out at all, for `ctx` — or undefined when it can. */
+export type Blocker = (ctx: ActionContext) => string | undefined;
+
+let blockers: Partial<Record<AssetActionId, Blocker>> = {};
+
+/**
+ * Declare the actions the app cannot carry out yet, each with its reason. Set once, by the app's
+ * entry (`app/gaps.ts` is the list); the specimens, which stand in for every action, set none.
+ * A blocked action is unavailable everywhere this module is asked — the card, the row, the menu,
+ * the inspector, the bulk bar, the tray and the keys — with the reason as its tooltip, so nothing
+ * offers what would not happen.
+ */
+export function blockActions(next: Partial<Record<AssetActionId, Blocker>>): void {
+  blockers = next;
+}
 
 /** Why `id` cannot run for `ctx`, or undefined when it can. */
 export function whyNot(id: AssetActionId, ctx: ActionContext, args: ActionArgs = {}): string | undefined {
   if (ctx.targets.length === 0) return "Nothing is selected";
-  return ACTIONS[id].unavailable?.(ctx, args);
+  return blockers[id]?.(ctx) ?? ACTIONS[id].unavailable?.(ctx, args);
 }
 
 /**
@@ -209,7 +226,7 @@ export interface KeySource {
 /**
  * Bind the asset keys of UI-SPEC §0.4 in the keymap's global scope, so an open overlay's blocking
  * scope stops them: Space → Quick Look (the lead), F → favourite (the pick set, else the lead),
- * Delete → Move to Trash (the lead only — a key must not bin a pick set no bar announces).
+ * Delete → Remove (the lead only — a key must not remove a pick set no bar announces).
  * Returns the unbind function.
  */
 export function bindAssetKeys(keymap: Keymap, source: KeySource, emit: (intent: AssetIntent) => void): () => void {

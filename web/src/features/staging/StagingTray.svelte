@@ -103,7 +103,7 @@
       <Text variant="count" aria-live="polite" data-anchor="staging.count">{countLabel(items.length)}</Text>
     {/snippet}
     {#snippet action()}
-      <TextLink tone="dim" hover="danger" size="11" title="Unstage everything" onclick={() => run("stage")} data-anchor="staging.clear">clear</TextLink>
+      <TextLink tone="dim" hover="danger" size="11" disabled={whyNot("stage", ctx) !== undefined} title={whyNot("stage", ctx) ?? "Unstage everything"} onclick={() => run("stage")} data-anchor="staging.clear">clear</TextLink>
     {/snippet}
 
     <ul class="tiles" aria-label="Staged assets" data-anchor="staging.tiles">
@@ -150,7 +150,7 @@
           {importLabel}
         </Button>
       </span>
-      <Button icon={ACTIONS.export.icon} iconBox="10" title="Copy these files to a folder you choose — no project needed" onclick={() => run("export")}>
+      <Button icon={ACTIONS.export.icon} iconBox="10" disabled={whyNot("export", ctx) !== undefined} title={whyNot("export", ctx) ?? "Copy these files to a folder you choose — no project needed"} onclick={() => run("export")}>
         Export to folder…
       </Button>
     </div>

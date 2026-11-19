@@ -496,7 +496,8 @@ import.
 - **Right-click context menu** (`--ls-overlay`, §4 elevation 2): Open, **Quick Look** (Space),
   **Reveal in Explorer/Finder**, **Open with default app**, **Copy name**, **Copy path**,
   Add to / Remove from Favorites (F), Stage, Import…, **Export to folder…** (UI-SPEC §16.2 — it
-  needs no project), Add to collection, Edit tags, Re-identify, Find similar, **Move to Trash**.
+  needs no project), Add to collection, Edit tags, Re-identify, Find similar, **Remove** (Del — the
+  soft delete of §Trash & restore; ADR-0027).
   Engine actions gray out (with a tooltip) when no project is active. The same menu serves single
   and multi selection: opened on a card in the pick set it acts on the whole set, on any other card
   on that card alone; items that need exactly one asset (Open, Reveal, Open with, Find similar) gray

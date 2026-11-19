@@ -153,7 +153,7 @@
 
     <div class="actions">
       {#if unidentified}
-        <Button variant="arcane" size="block" icon="action-ai-sieve" iconSize="13" iconBox="11" onclick={() => run("identify")}>Identify now</Button>
+        <Button variant="arcane" size="block" icon="action-ai-sieve" iconSize="13" iconBox="11" disabled={whyNot("identify", ctx) !== undefined} title={whyNot("identify", ctx)} onclick={() => run("identify")}>Identify now</Button>
       {:else}
         <div class="pair">
           <Button
@@ -163,6 +163,8 @@
             iconSize="13"
             iconBox="11"
             aria-pressed={asset.staged}
+            disabled={whyNot("stage", ctx) !== undefined}
+            title={whyNot("stage", ctx)}
             onclick={() => run("stage")}
             data-anchor={anchor("inspector.stage")}
           >
@@ -182,7 +184,7 @@
             {imported?.tone === "active" ? "Imported" : "Import"}
           </Button>
         </div>
-        <Button variant="outline-arcane" size="block-sm" icon="action-ai-sieve" iconBox="10" onclick={() => run("identify")} data-anchor={anchor("inspector.reidentify")}>
+        <Button variant="outline-arcane" size="block-sm" icon="action-ai-sieve" iconBox="10" disabled={whyNot("identify", ctx) !== undefined} title={whyNot("identify", ctx)} onclick={() => run("identify")} data-anchor={anchor("inspector.reidentify")}>
           Re-identify
         </Button>
       {/if}
