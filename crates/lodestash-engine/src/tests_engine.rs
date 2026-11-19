@@ -1187,12 +1187,12 @@ fn a_subscriber_hears_a_committed_write() {
 /// R.4: `config_unreadable` was in the engine report and on no screen. While it is set the engine
 /// runs with every agent tool off, nothing identified or rescanned in the background, and no
 /// setting saved (ADR-0024) — a state the user could only infer. The report says it under the
-/// key the old shell reads, and the shell draws it where it draws `config_recovered`.
+/// key a client reads (`GET /v1/status`, the feed's `status` event).
 ///
-/// The second half reads the shell's source, there being no harness that renders it short of the
-/// e2e run; it goes with that shell in P5.
+/// The old shell drew it beside `config_recovered`, and this test read that shell's source to say
+/// so; the shell went in P5, and drawing both lines is the web UI's (P5 plan, "Gaps").
 #[test]
-fn an_unreadable_config_is_in_the_report_and_on_the_old_shells_screen() {
+fn an_unreadable_config_is_in_the_report() {
     let dir = tempfile::tempdir().expect("tmp");
     let cfg = EngineConfig::under(dir.path());
     // A `config.json` that is there and cannot be read: a directory, on every platform.
@@ -1209,20 +1209,6 @@ fn an_unreadable_config_is_in_the_report_and_on_the_old_shells_screen() {
         "the report does not say the config could not be loaded: {report}"
     );
     assert!(report["config_recovered"].is_null(), "{report}");
-
-    let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lodestash-desktop/ui/src");
-    let shell = std::fs::read_to_string(ui.join("App.svelte")).expect("App.svelte");
-    assert!(
-        shell.contains("engine?.config_unreadable")
-            && shell.contains("{engine.config_unreadable}")
-            && shell.contains(r#"data-testid="config-unreadable""#),
-        "the old shell does not show `config_unreadable`"
-    );
-    let api = std::fs::read_to_string(ui.join("lib/api.ts")).expect("api.ts");
-    assert!(
-        api.contains("config_unreadable: string | null"),
-        "`EngineReport` in api.ts does not carry `config_unreadable`"
-    );
 }
 
 /// The app's directories as the OS would give them, stood up under `root`: one default catalog,

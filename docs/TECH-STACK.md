@@ -26,7 +26,7 @@ flagged.
 | `lodestash-ai` | Tagger/Embedder traits + impls | `ort` (ONNX Runtime; CUDA/DirectML/CPU EPs) — alt `candle`/`fastembed`, `tokenizers`, `ndarray`, `ureq` (Ollama over loopback + cloud HTTP), `whisper-rs` (speech), `image` (preprocess) |
 | `lodestash-engine` | **the service that owns the catalog** (v2 spec §3, [ADR-0021](decisions/ADR-0021-engine-owns-the-catalog-ui-is-a-web-client.md)) — config, the model manager, the catalog scan/persist loop, appraisal (the plan and its stages) and the one job registry. *Absorbed `lodestash-app` in v2 plan Task 2.2 (2026-11-16); the egui view-models that crate still carried were deleted with it.* | `lodestash-core`, `lodestash-ingest`, `lodestash-ai`, `lodestash-protocol` (the operation catalog — the agent tool inventory the Settings allow-list narrows; it replaced the `lodestash-api` constant that made the orchestration crate depend on its own HTTP boundary), dev-only `tar`+`flate2` (a real `.unitypackage` fixture for the in-pack payload tests — the same crates ingest reads packs with), `ureq`+`zip` (model artifacts), `dirs`, `serde`, `uuid` (a job's public id — already in the tree for core and the API), `blake3` (P3 Task 3.1 — a `write_tags` receipt's digest and the library walk's filter signature, moved here with the operations; already in the tree through core), `keyring` (Windows only — the cloud API key at rest), `trash` 5 (MIT; P3 Task 3.6, [ADR-0027](decisions/ADR-0027-remove-and-delete.md) — Delete moves a file to the OS recycle bin and never unlinks it; reached through the `recycle` seam, so a test's engine uses a folder), `tokio` (**`sync` only** — the `broadcast` channel behind `Engine::subscribe`; no runtime runs in the engine), dev-only `rusqlite` (one test stamps a future schema version on a catalog file). Since Task 2.3 it also holds the writer thread, the read model, storage maintenance, media generation and the export sandbox rule. **`rust-version = "1.89"`** (its own `clippy.toml` agrees), above the workspace's 1.80: the catalog lock is `std::fs::File::try_lock`. **Never a UI or HTTP-server dependency**: the shell and the API are adapters over it, so `cargo tree -p lodestash-engine` has no `lodestash-api`, `tauri` or `axum`. |
 | `lodestash-ui` | ~~egui app + 3D/audio/image preview~~ — **retired & deleted at the B7 cutover (2026-08-07)**; the desktop shell covers the app surface | (crate removed from the workspace; history preserved in git) |
-| `lodestash-desktop` | **Tauri 2 desktop shell** — hosts the Svelte frontend, owns the window, the `#[tauri::command]` surface, and (from B3) the `lodestash://` protocol and pump thread | `tauri` 2 + `tauri-build` 2 (MIT/Apache-2.0; WebView2 on Windows — no bundled browser), `tauri-plugin-window-state` 2 (window geometry persisted across launches and restored before show), `tauri-plugin-dialog` 2 (native OS dialogs — the sidebar's "+ Add source…" folder chooser opens from Rust), `serde`/`serde_json`, `tracing`, `lodestash-api` (**embedded**, B12: the loopback server with its own `ServerState`, an adapter over the engine; since P3 it also serves the web UI and runs headless with `--serve`/`--background`). `rfd` 0.16, default features off (P3 Task 3.6 — the UI's `pick_folder` outside Tauri, `--serve` included; the same `rfd` the dialog plugin builds, its features unified), `tokio` (v2 plan Task 3.5 — `--serve`/`--background` wait on Ctrl-C, stdin's end or idleness; already in the tree through the engine and the API). The in-process MCP stdio thread, the `--mcp` headless server and their `tokio`/`ureq`/`lodestash-mcp` dependencies were removed in v2 plan P4: the MCP server is the separate `lodestash-mcp` binary ([ADR-0022](decisions/ADR-0022-mcp-is-a-standalone-thin-client.md)). Its frontend lives in `crates/lodestash-desktop/ui/` and is **deliberately four dependencies**: `svelte` 5, `vite`, `typescript`, `@tauri-apps/api` (all MIT). No component library, no CSS framework, no state library, no icon package — see §5. **`bun` is the package manager and script runner** (MIT); `bun.lock` is committed, and there is no npm lockfile — one lockfile or they drift. A fifth package, `playwright-core`, is a **dev**-dependency only (see §5.2). *Replaced `lodestash-ui` at the B7 cutover (2026-08-07).* |
+| `lodestash-desktop` | **Tauri 2 desktop shell — a window onto the engine's loopback server** (v2 plan P5, [ADR-0021](decisions/ADR-0021-engine-owns-the-catalog-ui-is-a-web-client.md)). It starts the engine, hands it to `lodestash-api`, and opens the window at the session URL; also `--serve` / `--background` with no window. **No `#[tauri::command]`, no custom scheme, no capability file** — the 108 commands, `lodestash://` and the old `ui/` were deleted in P5 | `tauri` 2 + `tauri-build` 2 (MIT/Apache-2.0; WebView2 on Windows — no bundled browser), `tauri-plugin-single-instance` 2 (MIT/Apache-2.0, P5 — a second launch focuses the first window and exits before an engine starts), `tauri-plugin-window-state` 2 (window geometry persisted across launches and restored before show), `lodestash-engine` (start only), `lodestash-api` (the loopback server: the operations, the UI's files, the session), `rfd` 0.16 with `gtk3` + `common-controls-v6` (the UI's `pick_folder`, `--serve` included — the backends `tauri-plugin-dialog` selected before P5 removed that plugin), `tokio` (the headless modes' wait), `tracing`. `tauri-plugin-dialog`, `serde`, `lodestash-core`, `-ingest` and `-ai` left the crate with the commands. |
 | `lodestash-protocol` | **wire protocol (v2 plan Task 2.1)** — every `/v1` operation declared once: the catalog (`OPERATIONS`, the `Operations` trait, `dispatch`), request DTOs, the error envelope, the `engine.json` handshake, and the input → HTTP request rule a generic forwarder uses. No I/O | `serde`/`serde_json`, `schemars` 1 (input/output JSON Schemas from the DTOs — the MCP tool schemas). Nothing else: a test fails if `rusqlite`, `lodestash-core`, `axum` or `tokio` enters its normal tree. `lodestash-mcp` is built on it (P4); `lodestash-api`'s router is derived from it (P3). Its `protocol-schema` binary writes `protocol.schema.json` — the export the web client's types are generated from (P3 Task 3.6) — with `serde_json` alone. |
 | `lodestash-mcp` | **MCP server binary** (v2 plan P4, [ADR-0022](decisions/ADR-0022-mcp-is-a-standalone-thin-client.md)) — a stdio thin client of the app's `/v1` API; tools are the catalog's `Agent` operations | `lodestash-protocol` (the operation catalog, schemas, handshake), `rmcp` **2.2** (official Rust MCP SDK; `ServerHandler` implemented by hand from the catalog — the workspace's `macros`/`schemars` features ride along unused), `ureq` (already a workspace dependency: blocking HTTP to the app on loopback, one fresh agent per call so nothing is retried), `tokio` (rmcp's runtime; calls run on its blocking pool), `serde_json`, `base64` (image blocks, resource blobs), `dirs` (the platform `engine.json` path), `tracing` + `tracing-subscriber` (logs to stderr). **No** catalog, SQLite, engine or server crate: `tests/deps.rs` fails if one enters the normal tree. `lodestash-api`, `lodestash-core`, `axum` and `tempfile` are **dev**-dependencies only (the end-to-end tests serve today's router on a temp catalog). |
 | `lodestash-api` | loopback HTTP/JSON — **an adapter over the engine** (v2 plan Task 3.1): routes derived from the operation catalog, the two callers (bearer token, UI session cookie), the change feed | `axum`, `tokio`, `serde_json`, `uuid` (session token, UI sign-in codes and sessions), `dirs` (handshake path), `lodestash-engine` (it implements every operation — the adapter depends on the service, v2 spec §3), `lodestash-protocol` (the catalog the router is generated from), `futures-util` (P3 Task 3.3 — `stream::unfold` turns the change feed's bounded queue into the SSE body, and since Task 3.4 a byte route's file into a streamed body; already in the tree through axum). **The app's UI is embedded without a dependency** (Task 3.5): `build.rs` walks `web/dist` and writes one `include_bytes!` per file into a release build; a debug build reads `web/dist` (or `LODESTASH_WEB_DIST`) from disk. **No catalog crate and no SQLite of its own** (`tests/deps.rs`). Dev-only: `tower` (`oneshot` route tests), `lodestash-core`+`rusqlite` (seeding a fixture catalog before the engine opens it), `tracing-subscriber` (one test captures every log line to prove no credential is in one), `tar`+`flate2` (Task 3.4 — a real `.unitypackage` for the in-pack byte route). |
@@ -47,7 +47,7 @@ flagged.
 |---|---|---|
 | **DB / search** | SQLite (WAL) via `rusqlite` (bundled) + **FTS5**; vectors are BLOBs scanned by `BruteForceIndex` behind the `VectorIndex` trait | one file. **`sqlite-vec` is deferred, not shipped** — measured 2026-07-20 (`perf_probe_knn_scaling`): at 50k×768-d a query is 212ms, of which the BLOB reload+decode is ~5.6× the cosine scan, so an ANN index would optimise the cheap half *and* reintroduce a native loadable-extension to bundle. AI search is submit-driven (once per Enter), so this is fine to ~100k. Swap in `sqlite-vec` (or LanceDB past ~500k–1M) behind the trait when a real library shows it's needed |
 | **3D render** | **hand-rolled WebGL2** in the webview — `viewer3d.ts`, **no dependency** (§5.3) | FBX flattens in-process via `ufbx`; glTF/GLB/OBJ load via `three-d-asset` (the loader crate only — the `three-d` *renderer* and eframe's shared Glow context went with the egui shell at the B7 cutover, and three.js was rejected at ~150 KB gzipped against a 62 KB bundle). Card/grid previews are CPU-rasterised (`render3d`) or traced to SVG, never live GL — Quick Look is the only live viewport |
-| **Audio** | `symphonia` + `rodio` — **decode only**; playback is the webview's own `<audio>` over `lodestash://file` | `rodio` survives the egui shell as the decoder behind `audio::load_waveform` (peaks for the `lodestash://thumb` waveform), **not** as a player — its sink was `!Send` and belonged to the retired UI crate. One `<audio>` element for the whole app (`audio.svelte.ts`), which is what makes UI-SPEC §13.2's "one asset plays at a time" true by construction |
+| **Audio** | `symphonia` + `rodio` — **decode only**; playback is the browser's own `<audio>` over `GET /v1/assets/{id}/file` | `rodio` survives the egui shell as the decoder behind `audio::load_waveform` (peaks for the thumbnail waveform, `GET /v1/assets/{id}/thumb`), **not** as a player — its sink was `!Send` and belonged to the retired UI crate. One `<audio>` element for the whole app, which is what makes UI-SPEC §13.2's "one asset plays at a time" true by construction |
 | **Images** | `image` + `image_dds` (BCn/DDS) + `psd` + EXR/HDR via `image` | dominant color via `color-thief`/k-means → `dominant_color` |
 | **2D-authoring** | `.aseprite`/`.kra` = zip → embedded composite + frames; `.pdn` via parser; `.blend` embedded thumbnail / Blender headless | see [`INGESTION.md`](INGESTION.md) §4 |
 | **AI runtime** | `ort` (ONNX) for SigLIP 2 / WD v3 / CLAP / YAMNet-PANNs; **Ollama** (HTTP `:11434`) for VLM tagging; `whisper-rs` for speech; cloud via `ureq` | model files per [`AI-MODELS-BY-GPU.md`](AI-MODELS-BY-GPU.md) |
@@ -85,7 +85,7 @@ flagged.
 | **Toolchain** | Rust stable, Cargo workspace; pin via `rust-toolchain.toml` |
 | **Lint/format** | `rustfmt` + `clippy` (CI: `-D warnings`) |
 | **Tests** | `cargo test` + `insta` (snapshots) + `proptest` (properties) + `criterion` (benches); a **regression corpus** of small real asset samples — full layer matrix in **§5.1** |
-| **Frontend build** | `bun` + Vite, in `crates/lodestash-desktop/ui/`. `bun run build` gates on `svelte-check`, so a type error fails the build. **Runtime dependencies are capped at four** (§1) — a webview app is where a dependency tree metastasises, and every added package is another thing to audit for a runtime network fetch against the offline invariant. `bun.lock` is committed and installs are offline-reproducible; there is no npm lockfile. |
+| **Frontend build** | `bun` + Vite, in `web/` (the old `crates/lodestash-desktop/ui/` was deleted in v2 plan P5). `bun run build` gates on `svelte-check`, so a type error fails the build; a release build of the app embeds `web/dist` (`crates/lodestash-api/build.rs`). **The UI ships no runtime dependency beyond Svelte** — a web app is where a dependency tree metastasises, and every added package is another thing to audit for a runtime network fetch against the offline invariant. `web/bun.lock` is committed and installs are offline-reproducible; there is no npm lockfile. The root `package.json` is a task runner only (`setup`, `dev`, `build`, `check`, `e2e` all point at `web/`). |
 | **CI** | GitHub Actions: `fmt` + `clippy` (`-D warnings`) + build + test on Windows/macOS/Linux; sccache; artifact upload |
 | **Packaging** | `cargo-dist` (installers) / `cargo-bundle` / WiX (Windows); single binary + bundled sidecar; first-run **model download** step |
 | **Versioning** | semver for the app; the engine **REST/MCP surface is `/v1/`** and independently versioned |
@@ -135,18 +135,22 @@ release.
 
 ### 5.3 Quick Look 3D viewer — hand-rolled WebGL2, no dependency
 
-`crates/lodestash-desktop/ui/src/lib/viewer3d.ts` is ~300 lines of WebGL2: one Lambert program, an
-orbit camera and one optional albedo texture. **three.js was evaluated and rejected** — it would
-have added ~150 KB gzipped against a 62 KB bundle and a fifth runtime package, to supply a scene
+> **State (v2 plan P5, 2026-11-19):** the viewer described here (`viewer3d.ts`, ~300 lines) lived
+> in the old `crates/lodestash-desktop/ui/` and was deleted with it. The decisions below stand for
+> its rebuild in `web/` (P7, `features/viewer3d`); the server half is unchanged and is `/v1` now —
+> `GET /v1/assets/{id}/mesh` and `/slottex/{slot}`.
+
+One Lambert program, an orbit camera and one optional albedo texture. **three.js was evaluated and
+rejected** — it would have added ~150 KB gzipped and another runtime package, to supply a scene
 graph, loaders and a material system none of which this needs. `LSM1` already hands the frontend
 flat `f32`/`u32` arrays, so vertex data goes straight into GPU buffers. It binds **one texture per
 material slot** (v1 plan S08): `mesh::load_textured` splits an FBX mesh by material part and reads
 glTF/GLB base-colour textures (embedded, data URI or external), the mesh response carries a slot
-trailer, and each slot's texture arrives from `lodestash://slottex` — the same resolution the CPU
+trailer, and each slot's texture arrives from the slot-texture route — the same resolution the CPU
 thumbnail renders from. A slot nothing paints keeps its flat material colour.
 
-Camera constants mirror the retired egui `viewport3d.rs` so both frontends feel identical, and
-shading mirrors `render3d` so the viewer and the thumbnails agree.
+Camera constants mirror the retired egui `viewport3d.rs`, and shading mirrors `render3d` so the
+viewer and the thumbnails agree.
 
 **Geometry is served undecimated.** `decimate` averages UVs across each vertex cluster, which is
 correct for its real consumers (silhouette previews, untextured multiview embeddings) but wrong for
@@ -154,43 +158,30 @@ a textured viewer: these are palette atlases of flat colour blocks, so an averag
 *between* two cells and the model renders speckled. Only meshes above `MESH_DECIMATE_ABOVE`
 (300k tris) are cut down, accepting banded textures over a stalled viewer.
 
-### 5.2 Desktop end-to-end checks (`bun run e2e`)
+### 5.2 End-to-end checks (`bun run e2e`)
 
-WebView2 is Edge, so it speaks **CDP** natively. Launching the app with
-`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` lets `playwright-core`
-attach to the *real* binary — real catalog connection, real `lodestash://` handler, real
-`#[tauri::command]` surface. No WebDriver, no mocked IPC. (`tauri-driver` is the official route
-but speaks WebDriver Classic, which Playwright does not.)
+The UI is a web client of the app's server, so it is tested **in a browser against the real
+binary**: `web/e2e/gate.mjs` drives Chromium (`playwright-core`, dev-only, never bundled) against
+the design contract — and, for the app itself, against `lodestash-desktop --serve` on a fixture
+catalog with every `LODESTASH_*` override set, so no run reads the person's catalog or config
+(v2 spec §10.4). The old suite, which attached to the Tauri window over CDP
+(`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port`) and drove the person's real app
+and catalog, was deleted with the old UI in v2 plan P5; no debugging port is opened anywhere now.
 
-**`playwright-core` is a fifth frontend package, and a deliberate exception to the four-package
-cap in §1** — dev-only, never bundled, and it needs no browser download because it attaches to
-the WebView2 already installed. The cap still governs anything shipped.
+**The window itself** is tested in Rust (`crates/lodestash-desktop`): URL construction, the
+navigation rule, the notices and profiles as unit tests; `--serve` / `--background` through the
+real binary on temp dirs; and three tests that open a real window on a temp profile and read what
+the shell logs about it (`tests/window.rs`, ignored by default — a headless CI has no display).
 
-**Scope rule: this suite covers only what fails *silently*.** Behaviour invisible to `cargo test`
-because it lives in the browser, and invisible in a screenshot because a failure looks like an
-empty state. The motivating case is real: a routing bug made every `lodestash://` request 404, and the
-only symptom was a broken `<img>` — indistinguishable from a styled placeholder in a screenshot,
-absent from every log. `naturalWidth > 0` catches it in one assertion. Anything assertable in
-Rust stays in Rust; this is not a second home for the paging or Range-parsing tests.
+**Scope rule: the browser suite covers what fails *silently*** — behaviour invisible to
+`cargo test` because it lives in the browser, and invisible in a screenshot because a failure looks
+like an empty state (a byte route answering 404 is a broken `<img>`, indistinguishable from a
+placeholder). Anything assertable in Rust stays in Rust.
 
-No test framework — plain `node:assert` and one runner, so the package count stays at one.
-
-**A hang is a failure, not a slow pass.** Every Playwright step waits at most 5 s
-(`page.setDefaultTimeout`), and every check gets a 5 s budget. A check whose work is genuinely longer
-— a cold ONNX load, a second app launch, waiting out a toast's lifetime — declares it at the call
-site, `check(name, { budget }, fn)`, with a comment saying why; the number is a claim about that one
-check, not an allowance the next check inherits. Playwright's own 30 s default is what let a selector
-that never existed sit silently inside a passing check.
-
-**Each run writes `test-reports/<month>-<day>-<hour>-<minute>.csv`** (local 24-hour time, git-ignored):
-one row per check with `result`, `seconds`, `origin_fn` and `origin_site` (the enclosing function and
-`e2e/run.mjs:<line>`, read off the call stack) and the first line of any `error`. It exists for the
-questions asked across runs — which check is drifting towards its budget, which one only fails on a
-busy machine — that one run's console cannot answer.
-
-**The debugging port is opened by the harness and nowhere else.** It must never appear in
-`tauri.conf.json`: while open, anything on localhost can drive the app and read the catalog
-through it.
+**A hang is a failure, not a slow pass.** Every step waits at most 5 s and every check gets a 5 s
+budget; a check whose work is genuinely longer declares it at the call site with a comment saying
+why. **Each run writes `test-reports/<month>-<day>-<hour>-<minute>.csv`** (local 24-hour time,
+git-ignored): one row per check with its result, seconds and origin.
 
 ## 6. Licensing watch-list
 

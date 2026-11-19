@@ -48,8 +48,7 @@ node_modules/
 node_modules/
 
 # Root lockfile: the root package.json is a task runner with no dependencies, so a stray
-# `bun install` here would write a second lockfile next to the real one in
-# crates/lodestash-desktop/ui/bun.lock (TECH-STACK §5 says there is exactly one).
+# `bun install` here would write a second lockfile next to the real one in web/bun.lock.
 /bun.lock
 
 # Per-run e2e reports (TECH-STACK §5.2) — local evidence, not source.

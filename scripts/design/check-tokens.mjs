@@ -5,8 +5,7 @@
 //   1. Every value in docs/design/vocabulary.json has a token with exactly that value, in the
 //      token family for its kind (colours → --ls-*, sizes → --fs-*, …).
 //   2. Every token in those families is drawn by the prototype, or sits inside an
-//      `/* app-only: <reason> */ … /* end app-only */` block, or a
-//      `/* legacy: … */ … /* end legacy */` block (names the old ui/ still imports until P5).
+//      `/* app-only: <reason> */ … /* end app-only */` block.
 //
 //   node scripts/design/check-tokens.mjs [--tokens <file>] [--vocabulary <file>]
 // Exit 0 = clean, 1 = a drawn value without a token or a token nobody draws.
@@ -87,9 +86,7 @@ const FAMILIES = {
   fontFamily: { prefixes: ["--ff-"], canon: firstFamily },
   letterSpacing: { prefixes: ["--track-"], canon: canonLen },
   radius: { prefixes: ["--r-"], canon: (v) => (parseFloat(v) >= 99 ? "pill" : canonLen(v)) },
-  // `--space-<px>`: the legacy `--sp-1…7` are ladder indices (`--sp-4` is 16px), so the numeric
-  // scale cannot reuse that prefix while the old UI still imports them.
-  space: { prefixes: ["--space-", "--sp-"], canon: canonLen },
+  space: { prefixes: ["--space-"], canon: canonLen },
   borderWidth: { prefixes: ["--bw-"], canon: canonLen },
   shadow: { prefixes: ["--glow-", "--ring-", "--shadow-"], canon: canonShadow },
   gradient: { prefixes: ["--grad-"], canon: canonGradient },
@@ -104,7 +101,7 @@ const familyOf = (name) =>
 export function parseTokens(css) {
   const tokens = [];
   const blocks = [];
-  const mark = /\/\*\s*(app-only|legacy)\b[^*]*\*\/|\/\*\s*end (app-only|legacy)\s*\*\//g;
+  const mark = /\/\*\s*(app-only)\b[^*]*\*\/|\/\*\s*end (app-only)\s*\*\//g;
   let open = null;
   for (const m of css.matchAll(mark)) {
     if (m[1]) open = { kind: m[1], start: m.index };
@@ -180,8 +177,6 @@ export function check(css, vocab) {
   for (const t of tokens) {
     const fam = familyOf(t.name);
     if (!fam) continue;
-    // Legacy names die at P5; a drawn value they happen to carry still needs a lasting token.
-    if (t.exempt === "legacy") continue;
     if (t.value.includes("var(")) continue; // an alias of another token
     const c = FAMILIES[fam].canon(t.value);
     if (c === null || c === undefined) continue;

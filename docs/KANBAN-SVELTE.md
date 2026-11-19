@@ -1,5 +1,12 @@
 # Lodestash — Svelte re-write board (B-series status)
 
+> **Record, not a work list (2026-11-19).** The UI this board tracked
+> (`crates/lodestash-desktop/ui`), its Tauri commands and `lodestash://` were deleted in v2 plan P5.
+> Ticked cards say what shipped then; an open card here is not work to start. What the old UI did
+> that the web UI cannot yet do is listed, with the phase that owns it, in the
+> [P5 plan](superpowers/plans/2026-11-19-v2-p5-thin-shell.md) ("Gaps"); v2 work is tracked on
+> [KANBAN](KANBAN.md) (V2-*).
+
 > **Planning follow-up (2026-09-10):** [MCP-ASSET-ANALYSIS](MCP-ASSET-ANALYSIS.md) refines the
 > existing agent-plane work into a scoped analysis/writeback workflow. Its documentation card and
 > deferred implementation handoff are tracked in [KANBAN](KANBAN.md); the new operations are not
@@ -1201,7 +1208,7 @@ and the Materials tab — `FEATURES.md` wins on both, do not "fix" the app to ma
 
 - [x] **B12a — the card reads as its media type (2026-08-14).** Thumb at the spec's **104px**;
       5-bar `▶` waveform for audio the backend cannot rasterise (the `<img>` still wins when
-      `lodestash://thumb` *can* draw the real envelope — `protocol.rs:264`); `cover` for tileable
+      `lodestash://thumb` *can* draw the real envelope — the old `protocol.rs`); `cover` for tileable
       art, `contain` for subjects, so a 2048² albedo fills the strip while a sprite keeps its head.
 - [x] **B12b — subtract the duplicates (2026-08-14).** Toolbar status chips deleted (the sidebar
       facet is UI-SPEC §0.2.2's control and §2.1's header row never listed them), which also puts

@@ -1,5 +1,12 @@
 # Lodestash — Design Alignment Audit
 
+<!-- check-docs: historical -->
+
+> **Retired snapshot (2026-11-19).** This audited the old Svelte app in
+> `crates/lodestash-desktop/ui`, which was deleted in v2 plan P5; its `file:line` evidence names
+> files as they were. The process itself was retired by ADR-0023 (v2 spec §10.1) — the web UI in
+> `web/` is held to the prototype by the contract gate instead.
+
 > **What this is.** A conformance audit of the **current desktop app** (Tauri 2 + Svelte 5,
 > `crates/lodestash-desktop/ui`) against the design bundle in `docs/design/` and the governing
 > design docs (`docs/DESIGN-GUIDELINES.md`, `docs/UI-SPEC.md`). Every item is classified

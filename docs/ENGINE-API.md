@@ -35,9 +35,16 @@ the engine; there is no separate daemon. One server, three paths:
 
 Every request, on all three, first passes the `Host`/`Origin` checks (item 4 below).
 
-**How the app runs** (`crates/lodestash-desktop/src/{lib.rs,headless.rs}`):
+**How the app runs** (`crates/lodestash-desktop/src/{lib.rs,window.rs,headless.rs,boot.rs}`):
 
-- **The window** (no flag): the engine starts, the server binds, the window opens on the UI.
+- **The window** (no flag; as built, v2 plan P5): the window opens at once on the shell's own page,
+  the engine starts, the server binds, and the window goes to `/session?code=<a code minted
+  in-process>` and lands on the UI. It is a client like any other — a cookie session over HTTP; the
+  shell has no Tauri command and no custom scheme, and the window may navigate only to this origin.
+  A second launch focuses the first window and exits before an engine starts. A debug build loads
+  the UI through the Vite dev server instead, whose proxy applies the `Origin` rule below itself
+  and then presents the request as this server's origin — the rule here is not relaxed
+  (`scripts/dev-proxy.mjs`).
 - **`--serve`**: engine + server, **no window**. It prints exactly one line to stdout,
   `http://127.0.0.1:<port>/session?code=<code>` — the person's way in — and exits on Ctrl-C or when
   its stdin closes. Logs go to stderr. (A release build is a Windows GUI-subsystem process: its
@@ -46,12 +53,15 @@ Every request, on all three, first passes the `Host`/`Origin` checks (item 4 bel
   answers. It exits after **30 minutes with no request and no open event stream**
   (`ServerState::idle_for`), or on Ctrl-C.
 - A catalog another running instance holds (`catalog_locked`) is not served: a headless start
-  exits with code 3 rather than write over that instance's handshake. Any other start failure is
-  served, so the UI can show it.
+  exits with code 3 rather than write over that instance's handshake, and the window shows the
+  reason on its own page and binds nothing. Any other start failure is served, so a client can
+  read it (`GET /v1/status`); the window shows it too.
 - **Overrides** (tests, the web gate): `LODESTASH_CATALOG` (the catalog file),
   `LODESTASH_CONFIG_DIR` (a private config — its cloud key stays in its file and Delete uses a
   folder, never the OS keychain or recycle bin), `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`
-  (the handshake file), `LODESTASH_WEB_DIST` (the UI's files).
+  (the handshake file), `LODESTASH_WEB_DIST` (the UI's files). A window started under any of the
+  first four is not the person's app: it takes no single-instance lock, keeps no window geometry
+  and stores its webview data under its own cache or config directory.
 
 Startup sequence:
 

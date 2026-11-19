@@ -2,11 +2,10 @@
  * Lodestash design tokens — the single checked-in source.
  *
  * Every value here is one the design prototype draws (docs/design/vocabulary.json, measured by
- * scripts/design/extract-contract.mjs), named — not snapped to a scale (ADR-0023 §2). Two blocks
- * are the exceptions, and are marked: `app-only` (values the app needs that the prototype has no
- * instance of) and `legacy` (names the old crates/lodestash-desktop/ui still imports; deleted with
- * it at plan P5). `node scripts/design/check-tokens.mjs` fails on a drawn value with no token and
- * on a token nothing draws outside those blocks. DESIGN-GUIDELINES.md §2–§4 and §8 describe this
+ * scripts/design/extract-contract.mjs), named — not snapped to a scale (ADR-0023 §2). One block
+ * is the exception, and is marked: `app-only` (values the app needs that the prototype has no
+ * instance of). `node scripts/design/check-tokens.mjs` fails on a drawn value with no token and
+ * on a token nothing draws outside that block. DESIGN-GUIDELINES.md §2–§4 and §8 describe this
  * file; the two must not drift.
  *
  * Naming: semantic colour names (`--ls-gold`); alpha variants `--ls-<name>-a<percent>`; numeric
@@ -384,39 +383,4 @@
   --row-h: 32px;
   --control-h: 30px;
   /* end app-only */
-
-  /* legacy: removed at P5 with crates/lodestash-desktop/ui */
-  --fs-xs: 11px;
-  --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-lg: 15px;
-  --fs-xl: 18px;
-  --fs-2xl: 24px;
-  --fs-3xl: 32px;
-  --lh-heading: 1.2;
-  --sp-1: 4px;
-  --sp-2: 8px;
-  --sp-3: 12px;
-  --sp-4: 16px;
-  --sp-5: 24px;
-  --sp-6: 32px;
-  --sp-7: 48px;
-  --r-sm: 4px;
-  --r-md: 6px;
-  --r-lg: 10px;
-  --el-popover-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  --el-focus-ring: 0 0 0 2px var(--ls-focus);
-  /* end legacy */
-}
-
-/* The old shell sets `data-density` on its `.frame` element. Removed with it at P5; the web UI
-   sets density on its own shell root. */
-.frame[data-density="cozy"] {
-  --row-h: 36px;
-  --control-h: 34px;
-}
-
-.frame[data-density="large"] {
-  --row-h: 40px;
-  --control-h: 38px;
 }

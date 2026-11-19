@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lodestash</title>
+    <link rel="stylesheet" href="status.css" />
+  </head>
+  <!--
+    The shell's own page: what the window shows while there is no UI to show it — the engine is
+    starting or migrating, another instance holds the catalog, the start failed (v2 spec §8).
+    The words come from the shell (crates/lodestash-desktop/src/landing.rs) in the query; this
+    page only places them. It calls nothing: no IPC, no network.
+  -->
+  <body data-state="starting">
+    <main>
+      <p class="mark" aria-hidden="true"></p>
+      <h1 id="title">Lodestash is starting</h1>
+      <p id="message">Opening your library.</p>
+      <p id="code" hidden></p>
+    </main>
+    <script src="status.js"></script>
+  </body>
+</html>

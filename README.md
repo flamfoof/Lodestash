@@ -109,7 +109,7 @@ alternatives (Tauri+three.js, pure-Python/PySide6).
 ## Running it
 
 ```sh
-bun run setup   # once — installs the frontend deps into crates/lodestash-desktop/ui
+bun run setup   # once — installs the frontend deps into web/
 bun run dev     # Vite on :5173 + the desktop app, one terminal, from this directory
 ```
 

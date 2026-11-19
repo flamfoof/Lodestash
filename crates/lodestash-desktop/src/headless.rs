@@ -9,6 +9,9 @@
 //!   answers. It has no stdin to watch (the launch is detached), so it ends on Ctrl-C or after
 //!   [`IDLE_EXIT`] with no request and no open event stream.
 //!
+//! The window is the third mode (`window.rs`); all three start the engine and the server the same
+//! way (`boot.rs`).
+//!
 //! Both write `engine.json` (with `exe`, so the MCP launcher can find this binary again) — to
 //! `LODESTASH_ENGINE_JSON` when set — and remove it on the way out. `LODESTASH_CATALOG`,
 //! `LODESTASH_CONFIG_DIR`, `LODESTASH_CACHE_DIR` and `LODESTASH_WEB_DIST` point the engine and the
@@ -19,7 +22,9 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
-use lodestash_engine::{Engine, EngineConfig, EngineStatus};
+use lodestash_engine::EngineStatus;
+
+use crate::{boot, landing};
 
 /// How long `--background` stays up with nothing asked of it.
 pub const IDLE_EXIT: Duration = Duration::from_secs(30 * 60);
@@ -53,15 +58,9 @@ impl Mode {
 
 /// Run headless until told to stop; the process's exit code.
 pub fn run(mode: Mode) -> i32 {
-    let engine = match EngineConfig::os_default() {
-        Some(cfg) => Engine::start(cfg),
-        None => {
-            eprintln!(
-                "lodestash: this system reports no data, config or cache folder — set \
-                 LODESTASH_CATALOG to a file path"
-            );
-            return 2;
-        }
+    let Some(engine) = boot::start_engine() else {
+        eprintln!("lodestash: {}", boot::NO_LOCATION_MESSAGE);
+        return 2;
     };
     let status = engine.wait_settled(Duration::from_secs(600));
     if let EngineStatus::Failed { code, message } = &status {
@@ -72,21 +71,17 @@ pub fn run(mode: Mode) -> i32 {
         // Anything else is served: the UI shows the failure and what to do (v2 spec §4.2).
         tracing::error!(%code, %message, "the engine failed to start; serving its status");
     }
-    crate::system::attach(&engine);
-    let state = Arc::new(lodestash_api::ServerState::new(engine.clone()));
-    let handshake = match lodestash_api::serve(state.clone()) {
-        Ok(h) => h,
+    let (state, port) = match boot::serve(&engine) {
+        Ok(served) => served,
         Err(e) => {
             eprintln!("lodestash: the engine API could not start: {e}");
             return 1;
         }
     };
     if mode == Mode::Serve {
-        let line = format!(
-            "http://127.0.0.1:{}/session?code={}",
-            handshake.port,
-            state.mint_ui_code()
-        );
+        let line = landing::session_url(&landing::engine_origin(port), &state.mint_ui_code())
+            .map(String::from)
+            .unwrap_or_default();
         let mut out = std::io::stdout().lock();
         if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
             tracing::warn!("stdout is closed; the sign-in line was not printed");

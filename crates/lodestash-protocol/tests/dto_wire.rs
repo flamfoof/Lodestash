@@ -133,8 +133,8 @@ fn the_handshake_file_round_trips() {
     }
 }
 
-/// The old shell's whole-object Settings write (`crates/lodestash-desktop/ui/src/lib/api.ts`
-/// `Settings`, as `SettingsScreen.svelte` sends it with a key typed in) parses into the sectioned
+/// The old shell's whole-object Settings write (its `api.ts` `Settings`, as `SettingsScreen.svelte`
+/// sent it with a key typed in; that UI was deleted in P5, the wire shape is unchanged) parses into the sectioned
 /// DTO and is the same flat object again — the sections are a Rust shape, not a wire one.
 #[test]
 fn the_old_shells_settings_object_round_trips_flat() {

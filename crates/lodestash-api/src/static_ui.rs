@@ -68,6 +68,14 @@ impl UiSource {
         }
     }
 
+    /// Does this source hold the page every route falls back to?
+    pub fn has_index(&self) -> bool {
+        match self {
+            Self::Dir(root) => root.join("index.html").is_file(),
+            Self::Embedded(files) => files.iter().any(|(name, _)| *name == "index.html"),
+        }
+    }
+
     fn read(&self, name: &str) -> Option<Body> {
         match self {
             Self::Dir(root) => {
@@ -212,6 +220,17 @@ fn ui_not_built() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_has_a_ui_when_it_has_the_index_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = UiSource::Dir(dir.path().to_path_buf());
+        assert!(!source.has_index(), "an empty directory is no UI");
+        std::fs::write(dir.path().join("index.html"), "<!doctype html>").unwrap();
+        assert!(source.has_index());
+        assert!(!UiSource::Embedded(&[("assets/app.js", b"")]).has_index());
+        assert!(UiSource::Embedded(&[("index.html", b"")]).has_index());
+    }
 
     #[test]
     fn a_request_path_names_only_files_under_the_root() {

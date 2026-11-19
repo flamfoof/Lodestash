@@ -148,14 +148,20 @@ texture→PNG, audio→WAV/OGG), and thumbnail/preview generation. Detail in [`I
 chosen per modality via config. Embeddings always run locally to keep one consistent, offline index.
 Detail in [`AI-PIPELINE.md`](AI-PIPELINE.md).
 
-### 3.4 Desktop GUI (`lodestash-desktop`)
-Tauri 2 shell hosting a Svelte 5 frontend (WebView2 on Windows — no bundled browser). Virtualized
-thumbnail grid (10k+ items), faceted filter sidebar, search bar (keyword + semantic), and a preview
-pane that switches between the **3D viewport** (SVG preview), **audio player** (waveform), and
-**image viewer**. Tag editor with confidence chips and accept/reject. Mapping-library editor.
-Ships the persist thread (single-writer rule, ARCHITECTURE §5), the `lodestash://` protocol, and
-the job tray; *the egui build (`crates/lodestash-ui`) was retired at the B7 cutover (2026-08-07).*
-Detail in [`docs/design/README.md`](../docs/design/README.md) and `crates/lodestash-desktop/`.
+### 3.4 Desktop GUI (`lodestash-desktop` + `web/`)
+The app is two parts since v2 plan P5 (2026-11-19). **`lodestash-desktop`** is a thin Tauri 2 shell
+(WebView2 on Windows — no bundled browser): it starts the engine, hands it to `lodestash-api`, and
+opens one window at the server's session URL — or runs with no window (`--serve`,
+`--background`). It has no Tauri command, no custom scheme and no IPC capability; the window may
+navigate only to the app's own origin, and while there is no UI to show (starting, migrating, a
+held catalog, a failed start) it shows the shell's own page with the reason. **`web/`** is the UI:
+a Svelte 5 client of `/v1`, served by the app and rebuilt from the design (v2 plan P6–P7) — the
+grid, filters, search, the preview pane (3D viewport, audio player, image viewer), the tag editor
+and the mapping editor are its screens. *The egui build (`crates/lodestash-ui`) was retired at the
+B7 cutover (2026-08-07); the first Svelte UI (`crates/lodestash-desktop/ui`), its 108 Tauri
+commands and the `lodestash://` protocol were deleted in P5.* Detail in
+[`crates/lodestash-desktop/README.md`](../crates/lodestash-desktop/README.md) and the
+[P5 plan](superpowers/plans/2026-11-19-v2-p5-thin-shell.md).
 
 ### 3.5 MCP server (`lodestash-mcp`)
 `rmcp`, in-process, **stdio** transport by default (optional Streamable HTTP). Exposes search,
@@ -316,7 +322,7 @@ lodestash/
 │  │                       #    writer thread; absorbed lodestash-app, v2 plan Task 2.2)
 │  ├─ lodestash-api/       # loopback HTTP/JSON API
 │  ├─ lodestash-mcp/       # MCP server binary — a thin client of /v1 (ADR-0022)
-│  └─ lodestash-desktop/  # Tauri 2 + Svelte shell — the current app (egui retired at B7)
+│  └─ lodestash-desktop/  # the app: a thin Tauri 2 window onto lodestash-api (UI in web/)
 │                          #   (lodestash-cli — headless ops for power users & CI — is planned;
 │                          #    the crate lands with the first CLI command, not before)
 ├─ sidecar/

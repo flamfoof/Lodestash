@@ -64,8 +64,7 @@ const citRe = /([A-Za-z0-9_./-]+\.(?:rs|svelte|ts|mjs|js|css|py|toml|md|html)):(
 const bareRe = /(?:`)?((?:crates|docs|scripts|src)\/[A-Za-z0-9_./-]+\.(?:rs|svelte|ts|mjs|json|js|css|py|toml|md|html)\b)/g;
 
 // Resolve a cited path to a real file. The docs use short names a lot:
-//   `writer.rs`        → crates/lodestash-core/src/ | .../lodestash-engine/src/ | ui/src/lib/ | ui/src/
-//   `TopBar.svelte`    → crates/lodestash-desktop/ui/src/lib/TopBar.svelte
+//   `writer.rs`        → crates/lodestash-core/src/ | .../lodestash-engine/src/ | .../lodestash-desktop/src/
 //   `lodestash-engine/...`→ crates/lodestash-engine/... (src/ inserted when the direct form misses)
 const SEARCH_ROOTS = [
   (rel) => resolve(ROOT, rel),
@@ -75,9 +74,6 @@ const SEARCH_ROOTS = [
   (rel) => resolve(ROOT, "docs", rel),
   (rel) => resolve(ROOT, "crates", "lodestash-core", "src", rel),
   (rel) => resolve(ROOT, "crates", "lodestash-engine", "src", rel),
-  (rel) => resolve(ROOT, "crates", "lodestash-desktop", "ui", "src", "lib", rel),
-  (rel) => resolve(ROOT, "crates", "lodestash-desktop", "ui", "src", "styles", rel),
-  (rel) => resolve(ROOT, "crates", "lodestash-desktop", "ui", "src", rel),
   (rel) => resolve(ROOT, "crates", "lodestash-desktop", "src", rel),
   (rel) => resolve(ROOT, "crates", "lodestash-ingest", "src", rel),
   (rel) => resolve(ROOT, "crates", "lodestash-ai", "src", rel),
