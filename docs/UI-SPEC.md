@@ -201,6 +201,13 @@ stops: `F2` is how the keyboard reaches them, and every one of them is also a ke
 context-menu item (DESIGN-GUIDELINES §9 has the pattern). A right-click does not move the lead —
 the inspector would open and shift the grid under the menu.
 
+*(v2 web UI, 2026-11-19 — plan [P7b Library overlays](superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).)* Quick Look
+binds `Space` and `← →` in its own dialog scope, and each gives the key back when the focused
+control uses it (Space to a button, the arrows to the scrubber). The ⚑ popover's `Esc` closes it
+and returns focus to ⚑. The staging tray is a **dock, not an overlay**: it pushes no scope, so the
+global keys keep their rules there; `Esc` inside it returns focus to where it came from instead of
+clearing the selection.
+
 Three of these rows were reconciled on 2026-08-26, after an audit found the two docs disagreeing
 about what the keyboard does and the app implementing neither answer:
 
@@ -406,6 +413,16 @@ The browse-everything grid. Composition top→bottom:
 
 Card click = select (inspector opens); second click deselects. All filters compose:
 type ∧ library ∧ status ∧ pack ∧ collection ∧ ⚑ filters ∧ query/AI.
+
+*(v2 web UI, 2026-11-19 — plan [P7b Library overlays](superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).)* Items 3, 4, 5
+(list rows) and 7 are built as static compositions on fixture props and measured against the
+design contract with positions; `/v1` wiring is plan P6b. Where they settle what is written above:
+the ⚑ predicate is `features/filters/filters.ts` (an unmeasured model fails an active TRIANGLES
+group); the active-filter bar's overflow is measured — the chips that wrap are offered under
+`+N more ▾`; the bulk bar's tag buttons are never disabled for an empty name (pressing one says
+why and puts focus in the field), and a tag intent carries only the identified assets; list rows
+are 38 px and carry the card's pick box over their thumb, write the status in full
+("Unidentified"), and draw their rings inside the row. The view toggle still has two stops (⊞ ☰).
 
 **Pagination (thumbnail views):** the grid renders one page of the filtered result at a
 time — a bottom pager bar shows `‹ Prev · Page x / y · Next ›` plus an **assets-per-page**
@@ -943,6 +960,13 @@ transport. **Always renders full detail** regardless of §11.3. Right pane: iden
 chips (as inspector §13.3–5, read-only) and **Stage / Import** for identified assets; footer
 `← prev · Esc closes · ← → step · next →`.
 
+*(v2 web UI, 2026-11-19 — plan [P7b Library overlays](superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).)* Stepping
+**wraps** at the ends of the visible page (the prototype's behaviour; this section did not say).
+Closing puts focus on the card or row of the asset last shown when Quick Look was opened from the
+grid, and back on the opener otherwise. Opening is an asset intent (`quick-look`), so a card, a
+row, the menu, the inspector and `Space` all reach one owner. The orbit viewport and real playback
+are not built: the pane draws the pre-render and the transport, which report what was asked.
+
 ---
 
 ## 15. Pack stats (modal)
@@ -1040,6 +1064,14 @@ Contents:
 - **Running state**: mono log lines (resolve → overwrite/skip note → missing-links warning →
   copying → done). Completion writes `import_record`s (one **batch**), clears the tray, pushes a
   history row, toasts.
+
+*(v2 web UI, 2026-11-19 — plan [P7b Library overlays](superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).)* Built: the
+header, tiles, dependency line (with the §13.6 warning when links are missing), destination row,
+**Import all → <project>** and **⤓ Export to folder…** side by side on one row, and the caption.
+Without a project the head names none, the destination row is absent, and Import all is disabled
+with the reason; Export still works. **clear** is one unstage intent for every pick. The tray is
+not rendered when nothing is staged. Not built: the conflict and running states (they belong to
+the import run and need §5.4's dup-guard answer).
 
 ### 16.3 Bridge levels
 - **Level 1 — file-copy (no plugin)**: Lodestash copies files into the project; Unity imports on

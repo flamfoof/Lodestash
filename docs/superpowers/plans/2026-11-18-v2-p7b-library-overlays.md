@@ -330,8 +330,25 @@ edge. One row for what is not measured: the project-less tray (ADR-0010). `DEFER
 `docs/KANBAN.md` (V2-P7), the parent plan, the P7 plan's "Not built here", the v2 spec §9.1 / §10.3
 if the tree or the state list changed, this plan ("As built", "Outcome").
 
-- [ ] `node scripts/check-docs.mjs` 0 dead; `node scripts/check-board.mjs` clean
-- [ ] Commit `docs: the Library overlays as built`
+- [x] `node scripts/check-docs.mjs` 0 dead; `node scripts/check-board.mjs` clean
+- [x] Commit `docs: the Library overlays as built`
+
+*As built:* "v2 web UI, 2026-11-19" notes in UI-SPEC §0.4, §2 (after item 7), §14 and §16.2, and
+in DESIGN-GUIDELINES §7 (Staging tray, Asset list row) and §9 (overlays and docks). The v2 spec's
+§9.1 tree gains `features/quicklook` and its §10.3 state list the five new states. The KANBAN
+V2-P7 card, the parent plan's P7 entry and the P7 plan's "Not built here" point here.
+`check-board` reports no stale citation (its 36 absence claims are the same before and after).
+
+---
+
+## Outcome (2026-11-19)
+
+| | |
+|---|---|
+| Contract | seven new states, all with positions, nothing deferred: `library+filters` 17/17, `library+picks` 9/9, `library+list` 17/17, `quicklook` 21/21, `quicklook+sound` 17/17, `quicklook+image` 10/10, `staging` 16/16 (107 anchors; 181 in all) |
+| Deviations | two measured exemptions — `filters.search` / `bulk.tag` `fontFamily` (one row: the prototype's unstyled inputs) and `staging.import` `w` (Export to folder… shares the row); seven rows for differences the contract does not measure (the active-filter bar, the XL chip's range, a row's pick box, "Unidentified" in full, a row's rings, the transport's pause mark, the project-less tray) |
+| Gate | 256 checks over eleven pages, 0 failed |
+| Unit tests | 282 in 24 files (178 in 16 before this plan) |
 
 ---
 
@@ -355,6 +372,41 @@ here and in `DEVIATIONS.md` where a measured anchor is involved):
 - **Picking in list view** — UI-SPEC says rows have the "same selection/ring behavior"; the
   prototype's rows have no pick box.
 - **Quick Look at the ends of the set** — the prototype wraps; UI-SPEC §14 does not say.
+
+How each was settled:
+
+- Active-filter bar — built from UI-SPEC; DEVIATIONS row. Tray verb — **Import**, from UI-SPEC;
+  Export to folder… — built beside it; DEVIATIONS row for the narrower primary (Task 7b.6). List
+  row size — the prototype's "L · 4.1 MB" (measured as `row.size`), reading UI-SPEC §2 item 5's
+  letter-only rule as the card badge's: the row has room for the size, the badge has not. List
+  row status — "Unidentified" in full; DEVIATIONS row. Picking in
+  list view — the card's pick box over the row's thumb; DEVIATIONS row. Quick Look at the ends —
+  wraps, and UI-SPEC §14 now says so.
+
+**Left for the owner** (built one way, documented, not decided):
+
+- **LINKS filter** — built with three sections (UI-SPEC and the prototype). FEATURES §1.4's fourth
+  needs link data on the summary and a prototype drawing; adding it moves no measured anchor
+  below the popover's last section, but grows the popover.
+- **An empty staging tray** — DESIGN-GUIDELINES §7 gives it an empty-state line ("Stage candidates
+  as you browse, then import the keepers together."); UI-SPEC §16.2 and the prototype draw no
+  tray with nothing staged. Built hidden. One of the two docs should change.
+- **The view toggle's third stop** and the other items P7 left open are unchanged.
+
+### What the data wiring (P6b) needs beyond the P7 plan's list
+
+- **The tray's closure:** `GET /v1/stage` answers `AssetSummary[]`; the tray also needs what an
+  import of that set would copy — files in the closure and missing links — without fetching each
+  detail. Either `{ assets, closure: { files, missing } }` or per-summary link counts.
+- **The tray's order:** the order things were staged (the prototype's), which `list_staged` should
+  state; the specimen shows page order.
+- **A project's colour** (`ProjectRef.color`, also the top bar's project chip): no shape carries
+  one. **Writing the destination subfolder** per project: §16.2 says it persists, and there is only
+  `dest_subfolder` per import call (P7 listed reading it).
+- **Export to folder… from the tray** needs the native folder dialog (a desktop action, like
+  reveal) before `POST /v1/export`.
+- **The bulk bar's tag writes** as the person, over a set (P7 listed single-asset tag writes).
+- **Waveform peaks** for Quick Look and playback state — `state/player` — with a position to seek.
 
 ## Not built here (and where it goes)
 
