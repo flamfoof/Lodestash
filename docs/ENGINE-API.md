@@ -1,19 +1,15 @@
 # Engine API — the loopback HTTP/JSON contract
 
-> **v2 (2026-11-16).** Operations are now declared once in `lodestash-protocol` and the routes and
-> MCP tools are derived from it; the app's own UI becomes a caller of this API with a cookie
-> session; bytes move to `/v1/assets/{id}/…` routes. See the
-> [v2 architecture spec](superpowers/specs/2026-11-16-v2-architecture-design.md) §5–§6. The
-> endpoint paths and shapes in §2–§8 below are preserved; §1 (lifecycle, handshake) gains the
-> spec's additions when P3 lands.
+> Last reviewed: 2026-11-19 — §1, §2 and §4 describe the API as built at the end of v2 plan P3
+> ([`2026-11-18-v2-p3-api.md`](superpowers/plans/2026-11-18-v2-p3-api.md)); design rationale:
+> [v2 spec](superpowers/specs/2026-11-16-v2-architecture-design.md) §5–§6.
 
-> Last reviewed: 2026-08-11 (check-docs verified every citation resolves)
-
-The **deterministic integration plane**: the loopback HTTP/JSON API that the **Unity editor plugin**
-(and any scripting/CI) speaks. This is the load-bearing interface between the Lodestash core and the
-engine — specified **once, here** — so the GUI, the MCP server, and the Unity plugin are provably
-three presentations of the **same** `lodestash-core` operations (see
-[`ARCHITECTURE.md`](ARCHITECTURE.md) §2).
+The loopback HTTP/JSON API every client of the app speaks: the app's **own web UI** (a cookie
+session), and with the bearer token the **MCP server** (`lodestash-mcp`), the **Unity editor
+plugin** and any script. **The operations are declared once**, in `lodestash-protocol`'s catalog
+(`OPERATIONS`); the engine implements each (`impl Operations for Engine`), the HTTP router and the
+MCP tools are derived from that one list, and `crates/lodestash-protocol/protocol.schema.json` is
+its export, from which the web client's types are generated (§2 "The routes are the catalog").
 
 > **Relationship to MCP.** [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) is the **AI control plane** (for
 > LLM clients that *reason* about which assets to pull). This doc is the **deterministic plane** (for
@@ -26,19 +22,58 @@ implementing — the loopback/token/sandbox rules there govern this API too.
 
 ---
 
-## 1. Lifecycle & the token handshake
+## 1. Lifecycle, the two callers & the handshake
 
-The API is **loopback-only** and **per-session token-gated**. The GUI is the server; the plugin is a
-client. Startup sequence:
+The API is **loopback-only**. It runs inside the app process (`lodestash-desktop`), which owns
+the engine; there is no separate daemon. One server, three paths:
 
-1. On launch, `lodestash-core` binds an HTTP listener to **`127.0.0.1:<port>`** (ephemeral port; never
-   `0.0.0.0`).
-2. It generates a **per-session bearer token** and writes a **handshake file** the plugin can read:
+| Path | What | Who may call |
+|---|---|---|
+| `/v1/…` | the operations (§2), the byte routes, the change feed | an **agent** (bearer token) or **the person** (session cookie) |
+| `/session?code=` | the person's sign-in | anyone holding a one-time code |
+| everything else | the app's own web UI (`web/dist`; `crates/lodestash-api/src/static_ui.rs`) | anyone — the page needs no credential to load, only to call `/v1` |
+
+Every request, on all three, first passes the `Host`/`Origin` checks (item 4 below).
+
+**How the app runs** (`crates/lodestash-desktop/src/{lib.rs,window.rs,headless.rs,boot.rs}`):
+
+- **The window** (no flag; as built, v2 plan P5): the window opens at once on the shell's own page,
+  the engine starts, the server binds, and the window goes to `/session?code=<a code minted
+  in-process>` and lands on the UI. It is a client like any other — a cookie session over HTTP; the
+  shell has no Tauri command and no custom scheme, and the window may navigate only to this origin.
+  A second launch focuses the first window and exits before an engine starts. A debug build loads
+  the UI through the Vite dev server instead, whose proxy applies the `Origin` rule below itself
+  and then presents the request as this server's origin — the rule here is not relaxed
+  (`scripts/dev-proxy.mjs`).
+- **`--serve`**: engine + server, **no window**. It prints exactly one line to stdout,
+  `http://127.0.0.1:<port>/session?code=<code>` — the person's way in — and exits on Ctrl-C or when
+  its stdin closes. Logs go to stderr. (A release build is a Windows GUI-subsystem process: its
+  stdout reaches a pipe or a redirect, not an interactive console.)
+- **`--background`**: `--serve` without the line — what `lodestash-mcp` launches when no app
+  answers. It exits after **30 minutes with no request and no open event stream**
+  (`ServerState::idle_for`), or on Ctrl-C.
+- A catalog another running instance holds (`catalog_locked`) is not served: a headless start
+  exits with code 3 rather than write over that instance's handshake, and the window shows the
+  reason on its own page and binds nothing. Any other start failure is served, so a client can
+  read it (`GET /v1/status`); the window shows it too.
+- **Overrides** (tests, the web gate): `LODESTASH_CATALOG` (the catalog file),
+  `LODESTASH_CONFIG_DIR` (a private config — its cloud key stays in its file and Delete uses a
+  folder, never the OS keychain or recycle bin), `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`
+  (the handshake file), `LODESTASH_WEB_DIST` (the UI's files). A window started under any of the
+  first four is not the person's app: it takes no single-instance lock, keeps no window geometry
+  and stores its webview data under its own cache or config directory.
+
+Startup sequence:
+
+1. The app binds an HTTP listener to **`127.0.0.1:<port>`** (ephemeral port; never `0.0.0.0`).
+2. It generates a **per-session bearer token** and writes a **handshake file** an agent client
+   reads — to `LODESTASH_ENGINE_JSON` when set, else the platform path below:
 
    ```json
    // engine.json
    { "version": 1, "port": 51731, "token": "b3f1…", "pid": 8123, "api_version": "v1",
-     "catalog_id": "e5406dff133f7c9196a15354e6dbbb71" }
+     "catalog_id": "e5406dff133f7c9196a15354e6dbbb71",
+     "exe": "C:\\Program Files\\Lodestash\\lodestash-desktop.exe" }
    ```
 
    `catalog_id` names the catalog the app has open (M31, v1 plan S11). The v1 headless MCP server
@@ -68,8 +103,9 @@ client. Startup sequence:
    That is adequate, and it is not the same guarantee, so it is written down rather than implied by
    "user-only permissions": anything running **as this user** can read the token, and the loopback +
    `Origin` checks in §4 are what stand between that and a hostile local process.
-3. The plugin reads `engine.json`, then sends every request with
-   `Authorization: Bearer <token>` and a loopback `Origin`/`Host`.
+3. An agent client reads `engine.json`, then sends every request with
+   `Authorization: Bearer <token>` and a loopback `Host` (an `Origin`, if it sends one, must be
+   the same loopback origin). The person signs in once through `/session` (below).
 4. The server **validates `Host`, `Origin` and the caller** on every request (as built, v2 plan
    Task 3.2, `crates/lodestash-api/src/auth.rs`):
    - `Host` other than `127.0.0.1:<port>` or `localhost:<port>` — another name that resolves
@@ -91,21 +127,41 @@ client. Startup sequence:
    cookie caller, and bytes are theirs without `mcp_bytes_enabled`; the UI's own operations
    (`Audience::Ui`) refuse a bearer caller, **`403 denied`**.
 
-> The GUI can also **display** the token/port for a manual paste flow when a plugin can't read the
-> file (sandboxed editors, remote-ish setups). The stdio MCP server opens no network surface of its
-> own; it is a client of this API and reads the token from `engine.json` like the plugin (v2 plan
-> P4). The token also applies to Streamable-HTTP MCP if ever enabled.
+   **Who may call what** is the operation's audience in the catalog: `Agent` — an MCP tool and a
+   route, either caller, agents through the tool switch; `Engine` — a route only, either caller,
+   no tool switch (the plugin's import queue, `get_status`, the byte routes); `Ui` — a route
+   only, the person only. **What an agent reads of the status** is redacted: `GET /v1/status` and
+   the feed's `status` event name a set-aside config by its file name and write the home
+   directory as `~` (`Engine::status_for`).
+
+5. **The UI** is the built `web/dist`: embedded in a release build (`crates/lodestash-api/build.rs`,
+   one `include_bytes!` per file), read from disk in a debug build or from `LODESTASH_WEB_DIST`.
+   A request path is percent-decoded and must be plain segments (no `.`/`..`, empty, backslash,
+   drive or NUL), so it names only files under the UI's root. A path with no file and no extension
+   is a client-side route and answers `index.html`; a missing file is `404`; a build with no UI is
+   `503` saying so. Every UI answer carries a CSP — scripts only from this origin and never inline,
+   nothing remote (inline styles allowed) — plus `nosniff`, `no-referrer` and `X-Frame-Options:
+   DENY`.
+
+> The stdio MCP server opens no network surface of its own; it is a client of this API and reads
+> the token from `engine.json` like the plugin (v2 plan P4).
 
 All endpoints are versioned under **`/v1/`**. Content type is `application/json` unless noted
-(previews/files stream bytes).
+(the byte routes stream bytes, §2).
 
 ---
 
-## 2. Endpoint catalog — 1:1 with the MCP surface
+## 2. Endpoint catalog — the operation catalog as routes
 
-Each row is the **same core operation** as the matching MCP tool in
-[`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2. Mutating/side-effecting routes are flagged; the server
-**confirms/sandboxes them regardless of client** (§4).
+**The catalog is the source.** Every row below is an entry in `lodestash-protocol`'s `OPERATIONS`
+(`crates/lodestash-protocol/src/ops.rs`) — name, method, path, audience, effect, input and output
+types. The router, the MCP tool list and `protocol.schema.json` (the web client's generated types;
+`cargo run -p lodestash-protocol --bin protocol-schema [-- --check]`) are derived from it; nothing
+keeps a second list. The first table is the **agent surface**: each row is an MCP tool and a route
+— the 1:1 invariant, by construction — described in [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2.
+Rows marked "—" are `Engine` routes (no MCP tool); the second table is the UI's own. Mutating and
+side-effecting routes are flagged; the server **confirms and sandboxes them regardless of client**
+(§4).
 
 | MCP tool | REST endpoint | Notes |
 |---|---|---|
@@ -179,7 +235,18 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 
 Every write answers `{op_id, changed, gen}` — the undo-log row it recorded (`null` when the write
 is not undoable), the rows it changed, the catalog generation it committed at — except
-`update_settings` (the stored `Settings`) and `delete_asset_files` (`{…, outcomes}`).
+`update_settings` (the stored `Settings`) and `delete_asset_files` (`{…, outcomes}`). `op_id` is an
+integer. Favourite, collection and link writes are not undoable (`op_id: null`).
+
+**Stated limits of this slice:**
+- **`tris` sorts most triangles first**; assets with no triangle count (everything but models,
+  and models the metrics pass has not reached) come last, then by name and id.
+- **`AssetDetail` has no `categories`** — the mapping library's assignments are not read into
+  the detail yet; the field is absent, not empty.
+- **`AssetDetail.links` are the asset's own edges only** (both directions, one level). A model's
+  material's textures — the second level the inspector draws indented — are not listed; the UI
+  reads the material's own detail for them.
+- `default` sorts by search relevance when `text` is given, else it is `name`.
 
 > **The change feed** (v2 plan Task 3.3, `crates/lodestash-api/src/events.rs`). Events:
 > `status` — `GET /v1/status`'s body, first on connect and again whenever it changes;
@@ -236,11 +303,11 @@ in-editor import (§5). Both reuse the **same dependency-closure resolution** de
 > the pack is extracted (its `result` is `{changed}`), `error` with why when it is not, never `done`
 > because the writer accepted it. A job queued behind another unpack is `queued` until its turn.
 
-> **Parity scope.** "1:1" covers the **agent-facing** surface. A few routes are **REST-only by
-> design** — `GET /v1/assets/{id}/file` (the MCP `resource_link` target) and the plugin-transport
-> endpoints `GET /v1/import-queue` + `POST /v1/import-queue/{req}/ack` (§5.3) — because they are
-> plugin↔core plumbing, not operations an LLM should call. No *agent* operation is missing from
-> either plane.
+> **Parity scope.** "1:1" covers the **agent-facing** surface (`Agent` audience). The `Engine`
+> routes — the byte routes other than the preview (`file` is the MCP `resource_link` target), the
+> plugin transport `GET /v1/import-queue` + `POST /v1/import-queue/{req}/ack` (§5.3), `get_status`
+> — and the UI's own operations are REST-only by design: plumbing and the person's own actions,
+> not operations an LLM should call. No *agent* operation is missing from either plane.
 
 > **Server-side confirmation (shipped).** `POST /v1/export` returns `202` with a job in state
 > **`awaiting_approval`** — an extra state beyond the §3 set. Nothing is copied until the person at
@@ -263,7 +330,7 @@ in-editor import (§5). Both reuse the **same dependency-closure resolution** de
 > export is refused (`503 unavailable`, §4) on both paths, before a job exists. A failed roots
 > query used to read as *no roots*, which admits every folder (fixed 2026-11-18).
 
-> **Implementation status (interim).** Until the remaining slices land:
+> **The agent answers' known gaps** (the UI's typed shapes, §3, carry these fields today):
 > `GET /v1/search?mode=ai` answers `501 ai_unavailable` **only while no embedding model is
 > loaded** — with SigLIP/CLAP installed it runs the same RRF-fused hybrid search as the desktop
 > grid. `AssetSummary.tags` **carries the asset's real tags since 2026-08-30** — it answered `[]`
@@ -360,16 +427,32 @@ are unchanged — the §3 shape plus §8.1's additions — and keep their own fi
                "detail": "Open the Lodestash panel in the Unity editor, then retry." } }
   ```
 
-  Common codes: `unauthorized` (401), `forbidden_origin` (403), `not_found` (404),
-  `path_traversal` (400), `project_not_registered` (409), `editor_unavailable` (409),
-  `job_failed` (500). **`already_imported` is advisory, not an error** — it is a field in the `200`
-  body of `/v1/import` (§5.4), letting callers warn before duplicating rather than fail.
+  **The status is the code's.** An operation answers an `ApiError` (`code`, `message`, optional
+  `detail`) and the router maps the code to its status in one table (`routes::status_for`); a
+  code not in it is `500`. The envelope always carries `detail` (`""` when there is none). As
+  built:
 
-  **The status is the code's** (v2 plan Task 3.1): the engine answers an `ApiError` (`code`,
-  `message`, optional `detail`) and the router maps the code to its status
-  (`routes::status_for`) — the codes here and in §8.4, plus `invalid_request`/`write_failed`
-  (400), `denied` (403, §1), `stage_failed` (409), `misdirected_request` (421, §1),
-  `ai_unavailable` (501), `unsupported_media_type` (415) and `internal` (500). The envelope always carries `detail` (`""` when there is none). **A malformed
+  | Status | Codes |
+  |---|---|
+  | 400 | `invalid_argument`, `invalid_request`, `invalid_cursor`, `path_traversal`, `forbidden_destination`, `write_failed` |
+  | 401 | `unauthorized` (§1) |
+  | 403 | `denied` (a bearer caller on a UI operation), `forbidden_origin`, `tool_disabled`, `bytes_not_released`, `producer_mismatch`, `evidence_denied` |
+  | 404 | `not_found`, `asset_not_found`, `job_not_found` |
+  | 409 | `conflict`, `request_conflict`, `revision_conflict`, `producer_not_configured`, `project_not_registered`, `editor_unavailable`, `source_changed`, `stage_failed` |
+  | 413 | `too_large`, `resource_too_large`, `asset_too_large` |
+  | 415 | `unsupported_media_type` (a request body that is not JSON) |
+  | 421 | `misdirected_request` (§1) |
+  | 422 | `invalid`, `unsupported_evidence` |
+  | 429 | `busy` |
+  | 500 | `internal`, `job_failed` |
+  | 501 | `ai_unavailable` |
+  | 503 | `unavailable`, `not_local`, `archive_missing` |
+  | 504 | `deadline_exceeded` |
+
+  A byte route's `416` (a range past the end) and `304` (`If-None-Match`) are transport answers,
+  not error codes (§2 "The byte routes"). **`already_imported` is advisory, not an error** — it is
+  a field in the `200` body of `/v1/import` (§5.4), letting callers warn before duplicating rather
+  than fail. **A malformed
   request** — a field missing or of the wrong type, an unknown field where the input refuses one,
   a path parameter that is not a number — is `400 invalid_argument` before the engine sees it; it
   used to be axum's plain-text 400/422 for some routes. **A writer refusal** answers by its kind:
@@ -389,8 +472,11 @@ are unchanged — the §3 shape plus §8.1's additions — and keep their own fi
   `503 unavailable` when the library's source roots cannot be read: the sandbox could not judge
   the destination, which is not the `400` of a destination it judged and refused.
 - **Server-side guards (never trust the client):** validate and **sandbox** every write path
-  (`/v1/export`, `/v1/import`, `apply_mapping`) against traversal; **confirm mutating ops
-  server-side**; rate-limit. Mirrors [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §5.
+  (`/v1/export`, `/v1/import`, `apply_mapping`, a project's `dest_subfolder`, Delete's targets)
+  against traversal; **confirm mutating ops server-side** (the agent approval gate, §2). A path an
+  operation acts on comes from the catalog by id, never from the request — Delete's
+  `confirmed_paths` are only compared with it. Mirrors [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md)
+  §5.
 - **Async:** any long op (`unpack`, `export` batches, re-index/embed) returns a **`job_id`
   immediately**; poll `GET /v1/jobs/{id}`. Keep each request fast.
 - **Versioning:** path-prefixed (`/v1/`); `GET /v1/server-info` reports `{app, schema, api}` versions.

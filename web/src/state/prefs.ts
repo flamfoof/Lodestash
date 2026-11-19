@@ -5,6 +5,13 @@
 //
 // Storage is a convenience: where it is missing, blocked or holds something else, the defaults
 // apply and nothing fails.
+//
+// SEAM — where they are kept. `localStorage` belongs to an origin, and the app's window is served
+// from an ephemeral port, so in the app these preferences last one launch: the next launch is a
+// new origin with an empty store. The engine is to keep them (`get_ui_prefs` / `update_ui_prefs`,
+// being added on the Rust side); when those operations exist, `loadPrefs` / `savePrefs` become a
+// config resource and a mutation, and this storage goes. Nothing else changes: the callers hand
+// and take a `LibraryPrefs`. (`app/inspectorWidth.ts` keeps its width the same way.)
 
 import { DEFAULT_VIEW, SORT_OPTIONS, type LibraryView } from "../features/library/view";
 

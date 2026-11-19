@@ -380,6 +380,7 @@ Settings says to. The size tiers are `get_settings`'.
 - Not drawn for want of a source: the top bar's inference-device chip; the project's engine
   version ("Unity", not "Unity 6").
 - Routes other than Library say they are not rebuilt yet.
+- `state/prefs.ts` — view preferences in browser storage until the engine keeps them (below).
 
 **API gaps found** (the list to route to the engine): no unstage operation; `AssetStats` lacks
 the six metrics above; `AssetLink` has no depth-1 edges and `AssetDetail` no categories (both
@@ -414,6 +415,9 @@ app unless the catalog, config, cache and handshake paths are inside its temp di
 not built (neither gate has them); keyboard navigation does not cross a page boundary (UI-SPEC
 §2); the pager's Custom… is a field in the strip, not a dialog; the search box is not debounced
 (each keystroke supersedes the last request); no optimistic updates; the project switcher is not
-built, so the active project is whatever the catalog says. The dev proxy (`web/vite.config.ts`)
-now rewrites `Origin` as well as `Host` to the engine's, or every write from a dev page is
-refused `forbidden_origin`.
+built, so the active project is whatever the catalog says. The dev proxy is P5's
+(`scripts/dev-proxy.mjs`, which presents the engine's own origin for the dev server's own page
+only); this task's simpler rewrite was dropped for it at the merge. **View preferences** (sort,
+card size, layout, page size — `state/prefs.ts`) are in `localStorage`, which in the app lasts one
+launch, because the window's origin has an ephemeral port: a marked seam until the engine keeps
+them (`get_ui_prefs` / `update_ui_prefs`).

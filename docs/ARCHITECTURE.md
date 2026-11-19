@@ -148,14 +148,20 @@ texture→PNG, audio→WAV/OGG), and thumbnail/preview generation. Detail in [`I
 chosen per modality via config. Embeddings always run locally to keep one consistent, offline index.
 Detail in [`AI-PIPELINE.md`](AI-PIPELINE.md).
 
-### 3.4 Desktop GUI (`lodestash-desktop`)
-Tauri 2 shell hosting a Svelte 5 frontend (WebView2 on Windows — no bundled browser). Virtualized
-thumbnail grid (10k+ items), faceted filter sidebar, search bar (keyword + semantic), and a preview
-pane that switches between the **3D viewport** (SVG preview), **audio player** (waveform), and
-**image viewer**. Tag editor with confidence chips and accept/reject. Mapping-library editor.
-Ships the persist thread (single-writer rule, ARCHITECTURE §5), the `lodestash://` protocol, and
-the job tray; *the egui build (`crates/lodestash-ui`) was retired at the B7 cutover (2026-08-07).*
-Detail in [`docs/design/README.md`](../docs/design/README.md) and `crates/lodestash-desktop/`.
+### 3.4 Desktop GUI (`lodestash-desktop` + `web/`)
+The app is two parts since v2 plan P5 (2026-11-19). **`lodestash-desktop`** is a thin Tauri 2 shell
+(WebView2 on Windows — no bundled browser): it starts the engine, hands it to `lodestash-api`, and
+opens one window at the server's session URL — or runs with no window (`--serve`,
+`--background`). It has no Tauri command, no custom scheme and no IPC capability; the window may
+navigate only to the app's own origin, and while there is no UI to show (starting, migrating, a
+held catalog, a failed start) it shows the shell's own page with the reason. **`web/`** is the UI:
+a Svelte 5 client of `/v1`, served by the app and rebuilt from the design (v2 plan P6–P7) — the
+grid, filters, search, the preview pane (3D viewport, audio player, image viewer), the tag editor
+and the mapping editor are its screens. *The egui build (`crates/lodestash-ui`) was retired at the
+B7 cutover (2026-08-07); the first Svelte UI (`crates/lodestash-desktop/ui`), its 108 Tauri
+commands and the `lodestash://` protocol were deleted in P5.* Detail in
+[`crates/lodestash-desktop/README.md`](../crates/lodestash-desktop/README.md) and the
+[P5 plan](superpowers/plans/2026-11-19-v2-p5-thin-shell.md).
 
 ### 3.5 MCP server (`lodestash-mcp`)
 `rmcp`, in-process, **stdio** transport by default (optional Streamable HTTP). Exposes search,
@@ -163,13 +169,19 @@ preview, tag, collection, and export tools so AI clients can find and retrieve a
 [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md).
 
 ### 3.6 Local HTTP API (`lodestash-api`)
-Loopback-only (`127.0.0.1`) JSON API with a per-session bearer token (handed to the plugin via a
-handshake file). The deterministic integration surface for the Unity plugin (and the Unreal plugin
-when added) and any scripting. Versioned (`/v1/`), with endpoints **1:1 to the MCP surface**. It owns
-**project registration** and the **import queue** that closes the Unity round-trip: any caller (GUI,
-MCP `import_to_project`, the panel) enqueues an import; the running plugin drains it on Unity's main
-thread and acks the in-project path+GUID, which the core records as provenance. Full contract in
-[`ENGINE-API.md`](ENGINE-API.md).
+Loopback-only (`127.0.0.1`) HTTP server inside the app process, an **adapter over the engine** (v2
+plan P3). Two callers: an **agent** with the per-session bearer token from the `engine.json`
+handshake (the MCP server, the Unity plugin, scripts), and **the person** — the app's own web UI,
+which the same server serves (`web/dist`, embedded in a release build) and which signs in with a
+one-time code for an `HttpOnly; SameSite=Strict` session cookie. Every request passes `Host` and
+`Origin` checks first. The routes are derived from `lodestash-protocol`'s operation catalog
+(versioned `/v1/`; the agent operations are **1:1 with the MCP tools** by construction), plus the
+change feed (`/v1/events`, SSE) and the byte routes (`/v1/assets/{id}/thumb|preview|mesh|slottex|
+file`, streamed with `Range` and `ETag`). The app runs it in its window, or headless with `--serve`
+(prints the sign-in URL) or `--background` (what the MCP server launches; exits when idle). The
+import queue that closes the Unity round-trip is the engine's: any caller enqueues an import; the
+plugin drains it on Unity's main thread and acks the in-project path+GUID, which the core records
+as provenance. Full contract in [`ENGINE-API.md`](ENGINE-API.md) §1–§4.
 
 ### 3.7 Engine plugins
 - **Unity** (primary): UPM C# package with an `EditorWindow` that browses the catalog over the HTTP API
@@ -247,9 +259,12 @@ surfaces as an error rather than a silently stale answer.
   `crates/lodestash-engine/src/ops/`): it reads through a read-only connection of its own
   (`Catalog::open_reader`, opened once the engine is `Ready`) and writes through its one writer,
   and it keeps the approval gate's parked work, the import queue and the heavy-work limiter.
-  `lodestash-api` derives its router from the catalog and keeps only the token and the allow-list
-  view; every operation runs on tokio's blocking pool, because the runtime is one thread and the
-  engine is synchronous. The MCP server is a separate client of that router (ADR-0022).
+  `lodestash-api` derives its router from the catalog and keeps only what an adapter owns — the
+  token, the UI's sign-in codes and sessions, the allow-list view and the UI's files; every
+  operation runs on tokio's blocking pool, because the runtime is one thread and the engine is
+  synchronous. The MCP server is a separate client of that router (ADR-0022). What only a desktop
+  can do for the UI — reveal, open, the folder dialog — the shell attaches to the engine
+  (`ops::Desktop`); Delete reaches the OS recycle bin through `recycle::RecycleBin` (ADR-0027).
 - **The engine owns the catalog** (v2 plan Task 2.3, [ADR-0021](decisions/ADR-0021-engine-owns-the-catalog-ui-is-a-web-client.md)):
   `lodestash-engine`'s `Engine::start` takes `<catalog>.lock` (`File::try_lock` — a second engine
   reports `catalog_locked`), and its one writer thread creates, migrates and holds the only writing
@@ -307,7 +322,7 @@ lodestash/
 │  │                       #    writer thread; absorbed lodestash-app, v2 plan Task 2.2)
 │  ├─ lodestash-api/       # loopback HTTP/JSON API
 │  ├─ lodestash-mcp/       # MCP server binary — a thin client of /v1 (ADR-0022)
-│  └─ lodestash-desktop/  # Tauri 2 + Svelte shell — the current app (egui retired at B7)
+│  └─ lodestash-desktop/  # the app: a thin Tauri 2 window onto lodestash-api (UI in web/)
 │                          #   (lodestash-cli — headless ops for power users & CI — is planned;
 │                          #    the crate lands with the first CLI command, not before)
 ├─ sidecar/

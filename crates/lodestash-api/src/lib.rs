@@ -84,6 +84,12 @@ impl ServerState {
         *self.ui.lock().unwrap_or_else(|p| p.into_inner()) = source;
     }
 
+    /// Is there a UI to serve — an `index.html` in this state's source? The window asks before it
+    /// opens on it: without one every page is the `503` that says so, as JSON.
+    pub fn has_ui(&self) -> bool {
+        self.ui().has_index()
+    }
+
     pub(crate) fn ui(&self) -> UiSource {
         self.ui.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }

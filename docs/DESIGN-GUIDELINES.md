@@ -140,7 +140,7 @@ Consolidating sizes is a design decision taken in the prototype, not in code (AD
 ## 4. Spacing, radius, density, elevation
 
 - **Spacing** (`--space-<px>`): the prototype's paddings and gaps, 1–90 px; 5, 8 and 10 px carry
-  most layouts. (The old `--sp-1…7` ladder is legacy and goes with the old UI at plan P5.)
+  most layouts.
 - **Radius** (`--r-<px>`, `--r-pill`): 4 px small controls, 6 px controls and inputs, 10 px cards,
   pill for chips and badges; 2, 5, 7, 8, 9 and 12 px also appear.
 - **Density:** default **compact** — list row height **32px**, control height 30–34px. Offer a

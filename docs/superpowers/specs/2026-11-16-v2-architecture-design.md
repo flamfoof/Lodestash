@@ -149,7 +149,9 @@ to top-level `web/`: it is a client of `/v1`, not a Tauri frontend.
   long as the config is unreadable (`config_unreadable`, §4.5). **A read from an engine
   that is not `ready` is an error** (`Engine::read` → `ReadError::NotReady(status)`), not an empty
   library — so every shell read, and the `lodestash://` byte routes (`503`), say why instead of
-  drawing nothing.
+  drawing nothing. *Since P5 (2026-11-19)* that command, the old shell and `lodestash://` are
+  gone: start-up status is the shell's own page (§8), and after `ready` it is `GET /v1/status` and
+  the feed's `status` event — which `web/` does not draw yet (P5 plan, "Gaps").
 
 ### 4.3 Read model
 
@@ -425,6 +427,32 @@ REST paths under the same conventions.
 - Window minimum size equals the design floor (900×600, ADR-0009).
 - The debug build starts Vite and points the window at it (Vite proxies `/v1` and `/session` to
   the engine), as `devserver.rs` does today.
+- *As built (2026-11-19, P5;* [plan](../plans/2026-11-19-v2-p5-thin-shell.md)*):*
+  - **No capability file at all**, and the window is created in code (`window.rs`), not declared
+    in `tauri.conf.json`. Dependencies: `lodestash-engine`, `lodestash-api`, the two plugins, `rfd`.
+  - **The window opens before the engine starts**, on the shell's own page (`shell/`, a Tauri
+    asset; `landing::Notice`). That page — not the web UI — is the status screen for start-up:
+    starting, migrating, `catalog_locked` (nothing is bound, the owner's handshake is left alone),
+    any other failed start (served as `--serve` does, and shown), the API failing to bind
+    (`api_unavailable`), a build with no UI (`ui_missing`). Once `ready` the window signs in at
+    `/session?code=` and the status is the web UI's to show (`/v1/status`, the feed).
+  - **Navigation** (`landing::Gate`): the shell's page and the origins the shell opened, compared
+    by scheme, host and port; `window.open` is always denied.
+  - **Single instance applies to the person's own profile.** A process under a `LODESTASH_*`
+    location override is another app (`boot::Profile`): no single-instance, no remembered
+    geometry, its own webview store — so a test or a fixture run can never focus the real window
+    in place of opening. Two launches on one overridden catalog meet at the catalog lock.
+  - **A normal launch while a `--background` instance runs** (§2) shows `catalog_locked` with the
+    reason; it does not open that instance's window. A sign-in code can be minted only inside the
+    process that serves it, and letting a bearer holder mint one would make an agent the person.
+    Open (P8, owner decision).
+  - **Debug.** Vite is started *after* the server binds (it needs the engine's origin,
+    `LODESTASH_ENGINE`), on `:5180`. The server's `Origin` rule is unchanged: the proxy applies it
+    one hop out and only then presents a request as the engine's origin (`scripts/dev-proxy.mjs`).
+    Only a Vite this process started is given the sign-in code; otherwise the window uses the
+    UI the engine serves.
+  - **Cost of the model, as predicted in §15:** the page's origin carries an ephemeral port, so
+    browser storage does not survive a restart of the window (P5 plan, "Gaps").
 
 ## 9. The web UI (`web/`)
 

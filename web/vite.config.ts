@@ -1,7 +1,8 @@
-import { defineConfig, type Plugin, type ProxyOptions } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { engineProxy } from "../scripts/dev-proxy.mjs";
 
 const repo = resolve(__dirname, "..");
 const SPRITE = resolve(repo, "docs/design/icons/icons.svg");
@@ -30,27 +31,10 @@ export function iconSprite(): Plugin {
 }
 
 // The UI talks to the app's engine over /v1. In dev, Vite proxies to the engine the app started
-// (LODESTASH_ENGINE=http://127.0.0.1:<port>; `lodestash-desktop --serve` prints the sign-in URL —
-// open its path, `/session?code=…`, on this dev server instead).
-//
-// The proxy must speak to the engine **as the engine's own origin**. The engine answers only its
-// own `Host` (else 421) and refuses any request whose `Origin` is not its own (403
-// `forbidden_origin`, plan P3 Task 3.2) — and the browser's `Origin` here is this dev server's.
-// So both are rewritten to the engine's; without that every write from a dev page is refused.
+// (LODESTASH_ENGINE=http://127.0.0.1:<port> — set by the debug app when it starts this server, or
+// by hand from the line `lodestash-desktop --serve` prints). The proxy carries the engine's origin
+// rule rather than bypassing it: scripts/dev-proxy.mjs.
 const engine = process.env.LODESTASH_ENGINE;
-
-export function engineProxy(target: string): ProxyOptions {
-  const origin = new URL(target).origin;
-  return {
-    target: origin,
-    changeOrigin: true, // Host
-    configure(proxy) {
-      proxy.on("proxyReq", (request) => {
-        if (request.getHeader("origin")) request.setHeader("origin", origin);
-      });
-    },
-  };
-}
 
 export default defineConfig({
   plugins: [svelte(), iconSprite()],
@@ -65,7 +49,7 @@ export default defineConfig({
       "Content-Security-Policy":
         "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' ws:",
     },
-    proxy: engine ? { "/v1": engineProxy(engine), "/session": engineProxy(engine) } : undefined,
+    proxy: engine ? engineProxy(engine) : undefined,
   },
   build: {
     target: "chrome120",
