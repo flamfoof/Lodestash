@@ -45,6 +45,17 @@
 //!
 //! **Null is absent.** A null field reads as an absent one — on decoding, and in the remainder
 //! [`bind_path`] returns — so `{"namespace": null}` means the namespace's default.
+//!
+//! # An implementation is complete or it does not compile
+//!
+//! [`Operations`] has one required method per catalog entry and no defaults, so an implementor
+//! that misses one — an operation added to the catalog and not to the engine — is a build error:
+//!
+//! ```compile_fail
+//! use lodestash_protocol::Operations;
+//! struct NothingYet;
+//! impl Operations for NothingYet {}
+//! ```
 
 #[macro_use]
 mod macros;
@@ -61,6 +72,6 @@ pub use schemars;
 pub use error::{codes, ApiError, ErrorEnvelope};
 pub use handshake::Handshake;
 pub use ops::{
-    dispatch, find_op, Audience, Caller, Effect, HttpMethod, OpSpec, Operations, OPERATIONS,
+    dispatch, find_op, Answer, Audience, Caller, Effect, HttpMethod, OpSpec, Operations, OPERATIONS,
 };
 pub use wire::{bind_path, encode_query, WireRequest};

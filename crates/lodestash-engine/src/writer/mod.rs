@@ -260,6 +260,9 @@ pub enum Op {
     /// each, then ONE bounded pass so a bulk agent call is a single pass, not N.
     IdentifyIds {
         asset_ids: Vec<i64>,
+        /// The caller's job, when it registered one (an agent's `identify_asset`): the pass
+        /// reports through it instead of opening its own, so the work has one record.
+        job: Option<Arc<crate::jobs::Job>>,
     },
     /// Stage/unstage assets in the current staging tray — the active project's, or the
     /// project-less one when no editor is registered (ENGINE-API §6, UI-SPEC §16.2, M20).
@@ -281,6 +284,10 @@ pub enum Op {
     /// browsing never unpacks; `lodestash://file` answers 503 until this runs.
     ExtractPackage {
         package_id: i64,
+        /// The caller's job, when it registered one (an agent's `unpack_package`): both phases —
+        /// analyse and extract — report through it, and it ends with the unpack's real outcome,
+        /// not when the command is accepted.
+        job: Option<Arc<crate::jobs::Job>>,
     },
     /// Switch which registered Unity editor is active (ENGINE-API §5.1, UI-SPEC §16.1).
     SetActiveProject {
@@ -445,6 +452,8 @@ pub(crate) enum WriterMsg {
         package_id: i64,
         entries: Result<Vec<PackageEntryRecord>, String>,
         cancelled: bool,
+        /// The caller's job the analyse phase ran under; the extract phase adopts it.
+        carry: Option<Arc<crate::jobs::Job>>,
     },
     ExtractDone {
         job_id: u64,
@@ -691,6 +700,9 @@ struct PackReport {
     job: Option<JobGuard>,
     package_id: i64,
     analysing: bool,
+    /// The job is a caller's, carried through both phases: the extract phase adopts it rather
+    /// than opening its own.
+    carried: bool,
 }
 
 impl PackReport {
@@ -700,7 +712,13 @@ impl PackReport {
             job: Some(job),
             package_id,
             analysing,
+            carried: false,
         }
+    }
+
+    fn carrying(mut self, carried: bool) -> Self {
+        self.carried = carried;
+        self
     }
 
     fn manifest(mut self, entries: Result<Vec<PackageEntryRecord>, String>, cancelled: bool) {
@@ -710,6 +728,7 @@ impl PackReport {
                 package_id: self.package_id,
                 entries,
                 cancelled,
+                carry: self.carried.then(|| job.job().clone()),
             };
             if self.tx.send(msg).is_ok() {
                 job.hand_over();
@@ -745,6 +764,7 @@ impl Drop for PackReport {
                 package_id,
                 entries: Err(why),
                 cancelled: false,
+                carry: None,
             }
         } else {
             WriterMsg::ExtractDone {
@@ -858,6 +878,12 @@ impl WriterHandle {
             reply_timeout: REPLY_TIMEOUT,
             stop: Arc::new(AtomicBool::new(true)),
         }
+    }
+
+    /// Is there a writer behind this handle? `false` for an engine that did not start — every
+    /// write then answers `unavailable` (`get_server_info` reports `writer: none`).
+    pub fn is_available(&self) -> bool {
+        self.tx.is_some()
     }
 
     /// Run one command and wait for it, as the person at the machine.
@@ -1350,6 +1376,7 @@ fn writer_main(
                 package_id,
                 entries,
                 cancelled,
+                carry,
             }) => {
                 // The archive's manifest is read; record the locators + mint the in-pack assets
                 // (surgical indexing, M14), then spawn the extract worker over the locators. The
@@ -1381,7 +1408,14 @@ fn writer_main(
                         .workspace_dir
                         .clone()
                         .ok_or_else(|| "no workspace directory configured".to_string())?;
-                    spawn_extract_worker(&pkg, &workspace_dir, &entries, &ctx.tx, &ctx.jobs)?;
+                    spawn_extract_worker(
+                        &pkg,
+                        &workspace_dir,
+                        &entries,
+                        &ctx.tx,
+                        &ctx.jobs,
+                        carry.clone(),
+                    )?;
                     spawned = true;
                     Ok(WriteResult {
                         changed: minted,
@@ -1390,7 +1424,10 @@ fn writer_main(
                 })
                 .unwrap_or_else(|| Err("recording the pack's manifest panicked".into()));
                 let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
-                jobs.finish(job_id, ended(&result, changed, cancelled));
+                // A carried job goes on into the extract phase, which now owns its end.
+                if !(spawned && carry.is_some()) {
+                    jobs.finish(job_id, ended(&result, changed, cancelled));
+                }
                 if !spawned {
                     start_next_extract(&mut catalog, &mut extract_queue, &ctx);
                 }
@@ -1531,14 +1568,25 @@ fn drain_to_first_spawn(
 ) -> usize {
     let mut failures = 0;
     while let Some(next) = queue.pop_front() {
+        let carried = match &next.op {
+            Op::ExtractPackage { job, .. } => job.clone(),
+            _ => None,
+        };
         match start(next.op) {
             Ok(()) => return failures, // a worker is running; its report drains the rest
             Err(e) => {
                 failures += 1;
-                // The reason is the job's error; it stays in the label too, which is all the
-                // old tray draws.
-                let h = jobs.start(format!("Extract failed — {e}"), "extract-failed", false);
-                h.job.fail(e);
+                match carried {
+                    // The caller's own job says why — it is the record they are polling.
+                    Some(job) => job.fail(e),
+                    None => {
+                        // The reason is the job's error; it stays in the label too, which is
+                        // all the old tray draws.
+                        let h =
+                            jobs.start(format!("Extract failed — {e}"), "extract-failed", false);
+                        h.job.fail(e);
+                    }
+                }
             }
         }
     }
@@ -1971,18 +2019,28 @@ fn run(
             result
         }
 
-        Op::IdentifyIds { asset_ids } => {
+        Op::IdentifyIds { asset_ids, job } => {
             // ENGINE-API §2 `identify_asset`: flag an explicit set, then ONE pass confined to it,
             // so a bulk agent call is a single reconcile of what it named — not N kicks, and not
             // the front of the library's queue.
-            for id in &asset_ids {
-                catalog.mark_for_identify(*id).map_err(|e| e.to_string())?;
+            //
+            // The caller's job is adopted first, so a refusal below ends it as failed with why.
+            let (_, job) = match job {
+                Some(job) => jobs.adopt(job),
+                None => jobs.open(
+                    format!("Identify {} assets", asset_ids.len()),
+                    "appraise",
+                    false,
+                ),
+            };
+            if let Err(e) = asset_ids
+                .iter()
+                .try_for_each(|id| catalog.mark_for_identify(*id))
+            {
+                let why = e.to_string();
+                job.finish(crate::jobs::Outcome::Failed(why.clone()));
+                return Err(why.into());
             }
-            let (_, job) = jobs.open(
-                format!("Identify {} assets", asset_ids.len()),
-                "appraise",
-                false,
-            );
             let plan = AppraisePlan::kick(Scope::Assets(asset_ids), origin);
             let result = identify::kick(catalog, ctx, &plan);
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
@@ -2043,7 +2101,14 @@ fn run(
             })
             .map_err(|e| e.to_string()),
 
-        Op::ExtractPackage { package_id } => {
+        Op::ExtractPackage { package_id, job } => {
+            // A caller's job that is refused before any worker owns it says why.
+            let refuse = |why: String| {
+                if let Some(job) = &job {
+                    job.fail(why.clone());
+                }
+                Refusal::from(why)
+            };
             // Per-pack Extract (M14 surgical flow, INGESTION §2): if the manifest locators
             // aren't recorded yet (no browse persistence for this pack), a manifest worker
             // reads the archive once (progress + cancel through the tray) and the writer
@@ -2063,25 +2128,29 @@ fn run(
             // `reply` argument as a promise to the caller.
             let pkg = catalog
                 .list_packages()
-                .map_err(|e| e.to_string())?
+                .map_err(|e| refuse(e.to_string()))?
                 .into_iter()
                 .find(|p| p.id == package_id)
-                .ok_or_else(|| format!("package {package_id} not found"))?;
+                .ok_or_else(|| refuse(format!("package {package_id} not found")))?;
             let workspace_dir = ctx
                 .workspace_dir
                 .clone()
-                .ok_or_else(|| "no workspace directory configured".to_string())?;
+                .ok_or_else(|| refuse("no workspace directory configured".to_string()))?;
             let entries = catalog
                 .list_package_entries(package_id)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| refuse(e.to_string()))?;
             if entries.is_empty() {
                 // Phase 1: the manifest is unknown — read it on a worker (a big pack must
                 // inflate its whole tar.gz; never on the writer thread). The kind is
                 // "extract" so the one-at-a-time queue gates the whole flow.
-                let (handles, job) = jobs.open(format!("Analyze {}", pkg.name), "extract", true);
+                let carried = job.is_some();
+                let (handles, job) = match job {
+                    Some(job) => jobs.adopt(job),
+                    None => jobs.open(format!("Analyze {}", pkg.name), "extract", true),
+                };
                 // Moved into the worker: it reports back when the work is done, and by itself —
                 // as a failure — if the worker unwinds or the thread below never starts.
-                let report_back = PackReport::new(&ctx.tx, job, package_id, true);
+                let report_back = PackReport::new(&ctx.tx, job, package_id, true).carrying(carried);
                 let wprogress = handles.progress.expect("manifest jobs carry progress");
                 let wcancel = wprogress.clone();
                 let wpath = PathBuf::from(&pkg.package_path);
@@ -2147,8 +2216,9 @@ fn run(
                 spawned.map_err(|e| format!("the manifest worker could not start: {e}"))?;
             } else {
                 // Locators already recorded (browse persistence) — mint + extract right away.
-                mint_in_pack(catalog, package_id, &entries)?;
-                spawn_extract_worker(&pkg, &workspace_dir, &entries, &ctx.tx, jobs)?;
+                mint_in_pack(catalog, package_id, &entries).map_err(&refuse)?;
+                spawn_extract_worker(&pkg, &workspace_dir, &entries, &ctx.tx, jobs, job.clone())
+                    .map_err(refuse)?;
             }
             Ok(WriteResult {
                 changed: 0, // queued — the tray reports the real changed count
@@ -2575,6 +2645,7 @@ fn spawn_extract_worker(
     entries: &[PackageEntryRecord],
     tx: &SyncSender<WriterMsg>,
     jobs: &JobRegistry,
+    carry: Option<Arc<crate::jobs::Job>>,
 ) -> Result<(), String> {
     let wanted: Vec<EntryLocator> = entries
         .iter()
@@ -2590,7 +2661,10 @@ fn spawn_extract_worker(
     if wanted.is_empty() {
         return Err("the pack has no extractable payloads".to_string());
     }
-    let (handles, job) = jobs.open(format!("Extract {}", pkg.name), "extract", true);
+    let (handles, job) = match carry {
+        Some(job) => jobs.adopt(job),
+        None => jobs.open(format!("Extract {}", pkg.name), "extract", true),
+    };
     // Moved into the worker: it reports back when the work is done, and by itself — as a
     // failure — if the worker unwinds or the thread below never starts.
     let report_back = PackReport::new(tx, job, pkg.id, false);
@@ -3452,6 +3526,7 @@ mod tests {
                 queue.push_back(Job {
                     op: Op::ExtractPackage {
                         package_id: 900 + i,
+                        job: None,
                     },
                     reply,
                     origin: Origin::User,

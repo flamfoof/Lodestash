@@ -1,0 +1,171 @@
+//! Test support: an engine over a temp catalog, the router in front of it, and requests through
+//! real HTTP semantics (`tower::ServiceExt::oneshot`). Nothing here touches the user's catalog,
+//! config, keychain, caches or `engine.json`.
+#![allow(dead_code)]
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use axum::Router;
+use lodestash_api::ServerState;
+use lodestash_core::catalog::{Catalog, CrawlRecord};
+use lodestash_engine::appraise::Models;
+use lodestash_engine::{Engine, EngineConfig, EngineStatus};
+use serde_json::Value;
+use tower::ServiceExt;
+
+pub const SETTLE: Duration = Duration::from_secs(5);
+pub const HOST: &str = "127.0.0.1:51731";
+
+pub struct Fixture {
+    pub dir: tempfile::TempDir,
+    pub cfg: EngineConfig,
+    pub engine: Engine,
+    pub state: Arc<ServerState>,
+}
+
+impl Fixture {
+    /// An engine over a catalog `seed` filled before it started — nothing on the idle lane the
+    /// test did not ask for, no model loaded — and the API state serving it.
+    pub fn new(seed: impl FnOnce(&mut Catalog, &Path)) -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = EngineConfig::under(dir.path());
+        cfg.open_config()
+            .update(|c| {
+                c.auto_identify = false;
+                c.watch_sources = false;
+            })
+            .unwrap();
+        {
+            let mut c = Catalog::open(&cfg.catalog).unwrap();
+            c.seed_media_types().unwrap();
+            seed(&mut c, dir.path());
+        }
+        let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
+        assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+        let state = Arc::new(ServerState::new(engine.clone()));
+        Fixture {
+            dir,
+            cfg,
+            engine,
+            state,
+        }
+    }
+
+    pub fn empty() -> Fixture {
+        Self::new(|_, _| {})
+    }
+
+    pub fn token(&self) -> String {
+        self.state.token().to_string()
+    }
+
+    pub fn app(&self) -> Router {
+        lodestash_api::router(self.state.clone())
+    }
+
+    /// Switch these agent tools off (and every other on).
+    pub fn disable(&self, tools: &[&str]) {
+        let off: Vec<String> = tools.iter().map(|t| t.to_string()).collect();
+        self.engine
+            .config_store()
+            .update(|c| c.mcp_disabled_tools = off)
+            .unwrap();
+    }
+
+    /// Switch every agent tool off but these.
+    pub fn allow_only(&self, tools: &[&str]) {
+        let off: Vec<&str> = lodestash_api::agent_tool_names()
+            .filter(|t| !tools.contains(t))
+            .collect();
+        self.disable(&off);
+    }
+
+    pub fn release_bytes(&self, on: bool) {
+        self.engine
+            .config_store()
+            .update(|c| c.mcp_bytes_enabled = on)
+            .unwrap();
+    }
+
+    pub fn set_producer(&self, producer: &str) {
+        let producer = Some(producer.to_string());
+        self.engine
+            .config_store()
+            .update(|c| c.agent_producer_id = producer)
+            .unwrap();
+    }
+
+    pub async fn get(&self, uri: &str) -> (StatusCode, Value) {
+        send(self.app(), get_req(uri, Some(&self.token()), None)).await
+    }
+
+    pub async fn post(&self, uri: &str, body: Value) -> (StatusCode, Value) {
+        send(self.app(), post_req(uri, Some(&self.token()), body)).await
+    }
+
+    /// Poll `job_id` until it leaves the waiting states.
+    pub async fn settle(&self, job_id: &str) -> Value {
+        let deadline = Instant::now() + SETTLE;
+        loop {
+            let job = self.engine.jobs().get(job_id).expect("job").to_wire();
+            if !matches!(
+                job["state"].as_str(),
+                Some("awaiting_approval" | "queued" | "running")
+            ) {
+                return job;
+            }
+            assert!(Instant::now() < deadline, "job {job_id} never settled");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+}
+
+pub fn rec(name: &str, media: &str) -> CrawlRecord {
+    CrawlRecord {
+        workspace_rel: None,
+        content_hash: None,
+        rel_path: name.into(),
+        name: name.into(),
+        media_type: media.into(),
+        size_bytes: 1,
+        mtime: 1,
+    }
+}
+
+pub async fn send(app: Router, req: Request<Body>) -> (StatusCode, Value) {
+    let res = app.oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+pub fn get_req(uri: &str, token: Option<&str>, origin: Option<&str>) -> Request<Body> {
+    let mut b = Request::get(uri).header(header::HOST, HOST);
+    if let Some(t) = token {
+        b = b.header(header::AUTHORIZATION, format!("Bearer {t}"));
+    }
+    if let Some(o) = origin {
+        b = b.header(header::ORIGIN, o);
+    }
+    b.body(Body::empty()).unwrap()
+}
+
+pub fn post_req(uri: &str, token: Option<&str>, body: Value) -> Request<Body> {
+    let mut b = Request::post(uri)
+        .header(header::HOST, HOST)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(t) = token {
+        b = b.header(header::AUTHORIZATION, format!("Bearer {t}"));
+    }
+    b.body(Body::from(serde_json::to_vec(&body).unwrap()))
+        .unwrap()
+}

@@ -18,6 +18,7 @@ pub mod grid;
 pub mod jobs;
 pub mod media;
 pub mod models;
+pub mod ops;
 pub mod paths;
 pub mod persist;
 pub mod read_model;
@@ -31,6 +32,9 @@ pub mod writer;
 pub use changes::{ChangedEvent, Origin};
 pub use config_store::ConfigStore;
 pub use engine::{Engine, EngineConfig, EngineReport, EngineStatus, ReadError, ReadModelGuard};
+/// The operation catalog and its wire types, as the engine implements them — so a shell that
+/// calls the engine's operations names their inputs without a dependency of its own.
+pub use lodestash_protocol as protocol;
 /// What a [`Engine::subscribe`] receiver answers when it fell behind or the engine is gone.
 pub use tokio::sync::broadcast::error::RecvError as ChangeRecvError;
 pub use writer::{Op, WriteError, WriteResult, WriterHandle};

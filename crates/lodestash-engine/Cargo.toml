@@ -19,8 +19,12 @@ lodestash-ai     = { workspace = true }
 lodestash-protocol = { workspace = true }
 serde            = { workspace = true }
 serde_json       = { workspace = true }
-# A job's public id (`<kind>_<uuid>`) — the one job registry lives here (v2 spec §4.1).
+# A job's public id (`<kind>_<uuid>`) — the one job registry lives here (v2 spec §4.1) — and an
+# import request's id.
 uuid             = { workspace = true }
+# The operations (v2 plan Task 3.1, moved from lodestash-api): a `write_tags` receipt's digest and
+# the library walk's filter signature. Already in the tree through core.
+blake3           = { workspace = true }
 tracing          = { workspace = true }
 # The change feed (`Engine::subscribe`): a broadcast channel any number of listeners — the shell's
 # event bridge now, the SSE route from P3 — can hold. Only `tokio::sync` is used; no runtime runs

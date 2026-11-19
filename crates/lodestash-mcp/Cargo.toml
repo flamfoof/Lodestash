@@ -31,9 +31,10 @@ base64             = { workspace = true }
 dirs               = { workspace = true }
 
 [dev-dependencies]
-# The end-to-end tests serve today's `/v1` router on a temp catalog, on a listener they bind
-# themselves (never `lodestash_api::serve`, which writes the user's real `engine.json`).
-lodestash-api  = { workspace = true }
-lodestash-core = { workspace = true }
+# The end-to-end tests serve the app's `/v1` router over an engine on a temp catalog, on a listener
+# they bind themselves (never `lodestash_api::serve`, which writes the user's real `engine.json`).
+lodestash-api    = { workspace = true }
+lodestash-engine = { workspace = true }
+lodestash-core   = { workspace = true }
 axum           = { workspace = true }
 tempfile       = { workspace = true }

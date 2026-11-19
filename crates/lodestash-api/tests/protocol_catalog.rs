@@ -1,12 +1,13 @@
-//! Today's router and `lodestash-protocol`'s catalog describe one surface (v2 plan Task 2.1).
+//! The router and `lodestash-protocol`'s catalog describe one surface (v2 plan Tasks 2.1, 3.1).
 //!
-//! Requests here are built by the catalog — `OpSpec::request`, the generic path the P4 forwarder
+//! Requests here are built by the catalog — `OpSpec::request`, the generic path the MCP forwarder
 //! takes — and sent to the real router. A route counts as reached only when axum matched the
 //! route template the catalog names; a status code alone cannot tell a handler's 404 from the
-//! router's. Once P3 derives the router from the catalog, these tests hold by construction.
+//! router's. Since Task 3.1 the router is derived from the catalog, so these hold by construction
+//! — and say so if the derivation ever stops covering an operation.
 
-use std::collections::BTreeSet;
-use std::path::Path;
+mod common;
+
 use std::sync::Arc;
 
 use axum::body::Body;
@@ -15,6 +16,7 @@ use axum::http::{header, HeaderValue, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::Router;
+use common::Fixture;
 use lodestash_api::ServerState;
 use lodestash_protocol::{Audience, OpSpec, WireRequest, OPERATIONS};
 use serde_json::{json, Map, Value};
@@ -37,30 +39,23 @@ fn app(state: &Arc<ServerState>) -> Router {
 }
 
 /// A catalog with one library holding `rock.png` and `moss.png`; returns the library id.
-fn seed(db: &Path) -> i64 {
-    let mut cat = lodestash_core::catalog::Catalog::open(db).unwrap();
-    cat.seed_media_types().unwrap();
-    let src = cat.upsert_import_source("Lib", "C:/lib", "folder").unwrap();
-    let rec = |name: &str| lodestash_core::catalog::CrawlRecord {
-        workspace_rel: None,
-        rel_path: name.into(),
-        name: name.into(),
-        media_type: "image".into(),
-        size_bytes: 1,
-        mtime: 1,
-        content_hash: None,
-    };
-    cat.record_crawl(src, None, &[rec("rock.png"), rec("moss.png")])
+fn state() -> (Fixture, Arc<ServerState>, i64) {
+    let mut source = 0;
+    let f = Fixture::new(|cat, _| {
+        let src = cat.upsert_import_source("Lib", "C:/lib", "folder").unwrap();
+        cat.record_crawl(
+            src,
+            None,
+            &[
+                common::rec("rock.png", "image"),
+                common::rec("moss.png", "image"),
+            ],
+        )
         .unwrap();
-    src
-}
-
-fn state() -> (tempfile::TempDir, Arc<ServerState>, i64) {
-    let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("catalog.db");
-    let source = seed(&db);
-    let state = ServerState::new(&db, dir.path().to_path_buf(), Box::new(|_| None)).unwrap();
-    (dir, Arc::new(state), source)
+        source = src;
+    });
+    let state = f.state.clone();
+    (f, state, source)
 }
 
 async fn send(state: &Arc<ServerState>, r: &WireRequest) -> (StatusCode, Option<String>, Value) {
@@ -146,8 +141,8 @@ fn full_input(op: &OpSpec) -> Value {
 }
 
 #[tokio::test]
-async fn every_catalog_operation_reaches_its_route_in_todays_router() {
-    let (_dir, state, _) = state();
+async fn every_catalog_operation_reaches_its_route_in_the_router() {
+    let (_f, state, _) = state();
     for op in OPERATIONS {
         for input in [minimal_input(op), full_input(op)] {
             let request = op
@@ -187,7 +182,7 @@ async fn every_catalog_operation_reaches_its_route_in_todays_router() {
 /// that would say so if it were not.
 #[tokio::test]
 async fn every_agent_operation_is_gated_under_its_own_name() {
-    let (_dir, state, _) = state();
+    let (f, state, _) = state();
     let agent: Vec<&OpSpec> = OPERATIONS
         .iter()
         .filter(|op| op.audience == Audience::Agent)
@@ -199,13 +194,7 @@ async fn every_agent_operation_is_gated_under_its_own_name() {
     for op in &agent {
         let request = op.request(&minimal_input(op)).unwrap();
 
-        state.set_allowed(
-            agent
-                .iter()
-                .filter(|other| other.name != op.name)
-                .map(|other| other.name.to_string())
-                .collect(),
-        );
+        f.disable(&[op.name]);
         let (status, _, body) = send(&state, &request).await;
         assert!(
             disabled(status, &body),
@@ -213,7 +202,7 @@ async fn every_agent_operation_is_gated_under_its_own_name() {
             op.name
         );
 
-        state.set_allowed([op.name.to_string()].into());
+        f.allow_only(&[op.name]);
         let (status, _, body) = send(&state, &request).await;
         assert!(
             !disabled(status, &body),
@@ -222,7 +211,7 @@ async fn every_agent_operation_is_gated_under_its_own_name() {
         );
     }
     // Plumbing that is not an agent operation has no switch: it is never `tool_disabled`.
-    state.set_allowed(Default::default());
+    f.allow_only(&[]);
     for op in OPERATIONS
         .iter()
         .filter(|op| op.audience != Audience::Agent)
@@ -233,57 +222,12 @@ async fn every_agent_operation_is_gated_under_its_own_name() {
     }
 }
 
-/// `(METHOD, path)` for every `.route(…)` in today's `router` — the router exposes no listing, so
-/// its declaration is read instead. Each route sits on one line there.
-fn todays_routes() -> BTreeSet<(String, String)> {
-    let src = include_str!("../src/routes.rs");
-    let body = src
-        .split("pub fn router(")
-        .nth(1)
-        .and_then(|rest| rest.split("\n}\n").next())
-        .expect("routes.rs still declares `pub fn router(`");
-    let mut routes = BTreeSet::new();
-    for line in body
-        .lines()
-        .filter(|l| l.trim_start().starts_with(".route("))
-    {
-        let path = line.split('"').nth(1).expect("a quoted path");
-        let handlers = line.split('"').nth(2).unwrap_or_default();
-        let methods: Vec<&str> = ["get", "post", "put", "delete", "patch"]
-            .into_iter()
-            .filter(|m| {
-                handlers.contains(&format!(" {m}(")) || handlers.contains(&format!(".{m}("))
-            })
-            .collect();
-        assert!(!methods.is_empty(), "no method on: {line}");
-        for m in methods {
-            routes.insert((m.to_uppercase(), shape(path)));
-        }
-    }
-    assert!(routes.len() > 20, "the route parse found only {routes:?}");
-    routes
-}
-
-#[test]
-fn every_route_in_todays_router_is_in_the_catalog() {
-    let catalog: BTreeSet<(String, String)> = OPERATIONS
-        .iter()
-        .filter(|op| op.audience != Audience::Ui)
-        .map(|op| (op.method.as_str().to_string(), shape(op.route_path())))
-        .collect();
-    let routes = todays_routes();
-    let missing: Vec<_> = routes.difference(&catalog).collect();
-    assert!(missing.is_empty(), "routes with no operation: {missing:?}");
-    let extra: Vec<_> = catalog.difference(&routes).collect();
-    assert!(extra.is_empty(), "operations with no route: {extra:?}");
-}
-
 /// Field names, list fields, the v1 `q` spelling and the `mode=ai` variant all arrive where
 /// today's handlers read them: requests built from agent-style input get answers that depend on
 /// that input.
 #[tokio::test]
 async fn catalog_requests_carry_their_input_to_todays_handlers() {
-    let (_dir, state, source) = state();
+    let (_f, state, source) = state();
     let call = |name: &str, input: Value| {
         let op = lodestash_protocol::find_op(name).unwrap();
         let r = op.request(&input).unwrap();

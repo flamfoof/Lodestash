@@ -84,6 +84,19 @@ fn effects_name_the_approval_gate_and_the_jobs() {
     }
 }
 
+/// The operations whose answer is bytes are named by their output type, and they are exactly the
+/// two byte routes ENGINE-API §2 lists — both GETs, so an adapter never has a body to stream into.
+#[test]
+fn the_byte_answers_are_the_preview_and_the_file() {
+    assert_eq!(
+        names(|o| o.bytes),
+        BTreeSet::from(["asset_file", "get_asset_preview"])
+    );
+    for op in OPERATIONS.iter().filter(|o| o.bytes) {
+        assert_eq!(op.method, HttpMethod::Get, "{}", op.name);
+    }
+}
+
 /// Every `{name}` in a path is a required field of the operation's input, so binding the path can
 /// always succeed for an input the schema accepts.
 #[test]

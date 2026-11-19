@@ -389,7 +389,10 @@ fn rows_minted_by_an_extract_request_show_even_when_the_extraction_fails() {
 
     engine
         .writer()
-        .run(Op::ExtractPackage { package_id })
+        .run(Op::ExtractPackage {
+            package_id,
+            job: None,
+        })
         .expect("accepted");
     // The worker fails on the missing archive and reports back; wait for the tray to settle.
     let deadline = std::time::Instant::now() + SETTLE;
@@ -1358,7 +1361,10 @@ fn an_unpack_that_fails_says_why_on_its_job() {
 
     engine
         .writer()
-        .run(Op::ExtractPackage { package_id })
+        .run(Op::ExtractPackage {
+            package_id,
+            job: None,
+        })
         .expect("an unpack is accepted; its outcome is its job's");
     let deadline = std::time::Instant::now() + SETTLE;
     while !engine.jobs().snapshot().active.is_empty() {

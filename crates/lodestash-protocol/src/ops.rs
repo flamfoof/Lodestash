@@ -29,6 +29,19 @@ impl HttpMethod {
     }
 }
 
+/// What kind of body an operation's output type is on the wire. Every output type implements it:
+/// JSON unless it says otherwise, so an adapter needs no list of the operations that answer bytes.
+pub trait Answer {
+    /// The answer is a file's bytes ([`FileAnswer`]), not a JSON body.
+    const BYTES: bool = false;
+}
+
+impl Answer for Value {}
+
+impl Answer for FileAnswer {
+    const BYTES: bool = true;
+}
+
 /// Who an operation is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Audience {
@@ -86,6 +99,9 @@ pub struct OpSpec {
     pub input_schema: fn() -> Schema,
     /// JSON Schema of a successful answer's body.
     pub output_schema: fn() -> Schema,
+    /// The answer is bytes ([`FileAnswer`]), not JSON: an HTTP adapter streams the file with its
+    /// content type. From the output type ([`Answer::BYTES`]), so it cannot disagree with it.
+    pub bytes: bool,
     /// The input decoded into the operation's input type and encoded again: checks it (`invalid`
     /// when the type refuses it) and puts it in wire form — defaults filled, v1 spellings used.
     pub canonical_input: fn(&Value) -> Result<Value, ApiError>,
@@ -183,7 +199,7 @@ operations! {
          listed under 'unavailable'. Read each asset's revisions here before writing tags.";
     get_asset: GET "/v1/assets/{id}" (AssetArgs) -> Value, Agent, Read,
         "Full metadata for one asset, including technical facets.";
-    get_asset_preview: GET "/v1/assets/{id}/preview" (AssetArgs) -> Value, Agent, Read,
+    get_asset_preview: GET "/v1/assets/{id}/preview" (AssetArgs) -> FileAnswer, Agent, Read,
         "A rendered preview image of the asset (3D turntable, texture, or audio waveform). The \
          answer is the image alone; the source file's link is file_resource_uri in get_asset.";
     find_similar: GET "/v1/assets/{id}/similar" (SimilarArgs) -> Value, Agent, Read,
@@ -246,7 +262,7 @@ operations! {
     import_queue_ack: POST "/v1/import-queue/{request_id}/ack" (AckRequest) -> Value, Engine, Write,
         "The Unity plugin reports what it imported for one polled request: the import records \
          are written with Unity's real paths and GUIDs, and the import job finishes.";
-    asset_file: GET "/v1/assets/{id}/file" (AssetArgs) -> Value, Engine, Read,
+    asset_file: GET "/v1/assets/{id}/file" (AssetArgs) -> FileAnswer, Engine, Read,
         "An asset's source bytes — an in-pack payload pulled and verified — when this catalog \
          releases bytes. The target of an MCP resource link and of the plugin's file URLs.";
 }

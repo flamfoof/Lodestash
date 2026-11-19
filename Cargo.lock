@@ -2662,7 +2662,6 @@ name = "lodestash-api"
 version = "0.1.0"
 dependencies = [
  "axum",
- "blake3",
  "dirs 5.0.1",
  "lodestash-core",
  "lodestash-engine",
@@ -2716,6 +2715,7 @@ dependencies = [
 name = "lodestash-engine"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "dirs 5.0.1",
  "flate2",
  "image",
@@ -2769,6 +2769,7 @@ dependencies = [
  "dirs 5.0.1",
  "lodestash-api",
  "lodestash-core",
+ "lodestash-engine",
  "lodestash-protocol",
  "rmcp",
  "serde_json",

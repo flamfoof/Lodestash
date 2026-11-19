@@ -251,9 +251,47 @@ pub fn refused_port() -> u16 {
     l.local_addr().unwrap().port()
 }
 
-/// Today's app, minus the window: the `/v1` router over a temp catalog seeded with one asset and
-/// the texture it depends on, on a listener this test bound — `lodestash_api::serve` is not used because it writes the platform
-/// handshake file.
+/// The app's side of things a test plays the person for — approving a parked job, registering an
+/// editor, reading the import queue — on the engine the app serves.
+pub struct AppSide(pub lodestash_engine::Engine);
+
+impl AppSide {
+    pub fn register_project(
+        &self,
+        project_path: &str,
+        unity_version: Option<&str>,
+        pipeline: Option<&str>,
+    ) -> Result<(i64, bool), lodestash_protocol::ApiError> {
+        use lodestash_protocol::{dto::RegisterProjectArgs, Caller, Operations};
+        let body = self.0.register_project(
+            &Caller::Agent,
+            RegisterProjectArgs {
+                project_path: project_path.into(),
+                unity_version: unity_version.map(str::to_string),
+                pipeline: pipeline.map(str::to_string),
+            },
+        )?;
+        Ok((
+            body["project_id"].as_i64().unwrap(),
+            body["is_active"].as_bool().unwrap(),
+        ))
+    }
+
+    pub fn approve_job(&self, job_id: &str) {
+        self.0.approve_job(job_id);
+    }
+
+    pub fn poll_import_queue(
+        &self,
+        project_id: i64,
+    ) -> Result<Vec<lodestash_engine::ops::ImportQueuePayload>, lodestash_protocol::ApiError> {
+        self.0.poll_import_queue(project_id)
+    }
+}
+
+/// The app, minus the window: the `/v1` router over an engine on a temp catalog seeded with one
+/// asset and the texture it depends on, on a listener this test bound — `lodestash_api::serve` is
+/// not used because it writes the platform handshake file.
 pub struct App {
     pub dir: tempfile::TempDir,
     pub port: u16,
@@ -264,17 +302,27 @@ pub struct App {
     pub dependency: i64,
     /// Where this app's handshake goes. Not written until a test asks (`publish`).
     pub handshake: PathBuf,
-    /// The app's side of things a test plays the person for: approving a parked job, registering
-    /// an editor, reading the import queue.
-    pub state: Arc<lodestash_api::ServerState>,
+    pub state: AppSide,
 }
 
 impl App {
     pub fn start() -> App {
         use lodestash_core::catalog::{Catalog, CrawlRecord};
+        use lodestash_engine::{appraise::Models, Engine, EngineConfig, EngineStatus};
 
         let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("catalog.db");
+        // The catalog, config and caches all under the temp dir; nothing on the idle lane the
+        // tests did not ask for, and no model loaded.
+        let cfg = EngineConfig::under(&dir.path().join("app"));
+        cfg.open_config()
+            .update(|c| {
+                c.auto_identify = false;
+                c.watch_sources = false;
+                c.mcp_bytes_enabled = true;
+            })
+            .unwrap();
+        let db = cfg.catalog.clone();
+        std::fs::create_dir_all(db.parent().unwrap()).unwrap();
         let dependency;
         {
             let mut c = Catalog::open(&db).unwrap();
@@ -317,18 +365,19 @@ impl App {
         let preview = dir.path().join("preview.png");
         std::fs::write(&preview, PNG).unwrap();
 
-        let state = lodestash_api::ServerState::new(
-            &db,
-            dir.path().to_path_buf(),
-            Box::new(move |_| Some(preview.clone())),
+        let engine = Engine::start_with(cfg, Models::fixed(None, None));
+        assert_eq!(engine.wait_settled(STEP), EngineStatus::Ready);
+        engine.set_preview_renderer(Box::new(move |_| Some(preview.clone())));
+        let found = lodestash_protocol::dispatch(
+            &engine,
+            "search_assets",
+            &lodestash_protocol::Caller::Agent,
+            json!({ "query": "mossy" }),
         )
         .unwrap();
-        state.set_byte_release(true);
-        state.set_write(writer(db.clone()));
-        let asset = state.search("mossy", 10, &Default::default()).unwrap()[0].id;
-        let token = state.token().to_string();
-        let state = Arc::new(state);
-        let served = state.clone();
+        let asset = found["results"][0]["id"].as_i64().unwrap();
+        let served = Arc::new(lodestash_api::ServerState::new(engine.clone()));
+        let token = served.token().to_string();
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -353,7 +402,7 @@ impl App {
             asset,
             dependency,
             handshake,
-            state,
+            state: AppSide(engine),
         }
     }
 
@@ -366,54 +415,6 @@ impl App {
     pub fn no_app(&self) -> PathBuf {
         self.dir.path().join("no-such-app.exe")
     }
-}
-
-/// The desktop's single writer, reduced to what these tests write: `add_tag` lands as the legacy
-/// agent producer, the way the desktop's write bridge maps it.
-fn writer(db: PathBuf) -> lodestash_api::AgentWriteFn {
-    use lodestash_core::catalog::{
-        ai_source, Catalog, HistoryOrigin, TagAssignment, TagBatch, TagBatchItem, TagMode,
-    };
-    Box::new(move |w| match w {
-        lodestash_api::AgentWrite::AddTag {
-            asset_id,
-            namespace,
-            value,
-        } => Catalog::open(&db)
-            .and_then(|mut c| {
-                c.apply_tag_batch(&TagBatch {
-                    items: vec![TagBatchItem {
-                        asset_id,
-                        source: ai_source("legacy-agent"),
-                        model_id: None,
-                        mode: TagMode::Append,
-                        tags: vec![TagAssignment {
-                            namespace,
-                            value,
-                            confidence: None,
-                        }],
-                        description: None,
-                        expected_revision: None,
-                    }],
-                    completes_queue: false,
-                    history: Some(HistoryOrigin::Agent),
-                    receipt: None,
-                })
-            })
-            .map(|o| o.changed_assets.len())
-            .map_err(|e| e.to_string()),
-        lodestash_api::AgentWrite::RegisterProject {
-            project_path,
-            unity_version,
-            pipeline,
-        } => Catalog::open(&db)
-            .and_then(|c| {
-                c.register_project(&project_path, unity_version.as_deref(), pipeline.as_deref())
-            })
-            .map(|_| 1)
-            .map_err(|e| e.to_string()),
-        other => Err(format!("the test writer does not do {other:?}")),
-    })
 }
 
 /// A stand-in for the app binary that publishes `handshake` (if any) at once and then stays alive

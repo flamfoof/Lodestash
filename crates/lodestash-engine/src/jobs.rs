@@ -220,19 +220,47 @@ impl Job {
         self.set_state(JobState::Failed);
     }
 
-    /// End the job as `outcome` says.
+    /// End the job as `outcome` says. A job that ends with a count and no result of its own
+    /// answers `{"changed": n}` — what `get_job_status` has always said of an agent's identify or
+    /// unpack, now that those are the writer's own jobs (v2 plan Task 3.1).
     pub fn end(&self, outcome: Outcome) {
+        let counted = |changed: usize| {
+            self.changed.store(changed, Ordering::Relaxed);
+            let mut result = lock(&self.result);
+            if result.is_none() {
+                *result = Some(serde_json::json!({ "changed": changed }));
+            }
+        };
         match outcome {
             Outcome::Done { changed } => {
-                self.changed.store(changed, Ordering::Relaxed);
+                counted(changed);
                 self.set_state(JobState::Done);
             }
             Outcome::Cancelled { changed } => {
-                self.changed.store(changed, Ordering::Relaxed);
+                counted(changed);
                 self.set_state(JobState::Cancelled);
             }
             Outcome::Failed(why) => self.fail(why),
         }
+    }
+
+    /// ENGINE-API §3 `Job` — what `get_job_status` answers. The engine calls a failed job
+    /// `failed`; the `/v1` wire has always said `error`, and `/v1` only grows.
+    pub fn to_wire(&self) -> Value {
+        let state = match self.state() {
+            JobState::Failed => "error",
+            other => other.as_str(),
+        };
+        serde_json::json!({
+            "job_id": self.id,
+            "kind": self.kind,
+            "state": state,
+            "summary": self.label,
+            "progress": self.progress(),
+            "result": self.result(),
+            "error": self.error(),
+            "detail": self.detail(),
+        })
     }
 
     pub fn set_detail(&self, detail: Value) {
@@ -438,6 +466,20 @@ impl JobRegistry {
         (handles, guard)
     }
 
+    /// Take over a job someone else registered — an agent's `identify` or `unpack`, carried into
+    /// the writer command that does the work — so one piece of work has one record whose outcome
+    /// is the real one (v2 plan Task 3.1). The job is `running` from here, and the guard ends it
+    /// like any job [`Self::open`] starts.
+    pub fn adopt(&self, job: Arc<Job>) -> (JobHandles, JobGuard) {
+        job.set_state(JobState::Running);
+        let handles = JobHandles {
+            id: job.seq,
+            progress: Some(job.progress.clone()),
+            job: job.clone(),
+        };
+        (handles, JobGuard { job, open: true })
+    }
+
     /// End the job numbered `id`. Unknown ids and jobs already ended are left alone.
     pub fn finish(&self, id: u64, outcome: Outcome) {
         if let Some(job) = self.by_seq(id) {
@@ -471,11 +513,13 @@ impl JobRegistry {
     }
 
     /// Is a pack being analysed or extracted right now? The one-at-a-time queue gates on it, and
-    /// the workspace reclaim refuses under it.
+    /// the workspace reclaim refuses under it. An agent's `unpack` job counts once the writer has
+    /// adopted it (it is `running`); while it waits its turn it is `queued` and does not, or it
+    /// would hold the gate shut against its own command.
     pub(crate) fn has_active_extract(&self) -> bool {
-        lock(&self.jobs)
-            .iter()
-            .any(|j| j.kind == "extract" && !j.state().is_terminal())
+        lock(&self.jobs).iter().any(|j| {
+            matches!(j.kind.as_str(), "extract" | "unpack") && j.state() == JobState::Running
+        })
     }
 
     /// The process's change publication, which this registry marks whenever a job changes.

@@ -240,6 +240,9 @@ struct Inner {
     focus: Arc<Mutex<AppraiseFocus>>,
     events: tokio::sync::broadcast::Sender<ChangedEvent>,
     publisher: Once,
+    /// The operations' state (v2 plan Task 3.1): the approval gate's parked work, the import
+    /// queue, the heavy-work limiter, the byte resolvers.
+    agents: crate::ops::Agents,
 }
 
 impl Drop for Inner {
@@ -263,11 +266,35 @@ impl Engine {
     /// `catalog_locked` instead of migrating it concurrently. Then the writer thread opens —
     /// creating or migrating — the catalog and reports `Ready`; [`Self::wait_settled`] waits for it.
     pub fn start(cfg: EngineConfig) -> Engine {
-        Self::start_with(cfg, Models::installed())
+        // Semantic search embeds the query exactly as the grid's AI mode does — SigLIP and CLAP,
+        // resolved lazily on the first such search and kept (model load is seconds).
+        let query: crate::ops::QueryEmbedFn = Box::new(crate::appraise::query_spaces);
+        Self::start_inner(cfg, Models::installed(), Some(query))
     }
 
-    /// [`Self::start`], with the embedders given rather than loaded from the model directory.
-    pub(crate) fn start_with(cfg: EngineConfig, models: Models) -> Engine {
+    /// [`Self::start`], with the embedders given rather than loaded from the model directory —
+    /// for appraisal and for encoding semantic-search queries. A test passes
+    /// `Models::fixed(None, None)`: no model is loaded, and semantic search is `ai_unavailable`.
+    pub fn start_with(cfg: EngineConfig, models: Models) -> Engine {
+        let encoders = models.clone();
+        let query: crate::ops::QueryEmbedFn = Box::new(move |text| {
+            [encoders.visual(), encoders.audio()]
+                .into_iter()
+                .flatten()
+                .filter_map(|e| {
+                    let v = e.embed_text(text);
+                    (!v.is_empty()).then(|| (e.model_id().to_string(), v))
+                })
+                .collect()
+        });
+        Self::start_inner(cfg, models, Some(query))
+    }
+
+    fn start_inner(
+        cfg: EngineConfig,
+        models: Models,
+        query: Option<crate::ops::QueryEmbedFn>,
+    ) -> Engine {
         let status = Arc::new(StatusCell::new(EngineStatus::Starting));
         // The lock first: only the engine that owns the catalog may write the config. A second
         // instance that was refused reads `config.json` but cannot save it — its copy goes stale
@@ -341,6 +368,7 @@ impl Engine {
                 focus,
                 events,
                 publisher: Once::new(),
+                agents: crate::ops::Agents::new(query),
             }),
         }
     }
@@ -379,8 +407,13 @@ impl Engine {
                 focus: Arc::new(Mutex::new(AppraiseFocus::default())),
                 events,
                 publisher: Once::new(),
+                agents: crate::ops::Agents::new(None),
             }),
         }
+    }
+
+    pub(crate) fn agents_slot(&self) -> &crate::ops::Agents {
+        &self.inner.agents
     }
 
     /// What the engine is doing now.
