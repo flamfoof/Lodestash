@@ -74,6 +74,13 @@ json_answers!(
     DuplicateGroups,
     LibraryStats,
     TagGraph,
+    SourceList,
+    SourceExcludes,
+    CacheCandidates,
+    PackageOverview,
+    PackageTree,
+    DiscoveredPackages,
+    PickedFile,
 );
 
 /// Who an operation is for.
@@ -414,6 +421,43 @@ operations! {
         "The Stats overview: totals, size by type, disk weight by pack, the heaviest assets.";
     tag_graph: GET "/v1/library/tag-graph" (NoInput) -> TagGraph, Ui, Read,
         "The tag graph: tags, which appear together, and the dependency links between assets.";
+
+    list_sources: GET "/v1/sources" (NoInput) -> SourceList, Ui, Read,
+        "The library sources: folder, availability, watch, counts, last scan.";
+    add_source: POST "/v1/sources" (AddSourceArgs) -> JobStatus, Ui, Job,
+        "Add a folder as a library and index it, as a job.";
+    rescan_source: POST "/v1/sources/{source_id}/rescan" (SourceArgs) -> JobStatus, Ui, Job,
+        "Scan a library's folder again, as a job.";
+    refresh_source_health: POST "/v1/sources/refresh" (NoInput) -> WriteAnswer, Ui, Write,
+        "Check which libraries' folders are reachable now.";
+    set_source_watch: PUT "/v1/sources/{source_id}/watch" (SourceWatchArgs) -> WriteAnswer, Ui, Write,
+        "Pause or resume watching a library for changes.";
+    list_source_excludes: GET "/v1/sources/{source_id}/excludes" (SourceArgs) -> SourceExcludes, Ui, Read,
+        "The folders and assets a library's scans skip.";
+    add_source_exclude: POST "/v1/sources/{source_id}/excludes" (SourceExcludeArgs) -> WriteAnswer, Ui, Write,
+        "Make a library's scans skip a folder or an asset.";
+    remove_source_exclude: DELETE "/v1/sources/{source_id}/excludes" (SourceExcludeArgs) -> WriteAnswer, Ui, Write,
+        "Stop skipping a folder or an asset in a library's scans.";
+    unity_cache_candidates: GET "/v1/unity-cache/candidates" (NoInput) -> CacheCandidates, Ui, Read,
+        "Unity Asset Store cache folders on this machine that are not libraries yet.";
+    sync_unity_cache: POST "/v1/unity-cache/sync" (NoInput) -> JobStatus, Ui, Job,
+        "Scan the Unity Asset Store cache for packs, as a job.";
+    package_overview: GET "/v1/packages/overview" (NoInput) -> PackageOverview, Ui, Read,
+        "Every pack with its counts, size, pin and where its archive is.";
+    package_tree: GET "/v1/packages/{package_id}/tree" (PackageArgs) -> PackageTree, Ui, Read,
+        "The folders inside one pack.";
+    set_package_pinned: PUT "/v1/packages/{package_id}/pinned" (PackagePinnedArgs) -> WriteAnswer, Ui, Write,
+        "Add a pack to the library as its own entry, or take it out.";
+    set_package_keep_cached: PUT "/v1/packages/{package_id}/keep-cached" (PackageKeepArgs) -> WriteAnswer, Ui, Write,
+        "Keep a pack's extracted bytes in the workspace, or let them be reclaimed.";
+    discover_packages: POST "/v1/packages/discover" (DiscoverArgs) -> JobStatus, Ui, Job,
+        "Read every .unitypackage under a folder, as a job; nothing is written to the catalog.";
+    discovered_packages: GET "/v1/packages/discovered" (DiscoverArgs) -> DiscoveredPackages, Ui, Read,
+        "What the last discovery of a folder found.";
+    import_packages: POST "/v1/packages/import" (ImportPackagesArgs) -> WriteAnswer, Ui, Write,
+        "Import discovered packs as libraries, in place: nothing is copied or unpacked.";
+    pick_file: POST "/v1/system/pick-file" (PickFileArgs) -> PickedFile, Ui, Read,
+        "The native file dialog, on the person's screen.";
 }
 
 #[cfg(test)]

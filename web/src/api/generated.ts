@@ -18,6 +18,12 @@ export interface AckRequest {
   request_id: string;
 }
 
+/** `add_source`. */
+export interface AddSourceArgs {
+  /** An absolute folder path (what `pick_folder` answers). */
+  path: string;
+}
+
 /** `add_tag` ↔ `POST /v1/assets/{asset_id}/tags`. */
 export interface AddTagArgs {
   /** The asset to tag. */
@@ -187,6 +193,18 @@ export interface AssetTag {
   written_at?: number | null;
 }
 
+/** A Unity Asset Store cache folder on this machine that is not a library yet. */
+export interface CacheCandidate {
+  /** `.unitypackage` files in it. */
+  packs: number;
+  path: string;
+}
+
+/** `unity_cache_candidates`. */
+export interface CacheCandidates {
+  candidates: CacheCandidate[];
+}
+
 /** The import closure of the staging tray: what importing it would copy. */
 export interface Closure {
   /** Assets the import would copy — the staged ones and their dependencies. */
@@ -308,6 +326,36 @@ export interface DependencyEdge {
   to: number;
 }
 
+/** A folder to look for packs in — `discover_packages`, `discovered_packages`. */
+export interface DiscoverArgs {
+  /** An absolute folder path. */
+  path: string;
+}
+
+/** One `.unitypackage` a discovery found. */
+export interface DiscoveredPackage {
+  /** The archive — what `import_packages` names it by. */
+  abs_path: string;
+  /** Entries Lodestash can classify. */
+  assets: number;
+  /** The kind of content most of it is, when that can be told. */
+  category?: string | null;
+  /** A pack already in the catalog with the same name, punctuation and case aside. */
+  duplicate_of?: string | null;
+  /** The folder it sits in, relative to the folder searched (`""` for the top). */
+  group: string;
+  name: string;
+  publisher: string;
+  size_bytes: number;
+  version?: string | null;
+}
+
+/** `discovered_packages` — what the last discovery of that folder found. */
+export interface DiscoveredPackages {
+  packages: DiscoveredPackage[];
+  path: string;
+}
+
 /** An action that answers nothing but that it was done. */
 export type Done = Record<string, unknown>;
 
@@ -417,6 +465,13 @@ export interface IdentifyProgress {
   total: number;
 }
 
+/** `import_packages`. */
+export interface ImportPackagesArgs {
+  packs: ImportSelection[];
+  /** The folder that was discovered. */
+  path: string;
+}
+
 /** `import_queue` ↔ `GET /v1/import-queue` — the Unity plugin's poll (ENGINE-API §5.3). */
 export interface ImportQueueArgs {
   /** The registered project whose pending imports to hand out. */
@@ -445,6 +500,18 @@ export interface ImportRequest {
   project_id?: number | null;
   /** Bring each asset's dependency closure — materials, textures (default true). */
   with_dependencies?: boolean;
+}
+
+/** One pack to import, by its archive path, with what the dialog may override. */
+export interface ImportSelection {
+  /** A `DiscoveredPackage.abs_path` of this folder's discovery. */
+  abs_path: string;
+  /** Absent: the discovered category. */
+  category?: string | null;
+  /** Absent: the discovered name. */
+  name?: string | null;
+  /** Absent: the discovered publisher. */
+  publisher?: string | null;
 }
 
 /** One job by id — `get_job_status`, `cancel_job`. */
@@ -651,6 +718,21 @@ export interface OpenUrlArgs {
   url: string;
 }
 
+/** One folder inside a pack. */
+export interface PackDirNode {
+  /** 1 for the pack's top folders. */
+  depth: number;
+  /** Assets directly in this folder. */
+  direct: number;
+  has_children: boolean;
+  /** The last segment. */
+  name: string;
+  /** Pack-relative, `/`-separated. */
+  path: string;
+  /** Assets at or under it. */
+  recursive: number;
+}
+
 /** One pack's share of the disk. */
 export interface PackStat {
   bytes: number;
@@ -663,6 +745,28 @@ export interface PackStat {
   package_id?: number | null;
 }
 
+/** One pack by id — `package_tree`. */
+export interface PackageArgs {
+  package_id: number;
+}
+
+/** `set_package_keep_cached`. */
+export interface PackageKeepArgs {
+  keep: boolean;
+  package_id: number;
+}
+
+/** `package_overview`. */
+export interface PackageOverview {
+  packages: PackageRow[];
+}
+
+/** `set_package_pinned`. */
+export interface PackagePinnedArgs {
+  package_id: number;
+  pinned: boolean;
+}
+
 /** An asset's pack, as a card names it. */
 export interface PackageRef {
   id: number;
@@ -670,10 +774,52 @@ export interface PackageRef {
   publisher?: string | null;
 }
 
+/** One pack, as the Packages and Unity Assets screens list it. */
+export interface PackageRow {
+  /** That file still resolves; `false` means nothing more can be pulled from it. */
+  archive_present: boolean;
+  by_type: TypeStat[];
+  bytes: number;
+  category?: string | null;
+  /** Assets of this pack in the catalog — what **Browse →** lands on, not the manifest's claim. */
+  count: number;
+  /** It has been unpacked to the workspace at some point. */
+  extracted: boolean;
+  id: number;
+  /** Its extracted bytes are kept in the workspace. */
+  keep_cached: boolean;
+  name: string;
+  /** Where its `.unitypackage` is. */
+  package_path: string;
+  /** Added to the library as its own entry (the sidebar's LIBRARIES facet). */
+  pinned: boolean;
+  publisher: string;
+  triangles: number;
+  unidentified: number;
+}
+
+/** `package_tree` — the pack's folders, in tree order. */
+export interface PackageTree {
+  folders: PackDirNode[];
+}
+
+/** `pick_file`. */
+export interface PickFileArgs {
+  /** Only files with these extensions, without the dot (`["unitypackage"]`); absent: any file. */
+  extensions?: string[] | null;
+  /** The dialog's title. */
+  title?: string | null;
+}
+
 /** `pick_folder`. */
 export interface PickFolderArgs {
   /** The dialog's title. */
   title?: string | null;
+}
+
+/** The file the person chose; `null` when they cancelled. */
+export interface PickedFile {
+  path?: string | null;
 }
 
 /** The folder the person chose; `null` when they cancelled. */
@@ -893,6 +1039,66 @@ export interface SlotArgs {
   id: number;
   /** The material slot, as the mesh's slot trailer numbers it. */
   slot: number;
+}
+
+/** One source by id — `rescan_source`, `list_source_excludes`. */
+export interface SourceArgs {
+  source_id: number;
+}
+
+/** `add_source_exclude` / `remove_source_exclude`. */
+export interface SourceExcludeArgs {
+  /** folder | asset. */
+  kind: string;
+  source_id: number;
+  /** A path relative to the source's root, or (for an asset) a file name. */
+  value: string;
+}
+
+/**
+ * One exclusion of a source: a folder (and everything under it) or one asset, by a path
+ * relative to the source's root.
+ */
+export interface SourceExcludeRow {
+  /** folder | asset. */
+  kind: string;
+  value: string;
+}
+
+/** `list_source_excludes`. */
+export interface SourceExcludes {
+  excludes: SourceExcludeRow[];
+}
+
+/** `list_sources`. */
+export interface SourceList {
+  sources: SourceRow[];
+}
+
+/** One library source, as Settings and onboarding list it. */
+export interface SourceRow {
+  /** Live assets. */
+  asset_count: number;
+  id: number;
+  /** How it was added: folder | the cache kinds. */
+  kind: string;
+  /** Unix seconds of the last completed scan; `null` when never rescanned. */
+  last_scanned_at?: number | null;
+  /** Unix seconds the folder last resolved ("unavailable since …"); `null` when never. */
+  last_seen_at?: number | null;
+  name: string;
+  /** The folder on this machine. */
+  root_path: string;
+  /** available | paused | unavailable. */
+  state: string;
+  watch_enabled: boolean;
+}
+
+/** `set_source_watch`. */
+export interface SourceWatchArgs {
+  source_id: number;
+  /** `false` pauses watching; the library stays cataloged. */
+  watch: boolean;
 }
 
 /** `stage_asset` ↔ `POST /v1/stage` (ENGINE-API §6). */
@@ -1287,6 +1493,42 @@ export interface Operations {
   library_stats: { input: NoInput; output: LibraryStats };
   /** The tag graph: tags, which appear together, and the dependency links between assets. */
   tag_graph: { input: NoInput; output: TagGraph };
+  /** The library sources: folder, availability, watch, counts, last scan. */
+  list_sources: { input: NoInput; output: SourceList };
+  /** Add a folder as a library and index it, as a job. */
+  add_source: { input: AddSourceArgs; output: JobStatus };
+  /** Scan a library's folder again, as a job. */
+  rescan_source: { input: SourceArgs; output: JobStatus };
+  /** Check which libraries' folders are reachable now. */
+  refresh_source_health: { input: NoInput; output: WriteAnswer };
+  /** Pause or resume watching a library for changes. */
+  set_source_watch: { input: SourceWatchArgs; output: WriteAnswer };
+  /** The folders and assets a library's scans skip. */
+  list_source_excludes: { input: SourceArgs; output: SourceExcludes };
+  /** Make a library's scans skip a folder or an asset. */
+  add_source_exclude: { input: SourceExcludeArgs; output: WriteAnswer };
+  /** Stop skipping a folder or an asset in a library's scans. */
+  remove_source_exclude: { input: SourceExcludeArgs; output: WriteAnswer };
+  /** Unity Asset Store cache folders on this machine that are not libraries yet. */
+  unity_cache_candidates: { input: NoInput; output: CacheCandidates };
+  /** Scan the Unity Asset Store cache for packs, as a job. */
+  sync_unity_cache: { input: NoInput; output: JobStatus };
+  /** Every pack with its counts, size, pin and where its archive is. */
+  package_overview: { input: NoInput; output: PackageOverview };
+  /** The folders inside one pack. */
+  package_tree: { input: PackageArgs; output: PackageTree };
+  /** Add a pack to the library as its own entry, or take it out. */
+  set_package_pinned: { input: PackagePinnedArgs; output: WriteAnswer };
+  /** Keep a pack's extracted bytes in the workspace, or let them be reclaimed. */
+  set_package_keep_cached: { input: PackageKeepArgs; output: WriteAnswer };
+  /** Read every .unitypackage under a folder, as a job; nothing is written to the catalog. */
+  discover_packages: { input: DiscoverArgs; output: JobStatus };
+  /** What the last discovery of a folder found. */
+  discovered_packages: { input: DiscoverArgs; output: DiscoveredPackages };
+  /** Import discovered packs as libraries, in place: nothing is copied or unpacked. */
+  import_packages: { input: ImportPackagesArgs; output: WriteAnswer };
+  /** The native file dialog, on the person's screen. */
+  pick_file: { input: PickFileArgs; output: PickedFile };
 }
 
 export type OperationName = keyof Operations;
@@ -1383,4 +1625,22 @@ export const OPERATIONS = {
   duplicate_groups: { method: "GET", path: "/v1/duplicates", audience: "ui", effect: "read", bytes: false },
   library_stats: { method: "GET", path: "/v1/library/stats", audience: "ui", effect: "read", bytes: false },
   tag_graph: { method: "GET", path: "/v1/library/tag-graph", audience: "ui", effect: "read", bytes: false },
+  list_sources: { method: "GET", path: "/v1/sources", audience: "ui", effect: "read", bytes: false },
+  add_source: { method: "POST", path: "/v1/sources", audience: "ui", effect: "job", bytes: false },
+  rescan_source: { method: "POST", path: "/v1/sources/{source_id}/rescan", audience: "ui", effect: "job", bytes: false },
+  refresh_source_health: { method: "POST", path: "/v1/sources/refresh", audience: "ui", effect: "write", bytes: false },
+  set_source_watch: { method: "PUT", path: "/v1/sources/{source_id}/watch", audience: "ui", effect: "write", bytes: false },
+  list_source_excludes: { method: "GET", path: "/v1/sources/{source_id}/excludes", audience: "ui", effect: "read", bytes: false },
+  add_source_exclude: { method: "POST", path: "/v1/sources/{source_id}/excludes", audience: "ui", effect: "write", bytes: false },
+  remove_source_exclude: { method: "DELETE", path: "/v1/sources/{source_id}/excludes", audience: "ui", effect: "write", bytes: false },
+  unity_cache_candidates: { method: "GET", path: "/v1/unity-cache/candidates", audience: "ui", effect: "read", bytes: false },
+  sync_unity_cache: { method: "POST", path: "/v1/unity-cache/sync", audience: "ui", effect: "job", bytes: false },
+  package_overview: { method: "GET", path: "/v1/packages/overview", audience: "ui", effect: "read", bytes: false },
+  package_tree: { method: "GET", path: "/v1/packages/{package_id}/tree", audience: "ui", effect: "read", bytes: false },
+  set_package_pinned: { method: "PUT", path: "/v1/packages/{package_id}/pinned", audience: "ui", effect: "write", bytes: false },
+  set_package_keep_cached: { method: "PUT", path: "/v1/packages/{package_id}/keep-cached", audience: "ui", effect: "write", bytes: false },
+  discover_packages: { method: "POST", path: "/v1/packages/discover", audience: "ui", effect: "job", bytes: false },
+  discovered_packages: { method: "GET", path: "/v1/packages/discovered", audience: "ui", effect: "read", bytes: false },
+  import_packages: { method: "POST", path: "/v1/packages/import", audience: "ui", effect: "write", bytes: false },
+  pick_file: { method: "POST", path: "/v1/system/pick-file", audience: "ui", effect: "read", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;

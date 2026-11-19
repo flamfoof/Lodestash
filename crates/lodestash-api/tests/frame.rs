@@ -355,6 +355,9 @@ impl lodestash_engine::ops::Desktop for FakeDesktop {
     fn pick_folder(&self, _: &str) -> Result<Option<PathBuf>, String> {
         Ok(None)
     }
+    fn pick_file(&self, _: &str, _: &[String]) -> Result<Option<PathBuf>, String> {
+        Ok(None)
+    }
     fn open_url(&self, url: &str) -> Result<(), String> {
         self.0.lock().unwrap().push(url.to_string());
         Ok(())

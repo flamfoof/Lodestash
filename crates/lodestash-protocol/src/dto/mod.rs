@@ -19,6 +19,7 @@ mod library;
 mod packages;
 mod projects;
 mod settings;
+mod sources;
 mod stats;
 mod tags;
 
@@ -52,6 +53,13 @@ pub use projects::{
 pub use settings::{
     AgentSettings, AppearanceSettings, CloudSettings, IdentifySettings, LibrarySettings,
     PreviewQuality, Settings, StorageSettings,
+};
+pub use sources::{
+    AddSourceArgs, CacheCandidate, CacheCandidates, DiscoverArgs, DiscoveredPackage,
+    DiscoveredPackages, ImportPackagesArgs, ImportSelection, PackDirNode, PackageArgs,
+    PackageKeepArgs, PackageOverview, PackagePinnedArgs, PackageRow, PackageTree, PickFileArgs,
+    PickedFile, SourceArgs, SourceExcludeArgs, SourceExcludeRow, SourceExcludes, SourceList,
+    SourceRow, SourceWatchArgs,
 };
 pub use stats::{
     DependencyEdge, DuplicateGroup, DuplicateGroups, DuplicatesArgs, LibraryStats, PackStat,

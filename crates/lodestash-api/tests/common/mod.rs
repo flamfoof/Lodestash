@@ -224,3 +224,29 @@ pub fn ui(
         None => b.body(Body::empty()).unwrap(),
     }
 }
+
+/// Write a `.unitypackage` at `path` holding `files` — `(guid, Assets/-relative pathname, bytes)`
+/// each — in the archive's own layout (`<guid>/asset`, `<guid>/pathname`, gzip'd tar).
+pub fn write_unitypackage(path: &Path, files: &[(&str, &str, &[u8])]) {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let gz = flate2::write::GzEncoder::new(
+        std::fs::File::create(path).unwrap(),
+        flate2::Compression::default(),
+    );
+    let mut tar = tar::Builder::new(gz);
+    for (guid, pathname, bytes) in files {
+        for (name, body) in [
+            (format!("{guid}/asset"), *bytes),
+            (format!("{guid}/pathname"), pathname.as_bytes()),
+        ] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(body.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            tar.append_data(&mut h, name, body).unwrap();
+        }
+    }
+    tar.into_inner().unwrap().finish().unwrap();
+}

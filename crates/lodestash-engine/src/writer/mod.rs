@@ -147,6 +147,13 @@ pub enum Op {
         /// extractable without re-scanning the archive.
         packs: Vec<DiscoveredPack>,
     },
+    /// [`Op::PersistScan`] for a caller that already holds the job the scan runs under
+    /// (`add_source`, `rescan_source`): the writer opens no job of its own, so the crawl and its
+    /// write are one record.
+    PersistScanFor {
+        batches: Vec<PersistBatch>,
+        packs: Vec<DiscoveredPack>,
+    },
     /// Import selected `.unitypackage`s as libraries (FEATURES §5.2): upsert the folder as one
     /// source, then per pack upsert the `package` row, record its manifest locators, mint the
     /// in-pack assets and pin it — one Library per pack, indexed in place, nothing copied.
@@ -1317,8 +1324,10 @@ fn writer_main(
                 if appraising {
                     pump.store(true, Ordering::Relaxed);
                 }
-                let source_set_changed =
-                    matches!(op, Op::PersistScan { .. } | Op::SetSourceWatch { .. });
+                let source_set_changed = matches!(
+                    op,
+                    Op::PersistScan { .. } | Op::PersistScanFor { .. } | Op::SetSourceWatch { .. }
+                );
                 let before = Stamp::of(&catalog);
                 let result = supervised(|| run(&mut catalog, op, origin, &ctx));
                 if appraising {
@@ -1749,13 +1758,19 @@ fn run(
         // Browse persistence (INGESTION §2): the crawl already captured each `.unitypackage`'s
         // manifest locators — upsert the `package` row + record them, so the pack appears on
         // Unity Assets and extracts surgically without re-reading the archive.
-        Op::PersistScan { batches, packs } => {
+        op @ (Op::PersistScan { .. } | Op::PersistScanFor { .. }) => {
+            // `PersistScanFor`'s caller holds the job the scan runs under; this opens none.
+            let (batches, packs, own_job) = match op {
+                Op::PersistScan { batches, packs } => (batches, packs, true),
+                Op::PersistScanFor { batches, packs } => (batches, packs, false),
+                _ => unreachable!("the arm matches only the two scan commands"),
+            };
             let changed = batches.iter().map(|b| b.records.len()).sum();
             let label = batches
                 .first()
                 .map(|b| format!("Import {}", b.name))
                 .unwrap_or_else(|| "Import".to_string());
-            let (_, job) = jobs.open(label, "import", false);
+            let job = own_job.then(|| jobs.open(label, "import", false).1);
             let result = (|| {
                 crate::persist::persist_scan(catalog, &batches)?;
                 for pack in packs {
@@ -1795,7 +1810,9 @@ fn run(
                     ..Default::default()
                 })
             })();
-            job.finish(ended(&result, changed, false));
+            if let Some(job) = job {
+                job.finish(ended(&result, changed, false));
+            }
             result
         }
 
@@ -1813,11 +1830,13 @@ fn run(
                     .map_err(|e| e.to_string())?;
                 let mut inserted = 0usize;
                 for pack in packs {
+                    // The pack's own name. This passed the *folder's* name until 2026-11-19, so
+                    // every pack imported from one folder was called after the folder.
                     let id = catalog
                         .upsert_package(
                             source_id,
                             &pack.abs_path,
-                            &name,
+                            &pack.name,
                             pack.publisher.as_deref(),
                             pack.category.as_deref(),
                         )

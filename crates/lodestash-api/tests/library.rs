@@ -770,6 +770,9 @@ async fn reveal_open_and_the_folder_dialog_go_through_the_shell() {
             self.0.lock().unwrap().push(format!("pick {title}"));
             Ok(Some(PathBuf::from("C:/Exports")))
         }
+        fn pick_file(&self, _: &str, _: &[String]) -> Result<Option<PathBuf>, String> {
+            Ok(None)
+        }
         fn open_url(&self, url: &str) -> Result<(), String> {
             self.0.lock().unwrap().push(format!("url {url}"));
             Ok(())

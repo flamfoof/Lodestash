@@ -1164,7 +1164,10 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 | Before a cloud run | `cloud_run_estimate` |
 | Trait quick-add, bulk tags | `tag_assets` / `untag_assets` (an agent's is `add_tag`) |
 | Similar in your hoard | `find_similar` |
-| Packages browse/extract | `list_packages`, `unpack_package` |
+| Packages browse/extract | `package_overview`, `package_tree`, `unpack_package`, `set_package_pinned`, `set_package_keep_cached` (an agent's list is `list_packages`) |
+| Unity Assets: import packs | `pick_folder`, `discover_packages` → `discovered_packages` → `import_packages`; `unity_cache_candidates`, `sync_unity_cache` |
+| Watched sources (Settings, onboarding) | `list_sources`, `add_source`, `rescan_source`, `refresh_source_health`, `set_source_watch`, `list_source_excludes` / `add_source_exclude` / `remove_source_exclude` |
+| Native dialogs | `pick_folder`, `pick_file` |
 | Stage / tray / import all | `stage_assets` (a set; an agent's is `stage_asset`), `staging_tray`, `unstage_assets`, `clear_stage`, `import_staged` |
 | Inspector Import | `import_to_project` |
 | Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project` |

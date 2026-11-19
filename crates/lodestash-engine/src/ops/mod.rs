@@ -26,7 +26,9 @@ mod frame;
 mod gate;
 mod identify;
 mod library;
+mod packages;
 mod projects;
+mod sources;
 mod stats;
 mod tags;
 #[cfg(test)]
@@ -73,6 +75,11 @@ pub(crate) struct Agents {
     recycle: RwLock<Option<Arc<dyn crate::recycle::RecycleBin>>>,
     /// The desktop's own actions — reveal, open, the folder dialog — when a shell attached them.
     desktop: RwLock<Option<Arc<dyn Desktop>>>,
+    /// What each folder's last pack discovery found, by folder (`packages.rs`). In memory, like
+    /// the jobs: a restart forgets it and the folder is searched again.
+    discovered: Mutex<std::collections::HashMap<String, packages::Discovery>>,
+    /// Where to look for a Unity Asset Store cache instead of where Unity keeps it.
+    unity_roots: Mutex<Option<Vec<std::path::PathBuf>>>,
 }
 
 /// What only a desktop shell can do for the person at the machine (v2 spec §6 "System
@@ -85,6 +92,13 @@ pub trait Desktop: Send + Sync {
     fn open(&self, path: &std::path::Path) -> Result<(), String>;
     /// The native folder dialog; `None` when the person cancelled.
     fn pick_folder(&self, title: &str) -> Result<Option<std::path::PathBuf>, String>;
+    /// The native file dialog, offering only files with one of `extensions` (no dot; empty: any
+    /// file); `None` when the person cancelled.
+    fn pick_file(
+        &self,
+        title: &str,
+        extensions: &[String],
+    ) -> Result<Option<std::path::PathBuf>, String>;
     /// Open `url` in the person's browser. The engine has already checked it
     /// ([`external_url`]): an absolute `http`/`https` URL with a host, no credentials, and no
     /// whitespace, quote or backslash — so it is one argument to whatever opens it.
@@ -104,6 +118,8 @@ impl Agents {
             query: RwLock::new(query.map(Arc::new)),
             recycle: RwLock::new(None),
             desktop: RwLock::new(None),
+            discovered: Mutex::default(),
+            unity_roots: Mutex::new(None),
         }
     }
 }
@@ -833,5 +849,111 @@ impl Operations for Engine {
 
     fn tag_graph(&self, _: &Caller, _: NoInput) -> Result<TagGraph, ApiError> {
         self.tag_graph()
+    }
+
+    // Sources, the Unity cache and packages (slice 5, `sources.rs`, `packages.rs`).
+
+    fn list_sources(&self, _: &Caller, _: NoInput) -> Result<SourceList, ApiError> {
+        self.sources()
+    }
+
+    fn add_source(&self, _: &Caller, input: AddSourceArgs) -> Result<JobStatus, ApiError> {
+        self.add_source(&input.path)
+    }
+
+    fn rescan_source(&self, _: &Caller, input: SourceArgs) -> Result<JobStatus, ApiError> {
+        self.rescan_source(input.source_id)
+    }
+
+    fn refresh_source_health(&self, _: &Caller, _: NoInput) -> Result<WriteAnswer, ApiError> {
+        self.refresh_sources()
+    }
+
+    fn set_source_watch(
+        &self,
+        _: &Caller,
+        input: SourceWatchArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.watch_source(input.source_id, input.watch)
+    }
+
+    fn list_source_excludes(
+        &self,
+        _: &Caller,
+        input: SourceArgs,
+    ) -> Result<SourceExcludes, ApiError> {
+        self.source_excludes(input.source_id)
+    }
+
+    fn add_source_exclude(
+        &self,
+        _: &Caller,
+        input: SourceExcludeArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.edit_source_exclude(input, true)
+    }
+
+    fn remove_source_exclude(
+        &self,
+        _: &Caller,
+        input: SourceExcludeArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.edit_source_exclude(input, false)
+    }
+
+    fn unity_cache_candidates(&self, _: &Caller, _: NoInput) -> Result<CacheCandidates, ApiError> {
+        self.unity_cache_candidates()
+    }
+
+    fn sync_unity_cache(&self, _: &Caller, _: NoInput) -> Result<JobStatus, ApiError> {
+        self.sync_unity_cache()
+    }
+
+    fn package_overview(&self, _: &Caller, _: NoInput) -> Result<PackageOverview, ApiError> {
+        self.package_overview()
+    }
+
+    fn package_tree(&self, _: &Caller, input: PackageArgs) -> Result<PackageTree, ApiError> {
+        self.package_tree(input.package_id)
+    }
+
+    fn set_package_pinned(
+        &self,
+        _: &Caller,
+        input: PackagePinnedArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.pin_package(input.package_id, input.pinned)
+    }
+
+    fn set_package_keep_cached(
+        &self,
+        _: &Caller,
+        input: PackageKeepArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.keep_package(input.package_id, input.keep)
+    }
+
+    fn discover_packages(&self, _: &Caller, input: DiscoverArgs) -> Result<JobStatus, ApiError> {
+        self.discover_packages(&input.path)
+    }
+
+    fn discovered_packages(
+        &self,
+        _: &Caller,
+        input: DiscoverArgs,
+    ) -> Result<DiscoveredPackages, ApiError> {
+        self.discovered_packages(&input.path)
+    }
+
+    fn import_packages(
+        &self,
+        _: &Caller,
+        input: ImportPackagesArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.import_packages(input)
+    }
+
+    fn pick_file(&self, _: &Caller, input: PickFileArgs) -> Result<PickedFile, ApiError> {
+        self.file_dialog(input)
     }
 }

@@ -64,6 +64,8 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
     assert_eq!(
         names(|o| o.audience == Audience::Ui),
         BTreeSet::from([
+            "add_source",
+            "add_source_exclude",
             "asset_detail",
             "asset_waveform",
             "clear_stage",
@@ -73,6 +75,8 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "create_collection",
             "delete_asset_files",
             "delete_collection",
+            "discover_packages",
+            "discovered_packages",
             "dismiss_config_recovered",
             "duplicate_groups",
             "get_settings",
@@ -80,29 +84,43 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "identify_backlog",
             "identify_progress",
             "ignore_link",
+            "import_packages",
             "library_counts",
             "library_stats",
             "list_jobs",
+            "list_source_excludes",
+            "list_sources",
             "list_traits",
             "open_asset",
             "open_external",
+            "package_overview",
+            "package_tree",
+            "pick_file",
             "pick_folder",
             "query_assets",
             "recent_ops",
             "redo",
+            "refresh_source_health",
+            "remove_source_exclude",
             "rename_collection",
+            "rescan_source",
             "restore_assets",
             "restore_link",
             "reveal_asset",
             "set_active_project",
             "set_confirmed",
             "set_favorite",
+            "set_package_keep_cached",
+            "set_package_pinned",
+            "set_source_watch",
             "stage_assets",
             "staging_tray",
+            "sync_unity_cache",
             "tag_assets",
             "tag_graph",
             "trash_assets",
             "undo",
+            "unity_cache_candidates",
             "unstage_assets",
             "untag_assets",
             "update_project",
@@ -132,7 +150,15 @@ fn effects_name_the_approval_gate_and_the_jobs() {
     );
     assert_eq!(
         names(|o| o.effect == Effect::Job),
-        BTreeSet::from(["identify_asset", "identify_backlog", "unpack_package"])
+        BTreeSet::from([
+            "add_source",
+            "discover_packages",
+            "identify_asset",
+            "identify_backlog",
+            "rescan_source",
+            "sync_unity_cache",
+            "unpack_package"
+        ])
     );
     for op in OPERATIONS {
         if op.method == HttpMethod::Get {

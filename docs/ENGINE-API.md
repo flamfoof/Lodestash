@@ -68,7 +68,9 @@ Every request, on all three, first passes the `Host`/`Origin` checks (item 4 bel
   ones — unless `LODESTASH_MODELS_DIR` names a folder (which also works on its own, to keep
   models elsewhere). So a test's result never depends on what the machine has installed
   (`lodestash_engine::models::models_root_from`). The ONNX Runtime library is a program file, not
-  profile data, and stays where it is.
+  profile data, and stays where it is. **So does the Unity Asset Store cache:** only the person's
+  own profile looks for one (`ASSETSTORE_CACHE_PATH`, then where Unity keeps it); any other
+  profile finds none (`unity_cache_candidates`, `sync_unity_cache`).
 
 Startup sequence:
 
@@ -243,6 +245,20 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `duplicate_groups` | `GET /v1/duplicates?kind=` | `kind` = `exact` (default: one content hash) \| `near` (perceptual hashes within 6 bits, over the first 4,000 hashed assets) → `{groups: [{key, kind, reason, size_bytes, keeper_id, cross_pack, assets}]}`. Members are full `AssetSummary`s, keeper first — the highest status, then the earliest indexed; the group that would free the most comes first. A review queue: nothing resolves itself, and a removed asset leaves its group |
 | `library_stats` | `GET /v1/library/stats` | the Stats overview over the live library: `total_assets`, `libraries`, `packs`, `bytes_total`, `triangles_total`, `duration_ms_total`, `models`, `identified`, `unidentified`, `by_type`, `by_pack` (the 12 heaviest packs **by id** — two packs that share a name are two rows — each `{package_id, name, count, bytes}`), `heaviest` (five `AssetSummary`s), `duplicate_groups` |
 | `tag_graph` | `GET /v1/library/tag-graph` | `{tags: [{id, namespace, value, count}], links: [{a, b, weight}], dependency_edges: [{from, to, kind}], asset_count, link_count, unidentified}` (UI-SPEC §8.2). A read that fails is an error, never an empty graph |
+| `list_sources` | `GET /v1/sources` | `{sources: [{id, name, kind, root_path, state, watch_enabled, asset_count, last_seen_at, last_scanned_at}]}` — `state` is `available`\|`paused`\|`unavailable` |
+| `add_source` / `rescan_source` | `POST /v1/sources` `{path}` / `POST /v1/sources/{source_id}/rescan` | `202` with a job (kind `scan`): the folder is walked on the job's own thread and its records handed to the writer — one record for the crawl and its write. Incremental (a file known at the same size and time is not re-hashed), and it honours the config's exclusions **and** the library's own (below). `path` must be an absolute folder (`422 invalid`); a folder with nothing indexable ends the job `error` and adds no library. Asking again while it runs answers the same job |
+| `refresh_source_health` | `POST /v1/sources/refresh` | re-derives every library's `state` from disk; a library whose folder is gone keeps every asset |
+| `set_source_watch` | `PUT /v1/sources/{source_id}/watch` | `{watch}`; the derived `state` is refreshed in the same call |
+| `list_source_excludes` / `add_source_exclude` / `remove_source_exclude` | `GET` / `POST` / `DELETE /v1/sources/{source_id}/excludes` | `{excludes: [{kind, value}]}`; a write takes `kind` (`folder`\|`asset`) and `value` (a path relative to the library's root; the DELETE takes them in the query). A scan skips what they name |
+| `unity_cache_candidates` | `GET /v1/unity-cache/candidates` | `{candidates: [{path, packs}]}` — Asset Store cache folders that exist and are not libraries yet; a look, never a crawl |
+| `sync_unity_cache` | `POST /v1/unity-cache/sync` | `202` with a `scan` job over every cache folder; `404` when there is none. Only the person's own profile looks where Unity keeps its cache — a process under a `LODESTASH_*` override looks nowhere (§1) |
+| `package_overview` | `GET /v1/packages/overview` | `{packages: [{id, name, publisher, category, count, unidentified, bytes, triangles, by_type, pinned, keep_cached, package_path, archive_present, extracted}]}` — counts are of the assets in the catalog. (`list_packages` stays the agents' shape) |
+| `package_tree` | `GET /v1/packages/{package_id}/tree` | `{folders: [{path, name, depth, direct, recursive, has_children}]}` |
+| `set_package_pinned` / `set_package_keep_cached` | `PUT /v1/packages/{package_id}/pinned` / `…/keep-cached` | `{pinned}` / `{keep}` |
+| `discover_packages` | `POST /v1/packages/discover` | `{path}` → `202` with a job (kind `discover`) that reads every `.unitypackage` under the folder. Nothing is written to the catalog; what it found, manifest locators included, is kept by the engine for this session |
+| `discovered_packages` | `GET /v1/packages/discovered?path=` | `{path, packages: [{group, publisher, name, abs_path, size_bytes, version, assets, category, duplicate_of}]}` from that folder's last finished discovery; `404` when it has not been searched |
+| `import_packages` | `POST /v1/packages/import` | `{path, packs: [{abs_path, name?, publisher?, category?}]}` — the named packs become pinned libraries in place (nothing copied or unpacked). Packs are named by archive path and their locators come from the engine's own discovery: a folder not searched, or a pack that search did not find, is `409 conflict` |
+| `pick_file` | `POST /v1/system/pick-file` | `{title?, extensions?}` → `{path}` (`null`: cancelled); the native file dialog, owned by the app's window; `extensions` are letters and digits, no dot |
 | `delete_collection` | `DELETE /v1/collections/{collection_id}` | the collection and its memberships; assets untouched; an unknown id is `404`, a staging tray `422`; not undoable |
 | `ignore_link` / `restore_link` | `POST /v1/links/{link_id}/ignore` / `…/restore` | one dependency edge |
 | `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |

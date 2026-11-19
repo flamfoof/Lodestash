@@ -61,6 +61,14 @@ pub fn models_root_from(
 const NO_MODELS_DIR: &str = "there is no models folder: this profile is not the app's own and \
                              LODESTASH_MODELS_DIR names none";
 
+/// Is this process on another profile than the person's app — pointed at another catalog,
+/// config or cache by an override?
+pub(crate) fn profile_overridden() -> bool {
+    PROFILE_ENVS
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+}
+
 /// [`models_root_from`] for this process.
 pub fn models_root() -> Option<PathBuf> {
     models_root_from(|name| std::env::var_os(name), dirs::data_dir())
