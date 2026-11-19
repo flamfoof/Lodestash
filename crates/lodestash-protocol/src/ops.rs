@@ -81,6 +81,8 @@ json_answers!(
     PackageTree,
     DiscoveredPackages,
     PickedFile,
+    TaxonomyList,
+    TaxonomyDetail,
 );
 
 /// Who an operation is for.
@@ -458,6 +460,33 @@ operations! {
         "Import discovered packs as libraries, in place: nothing is copied or unpacked.";
     pick_file: POST "/v1/system/pick-file" (PickFileArgs) -> PickedFile, Ui, Read,
         "The native file dialog, on the person's screen.";
+
+    upsert_trait: POST "/v1/traits" (UpsertTraitArgs) -> WriteAnswer, Ui, Write,
+        "Create a trait, or promote a tag already in use to one.";
+    demote_trait: POST "/v1/traits/{trait_id}/demote" (TraitArgs) -> WriteAnswer, Ui, Write,
+        "Make a trait a plain tag again; assets keep it.";
+    update_trait: PUT "/v1/traits/{trait_id}" (UpdateTraitArgs) -> WriteAnswer, Ui, Write,
+        "Change a trait's teaching, colour or icon — only what is named.";
+    list_taxonomies: GET "/v1/taxonomies" (NoInput) -> TaxonomyList, Ui, Read,
+        "The mapping libraries, active first.";
+    get_taxonomy: GET "/v1/taxonomies/{taxonomy_id}" (TaxonomyArgs) -> TaxonomyDetail, Ui, Read,
+        "One mapping library with its categories and rules.";
+    create_taxonomy: POST "/v1/taxonomies" (CreateTaxonomyArgs) -> WriteAnswer, Ui, Write,
+        "Create an empty mapping library.";
+    set_active_taxonomy: POST "/v1/taxonomies/{taxonomy_id}/activate" (TaxonomyArgs) -> WriteAnswer, Ui, Write,
+        "Make a mapping library the active one.";
+    delete_taxonomy: DELETE "/v1/taxonomies/{taxonomy_id}" (TaxonomyArgs) -> WriteAnswer, Ui, Write,
+        "Delete a mapping library with its categories, rules and the assignments they made.";
+    add_category: POST "/v1/taxonomies/{taxonomy_id}/categories" (AddCategoryArgs) -> WriteAnswer, Ui, Write,
+        "Add a category to a mapping library, under a parent or at the top.";
+    rename_category: PUT "/v1/categories/{category_id}" (RenameCategoryArgs) -> WriteAnswer, Ui, Write,
+        "Rename a category; the paths under it follow.";
+    delete_category: DELETE "/v1/categories/{category_id}" (CategoryArgs) -> WriteAnswer, Ui, Write,
+        "Delete a category and everything under it.";
+    add_rule: POST "/v1/taxonomies/{taxonomy_id}/rules" (AddRuleArgs) -> WriteAnswer, Ui, Write,
+        "Add a mapping rule to a mapping library.";
+    delete_rule: DELETE "/v1/rules/{rule_id}" (RuleArgs) -> WriteAnswer, Ui, Write,
+        "Delete a mapping rule.";
 }
 
 #[cfg(test)]

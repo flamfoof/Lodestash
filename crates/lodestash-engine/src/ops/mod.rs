@@ -26,6 +26,7 @@ mod frame;
 mod gate;
 mod identify;
 mod library;
+mod mapping;
 mod packages;
 mod projects;
 mod sources;
@@ -955,5 +956,71 @@ impl Operations for Engine {
 
     fn pick_file(&self, _: &Caller, input: PickFileArgs) -> Result<PickedFile, ApiError> {
         self.file_dialog(input)
+    }
+
+    // Traits and Mapping (slice 6a, `mapping.rs`).
+
+    fn upsert_trait(&self, _: &Caller, input: UpsertTraitArgs) -> Result<WriteAnswer, ApiError> {
+        self.upsert_trait(input)
+    }
+
+    fn demote_trait(&self, _: &Caller, input: TraitArgs) -> Result<WriteAnswer, ApiError> {
+        self.demote_trait(input.trait_id)
+    }
+
+    fn update_trait(&self, _: &Caller, input: UpdateTraitArgs) -> Result<WriteAnswer, ApiError> {
+        self.update_trait(input)
+    }
+
+    fn list_taxonomies(&self, _: &Caller, _: NoInput) -> Result<TaxonomyList, ApiError> {
+        self.taxonomies()
+    }
+
+    fn get_taxonomy(&self, _: &Caller, input: TaxonomyArgs) -> Result<TaxonomyDetail, ApiError> {
+        self.taxonomy_detail(input.taxonomy_id)
+    }
+
+    fn create_taxonomy(
+        &self,
+        _: &Caller,
+        input: CreateTaxonomyArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.create_taxonomy(input)
+    }
+
+    fn set_active_taxonomy(
+        &self,
+        _: &Caller,
+        input: TaxonomyArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.activate_taxonomy(input.taxonomy_id)
+    }
+
+    fn delete_taxonomy(&self, _: &Caller, input: TaxonomyArgs) -> Result<WriteAnswer, ApiError> {
+        self.delete_taxonomy(input.taxonomy_id)
+    }
+
+    fn add_category(&self, _: &Caller, input: AddCategoryArgs) -> Result<WriteAnswer, ApiError> {
+        self.add_category(input)
+    }
+
+    fn rename_category(
+        &self,
+        _: &Caller,
+        input: RenameCategoryArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.rename_category(input)
+    }
+
+    fn delete_category(&self, _: &Caller, input: CategoryArgs) -> Result<WriteAnswer, ApiError> {
+        self.delete_category(input.category_id)
+    }
+
+    fn add_rule(&self, _: &Caller, input: AddRuleArgs) -> Result<WriteAnswer, ApiError> {
+        self.add_rule(input)
+    }
+
+    fn delete_rule(&self, _: &Caller, input: RuleArgs) -> Result<WriteAnswer, ApiError> {
+        self.delete_rule(input.rule_id)
     }
 }

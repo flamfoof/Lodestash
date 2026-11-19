@@ -609,22 +609,30 @@ impl Engine {
             }
             .to_string()
         };
-        Ok(Traits {
-            traits: rows
-                .into_iter()
-                .filter(|r| r.is_trait)
-                .map(|r| TraitDef {
-                    id: r.id,
-                    scope: scope(r.scope.as_deref()),
-                    name: r.value,
-                    namespace: r.namespace,
-                    usage: r.usage_note.unwrap_or_default(),
-                    color: r.color,
-                    icon: r.icon,
-                    count: r.usage_count,
-                })
-                .collect(),
-        })
+        let (mut traits, mut tags) = (Vec::new(), Vec::new());
+        for r in rows {
+            let is_trait = r.is_trait;
+            let row = TraitDef {
+                id: r.id,
+                scope: scope(r.scope.as_deref()),
+                name: r.value,
+                namespace: r.namespace,
+                usage: r.usage_note.unwrap_or_default(),
+                color: r.color,
+                icon: r.icon,
+                count: r.usage_count,
+                manual_count: r.manual_count,
+                ai_count: r.ai_count,
+                teach: r.teach,
+            };
+            if is_trait {
+                traits.push(row);
+            } else if row.count > 0 {
+                tags.push(row);
+            }
+        }
+        tags.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
+        Ok(Traits { traits, tags })
     }
 
     /// `set_favorite`.

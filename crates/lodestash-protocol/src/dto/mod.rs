@@ -16,6 +16,7 @@ mod discovery;
 mod frame;
 mod identify;
 mod library;
+mod mapping;
 mod packages;
 mod projects;
 mod settings;
@@ -44,6 +45,11 @@ pub use library::{
     License, LinkArgs, OpArgs, PackageRef, PickFolderArgs, PickedFolder, ProjectRef,
     QueryAssetsArgs, SetFavoriteArgs, StagingTray, TagAssetsArgs, TraitDef, Traits,
     UpdateProjectArgs, Waveform, WaveformArgs, WriteAnswer,
+};
+pub use mapping::{
+    AddCategoryArgs, AddRuleArgs, CategoryArgs, CategoryRow, CreateTaxonomyArgs,
+    RenameCategoryArgs, RuleArgs, RuleRow, TaxonomyArgs, TaxonomyDetail, TaxonomyList, TaxonomyRow,
+    TraitArgs, UpdateTraitArgs, UpsertTraitArgs,
 };
 pub use packages::{ExportArgs, UnpackArgs};
 pub use projects::{

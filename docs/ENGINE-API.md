@@ -230,7 +230,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `asset_waveform` | `GET /v1/assets/{id}/waveform?bars=` | a sound's normalised peaks and duration |
 | `recent_ops` | `GET /v1/history?limit=` | `{undo, redo}` — op ids, kinds, times |
 | `get_settings` / `update_settings` | `GET` / `PUT /v1/settings` | the `Settings` DTO; the PUT answers what is stored |
-| `list_traits` | `GET /v1/traits` | the trait vocabulary (name, scope, usage, colour, icon, count) |
+| `list_traits` | `GET /v1/traits` | `{traits, tags}` — the trait vocabulary (name, namespace, scope, usage, colour, icon, `count`, `manual_count`, `ai_count`, `teach`), and under `tags` the tags in use that are not traits (what **promote** offers), most used first |
 | `set_favorite` | `POST /v1/assets/favorite` | `{asset_ids, on}` |
 | `trash_assets` / `restore_assets` | `POST /v1/assets/trash` / `…/restore` | the UI's **Remove** / **Restore** (ADR-0027); undoable |
 | `delete_asset_files` | `POST /v1/assets/delete-files` | the UI's **Delete**: `{asset_ids, confirmed_paths}` → each file to the recycle bin, never unlinked; per file `deleted`/`refused`/`failed` with the reason; not undoable; never an agent operation (ADR-0027, DATA-MODEL §9) |
@@ -259,6 +259,15 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `discovered_packages` | `GET /v1/packages/discovered?path=` | `{path, packages: [{group, publisher, name, abs_path, size_bytes, version, assets, category, duplicate_of}]}` from that folder's last finished discovery; `404` when it has not been searched |
 | `import_packages` | `POST /v1/packages/import` | `{path, packs: [{abs_path, name?, publisher?, category?}]}` — the named packs become pinned libraries in place (nothing copied or unpacked). Packs are named by archive path and their locators come from the engine's own discovery: a folder not searched, or a pack that search did not find, is `409 conflict` |
 | `pick_file` | `POST /v1/system/pick-file` | `{title?, extensions?}` → `{path}` (`null`: cancelled); the native file dialog, owned by the app's window; `extensions` are letters and digits, no dot |
+| `upsert_trait` | `POST /v1/traits` | `{namespace?, value, scope?, usage?, teach?}` — creates a trait, or promotes a tag already in use (it keeps its assignments). `scope` is `any`\|`model`\|`sound`\|`image` |
+| `update_trait` | `PUT /v1/traits/{trait_id}` | `{teach?, color?, icon?}` — only what is named; `""` clears a colour or icon. A colour is one of the six palette tokens or `#RRGGBB` (`422` otherwise: it is drawn into CSS) |
+| `demote_trait` | `POST /v1/traits/{trait_id}/demote` | back to a plain tag; assets keep it |
+| `list_taxonomies` / `get_taxonomy` | `GET /v1/taxonomies` / `GET /v1/taxonomies/{taxonomy_id}` | the mapping libraries (active first); one with its `categories` (`{id, label, path}`, by path) and its `rules` (`{id, category_id, category_path, match_type, pattern, priority, enabled}`, in the order they run) |
+| `create_taxonomy` | `POST /v1/taxonomies` | `{name, activate?}`; a name is 1–80 characters and unique ignoring case |
+| `set_active_taxonomy` / `delete_taxonomy` | `POST /v1/taxonomies/{taxonomy_id}/activate` / `DELETE /v1/taxonomies/{taxonomy_id}` | deleting takes its categories, rules and the assignments they made |
+| `add_category` | `POST /v1/taxonomies/{taxonomy_id}/categories` | `{parent_id?, label}` — the path is the parent's plus the label, composed by the engine (a label has no `/`); a path already there is `409` |
+| `rename_category` / `delete_category` | `PUT` / `DELETE /v1/categories/{category_id}` | `{label}` — the paths under it follow; deleting takes its subtree |
+| `add_rule` / `delete_rule` | `POST /v1/taxonomies/{taxonomy_id}/rules` / `DELETE /v1/rules/{rule_id}` | `{category_id, match_type, pattern, priority?}` — `match_type` is `exact_tag`\|`alias`\|`media_type`\|`glob_path`\|`regex`\|`embedding_knn`, `priority` defaults to 100 (lower runs first). Deleting a rule removes the assignments it made; a pinned one stays. Apply with `apply_mapping` |
 | `delete_collection` | `DELETE /v1/collections/{collection_id}` | the collection and its memberships; assets untouched; an unknown id is `404`, a staging tray `422`; not undoable |
 | `ignore_link` / `restore_link` | `POST /v1/links/{link_id}/ignore` / `…/restore` | one dependency edge |
 | `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |

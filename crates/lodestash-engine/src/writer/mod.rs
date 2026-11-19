@@ -229,6 +229,11 @@ pub enum Op {
     DeleteTaxonomy {
         id: i64,
     },
+    /// Create an empty taxonomy (UI-SPEC §9.2); `activate` makes it the single active one.
+    CreateTaxonomy {
+        name: String,
+        activate: bool,
+    },
     /// Add a mapping rule to a taxonomy (UI-SPEC §9.2). `match_type` is one of
     /// `MAPPING_MATCH_TYPES`; `priority` lower wins.
     AddRule {
@@ -2017,6 +2022,14 @@ fn run(
 
         Op::DeleteRule { rule_id } => catalog
             .delete_rule(rule_id)
+            .map(|_| WriteResult {
+                changed: 1,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
+
+        Op::CreateTaxonomy { name, activate } => catalog
+            .create_taxonomy(&name, activate)
             .map(|_| WriteResult {
                 changed: 1,
                 ..Default::default()

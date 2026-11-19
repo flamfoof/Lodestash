@@ -1168,6 +1168,8 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 | Unity Assets: import packs | `pick_folder`, `discover_packages` → `discovered_packages` → `import_packages`; `unity_cache_candidates`, `sync_unity_cache` |
 | Watched sources (Settings, onboarding) | `list_sources`, `add_source`, `rescan_source`, `refresh_source_health`, `set_source_watch`, `list_source_excludes` / `add_source_exclude` / `remove_source_exclude` |
 | Native dialogs | `pick_folder`, `pick_file` |
+| Traits tab | `list_traits`, `upsert_trait`, `update_trait`, `demote_trait` |
+| Mapping tab | `list_taxonomies`, `get_taxonomy`, `create_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`, `add_category`, `rename_category`, `delete_category`, `add_rule`, `delete_rule`, `apply_mapping` |
 | Stage / tray / import all | `stage_assets` (a set; an agent's is `stage_asset`), `staging_tray`, `unstage_assets`, `clear_stage`, `import_staged` |
 | Inspector Import | `import_to_project` |
 | Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project` |

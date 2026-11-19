@@ -3588,6 +3588,11 @@
           "TraitDef": {
             "description": "A trait from the person's vocabulary (UI-SPEC §9.1).",
             "properties": {
+              "ai_count": {
+                "default": 0,
+                "format": "int64",
+                "type": "integer"
+              },
               "color": {
                 "description": "A palette token name or `#RRGGBB`; `null` for the default.",
                 "type": [
@@ -3610,6 +3615,12 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "manual_count": {
+                "default": 0,
+                "description": "Of those, how many a person tagged and how many a model did. (Optional in the schema, as\nthe fields below are, so a shape built before they existed still fits; always sent.)",
+                "format": "int64",
+                "type": "integer"
+              },
               "name": {
                 "type": "string"
               },
@@ -3619,6 +3630,11 @@
               "scope": {
                 "description": "any | model | sound | image.",
                 "type": "string"
+              },
+              "teach": {
+                "default": false,
+                "description": "Taught to the identifier, rather than merely observed.",
+                "type": "boolean"
               },
               "usage": {
                 "description": "The note the identifier is taught with; `\"\"` when none.",
@@ -3639,6 +3655,14 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "`list_traits`.",
         "properties": {
+          "tags": {
+            "default": [],
+            "description": "The rest of the vocabulary: tags in use that are not traits — what **promote** offers\n(`upsert_trait` with the tag's namespace and name). Most used first.",
+            "items": {
+              "$ref": "#/$defs/TraitDef"
+            },
+            "type": "array"
+          },
           "traits": {
             "items": {
               "$ref": "#/$defs/TraitDef"
@@ -8227,6 +8251,922 @@
       },
       "path": "/v1/system/pick-file",
       "summary": "The native file dialog, on the person's screen."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`upsert_trait` — create a trait, or promote a tag that is already in use (it keeps every\nassignment and gains first-class status).",
+        "properties": {
+          "namespace": {
+            "default": "free",
+            "description": "Namespace (default \"free\").",
+            "type": "string"
+          },
+          "scope": {
+            "description": "any (default) | model | sound | image — the kinds of asset it applies to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "teach": {
+            "default": false,
+            "description": "Teach it to the identifier (default false).",
+            "type": "boolean"
+          },
+          "usage": {
+            "description": "The note the identifier is taught with.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "The trait's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "UpsertTraitArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "upsert_trait",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/traits",
+      "summary": "Create a trait, or promote a tag already in use to one."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One trait by id — `demote_trait`.",
+        "properties": {
+          "trait_id": {
+            "description": "A `list_traits` id.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trait_id"
+        ],
+        "title": "TraitArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "demote_trait",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/traits/{trait_id}/demote",
+      "summary": "Make a trait a plain tag again; assets keep it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`update_trait` — only the fields named change.",
+        "properties": {
+          "color": {
+            "description": "A palette token name or `#RRGGBB`; `\"\"` clears it; absent leaves it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "description": "An icon id; `\"\"` clears it; absent leaves it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "teach": {
+            "description": "Teach it to the identifier, or pause that.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "trait_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trait_id"
+        ],
+        "title": "UpdateTraitArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "update_trait",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/traits/{trait_id}",
+      "summary": "Change a trait's teaching, colour or icon — only what is named."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_taxonomies",
+      "output": {
+        "$defs": {
+          "TaxonomyRow": {
+            "description": "One taxonomy (mapping library).",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "is_active": {
+                "description": "The one `apply_mapping` and the inspector use.",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "description": "Bumped whenever its categories or rules change.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "version",
+              "is_active"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_taxonomies` — active first.",
+        "properties": {
+          "taxonomies": {
+            "items": {
+              "$ref": "#/$defs/TaxonomyRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "taxonomies"
+        ],
+        "title": "TaxonomyList",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies",
+      "summary": "The mapping libraries, active first."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One taxonomy by id — `get_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`.",
+        "properties": {
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id"
+        ],
+        "title": "TaxonomyArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get_taxonomy",
+      "output": {
+        "$defs": {
+          "CategoryRow": {
+            "description": "One category of a taxonomy.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "label": {
+                "description": "What the row reads.",
+                "type": "string"
+              },
+              "path": {
+                "description": "The whole chain, `/`-separated: `Environment/Foliage/Trees`. Unique in its taxonomy.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "path"
+            ],
+            "type": "object"
+          },
+          "RuleRow": {
+            "description": "One mapping rule: assets it matches are assigned its category.",
+            "properties": {
+              "category_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "category_path": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "match_type": {
+                "description": "exact_tag | alias | media_type | glob_path | regex | embedding_knn.",
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              },
+              "priority": {
+                "description": "Lower runs first; the first rule to match an asset claims it.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "category_id",
+              "category_path",
+              "match_type",
+              "pattern",
+              "priority",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          "TaxonomyRow": {
+            "description": "One taxonomy (mapping library).",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "is_active": {
+                "description": "The one `apply_mapping` and the inspector use.",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "description": "Bumped whenever its categories or rules change.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "version",
+              "is_active"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`get_taxonomy` — one taxonomy with its categories (by path) and its rules (in the order they\nrun).",
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/$defs/CategoryRow"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/$defs/RuleRow"
+            },
+            "type": "array"
+          },
+          "taxonomy": {
+            "$ref": "#/$defs/TaxonomyRow"
+          }
+        },
+        "required": [
+          "taxonomy",
+          "categories",
+          "rules"
+        ],
+        "title": "TaxonomyDetail",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}",
+      "summary": "One mapping library with its categories and rules."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`create_taxonomy`.",
+        "properties": {
+          "activate": {
+            "default": false,
+            "description": "Make it the active one (default false).",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "1–80 characters once trimmed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateTaxonomyArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "create_taxonomy",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies",
+      "summary": "Create an empty mapping library."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One taxonomy by id — `get_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`.",
+        "properties": {
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id"
+        ],
+        "title": "TaxonomyArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "set_active_taxonomy",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}/activate",
+      "summary": "Make a mapping library the active one."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One taxonomy by id — `get_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`.",
+        "properties": {
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id"
+        ],
+        "title": "TaxonomyArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete_taxonomy",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}",
+      "summary": "Delete a mapping library with its categories, rules and the assignments they made."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`add_category`.",
+        "properties": {
+          "label": {
+            "description": "1–80 characters once trimmed, with no `/`. Its path is the parent's path plus this.",
+            "type": "string"
+          },
+          "parent_id": {
+            "description": "The category it nests under; absent: a top-level category.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id",
+          "label"
+        ],
+        "title": "AddCategoryArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add_category",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}/categories",
+      "summary": "Add a category to a mapping library, under a parent or at the top."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`rename_category`.",
+        "properties": {
+          "category_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "description": "As `add_category`'s. The paths of everything under it follow.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category_id",
+          "label"
+        ],
+        "title": "RenameCategoryArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "rename_category",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/categories/{category_id}",
+      "summary": "Rename a category; the paths under it follow."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One category by id — `delete_category`.",
+        "properties": {
+          "category_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category_id"
+        ],
+        "title": "CategoryArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete_category",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/categories/{category_id}",
+      "summary": "Delete a category and everything under it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`add_rule`.",
+        "properties": {
+          "category_id": {
+            "description": "A category of that taxonomy.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "match_type": {
+            "description": "exact_tag | alias | media_type | glob_path | regex | embedding_knn.",
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "priority": {
+            "description": "Lower runs first (default 100).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id",
+          "category_id",
+          "match_type",
+          "pattern"
+        ],
+        "title": "AddRuleArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add_rule",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}/rules",
+      "summary": "Add a mapping rule to a mapping library."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One rule by id — `delete_rule`.",
+        "properties": {
+          "rule_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule_id"
+        ],
+        "title": "RuleArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete_rule",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/rules/{rule_id}",
+      "summary": "Delete a mapping rule."
     }
   ],
   "title": "Lodestash protocol"

@@ -287,12 +287,25 @@ pub struct TraitDef {
     pub icon: Option<String>,
     /// Live assets carrying it.
     pub count: i64,
+    /// Of those, how many a person tagged and how many a model did. (Optional in the schema, as
+    /// the fields below are, so a shape built before they existed still fits; always sent.)
+    #[serde(default)]
+    pub manual_count: i64,
+    #[serde(default)]
+    pub ai_count: i64,
+    /// Taught to the identifier, rather than merely observed.
+    #[serde(default)]
+    pub teach: bool,
 }
 
 /// `list_traits`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Traits {
     pub traits: Vec<TraitDef>,
+    /// The rest of the vocabulary: tags in use that are not traits — what **promote** offers
+    /// (`upsert_trait` with the tag's namespace and name). Most used first.
+    #[serde(default)]
+    pub tags: Vec<TraitDef>,
 }
 
 /// The import closure of the staging tray: what importing it would copy.

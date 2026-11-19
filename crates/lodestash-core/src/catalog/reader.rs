@@ -150,6 +150,7 @@ reads! {
     fn list_rules(&self, taxonomy_id: i64) -> Result<Vec<MappingRuleRow>>;
     fn list_source_excludes(&self, source_id: i64) -> Result<Vec<SourceExclude>>;
     fn list_taxonomies(&self) -> Result<Vec<TaxonomyRow>>;
+    fn list_categories(&self, taxonomy_id: i64) -> Result<Vec<(i64, String, String)>>;
     fn recent_ops(&self, limit: usize) -> Result<Vec<OpLogRow>>;
     fn redo_candidates(&self, limit: usize) -> Result<Vec<OpLogRow>>;
     fn related_assets(&self, asset_id: i64) -> Result<Vec<RelatedAsset>>;

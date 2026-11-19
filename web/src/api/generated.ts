@@ -18,6 +18,27 @@ export interface AckRequest {
   request_id: string;
 }
 
+/** `add_category`. */
+export interface AddCategoryArgs {
+  /** 1–80 characters once trimmed, with no `/`. Its path is the parent's path plus this. */
+  label: string;
+  /** The category it nests under; absent: a top-level category. */
+  parent_id?: number | null;
+  taxonomy_id: number;
+}
+
+/** `add_rule`. */
+export interface AddRuleArgs {
+  /** A category of that taxonomy. */
+  category_id: number;
+  /** exact_tag | alias | media_type | glob_path | regex | embedding_knn. */
+  match_type: string;
+  pattern: string;
+  /** Lower runs first (default 100). */
+  priority?: number | null;
+  taxonomy_id: number;
+}
+
 /** `add_source`. */
 export interface AddSourceArgs {
   /** An absolute folder path (what `pick_folder` answers). */
@@ -205,6 +226,20 @@ export interface CacheCandidates {
   candidates: CacheCandidate[];
 }
 
+/** One category by id — `delete_category`. */
+export interface CategoryArgs {
+  category_id: number;
+}
+
+/** One category of a taxonomy. */
+export interface CategoryRow {
+  id: number;
+  /** What the row reads. */
+  label: string;
+  /** The whole chain, `/`-separated: `Environment/Foliage/Trees`. Unique in its taxonomy. */
+  path: string;
+}
+
 /** The import closure of the staging tray: what importing it would copy. */
 export interface Closure {
   /** Assets the import would copy — the staged ones and their dependencies. */
@@ -290,6 +325,14 @@ export interface CollectionThumb {
 /** `create_collection`. */
 export interface CreateCollectionArgs {
   /** 1–80 characters once trimmed; not the name of another collection (case is ignored). */
+  name: string;
+}
+
+/** `create_taxonomy`. */
+export interface CreateTaxonomyArgs {
+  /** Make it the active one (default false). */
+  activate?: boolean;
+  /** 1–80 characters once trimmed. */
   name: string;
 }
 
@@ -921,11 +964,36 @@ export interface RegisterProjectArgs {
   unity_version?: string | null;
 }
 
+/** `rename_category`. */
+export interface RenameCategoryArgs {
+  category_id: number;
+  /** As `add_category`'s. The paths of everything under it follow. */
+  label: string;
+}
+
 /** `rename_collection`. */
 export interface RenameCollectionArgs {
   collection_id: number;
   /** As `create_collection`'s. */
   name: string;
+}
+
+/** One rule by id — `delete_rule`. */
+export interface RuleArgs {
+  rule_id: number;
+}
+
+/** One mapping rule: assets it matches are assigned its category. */
+export interface RuleRow {
+  category_id: number;
+  category_path: string;
+  enabled: boolean;
+  id: number;
+  /** exact_tag | alias | media_type | glob_path | regex | embedding_knn. */
+  match_type: string;
+  pattern: string;
+  /** Lower runs first; the first rule to match an asset claims it. */
+  priority: number;
 }
 
 /** `search_assets` and `semantic_search` — the text, a limit and the §8.1 scope. */
@@ -1234,24 +1302,73 @@ export interface TagsArgs {
   prefix?: string | null;
 }
 
+/** One taxonomy by id — `get_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`. */
+export interface TaxonomyArgs {
+  taxonomy_id: number;
+}
+
+/**
+ * `get_taxonomy` — one taxonomy with its categories (by path) and its rules (in the order they
+ * run).
+ */
+export interface TaxonomyDetail {
+  categories: CategoryRow[];
+  rules: RuleRow[];
+  taxonomy: TaxonomyRow;
+}
+
+/** `list_taxonomies` — active first. */
+export interface TaxonomyList {
+  taxonomies: TaxonomyRow[];
+}
+
+/** One taxonomy (mapping library). */
+export interface TaxonomyRow {
+  id: number;
+  /** The one `apply_mapping` and the inspector use. */
+  is_active: boolean;
+  name: string;
+  /** Bumped whenever its categories or rules change. */
+  version: number;
+}
+
+/** One trait by id — `demote_trait`. */
+export interface TraitArgs {
+  /** A `list_traits` id. */
+  trait_id: number;
+}
+
 /** A trait from the person's vocabulary (UI-SPEC §9.1). */
 export interface TraitDef {
+  ai_count?: number;
   /** A palette token name or `#RRGGBB`; `null` for the default. */
   color?: string | null;
   /** Live assets carrying it. */
   count: number;
   icon?: string | null;
   id: number;
+  /**
+   * Of those, how many a person tagged and how many a model did. (Optional in the schema, as
+   * the fields below are, so a shape built before they existed still fits; always sent.)
+   */
+  manual_count?: number;
   name: string;
   namespace: string;
   /** any | model | sound | image. */
   scope: string;
+  /** Taught to the identifier, rather than merely observed. */
+  teach?: boolean;
   /** The note the identifier is taught with; `""` when none. */
   usage: string;
 }
 
 /** `list_traits`. */
 export interface Traits {
+  /**
+   * The rest of the vocabulary: tags in use that are not traits — what **promote** offers
+   * (`upsert_trait` with the tag's namespace and name). Most used first.
+   */
+  tags?: TraitDef[];
   traits: TraitDef[];
 }
 
@@ -1310,6 +1427,34 @@ export interface UpdateProjectArgs {
   /** A plain relative path under `Assets/`; `""` clears it; absent leaves it. */
   dest_subfolder?: string | null;
   project_id: number;
+}
+
+/** `update_trait` — only the fields named change. */
+export interface UpdateTraitArgs {
+  /** A palette token name or `#RRGGBB`; `""` clears it; absent leaves it. */
+  color?: string | null;
+  /** An icon id; `""` clears it; absent leaves it. */
+  icon?: string | null;
+  /** Teach it to the identifier, or pause that. */
+  teach?: boolean | null;
+  trait_id: number;
+}
+
+/**
+ * `upsert_trait` — create a trait, or promote a tag that is already in use (it keeps every
+ * assignment and gains first-class status).
+ */
+export interface UpsertTraitArgs {
+  /** Namespace (default "free"). */
+  namespace?: string;
+  /** any (default) | model | sound | image — the kinds of asset it applies to. */
+  scope?: string | null;
+  /** Teach it to the identifier (default false). */
+  teach?: boolean;
+  /** The note the identifier is taught with. */
+  usage?: string | null;
+  /** The trait's name. */
+  value: string;
 }
 
 /** A sound's waveform: normalised peaks, loudest 1. */
@@ -1529,6 +1674,32 @@ export interface Operations {
   import_packages: { input: ImportPackagesArgs; output: WriteAnswer };
   /** The native file dialog, on the person's screen. */
   pick_file: { input: PickFileArgs; output: PickedFile };
+  /** Create a trait, or promote a tag already in use to one. */
+  upsert_trait: { input: UpsertTraitArgs; output: WriteAnswer };
+  /** Make a trait a plain tag again; assets keep it. */
+  demote_trait: { input: TraitArgs; output: WriteAnswer };
+  /** Change a trait's teaching, colour or icon — only what is named. */
+  update_trait: { input: UpdateTraitArgs; output: WriteAnswer };
+  /** The mapping libraries, active first. */
+  list_taxonomies: { input: NoInput; output: TaxonomyList };
+  /** One mapping library with its categories and rules. */
+  get_taxonomy: { input: TaxonomyArgs; output: TaxonomyDetail };
+  /** Create an empty mapping library. */
+  create_taxonomy: { input: CreateTaxonomyArgs; output: WriteAnswer };
+  /** Make a mapping library the active one. */
+  set_active_taxonomy: { input: TaxonomyArgs; output: WriteAnswer };
+  /** Delete a mapping library with its categories, rules and the assignments they made. */
+  delete_taxonomy: { input: TaxonomyArgs; output: WriteAnswer };
+  /** Add a category to a mapping library, under a parent or at the top. */
+  add_category: { input: AddCategoryArgs; output: WriteAnswer };
+  /** Rename a category; the paths under it follow. */
+  rename_category: { input: RenameCategoryArgs; output: WriteAnswer };
+  /** Delete a category and everything under it. */
+  delete_category: { input: CategoryArgs; output: WriteAnswer };
+  /** Add a mapping rule to a mapping library. */
+  add_rule: { input: AddRuleArgs; output: WriteAnswer };
+  /** Delete a mapping rule. */
+  delete_rule: { input: RuleArgs; output: WriteAnswer };
 }
 
 export type OperationName = keyof Operations;
@@ -1643,4 +1814,17 @@ export const OPERATIONS = {
   discovered_packages: { method: "GET", path: "/v1/packages/discovered", audience: "ui", effect: "read", bytes: false },
   import_packages: { method: "POST", path: "/v1/packages/import", audience: "ui", effect: "write", bytes: false },
   pick_file: { method: "POST", path: "/v1/system/pick-file", audience: "ui", effect: "read", bytes: false },
+  upsert_trait: { method: "POST", path: "/v1/traits", audience: "ui", effect: "write", bytes: false },
+  demote_trait: { method: "POST", path: "/v1/traits/{trait_id}/demote", audience: "ui", effect: "write", bytes: false },
+  update_trait: { method: "PUT", path: "/v1/traits/{trait_id}", audience: "ui", effect: "write", bytes: false },
+  list_taxonomies: { method: "GET", path: "/v1/taxonomies", audience: "ui", effect: "read", bytes: false },
+  get_taxonomy: { method: "GET", path: "/v1/taxonomies/{taxonomy_id}", audience: "ui", effect: "read", bytes: false },
+  create_taxonomy: { method: "POST", path: "/v1/taxonomies", audience: "ui", effect: "write", bytes: false },
+  set_active_taxonomy: { method: "POST", path: "/v1/taxonomies/{taxonomy_id}/activate", audience: "ui", effect: "write", bytes: false },
+  delete_taxonomy: { method: "DELETE", path: "/v1/taxonomies/{taxonomy_id}", audience: "ui", effect: "write", bytes: false },
+  add_category: { method: "POST", path: "/v1/taxonomies/{taxonomy_id}/categories", audience: "ui", effect: "write", bytes: false },
+  rename_category: { method: "PUT", path: "/v1/categories/{category_id}", audience: "ui", effect: "write", bytes: false },
+  delete_category: { method: "DELETE", path: "/v1/categories/{category_id}", audience: "ui", effect: "write", bytes: false },
+  add_rule: { method: "POST", path: "/v1/taxonomies/{taxonomy_id}/rules", audience: "ui", effect: "write", bytes: false },
+  delete_rule: { method: "DELETE", path: "/v1/rules/{rule_id}", audience: "ui", effect: "write", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;
