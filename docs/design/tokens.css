@@ -121,6 +121,7 @@
   --ls-project-lime: #b8e07a;
   --ls-render-sky-bottom: #222b3e;
   --ls-render-sky-top: #121722;
+  --ls-row-alt: #1a2130; /* zebra: every second list row (the same value as the stage's centre) */
   --ls-stage-center: #1a2130;
   --ls-success-a18: #5bd8972e;
   --ls-success-a30: #5bd8974d;
@@ -318,6 +319,7 @@
   /* Layers: one ladder so nothing invents a z-index. */
   --z-raised: 1;
   --z-sticky: 10;
+  --z-tray: 30; /* the staging tray: above the page, below every overlay */
   --z-popover: 40;
   --z-dialog: 50;
   --z-toast: 60;
@@ -330,6 +332,7 @@
   --meter-w: 180px; /* the top-bar health meter's minimum width */
   --dialog-w-sm: 460px; /* "Add a source" */
   --dialog-w-md: 540px; /* "Connect a Unity project" */
+  --dialog-w-wide: 780px; /* Quick Look: the content's width, inside the hairline */
   --toast-max-w: 340px;
   /* Library metrics: fixed box sizes the prototype draws but the vocabulary cannot collect (it has
      no width/height or filter category). Named by hand, as the frame metrics above are; the
@@ -343,6 +346,36 @@
   /* A focused card that is also selected: the focus ring stacks outside the selection ring
      (DESIGN-GUIDELINES §9); the prototype is mouse-only. */
   --ring-focus-selected: 0 0 0 2px #e7b765, 0 0 0 4px #ffd98a;
+  /* Overlay metrics (plan P7b) — fixed box sizes again, named by hand; the contract checks the
+     rendered result (filters, filters.search, bulk.tag, staging.dest, …). */
+  --filters-w: 328px; /* the ⚑ popover's content width */
+  --filters-search-w: 160px; /* its trait search field */
+  --bulk-tag-w: 150px; /* the bulk bar's tag-name field */
+  --list-row-h: 38px; /* a list row, and its fixed columns: name · pack · size · status */
+  --list-name-w: 170px;
+  --list-pack-w: 140px;
+  --list-size-w: 74px;
+  --list-status-w: 96px;
+  --quicklook-stage-w: 440px; /* Quick Look's left pane: what is being looked at */
+  --quicklook-h: 420px;
+  --wave-h: 130px; /* the band a waveform's bars stand in */
+  --transport-play: 40px; /* the transport's play button: 38 px inside its hairline */
+  --tile-size: 34px; /* a staged pick's tile, inside its hairline */
+  --tray-w: 300px; /* the staging tray's content width */
+  --field-prefix-max-w: 110px; /* "→ <project> /" before the tray's destination field */
+  /* A list row's rings are drawn inside it: the list frame clips what is outside a row, so the
+     prototype's outer selection ring shows only above and below. Focus has no prototype at all. */
+  --ring-inset-gold-2: inset 0 0 0 2px #e7b765;
+  --ring-inset-focus: inset 0 0 0 2px #ffd98a;
+  --ring-inset-focus-selected: inset 0 0 0 2px #ffd98a, inset 0 0 0 4px #e7b765;
+  --field-h-sm: 19px; /* fields the prototype left as unstyled inputs: their heights as drawn */
+  --field-h-bar: 22px;
+  --field-h-dense: 24px;
+  --token-label-max-w: 180px; /* an active-filter chip's label before it is cut (UI-SPEC §2 item 7) */
+  /* A chosen size-filter chip is tinted with its tier's colour at 15 %. The prototype derives the
+     tint at run time (colour + "26") and only ever draws M chosen, so S and XL have no instance. */
+  --ls-success-a15: #5bd89726;
+  --ls-danger-a15: #f2666e26;
   /* Window floor (ADR-0009): below it the shell scrolls. */
   --window-min-w: 900px;
   --window-min-h: 600px;

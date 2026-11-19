@@ -1,6 +1,17 @@
 <script lang="ts" module>
-  export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "link" | "dashed" | "outline-gold" | "outline-arcane" | "arcane";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm";
+  export type ButtonVariant =
+    | "primary"
+    | "secondary"
+    | "ghost"
+    | "danger"
+    | "link"
+    | "dashed"
+    | "outline-gold"
+    | "outline-arcane"
+    | "arcane"
+    | "quiet-gold"
+    | "favorite";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar";
 </script>
 
 <script lang="ts">
@@ -16,13 +27,18 @@
    * - `ghost` — text only until hovered; `danger` — outlined red; `link` — inline text action;
    * - `dashed` — the dashed, full-width "+ Add source…" row at the foot of a rail;
    * - `outline-gold` / `outline-arcane` / `arcane` — the inspector's actions: ⟡ Stage (gold
-   *   outline), ✦ Re-identify (arcane outline), ✦ Identify now (arcane fill).
+   *   outline), ✦ Re-identify (arcane outline), ✦ Identify now (arcane fill);
+   * - `quiet-gold` — an action in the bulk bar ("+ Add tag", "⟡ Stage all"): gold text on a faint
+   *   gold hairline, regular weight — one of several in a row, none of them the call to action.
+   * `bar` is the size of a button in that bar (2/10 px, the bar's 12 px type, a 4 px corner).
    * `md` is the toolbar size (5/11 px padding, 12 px type); `xs` the on-thumbnail size (2/8, 11 px);
    * `sm` the settings-row size (2/9, 10 px); `lg` the screen-header size (7/16, 13 px); `pill` the
    * rounded "⤢ full size" on a preview (4/12, 11 px); `block` / `block-sm` fill their column (8 px
    * and 7 px tall padding, 13 and 12 px type).
    * `onMedia` puts the translucent backdrop behind it that keeps it legible over a thumbnail;
-   * `accent` is what it turns under the pointer there (gold: stage; arcane: looking closer).
+   * `accent` is what an asset's own action turns under the pointer (gold: stage; arcane: looking
+   * closer) — on a thumbnail (gold unless said), and in a list row, where it is given without
+   * `onMedia`. `favorite` is the ☆/★ pin of a list row: slate until `active`, then gold.
    * `active` is the gold "this is filtering the view" state: `true` is the Filters button with
    * filters set, `"pressed"` the brighter on-state of a toggle (★ Favorites on).
    * An icon replaces the prototype's leading Unicode glyph at the glyph's advance (`iconBox`).
@@ -34,7 +50,7 @@
     iconSize = "12",
     iconBox,
     onMedia = false,
-    accent = "gold",
+    accent,
     active = false,
     type = "button",
     children,
@@ -62,6 +78,7 @@
   {type}
   class="btn {variant} {size}"
   class:on-media={onMedia}
+  class:accent={onMedia || accent !== undefined}
   class:arcane-accent={accent === "arcane"}
   class:active={!!active}
   class:pressed={active === "pressed"}
@@ -130,6 +147,20 @@
     justify-content: center;
     width: 100%;
     min-width: 0;
+  }
+
+  .bar {
+    padding: var(--space-2) var(--space-10);
+    font-size: var(--fs-12);
+    border-radius: var(--r-4);
+  }
+
+  /* A label longer than its column is cut, not spilled (a long project name in "Import all → …"). */
+  .block .label,
+  .block-sm .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .block {
@@ -213,6 +244,15 @@
     box-shadow: var(--glow-gold-10-a25);
   }
 
+  .quiet-gold {
+    color: var(--ls-gold);
+    border: 1px solid var(--ls-gold-a40);
+  }
+
+  .quiet-gold:hover:not(:disabled) {
+    border-color: var(--ls-gold);
+  }
+
   .outline-arcane {
     color: var(--ls-arcane);
     border: 1px solid var(--ls-arcane-a35);
@@ -242,14 +282,26 @@
     color: var(--ls-text);
   }
 
-  .secondary.on-media:hover:not(:disabled) {
+  .secondary.accent:hover:not(:disabled) {
     border-color: var(--ls-gold);
     color: var(--ls-gold-bright);
   }
 
-  .secondary.on-media.arcane-accent:hover:not(:disabled) {
+  .secondary.accent.arcane-accent:hover:not(:disabled) {
     border-color: var(--ls-arcane);
     color: var(--ls-arcane-bright);
+  }
+
+  /* The ☆/★ pin in a list row: slate until it is set, the row's 12 px glyph. */
+  .favorite {
+    border: 1px solid var(--ls-border-strong);
+    color: var(--ls-status-unidentified);
+    font-size: var(--fs-12);
+  }
+
+  .favorite:hover:not(:disabled) {
+    border-color: var(--ls-gold);
+    color: var(--ls-gold-bright);
   }
 
   .active {
@@ -264,10 +316,22 @@
     color: var(--ls-gold-bright);
   }
 
-  /* On a thumbnail the backdrop stays: "✓ staged" is the brighter text on a gold hairline. */
-  .on-media.active {
-    background: var(--ls-bg-a78);
+  /* An asset's own action that is on ("✓ staged"): the brighter text on a gold hairline, without
+     the fill that says "this is filtering the view". On a thumbnail the backdrop stays. */
+  .accent.active {
+    background: transparent;
     border-color: var(--ls-gold-a50);
     color: var(--ls-gold-bright);
+  }
+
+  .on-media.active {
+    background: var(--ls-bg-a78);
+  }
+
+  /* A pin that is set is gold and nothing else changes: the row keeps its hairline. */
+  .favorite.active {
+    background: transparent;
+    border-color: var(--ls-border-strong);
+    color: var(--ls-gold);
   }
 </style>

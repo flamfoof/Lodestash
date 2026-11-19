@@ -409,8 +409,8 @@ web/src/
   data/      query.svelte.ts (resource cache), resources/*, mutations.ts
   state/     view (route, query, filter, sort, density), selection, player, toasts, prefs
   ui/        primitives — the only place with visual CSS
-  features/  asset, inspector, library, filters, staging, jobs, tags, settings/*, traits, mapping,
-             onboarding, import, viewer3d
+  features/  asset, inspector, library, filters, quicklook, staging, jobs, tags, settings/*, traits,
+             mapping, onboarding, import, viewer3d
   screens/   thin compositions, one per nav destination
   fixtures/  the prototype's data as typed values — what the specimen pages and tests render
   gallery/   the primitive sheet and the screen specimens the gate measures (gallery.html#…)
@@ -478,9 +478,10 @@ decision recorded in `DEVIATIONS.md`, not an implementer's.
 
 ### 10.3 The contract
 
-For each screen and state (`library`, `library+inspector`, `identify`, `favorites`,
-`collections`, `packages`, `unity`, `unity+import`, `traits`, `stats`, `duplicates`, `trash`,
-`settings`, `onboarding`, `quicklook`, `staging`, `project-switcher`, `connect-wizard`) the
+For each screen and state (`library`, `library+inspector`, `library+filters`, `library+picks`,
+`library+list`, `identify`, `favorites`, `collections`, `packages`, `unity`, `unity+import`,
+`traits`, `stats`, `duplicates`, `trash`, `settings`, `onboarding`, `quicklook`,
+`quicklook+sound`, `quicklook+image`, `staging`, `project-switcher`, `connect-wizard`) the
 extractor records, for named anchors, the box (x, y, w, h), padding, gap, font, colours, border
 and radius → `docs/design/contract.json`. Anchors are located in the prototype by structure and
 text and in the app by `data-anchor`.

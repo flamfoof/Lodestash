@@ -345,6 +345,9 @@ neither gains anything from being vectorised.
 ### Asset list row (table)
 For max density: `[type] name | package | stats (tabular cols) | status gem | tags…`. 32px rows,
 zebra via `--ls-surface`/`--ls-surface-raised`, sortable columns.
+*(v2 web UI, 2026-11-19: 38 px rows, the prototype's — UI-SPEC §2 item 5 allows 32–38 — with the
+zebra as `--ls-row-alt`, no column headers (sorting is the toolbar's), and the card's selection,
+focus and pick model unchanged: the grid renders rows or cards from one loop.)*
 
 ### Detail / preview pane — the "stat block"
 Split: preview (3D viewport / audio player+waveform / image viewer) over a **stat block**:
@@ -378,6 +381,10 @@ summary line (`N picks → M files incl. materials & textures`), a **dest subfol
 primary **Import all → <project>** (`ls-import`) action; dup-guard conflicts offer Overwrite / Skip
 existing ([`UI-SPEC.md`](UI-SPEC.md) §16.2). Empty state: "Stage candidates as you browse, then
 import the keepers together." Use `--ls-gold` for its accent (it's an action surface, not an AI one).
+*(v2 web UI, 2026-11-19: the `Tray` primitive — fixed bottom-right on `--z-tray`, above the page and
+below every overlay, an `<aside>` landmark. It is a dock, not an overlay: no keymap scope, no
+trap; §9 has its focus rule. Built without the empty state above — UI-SPEC §16.2 and the
+prototype show no tray with nothing staged; which one is meant is open.)*
 
 ### "Already imported" badge
 When an asset already has an `import_record` for the active project, mark it with a small **`ls-import`
@@ -658,6 +665,12 @@ Progress meters animate smoothly; never spin gratuitously.
   card rebuilt under the keyboard loses focus.
   **Focus follows the lead**: if the two came apart, Tab would return you to a card the inspector is
   not describing, and the ring would point at the wrong asset.
+  **Overlays and docks** *(v2 web UI, 2026-11-19)*. An overlay — menu, popover, dialog, Quick Look —
+  pushes a blocking keymap scope, so nothing global fires behind it, and gives focus back to what
+  opened it when it closes (Quick Look: to the card of the asset last shown). A **dock** — the
+  staging tray — is part of the page: no scope, no trap, inert under a modal like the rest of the
+  page. It shares one rule with the overlays: leaving it never drops focus on the document — `Esc`
+  inside it, or the dock disappearing with focus inside, returns focus to where it came from.
 - **Hit targets:** ≥ 28px in compact, ≥ 32px comfortable. In mockup content ≥ 44px.
 - **Motion/again:** reduced-motion respected per the §8 table; no essential info conveyed by
   animation alone.

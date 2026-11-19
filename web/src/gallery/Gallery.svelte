@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    AudioTransport,
     Badge,
     Banner,
     Button,
@@ -9,24 +10,30 @@
     ContextMenu,
     Dialog,
     Divider,
+    DotLabel,
     EmptyState,
+    FilterChip,
+    FilterToken,
     Icon,
     IconButton,
     ICON_NAMES,
     ImportedBadge,
     Input,
     ItemCard,
+    ItemRow,
     Kbd,
     LinkRow,
     ListRow,
     Menu,
     MiniWave,
+    PanelTitle,
     Pill,
     Popover,
     ProgressBar,
     Provenance,
     Rail,
     RailHeading,
+    RowFrame,
     SearchField,
     SectionCard,
     SectionHeading,
@@ -50,7 +57,9 @@
     Toolbar,
     tooltip,
     TraitChip,
+    Tray,
     TreeRow,
+    Waveform,
     TypeMark,
     Wordmark,
   } from "../ui";
@@ -83,6 +92,9 @@
   let lastAction = $state("—");
   let view = $state<"grid" | "list">("grid");
   let cardPicked = $state(false);
+  let rowPicked = $state(false);
+  let transportPlaying = $state(false);
+  let transportAt = $state(0.5);
   let cardStaged = $state(false);
   let inCollection = $state(false);
 </script>
@@ -221,13 +233,47 @@
     </Toolbar>
     <Popover bind:open={filtersOpen} anchor={filtersButton} id="filters-panel" label="Filter library">
       <div class="stack">
-        <Input label="TRAIT" placeholder="search traits…" size="sm" />
-        <div class="row">
-          <Chip label="rock" tone="ai" size="md" selected onclick={() => {}} />
-          <Chip label="moss" tone="ai" size="md" onclick={() => {}} />
-        </div>
+        <SectionHeading text="FILTER LIBRARY" flush />
+        <Input label="Search traits" hideLabel placeholder="search traits…" size="sm" />
+        <SectionHeading text="TRIANGLES" size="sm" note="· models only" flush />
       </div>
     </Popover>
+    <div class="row wide">
+      <FilterChip label="rock" selected />
+      <FilterChip label="moss" />
+      <FilterChip kind="tris" label="≤ 1k" selected />
+      <FilterChip kind="tris" label="1k–3k" />
+      <FilterChip kind="size" tier="S" label="S" detail="0–1.0 MB" />
+      <FilterChip kind="size" tier="S" label="S" detail="0–1.0 MB" selected />
+      <FilterChip kind="size" tier="M" label="M" detail="1.0 MB–4.0 MB" selected />
+      <FilterChip kind="size" tier="L" label="L" detail="4.0 MB–8.0 MB" selected />
+      <FilterChip kind="size" tier="XL" label="XL" detail="8.0 MB+" selected />
+      <Text variant="nothing">No traits match.</Text>
+    </div>
+    <div class="row wide">
+      <FilterToken label="moss" tone="gold" icon="search" onremove={() => (lastAction = "remove query")} />
+      <FilterToken label="Models" tone="model" diamond />
+      <FilterToken label="Identified" tone="identified" icon="status-identified" />
+      <FilterToken label="Synty" prefix="lib" />
+      <FilterToken label="Forest Pack" prefix="pack" />
+      <FilterToken label="rock" />
+      <FilterToken label="≤ 1k tris" tone="violet" />
+      <FilterToken label="M 1.0 MB–4.0 MB" tone="M" />
+      <FilterToken label="Favorites" tone="gold" icon="nav-favorites" />
+      <Text variant="hint">2 of 19 shown</Text>
+      <TextLink tone="muted" hover="danger" size="11" onclick={() => (lastAction = "clear all")}>Clear all</TextLink>
+      <TextLink tone="dim" hover="text" size="12" onclick={() => (lastAction = "clear")}>✕ Clear</TextLink>
+    </div>
+    <div class="wide">
+      <Toolbar tone="selection" label="Bulk actions specimen">
+        <Text variant="selection">3 selected</Text>
+        <Input label="Tag name" hideLabel size="bar" placeholder="tag name…" />
+        <Button variant="quiet-gold" size="bar">+ Add tag</Button>
+        <Button size="bar">− Remove tag</Button>
+        <Button variant="quiet-gold" size="bar" icon="action-stage" iconBox="8">Stage all</Button>
+        <Text variant="warning">Type a tag name first</Text>
+      </Toolbar>
+    </div>
   </section>
 
   <section>
@@ -292,6 +338,98 @@
             {#snippet chips()}<Chip label="???" tone="unknown" />{/snippet}
           </ItemCard>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Item row</h2>
+    <div role="grid" aria-label="Specimen rows">
+      <RowFrame role="row">
+        <ItemRow status="confirmed" title="Beaver_LowPoly" tabStop pin={rowPicked} onopen={() => (lastAction = "open row")}>
+          {#snippet media()}<Thumb size="row" />{/snippet}
+          {#snippet pick()}<Checkbox bind:checked={rowPicked} label="Select for bulk actions" hideLabel tabindex={-1} />{/snippet}
+          {#snippet mark()}<TypeMark tone="model" label="Model" />{/snippet}
+          {#snippet pack()}<TextLink tabindex={-1} onclick={() => (lastAction = "pack")}>Forest Pack</TextLink>{/snippet}
+          {#snippet size()}<SizeTier variant="text" tier="L" size="4.1 MB" />{/snippet}
+          {#snippet stats()}1.2k tris · 4.1 MB{/snippet}
+          {#snippet state()}<StatusLine status="confirmed" inline />{/snippet}
+          {#snippet actions()}
+            <Button variant="favorite" size="xs" icon="nav-favorites" iconBox="12" aria-label="Favorite" tabindex={-1} />
+            <Button size="xs" accent="arcane" icon="action-fullsize" iconSize="10" iconBox="8" aria-label="Quick Look" tabindex={-1} />
+            <Button size="xs" accent="gold" tabindex={-1}>+ stage</Button>
+          {/snippet}
+        </ItemRow>
+        <ItemRow status="identified" title="rock_pickup_01" alt selected>
+          {#snippet media()}<Thumb size="row"><Icon name="type-sound" size="12" /></Thumb>{/snippet}
+          {#snippet mark()}<TypeMark tone="sound" label="Sound" />{/snippet}
+          {#snippet pack()}RPG SFX{/snippet}
+          {#snippet size()}<SizeTier variant="text" tier="S" size="210 KB" />{/snippet}
+          {#snippet stats()}0:01 · 44.1 kHz{/snippet}
+          {#snippet state()}<StatusLine status="identified" inline />{/snippet}
+          {#snippet actions()}
+            <Button variant="favorite" size="xs" icon="nav-favorites" iconBox="12" active aria-label="Favorite" tabindex={-1} />
+            <Button size="xs" accent="gold" active tabindex={-1}>✓ staged</Button>
+          {/snippet}
+        </ItemRow>
+        <ItemRow status="unidentified" title="SM_Asset_0117">
+          {#snippet media()}<Thumb size="row" unknown />{/snippet}
+          {#snippet mark()}<TypeMark tone="model" label="Model" />{/snippet}
+          {#snippet pack()}POLYGON City{/snippet}
+          {#snippet size()}<SizeTier variant="text" tier="XL" size="9.4 MB" />{/snippet}
+          {#snippet stats()}5.1k tris · 9.4 MB{/snippet}
+          {#snippet state()}<StatusLine status="unidentified" inline />{/snippet}
+        </ItemRow>
+      </RowFrame>
+    </div>
+  </section>
+
+  <section>
+    <h2>Sound and Quick Look parts</h2>
+    <div class="row top">
+      <div class="sound-slot">
+        <Waveform peaks={[0.62, 0.26, 0.35, 0.36, 0.46, 0.66, 0.38, 0.7, 0.41, 0.62, 0.51, 0.72, 0.9, 0.55, 0.44, 0.6]} played={0.4} />
+        <AudioTransport name="rock_pickup_01" playing={transportPlaying} position={transportAt} duration={1.2} time={(s) => `0:0${s.toFixed(1)}`} ontoggle={() => (transportPlaying = !transportPlaying)} onseek={(s) => (transportAt = s)} />
+      </div>
+      <div class="stack narrow">
+        <PanelTitle text="Beaver_LowPoly" size="lg" />
+        <Text variant="caption">low-res pre-render · orbit viewport in app</Text>
+        <span class="row">
+          <TextLink tone="dim" hover="text" size="10">← prev</TextLink>
+          <Text variant="note">Esc closes · ← → step</Text>
+          <TextLink tone="dim" hover="text" size="10">next →</TextLink>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Staging tray</h2>
+    <!-- The tray docks to the window's corner; this slot is its window here (a transformed box
+         contains a fixed child). Drawn as ADR-0010's project-less tray: no dot, no destination,
+         Import disabled with the reason. The project's form is gallery.html#staging. -->
+    <div class="row top">
+      <div class="dock">
+        <Tray title="Staging" icon="action-stage" iconBox="8">
+          {#snippet meta()}<Text variant="count">2 assets</Text>{/snippet}
+          {#snippet action()}<TextLink tone="dim" hover="danger" size="11">clear</TextLink>{/snippet}
+          <div class="stack">
+            <span class="row tight">
+              <Thumb size="tile" tone="model" />
+              <Thumb size="tile" tone="sound"><TypeMark tone="sound" size="lg" /></Thumb>
+            </span>
+            <Text variant="note">2 picks → 7 files incl. materials &amp; textures</Text>
+            <span class="pair">
+              <Button variant="primary" size="block" disabled title="No project is connected — Export to folder works without one">Import all</Button>
+              <Button icon="download" iconBox="10">Export to folder…</Button>
+            </span>
+          </div>
+        </Tray>
+      </div>
+      <div class="stack narrow">
+        <DotLabel label="MyRPG" dot="var(--ls-success)" />
+        <span class="clip"><DotLabel label="A project with a name far too long for the tray's head" /></span>
+        <span class="row tight"><Text variant="prefix">→ A long project name /</Text><Text variant="count">3 assets</Text></span>
       </div>
     </div>
   </section>
@@ -575,6 +713,25 @@
 
   .slider {
     width: var(--meter-w);
+  }
+
+  .sound-slot {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-22);
+    width: var(--quicklook-stage-w);
+  }
+
+  .dock {
+    position: relative;
+    width: calc(var(--tray-w) + var(--space-80));
+    height: calc(var(--tray-w) * 0.75);
+    transform: translateZ(0);
+  }
+
+  .clip {
+    display: flex;
+    width: var(--field-prefix-max-w);
   }
 
   .context-target {

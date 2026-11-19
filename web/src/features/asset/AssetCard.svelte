@@ -106,7 +106,7 @@
       label="Select {asset.name} for bulk actions"
       hideLabel
       tabindex={-1}
-      boxAttrs={{ "data-anchor": anchor("card.pick") }}
+      boxAttrs={{ "data-anchor": anchor(picked ? "card.pick.on" : "card.pick") }}
     />
   {/snippet}
 
@@ -145,7 +145,7 @@
       onclick={() => onaction?.("quick-look")}
       data-anchor={anchor("card.quicklook")}
     />
-    <Button size="xs" onMedia active={asset.staged} aria-pressed={asset.staged} tabindex={-1} onclick={() => onaction?.("stage")} data-anchor={anchor("card.stage")}>
+    <Button size="xs" onMedia active={asset.staged} aria-pressed={asset.staged} tabindex={-1} onclick={() => onaction?.("stage")} data-anchor={anchor(asset.staged ? "card.stage.on" : "card.stage")}>
       {asset.staged ? "✓ staged" : "+ stage"}
     </Button>
   {/snippet}
