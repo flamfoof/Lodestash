@@ -48,8 +48,9 @@ pub enum Audience {
     /// An MCP tool *and* an HTTP route — the 1:1 invariant, by construction. The UI may call these
     /// too.
     Agent,
-    /// HTTP only: plumbing for the Unity plugin (ENGINE-API §5.3, §8.2), not an operation an LLM
-    /// should call.
+    /// HTTP only: plumbing for the Unity plugin (ENGINE-API §5.3, §8.2) and any client's view of
+    /// the engine (`get_status`) — not an operation an LLM should call, and never on the per-tool
+    /// allow-list. Either caller may call it.
     Engine,
     /// HTTP only, and only from the app's UI session.
     Ui,
@@ -262,6 +263,10 @@ operations! {
     import_queue_ack: POST "/v1/import-queue/{request_id}/ack" (AckRequest) -> Value, Engine, Write,
         "The Unity plugin reports what it imported for one polled request: the import records \
          are written with Unity's real paths and GUIDs, and the import job finishes.";
+    get_status: GET "/v1/status" (NoInput) -> Value, Engine, Read,
+        "What the engine is doing — starting, migrating, ready or failed (with a code and what to \
+         do) — and whether the config was set aside or cannot be read. Answers while the library \
+         cannot be read: that is what it is for.";
     asset_file: GET "/v1/assets/{id}/file" (AssetArgs) -> FileAnswer, Engine, Read,
         "An asset's source bytes — an in-pack payload pulled and verified — when this catalog \
          releases bytes. The target of an MCP resource link and of the plugin's file URLs.";

@@ -135,7 +135,23 @@ Each row is the **same core operation** as the matching MCP tool in
 | `get_job_status` | `GET /v1/jobs/{id}` | progress/result for long ops |
 | `cancel_job` | `POST /v1/jobs/{id}/cancel` | idempotent; job flips to `cancelled` |
 | `get_server_info` | `GET /v1/server-info` | app + schema + API version |
+| — `get_status` | `GET /v1/status` | the engine's state — `{state: starting\|migrating\|ready\|failed, …, config_recovered, config_unreadable}` (`from`/`to` while migrating, `code`/`message` when failed). Either caller; not a tool and not on the allow-list; answers while the library cannot be read |
 | — (UI) `dismiss_config_recovered` | `POST /v1/status/dismiss-config-recovered` | the person has seen that the config was reset; answers the engine status. The UI session only (§1) |
+| — | `GET /v1/events` | the change feed (SSE) — below. Either caller; the adapter's own route, not a catalog operation |
+
+> **The change feed** (v2 plan Task 3.3, `crates/lodestash-api/src/events.rs`). Events:
+> `status` — `GET /v1/status`'s body, first on connect and again whenever it changes;
+> `changed` — `{catalog_gen, jobs_gen, config_gen, origins}`, at most one per 250 ms window
+> (ADR-0016), `origins` ⊆ `user|agent|background`; and a `: heartbeat` comment every 15 s. A
+> payload names no operation, asset or setting — one stream serves both callers. **A slow
+> consumer is dropped:** each connection has a 16-event queue, and when it is full (the client and
+> the socket's buffers have stopped taking events) the stream ends instead of buffering; the client
+> reconnects and re-reads.
+>
+> **Every JSON read carries `X-Lodestash-Gen`**: the catalog generation it reflects — taken before
+> the read runs, so the read sees at least every write committed by then, and a read after a
+> `changed` event carries a generation at least the event's `catalog_gen`. A client compares the
+> two to know whether what it shows is current.
 
 `export` vs `import`: **`/v1/export`** writes a dependency closure to an arbitrary sandboxed path (no
 editor needed); **`/v1/import`** routes into the **currently open** Unity project and triggers an

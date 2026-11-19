@@ -106,8 +106,14 @@ fn operations() -> Router<Shared> {
         }
         router = router.route(&path, methods);
     }
-    router.fallback(|| async { envelope(ApiError::new(codes::NOT_FOUND, "No such route.")) })
+    router
+        // The change feed: the adapter's own route — a stream, not an operation's answer.
+        .route("/v1/events", axum::routing::get(crate::events::events))
+        .fallback(|| async { envelope(ApiError::new(codes::NOT_FOUND, "No such route.")) })
 }
+
+/// The header a JSON read carries: the catalog generation it reflects (v2 spec §4.3).
+pub const GENERATION: &str = "x-lodestash-gen";
 
 /// `/v1/jobs/{job_id}` → `/v1/jobs/{p2}`: each parameter named by its position.
 fn positional(route: &str) -> String {
@@ -197,6 +203,10 @@ async fn handle(st: Shared, candidates: Arc<[&'static OpSpec]>, req: Request) ->
         Err(e) => return envelope(e),
     };
     let engine = st.engine().clone();
+    // Taken before the read runs: every write committed by now is in what it reads (the writer
+    // moves the generation after its commit and before it answers), so the read reflects at
+    // least this generation.
+    let generation = (op.effect == Effect::Read).then(|| engine.catalog_generation());
     let answer = tokio::task::spawn_blocking(move || dispatch(&engine, op.name, &caller, input))
         .await
         .unwrap_or_else(|e| {
@@ -205,7 +215,14 @@ async fn handle(st: Shared, candidates: Arc<[&'static OpSpec]>, req: Request) ->
         });
     match answer {
         Ok(body) if op.bytes => file(body).await,
-        Ok(body) => (success(op, &body), Json(body)).into_response(),
+        Ok(body) => {
+            let mut res = (success(op, &body), Json(body)).into_response();
+            if let Some(generation) = generation {
+                res.headers_mut()
+                    .insert(GENERATION, axum::http::HeaderValue::from(generation));
+            }
+            res
+        }
         Err(e) => {
             // The operation and the code — never the request's headers, which carry credentials.
             tracing::debug!(op = op.name, code = %e.code, "operation refused");

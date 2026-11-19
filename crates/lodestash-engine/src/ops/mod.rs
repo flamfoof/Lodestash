@@ -461,6 +461,10 @@ impl Operations for Engine {
         Ok(json!({}))
     }
 
+    fn get_status(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
+        serde_json::to_value(self.report()).map_err(|e| core_err(e.into()))
+    }
+
     fn dismiss_config_recovered(&self, _: &Caller, _: NoInput) -> Result<Value, ApiError> {
         self.dismiss_config_recovered();
         serde_json::to_value(self.report()).map_err(|e| core_err(e.into()))

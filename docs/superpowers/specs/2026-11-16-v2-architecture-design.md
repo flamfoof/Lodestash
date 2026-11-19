@@ -350,6 +350,14 @@ REST paths under the same conventions.
   `lodestash://` scheme).
 - **Events:** `GET /v1/events` (SSE): `changed {catalog_gen, jobs_gen, config_gen, origins[]}`
   and `status {engine status}`. Heartbeat every 15 s.
+  - *As built (2026-11-19, P3 Task 3.3):* the adapter's own route (a stream, not a catalog
+    operation), behind the same caller check; one stream for both callers — payloads are
+    generations, origins and the status, nothing that names an operation. `status` is sent on
+    connect and whenever `Engine::report()` changes (compared every 250 ms). The change bus gained
+    the `config` domain (ADR-0016 amendment). A connection's queue holds 16 events; when it is full
+    the feed ends rather than buffer. `GET /v1/status` is the catalog operation `get_status`
+    (`Audience::Engine`: HTTP only, either caller, not on the allow-list). `X-Lodestash-Gen` is on
+    every successful `Effect::Read` JSON answer (§4.3).
 - **System operations** (UI audience): pick folder/file, reveal in Explorer, open external URL.
   They run in-process via `rfd`/`opener`. With these, the UI needs no Tauri IPC at all.
 

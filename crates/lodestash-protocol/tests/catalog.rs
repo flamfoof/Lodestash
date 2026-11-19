@@ -51,7 +51,12 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
     assert_eq!(names(|o| o.audience == Audience::Agent).len(), 27);
     assert_eq!(
         names(|o| o.audience == Audience::Engine),
-        BTreeSet::from(["asset_file", "import_queue", "import_queue_ack"])
+        BTreeSet::from([
+            "asset_file",
+            "get_status",
+            "import_queue",
+            "import_queue_ack"
+        ])
     );
     assert_eq!(
         names(|o| o.audience == Audience::Ui),

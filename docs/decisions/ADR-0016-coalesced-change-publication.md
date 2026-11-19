@@ -94,3 +94,11 @@ something moved.
 Tradeoff: `total_changes` also counts rows changed inside a transaction that then rolled back, so
 a failed command can cost one rebuild that finds nothing new. That is the cheap direction to be
 wrong in.
+
+## Amendment (2026-11-19) — a third domain, and a second consumer
+
+v2 plan Task 3.3 adds `config` (a saved setting, from `ConfigStore::on_change`) beside `catalog`
+and `jobs`: the event is `{catalog, jobs, config, origins, catalog_gen, jobs_gen, config_gen}`.
+The change feed (`GET /v1/events`, `ENGINE-API.md` §1) is the second consumer; it forwards only
+the generations and origins, so a web client re-reads what it shows and the payload names
+nothing an agent could not learn by polling. The window and the coalescing are unchanged.

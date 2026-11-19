@@ -8,6 +8,7 @@
 //! answer or an `ApiError` into a response.
 
 mod auth;
+mod events;
 pub mod handshake;
 pub mod routes;
 mod session;
@@ -16,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use lodestash_engine::Engine;
 
+pub use events::EventTiming;
 pub use session::{CODE_LIFETIME, COOKIE};
 
 pub use handshake::{handshake_path, remove_handshake, write_handshake, Handshake};
@@ -36,6 +38,8 @@ pub struct ServerState {
     sessions: session::Sessions,
     /// The port this state is served on — `Host` must name it. Unset, nothing is answered.
     port: OnceLock<u16>,
+    /// The change feed's heartbeat and queue bound.
+    event_timing: std::sync::Mutex<EventTiming>,
 }
 
 impl ServerState {
@@ -45,7 +49,18 @@ impl ServerState {
             token: new_token(),
             sessions: session::Sessions::default(),
             port: OnceLock::new(),
+            event_timing: std::sync::Mutex::new(EventTiming::default()),
         }
+    }
+
+    pub(crate) fn event_timing(&self) -> EventTiming {
+        *self.event_timing.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    #[doc(hidden)]
+    /// Another heartbeat and queue bound for the change feed — how a test reaches them.
+    pub fn set_event_timing(&self, timing: EventTiming) {
+        *self.event_timing.lock().unwrap_or_else(|p| p.into_inner()) = timing;
     }
 
     pub fn token(&self) -> &str {

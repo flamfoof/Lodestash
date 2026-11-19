@@ -20,6 +20,9 @@ tokio          = { workspace = true }
 axum           = { workspace = true }
 uuid           = { workspace = true }
 dirs           = { workspace = true }
+# The change feed's body: `stream::unfold` over its bounded queue (TECH-STACK §1). Already in the
+# tree through axum.
+futures-util   = { workspace = true }
 
 [dev-dependencies]
 tower    = { workspace = true }

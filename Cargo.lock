@@ -2663,6 +2663,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "dirs 5.0.1",
+ "futures-util",
  "lodestash-core",
  "lodestash-engine",
  "lodestash-protocol",

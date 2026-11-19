@@ -318,6 +318,9 @@ impl Engine {
             tracing::error!(%why, "config.json could not be loaded; it is left as it is and nothing is saved over it");
         }
         let jobs = JobRegistry::default();
+        // A saved setting is a change a client hears of (`config_gen`, v2 plan Task 3.3).
+        let changes = jobs.changes().clone();
+        config.on_change(move |_| changes.config());
         let pump = Arc::new(AtomicBool::new(false));
         let appraise = Arc::new(JobProgress::default());
         let focus = Arc::new(Mutex::new(AppraiseFocus::default()));
