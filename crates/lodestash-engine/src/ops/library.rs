@@ -148,7 +148,7 @@ impl Engine {
     }
 
     /// Summaries for `ids` (in that order), as the UI draws them.
-    fn ui_summaries(
+    pub(super) fn ui_summaries(
         &self,
         lib: &Library,
         cat: &CatalogReader,

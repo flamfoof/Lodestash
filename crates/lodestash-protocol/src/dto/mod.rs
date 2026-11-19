@@ -19,6 +19,7 @@ mod library;
 mod packages;
 mod projects;
 mod settings;
+mod stats;
 mod tags;
 
 pub use collections::{
@@ -51,6 +52,10 @@ pub use projects::{
 pub use settings::{
     AgentSettings, AppearanceSettings, CloudSettings, IdentifySettings, LibrarySettings,
     PreviewQuality, Settings, StorageSettings,
+};
+pub use stats::{
+    DependencyEdge, DuplicateGroup, DuplicateGroups, DuplicatesArgs, LibraryStats, PackStat,
+    TagGraph, TagLink, TagNode, TypeStat,
 };
 pub use tags::{
     AddTagArgs, IdentifyArgs, MappingArgs, TagBatchAsset, TagBatchRequest, TagCount, TagIn,

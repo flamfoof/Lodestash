@@ -300,8 +300,45 @@ export interface Dependencies {
   count: number;
 }
 
+/** One asset using another (DATA-MODEL §10) — the graph's dashed arcs. */
+export interface DependencyEdge {
+  from: number;
+  /** uses_texture | uses_material | uses_mesh | … */
+  kind: string;
+  to: number;
+}
+
 /** An action that answers nothing but that it was done. */
 export type Done = Record<string, unknown>;
+
+/** One group of duplicates. A review queue — nothing here is ever resolved for the person. */
+export interface DuplicateGroup {
+  /** The members, keeper first. */
+  assets: AssetSummary[];
+  /** The members come from different packs. */
+  cross_pack: boolean;
+  /** The member to keep: the highest status, then the earliest indexed. It is `assets[0]`. */
+  keeper_id: number;
+  /** The group's identity: the shared content hash, or a member's perceptual hash. */
+  key: string;
+  /** exact | near. */
+  kind: string;
+  /** One mono line saying why these are a group, e.g. `byte-identical · different packs`. */
+  reason: string;
+  /** The keeper's size. */
+  size_bytes: number;
+}
+
+/** `duplicate_groups` — the groups whose removal would free the most first. */
+export interface DuplicateGroups {
+  groups: DuplicateGroup[];
+}
+
+/** `duplicate_groups`. */
+export interface DuplicatesArgs {
+  /** `exact` (default: the same bytes) | `near` (the same picture in different bytes). */
+  kind?: string | null;
+}
 
 /** `export_asset` ↔ `POST /v1/export`. */
 export interface ExportArgs {
@@ -530,6 +567,29 @@ export interface LibraryRef {
   name: string;
 }
 
+/** `library_stats` — the Stats overview, over the live library. */
+export interface LibraryStats {
+  /** The twelve heaviest packs, heaviest first. */
+  by_pack: PackStat[];
+  /** In the order of the type tabs. */
+  by_type: TypeStat[];
+  bytes_total: number;
+  /** Exact-duplicate groups. */
+  duplicate_groups: number;
+  /** Every sound's length, summed. */
+  duration_ms_total: number;
+  /** The five largest assets, largest first. */
+  heaviest: AssetSummary[];
+  identified: number;
+  libraries: number;
+  models: number;
+  /** Distinct packs the live assets came out of. */
+  packs: number;
+  total_assets: number;
+  triangles_total: number;
+  unidentified: number;
+}
+
 /** The licence that applies: the asset's own, else its pack's (DATA-MODEL §9). */
 export interface License {
   name: string;
@@ -589,6 +649,15 @@ export interface OpArgs {
 export interface OpenUrlArgs {
   /** An absolute `http` or `https` URL. Anything else is refused and nothing is opened. */
   url: string;
+}
+
+/** One pack's share of the disk. */
+export interface PackStat {
+  bytes: number;
+  count: number;
+  name: string;
+  /** The pack's id, for its stats and for browsing it; `null` when no pack has that name. */
+  package_id?: number | null;
 }
 
 /** An asset's pack, as a card names it. */
@@ -905,6 +974,19 @@ export interface TagCount {
   value: string;
 }
 
+/** `tag_graph` (UI-SPEC §8.2). */
+export interface TagGraph {
+  /** Live assets carrying at least one tag. */
+  asset_count: number;
+  dependency_edges: DependencyEdge[];
+  /** Resolved dependency links between live assets. */
+  link_count: number;
+  links: TagLink[];
+  tags: TagNode[];
+  /** Live assets with no tags yet — not in the graph (the amber footnote). */
+  unidentified: number;
+}
+
 /** One proposed assignment. */
 export interface TagIn {
   /** Your confidence in [0, 1], or null. */
@@ -914,9 +996,25 @@ export interface TagIn {
   value: string;
 }
 
+/** Two tags that appear together: `weight` assets carry both. Each pair appears once (`a < b`). */
+export interface TagLink {
+  a: number;
+  b: number;
+  weight: number;
+}
+
 /** `list_tags` — most used first. */
 export interface TagList {
   tags: TagCount[];
+}
+
+/** A tag in the graph. */
+export interface TagNode {
+  /** Live assets carrying it. */
+  count: number;
+  id: number;
+  namespace: string;
+  value: string;
 }
 
 /** `list_tags` ↔ `GET /v1/tags`. */
@@ -946,6 +1044,15 @@ export interface TraitDef {
 /** `list_traits`. */
 export interface Traits {
   traits: TraitDef[];
+}
+
+/** One media type's share of the library. */
+export interface TypeStat {
+  bytes: number;
+  count: number;
+  duration_ms: number;
+  media_type: string;
+  triangles: number;
 }
 
 /** The grid's card size: the stops of the zoom control. */
@@ -1169,6 +1276,12 @@ export interface Operations {
   set_confirmed: { input: SetConfirmedArgs; output: WriteAnswer };
   /** Whether an Identify run would spend money at the cloud endpoint, and on how many assets. */
   cloud_run_estimate: { input: NoInput; output: CloudEstimate };
+  /** Groups of duplicate assets for review — byte-identical, or the same picture in different bytes — each with the member to keep. */
+  duplicate_groups: { input: DuplicatesArgs; output: DuplicateGroups };
+  /** The Stats overview: totals, size by type, disk weight by pack, the heaviest assets. */
+  library_stats: { input: NoInput; output: LibraryStats };
+  /** The tag graph: tags, which appear together, and the dependency links between assets. */
+  tag_graph: { input: NoInput; output: TagGraph };
 }
 
 export type OperationName = keyof Operations;
@@ -1261,4 +1374,7 @@ export const OPERATIONS = {
   identify_progress: { method: "GET", path: "/v1/identify/progress", audience: "ui", effect: "read", bytes: false },
   set_confirmed: { method: "POST", path: "/v1/assets/confirm", audience: "ui", effect: "write", bytes: false },
   cloud_run_estimate: { method: "GET", path: "/v1/identify/cloud-estimate", audience: "ui", effect: "read", bytes: false },
+  duplicate_groups: { method: "GET", path: "/v1/duplicates", audience: "ui", effect: "read", bytes: false },
+  library_stats: { method: "GET", path: "/v1/library/stats", audience: "ui", effect: "read", bytes: false },
+  tag_graph: { method: "GET", path: "/v1/library/tag-graph", audience: "ui", effect: "read", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;

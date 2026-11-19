@@ -27,6 +27,7 @@ mod gate;
 mod identify;
 mod library;
 mod projects;
+mod stats;
 mod tags;
 #[cfg(test)]
 mod tests;
@@ -810,5 +811,23 @@ impl Operations for Engine {
 
     fn cloud_run_estimate(&self, _: &Caller, _: NoInput) -> Result<CloudEstimate, ApiError> {
         self.cloud_estimate()
+    }
+
+    // Duplicates and Stats (slice 4, `stats.rs`).
+
+    fn duplicate_groups(
+        &self,
+        _: &Caller,
+        input: DuplicatesArgs,
+    ) -> Result<DuplicateGroups, ApiError> {
+        self.duplicate_groups(input)
+    }
+
+    fn library_stats(&self, _: &Caller, _: NoInput) -> Result<LibraryStats, ApiError> {
+        self.library_stats()
+    }
+
+    fn tag_graph(&self, _: &Caller, _: NoInput) -> Result<TagGraph, ApiError> {
+        self.tag_graph()
     }
 }

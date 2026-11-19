@@ -71,6 +71,9 @@ json_answers!(
     JobStatus,
     IdentifyProgress,
     CloudEstimate,
+    DuplicateGroups,
+    LibraryStats,
+    TagGraph,
 );
 
 /// Who an operation is for.
@@ -401,6 +404,14 @@ operations! {
         "Mark assets confirmed — the person checked them — or clear that.";
     cloud_run_estimate: GET "/v1/identify/cloud-estimate" (NoInput) -> CloudEstimate, Ui, Read,
         "Whether an Identify run would spend money at the cloud endpoint, and on how many assets.";
+
+    duplicate_groups: GET "/v1/duplicates" (DuplicatesArgs) -> DuplicateGroups, Ui, Read,
+        "Groups of duplicate assets for review — byte-identical, or the same picture in different \
+         bytes — each with the member to keep.";
+    library_stats: GET "/v1/library/stats" (NoInput) -> LibraryStats, Ui, Read,
+        "The Stats overview: totals, size by type, disk weight by pack, the heaviest assets.";
+    tag_graph: GET "/v1/library/tag-graph" (NoInput) -> TagGraph, Ui, Read,
+        "The tag graph: tags, which appear together, and the dependency links between assets.";
 }
 
 #[cfg(test)]
