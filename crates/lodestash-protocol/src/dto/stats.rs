@@ -50,7 +50,8 @@ pub struct TypeStat {
 /// One pack's share of the disk.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PackStat {
-    /// The pack's id, for its stats and for browsing it; `null` when no pack has that name.
+    /// The pack's id, for its stats and for browsing it. Always present: packs are grouped by
+    /// id, so two that share a name are two rows.
     pub package_id: Option<i64>,
     pub name: String,
     pub count: usize,

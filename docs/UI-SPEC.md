@@ -1164,12 +1164,23 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 | Before a cloud run | `cloud_run_estimate` |
 | Trait quick-add, bulk tags | `tag_assets` / `untag_assets` (an agent's is `add_tag`) |
 | Similar in your hoard | `find_similar` |
-| Packages browse/extract | `list_packages`, `unpack_package` |
-| Stage / tray / import all | `stage_asset`, `staging_tray`, `unstage_assets`, `clear_stage`, `import_staged` |
+| Packages browse/extract | `package_overview`, `package_tree`, `unpack_package`, `set_package_pinned`, `set_package_keep_cached` (an agent's list is `list_packages`) |
+| Unity Assets: import packs | `pick_folder`, `discover_packages` → `discovered_packages` → `import_packages`; `unity_cache_candidates`, `sync_unity_cache` |
+| Watched sources (Settings, onboarding) | `list_sources`, `add_source`, `rescan_source`, `refresh_source_health`, `set_source_watch`, `list_source_excludes` / `add_source_exclude` / `remove_source_exclude` |
+| Native dialogs | `pick_folder`, `pick_file` |
+| Settings: models, and the top bar's inference-device chip | `models_status`, `download_model`, `remove_models` |
+| Settings: storage | `storage_usage`, `reclaim_workspace`, `clear_preview_cache` |
+| Settings: cloud endpoint | `api_presets`, `test_tagger`, `cloud_run_estimate` |
+| Traits tab | `list_traits`, `upsert_trait`, `update_trait`, `demote_trait` |
+| Mapping tab | `list_taxonomies`, `get_taxonomy`, `create_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`, `add_category`, `rename_category`, `delete_category`, `add_rule`, `delete_rule`, `apply_mapping` |
+| Stage / tray / import all | `stage_assets` (a set; an agent's is `stage_asset`), `staging_tray`, `unstage_assets`, `clear_stage`, `import_staged` |
 | Inspector Import | `import_to_project` |
 | Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project` |
 | Quick Look preview | `get_asset_preview` |
-| Jobs tray | `list_jobs`, `cancel_job` |
+| Jobs tray, and the agent approval prompt (§11.6b) | `list_jobs`, `cancel_job`, `approve_job`, `deny_job` |
+| Settings → Engine bridge, Connect | `bridge_status`, `list_projects`, `register_project` |
+| Relink a library / retarget a pack | `relink_preview` → `relink_source`; `pick_file` → `retarget_preview` → `retarget_package` |
+| Recent exports (project switcher) and their undo | `recent_imports`, `undo_import`, `recent_exports`, `undo_export` |
 | Collections | `list_collections`, `create_collection`, `rename_collection`, `delete_collection`, `collection_add` / `collection_remove`; a card's **Browse →** is `query_assets` with `collection_id` |
 | Trash | `query_assets` with `trash` (each row's `delete_blocked`), `restore_assets`, `delete_asset_files` |
 | Favorites | `query_assets` with `favorites`, `set_favorite` |

@@ -18,6 +18,7 @@
 //! origin (ADR-0016). The per-tool allow-list is the adapter's (it gates a request before it
 //! reaches the engine).
 
+mod bridge;
 mod collections;
 mod discovery;
 mod export;
@@ -26,8 +27,12 @@ mod frame;
 mod gate;
 mod identify;
 mod library;
+mod mapping;
+mod packages;
 mod projects;
+mod sources;
 mod stats;
+mod system;
 mod tags;
 #[cfg(test)]
 mod tests;
@@ -73,6 +78,15 @@ pub(crate) struct Agents {
     recycle: RwLock<Option<Arc<dyn crate::recycle::RecycleBin>>>,
     /// The desktop's own actions — reveal, open, the folder dialog — when a shell attached them.
     desktop: RwLock<Option<Arc<dyn Desktop>>>,
+    /// What each folder's last pack discovery found, by folder (`packages.rs`). In memory, like
+    /// the jobs: a restart forgets it and the folder is searched again.
+    discovered: Mutex<std::collections::HashMap<String, packages::Discovery>>,
+    /// Where to look for a Unity Asset Store cache instead of where Unity keeps it.
+    unity_roots: Mutex<Option<Vec<std::path::PathBuf>>>,
+    /// Where this engine keeps its AI models instead of where its profile says (`system.rs`).
+    models_dir: Mutex<Option<std::path::PathBuf>>,
+    /// The loopback port the API adapter bound; `0` while none has.
+    bridge_port: std::sync::atomic::AtomicU32,
 }
 
 /// What only a desktop shell can do for the person at the machine (v2 spec §6 "System
@@ -85,6 +99,13 @@ pub trait Desktop: Send + Sync {
     fn open(&self, path: &std::path::Path) -> Result<(), String>;
     /// The native folder dialog; `None` when the person cancelled.
     fn pick_folder(&self, title: &str) -> Result<Option<std::path::PathBuf>, String>;
+    /// The native file dialog, offering only files with one of `extensions` (no dot; empty: any
+    /// file); `None` when the person cancelled.
+    fn pick_file(
+        &self,
+        title: &str,
+        extensions: &[String],
+    ) -> Result<Option<std::path::PathBuf>, String>;
     /// Open `url` in the person's browser. The engine has already checked it
     /// ([`external_url`]): an absolute `http`/`https` URL with a host, no credentials, and no
     /// whitespace, quote or backslash — so it is one argument to whatever opens it.
@@ -104,6 +125,10 @@ impl Agents {
             query: RwLock::new(query.map(Arc::new)),
             recycle: RwLock::new(None),
             desktop: RwLock::new(None),
+            discovered: Mutex::default(),
+            unity_roots: Mutex::new(None),
+            models_dir: Mutex::new(None),
+            bridge_port: std::sync::atomic::AtomicU32::new(0),
         }
     }
 }
@@ -745,6 +770,10 @@ impl Operations for Engine {
         self.activate_project(input.project_id)
     }
 
+    fn stage_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
+        self.stage(input.asset_ids)
+    }
+
     fn unstage_assets(&self, _: &Caller, input: AssetIdsArgs) -> Result<WriteAnswer, ApiError> {
         self.unstage(input.asset_ids)
     }
@@ -829,5 +858,257 @@ impl Operations for Engine {
 
     fn tag_graph(&self, _: &Caller, _: NoInput) -> Result<TagGraph, ApiError> {
         self.tag_graph()
+    }
+
+    // Sources, the Unity cache and packages (slice 5, `sources.rs`, `packages.rs`).
+
+    fn list_sources(&self, _: &Caller, _: NoInput) -> Result<SourceList, ApiError> {
+        self.sources()
+    }
+
+    fn add_source(&self, _: &Caller, input: AddSourceArgs) -> Result<JobStatus, ApiError> {
+        self.add_source(&input.path)
+    }
+
+    fn rescan_source(&self, _: &Caller, input: SourceArgs) -> Result<JobStatus, ApiError> {
+        self.rescan_source(input.source_id)
+    }
+
+    fn refresh_source_health(&self, _: &Caller, _: NoInput) -> Result<WriteAnswer, ApiError> {
+        self.refresh_sources()
+    }
+
+    fn set_source_watch(
+        &self,
+        _: &Caller,
+        input: SourceWatchArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.watch_source(input.source_id, input.watch)
+    }
+
+    fn list_source_excludes(
+        &self,
+        _: &Caller,
+        input: SourceArgs,
+    ) -> Result<SourceExcludes, ApiError> {
+        self.source_excludes(input.source_id)
+    }
+
+    fn add_source_exclude(
+        &self,
+        _: &Caller,
+        input: SourceExcludeArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.edit_source_exclude(input, true)
+    }
+
+    fn remove_source_exclude(
+        &self,
+        _: &Caller,
+        input: SourceExcludeArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.edit_source_exclude(input, false)
+    }
+
+    fn unity_cache_candidates(&self, _: &Caller, _: NoInput) -> Result<CacheCandidates, ApiError> {
+        self.unity_cache_candidates()
+    }
+
+    fn sync_unity_cache(&self, _: &Caller, _: NoInput) -> Result<JobStatus, ApiError> {
+        self.sync_unity_cache()
+    }
+
+    fn package_overview(&self, _: &Caller, _: NoInput) -> Result<PackageOverview, ApiError> {
+        self.package_overview()
+    }
+
+    fn package_tree(&self, _: &Caller, input: PackageArgs) -> Result<PackageTree, ApiError> {
+        self.package_tree(input.package_id)
+    }
+
+    fn set_package_pinned(
+        &self,
+        _: &Caller,
+        input: PackagePinnedArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.pin_package(input.package_id, input.pinned)
+    }
+
+    fn set_package_keep_cached(
+        &self,
+        _: &Caller,
+        input: PackageKeepArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.keep_package(input.package_id, input.keep)
+    }
+
+    fn discover_packages(&self, _: &Caller, input: DiscoverArgs) -> Result<JobStatus, ApiError> {
+        self.discover_packages(&input.path)
+    }
+
+    fn discovered_packages(
+        &self,
+        _: &Caller,
+        input: DiscoverArgs,
+    ) -> Result<DiscoveredPackages, ApiError> {
+        self.discovered_packages(&input.path)
+    }
+
+    fn import_packages(
+        &self,
+        _: &Caller,
+        input: ImportPackagesArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.import_packages(input)
+    }
+
+    fn pick_file(&self, _: &Caller, input: PickFileArgs) -> Result<PickedFile, ApiError> {
+        self.file_dialog(input)
+    }
+
+    // Traits and Mapping (slice 6a, `mapping.rs`).
+
+    fn upsert_trait(&self, _: &Caller, input: UpsertTraitArgs) -> Result<WriteAnswer, ApiError> {
+        self.upsert_trait(input)
+    }
+
+    fn demote_trait(&self, _: &Caller, input: TraitArgs) -> Result<WriteAnswer, ApiError> {
+        self.demote_trait(input.trait_id)
+    }
+
+    fn update_trait(&self, _: &Caller, input: UpdateTraitArgs) -> Result<WriteAnswer, ApiError> {
+        self.update_trait(input)
+    }
+
+    fn list_taxonomies(&self, _: &Caller, _: NoInput) -> Result<TaxonomyList, ApiError> {
+        self.taxonomies()
+    }
+
+    fn get_taxonomy(&self, _: &Caller, input: TaxonomyArgs) -> Result<TaxonomyDetail, ApiError> {
+        self.taxonomy_detail(input.taxonomy_id)
+    }
+
+    fn create_taxonomy(
+        &self,
+        _: &Caller,
+        input: CreateTaxonomyArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.create_taxonomy(input)
+    }
+
+    fn set_active_taxonomy(
+        &self,
+        _: &Caller,
+        input: TaxonomyArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.activate_taxonomy(input.taxonomy_id)
+    }
+
+    fn delete_taxonomy(&self, _: &Caller, input: TaxonomyArgs) -> Result<WriteAnswer, ApiError> {
+        self.delete_taxonomy(input.taxonomy_id)
+    }
+
+    fn add_category(&self, _: &Caller, input: AddCategoryArgs) -> Result<WriteAnswer, ApiError> {
+        self.add_category(input)
+    }
+
+    fn rename_category(
+        &self,
+        _: &Caller,
+        input: RenameCategoryArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.rename_category(input)
+    }
+
+    fn delete_category(&self, _: &Caller, input: CategoryArgs) -> Result<WriteAnswer, ApiError> {
+        self.delete_category(input.category_id)
+    }
+
+    fn add_rule(&self, _: &Caller, input: AddRuleArgs) -> Result<WriteAnswer, ApiError> {
+        self.add_rule(input)
+    }
+
+    fn delete_rule(&self, _: &Caller, input: RuleArgs) -> Result<WriteAnswer, ApiError> {
+        self.delete_rule(input.rule_id)
+    }
+
+    // Settings' own operations (slice 6b, `system.rs`).
+
+    fn models_status(&self, _: &Caller, _: NoInput) -> Result<ModelsStatus, ApiError> {
+        Ok(self.models_status())
+    }
+
+    fn download_model(&self, _: &Caller, input: DownloadModelArgs) -> Result<JobStatus, ApiError> {
+        self.download_model(&input.model)
+    }
+
+    fn remove_models(&self, _: &Caller, _: NoInput) -> Result<Done, ApiError> {
+        self.remove_models()
+    }
+
+    fn storage_usage(&self, _: &Caller, _: NoInput) -> Result<StorageUsage, ApiError> {
+        self.storage_usage()
+    }
+
+    fn reclaim_workspace(&self, _: &Caller, _: NoInput) -> Result<Reclaimed, ApiError> {
+        self.reclaim()
+    }
+
+    fn clear_preview_cache(&self, _: &Caller, _: NoInput) -> Result<CacheCleared, ApiError> {
+        self.clear_previews()
+    }
+
+    fn api_presets(&self, _: &Caller, _: NoInput) -> Result<ApiPresets, ApiError> {
+        Ok(self.api_presets())
+    }
+
+    fn test_tagger(&self, _: &Caller, _: NoInput) -> Result<TaggerTest, ApiError> {
+        Ok(self.test_tagger())
+    }
+
+    // Approvals, the bridge, relink, history (slice 6c, `bridge.rs`).
+
+    fn approve_job(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
+        self.decide(&input.job_id, true)
+    }
+
+    fn deny_job(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
+        self.decide(&input.job_id, false)
+    }
+
+    fn bridge_status(&self, _: &Caller, _: NoInput) -> Result<BridgeStatus, ApiError> {
+        Ok(self.bridge_status())
+    }
+
+    fn relink_preview(&self, _: &Caller, input: RelinkArgs) -> Result<MatchCount, ApiError> {
+        self.relink_preview(input)
+    }
+
+    fn relink_source(&self, _: &Caller, input: RelinkArgs) -> Result<WriteAnswer, ApiError> {
+        self.relink_source(input)
+    }
+
+    fn retarget_preview(&self, _: &Caller, input: RetargetArgs) -> Result<MatchCount, ApiError> {
+        self.retarget_preview(input)
+    }
+
+    fn retarget_package(&self, _: &Caller, input: RetargetArgs) -> Result<WriteAnswer, ApiError> {
+        self.retarget_package(input)
+    }
+
+    fn recent_imports(&self, _: &Caller, input: BatchesArgs) -> Result<ImportBatches, ApiError> {
+        self.recent_imports(input.limit)
+    }
+
+    fn undo_import(&self, _: &Caller, input: BatchArgs) -> Result<UndoneBatch, ApiError> {
+        self.undo_batch(input.batch_id, true)
+    }
+
+    fn recent_exports(&self, _: &Caller, input: BatchesArgs) -> Result<ExportBatches, ApiError> {
+        self.recent_exports(input.limit)
+    }
+
+    fn undo_export(&self, _: &Caller, input: BatchArgs) -> Result<UndoneBatch, ApiError> {
+        self.undo_batch(input.batch_id, false)
     }
 }

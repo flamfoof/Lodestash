@@ -3588,6 +3588,11 @@
           "TraitDef": {
             "description": "A trait from the person's vocabulary (UI-SPEC §9.1).",
             "properties": {
+              "ai_count": {
+                "default": 0,
+                "format": "int64",
+                "type": "integer"
+              },
               "color": {
                 "description": "A palette token name or `#RRGGBB`; `null` for the default.",
                 "type": [
@@ -3610,6 +3615,12 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "manual_count": {
+                "default": 0,
+                "description": "Of those, how many a person tagged and how many a model did. (Optional in the schema, as\nthe fields below are, so a shape built before they existed still fits; always sent.)",
+                "format": "int64",
+                "type": "integer"
+              },
               "name": {
                 "type": "string"
               },
@@ -3619,6 +3630,11 @@
               "scope": {
                 "description": "any | model | sound | image.",
                 "type": "string"
+              },
+              "teach": {
+                "default": false,
+                "description": "Taught to the identifier, rather than merely observed.",
+                "type": "boolean"
               },
               "usage": {
                 "description": "The note the identifier is taught with; `\"\"` when none.",
@@ -3639,6 +3655,14 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "`list_traits`.",
         "properties": {
+          "tags": {
+            "default": [],
+            "description": "The rest of the vocabulary: tags in use that are not traits — what **promote** offers\n(`upsert_trait` with the tag's namespace and name). Most used first.",
+            "items": {
+              "$ref": "#/$defs/TraitDef"
+            },
+            "type": "array"
+          },
           "traits": {
             "items": {
               "$ref": "#/$defs/TraitDef"
@@ -4982,6 +5006,10 @@
                   "null"
                 ]
               },
+              "detail": {
+                "default": null,
+                "description": "What an approval prompt shows beyond the label (`write_tags`: the tag and caption diff);\n`null` for a job with nothing more to show. (Optional in the schema; always sent.)"
+              },
               "done": {
                 "description": "Units of work finished.",
                 "format": "uint64",
@@ -5124,6 +5152,65 @@
       },
       "path": "/v1/projects/{project_id}/activate",
       "summary": "Make a registered project the active one; the staging tray follows it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Some assets.",
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset_ids"
+        ],
+        "title": "AssetIdsArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "stage_assets",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/stage/add",
+      "summary": "Add these assets to the active staging tray, in one write."
     },
     {
       "audience": "ui",
@@ -6532,7 +6619,7 @@
                 "type": "string"
               },
               "package_id": {
-                "description": "The pack's id, for its stats and for browsing it; `null` when no pack has that name.",
+                "description": "The pack's id, for its stats and for browsing it. Always present: packs are grouped by\nid, so two that share a name are two rows.",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -6839,6 +6926,3447 @@
       },
       "path": "/v1/library/tag-graph",
       "summary": "The tag graph: tags, which appear together, and the dependency links between assets."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_sources",
+      "output": {
+        "$defs": {
+          "SourceRow": {
+            "description": "One library source, as Settings and onboarding list it.",
+            "properties": {
+              "asset_count": {
+                "description": "Live assets.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "kind": {
+                "description": "How it was added: folder | the cache kinds.",
+                "type": "string"
+              },
+              "last_scanned_at": {
+                "description": "Unix seconds of the last completed scan; `null` when never rescanned.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "last_seen_at": {
+                "description": "Unix seconds the folder last resolved (\"unavailable since …\"); `null` when never.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "root_path": {
+                "description": "The folder on this machine.",
+                "type": "string"
+              },
+              "state": {
+                "description": "available | paused | unavailable.",
+                "type": "string"
+              },
+              "watch_enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "root_path",
+              "state",
+              "watch_enabled",
+              "asset_count"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_sources`.",
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/$defs/SourceRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "SourceList",
+        "type": "object"
+      },
+      "path": "/v1/sources",
+      "summary": "The library sources: folder, availability, watch, counts, last scan."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`add_source`.",
+        "properties": {
+          "path": {
+            "description": "An absolute folder path (what `pick_folder` answers).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "AddSourceArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add_source",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/sources",
+      "summary": "Add a folder as a library and index it, as a job."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One source by id — `rescan_source`, `list_source_excludes`.",
+        "properties": {
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id"
+        ],
+        "title": "SourceArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "rescan_source",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/rescan",
+      "summary": "Scan a library's folder again, as a job."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "refresh_source_health",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/sources/refresh",
+      "summary": "Check which libraries' folders are reachable now."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`set_source_watch`.",
+        "properties": {
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "watch": {
+            "description": "`false` pauses watching; the library stays cataloged.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "source_id",
+          "watch"
+        ],
+        "title": "SourceWatchArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "set_source_watch",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/watch",
+      "summary": "Pause or resume watching a library for changes."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One source by id — `rescan_source`, `list_source_excludes`.",
+        "properties": {
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id"
+        ],
+        "title": "SourceArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_source_excludes",
+      "output": {
+        "$defs": {
+          "SourceExcludeRow": {
+            "description": "One exclusion of a source: a folder (and everything under it) or one asset, by a path\nrelative to the source's root.",
+            "properties": {
+              "kind": {
+                "description": "folder | asset.",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_source_excludes`.",
+        "properties": {
+          "excludes": {
+            "items": {
+              "$ref": "#/$defs/SourceExcludeRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "excludes"
+        ],
+        "title": "SourceExcludes",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/excludes",
+      "summary": "The folders and assets a library's scans skip."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`add_source_exclude` / `remove_source_exclude`.",
+        "properties": {
+          "kind": {
+            "description": "folder | asset.",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "description": "A path relative to the source's root, or (for an asset) a file name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "value"
+        ],
+        "title": "SourceExcludeArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add_source_exclude",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/excludes",
+      "summary": "Make a library's scans skip a folder or an asset."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`add_source_exclude` / `remove_source_exclude`.",
+        "properties": {
+          "kind": {
+            "description": "folder | asset.",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "description": "A path relative to the source's root, or (for an asset) a file name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "kind",
+          "value"
+        ],
+        "title": "SourceExcludeArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "remove_source_exclude",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/excludes",
+      "summary": "Stop skipping a folder or an asset in a library's scans."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "unity_cache_candidates",
+      "output": {
+        "$defs": {
+          "CacheCandidate": {
+            "description": "A Unity Asset Store cache folder on this machine that is not a library yet.",
+            "properties": {
+              "packs": {
+                "description": "`.unitypackage` files in it.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "packs"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`unity_cache_candidates`.",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/$defs/CacheCandidate"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "candidates"
+        ],
+        "title": "CacheCandidates",
+        "type": "object"
+      },
+      "path": "/v1/unity-cache/candidates",
+      "summary": "Unity Asset Store cache folders on this machine that are not libraries yet."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "sync_unity_cache",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/unity-cache/sync",
+      "summary": "Scan the Unity Asset Store cache for packs, as a job."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "package_overview",
+      "output": {
+        "$defs": {
+          "PackageRow": {
+            "description": "One pack, as the Packages and Unity Assets screens list it.",
+            "properties": {
+              "archive_present": {
+                "description": "That file still resolves; `false` means nothing more can be pulled from it.",
+                "type": "boolean"
+              },
+              "by_type": {
+                "items": {
+                  "$ref": "#/$defs/TypeStat"
+                },
+                "type": "array"
+              },
+              "bytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "category": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "count": {
+                "description": "Assets of this pack in the catalog — what **Browse →** lands on, not the manifest's claim.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "extracted": {
+                "description": "It has been unpacked to the workspace at some point.",
+                "type": "boolean"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "keep_cached": {
+                "description": "Its extracted bytes are kept in the workspace.",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "package_path": {
+                "description": "Where its `.unitypackage` is.",
+                "type": "string"
+              },
+              "pinned": {
+                "description": "Added to the library as its own entry (the sidebar's LIBRARIES facet).",
+                "type": "boolean"
+              },
+              "publisher": {
+                "type": "string"
+              },
+              "triangles": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "unidentified": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "publisher",
+              "count",
+              "unidentified",
+              "bytes",
+              "triangles",
+              "by_type",
+              "pinned",
+              "keep_cached",
+              "package_path",
+              "archive_present",
+              "extracted"
+            ],
+            "type": "object"
+          },
+          "TypeStat": {
+            "description": "One media type's share of the library.",
+            "properties": {
+              "bytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "duration_ms": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "media_type": {
+                "type": "string"
+              },
+              "triangles": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "media_type",
+              "count",
+              "bytes",
+              "triangles",
+              "duration_ms"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`package_overview`.",
+        "properties": {
+          "packages": {
+            "items": {
+              "$ref": "#/$defs/PackageRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "packages"
+        ],
+        "title": "PackageOverview",
+        "type": "object"
+      },
+      "path": "/v1/packages/overview",
+      "summary": "Every pack with its counts, size, pin and where its archive is."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One pack by id — `package_tree`.",
+        "properties": {
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id"
+        ],
+        "title": "PackageArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "package_tree",
+      "output": {
+        "$defs": {
+          "PackDirNode": {
+            "description": "One folder inside a pack.",
+            "properties": {
+              "depth": {
+                "description": "1 for the pack's top folders.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "direct": {
+                "description": "Assets directly in this folder.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "has_children": {
+                "type": "boolean"
+              },
+              "name": {
+                "description": "The last segment.",
+                "type": "string"
+              },
+              "path": {
+                "description": "Pack-relative, `/`-separated.",
+                "type": "string"
+              },
+              "recursive": {
+                "description": "Assets at or under it.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "name",
+              "depth",
+              "direct",
+              "recursive",
+              "has_children"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`package_tree` — the pack's folders, in tree order.",
+        "properties": {
+          "folders": {
+            "items": {
+              "$ref": "#/$defs/PackDirNode"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "PackageTree",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/tree",
+      "summary": "The folders inside one pack."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`set_package_pinned`.",
+        "properties": {
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "package_id",
+          "pinned"
+        ],
+        "title": "PackagePinnedArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "set_package_pinned",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/pinned",
+      "summary": "Add a pack to the library as its own entry, or take it out."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`set_package_keep_cached`.",
+        "properties": {
+          "keep": {
+            "type": "boolean"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "keep"
+        ],
+        "title": "PackageKeepArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "set_package_keep_cached",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/keep-cached",
+      "summary": "Keep a pack's extracted bytes in the workspace, or let them be reclaimed."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A folder to look for packs in — `discover_packages`, `discovered_packages`.",
+        "properties": {
+          "path": {
+            "description": "An absolute folder path.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "DiscoverArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "discover_packages",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/packages/discover",
+      "summary": "Read every .unitypackage under a folder, as a job; nothing is written to the catalog."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A folder to look for packs in — `discover_packages`, `discovered_packages`.",
+        "properties": {
+          "path": {
+            "description": "An absolute folder path.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "DiscoverArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "discovered_packages",
+      "output": {
+        "$defs": {
+          "DiscoveredPackage": {
+            "description": "One `.unitypackage` a discovery found.",
+            "properties": {
+              "abs_path": {
+                "description": "The archive — what `import_packages` names it by.",
+                "type": "string"
+              },
+              "assets": {
+                "description": "Entries Lodestash can classify.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "category": {
+                "description": "The kind of content most of it is, when that can be told.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "duplicate_of": {
+                "description": "A pack already in the catalog with the same name, punctuation and case aside.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "group": {
+                "description": "The folder it sits in, relative to the folder searched (`\"\"` for the top).",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": "string"
+              },
+              "size_bytes": {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "group",
+              "publisher",
+              "name",
+              "abs_path",
+              "size_bytes",
+              "assets"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`discovered_packages` — what the last discovery of that folder found.",
+        "properties": {
+          "packages": {
+            "items": {
+              "$ref": "#/$defs/DiscoveredPackage"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "packages"
+        ],
+        "title": "DiscoveredPackages",
+        "type": "object"
+      },
+      "path": "/v1/packages/discovered",
+      "summary": "What the last discovery of a folder found."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$defs": {
+          "ImportSelection": {
+            "description": "One pack to import, by its archive path, with what the dialog may override.",
+            "properties": {
+              "abs_path": {
+                "description": "A `DiscoveredPackage.abs_path` of this folder's discovery.",
+                "type": "string"
+              },
+              "category": {
+                "description": "Absent: the discovered category.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "description": "Absent: the discovered name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "publisher": {
+                "description": "Absent: the discovered publisher.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "abs_path"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`import_packages`.",
+        "properties": {
+          "packs": {
+            "items": {
+              "$ref": "#/$defs/ImportSelection"
+            },
+            "type": "array"
+          },
+          "path": {
+            "description": "The folder that was discovered.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "packs"
+        ],
+        "title": "ImportPackagesArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "import_packages",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/packages/import",
+      "summary": "Import discovered packs as libraries, in place: nothing is copied or unpacked."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`pick_file`.",
+        "properties": {
+          "extensions": {
+            "description": "Only files with these extensions, without the dot (`[\"unitypackage\"]`); absent: any file.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "The dialog's title.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "PickFileArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "pick_file",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The file the person chose; `null` when they cancelled.",
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "PickedFile",
+        "type": "object"
+      },
+      "path": "/v1/system/pick-file",
+      "summary": "The native file dialog, on the person's screen."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`upsert_trait` — create a trait, or promote a tag that is already in use (it keeps every\nassignment and gains first-class status).",
+        "properties": {
+          "namespace": {
+            "default": "free",
+            "description": "Namespace (default \"free\").",
+            "type": "string"
+          },
+          "scope": {
+            "description": "any (default) | model | sound | image — the kinds of asset it applies to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "teach": {
+            "default": false,
+            "description": "Teach it to the identifier (default false).",
+            "type": "boolean"
+          },
+          "usage": {
+            "description": "The note the identifier is taught with.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "description": "The trait's name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "UpsertTraitArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "upsert_trait",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/traits",
+      "summary": "Create a trait, or promote a tag already in use to one."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One trait by id — `demote_trait`.",
+        "properties": {
+          "trait_id": {
+            "description": "A `list_traits` id.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trait_id"
+        ],
+        "title": "TraitArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "demote_trait",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/traits/{trait_id}/demote",
+      "summary": "Make a trait a plain tag again; assets keep it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`update_trait` — only the fields named change.",
+        "properties": {
+          "color": {
+            "description": "A palette token name or `#RRGGBB`; `\"\"` clears it; absent leaves it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "description": "An icon id; `\"\"` clears it; absent leaves it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "teach": {
+            "description": "Teach it to the identifier, or pause that.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "trait_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trait_id"
+        ],
+        "title": "UpdateTraitArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "update_trait",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/traits/{trait_id}",
+      "summary": "Change a trait's teaching, colour or icon — only what is named."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_taxonomies",
+      "output": {
+        "$defs": {
+          "TaxonomyRow": {
+            "description": "One taxonomy (mapping library).",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "is_active": {
+                "description": "The one `apply_mapping` and the inspector use.",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "description": "Bumped whenever its categories or rules change.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "version",
+              "is_active"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_taxonomies` — active first.",
+        "properties": {
+          "taxonomies": {
+            "items": {
+              "$ref": "#/$defs/TaxonomyRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "taxonomies"
+        ],
+        "title": "TaxonomyList",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies",
+      "summary": "The mapping libraries, active first."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One taxonomy by id — `get_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`.",
+        "properties": {
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id"
+        ],
+        "title": "TaxonomyArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get_taxonomy",
+      "output": {
+        "$defs": {
+          "CategoryRow": {
+            "description": "One category of a taxonomy.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "label": {
+                "description": "What the row reads.",
+                "type": "string"
+              },
+              "path": {
+                "description": "The whole chain, `/`-separated: `Environment/Foliage/Trees`. Unique in its taxonomy.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "path"
+            ],
+            "type": "object"
+          },
+          "RuleRow": {
+            "description": "One mapping rule: assets it matches are assigned its category.",
+            "properties": {
+              "category_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "category_path": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "match_type": {
+                "description": "exact_tag | alias | media_type | glob_path | regex | embedding_knn.",
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              },
+              "priority": {
+                "description": "Lower runs first; the first rule to match an asset claims it.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "category_id",
+              "category_path",
+              "match_type",
+              "pattern",
+              "priority",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          "TaxonomyRow": {
+            "description": "One taxonomy (mapping library).",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "is_active": {
+                "description": "The one `apply_mapping` and the inspector use.",
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "description": "Bumped whenever its categories or rules change.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "version",
+              "is_active"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`get_taxonomy` — one taxonomy with its categories (by path) and its rules (in the order they\nrun).",
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/$defs/CategoryRow"
+            },
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/$defs/RuleRow"
+            },
+            "type": "array"
+          },
+          "taxonomy": {
+            "$ref": "#/$defs/TaxonomyRow"
+          }
+        },
+        "required": [
+          "taxonomy",
+          "categories",
+          "rules"
+        ],
+        "title": "TaxonomyDetail",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}",
+      "summary": "One mapping library with its categories and rules."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`create_taxonomy`.",
+        "properties": {
+          "activate": {
+            "default": false,
+            "description": "Make it the active one (default false).",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "1–80 characters once trimmed.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateTaxonomyArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "create_taxonomy",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies",
+      "summary": "Create an empty mapping library."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One taxonomy by id — `get_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`.",
+        "properties": {
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id"
+        ],
+        "title": "TaxonomyArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "set_active_taxonomy",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}/activate",
+      "summary": "Make a mapping library the active one."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One taxonomy by id — `get_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`.",
+        "properties": {
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id"
+        ],
+        "title": "TaxonomyArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete_taxonomy",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}",
+      "summary": "Delete a mapping library with its categories, rules and the assignments they made."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`add_category`.",
+        "properties": {
+          "label": {
+            "description": "1–80 characters once trimmed, with no `/`. Its path is the parent's path plus this.",
+            "type": "string"
+          },
+          "parent_id": {
+            "description": "The category it nests under; absent: a top-level category.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id",
+          "label"
+        ],
+        "title": "AddCategoryArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add_category",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}/categories",
+      "summary": "Add a category to a mapping library, under a parent or at the top."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`rename_category`.",
+        "properties": {
+          "category_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "description": "As `add_category`'s. The paths of everything under it follow.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category_id",
+          "label"
+        ],
+        "title": "RenameCategoryArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "rename_category",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/categories/{category_id}",
+      "summary": "Rename a category; the paths under it follow."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One category by id — `delete_category`.",
+        "properties": {
+          "category_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "category_id"
+        ],
+        "title": "CategoryArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete_category",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/categories/{category_id}",
+      "summary": "Delete a category and everything under it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`add_rule`.",
+        "properties": {
+          "category_id": {
+            "description": "A category of that taxonomy.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "match_type": {
+            "description": "exact_tag | alias | media_type | glob_path | regex | embedding_knn.",
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "priority": {
+            "description": "Lower runs first (default 100).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "taxonomy_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id",
+          "category_id",
+          "match_type",
+          "pattern"
+        ],
+        "title": "AddRuleArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add_rule",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/taxonomies/{taxonomy_id}/rules",
+      "summary": "Add a mapping rule to a mapping library."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One rule by id — `delete_rule`.",
+        "properties": {
+          "rule_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule_id"
+        ],
+        "title": "RuleArgs",
+        "type": "object"
+      },
+      "method": "DELETE",
+      "name": "delete_rule",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/rules/{rule_id}",
+      "summary": "Delete a mapping rule."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "models_status",
+      "output": {
+        "$defs": {
+          "ModelRow": {
+            "description": "One downloadable AI component.",
+            "properties": {
+              "id": {
+                "description": "siglip | clap | ort — what `download_model` takes.",
+                "type": "string"
+              },
+              "installed": {
+                "description": "Its files are on disk.",
+                "type": "boolean"
+              },
+              "label": {
+                "type": "string"
+              },
+              "size_mb": {
+                "description": "Approximate download size.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "installed",
+              "size_mb"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`models_status`.",
+        "properties": {
+          "device": {
+            "description": "What inference runs on. `cpu` — the only device this build uses.",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/$defs/ModelRow"
+            },
+            "type": "array"
+          },
+          "models_dir": {
+            "description": "Where the models are kept; `null` on a profile that has no models folder.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "device",
+          "models"
+        ],
+        "title": "ModelsStatus",
+        "type": "object"
+      },
+      "path": "/v1/models",
+      "summary": "Which AI models are installed, where, and the device inference runs on."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`download_model`.",
+        "properties": {
+          "model": {
+            "description": "siglip | clap | ort.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "DownloadModelArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "download_model",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/models/download",
+      "summary": "Download an AI model (or the ONNX Runtime), as a job."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "remove_models",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "An action that answers nothing but that it was done.",
+        "title": "Done",
+        "type": "object"
+      },
+      "path": "/v1/models/remove",
+      "summary": "Remove the downloaded SigLIP and CLAP models."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "storage_usage",
+      "output": {
+        "$defs": {
+          "WorkspacePack": {
+            "description": "A pack holding extracted bytes in the workspace.",
+            "properties": {
+              "archive_present": {
+                "description": "Its archive still resolves; when not, the extracted copy is the only one and is never\nreclaimed.",
+                "type": "boolean"
+              },
+              "files": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "keep_cached": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "package_path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "package_path",
+              "keep_cached",
+              "files",
+              "archive_present"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`storage_usage` — what the app is holding on disk, and what a reclaim would free. A look:\nnothing is removed.",
+        "properties": {
+          "kept_folders": {
+            "description": "Workspace folders a live asset still uses.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packs": {
+            "description": "Packs with extracted bytes, largest first.",
+            "items": {
+              "$ref": "#/$defs/WorkspacePack"
+            },
+            "type": "array"
+          },
+          "preview_cache_bytes": {
+            "description": "The preview cache: thumbnails and viewer scratch. All of it regenerates.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "preview_cache_files": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reclaimable_bytes": {
+            "description": "Workspace folders no live asset resolves through — what `reclaim_workspace` would remove.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reclaimable_files": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reclaimable_folders": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "preview_cache_bytes",
+          "preview_cache_files",
+          "reclaimable_bytes",
+          "reclaimable_files",
+          "reclaimable_folders",
+          "kept_folders",
+          "packs"
+        ],
+        "title": "StorageUsage",
+        "type": "object"
+      },
+      "path": "/v1/storage",
+      "summary": "What the app holds on disk — the preview cache, extracted packs — and what a reclaim would free. Removes nothing."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "reclaim_workspace",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`reclaim_workspace`'s answer: what actually went.",
+        "properties": {
+          "freed_bytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "log": {
+            "description": "The log that lists every folder removed; `null` when it could not be written.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "removed": {
+            "description": "Folders removed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed",
+          "freed_bytes"
+        ],
+        "title": "Reclaimed",
+        "type": "object"
+      },
+      "path": "/v1/storage/reclaim",
+      "summary": "Remove the extracted-pack folders no live asset uses."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "clear_preview_cache",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`clear_preview_cache`'s answer.",
+        "properties": {
+          "removed": {
+            "description": "Files and cache folders removed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "removed"
+        ],
+        "title": "CacheCleared",
+        "type": "object"
+      },
+      "path": "/v1/storage/clear-previews",
+      "summary": "Empty the preview cache; everything in it regenerates."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "api_presets",
+      "output": {
+        "$defs": {
+          "ApiPreset": {
+            "description": "One endpoint preset of the CLOUD card.",
+            "properties": {
+              "base_url": {
+                "type": "string"
+              },
+              "free": {
+                "description": "A run against it needs no budget confirm.",
+                "type": "boolean"
+              },
+              "label": {
+                "type": "string"
+              },
+              "model_hint": {
+                "description": "Guidance for the model field, not a model id.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "base_url",
+              "model_hint",
+              "free"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`api_presets`.",
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/ApiPreset"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "title": "ApiPresets",
+        "type": "object"
+      },
+      "path": "/v1/settings/api-presets",
+      "summary": "The cloud endpoint presets."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "test_tagger",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`test_tagger`'s answer: the model's raw reply, or the raw reason there was none.",
+        "properties": {
+          "endpoint": {
+            "description": "The endpoint that was asked; `null` when no request was made.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "Why there is no reply: nothing configured, or the endpoint's own error.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "reply": {
+            "description": "The assistant's text, unparsed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "TaggerTest",
+        "type": "object"
+      },
+      "path": "/v1/settings/test-tagger",
+      "summary": "Make one call to the saved cloud endpoint with a sample image and answer its raw reply."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job by id — `get_job_status`, `cancel_job`.",
+        "properties": {
+          "job_id": {
+            "description": "Job id returned by a long-running tool.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "JobArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "approve_job",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/jobs/{job_id}/approve",
+      "summary": "Approve a job that is waiting on the person; the work it parked starts."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job by id — `get_job_status`, `cancel_job`.",
+        "properties": {
+          "job_id": {
+            "description": "Job id returned by a long-running tool.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "JobArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "deny_job",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/jobs/{job_id}/deny",
+      "summary": "Deny a job that is waiting on the person; it is cancelled for good."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "bridge_status",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`bridge_status` — what an agent or the Unity plugin can reach.",
+        "properties": {
+          "agent_producer": {
+            "description": "The producer agents write tags as; `null` when none is configured.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bytes_released": {
+            "description": "An agent may receive asset bytes, not only metadata.",
+            "type": "boolean"
+          },
+          "live": {
+            "description": "The API is being served.",
+            "type": "boolean"
+          },
+          "port": {
+            "description": "The loopback port it answers on (also in the handshake file); `null` when not served.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "token_set": {
+            "description": "A bearer token exists for this session. The token itself is never in an answer.",
+            "type": "boolean"
+          },
+          "tools_enabled": {
+            "description": "Agent tools switched on, out of `tools_total`.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tools_total": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "live",
+          "token_set",
+          "tools_enabled",
+          "tools_total",
+          "bytes_released"
+        ],
+        "title": "BridgeStatus",
+        "type": "object"
+      },
+      "path": "/v1/bridge",
+      "summary": "What agents and the Unity plugin can reach: the port, the tool switches, byte release."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A folder to judge a relink against — `relink_preview`, `relink_source`.",
+        "properties": {
+          "path": {
+            "description": "The library's new folder: an absolute path to a folder that exists.",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id",
+          "path"
+        ],
+        "title": "RelinkArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "relink_preview",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "How much of what the catalog holds the candidate accounts for. Reported, never a verdict.",
+        "properties": {
+          "matched": {
+            "description": "Files (a relink) or entries by GUID (a retarget) the candidate has.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many the catalog holds.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "matched",
+          "total"
+        ],
+        "title": "MatchCount",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/relink-preview",
+      "summary": "How many of a library's files a folder has, before relinking to it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A folder to judge a relink against — `relink_preview`, `relink_source`.",
+        "properties": {
+          "path": {
+            "description": "The library's new folder: an absolute path to a folder that exists.",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id",
+          "path"
+        ],
+        "title": "RelinkArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "relink_source",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/relink",
+      "summary": "Point a library at the folder it moved to; every asset keeps its identity."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "An archive to judge a retarget against — `retarget_preview`, `retarget_package`.",
+        "properties": {
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "description": "The pack's `.unitypackage` now: an absolute path to a file that exists.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "package_id",
+          "path"
+        ],
+        "title": "RetargetArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "retarget_preview",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "How much of what the catalog holds the candidate accounts for. Reported, never a verdict.",
+        "properties": {
+          "matched": {
+            "description": "Files (a relink) or entries by GUID (a retarget) the candidate has.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many the catalog holds.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "matched",
+          "total"
+        ],
+        "title": "MatchCount",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/retarget-preview",
+      "summary": "How many of a pack's entries another archive has, before retargeting to it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "An archive to judge a retarget against — `retarget_preview`, `retarget_package`.",
+        "properties": {
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "description": "The pack's `.unitypackage` now: an absolute path to a file that exists.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "package_id",
+          "path"
+        ],
+        "title": "RetargetArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "retarget_package",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/retarget",
+      "summary": "Point a pack at the .unitypackage it moved to."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`recent_imports` / `recent_exports` input.",
+        "properties": {
+          "limit": {
+            "description": "How many runs, newest first (default 4, maximum 50).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "BatchesArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "recent_imports",
+      "output": {
+        "$defs": {
+          "ImportBatch": {
+            "description": "One import run into a project.",
+            "properties": {
+              "batch_id": {
+                "type": "string"
+              },
+              "dest": {
+                "description": "The in-project folder the files landed in, e.g. `Assets/Wildlife`; `\"\"` when not known.",
+                "type": "string"
+              },
+              "file_count": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "imported_at": {
+                "description": "Unix seconds.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "project_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "project_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "batch_id",
+              "project_id",
+              "project_name",
+              "dest",
+              "file_count",
+              "imported_at"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`recent_imports`.",
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/$defs/ImportBatch"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "batches"
+        ],
+        "title": "ImportBatches",
+        "type": "object"
+      },
+      "path": "/v1/history/imports",
+      "summary": "The recent import runs into projects, newest first."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One import or export run by id — `undo_import`, `undo_export`.",
+        "properties": {
+          "batch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch_id"
+        ],
+        "title": "BatchArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "undo_import",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What an undo of a run did to the files it had copied.",
+        "properties": {
+          "changed": {
+            "description": "Files removed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Files that should have gone and could not (in use, no permission).",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "Always `null`: undoing a run is not itself undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "refused": {
+            "description": "Files left alone: no longer there, or outside the folder the run recorded.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "gen",
+          "refused",
+          "failed"
+        ],
+        "title": "UndoneBatch",
+        "type": "object"
+      },
+      "path": "/v1/history/imports/undo",
+      "summary": "Undo an import run: remove the files it copied into the project and its records."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`recent_imports` / `recent_exports` input.",
+        "properties": {
+          "limit": {
+            "description": "How many runs, newest first (default 4, maximum 50).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "BatchesArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "recent_exports",
+      "output": {
+        "$defs": {
+          "ExportBatch": {
+            "description": "One export run to a folder.",
+            "properties": {
+              "batch_id": {
+                "type": "string"
+              },
+              "dest_path": {
+                "description": "The folder the run wrote into.",
+                "type": "string"
+              },
+              "exported_at": {
+                "description": "Unix seconds.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "files": {
+                "description": "Files written — what an undo would delete.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "batch_id",
+              "dest_path",
+              "files",
+              "exported_at"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`recent_exports`.",
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/$defs/ExportBatch"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "batches"
+        ],
+        "title": "ExportBatches",
+        "type": "object"
+      },
+      "path": "/v1/history/exports",
+      "summary": "The recent exports to a folder, newest first."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One import or export run by id — `undo_import`, `undo_export`.",
+        "properties": {
+          "batch_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch_id"
+        ],
+        "title": "BatchArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "undo_export",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What an undo of a run did to the files it had copied.",
+        "properties": {
+          "changed": {
+            "description": "Files removed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Files that should have gone and could not (in use, no permission).",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "Always `null`: undoing a run is not itself undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "refused": {
+            "description": "Files left alone: no longer there, or outside the folder the run recorded.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "gen",
+          "refused",
+          "failed"
+        ],
+        "title": "UndoneBatch",
+        "type": "object"
+      },
+      "path": "/v1/history/exports/undo",
+      "summary": "Undo an export run: remove the files it copied out, and forget it."
     }
   ],
   "title": "Lodestash protocol"

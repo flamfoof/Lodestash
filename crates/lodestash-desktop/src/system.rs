@@ -93,6 +93,17 @@ impl Desktop for System {
         Ok(dialog.pick_folder())
     }
 
+    fn pick_file(&self, title: &str, extensions: &[String]) -> Result<Option<PathBuf>, String> {
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if !extensions.is_empty() {
+            dialog = dialog.add_filter("Files", extensions);
+        }
+        if let Some(window) = &self.window {
+            dialog = dialog.set_parent(window);
+        }
+        Ok(dialog.pick_file())
+    }
+
     fn open_url(&self, url: &str) -> Result<(), String> {
         let url = lodestash_engine::ops::external_url(url).map_err(|e| e.message)?;
         if cfg!(windows) {

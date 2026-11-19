@@ -18,6 +18,33 @@ export interface AckRequest {
   request_id: string;
 }
 
+/** `add_category`. */
+export interface AddCategoryArgs {
+  /** 1–80 characters once trimmed, with no `/`. Its path is the parent's path plus this. */
+  label: string;
+  /** The category it nests under; absent: a top-level category. */
+  parent_id?: number | null;
+  taxonomy_id: number;
+}
+
+/** `add_rule`. */
+export interface AddRuleArgs {
+  /** A category of that taxonomy. */
+  category_id: number;
+  /** exact_tag | alias | media_type | glob_path | regex | embedding_knn. */
+  match_type: string;
+  pattern: string;
+  /** Lower runs first (default 100). */
+  priority?: number | null;
+  taxonomy_id: number;
+}
+
+/** `add_source`. */
+export interface AddSourceArgs {
+  /** An absolute folder path (what `pick_folder` answers). */
+  path: string;
+}
+
 /** `add_tag` ↔ `POST /v1/assets/{asset_id}/tags`. */
 export interface AddTagArgs {
   /** The asset to tag. */
@@ -26,6 +53,21 @@ export interface AddTagArgs {
   namespace?: string;
   /** The tag value, e.g. "rusty". */
   value: string;
+}
+
+/** One endpoint preset of the CLOUD card. */
+export interface ApiPreset {
+  base_url: string;
+  /** A run against it needs no budget confirm. */
+  free: boolean;
+  label: string;
+  /** Guidance for the model field, not a model id. */
+  model_hint: string;
+}
+
+/** `api_presets`. */
+export interface ApiPresets {
+  presets: ApiPreset[];
 }
 
 /** One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`. */
@@ -187,6 +229,66 @@ export interface AssetTag {
   written_at?: number | null;
 }
 
+/** One import or export run by id — `undo_import`, `undo_export`. */
+export interface BatchArgs {
+  batch_id: string;
+}
+
+/** `recent_imports` / `recent_exports` input. */
+export interface BatchesArgs {
+  /** How many runs, newest first (default 4, maximum 50). */
+  limit?: number | null;
+}
+
+/** `bridge_status` — what an agent or the Unity plugin can reach. */
+export interface BridgeStatus {
+  /** The producer agents write tags as; `null` when none is configured. */
+  agent_producer?: string | null;
+  /** An agent may receive asset bytes, not only metadata. */
+  bytes_released: boolean;
+  /** The API is being served. */
+  live: boolean;
+  /** The loopback port it answers on (also in the handshake file); `null` when not served. */
+  port?: number | null;
+  /** A bearer token exists for this session. The token itself is never in an answer. */
+  token_set: boolean;
+  /** Agent tools switched on, out of `tools_total`. */
+  tools_enabled: number;
+  tools_total: number;
+}
+
+/** A Unity Asset Store cache folder on this machine that is not a library yet. */
+export interface CacheCandidate {
+  /** `.unitypackage` files in it. */
+  packs: number;
+  path: string;
+}
+
+/** `unity_cache_candidates`. */
+export interface CacheCandidates {
+  candidates: CacheCandidate[];
+}
+
+/** `clear_preview_cache`'s answer. */
+export interface CacheCleared {
+  /** Files and cache folders removed. */
+  removed: number;
+}
+
+/** One category by id — `delete_category`. */
+export interface CategoryArgs {
+  category_id: number;
+}
+
+/** One category of a taxonomy. */
+export interface CategoryRow {
+  id: number;
+  /** What the row reads. */
+  label: string;
+  /** The whole chain, `/`-separated: `Environment/Foliage/Trees`. Unique in its taxonomy. */
+  path: string;
+}
+
 /** The import closure of the staging tray: what importing it would copy. */
 export interface Closure {
   /** Assets the import would copy — the staged ones and their dependencies. */
@@ -275,6 +377,14 @@ export interface CreateCollectionArgs {
   name: string;
 }
 
+/** `create_taxonomy`. */
+export interface CreateTaxonomyArgs {
+  /** Make it the active one (default false). */
+  activate?: boolean;
+  /** 1–80 characters once trimmed. */
+  name: string;
+}
+
 /** `delete_asset_files`' answer. */
 export interface DeleteAnswer {
   changed: number;
@@ -308,8 +418,44 @@ export interface DependencyEdge {
   to: number;
 }
 
+/** A folder to look for packs in — `discover_packages`, `discovered_packages`. */
+export interface DiscoverArgs {
+  /** An absolute folder path. */
+  path: string;
+}
+
+/** One `.unitypackage` a discovery found. */
+export interface DiscoveredPackage {
+  /** The archive — what `import_packages` names it by. */
+  abs_path: string;
+  /** Entries Lodestash can classify. */
+  assets: number;
+  /** The kind of content most of it is, when that can be told. */
+  category?: string | null;
+  /** A pack already in the catalog with the same name, punctuation and case aside. */
+  duplicate_of?: string | null;
+  /** The folder it sits in, relative to the folder searched (`""` for the top). */
+  group: string;
+  name: string;
+  publisher: string;
+  size_bytes: number;
+  version?: string | null;
+}
+
+/** `discovered_packages` — what the last discovery of that folder found. */
+export interface DiscoveredPackages {
+  packages: DiscoveredPackage[];
+  path: string;
+}
+
 /** An action that answers nothing but that it was done. */
 export type Done = Record<string, unknown>;
+
+/** `download_model`. */
+export interface DownloadModelArgs {
+  /** siglip | clap | ort. */
+  model: string;
+}
 
 /** One group of duplicates. A review queue — nothing here is ever resolved for the person. */
 export interface DuplicateGroup {
@@ -351,6 +497,22 @@ export interface ExportArgs {
    * false).
    */
   with_dependencies?: boolean;
+}
+
+/** One export run to a folder. */
+export interface ExportBatch {
+  batch_id: string;
+  /** The folder the run wrote into. */
+  dest_path: string;
+  /** Unix seconds. */
+  exported_at: number;
+  /** Files written — what an undo would delete. */
+  files: number;
+}
+
+/** `recent_exports`. */
+export interface ExportBatches {
+  batches: ExportBatch[];
 }
 
 /** What became of one file a Delete named. */
@@ -417,6 +579,30 @@ export interface IdentifyProgress {
   total: number;
 }
 
+/** One import run into a project. */
+export interface ImportBatch {
+  batch_id: string;
+  /** The in-project folder the files landed in, e.g. `Assets/Wildlife`; `""` when not known. */
+  dest: string;
+  file_count: number;
+  /** Unix seconds. */
+  imported_at: number;
+  project_id: number;
+  project_name: string;
+}
+
+/** `recent_imports`. */
+export interface ImportBatches {
+  batches: ImportBatch[];
+}
+
+/** `import_packages`. */
+export interface ImportPackagesArgs {
+  packs: ImportSelection[];
+  /** The folder that was discovered. */
+  path: string;
+}
+
 /** `import_queue` ↔ `GET /v1/import-queue` — the Unity plugin's poll (ENGINE-API §5.3). */
 export interface ImportQueueArgs {
   /** The registered project whose pending imports to hand out. */
@@ -447,6 +633,18 @@ export interface ImportRequest {
   with_dependencies?: boolean;
 }
 
+/** One pack to import, by its archive path, with what the dialog may override. */
+export interface ImportSelection {
+  /** A `DiscoveredPackage.abs_path` of this folder's discovery. */
+  abs_path: string;
+  /** Absent: the discovered category. */
+  category?: string | null;
+  /** Absent: the discovered name. */
+  name?: string | null;
+  /** Absent: the discovered publisher. */
+  publisher?: string | null;
+}
+
 /** One job by id — `get_job_status`, `cancel_job`. */
 export interface JobArgs {
   /** Job id returned by a long-running tool. */
@@ -459,6 +657,11 @@ export interface JobRow {
   cancellable: boolean;
   /** What a finished job changed (rows, files); `null` while it runs. */
   changed?: number | null;
+  /**
+   * What an approval prompt shows beyond the label (`write_tags`: the tag and caption diff);
+   * `null` for a job with nothing more to show. (Optional in the schema; always sent.)
+   */
+  detail?: unknown;
   /** Units of work finished. */
   done: number;
   /** Why it failed; `null` unless `state` is `error`. */
@@ -636,6 +839,34 @@ export interface MappingArgs {
   taxonomy_id: number;
 }
 
+/** How much of what the catalog holds the candidate accounts for. Reported, never a verdict. */
+export interface MatchCount {
+  /** Files (a relink) or entries by GUID (a retarget) the candidate has. */
+  matched: number;
+  /** How many the catalog holds. */
+  total: number;
+}
+
+/** One downloadable AI component. */
+export interface ModelRow {
+  /** siglip | clap | ort — what `download_model` takes. */
+  id: string;
+  /** Its files are on disk. */
+  installed: boolean;
+  label: string;
+  /** Approximate download size. */
+  size_mb: number;
+}
+
+/** `models_status`. */
+export interface ModelsStatus {
+  /** What inference runs on. `cpu` — the only device this build uses. */
+  device: string;
+  models: ModelRow[];
+  /** Where the models are kept; `null` on a profile that has no models folder. */
+  models_dir?: string | null;
+}
+
 /** The input of an operation that takes none. An object, so a host may send `{}` (or nothing). */
 export type NoInput = Record<string, unknown>;
 
@@ -651,13 +882,53 @@ export interface OpenUrlArgs {
   url: string;
 }
 
+/** One folder inside a pack. */
+export interface PackDirNode {
+  /** 1 for the pack's top folders. */
+  depth: number;
+  /** Assets directly in this folder. */
+  direct: number;
+  has_children: boolean;
+  /** The last segment. */
+  name: string;
+  /** Pack-relative, `/`-separated. */
+  path: string;
+  /** Assets at or under it. */
+  recursive: number;
+}
+
 /** One pack's share of the disk. */
 export interface PackStat {
   bytes: number;
   count: number;
   name: string;
-  /** The pack's id, for its stats and for browsing it; `null` when no pack has that name. */
+  /**
+   * The pack's id, for its stats and for browsing it. Always present: packs are grouped by
+   * id, so two that share a name are two rows.
+   */
   package_id?: number | null;
+}
+
+/** One pack by id — `package_tree`. */
+export interface PackageArgs {
+  package_id: number;
+}
+
+/** `set_package_keep_cached`. */
+export interface PackageKeepArgs {
+  keep: boolean;
+  package_id: number;
+}
+
+/** `package_overview`. */
+export interface PackageOverview {
+  packages: PackageRow[];
+}
+
+/** `set_package_pinned`. */
+export interface PackagePinnedArgs {
+  package_id: number;
+  pinned: boolean;
 }
 
 /** An asset's pack, as a card names it. */
@@ -667,10 +938,52 @@ export interface PackageRef {
   publisher?: string | null;
 }
 
+/** One pack, as the Packages and Unity Assets screens list it. */
+export interface PackageRow {
+  /** That file still resolves; `false` means nothing more can be pulled from it. */
+  archive_present: boolean;
+  by_type: TypeStat[];
+  bytes: number;
+  category?: string | null;
+  /** Assets of this pack in the catalog — what **Browse →** lands on, not the manifest's claim. */
+  count: number;
+  /** It has been unpacked to the workspace at some point. */
+  extracted: boolean;
+  id: number;
+  /** Its extracted bytes are kept in the workspace. */
+  keep_cached: boolean;
+  name: string;
+  /** Where its `.unitypackage` is. */
+  package_path: string;
+  /** Added to the library as its own entry (the sidebar's LIBRARIES facet). */
+  pinned: boolean;
+  publisher: string;
+  triangles: number;
+  unidentified: number;
+}
+
+/** `package_tree` — the pack's folders, in tree order. */
+export interface PackageTree {
+  folders: PackDirNode[];
+}
+
+/** `pick_file`. */
+export interface PickFileArgs {
+  /** Only files with these extensions, without the dot (`["unitypackage"]`); absent: any file. */
+  extensions?: string[] | null;
+  /** The dialog's title. */
+  title?: string | null;
+}
+
 /** `pick_folder`. */
 export interface PickFolderArgs {
   /** The dialog's title. */
   title?: string | null;
+}
+
+/** The file the person chose; `null` when they cancelled. */
+export interface PickedFile {
+  path?: string | null;
 }
 
 /** The folder the person chose; `null` when they cancelled. */
@@ -757,6 +1070,15 @@ export interface QueryAssetsArgs {
   tri_buckets?: string[] | null;
 }
 
+/** `reclaim_workspace`'s answer: what actually went. */
+export interface Reclaimed {
+  freed_bytes: number;
+  /** The log that lists every folder removed; `null` when it could not be written. */
+  log?: string | null;
+  /** Folders removed. */
+  removed: number;
+}
+
 /**
  * `register_project` ↔ `POST /v1/projects/register` (ENGINE-API §5.1).
  *
@@ -772,11 +1094,50 @@ export interface RegisterProjectArgs {
   unity_version?: string | null;
 }
 
+/** A folder to judge a relink against — `relink_preview`, `relink_source`. */
+export interface RelinkArgs {
+  /** The library's new folder: an absolute path to a folder that exists. */
+  path: string;
+  source_id: number;
+}
+
+/** `rename_category`. */
+export interface RenameCategoryArgs {
+  category_id: number;
+  /** As `add_category`'s. The paths of everything under it follow. */
+  label: string;
+}
+
 /** `rename_collection`. */
 export interface RenameCollectionArgs {
   collection_id: number;
   /** As `create_collection`'s. */
   name: string;
+}
+
+/** An archive to judge a retarget against — `retarget_preview`, `retarget_package`. */
+export interface RetargetArgs {
+  package_id: number;
+  /** The pack's `.unitypackage` now: an absolute path to a file that exists. */
+  path: string;
+}
+
+/** One rule by id — `delete_rule`. */
+export interface RuleArgs {
+  rule_id: number;
+}
+
+/** One mapping rule: assets it matches are assigned its category. */
+export interface RuleRow {
+  category_id: number;
+  category_path: string;
+  enabled: boolean;
+  id: number;
+  /** exact_tag | alias | media_type | glob_path | regex | embedding_knn. */
+  match_type: string;
+  pattern: string;
+  /** Lower runs first; the first rule to match an asset claims it. */
+  priority: number;
 }
 
 /** `search_assets` and `semantic_search` — the text, a limit and the §8.1 scope. */
@@ -892,6 +1253,66 @@ export interface SlotArgs {
   slot: number;
 }
 
+/** One source by id — `rescan_source`, `list_source_excludes`. */
+export interface SourceArgs {
+  source_id: number;
+}
+
+/** `add_source_exclude` / `remove_source_exclude`. */
+export interface SourceExcludeArgs {
+  /** folder | asset. */
+  kind: string;
+  source_id: number;
+  /** A path relative to the source's root, or (for an asset) a file name. */
+  value: string;
+}
+
+/**
+ * One exclusion of a source: a folder (and everything under it) or one asset, by a path
+ * relative to the source's root.
+ */
+export interface SourceExcludeRow {
+  /** folder | asset. */
+  kind: string;
+  value: string;
+}
+
+/** `list_source_excludes`. */
+export interface SourceExcludes {
+  excludes: SourceExcludeRow[];
+}
+
+/** `list_sources`. */
+export interface SourceList {
+  sources: SourceRow[];
+}
+
+/** One library source, as Settings and onboarding list it. */
+export interface SourceRow {
+  /** Live assets. */
+  asset_count: number;
+  id: number;
+  /** How it was added: folder | the cache kinds. */
+  kind: string;
+  /** Unix seconds of the last completed scan; `null` when never rescanned. */
+  last_scanned_at?: number | null;
+  /** Unix seconds the folder last resolved ("unavailable since …"); `null` when never. */
+  last_seen_at?: number | null;
+  name: string;
+  /** The folder on this machine. */
+  root_path: string;
+  /** available | paused | unavailable. */
+  state: string;
+  watch_enabled: boolean;
+}
+
+/** `set_source_watch`. */
+export interface SourceWatchArgs {
+  source_id: number;
+  /** `false` pauses watching; the library stays cataloged. */
+  watch: boolean;
+}
+
 /** `stage_asset` ↔ `POST /v1/stage` (ENGINE-API §6). */
 export interface StageArgs {
   /** The asset to add to the active project's staging tray. */
@@ -931,6 +1352,24 @@ export interface StatusReport {
   state: string;
   /** While `migrating`: the schema version it is going to. Absent otherwise. */
   to?: number | null;
+}
+
+/**
+ * `storage_usage` — what the app is holding on disk, and what a reclaim would free. A look:
+ * nothing is removed.
+ */
+export interface StorageUsage {
+  /** Workspace folders a live asset still uses. */
+  kept_folders: number;
+  /** Packs with extracted bytes, largest first. */
+  packs: WorkspacePack[];
+  /** The preview cache: thumbnails and viewer scratch. All of it regenerates. */
+  preview_cache_bytes: number;
+  preview_cache_files: number;
+  /** Workspace folders no live asset resolves through — what `reclaim_workspace` would remove. */
+  reclaimable_bytes: number;
+  reclaimable_files: number;
+  reclaimable_folders: number;
 }
 
 /** `tag_assets` / `untag_assets` — one tag on many assets, as the person. */
@@ -1017,6 +1456,17 @@ export interface TagNode {
   value: string;
 }
 
+/** `test_tagger`'s answer: the model's raw reply, or the raw reason there was none. */
+export interface TaggerTest {
+  /** The endpoint that was asked; `null` when no request was made. */
+  endpoint?: string | null;
+  /** Why there is no reply: nothing configured, or the endpoint's own error. */
+  error?: string | null;
+  ok: boolean;
+  /** The assistant's text, unparsed. */
+  reply?: string | null;
+}
+
 /** `list_tags` ↔ `GET /v1/tags`. */
 export interface TagsArgs {
   /** Maximum rows (default 500). */
@@ -1025,24 +1475,73 @@ export interface TagsArgs {
   prefix?: string | null;
 }
 
+/** One taxonomy by id — `get_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`. */
+export interface TaxonomyArgs {
+  taxonomy_id: number;
+}
+
+/**
+ * `get_taxonomy` — one taxonomy with its categories (by path) and its rules (in the order they
+ * run).
+ */
+export interface TaxonomyDetail {
+  categories: CategoryRow[];
+  rules: RuleRow[];
+  taxonomy: TaxonomyRow;
+}
+
+/** `list_taxonomies` — active first. */
+export interface TaxonomyList {
+  taxonomies: TaxonomyRow[];
+}
+
+/** One taxonomy (mapping library). */
+export interface TaxonomyRow {
+  id: number;
+  /** The one `apply_mapping` and the inspector use. */
+  is_active: boolean;
+  name: string;
+  /** Bumped whenever its categories or rules change. */
+  version: number;
+}
+
+/** One trait by id — `demote_trait`. */
+export interface TraitArgs {
+  /** A `list_traits` id. */
+  trait_id: number;
+}
+
 /** A trait from the person's vocabulary (UI-SPEC §9.1). */
 export interface TraitDef {
+  ai_count?: number;
   /** A palette token name or `#RRGGBB`; `null` for the default. */
   color?: string | null;
   /** Live assets carrying it. */
   count: number;
   icon?: string | null;
   id: number;
+  /**
+   * Of those, how many a person tagged and how many a model did. (Optional in the schema, as
+   * the fields below are, so a shape built before they existed still fits; always sent.)
+   */
+  manual_count?: number;
   name: string;
   namespace: string;
   /** any | model | sound | image. */
   scope: string;
+  /** Taught to the identifier, rather than merely observed. */
+  teach?: boolean;
   /** The note the identifier is taught with; `""` when none. */
   usage: string;
 }
 
 /** `list_traits`. */
 export interface Traits {
+  /**
+   * The rest of the vocabulary: tags in use that are not traits — what **promote** offers
+   * (`upsert_trait` with the tag's namespace and name). Most used first.
+   */
+  tags?: TraitDef[];
   traits: TraitDef[];
 }
 
@@ -1088,6 +1587,19 @@ export interface UiPrefsPatch {
 /** The Library's sort — `query_assets`' `sort` keys. */
 export type UiSort = "default" | "name" | "size_desc" | "size_asc" | "tris";
 
+/** What an undo of a run did to the files it had copied. */
+export interface UndoneBatch {
+  /** Files removed. */
+  changed: number;
+  /** Files that should have gone and could not (in use, no permission). */
+  failed: number;
+  gen: number;
+  /** Always `null`: undoing a run is not itself undoable. */
+  op_id?: number | null;
+  /** Files left alone: no longer there, or outside the folder the run recorded. */
+  refused: number;
+}
+
 /** `unpack_package`. */
 export interface UnpackArgs {
   /** The pack to extract into the workspace. */
@@ -1103,6 +1615,34 @@ export interface UpdateProjectArgs {
   project_id: number;
 }
 
+/** `update_trait` — only the fields named change. */
+export interface UpdateTraitArgs {
+  /** A palette token name or `#RRGGBB`; `""` clears it; absent leaves it. */
+  color?: string | null;
+  /** An icon id; `""` clears it; absent leaves it. */
+  icon?: string | null;
+  /** Teach it to the identifier, or pause that. */
+  teach?: boolean | null;
+  trait_id: number;
+}
+
+/**
+ * `upsert_trait` — create a trait, or promote a tag that is already in use (it keeps every
+ * assignment and gains first-class status).
+ */
+export interface UpsertTraitArgs {
+  /** Namespace (default "free"). */
+  namespace?: string;
+  /** any (default) | model | sound | image — the kinds of asset it applies to. */
+  scope?: string | null;
+  /** Teach it to the identifier (default false). */
+  teach?: boolean;
+  /** The note the identifier is taught with. */
+  usage?: string | null;
+  /** The trait's name. */
+  value: string;
+}
+
 /** A sound's waveform: normalised peaks, loudest 1. */
 export interface Waveform {
   duration_s: number;
@@ -1114,6 +1654,20 @@ export interface WaveformArgs {
   /** Peaks to return (default 200, 16–2000). */
   bars?: number | null;
   id: number;
+}
+
+/** A pack holding extracted bytes in the workspace. */
+export interface WorkspacePack {
+  /**
+   * Its archive still resolves; when not, the extracted copy is the only one and is never
+   * reclaimed.
+   */
+  archive_present: boolean;
+  files: number;
+  id: number;
+  keep_cached: boolean;
+  name: string;
+  package_path: string;
 }
 
 /** What every write answers. */
@@ -1252,6 +1806,8 @@ export interface Operations {
   list_jobs: { input: NoInput; output: Jobs };
   /** Make a registered project the active one; the staging tray follows it. */
   set_active_project: { input: ProjectArgs; output: WriteAnswer };
+  /** Add these assets to the active staging tray, in one write. */
+  stage_assets: { input: AssetIdsArgs; output: WriteAnswer };
   /** Take these assets out of the active staging tray. */
   unstage_assets: { input: AssetIdsArgs; output: WriteAnswer };
   /** Empty the active staging tray. */
@@ -1282,6 +1838,106 @@ export interface Operations {
   library_stats: { input: NoInput; output: LibraryStats };
   /** The tag graph: tags, which appear together, and the dependency links between assets. */
   tag_graph: { input: NoInput; output: TagGraph };
+  /** The library sources: folder, availability, watch, counts, last scan. */
+  list_sources: { input: NoInput; output: SourceList };
+  /** Add a folder as a library and index it, as a job. */
+  add_source: { input: AddSourceArgs; output: JobStatus };
+  /** Scan a library's folder again, as a job. */
+  rescan_source: { input: SourceArgs; output: JobStatus };
+  /** Check which libraries' folders are reachable now. */
+  refresh_source_health: { input: NoInput; output: WriteAnswer };
+  /** Pause or resume watching a library for changes. */
+  set_source_watch: { input: SourceWatchArgs; output: WriteAnswer };
+  /** The folders and assets a library's scans skip. */
+  list_source_excludes: { input: SourceArgs; output: SourceExcludes };
+  /** Make a library's scans skip a folder or an asset. */
+  add_source_exclude: { input: SourceExcludeArgs; output: WriteAnswer };
+  /** Stop skipping a folder or an asset in a library's scans. */
+  remove_source_exclude: { input: SourceExcludeArgs; output: WriteAnswer };
+  /** Unity Asset Store cache folders on this machine that are not libraries yet. */
+  unity_cache_candidates: { input: NoInput; output: CacheCandidates };
+  /** Scan the Unity Asset Store cache for packs, as a job. */
+  sync_unity_cache: { input: NoInput; output: JobStatus };
+  /** Every pack with its counts, size, pin and where its archive is. */
+  package_overview: { input: NoInput; output: PackageOverview };
+  /** The folders inside one pack. */
+  package_tree: { input: PackageArgs; output: PackageTree };
+  /** Add a pack to the library as its own entry, or take it out. */
+  set_package_pinned: { input: PackagePinnedArgs; output: WriteAnswer };
+  /** Keep a pack's extracted bytes in the workspace, or let them be reclaimed. */
+  set_package_keep_cached: { input: PackageKeepArgs; output: WriteAnswer };
+  /** Read every .unitypackage under a folder, as a job; nothing is written to the catalog. */
+  discover_packages: { input: DiscoverArgs; output: JobStatus };
+  /** What the last discovery of a folder found. */
+  discovered_packages: { input: DiscoverArgs; output: DiscoveredPackages };
+  /** Import discovered packs as libraries, in place: nothing is copied or unpacked. */
+  import_packages: { input: ImportPackagesArgs; output: WriteAnswer };
+  /** The native file dialog, on the person's screen. */
+  pick_file: { input: PickFileArgs; output: PickedFile };
+  /** Create a trait, or promote a tag already in use to one. */
+  upsert_trait: { input: UpsertTraitArgs; output: WriteAnswer };
+  /** Make a trait a plain tag again; assets keep it. */
+  demote_trait: { input: TraitArgs; output: WriteAnswer };
+  /** Change a trait's teaching, colour or icon — only what is named. */
+  update_trait: { input: UpdateTraitArgs; output: WriteAnswer };
+  /** The mapping libraries, active first. */
+  list_taxonomies: { input: NoInput; output: TaxonomyList };
+  /** One mapping library with its categories and rules. */
+  get_taxonomy: { input: TaxonomyArgs; output: TaxonomyDetail };
+  /** Create an empty mapping library. */
+  create_taxonomy: { input: CreateTaxonomyArgs; output: WriteAnswer };
+  /** Make a mapping library the active one. */
+  set_active_taxonomy: { input: TaxonomyArgs; output: WriteAnswer };
+  /** Delete a mapping library with its categories, rules and the assignments they made. */
+  delete_taxonomy: { input: TaxonomyArgs; output: WriteAnswer };
+  /** Add a category to a mapping library, under a parent or at the top. */
+  add_category: { input: AddCategoryArgs; output: WriteAnswer };
+  /** Rename a category; the paths under it follow. */
+  rename_category: { input: RenameCategoryArgs; output: WriteAnswer };
+  /** Delete a category and everything under it. */
+  delete_category: { input: CategoryArgs; output: WriteAnswer };
+  /** Add a mapping rule to a mapping library. */
+  add_rule: { input: AddRuleArgs; output: WriteAnswer };
+  /** Delete a mapping rule. */
+  delete_rule: { input: RuleArgs; output: WriteAnswer };
+  /** Which AI models are installed, where, and the device inference runs on. */
+  models_status: { input: NoInput; output: ModelsStatus };
+  /** Download an AI model (or the ONNX Runtime), as a job. */
+  download_model: { input: DownloadModelArgs; output: JobStatus };
+  /** Remove the downloaded SigLIP and CLAP models. */
+  remove_models: { input: NoInput; output: Done };
+  /** What the app holds on disk — the preview cache, extracted packs — and what a reclaim would free. Removes nothing. */
+  storage_usage: { input: NoInput; output: StorageUsage };
+  /** Remove the extracted-pack folders no live asset uses. */
+  reclaim_workspace: { input: NoInput; output: Reclaimed };
+  /** Empty the preview cache; everything in it regenerates. */
+  clear_preview_cache: { input: NoInput; output: CacheCleared };
+  /** The cloud endpoint presets. */
+  api_presets: { input: NoInput; output: ApiPresets };
+  /** Make one call to the saved cloud endpoint with a sample image and answer its raw reply. */
+  test_tagger: { input: NoInput; output: TaggerTest };
+  /** Approve a job that is waiting on the person; the work it parked starts. */
+  approve_job: { input: JobArgs; output: JobStatus };
+  /** Deny a job that is waiting on the person; it is cancelled for good. */
+  deny_job: { input: JobArgs; output: JobStatus };
+  /** What agents and the Unity plugin can reach: the port, the tool switches, byte release. */
+  bridge_status: { input: NoInput; output: BridgeStatus };
+  /** How many of a library's files a folder has, before relinking to it. */
+  relink_preview: { input: RelinkArgs; output: MatchCount };
+  /** Point a library at the folder it moved to; every asset keeps its identity. */
+  relink_source: { input: RelinkArgs; output: WriteAnswer };
+  /** How many of a pack's entries another archive has, before retargeting to it. */
+  retarget_preview: { input: RetargetArgs; output: MatchCount };
+  /** Point a pack at the .unitypackage it moved to. */
+  retarget_package: { input: RetargetArgs; output: WriteAnswer };
+  /** The recent import runs into projects, newest first. */
+  recent_imports: { input: BatchesArgs; output: ImportBatches };
+  /** Undo an import run: remove the files it copied into the project and its records. */
+  undo_import: { input: BatchArgs; output: UndoneBatch };
+  /** The recent exports to a folder, newest first. */
+  recent_exports: { input: BatchesArgs; output: ExportBatches };
+  /** Undo an export run: remove the files it copied out, and forget it. */
+  undo_export: { input: BatchArgs; output: UndoneBatch };
 }
 
 export type OperationName = keyof Operations;
@@ -1362,6 +2018,7 @@ export const OPERATIONS = {
   pick_folder: { method: "POST", path: "/v1/system/pick-folder", audience: "ui", effect: "read", bytes: false },
   list_jobs: { method: "GET", path: "/v1/jobs", audience: "ui", effect: "read", bytes: false },
   set_active_project: { method: "POST", path: "/v1/projects/{project_id}/activate", audience: "ui", effect: "write", bytes: false },
+  stage_assets: { method: "POST", path: "/v1/stage/add", audience: "ui", effect: "write", bytes: false },
   unstage_assets: { method: "POST", path: "/v1/stage/remove", audience: "ui", effect: "write", bytes: false },
   clear_stage: { method: "DELETE", path: "/v1/stage", audience: "ui", effect: "write", bytes: false },
   get_ui_prefs: { method: "GET", path: "/v1/ui-prefs", audience: "ui", effect: "read", bytes: false },
@@ -1377,4 +2034,54 @@ export const OPERATIONS = {
   duplicate_groups: { method: "GET", path: "/v1/duplicates", audience: "ui", effect: "read", bytes: false },
   library_stats: { method: "GET", path: "/v1/library/stats", audience: "ui", effect: "read", bytes: false },
   tag_graph: { method: "GET", path: "/v1/library/tag-graph", audience: "ui", effect: "read", bytes: false },
+  list_sources: { method: "GET", path: "/v1/sources", audience: "ui", effect: "read", bytes: false },
+  add_source: { method: "POST", path: "/v1/sources", audience: "ui", effect: "job", bytes: false },
+  rescan_source: { method: "POST", path: "/v1/sources/{source_id}/rescan", audience: "ui", effect: "job", bytes: false },
+  refresh_source_health: { method: "POST", path: "/v1/sources/refresh", audience: "ui", effect: "write", bytes: false },
+  set_source_watch: { method: "PUT", path: "/v1/sources/{source_id}/watch", audience: "ui", effect: "write", bytes: false },
+  list_source_excludes: { method: "GET", path: "/v1/sources/{source_id}/excludes", audience: "ui", effect: "read", bytes: false },
+  add_source_exclude: { method: "POST", path: "/v1/sources/{source_id}/excludes", audience: "ui", effect: "write", bytes: false },
+  remove_source_exclude: { method: "DELETE", path: "/v1/sources/{source_id}/excludes", audience: "ui", effect: "write", bytes: false },
+  unity_cache_candidates: { method: "GET", path: "/v1/unity-cache/candidates", audience: "ui", effect: "read", bytes: false },
+  sync_unity_cache: { method: "POST", path: "/v1/unity-cache/sync", audience: "ui", effect: "job", bytes: false },
+  package_overview: { method: "GET", path: "/v1/packages/overview", audience: "ui", effect: "read", bytes: false },
+  package_tree: { method: "GET", path: "/v1/packages/{package_id}/tree", audience: "ui", effect: "read", bytes: false },
+  set_package_pinned: { method: "PUT", path: "/v1/packages/{package_id}/pinned", audience: "ui", effect: "write", bytes: false },
+  set_package_keep_cached: { method: "PUT", path: "/v1/packages/{package_id}/keep-cached", audience: "ui", effect: "write", bytes: false },
+  discover_packages: { method: "POST", path: "/v1/packages/discover", audience: "ui", effect: "job", bytes: false },
+  discovered_packages: { method: "GET", path: "/v1/packages/discovered", audience: "ui", effect: "read", bytes: false },
+  import_packages: { method: "POST", path: "/v1/packages/import", audience: "ui", effect: "write", bytes: false },
+  pick_file: { method: "POST", path: "/v1/system/pick-file", audience: "ui", effect: "read", bytes: false },
+  upsert_trait: { method: "POST", path: "/v1/traits", audience: "ui", effect: "write", bytes: false },
+  demote_trait: { method: "POST", path: "/v1/traits/{trait_id}/demote", audience: "ui", effect: "write", bytes: false },
+  update_trait: { method: "PUT", path: "/v1/traits/{trait_id}", audience: "ui", effect: "write", bytes: false },
+  list_taxonomies: { method: "GET", path: "/v1/taxonomies", audience: "ui", effect: "read", bytes: false },
+  get_taxonomy: { method: "GET", path: "/v1/taxonomies/{taxonomy_id}", audience: "ui", effect: "read", bytes: false },
+  create_taxonomy: { method: "POST", path: "/v1/taxonomies", audience: "ui", effect: "write", bytes: false },
+  set_active_taxonomy: { method: "POST", path: "/v1/taxonomies/{taxonomy_id}/activate", audience: "ui", effect: "write", bytes: false },
+  delete_taxonomy: { method: "DELETE", path: "/v1/taxonomies/{taxonomy_id}", audience: "ui", effect: "write", bytes: false },
+  add_category: { method: "POST", path: "/v1/taxonomies/{taxonomy_id}/categories", audience: "ui", effect: "write", bytes: false },
+  rename_category: { method: "PUT", path: "/v1/categories/{category_id}", audience: "ui", effect: "write", bytes: false },
+  delete_category: { method: "DELETE", path: "/v1/categories/{category_id}", audience: "ui", effect: "write", bytes: false },
+  add_rule: { method: "POST", path: "/v1/taxonomies/{taxonomy_id}/rules", audience: "ui", effect: "write", bytes: false },
+  delete_rule: { method: "DELETE", path: "/v1/rules/{rule_id}", audience: "ui", effect: "write", bytes: false },
+  models_status: { method: "GET", path: "/v1/models", audience: "ui", effect: "read", bytes: false },
+  download_model: { method: "POST", path: "/v1/models/download", audience: "ui", effect: "job", bytes: false },
+  remove_models: { method: "POST", path: "/v1/models/remove", audience: "ui", effect: "write", bytes: false },
+  storage_usage: { method: "GET", path: "/v1/storage", audience: "ui", effect: "read", bytes: false },
+  reclaim_workspace: { method: "POST", path: "/v1/storage/reclaim", audience: "ui", effect: "write", bytes: false },
+  clear_preview_cache: { method: "POST", path: "/v1/storage/clear-previews", audience: "ui", effect: "write", bytes: false },
+  api_presets: { method: "GET", path: "/v1/settings/api-presets", audience: "ui", effect: "read", bytes: false },
+  test_tagger: { method: "POST", path: "/v1/settings/test-tagger", audience: "ui", effect: "read", bytes: false },
+  approve_job: { method: "POST", path: "/v1/jobs/{job_id}/approve", audience: "ui", effect: "write", bytes: false },
+  deny_job: { method: "POST", path: "/v1/jobs/{job_id}/deny", audience: "ui", effect: "write", bytes: false },
+  bridge_status: { method: "GET", path: "/v1/bridge", audience: "ui", effect: "read", bytes: false },
+  relink_preview: { method: "GET", path: "/v1/sources/{source_id}/relink-preview", audience: "ui", effect: "read", bytes: false },
+  relink_source: { method: "POST", path: "/v1/sources/{source_id}/relink", audience: "ui", effect: "write", bytes: false },
+  retarget_preview: { method: "GET", path: "/v1/packages/{package_id}/retarget-preview", audience: "ui", effect: "read", bytes: false },
+  retarget_package: { method: "POST", path: "/v1/packages/{package_id}/retarget", audience: "ui", effect: "write", bytes: false },
+  recent_imports: { method: "GET", path: "/v1/history/imports", audience: "ui", effect: "read", bytes: false },
+  undo_import: { method: "POST", path: "/v1/history/imports/undo", audience: "ui", effect: "write", bytes: false },
+  recent_exports: { method: "GET", path: "/v1/history/exports", audience: "ui", effect: "read", bytes: false },
+  undo_export: { method: "POST", path: "/v1/history/exports/undo", audience: "ui", effect: "write", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;

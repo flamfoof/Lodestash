@@ -96,6 +96,7 @@ impl Engine {
                         error: None,
                         changed: None,
                         finished_at: None,
+                        detail: j.detail,
                     }
                 })
                 .collect(),
@@ -114,6 +115,7 @@ impl Engine {
                     error: j.error,
                     changed: Some(j.changed),
                     finished_at: Some(j.at_unix),
+                    detail: None,
                 })
                 .collect(),
         }
@@ -137,6 +139,17 @@ impl Engine {
         self.person(
             Op::SetActiveProject { project_id },
             ("write_failed", "The active project was not changed."),
+        )
+    }
+
+    /// `stage_assets` — a set in one write (`stage_asset` is the one-asset agent operation).
+    pub(crate) fn stage(&self, asset_ids: Vec<i64>) -> Result<WriteAnswer, ApiError> {
+        if asset_ids.is_empty() {
+            return Err(invalid("asset_ids must name at least one asset"));
+        }
+        self.person(
+            Op::StageAssets { asset_ids },
+            ("stage_failed", "Staging refused."),
         )
     }
 

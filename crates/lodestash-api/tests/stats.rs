@@ -278,3 +278,36 @@ async fn the_tag_graph_agrees_with_the_vocabulary() {
     );
     assert_eq!(graph["link_count"], 1);
 }
+
+/// Disk weight by pack is by the pack's id: two packs that share a name are two rows, each with
+/// its own id, count and bytes — heaviest first.
+#[tokio::test]
+async fn packs_that_share_a_name_are_weighed_apart() {
+    let s = St::new().await;
+    let (a, b, d) = (s.id("a.png"), s.id("b.png"), s.id("d.png"));
+    s.sql(&format!(
+        "INSERT INTO package (id, uuid, source_id, package_path, name) VALUES
+             (10, 'p10', 1, 'G:/cache/A/Rocks.unitypackage', 'Rocks'),
+             (11, 'p11', 1, 'G:/cache/B/Rocks.unitypackage', 'Rocks');
+         UPDATE asset SET package_id = 10 WHERE id IN ({a}, {b});
+         UPDATE asset SET package_id = 11 WHERE id = {d};"
+    ));
+    let (st, stats) = s.get("/v1/library/stats").await;
+    assert_eq!(st, StatusCode::OK, "{stats}");
+    assert_eq!(
+        stats["by_pack"],
+        json!([
+            { "package_id": 11, "name": "Rocks", "count": 1, "bytes": 900 },
+            { "package_id": 10, "name": "Rocks", "count": 2, "bytes": 200 },
+        ])
+    );
+
+    // A removed asset leaves its pack's weight.
+    s.post("/v1/assets/trash", json!({ "asset_ids": [b] }))
+        .await;
+    let (_, stats) = s.get("/v1/library/stats").await;
+    assert_eq!(
+        stats["by_pack"][1],
+        json!({ "package_id": 10, "name": "Rocks", "count": 1, "bytes": 100 })
+    );
+}

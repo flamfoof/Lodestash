@@ -122,6 +122,7 @@ reads! {
     fn collections_of(&self, asset_id: i64) -> Result<Vec<i64>>;
     fn collection_name(&self, name: &str, except: Option<i64>) -> Result<String>;
     fn collection_is_staging(&self, id: i64) -> Result<Option<bool>>;
+    fn pack_weights(&self, limit: usize) -> Result<Vec<(i64, String, i64, i64)>>;
     fn collection_id_by_name(&self, name: &str) -> Result<Option<i64>>;
     fn import_records_for(&self, asset_ids: &[i64]) -> Result<HashMap<i64, Vec<ImportRecordRow>>>;
 
@@ -149,6 +150,7 @@ reads! {
     fn list_rules(&self, taxonomy_id: i64) -> Result<Vec<MappingRuleRow>>;
     fn list_source_excludes(&self, source_id: i64) -> Result<Vec<SourceExclude>>;
     fn list_taxonomies(&self) -> Result<Vec<TaxonomyRow>>;
+    fn list_categories(&self, taxonomy_id: i64) -> Result<Vec<(i64, String, String)>>;
     fn recent_ops(&self, limit: usize) -> Result<Vec<OpLogRow>>;
     fn redo_candidates(&self, limit: usize) -> Result<Vec<OpLogRow>>;
     fn related_assets(&self, asset_id: i64) -> Result<Vec<RelatedAsset>>;

@@ -4835,11 +4835,30 @@ impl Catalog {
     }
 
     /// Delete a mapping rule (and, via re-apply, the non-pinned rows it produced).
+    ///
+    /// The assignments the rule made go with it — `asset_category.rule_id` references the rule
+    /// with no cascade, so a rule that had ever been applied could not be deleted at all (the
+    /// delete failed on the foreign key). A **pinned** assignment is the person's and stays; it
+    /// only stops naming the rule. All three steps or none.
     pub fn delete_rule(&self, rule_id: i64) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM mapping_rule WHERE id = ?1", params![rule_id])
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| CoreError::Catalog(format!("delete_rule begin: {e}")))?;
+        tx.execute(
+            "DELETE FROM asset_category WHERE rule_id = ?1 AND is_pinned = 0",
+            params![rule_id],
+        )
+        .map_err(|e| CoreError::Catalog(format!("delete_rule assignments: {e}")))?;
+        tx.execute(
+            "UPDATE asset_category SET rule_id = NULL WHERE rule_id = ?1",
+            params![rule_id],
+        )
+        .map_err(|e| CoreError::Catalog(format!("delete_rule pins: {e}")))?;
+        tx.execute("DELETE FROM mapping_rule WHERE id = ?1", params![rule_id])
             .map_err(|e| CoreError::Catalog(format!("delete_rule: {e}")))?;
-        Ok(())
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("delete_rule commit: {e}")))
     }
 
     /// Apply a taxonomy's rules to the whole library (DATA-MODEL §4 step 2). Deterministic and
