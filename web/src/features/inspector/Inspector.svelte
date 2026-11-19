@@ -54,6 +54,8 @@
   const ctx = $derived({ targets: [asset], project });
   const imported = $derived(importedState(asset, project));
   const offers = $derived(unidentified ? [] : quickAddTraits(asset, traits));
+  /** LINKED FILES lists what this asset uses; the edges that point *at* it are not its files. */
+  const links = $derived(asset.links.filter((l) => l.outbound));
   const anchor = (name?: string) => (anchored ? name : undefined);
 
   const provenance = $derived.by(() => {
@@ -139,8 +141,8 @@
       {/if}
     </section>
 
-    {#if asset.links.length > 0}
-      <LinkedFiles links={asset.links} {anchored} {onopenasset} />
+    {#if links.length > 0}
+      <LinkedFiles {links} {anchored} {onopenasset} />
     {/if}
 
     {#if !unidentified && collections.length > 0}

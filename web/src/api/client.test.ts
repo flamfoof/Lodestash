@@ -118,11 +118,11 @@ describe("media", () => {
   it("builds the byte routes", () => {
     expect(media.thumb(7)).toBe("/v1/assets/7/thumb");
     expect(media.preview(7)).toBe("/v1/assets/7/preview");
-    expect(media.preview(7, "model_views")).toBe("/v1/assets/7/preview?kind=model_views");
     expect(media.mesh(7)).toBe("/v1/assets/7/mesh");
-    expect(media.slotTexture(7, "_Base Map")).toBe("/v1/assets/7/slottex/_Base%20Map");
+    // A slot is the mesh's slot number (`SlotArgs.slot`), not a name.
+    expect(media.slotTexture(7, 2)).toBe("/v1/assets/7/slottex/2");
     expect(media.file(7)).toBe("/v1/assets/7/file");
     expect(() => media.thumb(-1)).toThrow(RangeError);
-    expect(() => media.slotTexture(7, "..")).toThrow(RangeError);
+    expect(() => media.slotTexture(7, 1.5)).toThrow(RangeError);
   });
 });

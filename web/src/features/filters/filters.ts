@@ -2,23 +2,24 @@
 // multi-select groups — trait, triangles, file size — that compose on top of the search box, the
 // type tabs and the sidebar facets.
 //
-// Everything here is pure. `passes` is the predicate the docs ask for; the specimen pages and the
-// tests filter with it, and it states exactly what the engine's library query must answer once
-// the filter travels with the request (plan P6b). The filter set itself is a value the screen is
-// handed and reports changes to — never state kept here.
+// Everything here is pure. In the app the filter travels with the request (`query_assets`: `tags`,
+// `tri_buckets`, `sizes`) and the engine answers it; `passes` is the same predicate for the
+// specimen pages and the tests, which have no engine. The filter set itself is a value the screen
+// is handed and reports changes to — never state kept here.
 
 import type { Tier } from "../../ui";
 import type { AssetSummary, SizeThresholds } from "../asset/model";
 import { formatBytes, sizeTier } from "../asset/present";
 
-export type TriBucket = "low" | "mid" | "high" | "ultra";
+/** The ids are the wire's (`query_assets` `tri_buckets`). */
+export type TriBucket = "le1k" | "k1to3" | "k3to6" | "ge6k";
 
 /** The triangle buckets, in order. Upper bounds are inclusive: 1 000 tris is `≤ 1k`. */
 export const TRI_BUCKETS: readonly { id: TriBucket; label: string; max: number }[] = [
-  { id: "low", label: "≤ 1k", max: 1000 },
-  { id: "mid", label: "1k–3k", max: 3000 },
-  { id: "high", label: "3k–6k", max: 6000 },
-  { id: "ultra", label: "6k +", max: Infinity },
+  { id: "le1k", label: "≤ 1k", max: 1000 },
+  { id: "k1to3", label: "1k–3k", max: 3000 },
+  { id: "k3to6", label: "3k–6k", max: 6000 },
+  { id: "ge6k", label: "6k +", max: Infinity },
 ];
 
 export const SIZE_TIERS: readonly Tier[] = ["S", "M", "L", "XL"];
@@ -45,8 +46,8 @@ export function toggleFilter<G extends FilterGroup>(filters: LibraryFilters, gro
 export const filterCount = (filters: LibraryFilters): number => filters.traits.length + filters.tris.length + filters.sizes.length;
 
 /** The bucket a triangle count falls in; null when the count is not known (DATA-MODEL §14: unknown is not zero). */
-export function triBucket(tris: number | undefined): TriBucket | null {
-  if (tris === undefined || !(tris > 0)) return null;
+export function triBucket(tris: number | null | undefined): TriBucket | null {
+  if (tris == null || !(tris > 0)) return null;
   return TRI_BUCKETS.find((b) => tris <= b.max)!.id;
 }
 

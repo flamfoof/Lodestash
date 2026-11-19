@@ -195,8 +195,8 @@
         options={[
           { value: "default", label: "sort · default" },
           { value: "name", label: "sort · name A–Z" },
-          { value: "sizeDesc", label: "sort · largest first" },
-          { value: "sizeAsc", label: "sort · smallest first" },
+          { value: "size_desc", label: "sort · largest first" },
+          { value: "size_asc", label: "sort · smallest first" },
           { value: "tris", label: "sort · tri count" },
         ]}
       />

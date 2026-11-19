@@ -21,15 +21,15 @@ describe("the ⚑ filter predicate", () => {
   });
 
   it("is AND across groups — the prototype's rock ∧ ≤ 1k ∧ M leaves the two mossy rocks", () => {
-    expect(names(with_({ traits: ["rock"], tris: ["low"], sizes: ["M"] }))).toEqual(["Rock_Mossy_03", "Rock_Mossy_L"]);
-    expect(names(with_({ traits: ["rock"], tris: ["mid"] }))).toEqual([]);
+    expect(names(with_({ traits: ["rock"], tris: ["le1k"], sizes: ["M"] }))).toEqual(["Rock_Mossy_03", "Rock_Mossy_L"]);
+    expect(names(with_({ traits: ["rock"], tris: ["k1to3"] }))).toEqual([]);
   });
 
   it("an active triangles group excludes everything without a triangle count", () => {
-    const low = names(with_({ tris: ["low"] }));
+    const low = names(with_({ tris: ["le1k"] }));
     expect(low).toEqual(["Rock_Mossy_03", "Fern_Cluster_01", "Rock_Mossy_L"]);
     const unmeasured: AssetSummary = { ...ASSETS[0], id: 99, stats: {} };
-    expect(passes(unmeasured, with_({ tris: ["low", "mid", "high", "ultra"] }), SIZE_THRESHOLDS)).toBe(false);
+    expect(passes(unmeasured, with_({ tris: ["le1k", "k1to3", "k3to6", "ge6k"] }), SIZE_THRESHOLDS)).toBe(false);
     // …but it is not excluded by the other groups for lacking one.
     expect(passes(unmeasured, with_({ sizes: ["L"] }), SIZE_THRESHOLDS)).toBe(true);
   });
@@ -42,7 +42,7 @@ describe("the ⚑ filter predicate", () => {
   });
 
   it("buckets triangles with inclusive upper bounds", () => {
-    expect([1, 1000, 1001, 3000, 3001, 6000, 6001].map(triBucket)).toEqual(["low", "low", "mid", "mid", "high", "high", "ultra"]);
+    expect([1, 1000, 1001, 3000, 3001, 6000, 6001].map(triBucket)).toEqual(["le1k", "le1k", "k1to3", "k1to3", "k3to6", "k3to6", "ge6k"]);
     expect(triBucket(undefined)).toBeNull();
     expect(triBucket(0)).toBeNull();
   });
@@ -53,7 +53,7 @@ describe("the filter set", () => {
     const one = toggleFilter(NO_FILTERS, "traits", "rock");
     expect(one.traits).toEqual(["rock"]);
     expect(NO_FILTERS.traits).toEqual([]);
-    const two = toggleFilter(toggleFilter(one, "tris", "low"), "sizes", "M");
+    const two = toggleFilter(toggleFilter(one, "tris", "le1k"), "sizes", "M");
     expect(filterCount(two)).toBe(3);
     expect(toggleFilter(two, "traits", "rock").traits).toEqual([]);
     expect(filterCount(toggleFilter(two, "traits", "rock"))).toBe(2);
@@ -93,7 +93,7 @@ describe("the active-filter list", () => {
         pack: { id: 1, name: "Forest Pack" },
         collection: { id: 2, name: "Forest ambience" },
       },
-      { traits: ["rock"], tris: ["mid", "low"], sizes: ["XL", "M"] },
+      { traits: ["rock"], tris: ["k1to3", "le1k"], sizes: ["XL", "M"] },
       true,
       SIZE_THRESHOLDS,
     );

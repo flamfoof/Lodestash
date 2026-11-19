@@ -24,7 +24,7 @@ const LIBRARY: Record<string, LibraryProps> = {
   // `library+inspector`: the first asset selected
   "#library-inspector": { select: 1 },
   // `library+filters`: ⚑ open with one value chosen in each group
-  "#library-filters": { filters: { traits: ["rock"], tris: ["low"], sizes: ["M"] }, open: "filters" },
+  "#library-filters": { filters: { traits: ["rock"], tris: ["le1k"], sizes: ["M"] }, open: "filters" },
   // `library+picks`: the first three cards picked — the bulk bar
   "#library-picks": { picks: [1, 2, 3] },
   // `library+list`: the view toggle's second stop

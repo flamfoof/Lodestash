@@ -205,12 +205,14 @@ describe("StagingTray", () => {
     expect(intents.map((i) => i.action)).toEqual(["export"]);
   });
 
-  it("the destination field reports what was typed", () => {
+  it("the destination field shows Assets/<subfolder>/ and reports the subfolder once the edit is committed", () => {
     const { ondest } = render({ staged: [1] });
-    expect(field()!.value).toBe(PROJECT.dest);
-    field()!.value = "Assets/Props/";
+    expect(field()!.value).toBe("Assets/Imported/");
+    field()!.value = "Assets/Props/Rocks/";
     field()!.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(ondest).toHaveBeenCalledWith("Assets/Props/");
+    expect(ondest).not.toHaveBeenCalled(); // typing is not a write
+    field()!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(ondest).toHaveBeenCalledWith("Props/Rocks");
   });
 });
 

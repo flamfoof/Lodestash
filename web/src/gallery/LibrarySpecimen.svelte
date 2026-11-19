@@ -4,7 +4,7 @@
   import { CATEGORIES, type Category, type ShellData } from "../app/shell";
   import type { AssetIntent } from "../features/asset/actions";
   import type { AssetDetail, MediaType } from "../features/asset/model";
-  import { userStatus } from "../features/asset/present";
+  import { destPath, userStatus } from "../features/asset/present";
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, passes, traitCounts, type LibraryFilters } from "../features/filters/filters";
   import Inspector from "../features/inspector/Inspector.svelte";
@@ -108,7 +108,7 @@
   function addTag(name: string) {
     const lead = selection.lead;
     assets = assets.map((a) =>
-      a.id === lead ? { ...a, tags: [...a.tags, { namespace: null, value: name, confidence: null, source: "manual" }] } : a,
+      a.id === lead ? { ...a, tags: [...a.tags, { namespace: "free", value: name, confidence: null, source: "manual" }] } : a,
     );
   }
 
@@ -139,8 +139,8 @@
   const page = $derived.by(() => {
     const list = assets.filter((a) => inScope(a) && (!view.favoritesOnly || a.favorite) && passes(a, filters, SIZE_THRESHOLDS));
     if (view.sort === "name") return [...list].sort((a, b) => a.name.localeCompare(b.name));
-    if (view.sort === "sizeDesc") return [...list].sort((a, b) => b.size_bytes - a.size_bytes);
-    if (view.sort === "sizeAsc") return [...list].sort((a, b) => a.size_bytes - b.size_bytes);
+    if (view.sort === "size_desc") return [...list].sort((a, b) => b.size_bytes - a.size_bytes);
+    if (view.sort === "size_asc") return [...list].sort((a, b) => a.size_bytes - b.size_bytes);
     if (view.sort === "tris") return [...list].sort((a, b) => tris(b) - tris(a));
     return list;
   });
@@ -201,7 +201,7 @@
       assets = assets.map((a) => (hit(a) ? { ...a, staged: intent.on ?? !a.staged } : a));
     } else if (intent.action === "import") {
       const n = intent.ids.length;
-      say(`Import ${n} ${n === 1 ? "asset" : "assets"} + linked files → ${project.name}/${project.dest}`);
+      say(`Import ${n} ${n === 1 ? "asset" : "assets"} + linked files → ${project.name}/${destPath(project)}`);
     } else if (intent.action === "export") {
       say(`Export ${intent.ids.length} to a folder — the folder dialog opens in the app`);
     } else if (intent.action === "trash") {
@@ -213,7 +213,7 @@
       const add = intent.action === "tag-add";
       assets = assets.map((a) => {
         if (!hit(a) || a.tags.some((t) => t.value === tag) === add) return a;
-        const tags = add ? [...a.tags, { namespace: null, value: tag, confidence: null, source: "manual" }] : a.tags.filter((t) => t.value !== tag);
+        const tags = add ? [...a.tags, { namespace: "free", value: tag, confidence: null, source: "manual" }] : a.tags.filter((t) => t.value !== tag);
         return { ...a, tags };
       });
       say(`${add ? "Added" : "Removed"} "${tag}" ${add ? "to" : "from"} ${intent.ids.length} ${intent.ids.length === 1 ? "asset" : "assets"}`);
@@ -293,7 +293,7 @@
   {project}
   open={trayOpen}
   onintent={carryOut}
-  ondest={(dest) => (project = { ...project, dest })}
+  ondest={(dest_subfolder) => (project = { ...project, dest_subfolder })}
   onopen={(next) => (trayOpen = next)}
 />
 

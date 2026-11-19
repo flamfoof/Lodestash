@@ -1,5 +1,5 @@
-// The shell's data: what the top bar and the rail show. Static props for now (plan P6 Task 6.5);
-// the resource cache feeds them from /v1 in P6b.
+// The shell's data: what the top bar and the rail show. The app derives it from `library_counts`
+// and `staging_tray` (app/LibraryApp.svelte); the specimens hand it the prototype's.
 
 import type { IconBox, IconName, IconSize, Status } from "../ui";
 
@@ -59,8 +59,8 @@ export type SearchMode = "tags" | "ai";
 export interface Project {
   name: string;
   engine: string;
-  /** A CSS colour (the project's own, from data). */
-  color: string;
+  /** A CSS colour (the project's own, from data); absent until the person sets one. */
+  color?: string;
 }
 
 export type StatusFacet = "all" | Status;
@@ -73,8 +73,11 @@ export interface ShellData {
   category: Category;
   health: { identified: number; total: number };
   project: Project | null;
-  /** The detected inference device: "RTX 4070", or "CPU" — never hard-coded (FEATURES §0.2). */
-  device: string;
+  /**
+   * The detected inference device: "RTX 4070", or "CPU" — never hard-coded (FEATURES §0.2). Null
+   * while no operation answers it (an API gap): the chip is then not drawn.
+   */
+  device: string | null;
   status: { value: StatusFacet; counts: Record<StatusFacet, number> };
   libraries: { value: string; options: { id: string; label: string; count: number }[] };
 }
