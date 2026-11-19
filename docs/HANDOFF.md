@@ -306,7 +306,7 @@ Read it before touching anything.
   `remove_asset_tag` survive only as fixture primitives — a production path that calls them skips
   validation, attribution and history. A model's source is `ai:<producer>`; bare `ai` is legacy.
 - **Tauri capabilities gate every plugin command the webview calls — including `listen`.**
-  `crates/lodestash-desktop/capabilities/default.json` grants `core:event:allow-listen` and
+  the shell's `capabilities/default.json` (deleted in v2 P5 with the event bridge — the feed is `GET /v1/events`) granted `core:event:allow-listen` and
   `allow-unlisten`, nothing more. There was no capabilities file at all until 2026-09-10, so every
   `ls:changed` subscription was rejected silently and the shell never heard one pump event. A new
   frontend call to a plugin command needs its permission added there; app `#[tauri::command]`s are

@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { engineProxy } from "../scripts/dev-proxy.mjs";
 
 const repo = resolve(__dirname, "..");
 const SPRITE = resolve(repo, "docs/design/icons/icons.svg");
@@ -30,7 +31,9 @@ export function iconSprite(): Plugin {
 }
 
 // The UI talks to the app's engine over /v1. In dev, Vite proxies to the engine the app started
-// (LODESTASH_ENGINE=http://127.0.0.1:<port>, printed by `lodestash-desktop --serve`).
+// (LODESTASH_ENGINE=http://127.0.0.1:<port> — set by the debug app when it starts this server, or
+// by hand from the line `lodestash-desktop --serve` prints). The proxy carries the engine's origin
+// rule rather than bypassing it: scripts/dev-proxy.mjs.
 const engine = process.env.LODESTASH_ENGINE;
 
 export default defineConfig({
@@ -46,12 +49,7 @@ export default defineConfig({
       "Content-Security-Policy":
         "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' ws:",
     },
-    proxy: engine
-      ? {
-          "/v1": { target: engine, changeOrigin: true },
-          "/session": { target: engine, changeOrigin: true },
-        }
-      : undefined,
+    proxy: engine ? engineProxy(engine) : undefined,
   },
   build: {
     target: "chrome120",
