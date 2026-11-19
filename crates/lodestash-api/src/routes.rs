@@ -214,7 +214,7 @@ async fn handle(st: Shared, candidates: Arc<[&'static OpSpec]>, req: Request) ->
             Err(ApiError::new(codes::INTERNAL, "The request worker failed."))
         });
     match answer {
-        Ok(body) if op.bytes => file(body).await,
+        Ok(body) if op.bytes => file(body, &parts.headers).await,
         Ok(body) => {
             let mut res = (success(op, &body), Json(body)).into_response();
             if let Some(generation) = generation {
@@ -424,24 +424,194 @@ fn invalid_argument(message: impl Into<String>) -> ApiError {
     ApiError::new("invalid_argument", message)
 }
 
-/// The file a byte operation named, as the body.
+/// How much of a byte answer one read of the file takes.
+const CHUNK: usize = 64 * 1024;
+
+/// What a byte answer may do if it is opened as a page rather than drawn by one: nothing. An
+/// asset's SVG or HTML would otherwise run as this origin, with the person's session.
+pub const BYTES_CSP: &str = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; \
+                             media-src 'self'; sandbox";
+
+/// The file a byte operation named, streamed (v2 plan Task 3.4).
 ///
-/// ponytail: reads the whole file; streaming, `Range` and `ETag` are v2 plan Task 3.4.
-async fn file(answer: Value) -> Response {
+/// - **Whole by default.** No `Range` (or one this server does not serve — several ranges, a
+///   malformed one) is `200` with the whole file, streamed in [`CHUNK`]s: nothing is held in
+///   memory, so a large file costs nothing extra.
+/// - **One range.** `Range: bytes=a-b` (or `a-`, `-n`) is `206` with `Content-Range`; one that
+///   starts past the end is `416` with `Content-Range: bytes */<len>`. `If-Range` that does not
+///   match the `ETag` serves the whole file.
+/// - **`ETag`** is the served file's stamp — its path, length and modification time — and
+///   `If-None-Match` naming it is `304`. A generated file (thumbnail, mesh) is named for its
+///   source's stamp, so a changed source is a new file and a new tag.
+async fn file(answer: Value, request: &HeaderMap) -> Response {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
     let Ok(answer) = serde_json::from_value::<FileAnswer>(answer) else {
         return envelope(ApiError::new(codes::INTERNAL, "The answer is not a file."));
     };
-    match tokio::fs::read(&answer.path).await {
-        Ok(bytes) => (
-            [(header::CONTENT_TYPE, answer.content_type)],
-            Body::from(bytes),
-        )
-            .into_response(),
-        Err(_) => envelope(
+    let gone = || {
+        envelope(
             ApiError::new(codes::NOT_FOUND, "No such asset.").with_detail(json!(
                 "The catalog may have moved on since the id was issued."
             )),
-        ),
+        )
+    };
+    let Ok(mut f) = tokio::fs::File::open(&answer.path).await else {
+        return gone();
+    };
+    let Ok(meta) = f.metadata().await else {
+        return gone();
+    };
+    let len = meta.len();
+    let etag = etag_of(&answer.path, &meta);
+    let mut headers = HeaderMap::new();
+    let mut put = |name: header::HeaderName, value: &str| {
+        if let Ok(v) = axum::http::HeaderValue::from_str(value) {
+            headers.insert(name, v);
+        }
+    };
+    put(header::CONTENT_TYPE, &answer.content_type);
+    put(header::ETAG, &etag);
+    put(header::ACCEPT_RANGES, "bytes");
+    put(header::CACHE_CONTROL, "private, no-cache");
+    put(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    put(header::CONTENT_SECURITY_POLICY, BYTES_CSP);
+
+    if names_tag(request.get(header::IF_NONE_MATCH), &etag) {
+        return (StatusCode::NOT_MODIFIED, headers).into_response();
+    }
+    let range_applies = match request.get(header::IF_RANGE) {
+        None => true,
+        Some(v) => v.to_str().is_ok_and(|v| v.trim() == etag),
+    };
+    let range = request
+        .get(header::RANGE)
+        .filter(|_| range_applies)
+        .and_then(|v| v.to_str().ok())
+        .map_or(ByteRange::Whole, |r| ByteRange::parse(r, len));
+    let (status, start, count) = match range {
+        ByteRange::Whole => (StatusCode::OK, 0, len),
+        ByteRange::Unsatisfiable => {
+            headers.insert(
+                header::CONTENT_RANGE,
+                axum::http::HeaderValue::from_str(&format!("bytes */{len}")).expect("ascii header"),
+            );
+            return (StatusCode::RANGE_NOT_SATISFIABLE, headers).into_response();
+        }
+        ByteRange::Span(a, b) => {
+            headers.insert(
+                header::CONTENT_RANGE,
+                axum::http::HeaderValue::from_str(&format!("bytes {a}-{b}/{len}"))
+                    .expect("ascii header"),
+            );
+            (StatusCode::PARTIAL_CONTENT, a, b - a + 1)
+        }
+    };
+    headers.insert(header::CONTENT_LENGTH, axum::http::HeaderValue::from(count));
+    if start > 0 && f.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+        return envelope(ApiError::new(
+            codes::INTERNAL,
+            "The file could not be read.",
+        ));
+    }
+    let stream = futures_util::stream::unfold((f, count), |(mut f, left)| async move {
+        if left == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; CHUNK.min(usize::try_from(left).unwrap_or(CHUNK))];
+        match f.read(&mut buf).await {
+            Ok(0) => None,
+            Ok(n) => {
+                buf.truncate(n);
+                Some((
+                    Ok::<_, std::io::Error>(Bytes::from(buf)),
+                    (f, left - n as u64),
+                ))
+            }
+            Err(e) => Some((Err(e), (f, 0))),
+        }
+    });
+    (status, headers, Body::from_stream(stream)).into_response()
+}
+
+/// A strong tag for the served file: its path, length and modification time.
+fn etag_of(path: &std::path::Path, meta: &std::fs::Metadata) -> String {
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let stamp = format!("{}|{}|{mtime}", path.display(), meta.len());
+    let mut h = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(&stamp, &mut h);
+    format!(
+        "\"{:016x}-{:x}\"",
+        std::hash::Hasher::finish(&h),
+        meta.len()
+    )
+}
+
+/// Does an `If-None-Match` name `etag` (or `*`)? A weak comparison, as RFC 9110 §13.1.2 asks.
+fn names_tag(header: Option<&axum::http::HeaderValue>, etag: &str) -> bool {
+    let Some(list) = header.and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    list.split(',')
+        .map(|t| t.trim().trim_start_matches("W/"))
+        .any(|t| t == "*" || t == etag)
+}
+
+/// What a `Range` header asks of a file of known length.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ByteRange {
+    /// No range this server serves — several, malformed, another unit: the whole file.
+    Whole,
+    /// Starts at or past the end: `416`.
+    Unsatisfiable,
+    /// Inclusive `(first, last)`, clamped to the file.
+    Span(u64, u64),
+}
+
+impl ByteRange {
+    pub fn parse(header: &str, len: u64) -> Self {
+        let Some(spec) = header.trim().strip_prefix("bytes=") else {
+            return Self::Whole;
+        };
+        if spec.contains(',') {
+            return Self::Whole;
+        }
+        let Some((a, b)) = spec.trim().split_once('-') else {
+            return Self::Whole;
+        };
+        let (a, b) = (a.trim(), b.trim());
+        match (a.is_empty(), b.is_empty()) {
+            // `-n`: the last n bytes.
+            (true, false) => match b.parse::<u64>() {
+                Ok(0) => Self::Unsatisfiable,
+                Ok(_) if len == 0 => Self::Unsatisfiable,
+                Ok(n) => Self::Span(len - n.min(len), len - 1),
+                Err(_) => Self::Whole,
+            },
+            (false, _) => {
+                let Ok(first) = a.parse::<u64>() else {
+                    return Self::Whole;
+                };
+                let last = if b.is_empty() {
+                    u64::MAX
+                } else {
+                    match b.parse::<u64>() {
+                        Ok(last) if last >= first => last,
+                        _ => return Self::Whole,
+                    }
+                };
+                if first >= len {
+                    Self::Unsatisfiable
+                } else {
+                    Self::Span(first, last.min(len - 1))
+                }
+            }
+            (true, true) => Self::Whole,
+        }
     }
 }
 

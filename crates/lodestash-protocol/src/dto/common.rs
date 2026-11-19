@@ -12,9 +12,24 @@ pub struct AssetArgs {
     pub id: i64,
 }
 
-/// The answer of an operation whose HTTP body is bytes, not JSON — `get_asset_preview`,
-/// `asset_file`. The engine names the file and its type; the HTTP adapter streams it. It never
+/// One material slot of one model — `asset_slot_texture`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SlotArgs {
+    /// The model's catalog id.
+    pub id: i64,
+    /// The material slot, as the mesh's slot trailer numbers it.
+    pub slot: u32,
+}
+
+/// The answer of an operation whose HTTP body is bytes, not JSON — the `/v1/assets/{id}/…` byte
+/// routes. The engine names a file on its own disk and its type; the HTTP adapter streams it, with
+/// `Range` and an `ETag` taken from the file's stamp (length and modification time). It never
 /// travels as JSON: `path` is a location on the app's own disk.
+///
+/// Generated media (a thumbnail, a viewer mesh, a slot texture) is a file in the engine's cache;
+/// an in-pack payload is its verified scratch copy (ENGINE-API §8.2) — a `.unitypackage` is gzip,
+/// which has no random access, so a range is served from that copy, never by re-inflating the
+/// archive per request.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FileAnswer {
     /// The file whose bytes are the answer.

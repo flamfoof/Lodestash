@@ -270,6 +270,14 @@ operations! {
     asset_file: GET "/v1/assets/{id}/file" (AssetArgs) -> FileAnswer, Engine, Read,
         "An asset's source bytes — an in-pack payload pulled and verified — when this catalog \
          releases bytes. The target of an MCP resource link and of the plugin's file URLs.";
+    asset_thumb: GET "/v1/assets/{id}/thumb" (AssetArgs) -> FileAnswer, Engine, Read,
+        "The grid thumbnail: a PNG for an image, texture, sprite, material or sound, generated on \
+         first request and cached; a model's traced vector preview (SVG).";
+    asset_mesh: GET "/v1/assets/{id}/mesh" (AssetArgs) -> FileAnswer, Engine, Read,
+        "A model's geometry as LSM1 for the viewer, split by material slot (a material's is its \
+         shader ball).";
+    asset_slot_texture: GET "/v1/assets/{id}/slottex/{slot}" (SlotArgs) -> FileAnswer, Engine, Read,
+        "The texture one material slot of a model is painted with, as a PNG.";
 
     dismiss_config_recovered: POST "/v1/status/dismiss-config-recovered" (NoInput) -> Value, Ui, Write,
         "The person has seen that their unreadable config was set aside and the app started on \

@@ -7,60 +7,8 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
-use common::{send, Fixture, HOST, ORIGIN};
+use common::{send, sign_in, ui, Fixture, HOST, ORIGIN};
 use serde_json::{json, Value};
-
-/// Redeem a fresh code; the session cookie (`name=value`) the server set.
-async fn sign_in(f: &Fixture) -> String {
-    let code = f.state.mint_ui_code();
-    let res = tower::ServiceExt::oneshot(
-        f.app(),
-        Request::get(format!("/session?code={code}"))
-            .header(header::HOST, HOST)
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(res.status(), StatusCode::SEE_OTHER);
-    assert_eq!(res.headers()[header::LOCATION], "/");
-    let set = res.headers()[header::SET_COOKIE]
-        .to_str()
-        .unwrap()
-        .to_string();
-    let attributes: Vec<&str> = set.split("; ").skip(1).collect();
-    assert_eq!(
-        attributes,
-        ["HttpOnly", "SameSite=Strict", "Path=/"],
-        "{set}"
-    );
-    set.split("; ").next().unwrap().to_string()
-}
-
-/// A request as the UI makes it: the cookie, and an `Origin` when given.
-fn ui(
-    method: Method,
-    uri: &str,
-    cookie: &str,
-    origin: Option<&str>,
-    body: Option<Value>,
-) -> Request<Body> {
-    let mut b = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header(header::HOST, HOST)
-        .header(header::COOKIE, cookie);
-    if let Some(o) = origin {
-        b = b.header(header::ORIGIN, o);
-    }
-    match body {
-        Some(v) => b
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(v.to_string()))
-            .unwrap(),
-        None => b.body(Body::empty()).unwrap(),
-    }
-}
 
 /// `Host` must be `127.0.0.1:<port>` or `localhost:<port>`: anything else — another name that
 /// resolves here (DNS rebinding), another port, none at all — is `421`, with the envelope.

@@ -116,8 +116,22 @@ Each row is the **same core operation** as the matching MCP tool in
 | `get_assets` | `POST /v1/assets/read` | read-only: detail for 1–100 ids, unavailable ones listed (§8.1) |
 | `find_similar` | `GET /v1/assets/{id}/similar` | `limit`; cosine over `vec_asset` ("more like this") |
 | `get_asset` | `GET /v1/assets/{id}` | full **asset detail** (§3) |
-| `get_asset_preview` | `GET /v1/assets/{id}/preview?kind=` | streams PNG/JPEG (thumbnail/turntable/waveform) |
-| — | `GET /v1/assets/{id}/file` | streams the on-disk source bytes (the MCP `resource_link` target) |
+| `get_asset_preview` | `GET /v1/assets/{id}/preview` | streams a rendered PNG (turntable, texture, waveform) |
+| — `asset_file` | `GET /v1/assets/{id}/file` | streams the source bytes (the MCP `resource_link` target); an in-pack payload from its verified scratch copy, never an unpack |
+| — `asset_thumb` | `GET /v1/assets/{id}/thumb` | the grid thumbnail: PNG (image, texture, sprite, material, sound's waveform); a model's traced preview as SVG |
+| — `asset_mesh` | `GET /v1/assets/{id}/mesh` | a model's geometry as `LSM1` for the viewer (a material's: the shader ball) |
+| — `asset_slot_texture` | `GET /v1/assets/{id}/slottex/{slot}` | the PNG one material slot of a model is painted with |
+
+> **The byte routes** (v2 plan Task 3.4, `routes::file`). The five rows above answer bytes, not
+> JSON, and share one transport: the body is streamed from a file (generated media is cached by the
+> engine, keyed on its source's stamp); no `Range` is `200` with the whole file; one
+> `Range: bytes=…` range is `206` with `Content-Range` (`bytes=a-b`, `a-`, `-n`), one past the end
+> `416`; several ranges, or an `If-Range` that does not match, get the whole file. `ETag` is the
+> served file's stamp (path, length, mtime) and `If-None-Match` naming it is `304`. Every answer
+> carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` with `sandbox`, so an
+> asset's SVG or HTML opened as a page cannot run as this origin. An agent passes the byte-release
+> gate on each (`403 bytes_not_released` without `mcp_bytes_enabled`); the person does not. The
+> four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
 | `list_tags` | `GET /v1/tags?prefix=` | tags + counts |
 | `add_tag` / `retag` | `POST /v1/assets/{id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
 | `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3) |
@@ -771,8 +785,8 @@ The MCP server re-reads the handshake for each operation, checks that the proces
 alive, then the API version, and sends the request to the app. Status/cancel use the app's job identity, not a nested local job; completed
 receipts remain discoverable after restart. An old missing job is `job_not_found`, never assumed
 successful. With no app answering, the MCP server launches one, else answers `app_unavailable`.
-*Shipped with S11 (2026-09-12)* except `job_not_found`: the app still answers a missing job with
-`not_found`. *v2 plan P4:* the server is the standalone `lodestash-mcp`; it has no catalog, so the
+*Shipped with S11 (2026-09-12)*; `job_not_found` since v2 plan Task 3.4 (`get_job_status` and
+`cancel_job` answered `not_found` before). *v2 plan P4:* the server is the standalone `lodestash-mcp`; it has no catalog, so the
 v1 catalog-identity check and "reads continue with the app closed" are gone (ADR-0022).
 
 ### 8.4 Failures and parity

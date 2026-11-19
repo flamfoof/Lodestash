@@ -32,3 +32,7 @@ lodestash-core = { workspace = true }
 rusqlite = { workspace = true }
 # One test captures every log line to prove no credential is in one.
 tracing-subscriber = { workspace = true }
+# A real `.unitypackage` for the in-pack byte route: the archive format is the thing under test,
+# built with the crates ingest reads it with.
+tar    = { workspace = true }
+flate2 = { workspace = true }

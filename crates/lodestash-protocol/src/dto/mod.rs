@@ -17,7 +17,7 @@ mod projects;
 mod settings;
 mod tags;
 
-pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput};
+pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs};
 pub use discovery::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs, SimilarArgs};
 pub use packages::{ExportArgs, UnpackArgs};
 pub use projects::{

@@ -141,7 +141,7 @@ fn scratch_name(key: &str, ext: &str) -> String {
 /// and call, then a rename. Two concurrent pulls of one entry both succeed — whichever rename lands
 /// second replaces identical bytes, and if the replace is refused because the first is being read,
 /// the file that is already there is the answer.
-fn publish(dest: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn publish(dest: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let dir = dest

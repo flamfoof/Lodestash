@@ -136,6 +136,15 @@ pub fn write_err(e: WriteError, failed: (&str, &str)) -> ApiError {
     }
 }
 
+/// ENGINE-API §8.4: a job id this session never issued (jobs live for the session).
+fn job_not_found() -> ApiError {
+    refusal(
+        "job_not_found",
+        "No such job.",
+        "Jobs live for the session that created them.",
+    )
+}
+
 /// The person at the machine, as opposed to anything holding the bearer token. A caller this
 /// engine does not know is an agent: the gates fail closed (ADR-0024).
 pub(crate) fn is_person(caller: &Caller) -> bool {
@@ -226,23 +235,18 @@ impl Engine {
         }))
     }
 
-    /// `get_job_status` — any job of the session, by its id.
+    /// `get_job_status` — any job of the session, by its id. A job this session does not know is
+    /// `job_not_found` (ENGINE-API §8.4), never assumed finished.
     fn job_status(&self, id: &str) -> Result<Value, ApiError> {
-        self.jobs().get(id).map(|j| j.to_wire()).ok_or_else(|| {
-            refusal(
-                codes::NOT_FOUND,
-                "No such job.",
-                "Jobs live for the session that created them.",
-            )
-        })
+        self.jobs()
+            .get(id)
+            .map(|j| j.to_wire())
+            .ok_or_else(job_not_found)
     }
 
     /// `cancel_job` — idempotent; a finished job is left alone.
     fn cancel(&self, id: &str) -> Result<Value, ApiError> {
-        let job = self
-            .jobs()
-            .get(id)
-            .ok_or_else(|| refusal(codes::NOT_FOUND, "No such job.", ""))?;
+        let job = self.jobs().get(id).ok_or_else(job_not_found)?;
         job.cancel();
         Ok(job.to_wire())
     }
@@ -473,8 +477,20 @@ impl Operations for Engine {
     fn asset_file(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
         let path = self.resolve_file(caller, input.id)?;
         Ok(FileAnswer {
+            content_type: crate::media::mime_for(&path).into(),
             path,
-            content_type: "application/octet-stream".into(),
         })
+    }
+
+    fn asset_thumb(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
+        self.thumb_answer(caller, input.id)
+    }
+
+    fn asset_mesh(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
+        self.mesh_answer(caller, input.id)
+    }
+
+    fn asset_slot_texture(&self, caller: &Caller, input: SlotArgs) -> Result<FileAnswer, ApiError> {
+        self.slot_texture_answer(caller, input.id, input.slot)
     }
 }
