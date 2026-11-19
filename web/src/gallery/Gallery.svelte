@@ -10,7 +10,9 @@
     ContextMenu,
     Dialog,
     Divider,
+    DockTab,
     DotLabel,
+    EdgeTab,
     EmptyState,
     FilterChip,
     FilterToken,
@@ -33,6 +35,7 @@
     Provenance,
     Rail,
     RailHeading,
+    ResizeHandle,
     RowFrame,
     SearchField,
     SectionCard,
@@ -72,7 +75,8 @@
    */
 
   let mode = $state<"tags" | "ai">("tags");
-  let category = $state<"all" | "model" | "sound" | "image">("all");
+  let category = $state<"all" | "model" | "material" | "sound" | "image">("all");
+  let paneWidth = $state(300);
   let sort = $state("default");
   let favorites = $state(false);
   let density = $state<"compact" | "cozy" | "large">("cozy");
@@ -123,6 +127,7 @@
         tabs={[
           { value: "all", label: "All", icon: "type-all", iconBox: "13" },
           { value: "model", label: "Models", icon: "type-model", iconBox: "9", tone: "model" },
+          { value: "material", label: "Materials", icon: "type-material", iconBox: "12", tone: "material" },
           { value: "sound", label: "Sounds", icon: "type-sound", iconSize: "10", iconBox: "6", tone: "sound" },
           { value: "image", label: "Images", icon: "type-image", iconBox: "10", tone: "image" },
         ]}
@@ -426,6 +431,17 @@
           </div>
         </Tray>
       </div>
+      <!-- Nothing staged: the tray is its tab, and the tab opens the empty tray. -->
+      <div class="dock small">
+        <DockTab label="Staging" icon="action-stage" iconBox="7" title="Open the staging tray" onclick={() => (lastAction = "open tray")} />
+      </div>
+      <div class="dock short">
+        <Tray title="Staging" icon="action-stage" iconBox="8">
+          {#snippet meta()}<Text variant="count">0 assets</Text>{/snippet}
+          {#snippet action()}<TextLink tone="dim" hover="text" size="11">hide</TextLink>{/snippet}
+          <Text variant="empty">Stage candidates as you browse, then import the keepers together.</Text>
+        </Tray>
+      </div>
       <div class="stack narrow">
         <DotLabel label="MyRPG" dot="var(--ls-success)" />
         <span class="clip"><DotLabel label="A project with a name far too long for the tray's head" /></span>
@@ -458,7 +474,7 @@
                 <TraitChip name="animal" source="human" size="md" />
                 <TraitChip name="lowpoly" source="ai" confidence={0.94} size="md" />
                 <TraitChip name="Props" source="imported" size="md" />
-                <Chip tone="add" size="md" label="+hero-prop" onclick={() => (lastAction = "add trait")} />
+                <Chip tone="add" size="md" label="+ hero-prop" onclick={() => (lastAction = "add trait")} />
               </div>
               <Text variant="note">quick-tag from your trait library</Text>
               <Text variant="empty">No traits yet — run Identify.</Text>
@@ -475,7 +491,7 @@
             </div>
             <div>
               <SectionHeading text="COLLECTIONS" />
-              <Chip tone="toggle" size="md" label="{inCollection ? '✓' : '+'}Forest ambience" selected={inCollection} onclick={() => (inCollection = !inCollection)} />
+              <Chip tone="toggle" size="md" label="{inCollection ? '✓' : '+'} Forest ambience" selected={inCollection} onclick={() => (inCollection = !inCollection)} />
             </div>
             <Provenance
               lines={[
@@ -497,6 +513,20 @@
       </div>
       <Button size="pill" onMedia accent="arcane" icon="action-fullsize" iconSize="11" iconBox="11">full size</Button>
       <IconButton variant="media" icon="action-clear" label="Close" />
+      <!-- Collapsed, the inspector is its edge tab; open, its left edge is a resize handle. -->
+      <div class="tab-slot"><EdgeTab label="INSPECTOR" title="Reopen the inspector — Beaver_LowPoly" onclick={() => (lastAction = "reopen inspector")} /></div>
+      <div class="tab-slot"><EdgeTab label="INSPECTOR" title="Select an asset to inspect it" disabled /></div>
+      <div class="pane-slot" style:--pane-w="{paneWidth}px">
+        <ResizeHandle
+          label="Specimen pane width"
+          value={paneWidth}
+          min={260}
+          max={520}
+          onresize={(w) => (paneWidth = Math.max(260, Math.min(520, Math.round(w))))}
+          onreset={() => (paneWidth = 300)}
+        />
+        <Text variant="note">{paneWidth} px — drag the left edge, ← →, or double-click</Text>
+      </div>
     </div>
   </section>
 
@@ -727,6 +757,29 @@
     width: calc(var(--tray-w) + var(--space-80));
     height: calc(var(--tray-w) * 0.75);
     transform: translateZ(0);
+  }
+
+  .dock.small {
+    width: calc(var(--space-90) + var(--space-16));
+    height: var(--space-80);
+  }
+
+  .dock.short {
+    height: var(--space-90);
+  }
+
+  .tab-slot {
+    display: flex;
+    height: var(--preview-h);
+  }
+
+  .pane-slot {
+    position: relative;
+    width: var(--pane-w);
+    height: var(--preview-h);
+    padding: var(--space-14) var(--space-16);
+    background: var(--ls-surface);
+    border-left: 1px solid var(--ls-border);
   }
 
   .clip {

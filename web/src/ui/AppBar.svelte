@@ -12,7 +12,7 @@
    *   xl — below 1400 px of bar (window < 1432): the local-inference chip;
    *   lg — below 1200 px (window < 1232): the category tabs;
    *   md — below 1000 px (window < 1032): the wordmark's name and the search-mode labels.
-   * At the 900 px window floor the search well keeps ~150 px.
+   * At the 900 px window floor the search well keeps ~128 px (the gate holds it above 120).
    */
   let { children, ...rest }: HTMLAttributes<HTMLElement> & { children: Snippet } = $props();
 </script>

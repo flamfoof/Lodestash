@@ -23,12 +23,32 @@ component script. It resolves to the union in `FEATURES.md` order — Library, F
 Collections, Packages, Unity Assets, Traits, Stats, Duplicates, Trash, Settings — keeping branch B's
 Unity glyph (`this.unityMark(…)`).
 
-Result: `aa58c48ec649d282`. Checked by rendering it headless with the canvas runtime and visiting
+Result: `aa58c48ec649d282` (before the repo edits below). Checked by rendering it headless with the canvas runtime and visiting
 every nav destination; all eleven render their screen.
+
+## Edits made in the repo
+
+Changes drawn directly into `Lodestash Prototype.dc.html` here, not in the canvas. Each is an
+owner decision the contract has to measure (ADR-0023: a decision lands as a prototype update or a
+`DEVIATIONS.md` row). **A re-import must carry them over** — re-apply them to the merged result,
+or take them into the canvas first — and the hash below is the file with them applied.
+
+| Date | Edit | Decided in |
+|---|---|---|
+| 2026-11-19 | **◇ Materials** category tab between Models and Sounds (`catDefs`, `catColors`: the model violet, as `--ls-type-material`) | v2 plan, "Owner decisions (2026-11-19)" → Task D.1 |
+| 2026-11-19 | **"+ hero-prop", "+ Dungeon tileset picks"**: `white-space:pre` on the inspector's quick-add and collection chips. The template always wrote "+ name"; as flex items the mark lost its trailing space | same |
+| 2026-11-19 | **The collapsed inspector's edge tab** (`data-screen-label="Inspector tab"`): 25px + the hairline, `INSPECTOR` written vertically in the section-heading type over a `‹`, on Library, Favorites and Identify while nothing is selected. Pressing it reopens the last asset inspected (`lastSelId`, `reopenSel`) | same; UI-SPEC §13 |
+| 2026-11-19 | **The empty staging tray**: with nothing staged, a `⟡ Staging` tab in the tray's corner (`showTrayTab`) that opens the tray on DESIGN-GUIDELINES §7's line, with **hide** in place of `clear` (`showTrayEmpty`, state `trayOpen`). Contract state `staging+empty` | same; UI-SPEC §16.2 |
+
+Every value these draw was already in the prototype's vocabulary: no token was added for them.
+
+Result: `ad7a2659abe13ede` (was `aa58c48ec649d282`). Checked by re-extracting the contract — 22
+states, 191 anchors — and by looking at the `library`, `library+inspector`, `staging` and
+`staging+empty` states rendered headless.
 
 ## Re-importing
 
 When the canvas changes, read the changed page(s) from the canvas, repeat the merge against the
-recorded base, re-render, update the hashes above, and re-run the contract extractor
+recorded base, re-apply the repo edits above, re-render, update the hashes, and re-run the contract extractor
 (spec §10.2–§10.3). A change that only one branch makes merges cleanly; a conflict is a design
 decision to take in the canvas.

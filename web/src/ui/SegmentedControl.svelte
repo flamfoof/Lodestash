@@ -67,8 +67,8 @@
       data-anchor={on ? anchors.on : anchors.off}
       onclick={() => pick(option.value)}
     >
-      <span class="label">
-        {#if option.icon}<Icon name={option.icon} size={option.iconSize ?? "12"} box={option.iconBox} />{/if}{#if option.label}<span class="text">{option.icon ? " " : ""}{option.label}</span>{/if}
+      <span class="label" style:--lead-pull={size === "md" && option.icon && option.iconBox ? `calc((var(--space-${option.iconBox}) - var(--fs-${option.iconSize ?? "16"})) / 2)` : undefined}>
+        {#if option.icon}<Icon name={option.icon} size={option.iconSize ?? (size === "md" ? "16" : "12")} box={size === "md" ? undefined : option.iconBox} bleed={size === "md"} />{/if}{#if option.label}<span class="text">{option.icon ? " " : ""}{option.label}</span>{/if}
       </span>
     </button>
   {/each}
@@ -111,6 +111,14 @@
 
   .sm-wide .item {
     padding: var(--space-3) var(--space-10);
+  }
+
+  /* A ladder-rung icon is wider than the glyph slot the contract measured: the label gives the
+     difference back evenly at both ends, so the control keeps its width and its content stays
+     centred in it. Folded to the icon alone a segment keeps that width: its 12 px padding is room
+     enough around the icon, and the search well needs what widening it would take. */
+  .label {
+    margin-inline: var(--lead-pull, 0);
   }
 
   @container appbar (width < 1000px) {

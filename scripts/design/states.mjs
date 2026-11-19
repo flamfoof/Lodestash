@@ -81,6 +81,15 @@ export const STATES = {
       await page.waitForTimeout(3400);
     },
   },
+  // Nothing staged: the tray is its tab, bottom right (drawn in every Library-family state, and
+  // measured in `library`). Pressing the tab opens the empty tray; "hide" puts the tab back.
+  "staging+empty": {
+    screen: "Staging tray",
+    steps: async (page) => {
+      await openLibrary(page);
+      await clickText(page, "⟡ Staging");
+    },
+  },
   favorites: { screen: "Favorites", steps: nav("Favorites") },
   identify: { screen: "Identify mode", steps: nav("Identify") },
   collections: { screen: "Collections", steps: nav("Collections") },

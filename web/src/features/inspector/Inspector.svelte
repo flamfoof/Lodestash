@@ -127,7 +127,7 @@
             <Chip
               tone="add"
               size="md"
-              label="+{trait.name}"
+              label="+ {trait.name}"
               title={trait.usage || "From your trait library"}
               aria-label="Add trait {trait.name}"
               onclick={() => onaddtag?.(trait.name)}

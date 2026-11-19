@@ -27,7 +27,7 @@
 </script>
 
 <div class="search {tone}" {...wellAttrs}>
-  <span class="glyph"><Icon name={tone === "arcane" ? "search-ai" : "search"} size="13" box="8" /></span>
+  <span class="glyph"><Icon name={tone === "arcane" ? "search-ai" : "search"} size="16" box="8" bleed /></span>
   <input type="search" aria-label={label} bind:value {...rest} />
   {@render status?.()}
 </div>

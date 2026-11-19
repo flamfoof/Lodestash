@@ -13,7 +13,7 @@
     label,
     tone = "neutral",
     icon,
-    iconSize = "11",
+    iconSize = "16",
     iconBox,
     dot,
     caret = false,
@@ -48,8 +48,8 @@
   {...rest}
 >
   {#if dot}<span class="dot" style:--pill-dot={dot}></span>{/if}
-  <span class="label">{#if icon}<Icon name={icon} size={iconSize} box={iconBox} />{/if}<span class="text">{icon ? " " : ""}{label}</span></span>
-  {#if caret}<span class="caret"><Icon name="action-expand-closed" size="8" box="8" /></span>{/if}
+  <span class="label" style:--lead-pull={icon && iconBox ? `calc((var(--space-${iconBox}) - var(--fs-${iconSize})) / 2)` : undefined}>{#if icon}<Icon name={icon} size={iconSize} bleed />{/if}<span class="text">{icon ? " " : ""}{label}</span></span>
+  {#if caret}<span class="caret"><Icon name="action-expand-closed" size="16" box="8" bleed /></span>{/if}
 </svelte:element>
 
 <style>
@@ -92,7 +92,18 @@
     box-shadow: var(--pill-glow);
   }
 
+  /* A ladder-rung icon is wider than the glyph slot the contract measured: the label gives the
+     difference back evenly at both ends, so the control keeps its width and its content stays
+     centred in it. Folded to the icon alone, the control is simply as wide as its icon. */
+  .label {
+    margin-inline: var(--lead-pull, 0);
+  }
+
   @container appbar (width < 1400px) {
+    .collapse-xl .label {
+      margin-inline: 0;
+    }
+
     .collapse-xl .text {
       position: absolute;
       width: 1px;
