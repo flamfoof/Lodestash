@@ -67,6 +67,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "asset_detail",
             "asset_waveform",
             "clear_stage",
+            "cloud_run_estimate",
             "collection_add",
             "collection_remove",
             "create_collection",
@@ -75,6 +76,8 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "dismiss_config_recovered",
             "get_settings",
             "get_ui_prefs",
+            "identify_backlog",
+            "identify_progress",
             "ignore_link",
             "library_counts",
             "list_jobs",
@@ -90,6 +93,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "restore_link",
             "reveal_asset",
             "set_active_project",
+            "set_confirmed",
             "set_favorite",
             "staging_tray",
             "tag_assets",
@@ -124,7 +128,7 @@ fn effects_name_the_approval_gate_and_the_jobs() {
     );
     assert_eq!(
         names(|o| o.effect == Effect::Job),
-        BTreeSet::from(["identify_asset", "unpack_package"])
+        BTreeSet::from(["identify_asset", "identify_backlog", "unpack_package"])
     );
     for op in OPERATIONS {
         if op.method == HttpMethod::Get {

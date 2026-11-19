@@ -250,6 +250,11 @@ pub enum Op {
     /// persist thread, so the catalog stays single-writer. Manual, like the egui build's
     /// Identify button (AI-PIPELINE §2); auto-identify stays a config opt-in.
     IdentifyAll,
+    /// The same pass under a job its caller registered (`identify_backlog`): the pass reports
+    /// through it, so the work has one record and the request did not wait for it.
+    IdentifyBacklog {
+        job: Arc<crate::jobs::Job>,
+    },
     RenameCategory {
         id: i64,
         label: String,
@@ -1302,7 +1307,13 @@ fn writer_main(
                 }
                 // Only the appraise kicks are slow enough to count as "the pump is running" —
                 // everything else is a quick write the frontend already waits on synchronously.
-                let appraising = matches!(op, Op::IdentifyAll | Op::IdentifyOne { .. });
+                let appraising = matches!(
+                    op,
+                    Op::IdentifyAll
+                        | Op::IdentifyBacklog { .. }
+                        | Op::IdentifyOne { .. }
+                        | Op::IdentifyIds { .. }
+                );
                 if appraising {
                     pump.store(true, Ordering::Relaxed);
                 }
@@ -2027,6 +2038,14 @@ fn run(
         Op::IdentifyAll => {
             // ✦ Identify all: the whole library.
             let (_, job) = jobs.open("Identify all".into(), "appraise", false);
+            let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
+            let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
+            job.finish(ended(&result, changed, false));
+            result
+        }
+
+        Op::IdentifyBacklog { job } => {
+            let (_, job) = jobs.adopt(job);
             let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));

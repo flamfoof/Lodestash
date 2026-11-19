@@ -68,6 +68,9 @@ json_answers!(
     TagList,
     ProjectList,
     StatusReport,
+    JobStatus,
+    IdentifyProgress,
+    CloudEstimate,
 );
 
 /// Who an operation is for.
@@ -252,12 +255,12 @@ operations! {
     apply_mapping: POST "/v1/mapping/apply" (MappingArgs) -> Value, Agent, Write,
         "Run the deterministic mapping engine over one taxonomy, writing category assignments. \
          Mutating.";
-    identify_asset: POST "/v1/identify" (IdentifyArgs) -> Value, Agent, Job,
+    identify_asset: POST "/v1/identify" (IdentifyArgs) -> JobStatus, Agent, Job,
         "Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a \
          job id to poll with get_job_status.";
     list_packages: GET "/v1/packages" (NoInput) -> Value, Agent, Read,
         "Asset Store packages in the library (publisher, category, asset count).";
-    unpack_package: POST "/v1/packages/unpack" (UnpackArgs) -> Value, Agent, Job,
+    unpack_package: POST "/v1/packages/unpack" (UnpackArgs) -> JobStatus, Agent, Job,
         "Extract a .unitypackage into the workspace so its assets become local files. \
          Long-running: returns a job id.";
     export_asset: POST "/v1/export" (ExportArgs) -> Value, Agent, Gated,
@@ -280,10 +283,10 @@ operations! {
     import_staged: POST "/v1/stage/import" (NoInput) -> Value, Agent, Gated,
         "Queue every staged asset for import into the active project. Parks on the human approval \
          gate; returns a job id.";
-    get_job_status: GET "/v1/jobs/{job_id}" (JobArgs) -> Value, Agent, Read,
+    get_job_status: GET "/v1/jobs/{job_id}" (JobArgs) -> JobStatus, Agent, Read,
         "State and progress of a job (awaiting_approval | queued | running | done | error | \
          cancelled).";
-    cancel_job: POST "/v1/jobs/{job_id}/cancel" (JobArgs) -> Value, Agent, Write,
+    cancel_job: POST "/v1/jobs/{job_id}/cancel" (JobArgs) -> JobStatus, Agent, Write,
         "Request cancellation of a job. Idempotent; finished jobs are unaffected.";
 
     import_queue: GET "/v1/import-queue" (ImportQueueArgs) -> Value, Engine, Read,
@@ -388,6 +391,16 @@ operations! {
         "Rename a collection.";
     delete_collection: DELETE "/v1/collections/{collection_id}" (CollectionArgs) -> WriteAnswer, Ui, Write,
         "Delete a collection and its memberships; the assets are untouched.";
+
+    identify_backlog: POST "/v1/identify/backlog" (IdentifyBacklogArgs) -> JobStatus, Ui, Job,
+        "Run one appraisal pass over the unidentified backlog — all of it, or one library's — as \
+         a job.";
+    identify_progress: GET "/v1/identify/progress" (NoInput) -> IdentifyProgress, Ui, Read,
+        "Whether a pass is running, its counters, and what is still unidentified per library.";
+    set_confirmed: POST "/v1/assets/confirm" (SetConfirmedArgs) -> WriteAnswer, Ui, Write,
+        "Mark assets confirmed — the person checked them — or clear that.";
+    cloud_run_estimate: GET "/v1/identify/cloud-estimate" (NoInput) -> CloudEstimate, Ui, Read,
+        "Whether an Identify run would spend money at the cloud endpoint, and on how many assets.";
 }
 
 #[cfg(test)]

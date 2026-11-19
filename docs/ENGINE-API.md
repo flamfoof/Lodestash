@@ -236,6 +236,10 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `collection_add` / `collection_remove` | `POST /v1/collections/{collection_id}/add` / `…/remove` | `{asset_ids}` |
 | `create_collection` | `POST /v1/collections` | `{name}` → `{op_id, changed, gen, id, name}`; the name is trimmed, 1–80 characters (`422 invalid`) and not another collection's, case ignored (`409 conflict`); undoable by its `op_id` |
 | `rename_collection` | `PUT /v1/collections/{collection_id}` | `{name}`, the same rule; an unknown id is `404`, a staging tray `422` |
+| `identify_backlog` | `POST /v1/identify/backlog` | `{library_id?}` → `202` with a job (kind `identify`): one appraisal pass over everything unidentified, or over one library's backlog. The pass is bounded, so the job ends when the pass does, with `result.changed`; what is left is `identify_progress.remaining`. Asking again while that job waits or runs answers the same job. An unknown library is `404` |
+| `identify_progress` | `GET /v1/identify/progress` | `{active, done, total, failed, remaining, libraries: [{id, name, remaining}]}` — whether a requested pass is running, its counters, and the live unidentified assets in all and per library |
+| `set_confirmed` | `POST /v1/assets/confirm` | `{asset_ids, on}` — the one status a person sets (DATA-MODEL §8); `on: false` returns each asset to the status its appraisal earned. Never an agent operation: `confirmed` is the claim that a person looked |
+| `cloud_run_estimate` | `GET /v1/identify/cloud-estimate` | `{confirm, queued, calls, capped, endpoint, model}` (AI-PIPELINE §5.1) — `confirm` only when cloud tagging is configured at an endpoint not known to be free; `calls` is the queue under the per-run cap. Reads settings and counts a queue; sends nothing |
 | `delete_collection` | `DELETE /v1/collections/{collection_id}` | the collection and its memberships; assets untouched; an unknown id is `404`, a staging tray `422`; not undoable |
 | `ignore_link` / `restore_link` | `POST /v1/links/{link_id}/ignore` / `…/restore` | one dependency edge |
 | `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |
@@ -415,7 +419,8 @@ than redefining, so summaries/details never diverge.
   "detail": null }                  // what an approval shows beyond the summary (write_tags: the diff)
 ```
 
-`get_job_status` answers **any job of the app's session** by its id — an agent's own, and the
+The job operations answer this shape typed (`JobStatus`): `get_job_status`, `cancel_job`,
+`identify_asset`, `unpack_package`, `identify_backlog`. `get_job_status` answers **any job of the app's session** by its id — an agent's own, and the
 app's own (a scan is `import`, an unpack `extract`, an appraisal kick `appraise`, a model download
 `download`): they are one registry (v2 plan Task 2.5). A job that failed says why in `error`; a
 job that was asked to stop and did says `cancelled`, with no `error`. `cancel_job` flips a job

@@ -195,6 +195,27 @@ export interface Closure {
   missing: number;
 }
 
+/**
+ * `cloud_run_estimate` — whether an Identify run would spend money, and on how much
+ * (AI-PIPELINE §5.1).
+ */
+export interface CloudEstimate {
+  /** API calls the run would make: the queue, bounded by the per-run cap. */
+  calls: number;
+  /** The cap, not the queue, is what bounds this run. */
+  capped: boolean;
+  /**
+   * Ask before running: cloud tagging is configured and its endpoint is not known to be free.
+   * `false`: the run is local, or free — the other fields are then `0` / `null`.
+   */
+  confirm: boolean;
+  /** The endpoint that would be billed. */
+  endpoint?: string | null;
+  model?: string | null;
+  /** Assets waiting for tags. */
+  queued: number;
+}
+
 /** One collection by id — `delete_collection`. */
 export interface CollectionArgs {
   collection_id: number;
@@ -338,6 +359,27 @@ export interface IdentifyArgs {
   asset_ids: number[];
 }
 
+/** `identify_backlog`. */
+export interface IdentifyBacklogArgs {
+  /** Only this library's unidentified assets (`library_counts` ids); absent: the whole backlog. */
+  library_id?: number | null;
+}
+
+/** `identify_progress`. */
+export interface IdentifyProgress {
+  /** An appraisal pass the person or an agent asked for is running now. */
+  active: boolean;
+  /** The running (or last) pass's counters; `total: 0` while it is not known. */
+  done: number;
+  /** Assets the cloud tagger could not tag in that pass. */
+  failed: number;
+  /** The same, per library — every library, a cleared one with `0`. */
+  libraries: LibraryBacklog[];
+  /** Live assets still unidentified, in all. */
+  remaining: number;
+  total: number;
+}
+
 /** `import_queue` ↔ `GET /v1/import-queue` — the Unity plugin's poll (ENGINE-API §5.3). */
 export interface ImportQueueArgs {
   /** The registered project whose pending imports to hand out. */
@@ -404,6 +446,27 @@ export interface JobRow {
 }
 
 /**
+ * One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that
+ * start a job answer.
+ */
+export interface JobStatus {
+  /** What an approval shows beyond the summary (`write_tags`: the diff). */
+  detail?: unknown;
+  /** Why it failed — a string exactly when `state` is `error`. */
+  error?: string | null;
+  job_id: string;
+  kind: string;
+  /** 0–1; `0` while the amount of work is not known. */
+  progress: number;
+  /** What the job produced, once `done`; `null` before. */
+  result?: unknown;
+  /** awaiting_approval | queued | running | done | error | cancelled. */
+  state: string;
+  /** One line saying what the job is. */
+  summary: string;
+}
+
+/**
  * `list_jobs` — the tray: every job that has not finished, in the order they started, and the
  * most recent that have, newest first.
  */
@@ -416,6 +479,14 @@ export interface Jobs {
 export interface KeyCount {
   count: number;
   key: string;
+}
+
+/** One library's share of the backlog. */
+export interface LibraryBacklog {
+  id: number;
+  name: string;
+  /** Live assets still unidentified. */
+  remaining: number;
 }
 
 /** One library in the sidebar. */
@@ -656,6 +727,13 @@ export interface SearchArgs {
   source_id?: number | null;
   /** Canonical `namespace:value` tags, all of which must be present. */
   tags?: string[] | null;
+}
+
+/** `set_confirmed`. */
+export interface SetConfirmedArgs {
+  asset_ids: number[];
+  /** `true`: the person checked these. `false`: back to the status the appraisal earned. */
+  on: boolean;
 }
 
 /** `set_favorite`. */
@@ -974,11 +1052,11 @@ export interface Operations {
   /** Run the deterministic mapping engine over one taxonomy, writing category assignments. Mutating. */
   apply_mapping: { input: MappingArgs; output: unknown };
   /** Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status. */
-  identify_asset: { input: IdentifyArgs; output: unknown };
+  identify_asset: { input: IdentifyArgs; output: JobStatus };
   /** Asset Store packages in the library (publisher, category, asset count). */
   list_packages: { input: NoInput; output: unknown };
   /** Extract a .unitypackage into the workspace so its assets become local files. Long-running: returns a job id. */
-  unpack_package: { input: UnpackArgs; output: unknown };
+  unpack_package: { input: UnpackArgs; output: JobStatus };
   /** Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status. */
   export_asset: { input: ExportArgs; output: unknown };
   /** Register the open Unity editor as the active import target. Idempotent per project path; returns { project_id, is_active }. */
@@ -994,9 +1072,9 @@ export interface Operations {
   /** Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id. */
   import_staged: { input: NoInput; output: unknown };
   /** State and progress of a job (awaiting_approval | queued | running | done | error | cancelled). */
-  get_job_status: { input: JobArgs; output: unknown };
+  get_job_status: { input: JobArgs; output: JobStatus };
   /** Request cancellation of a job. Idempotent; finished jobs are unaffected. */
-  cancel_job: { input: JobArgs; output: unknown };
+  cancel_job: { input: JobArgs; output: JobStatus };
   /** The Unity plugin's poll: one project's approved imports, each with its assets' file URLs. A polled request is not handed out again until its lease lapses or it is acked. */
   import_queue: { input: ImportQueueArgs; output: unknown };
   /** The Unity plugin reports what it imported for one polled request: the import records are written with Unity's real paths and GUIDs, and the import job finishes. */
@@ -1083,6 +1161,14 @@ export interface Operations {
   rename_collection: { input: RenameCollectionArgs; output: WriteAnswer };
   /** Delete a collection and its memberships; the assets are untouched. */
   delete_collection: { input: CollectionArgs; output: WriteAnswer };
+  /** Run one appraisal pass over the unidentified backlog — all of it, or one library's — as a job. */
+  identify_backlog: { input: IdentifyBacklogArgs; output: JobStatus };
+  /** Whether a pass is running, its counters, and what is still unidentified per library. */
+  identify_progress: { input: NoInput; output: IdentifyProgress };
+  /** Mark assets confirmed — the person checked them — or clear that. */
+  set_confirmed: { input: SetConfirmedArgs; output: WriteAnswer };
+  /** Whether an Identify run would spend money at the cloud endpoint, and on how many assets. */
+  cloud_run_estimate: { input: NoInput; output: CloudEstimate };
 }
 
 export type OperationName = keyof Operations;
@@ -1171,4 +1257,8 @@ export const OPERATIONS = {
   create_collection: { method: "POST", path: "/v1/collections", audience: "ui", effect: "write", bytes: false },
   rename_collection: { method: "PUT", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },
   delete_collection: { method: "DELETE", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },
+  identify_backlog: { method: "POST", path: "/v1/identify/backlog", audience: "ui", effect: "job", bytes: false },
+  identify_progress: { method: "GET", path: "/v1/identify/progress", audience: "ui", effect: "read", bytes: false },
+  set_confirmed: { method: "POST", path: "/v1/assets/confirm", audience: "ui", effect: "write", bytes: false },
+  cloud_run_estimate: { method: "GET", path: "/v1/identify/cloud-estimate", audience: "ui", effect: "read", bytes: false },
 } as const satisfies Record<OperationName, OperationSpec>;

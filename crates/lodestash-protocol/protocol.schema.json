@@ -849,7 +849,50 @@
       "name": "identify_asset",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
       },
       "path": "/v1/identify",
       "summary": "Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status."
@@ -897,7 +940,50 @@
       "name": "unpack_package",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
       },
       "path": "/v1/packages/unpack",
       "summary": "Extract a .unitypackage into the workspace so its assets become local files. Long-running: returns a job id."
@@ -1252,7 +1338,50 @@
       "name": "get_job_status",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
       },
       "path": "/v1/jobs/{job_id}",
       "summary": "State and progress of a job (awaiting_approval | queued | running | done | error | cancelled)."
@@ -1280,7 +1409,50 @@
       "name": "cancel_job",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
       },
       "path": "/v1/jobs/{job_id}/cancel",
       "summary": "Request cancellation of a job. Idempotent; finished jobs are unaffected."
@@ -5490,6 +5662,295 @@
       },
       "path": "/v1/collections/{collection_id}",
       "summary": "Delete a collection and its memberships; the assets are untouched."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`identify_backlog`.",
+        "properties": {
+          "library_id": {
+            "description": "Only this library's unidentified assets (`library_counts` ids); absent: the whole backlog.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "IdentifyBacklogArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "identify_backlog",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/identify/backlog",
+      "summary": "Run one appraisal pass over the unidentified backlog — all of it, or one library's — as a job."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "identify_progress",
+      "output": {
+        "$defs": {
+          "LibraryBacklog": {
+            "description": "One library's share of the backlog.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "remaining": {
+                "description": "Live assets still unidentified.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "remaining"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`identify_progress`.",
+        "properties": {
+          "active": {
+            "description": "An appraisal pass the person or an agent asked for is running now.",
+            "type": "boolean"
+          },
+          "done": {
+            "description": "The running (or last) pass's counters; `total: 0` while it is not known.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Assets the cloud tagger could not tag in that pass.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "libraries": {
+            "description": "The same, per library — every library, a cleared one with `0`.",
+            "items": {
+              "$ref": "#/$defs/LibraryBacklog"
+            },
+            "type": "array"
+          },
+          "remaining": {
+            "description": "Live assets still unidentified, in all.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "done",
+          "total",
+          "failed",
+          "remaining",
+          "libraries"
+        ],
+        "title": "IdentifyProgress",
+        "type": "object"
+      },
+      "path": "/v1/identify/progress",
+      "summary": "Whether a pass is running, its counters, and what is still unidentified per library."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`set_confirmed`.",
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "on": {
+            "description": "`true`: the person checked these. `false`: back to the status the appraisal earned.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset_ids",
+          "on"
+        ],
+        "title": "SetConfirmedArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "set_confirmed",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/assets/confirm",
+      "summary": "Mark assets confirmed — the person checked them — or clear that."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "cloud_run_estimate",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`cloud_run_estimate` — whether an Identify run would spend money, and on how much\n(AI-PIPELINE §5.1).",
+        "properties": {
+          "calls": {
+            "description": "API calls the run would make: the queue, bounded by the per-run cap.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "capped": {
+            "description": "The cap, not the queue, is what bounds this run.",
+            "type": "boolean"
+          },
+          "confirm": {
+            "description": "Ask before running: cloud tagging is configured and its endpoint is not known to be free.\n`false`: the run is local, or free — the other fields are then `0` / `null`.",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "description": "The endpoint that would be billed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "queued": {
+            "description": "Assets waiting for tags.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirm",
+          "queued",
+          "calls",
+          "capped"
+        ],
+        "title": "CloudEstimate",
+        "type": "object"
+      },
+      "path": "/v1/identify/cloud-estimate",
+      "summary": "Whether an Identify run would spend money at the cloud endpoint, and on how many assets."
     }
   ],
   "title": "Lodestash protocol"

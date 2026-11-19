@@ -1,0 +1,292 @@
+//! The Identify screen's operations (v2 P7 API plan, slice 3) through HTTP as the person, on a
+//! temp catalog with no model loaded. No test here reaches a network: the one that configures a
+//! cloud endpoint only reads the estimate, and never starts a pass.
+
+mod common;
+
+use axum::http::{Method, StatusCode};
+use common::{rec, send, sign_in, ui, Fixture, ORIGIN};
+use serde_json::{json, Value};
+
+struct Ident {
+    f: Fixture,
+    cookie: String,
+    forest: i64,
+    quarry: i64,
+}
+
+impl Ident {
+    async fn new() -> Ident {
+        let (mut forest, mut quarry) = (0, 0);
+        let f = Fixture::new(|cat, _| {
+            forest = cat
+                .upsert_import_source("Forest", "C:/forest", "folder")
+                .unwrap();
+            cat.record_crawl(
+                forest,
+                None,
+                &[
+                    rec("ash.png", "image"),
+                    rec("birch.png", "image"),
+                    rec("cork.png", "image"),
+                ],
+            )
+            .unwrap();
+            quarry = cat
+                .upsert_import_source("Quarry", "C:/quarry", "folder")
+                .unwrap();
+            cat.record_crawl(quarry, None, &[rec("slate.png", "image")])
+                .unwrap();
+        });
+        let cookie = sign_in(&f).await;
+        Ident {
+            f,
+            cookie,
+            forest,
+            quarry,
+        }
+    }
+
+    async fn get(&self, uri: &str) -> (StatusCode, Value) {
+        send(self.f.app(), ui(Method::GET, uri, &self.cookie, None, None)).await
+    }
+
+    async fn post(&self, uri: &str, body: Value) -> (StatusCode, Value) {
+        send(
+            self.f.app(),
+            ui(Method::POST, uri, &self.cookie, Some(ORIGIN), Some(body)),
+        )
+        .await
+    }
+
+    fn id(&self, name: &str) -> i64 {
+        let cat = lodestash_core::catalog::Catalog::open_reader(&self.f.cfg.catalog).unwrap();
+        let ids = cat.recent_asset_ids(100).unwrap();
+        cat.asset_summaries_with_trash(&ids)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.name == name)
+            .unwrap()
+            .id
+    }
+
+    async fn status_of(&self, name: &str) -> String {
+        let (s, d) = self
+            .get(&format!("/v1/assets/{}/detail", self.id(name)))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{d}");
+        d["status"].as_str().unwrap().to_string()
+    }
+}
+
+/// Progress says what is still unidentified, in all and per library; a removed asset is not part
+/// of the backlog.
+#[tokio::test]
+async fn progress_reads_the_backlog_per_library() {
+    let i = Ident::new().await;
+    let (s, p) = i.get("/v1/identify/progress").await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(p["active"], false);
+    assert_eq!(p["remaining"], 4);
+    assert_eq!(
+        p["libraries"],
+        json!([
+            { "id": i.forest, "name": "Forest", "remaining": 3 },
+            { "id": i.quarry, "name": "Quarry", "remaining": 1 },
+        ])
+    );
+
+    i.post(
+        "/v1/assets/trash",
+        json!({ "asset_ids": [i.id("slate.png")] }),
+    )
+    .await;
+    i.post(
+        "/v1/assets/confirm",
+        json!({ "asset_ids": [i.id("ash.png")], "on": true }),
+    )
+    .await;
+    let (_, p) = i.get("/v1/identify/progress").await;
+    assert_eq!(p["remaining"], 2, "{p}");
+    assert_eq!(p["libraries"][0]["remaining"], 2);
+    assert_eq!(
+        p["libraries"][1]["remaining"], 0,
+        "a cleared library is still listed"
+    );
+}
+
+/// The backlog is a job: the request answers at once with it, the pass runs to its end under
+/// it and says what it changed, and the tray shows the same job. One library's backlog is its
+/// own job; a library that does not exist is `404` and starts nothing.
+#[tokio::test]
+async fn the_backlog_runs_as_a_job_in_the_one_registry() {
+    let i = Ident::new().await;
+    let (s, started) = i.post("/v1/identify/backlog", json!({})).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{started}");
+    assert_eq!(started["kind"], "identify");
+    assert_eq!(started["summary"], "Identify the backlog");
+    let id = started["job_id"].as_str().unwrap().to_string();
+
+    let done = i.f.settle(&id).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert!(done["result"]["changed"].is_u64(), "{done}");
+    let (_, tray) = i.get("/v1/jobs").await;
+    let row = tray["recent"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|j| j["job_id"] == id.as_str())
+        .expect("the tray has the same job");
+    assert_eq!(
+        (row["origin"].as_str(), row["state"].as_str()),
+        (Some("user"), Some("done"))
+    );
+    let (s, polled) = i.get(&format!("/v1/jobs/{id}")).await;
+    assert_eq!(
+        (s, polled["state"].as_str()),
+        (StatusCode::OK, Some("done"))
+    );
+    let (_, p) = i.get("/v1/identify/progress").await;
+    assert_eq!(p["active"], false, "the pass is over: {p}");
+
+    let (s, one) = i
+        .post("/v1/identify/backlog", json!({ "library_id": i.quarry }))
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{one}");
+    assert_eq!(one["summary"], "Identify Quarry");
+    assert_ne!(one["job_id"], id.as_str(), "a job of its own");
+    let done = i.f.settle(one["job_id"].as_str().unwrap()).await;
+    assert_eq!(done["state"], "done", "{done}");
+
+    let before = i.f.engine.jobs().list().len();
+    let (s, e) = i
+        .post("/v1/identify/backlog", json!({ "library_id": 999 }))
+        .await;
+    assert_eq!(
+        (s, e["error"]["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("not_found"))
+    );
+    assert_eq!(i.f.engine.jobs().list().len(), before, "no job was made");
+}
+
+/// Asking for the backlog again while its job waits or runs answers that job — one piece of
+/// work, one record.
+#[tokio::test]
+async fn a_second_request_answers_the_job_already_there() {
+    let i = Ident::new().await;
+    // A job standing where the backlog's would: queued, not yet taken by the writer.
+    let standing = i.f.engine.jobs().create(
+        "identify",
+        "Identify the backlog".into(),
+        lodestash_engine::Origin::User,
+        lodestash_engine::jobs::JobState::Queued,
+        false,
+    );
+    let before = i.f.engine.jobs().list().len();
+    let (s, again) = i.post("/v1/identify/backlog", json!({})).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{again}");
+    assert_eq!(again["job_id"], standing.id.as_str());
+    assert_eq!(i.f.engine.jobs().list().len(), before, "no second job");
+    standing.cancel();
+
+    // Once it has ended, the next request is new work.
+    let (_, fresh) = i.post("/v1/identify/backlog", json!({})).await;
+    assert_ne!(fresh["job_id"], standing.id.as_str());
+    i.f.settle(fresh["job_id"].as_str().unwrap()).await;
+}
+
+/// Confirm is the person's: it sets `confirmed`, and clearing it returns the asset to the status
+/// its appraisal earned, not to a fixed one.
+#[tokio::test]
+async fn confirm_sets_the_status_and_clearing_restores_what_was_earned() {
+    let i = Ident::new().await;
+    let earned = i.status_of("birch.png").await;
+    assert_ne!(earned, "confirmed");
+    let ids = json!([i.id("birch.png"), i.id("cork.png")]);
+
+    let (s, w) = i
+        .post(
+            "/v1/assets/confirm",
+            json!({ "asset_ids": ids, "on": true }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["changed"], 2);
+    assert_eq!(i.status_of("birch.png").await, "confirmed");
+    let (_, page) = i
+        .get("/v1/library/assets?statuses=confirmed&sort=name")
+        .await;
+    assert_eq!(page["total"], 2);
+    let (_, counts) = i.get("/v1/library/counts").await;
+    assert_eq!(counts["confirmed"], 2);
+
+    let (s, _) = i
+        .post(
+            "/v1/assets/confirm",
+            json!({ "asset_ids": [i.id("birch.png")], "on": false }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(i.status_of("birch.png").await, earned);
+    assert_eq!(
+        i.status_of("cork.png").await,
+        "confirmed",
+        "only the one named"
+    );
+}
+
+/// The estimate asks for a confirm only when a run would be billed: cloud tagging configured,
+/// at an endpoint not known to be free. Its call count is the queue under the per-run cap, and
+/// the key is never in it.
+#[tokio::test]
+async fn the_cloud_estimate_honours_the_cap_and_names_the_endpoint() {
+    let i = Ident::new().await;
+    let none = json!({
+        "confirm": false, "queued": 0, "calls": 0, "capped": false,
+        "endpoint": null, "model": null
+    });
+    let (s, e) = i.get("/v1/identify/cloud-estimate").await;
+    assert_eq!((s, &e), (StatusCode::OK, &none), "cloud tagging is off");
+
+    let configure = |url: &'static str, cap: u32| {
+        i.f.engine
+            .config_store()
+            .update(|c| {
+                c.api_tagging_enabled = true;
+                c.api_key = "sk-test-not-a-key".into();
+                c.api_model = Some("vision-1".into());
+                c.api_base_url = url.into();
+                c.api_max_per_run = cap;
+            })
+            .unwrap();
+    };
+    // A loopback endpoint costs nothing: no confirm.
+    configure("http://127.0.0.1:9/v1", 2);
+    assert_eq!(i.get("/v1/identify/cloud-estimate").await.1, none);
+
+    // A remote endpoint nobody vouches for is treated as paid.
+    configure("https://billing.invalid/v1", 2);
+    let (s, e) = i.get("/v1/identify/cloud-estimate").await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    assert_eq!(e["confirm"], true);
+    let queued = e["queued"].as_u64().unwrap();
+    assert_eq!(queued, 4, "every asset is waiting for tags: {e}");
+    assert_eq!(
+        (e["calls"].as_u64(), e["capped"].as_bool()),
+        (Some(2), Some(true))
+    );
+    assert_eq!(e["endpoint"], "https://billing.invalid/v1");
+    assert_eq!(e["model"], "vision-1");
+    assert!(
+        !e.to_string().contains("sk-test"),
+        "the key is never in an answer"
+    );
+
+    // `0` is uncapped: the queue is the ceiling.
+    configure("https://billing.invalid/v1", 0);
+    let (_, e) = i.get("/v1/identify/cloud-estimate").await;
+    assert_eq!(
+        (e["calls"].as_u64(), e["capped"].as_bool()),
+        (Some(4), Some(false))
+    );
+}

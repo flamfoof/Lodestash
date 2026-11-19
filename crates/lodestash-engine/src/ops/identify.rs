@@ -1,0 +1,183 @@
+//! The Identify screen's operations (v2 P7 API plan, slice 3).
+//!
+//! Nothing here sends anything anywhere: the backlog kick runs the same appraisal plan every
+//! other kick runs (ADR-0026), with the egress rules where they have always been decided
+//! (`egress.rs`, ADR-0020); the estimate reads the config and counts a queue.
+
+use lodestash_core::types::AssetStatus;
+use lodestash_protocol::dto::*;
+use lodestash_protocol::{codes, ApiError};
+
+use crate::jobs::{Job, JobState};
+use crate::read_model::{Library, LibraryQuery, LibrarySort};
+use crate::writer::Op;
+use crate::{Engine, Origin};
+
+/// The label of the whole-backlog job — also how a second request finds the one already there.
+const WHOLE_BACKLOG: &str = "Identify the backlog";
+
+fn read_err(e: crate::engine::ReadError) -> ApiError {
+    ApiError::new(codes::UNAVAILABLE, e.to_string())
+}
+
+/// A job as its typed wire shape.
+pub(crate) fn job_status(job: &Job) -> Result<JobStatus, ApiError> {
+    serde_json::from_value(job.to_wire()).map_err(|e| {
+        tracing::error!(%e, "a job does not fit its declared shape");
+        ApiError::new(codes::INTERNAL, "The job could not be reported.")
+    })
+}
+
+/// The unidentified live assets of one library (or of all), and how many there are.
+fn backlog(lib: &Library, library_id: Option<i64>, limit: usize) -> (Vec<i64>, usize) {
+    let page = lib.query(&LibraryQuery {
+        text: String::new(),
+        ai: false,
+        media_types: Vec::new(),
+        statuses: vec![AssetStatus::Discovered, AssetStatus::Indexed],
+        source_ids: library_id.into_iter().collect(),
+        only: None,
+        filter: Default::default(),
+        favorites_only: false,
+        trashed_only: false,
+        sort: LibrarySort::Default,
+        after: None,
+        limit,
+    });
+    (page.items.iter().map(|i| i.asset_id).collect(), page.total)
+}
+
+impl Engine {
+    /// `identify_backlog` — one appraisal pass as a job. The whole backlog, or one library's.
+    ///
+    /// The pass is bounded (the writer never holds every other write for the length of a
+    /// library), so the job ends when the pass does and says what it changed; what is left is
+    /// `identify_progress.remaining`, and the next kick — or the idle lane — takes it.
+    pub(crate) fn identify_backlog(
+        &self,
+        args: IdentifyBacklogArgs,
+    ) -> Result<JobStatus, ApiError> {
+        let (label, asset_ids) = match args.library_id {
+            None => (WHOLE_BACKLOG.to_string(), None),
+            Some(id) => {
+                let lib = self.read().map_err(read_err)?;
+                let name = lib
+                    .status()
+                    .sources
+                    .into_iter()
+                    .find(|s| s.id == id)
+                    .map(|s| s.name)
+                    .ok_or_else(|| {
+                        ApiError::new(codes::NOT_FOUND, format!("no library has id {id}"))
+                    })?;
+                let (ids, _) = backlog(&lib, Some(id), usize::MAX >> 1);
+                (format!("Identify {name}"), Some(ids))
+            }
+        };
+        // One job per piece of work: asking again while it waits or runs answers that job.
+        if let Some(running) = self
+            .jobs()
+            .list()
+            .into_iter()
+            .find(|j| j.kind == "identify" && j.label == label && !j.state().is_terminal())
+        {
+            return job_status(&running);
+        }
+        let job = self
+            .jobs()
+            .create("identify", label, Origin::User, JobState::Queued, false);
+        let (engine, carried) = (self.clone(), job.clone());
+        // The pass is bounded but long; the caller polls the job rather than wait for it.
+        std::thread::spawn(move || {
+            let op = match asset_ids {
+                None => Op::IdentifyBacklog {
+                    job: carried.clone(),
+                },
+                Some(asset_ids) => Op::IdentifyIds {
+                    asset_ids,
+                    job: Some(carried.clone()),
+                },
+            };
+            if let Err(e) = engine.writer().run_as(op, Origin::User) {
+                carried.fail(e.to_string());
+            }
+        });
+        job_status(&job)
+    }
+
+    /// `identify_progress`.
+    pub(crate) fn identify_progress(&self) -> Result<IdentifyProgress, ApiError> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let lib = self.read().map_err(read_err)?;
+        let libraries = lib
+            .status()
+            .sources
+            .into_iter()
+            .map(|s| LibraryBacklog {
+                remaining: backlog(&lib, Some(s.id), 1).1,
+                id: s.id,
+                name: s.name,
+            })
+            .collect();
+        let p = self.appraise_progress();
+        Ok(IdentifyProgress {
+            active: self.pump_active(),
+            done: p.done.load(Relaxed),
+            total: p.total.load(Relaxed),
+            failed: p.failed.load(Relaxed),
+            remaining: backlog(&lib, None, 1).1,
+            libraries,
+        })
+    }
+
+    /// `set_confirmed` — the one status a person sets.
+    pub(crate) fn confirm(&self, args: SetConfirmedArgs) -> Result<WriteAnswer, ApiError> {
+        self.person(
+            Op::SetConfirmed {
+                ids: args.asset_ids,
+                on: args.on,
+            },
+            ("write_failed", "The confirmation was not saved."),
+        )
+    }
+
+    /// `cloud_run_estimate` (AI-PIPELINE §5.1): would an Identify run spend money, and on how
+    /// many assets? An endpoint not known to be free counts as paid — the safe direction for a
+    /// guard whose job is to ask before spending.
+    pub(crate) fn cloud_estimate(&self) -> Result<CloudEstimate, ApiError> {
+        let (configured, endpoint, model, cap) = self.config_store().read(|c| {
+            (
+                c.api_tagging_enabled && !c.api_key.trim().is_empty() && c.api_model.is_some(),
+                c.api_base_url.clone(),
+                c.api_model.clone(),
+                c.api_max_per_run as usize,
+            )
+        });
+        if !configured || lodestash_ai::openai::is_free_endpoint(&endpoint) {
+            return Ok(CloudEstimate {
+                confirm: false,
+                queued: 0,
+                calls: 0,
+                capped: false,
+                endpoint: None,
+                model: None,
+            });
+        }
+        // An error, never a zero: a queue that cannot be counted must not read as a free run.
+        let queued = self
+            .read()
+            .map_err(read_err)?
+            .count_needing_tags()
+            .map_err(|why| ApiError::new(codes::UNAVAILABLE, why))?;
+        // One call per asset, so the cap and the queue together are the ceiling.
+        let capped = cap != 0 && queued > cap;
+        Ok(CloudEstimate {
+            confirm: true,
+            queued,
+            calls: if capped { cap } else { queued },
+            capped,
+            endpoint: Some(endpoint),
+            model,
+        })
+    }
+}

@@ -1159,7 +1159,9 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 | UI | REST/MCP (ENGINE-API §2) |
 |---|---|
 | Library search (Tags/AI) | `search_assets` / `semantic_search` |
-| Identify all / now / re-identify | `identify_asset`, `get_job_status`, `cancel_job` |
+| Identify all / a library / selected | `identify_backlog` (all, or `library_id`), `identify_asset` (a selection), `identify_progress`, `list_jobs`, `get_job_status` |
+| Confirm (the person checked these) | `set_confirmed` |
+| Before a cloud run | `cloud_run_estimate` |
 | Trait quick-add, bulk tags | `tag_assets` / `untag_assets` (an agent's is `add_tag`) |
 | Similar in your hoard | `find_similar` |
 | Packages browse/extract | `list_packages`, `unpack_package` |

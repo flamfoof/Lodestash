@@ -24,6 +24,7 @@ mod export;
 mod files;
 mod frame;
 mod gate;
+mod identify;
 mod library;
 mod projects;
 mod tags;
@@ -360,22 +361,19 @@ impl Engine {
 
     /// `get_job_status` — any job of the session, by its id. A job this session does not know is
     /// `job_not_found` (ENGINE-API §8.4), never assumed finished.
-    fn job_status(&self, id: &str) -> Result<Value, ApiError> {
-        self.jobs()
-            .get(id)
-            .map(|j| j.to_wire())
-            .ok_or_else(job_not_found)
+    fn job_status(&self, id: &str) -> Result<JobStatus, ApiError> {
+        identify::job_status(&*self.jobs().get(id).ok_or_else(job_not_found)?)
     }
 
     /// `cancel_job` — idempotent; a finished job is left alone.
-    fn cancel(&self, id: &str) -> Result<Value, ApiError> {
+    fn cancel(&self, id: &str) -> Result<JobStatus, ApiError> {
         let job = self.jobs().get(id).ok_or_else(job_not_found)?;
         job.cancel();
-        Ok(job.to_wire())
+        identify::job_status(&job)
     }
 
     /// `identify_asset` — one job, the writer's pass reporting through it (v2 plan Task 3.1).
-    fn identify(&self, caller: &Caller, asset_ids: Vec<i64>) -> Result<Value, ApiError> {
+    fn identify(&self, caller: &Caller, asset_ids: Vec<i64>) -> Result<JobStatus, ApiError> {
         if asset_ids.is_empty() {
             return Err(refusal(
                 "invalid_request",
@@ -401,12 +399,12 @@ impl Engine {
                 carried.fail(e.to_string());
             }
         });
-        Ok(job.to_wire())
+        identify::job_status(&job)
     }
 
     /// `unpack_package` — one job that ends with the unpack's real outcome, not when the writer
     /// accepts it (v2 plan Task 3.1).
-    fn unpack(&self, caller: &Caller, package_id: i64) -> Result<Value, ApiError> {
+    fn unpack(&self, caller: &Caller, package_id: i64) -> Result<JobStatus, ApiError> {
         let job = self.jobs().create(
             "unpack",
             format!("Unpack package {package_id}"),
@@ -425,7 +423,7 @@ impl Engine {
                 carried.fail(e.to_string());
             }
         });
-        Ok(job.to_wire())
+        identify::job_status(&job)
     }
 }
 
@@ -506,7 +504,7 @@ impl Operations for Engine {
         Ok(json!({ "changed": r.changed }))
     }
 
-    fn identify_asset(&self, caller: &Caller, input: IdentifyArgs) -> Result<Value, ApiError> {
+    fn identify_asset(&self, caller: &Caller, input: IdentifyArgs) -> Result<JobStatus, ApiError> {
         self.identify(caller, input.asset_ids)
     }
 
@@ -514,7 +512,7 @@ impl Operations for Engine {
         self.packages()
     }
 
-    fn unpack_package(&self, caller: &Caller, input: UnpackArgs) -> Result<Value, ApiError> {
+    fn unpack_package(&self, caller: &Caller, input: UnpackArgs) -> Result<JobStatus, ApiError> {
         self.unpack(caller, input.package_id)
     }
 
@@ -558,11 +556,11 @@ impl Operations for Engine {
         self.import_the_tray(caller).map(|k| k.to_json())
     }
 
-    fn get_job_status(&self, _: &Caller, input: JobArgs) -> Result<Value, ApiError> {
+    fn get_job_status(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
         self.job_status(&input.job_id)
     }
 
-    fn cancel_job(&self, _: &Caller, input: JobArgs) -> Result<Value, ApiError> {
+    fn cancel_job(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
         self.cancel(&input.job_id)
     }
 
@@ -790,5 +788,27 @@ impl Operations for Engine {
         input: CollectionArgs,
     ) -> Result<WriteAnswer, ApiError> {
         self.delete_collection(input.collection_id)
+    }
+
+    // Identify (slice 3, `identify.rs`).
+
+    fn identify_backlog(
+        &self,
+        _: &Caller,
+        input: IdentifyBacklogArgs,
+    ) -> Result<JobStatus, ApiError> {
+        self.identify_backlog(input)
+    }
+
+    fn identify_progress(&self, _: &Caller, _: NoInput) -> Result<IdentifyProgress, ApiError> {
+        self.identify_progress()
+    }
+
+    fn set_confirmed(&self, _: &Caller, input: SetConfirmedArgs) -> Result<WriteAnswer, ApiError> {
+        self.confirm(input)
+    }
+
+    fn cloud_run_estimate(&self, _: &Caller, _: NoInput) -> Result<CloudEstimate, ApiError> {
+        self.cloud_estimate()
     }
 }

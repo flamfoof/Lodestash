@@ -14,6 +14,7 @@ mod collections;
 mod common;
 mod discovery;
 mod frame;
+mod identify;
 mod library;
 mod packages;
 mod projects;
@@ -29,6 +30,10 @@ pub use discovery::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs
 pub use frame::{
     JobRow, Jobs, OpenUrlArgs, ProjectArgs, UiGridSize, UiLayout, UiPrefs, UiPrefsPatch, UiSort,
     INSPECTOR_WIDTH_DEFAULT, INSPECTOR_WIDTH_MAX, INSPECTOR_WIDTH_MIN,
+};
+pub use identify::{
+    CloudEstimate, IdentifyBacklogArgs, IdentifyProgress, JobStatus, LibraryBacklog,
+    SetConfirmedArgs,
 };
 pub use library::{
     AssetDetail, AssetIdsArgs, AssetLink, AssetPage, AssetStats, AssetSummary, AssetTag, Closure,
