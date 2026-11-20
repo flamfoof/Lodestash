@@ -30,6 +30,7 @@
     onopenasset,
     onsearchtag,
     onpack,
+    onexternal,
   }: {
     asset: AssetDetail;
     /** Every collection, to offer membership in. */
@@ -47,6 +48,8 @@
     onopenasset?: (id: number) => void;
     onsearchtag?: (value: string) => void;
     onpack?: (pack: PackageRef) => void;
+    /** A link that leaves the app was pressed: its `http(s)` URL. */
+    onexternal?: (url: string) => void;
   } = $props();
 
   const status = $derived(userStatus(asset.status));
@@ -66,7 +69,10 @@
         : { label: "Source", value: asset.library.name },
     ];
     // A licence nobody stated has no row: "unknown" is not provenance (UI-SPEC §13.9).
-    if (asset.license) lines.push({ label: "License", value: asset.license.name });
+    // Its terms, when the licence names where they are: a link that leaves the app, through the
+    // app (`open_external`) — the window itself never navigates.
+    const terms = asset.license?.url;
+    if (asset.license) lines.push({ label: "License", value: asset.license.name, ...(terms ? { onclick: () => onexternal?.(terms), title: `Open ${terms} in your browser` } : {}) });
     if (imported?.line) lines.push({ value: imported.line, tone: "success" });
     return lines;
   });

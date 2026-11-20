@@ -11,11 +11,11 @@
 // operation's, and it is a toast.
 
 import { ApiError, api, type Client } from "../api/client";
-import type { StatusReport } from "../api/events";
+import { asStatus, type StatusReport } from "../api/events";
 import { connectLive, type LiveOptions } from "../data/live";
 import { Mutations, opUndo } from "../data/mutations";
 import { QueryCache } from "../data/query.svelte";
-import { statusOf } from "../data/untyped";
+import { ViewPrefs } from "../state/prefs.svelte";
 import { Toasts } from "../state/toasts.svelte";
 
 /** What the window shows instead of a screen while the engine is not serving a library. */
@@ -70,10 +70,14 @@ export interface Services {
   mutations: Mutations;
   toasts: Toasts;
   engine: EngineState;
+  /** The window's view preferences, kept by the engine (`state/prefs.svelte.ts`). */
+  prefs: ViewPrefs;
   /** Ask the engine its state now (the engine screen's Retry). Resolves true when it answered. */
   probe(): Promise<boolean>;
   /** The error sink, for a failure caught outside the cache and the mutations. */
   report(error: ApiError): void;
+  /** The person has read that their config was set aside: stop reporting it. */
+  dismissRecovered(): void;
   /** Stop listening (tests; the app never does). */
   close(): void;
 }
@@ -98,7 +102,7 @@ export function createServices(options: ServiceOptions = {}): Services {
       .call("get_status", {}, { signal: new AbortController().signal })
       .then(
         (answer) => {
-          const report = statusOf(answer.data);
+          const report = asStatus(answer.data);
           if (report) engine.status(report);
           else engine.blocked(new ApiError("internal", "The app's status answer was not understood.", answer.status, "decode"));
           return report !== null;
@@ -133,5 +137,39 @@ export function createServices(options: ServiceOptions = {}): Services {
     down: () => void probe(),
   });
 
-  return { client, cache, mutations, toasts, engine, probe, report, close: () => feed.close() };
+  const prefs = new ViewPrefs(
+    {
+      load: (signal) => client.call("get_ui_prefs", {}, { signal }).then((a) => a.data),
+      save: (patch, signal) => client.call("update_ui_prefs", patch, { signal }),
+    },
+    // Said once, not per keystroke of a resize; the choice itself stands for this visit.
+    { failed: () => toasts.show("Your view preferences could not be saved — they will last until the app closes.", { tone: "warning" }) },
+  );
+
+  /** `dismiss_config_recovered` answers the engine's status: that answer is the new report. */
+  function dismissRecovered(): void {
+    client.call("dismiss_config_recovered", {}, { signal: new AbortController().signal }).then(
+      (answer) => {
+        const next = asStatus(answer.data);
+        if (next) engine.status(next);
+      },
+      (e: unknown) => report(asApiError(e)),
+    );
+  }
+
+  return {
+    client,
+    cache,
+    mutations,
+    toasts,
+    engine,
+    prefs,
+    probe,
+    report,
+    dismissRecovered,
+    close: () => {
+      feed.close();
+      prefs.close();
+    },
+  };
 }

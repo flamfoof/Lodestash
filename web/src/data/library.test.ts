@@ -2,9 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ApiError, createClient, type Client } from "../api/client";
 import { FakeFetch } from "../api/test/fakes";
 import { NO_FILTERS } from "../features/filters/filters";
-import { firstPage, libraryMutations, libraryResources, nextPage, pageCount, pageFor, prevPage, queryArgs, type LibraryQueryState } from "./library";
+import { firstPage, libraryMutations, libraryResources, nextPage, pageCount, pageFor, prevPage, queryArgs, tagFacet, type LibraryQueryState } from "./library";
 import { QueryCache } from "./query.svelte";
-import { collectionsOf, statusOf, tagCountsOf } from "./untyped";
 
 const NOTHING: LibraryQueryState = { query: "", mode: "tags", category: "all", status: "all", library: "all", packageId: null, filters: NO_FILTERS, favoritesOnly: false, sort: "default" };
 
@@ -144,37 +143,41 @@ describe("answers are narrowed where they enter the UI", () => {
       collect: "collection_add",
       uncollect: "collection_remove",
       stage: "stage_asset",
+      unstage: "unstage_assets",
+      clearStage: "clear_stage",
       project: "update_project",
     });
     expect(Object.values(writes).every((w) => w.invalidates.includes("catalog"))).toBe(true);
   });
 });
 
-describe("the untyped answers (data/untyped.ts) are read narrowly", () => {
-  it("collections: named ones only — the staging tray is not a collection to offer", () => {
-    const answer = {
-      collections: [
-        { id: 1, name: "Picks", is_staging: false, asset_count: 3 },
-        { id: 3, name: "Staging", is_staging: true, asset_count: 0 },
-        { id: "x", name: "bad id" },
-        null,
-      ],
-    };
-    expect(collectionsOf(answer)).toEqual([{ id: 1, name: "Picks" }]);
-    expect(collectionsOf(null)).toEqual([]);
-    expect(collectionsOf({ collections: "no" })).toEqual([]);
+describe("what the typed answers are read for", () => {
+  let net: FakeFetch;
+  beforeEach(() => {
+    net = new FakeFetch();
   });
 
-  it("tags: name and count, in the order answered, without the unused", () => {
-    expect(tagCountsOf({ tags: [{ namespace: "free", value: "rock", count: 3 }, { value: "old", count: 0 }, { value: 4, count: 1 }, { value: "moss", count: 2 }] })).toEqual([
+  it("collections: the person's named ones — the staging tray is listed by the engine and is not one to offer", async () => {
+    net.respond = () => ({
+      json: {
+        collections: [
+          { id: 1, name: "Picks", is_staging: false, asset_count: 3, preview: [] },
+          { id: 3, name: "Staging", is_staging: true, asset_count: 0, preview: [] },
+        ],
+      },
+      gen: 1,
+    });
+    const cache = new QueryCache();
+    const answer = await cache.fetch(libraryResources(createClient({ fetch: net.fetch })).collections());
+    expect(answer.data?.map((c) => [c.id, c.name])).toEqual([[1, "Picks"]]);
+    expect(net.sent.map((s) => s.url)).toEqual(["/v1/collections"]);
+  });
+
+  it("the tag facet: name and count in the order answered, without the unused — and nothing before the counts arrive", () => {
+    expect(tagFacet({ tags: [{ key: "rock", count: 3 }, { key: "old", count: 0 }, { key: "moss", count: 2 }] })).toEqual([
       { name: "rock", count: 3 },
       { name: "moss", count: 2 },
     ]);
-  });
-
-  it("status: an object that says its state, or nothing", () => {
-    expect(statusOf({ state: "ready", config_recovered: null })).toMatchObject({ state: "ready" });
-    expect(statusOf({ status: "ready" })).toBeNull();
-    expect(statusOf(undefined)).toBeNull();
+    expect(tagFacet(undefined)).toEqual([]);
   });
 });
