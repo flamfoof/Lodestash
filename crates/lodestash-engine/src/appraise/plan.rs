@@ -187,6 +187,10 @@ pub struct AppraisePlan {
     pub budget: Budget,
     /// Who asked.
     pub origin: Origin,
+    /// Also catch up on assets measured before this build's facets existed (M35), once the
+    /// metrics queue itself is empty. The idle lane's alone: it is upkeep after an upgrade, and
+    /// a kick someone is waiting on does not spend its time on it.
+    pub remeasure: bool,
 }
 
 impl AppraisePlan {
@@ -197,6 +201,7 @@ impl AppraisePlan {
             stages: Stages::ALL,
             budget: Budget::KICK,
             origin,
+            remeasure: false,
         }
     }
 
@@ -213,6 +218,7 @@ impl AppraisePlan {
             },
             budget: Budget::IDLE,
             origin: Origin::Background,
+            remeasure: true,
         }
     }
 }
@@ -333,7 +339,7 @@ fn run_stage(
         match stage {
             Stage::Metrics => {
                 let proxy = env.config.preview_quality.proxy_budget();
-                drain_metrics(cat, scope, ws, cache, proxy, deadline);
+                drain_metrics(cat, scope, ws, cache, proxy, deadline, plan.remeasure);
             }
             Stage::Dependencies => drain_dependencies(cat, scope, ws, deadline, env.graph_due),
             Stage::Previews => {

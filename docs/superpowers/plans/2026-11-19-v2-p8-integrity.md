@@ -206,11 +206,11 @@ parse or a cache format change) and glTF skins, which `three-d-asset` does not s
 `image` exposes the ICC profile bytes but not what they say — and a decision on whether the file's
 tag or Unity's `sRGBTexture` import setting is the answer.
 
-- [ ] Tests: each metric from a real small file; M35 on a catalog at M34 keeps every row and leaves
+- [x] Tests: each metric from a real small file; M35 on a catalog at M34 keeps every row and leaves
   the four null; an idle turn fills them for an asset indexed before; a kick does not re-measure;
   `asset_detail.stats` carries them
-- [ ] Docs: `DATA-MODEL.md` §2, §13, §14; `ENGINE-API.md` §3; the P7 API plan's item struck
-- [ ] Commit `feat(engine): four more measured facets, re-measured lazily`
+- [x] Docs: `DATA-MODEL.md` §2, §13, §14; `ENGINE-API.md` §3; the P7 API plan's item struck
+- [x] Commit `feat(engine): four more measured facets, re-measured lazily`
 
 ## Task 7 — Identify: pause, resume, throughput, estimate
 
@@ -321,6 +321,37 @@ session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
 
+### Task 6 — four more measured facets (2026-11-21)
+
+M35, as planned: `material_count`, `sample_rate_hz`, `channels`, `pixel_format` and
+`metrics_version` on `asset`; `AssetStats.materials`, `.sample_rate_hz`, `.channels`,
+`.pixel_format` on the wire, each absent when not known.
+
+- **Kept apart from `AssetMetrics`.** The four live in a new `AssetFacts`, read only by the
+  per-asset summary (`asset_summaries`), not by the library snapshot: nothing filters or sorts on
+  them yet, `AssetMetrics` stays `Copy`, and the five queries that read it by column position
+  were not touched. When a filter wants one, it joins the snapshot then.
+- **A model's materials without a second parse.** The geometry cache keeps triangles only, so
+  the count is written beside it (`<key>.mats`) by the parse that fills the cache. A cache from
+  before this costs one more parse of that model, once, in the idle lane.
+- **Narrower than the plan in one place, on purpose:** the re-measure queue lists only files on
+  this machine. An asset still inside its package is not pulled out of its archive to fill a stat
+  (that is review B3's cost, once per asset over a whole library); it joins when the pack is
+  extracted. On a library that is mostly in-pack, most assets therefore keep these four unknown
+  until then — or until their bytes change, which measures everything.
+- **`pixel_format` for a PSD is unknown** (the flattened composite is what is decoded), and for a
+  DDS it is the container's format name rather than a channel layout.
+- **The four are absent-or-a-value in the schema, never `null`.** The web's own asset model
+  already declared them as optional numbers and a string; a nullable schema type (what an
+  `Option` gives by default, as the older four have) failed `web:check` against it, so these
+  carry `schemars(with = …)`. They were never going to be sent as `null` either way.
+- **`bones` and `color_space`: not built.** `bones`: `ufbx` exposes the skin in the parse the
+  metrics stage already does (FBX would be free); `three-d-asset` exposes none for glTF, so the
+  facet would be right for one format and silent for the other — it needs a glTF skin reader, or
+  a decision that FBX-only is acceptable. `color_space`: a per-format reader (PNG
+  `sRGB`/`gAMA`/`iCCP`, JPEG ICC, DDS format suffix) and a decision on whether the file's own tag
+  or Unity's `sRGBTexture` import setting is the answer.
+
 ### Task 8a — the watch-latency investigation (2026-11-21)
 
 Two tests with a declared bound (10 s; the watcher's 2 s quiet period and the writer's 1 s idle
@@ -340,6 +371,14 @@ tick are why they cannot fit the 5 s rule) in `crates/lodestash-engine/src/tests
   background work — and written down: a gate that drops a file calls `rescan_source`.
 - **The contract** is now in `INGESTION.md` ("Watching: what is promised, and when").
 - **Not built:** the periodic full reconcile DATA-MODEL §6 mentions; a rescan at start-up.
+- **A second defect, found a day later by the first test itself.** That test went green and
+  then failed about one run in five under the full suite: "not indexed within 10s". It was not
+  load. The writer answered a scan and *then* armed the watch, and the test dropped its file the
+  moment the scan was answered — between the two, where neither the crawl nor the watcher saw it.
+  A real file dropped into a library just as its scan finished had the same fate. The watch is
+  now armed before the answer, and every arming is followed by one rescan of the watched
+  libraries on the next idle tick. A new test drops the file at once, three times; the engine
+  suite then ran green twenty times in a loop.
 
 ### Task 8a — the pager's page size, and a project's counts (2026-11-21)
 

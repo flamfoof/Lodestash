@@ -2408,6 +2408,11 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "channels": {
+                "description": "A sound's channels: 1 mono, 2 stereo…",
+                "format": "int64",
+                "type": "integer"
+              },
               "duration_s": {
                 "format": "double",
                 "type": [
@@ -2421,6 +2426,20 @@
                   "integer",
                   "null"
                 ]
+              },
+              "materials": {
+                "description": "Distinct materials a 3D model's meshes use (`0`: none).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "pixel_format": {
+                "description": "How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `la8`, `rgba16`, `rgb32f`… — or, for\na DDS, the container's own format name (`bc7_unorm_srgb`).",
+                "type": "string"
+              },
+              "sample_rate_hz": {
+                "description": "A sound's sample rate, in hertz.",
+                "format": "int64",
+                "type": "integer"
               },
               "tris": {
                 "format": "int64",
@@ -2929,6 +2948,11 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "channels": {
+                "description": "A sound's channels: 1 mono, 2 stereo…",
+                "format": "int64",
+                "type": "integer"
+              },
               "duration_s": {
                 "format": "double",
                 "type": [
@@ -2942,6 +2966,20 @@
                   "integer",
                   "null"
                 ]
+              },
+              "materials": {
+                "description": "Distinct materials a 3D model's meshes use (`0`: none).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "pixel_format": {
+                "description": "How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `la8`, `rgba16`, `rgb32f`… — or, for\na DDS, the container's own format name (`bc7_unorm_srgb`).",
+                "type": "string"
+              },
+              "sample_rate_hz": {
+                "description": "A sound's sample rate, in hertz.",
+                "format": "int64",
+                "type": "integer"
               },
               "tris": {
                 "format": "int64",
@@ -3335,6 +3373,11 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "channels": {
+                "description": "A sound's channels: 1 mono, 2 stereo…",
+                "format": "int64",
+                "type": "integer"
+              },
               "duration_s": {
                 "format": "double",
                 "type": [
@@ -3348,6 +3391,20 @@
                   "integer",
                   "null"
                 ]
+              },
+              "materials": {
+                "description": "Distinct materials a 3D model's meshes use (`0`: none).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "pixel_format": {
+                "description": "How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `la8`, `rgba16`, `rgb32f`… — or, for\na DDS, the container's own format name (`bc7_unorm_srgb`).",
+                "type": "string"
+              },
+              "sample_rate_hz": {
+                "description": "A sound's sample rate, in hertz.",
+                "format": "int64",
+                "type": "integer"
               },
               "tris": {
                 "format": "int64",
@@ -6751,6 +6808,11 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "channels": {
+                "description": "A sound's channels: 1 mono, 2 stereo…",
+                "format": "int64",
+                "type": "integer"
+              },
               "duration_s": {
                 "format": "double",
                 "type": [
@@ -6764,6 +6826,20 @@
                   "integer",
                   "null"
                 ]
+              },
+              "materials": {
+                "description": "Distinct materials a 3D model's meshes use (`0`: none).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "pixel_format": {
+                "description": "How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `la8`, `rgba16`, `rgb32f`… — or, for\na DDS, the container's own format name (`bc7_unorm_srgb`).",
+                "type": "string"
+              },
+              "sample_rate_hz": {
+                "description": "A sound's sample rate, in hertz.",
+                "format": "int64",
+                "type": "integer"
               },
               "tris": {
                 "format": "int64",
@@ -7074,6 +7150,11 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "channels": {
+                "description": "A sound's channels: 1 mono, 2 stereo…",
+                "format": "int64",
+                "type": "integer"
+              },
               "duration_s": {
                 "format": "double",
                 "type": [
@@ -7087,6 +7168,20 @@
                   "integer",
                   "null"
                 ]
+              },
+              "materials": {
+                "description": "Distinct materials a 3D model's meshes use (`0`: none).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "pixel_format": {
+                "description": "How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `la8`, `rgba16`, `rgb32f`… — or, for\na DDS, the container's own format name (`bc7_unorm_srgb`).",
+                "type": "string"
+              },
+              "sample_rate_hz": {
+                "description": "A sound's sample rate, in hertz.",
+                "format": "int64",
+                "type": "integer"
               },
               "tris": {
                 "format": "int64",

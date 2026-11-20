@@ -162,6 +162,7 @@ fn plan(scope: Scope, budget: Budget) -> AppraisePlan {
         stages: Stages::ALL,
         budget,
         origin: Origin::User,
+        remeasure: false,
     }
 }
 
@@ -332,6 +333,7 @@ fn a_pass_out_of_time_leaves_its_queues_for_the_next_one() {
         stages: Stages::BACKFILL.with(Stage::Promote),
         budget,
         origin: Origin::Background,
+        remeasure: false,
     };
 
     lib.run(&backfill(spent));

@@ -815,3 +815,31 @@ async fn reveal_open_and_the_folder_dialog_go_through_the_shell() {
     assert!(calls[1].starts_with("open "));
     assert_eq!(calls[2], "pick Export to");
 }
+
+/// The four facets M35 added reach the inspector: a sound's sample rate and channels are in
+/// `asset_detail.stats` once it has been measured, and absent — not zero, not null — before.
+#[tokio::test]
+async fn a_measured_sounds_rate_and_channels_are_in_its_stats() {
+    let l = Lib::new().await;
+    let drum = l.id("drum.wav");
+    let (_, before) = l.get(&format!("/v1/assets/{drum}/detail")).await;
+    for facet in ["sample_rate_hz", "channels", "materials", "pixel_format"] {
+        assert!(before["stats"].get(facet).is_none(), "{facet}: {before}");
+    }
+
+    let (s, job) = l.post("/v1/identify", json!({ "asset_ids": [drum] })).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{job}");
+    l.f.settle(job["job_id"].as_str().unwrap()).await;
+
+    let (_, after) = l.get(&format!("/v1/assets/{drum}/detail")).await;
+    let stats = &after["stats"];
+    // The fixture's clip is 800 samples of 8 kHz mono PCM.
+    assert_eq!(
+        (stats["sample_rate_hz"].as_i64(), stats["channels"].as_i64()),
+        (Some(8000), Some(1)),
+        "{after}"
+    );
+    assert!(stats["duration_s"].as_f64().is_some(), "{after}");
+    assert!(stats.get("materials").is_none(), "a sound has no materials");
+    assert!(stats.get("pixel_format").is_none());
+}

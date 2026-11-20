@@ -250,6 +250,27 @@ pub struct AssetMetrics {
     pub duration_ms: Option<i64>,
 }
 
+/// The measured facets M35 added (DATA-MODEL §14), kept apart from [`AssetMetrics`] because
+/// only an asset's own detail reads them — the library snapshot does not. Each is `None` until
+/// measured, when it does not apply to the media type, and when the file does not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AssetFacts {
+    /// Distinct materials a 3D model's meshes use.
+    pub material_count: Option<i64>,
+    /// A sound's sample rate, in hertz.
+    pub sample_rate_hz: Option<i64>,
+    /// A sound's channel count: 1 mono, 2 stereo…
+    pub channels: Option<i64>,
+    /// How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `rgba16`, `rgb32f`… — or, for a
+    /// DDS, its own format name (`bc7_unorm_srgb`).
+    pub pixel_format: Option<String>,
+}
+
+/// The version of "measured" this build writes into `asset.metrics_version`. An asset measured
+/// under an older one is measured again, lazily, by the idle lane
+/// ([`Catalog::assets_needing_remeasure_within`]). Raise it when a facet is added.
+pub const METRICS_VERSION: i64 = 1;
+
 impl AssetMetrics {
     fn from_row(row: &rusqlite::Row, first: usize) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -285,6 +306,8 @@ pub struct AssetSummaryRow {
     pub disk_path: Option<String>,
     pub workspace_rel: Option<String>,
     pub metrics: AssetMetrics,
+    /// The facets M35 added — materials, sample rate, channels, pixel format.
+    pub facts: AssetFacts,
     /// The asset's tags (ENGINE-API §3). Filled by [`Catalog::asset_summaries`] — an agent that
     /// has just written a tag has to be able to read it back, and this field answered `[]`
     /// unconditionally while the plane called that "interim, tagging is P4".
@@ -455,7 +478,7 @@ impl AppraiseScope {
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 34;
+pub const SCHEMA_VERSION: u32 = 35;
 
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
@@ -712,6 +735,7 @@ impl Catalog {
             (32, MIGRATION_32_LOOKUP_INDEXES),
             (33, MIGRATION_33_PROJECT_PREFS),
             (34, MIGRATION_34_STAGE_FAILURES),
+            (35, MIGRATION_35_MORE_FACETS),
         ];
 
         for &(version, sql) in migrations {
@@ -2571,6 +2595,20 @@ CREATE INDEX IF NOT EXISTS idx_file_pkgentry
 /// so persisting a crawl was quadratic: 2,000 lookups over a 20k-asset replica took 4.5 s.
 /// `materialize_in_pack_assets` finds each extracted file's entry by `(package_id, pathname)`
 /// (`MATERIALIZE_SQL`) and walked the whole pack's manifest per file. Indexes only — no row changes.
+/// M35 — four more measured facets (v2 P8 Task 6; DATA-MODEL §14).
+///
+/// Typed columns, so they can be filtered and sorted in SQL. `metrics_version` says which set of
+/// facets an asset was measured for: every existing row keeps `0` — measured before these
+/// existed — and is measured again **lazily, by the idle lane**, not here: this step adds columns
+/// and changes no row, so opening a large catalog does not wait on a re-measure of it.
+const MIGRATION_35_MORE_FACETS: &str = "
+ALTER TABLE asset ADD COLUMN material_count  INTEGER;
+ALTER TABLE asset ADD COLUMN sample_rate_hz  INTEGER;
+ALTER TABLE asset ADD COLUMN channels        INTEGER;
+ALTER TABLE asset ADD COLUMN pixel_format    TEXT;
+ALTER TABLE asset ADD COLUMN metrics_version INTEGER NOT NULL DEFAULT 0;
+";
+
 /// M34 — per-stage failure state (v2 P8, review R8/B6/B9; DATA-MODEL §8.1, ADR-0028).
 ///
 /// `asset_stage_failure` is where a stage that could not do its work for an asset says so. Until
@@ -5782,22 +5820,64 @@ impl Catalog {
     /// a file with nothing to measure. A file that could **not** be measured is not stored here
     /// at all: its stage records a failure instead ([`Self::record_stage_failure`], ADR-0028).
     pub fn set_metrics(&self, asset_id: i64, m: AssetMetrics) -> Result<()> {
+        self.set_measured(asset_id, m, &AssetFacts::default())
+    }
+
+    /// [`Self::set_metrics`] with the M35 facets: everything one measurement of the file found.
+    /// Stamps the asset as measured under [`METRICS_VERSION`], so it is not measured again until
+    /// its bytes change or a later build measures more.
+    pub fn set_measured(&self, asset_id: i64, m: AssetMetrics, facts: &AssetFacts) -> Result<()> {
         self.conn
             .execute(
                 "UPDATE asset SET tri_count = ?2, width_px = ?3, height_px = ?4,
-                                  duration_ms = ?5, metrics_dirty = 0
+                                  duration_ms = ?5, material_count = ?6, sample_rate_hz = ?7,
+                                  channels = ?8, pixel_format = ?9,
+                                  metrics_version = ?10, metrics_dirty = 0
                  WHERE id = ?1",
                 params![
                     asset_id,
                     m.tri_count,
                     m.width_px,
                     m.height_px,
-                    m.duration_ms
+                    m.duration_ms,
+                    facts.material_count,
+                    facts.sample_rate_hz,
+                    facts.channels,
+                    facts.pixel_format,
+                    METRICS_VERSION
                 ],
             )
             .map_err(|e| CoreError::Catalog(format!("set_metrics: {e}")))?;
         self.clear_stage_failure(asset_id, StageKey::Metrics)?;
         Ok(())
+    }
+
+    /// Assets measured before this build's facets existed (`metrics_version` behind, flag
+    /// clear), whose file is on this machine — the **re-measure** queue (M35).
+    ///
+    /// Apart from the metrics queue on purpose. That one is work owed: a kick runs it. This one
+    /// is catching up after an upgrade, and only the idle lane drains it — pressing Identify
+    /// must not spend its time re-reading a library that was already measured. Only the media
+    /// types a newer facet applies to are listed, and never an asset still inside its package:
+    /// pulling every payload out of every archive again to fill a stat is the cost review B3
+    /// was about. Such an asset joins when its pack is extracted. A re-measure that fails is a
+    /// `metrics` failure like any other, and leaves this queue the same way.
+    pub fn assets_needing_remeasure_within(
+        &self,
+        limit: usize,
+        scope: &AppraiseScope,
+    ) -> Result<Vec<VisualEmbedJob>> {
+        self.queue(
+            StageKey::Metrics,
+            &format!(
+                "a.metrics_dirty = 0 AND a.metrics_version < {METRICS_VERSION}
+                 AND mt.code IN ('model_3d', 'audio', 'image', 'texture', 'sprite')
+                 AND (af.package_entry_id IS NULL OR af.workspace_rel IS NOT NULL)"
+            ),
+            &[],
+            limit,
+            scope,
+        )
     }
 
     /// Store the primary file's perceptual hash (dHash, DATA-MODEL §5) — the near-duplicate key.
@@ -6024,7 +6104,8 @@ impl Catalog {
                         CASE WHEN af.workspace_rel IS NULL
                              THEN s.root_path || '/' || af.rel_path END,
                         af.workspace_rel,
-                        a.tri_count, a.width_px, a.height_px, a.duration_ms, a.source_id
+                        a.tri_count, a.width_px, a.height_px, a.duration_ms, a.source_id,
+                        a.material_count, a.sample_rate_hz, a.channels, a.pixel_format
                  FROM asset a
                  JOIN media_type mt    ON mt.id = a.media_type_id
                  JOIN import_source s  ON s.id = a.source_id
@@ -6049,6 +6130,12 @@ impl Catalog {
                         disk_path: r.get(9)?,
                         workspace_rel: r.get(10)?,
                         metrics: AssetMetrics::from_row(r, 11)?,
+                        facts: AssetFacts {
+                            material_count: r.get(16)?,
+                            sample_rate_hz: r.get(17)?,
+                            channels: r.get(18)?,
+                            pixel_format: r.get(19)?,
+                        },
                         tags: Vec::new(),
                         source_id: r.get(15)?,
                     })

@@ -169,8 +169,19 @@ export interface AssetPage {
 
 /** Modality-specific metrics. A field that is absent is "not known yet". */
 export interface AssetStats {
+  /** A sound's channels: 1 mono, 2 stereo… */
+  channels?: number;
   duration_s?: number | null;
   height?: number | null;
+  /** Distinct materials a 3D model's meshes use (`0`: none). */
+  materials?: number;
+  /**
+   * How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `la8`, `rgba16`, `rgb32f`… — or, for
+   * a DDS, the container's own format name (`bc7_unorm_srgb`).
+   */
+  pixel_format?: string;
+  /** A sound's sample rate, in hertz. */
+  sample_rate_hz?: number;
   tris?: number | null;
   width?: number | null;
 }

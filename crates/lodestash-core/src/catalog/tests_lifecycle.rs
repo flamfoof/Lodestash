@@ -509,3 +509,100 @@ fn migrating_a_v31_catalog_to_v32_keeps_its_rows() {
         .expect("indexes");
     assert_eq!(indexes, 2);
 }
+
+/// M35 adds four facet columns and a measurement version, and changes no row: an asset measured
+/// under M34 keeps what it had, has the new facets unknown, is stamped as measured by an older
+/// build — and is **not** put back in the metrics queue. It waits in the re-measure queue, which
+/// only the idle lane drains. The catalog is backed up first, like every step since M32.
+#[test]
+fn m35_adds_facets_without_touching_a_row_and_queues_a_lazy_remeasure() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    {
+        let conn = Connection::open(&db).expect("open");
+        configure_connection(&conn).expect("pragmas");
+        let mut c = Catalog {
+            conn,
+            db_path: Some(db.clone()),
+            appraise_focus: AppraiseFocus::default(),
+        };
+        c.apply_migrations_up_to(34).expect("to M34");
+        c.seed_media_types().expect("media types");
+        let src = c
+            .upsert_import_source("Lib", "C:/lib", "folder")
+            .expect("library");
+        c.record_crawl(
+            src,
+            None,
+            &[CrawlRecord {
+                workspace_rel: None,
+                content_hash: None,
+                rel_path: "clip.wav".into(),
+                name: "clip.wav".into(),
+                media_type: "audio".into(),
+                size_bytes: 9,
+                mtime: 1,
+            }],
+        )
+        .expect("crawl");
+        // Measured, as M34's `set_metrics` wrote it.
+        c.conn
+            .execute("UPDATE asset SET duration_ms = 1250, metrics_dirty = 0", [])
+            .expect("measured under M34");
+    }
+
+    let c = Catalog::open(&db).expect("migrates");
+
+    assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
+    assert_eq!(backups(&db), vec![34], "backed up before the step");
+    let id: i64 = c
+        .conn
+        .query_row("SELECT id FROM asset", [], |r| r.get(0))
+        .expect("the row is still there");
+    let row = &c.asset_summaries(&[id]).expect("summary")[0];
+    assert_eq!(row.metrics.duration_ms, Some(1250), "what it had is kept");
+    assert_eq!(
+        row.facts,
+        AssetFacts::default(),
+        "the new facets are unknown"
+    );
+    let all = AppraiseScope::All;
+    assert!(
+        c.assets_needing_metrics_within(10, &all)
+            .expect("metrics queue")
+            .is_empty(),
+        "the migration re-queued a measured asset"
+    );
+    let behind: Vec<i64> = c
+        .assets_needing_remeasure_within(10, &all)
+        .expect("re-measure queue")
+        .into_iter()
+        .map(|j| j.asset_id)
+        .collect();
+    assert_eq!(behind, [id]);
+
+    // Measured again, it is stamped current and leaves that queue.
+    c.set_measured(
+        id,
+        row.metrics,
+        &AssetFacts {
+            sample_rate_hz: Some(44_100),
+            channels: Some(2),
+            ..Default::default()
+        },
+    )
+    .expect("re-measured");
+    assert!(c
+        .assets_needing_remeasure_within(10, &all)
+        .expect("re-measure queue")
+        .is_empty());
+    let row = &c.asset_summaries(&[id]).expect("summary")[0];
+    assert_eq!(
+        (
+            row.facts.sample_rate_hz,
+            row.facts.channels,
+            row.metrics.duration_ms
+        ),
+        (Some(44_100), Some(2), Some(1250))
+    );
+}

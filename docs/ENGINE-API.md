@@ -488,7 +488,8 @@ has stopped — a job whose work cannot be interrupted finishes as `done`.
 exported with every operation in `crates/lodestash-protocol/protocol.schema.json`, from which the
 web client's types are generated. The UI's `AssetSummary` is the summary above (tags as objects)
 plus `source_id`, `package_id`, `package.publisher`, `size_bytes`, `stats` (`tris`, `width`,
-`height`, `duration_s` — absent when not known), `favorite`, `staged`, `trashed`, `in_pack` (the
+`height`, `duration_s`, and since M35 `materials`, `sample_rate_hz`, `channels`, `pixel_format` —
+each absent when not known; `bones` and `color_space` are not measured, DATA-MODEL §14), `favorite`, `staged`, `trashed`, `in_pack` (the
 asset belongs to a package and has no file of its own: inside the archive, or the pack's
 extracted copy) and
 `imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source`, `model_id`

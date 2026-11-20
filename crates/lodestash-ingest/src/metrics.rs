@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use lodestash_core::catalog::AssetMetrics;
+use lodestash_core::catalog::{AssetFacts, AssetMetrics};
 
 /// Extract whatever facets `media_code` implies. Unknown/unsupported types yield an empty set,
 /// which the caller still stores — clearing the dirty flag is the forward-progress rule (§14).
@@ -25,6 +25,17 @@ pub fn try_extract(
     media_code: &str,
     cache_dir: Option<&Path>,
 ) -> Result<AssetMetrics, String> {
+    try_measure(path, media_code, cache_dir).map(|(metrics, _)| metrics)
+}
+
+/// [`try_extract`] with the M35 facets (DATA-MODEL §14) — everything one look at the file gives:
+/// a model's material count from the parse that counts its triangles, a picture's pixel format
+/// from the header its dimensions come from. (A sound is measured where its decoder lives.)
+pub fn try_measure(
+    path: &Path,
+    media_code: &str,
+    cache_dir: Option<&Path>,
+) -> Result<(AssetMetrics, AssetFacts), String> {
     match media_code {
         "model_3d" => {
             let meshes = match cache_dir {
@@ -33,21 +44,87 @@ pub fn try_extract(
             }
             .map_err(|e| format!("the model could not be loaded: {e}"))?;
             let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
-            Ok(AssetMetrics {
-                tri_count: (tris > 0).then_some(tris as i64),
-                ..Default::default()
-            })
+            // The parse above wrote the count beside the geometry it cached; a cache from before
+            // the count existed costs one more parse, once.
+            let materials = crate::mesh::material_count(path, cache_dir).ok();
+            Ok((
+                AssetMetrics {
+                    tri_count: (tris > 0).then_some(tris as i64),
+                    ..Default::default()
+                },
+                AssetFacts {
+                    material_count: materials.map(|n| n as i64),
+                    ..Default::default()
+                },
+            ))
         }
         "image" | "texture" | "sprite" => {
             let (w, h) =
                 dimensions(path).ok_or_else(|| "the picture could not be decoded".to_string())?;
-            Ok(AssetMetrics {
-                width_px: Some(w),
-                height_px: Some(h),
-                ..Default::default()
-            })
+            Ok((
+                AssetMetrics {
+                    width_px: Some(w),
+                    height_px: Some(h),
+                    ..Default::default()
+                },
+                AssetFacts {
+                    pixel_format: pixel_format(path),
+                    ..Default::default()
+                },
+            ))
         }
-        _ => Ok(AssetMetrics::default()),
+        _ => Ok(Default::default()),
+    }
+}
+
+/// How the picture at `path` stores a pixel, read from its header: `rgba8`, `rgb8`, `l8`, `la8`,
+/// their 16-bit forms, `rgb32f` / `rgba32f` — or, for a DDS, the container's own format name in
+/// lower case (`bc7_unorm_srgb`, `r8g8b8a8_unorm`), which is what tells a compressed texture from
+/// a plain one. `None` when the header does not say in a way this build reads (a PSD, an
+/// unrecognised file): unknown, never a guess.
+pub fn pixel_format(path: &Path) -> Option<String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("dds") => {
+            let mut file = std::fs::File::open(path).ok()?;
+            let dds = image_dds::ddsfile::Dds::read(&mut file).ok()?;
+            let name = match (dds.get_dxgi_format(), dds.get_d3d_format()) {
+                (Some(dxgi), _) => format!("{dxgi:?}"),
+                (None, Some(d3d)) => format!("{d3d:?}"),
+                (None, None) => return None,
+            };
+            Some(name.to_ascii_lowercase())
+        }
+        // The flattened composite is what is decoded; what the layers store is not read.
+        Some("psd") => None,
+        _ => {
+            use image::{ColorType, ImageDecoder};
+            let decoder = image::ImageReader::open(path)
+                .ok()?
+                .with_guessed_format()
+                .ok()?
+                .into_decoder()
+                .ok()?;
+            Some(
+                match decoder.color_type() {
+                    ColorType::L8 => "l8",
+                    ColorType::La8 => "la8",
+                    ColorType::Rgb8 => "rgb8",
+                    ColorType::Rgba8 => "rgba8",
+                    ColorType::L16 => "l16",
+                    ColorType::La16 => "la16",
+                    ColorType::Rgb16 => "rgb16",
+                    ColorType::Rgba16 => "rgba16",
+                    ColorType::Rgb32F => "rgb32f",
+                    ColorType::Rgba32F => "rgba32f",
+                    _ => return None,
+                }
+                .to_string(),
+            )
+        }
     }
 }
 
@@ -177,6 +254,59 @@ mod tests {
         let m = extract(&p, "texture", None);
         assert_eq!((m.width_px, m.height_px), (Some(40), Some(10)));
         assert_eq!(m.tri_count, None, "a texture has no triangles");
+    }
+
+    /// The M35 facets come from the same look at the file: a picture's pixel format from its
+    /// header, a model's material count from the parse that counts its triangles — kept beside
+    /// the cached geometry, so a second ask parses nothing.
+    #[test]
+    fn a_picture_says_its_pixel_format_and_a_model_its_materials() {
+        let dir = tempfile::tempdir().unwrap();
+        let rgba = dir.path().join("rgba.png");
+        image::RgbaImage::from_pixel(4, 2, image::Rgba([1, 2, 3, 255]))
+            .save(&rgba)
+            .unwrap();
+        let grey = dir.path().join("grey.png");
+        image::GrayImage::from_pixel(4, 2, image::Luma([9]))
+            .save(&grey)
+            .unwrap();
+        let (m, f) = try_measure(&rgba, "texture", None).unwrap();
+        assert_eq!(
+            (m.width_px, f.pixel_format.as_deref()),
+            (Some(4), Some("rgba8"))
+        );
+        assert_eq!(pixel_format(&grey).as_deref(), Some("l8"));
+        assert_eq!(f.material_count, None, "a picture has no materials");
+        std::fs::write(dir.path().join("x.png"), b"not a png").unwrap();
+        assert_eq!(pixel_format(&dir.path().join("x.png")), None);
+
+        // Two faces, two materials (OBJ `usemtl`), and one face with none.
+        let obj = dir.path().join("two.obj");
+        std::fs::write(
+            &obj,
+            "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n\
+             usemtl red\nf 1 2 3\nusemtl blue\nf 1 3 4\n",
+        )
+        .unwrap();
+        let cache = dir.path().join("cache");
+        let (m, f) = try_measure(&obj, "model_3d", Some(&cache)).unwrap();
+        assert_eq!(m.tri_count, Some(2));
+        assert_eq!(f.material_count, Some(2));
+        // Kept beside the cached geometry: asked again with the file gone, it still answers.
+        let kept = std::fs::read_dir(cache.join("mesh"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".mats"))
+            .count();
+        assert_eq!(kept, 1);
+        let plain = dir.path().join("plain.obj");
+        std::fs::write(&plain, "v 0 0 0\nv 1 0 0\nv 1 1 0\nf 1 2 3\n").unwrap();
+        let (_, f) = try_measure(&plain, "model_3d", None).unwrap();
+        assert_eq!(
+            f.material_count,
+            Some(0),
+            "no material is none, not unknown"
+        );
     }
 
     #[test]
