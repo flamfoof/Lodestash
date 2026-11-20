@@ -162,13 +162,13 @@ is loaded in-process — is pinned twice: the archive, and each DLL taken from i
 pointed at the managed DLL only when its hash is the pinned one. Requests get connect and read
 timeouts. New dependency: `sha2` (`TECH-STACK.md`) — the publishers' digests are SHA-256.
 
-- [ ] Tests first, against a listener the test opens on loopback: bytes that are not the pinned
+- [x] Tests first, against a listener the test opens on loopback: bytes that are not the pinned
   ones are refused and nothing is installed (today they are installed); the pinned bytes install;
   a present file that is not the pinned one is reported, not trusted and not deleted; a stalled
   server ends in an error within the read timeout
-- [ ] The pins' provenance (repository revision, where each digest came from) in
+- [x] The pins' provenance (repository revision, where each digest came from) in
   `AI-MODELS-BY-GPU.md` and the commit body
-- [ ] Commit `fix(engine): model and runtime downloads are pinned by digest (B14)`
+- [x] Commit `fix(engine): model downloads are pinned by digest; the runtime's is off (B14)`
 
 ## Task 5 — The delete fence compares real paths (B15)
 
@@ -314,6 +314,29 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 4 — pinned downloads (2026-11-20)
+
+The demonstration came first: against the old `fetch_all`, a loopback server's arbitrary bytes
+were installed as `m.onnx`. The six model files are now pinned — revision, length, SHA-256 — and
+verified while they stream; `AI-MODELS-BY-GPU.md` has the table and where each digest came from.
+
+**Done differently — the ONNX Runtime is not pinned; its download is switched off.** The plan
+said the runtime would be pinned twice (archive and DLLs). On 2026-11-20 the archive's URL and
+the project's repository both answered `404`, so there was no file to hash and no publisher digest
+to copy, and the download was already dead for everyone. Rather than keep an unpinned download of
+in-process code, `download_ort` refuses with the manual steps. The verify-and-extract path
+(`install_runtime`: archive digest, then each DLL's own digest, nothing renamed until all pass)
+is written and tested on a zip the test builds — the test found that a second DLL failing left
+the first one's `.part` behind — so re-enabling is filling in `ORT_ARCHIVE` and `ORT_DLLS`.
+**Needs a decision:** where the runtime comes from now. NuGet's `Microsoft.ML.OnnxRuntime` 1.22.0
+package is a candidate with a publisher digest (the registry states a SHA-512 per package); it is
+a different archive and was not examined.
+
+**Not done:** verifying the runtime DLL each time it loads (no digest to verify against; a file
+already in the person's profile is used as found), and marking already-installed model files as
+verified — they are checked the next time a download is asked for, not at start-up (hashing
+412 MB on every launch).
 
 ### Task 5 — the delete fence compares real paths (2026-11-20)
 

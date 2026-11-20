@@ -40,6 +40,7 @@ tokio            = { workspace = true }
 # Model artifact downloads (SigLIP / CLAP / ONNX Runtime): HTTP + zip extraction.
 ureq             = { workspace = true }
 zip              = { workspace = true }
+sha2             = { workspace = true }
 dirs             = { workspace = true }
 # Audio *decode* for the CLAP embedding drain. Playback (`AudioPlayer`) stays in the UI crate —
 # its stream handle is `!Send` and belongs to whatever owns the window.

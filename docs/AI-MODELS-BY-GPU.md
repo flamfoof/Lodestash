@@ -118,6 +118,44 @@ cloud vision model — **Claude** is the built-in default (others can be plugged
 > (it auto-detects VRAM and picks the tier). The commands below are for transparency, advanced/headless
 > setups, and anyone who wants to pin specific variants. All repos/tags below are **verified real**.
 
+### What the app itself downloads — pinned
+
+*(v2 P8, review B14; `crates/lodestash-engine/src/models.rs`.)* The in-app download fetches six
+files, each from an **immutable** address — a repository *revision*, never `main` — and each
+checked against a pinned length and SHA-256 while it streams. A file that is not the pinned bytes
+is deleted and never installed; a file already in the models folder counts as installed only if it
+is the pinned one (one that is not is reported and left alone — **Remove models** is how it goes).
+A server that stops sending ends the download after 60 seconds, as an error.
+
+| Installed as | Source (repository @ revision, path) | Bytes | SHA-256 |
+|---|---|---|---|
+| `siglip/vision.onnx` | `onnx-community/siglip2-base-patch16-256-ONNX` @ `d1114256522a37ffa257a0a58017348ab0058db2`, `onnx/vision_model_uint8.onnx` | 94,737,653 | `f2eb8ccfa3dc0b3761d9ea9a39554fe0f2be71b247ad7f68a80720ec88895650` |
+| `siglip/text.onnx` | same, `onnx/text_model_uint8.onnx` | 283,438,275 | `8c6d2827118d6d0e50db7392588d73133c7d2147997da522a1b2d144df535aed` |
+| `siglip/tokenizer.json` | same, `tokenizer.json` | 34,363,039 | `cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322` |
+| `clap/audio.onnx` | `Xenova/clap-htsat-unfused` @ `c28f2883575e590e04d3146ff0713c2448d691ba`, `onnx/audio_model_quantized.onnx` | 34,301,667 | `3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f` |
+| `clap/text.onnx` | same, `onnx/text_model_quantized.onnx` | 126,603,263 | `1a3df8b197e249816e08415fd040434c44762b2eea7eb7bf8a48a0f0bf3c14e5` |
+| `clap/tokenizer.json` | same, `tokenizer.json` | 2,108,774 | `dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5` |
+
+**Where the digests came from** (2026-11-20): the two revisions were the heads of `main` that day.
+Five digests are the repositories' own Git-LFS object ids — an LFS oid *is* the file's SHA-256 —
+read from `https://huggingface.co/api/models/<repo>/tree/<revision>` (and its `/onnx` folder), and
+matching the `X-Linked-ETag` the file's own URL answers. `clap/tokenizer.json` is a plain Git file
+with no LFS id, so its digest was computed from the file as served at that revision. To move to a
+newer revision, read the same API for the new commit and change all three of a file's values
+together; `models::tests::every_shipped_pin_names_an_immutable_address_and_a_digest` holds the
+table's shape.
+
+**ONNX Runtime is not downloaded by this build.** It is the one file here that is loaded into the
+process as code, so it is the one that most needs a pin — and on 2026-11-20 the release archive
+the app used to fetch (`onnxruntime-win-x64-1.22.0.zip` from the project's GitHub releases)
+answered `404`, as did the repository, so there was nothing to take a digest of. A download that
+cannot be checked is not made: `download_model` for `ort` fails with that reason. Install the
+runtime by hand — put an **ONNX Runtime 1.22.x** `onnxruntime.dll` (win-x64) in
+`<data>/Lodestash/runtime/`, or set `ORT_DYLIB_PATH` to one you trust. A runtime already installed
+keeps working: it is checked when it is installed, not each time it loads. The download comes back
+when `models.rs` is given the archive's address, length and SHA-256 and the two DLLs' digests
+(`ORT_ARCHIVE`, `ORT_DLLS`); the code that verifies both is there and tested.
+
 **Prerequisites**
 ```bash
 pip install -U "huggingface_hub[cli]"      # the `huggingface-cli download` tool
