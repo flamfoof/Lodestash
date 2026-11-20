@@ -548,6 +548,19 @@ arcane) · **Move duplicate to Trash** (danger outline; respects confirm-before-
 Empty state: ⧉ *"No duplicates left to review."* + *"Lodestash flags byte-identical and
 near-identical assets across packs. Nothing is ever deleted for you."*
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built as the prototype draws it — **one card per group, stacked**, every member side by side with
+the keeper marked — on `duplicate_groups` (byte-identical groups first, then near-identical ones
+that are not the same members again). **Merge tags** writes each tag the keeper lacks
+(`tag_assets`) and says "nothing to merge" when there is none; **Move duplicate to Trash** is
+`trash_assets` on the members that are not the keeper, through confirm-before-Trash, with Undo;
+**Keep both** is disabled with its reason in words until the engine has
+`dismiss_duplicate_group`, and then switches on by itself. A line above the groups says
+`n / N groups reviewed` once something was decided. **Not built: the queue layout above** — the
+280 px group list with `↑ ↓`, the header's progress bar, the §13 compare pane with its
+differ-is-gold stat table, and the `2 of 3 ›` cycle for larger groups. Pixels follow the
+prototype (ADR-0023); the queue is a design to draw there first.
+
 ---
 
 ## 6. Collections

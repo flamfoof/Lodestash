@@ -14,7 +14,7 @@
     | "gold-line"
     | "quiet-danger"
     | "favorite";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "xl" | "hero" | "card" | "card-wide";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "xl" | "hero" | "card" | "card-wide" | "action";
 </script>
 
 <script lang="ts">
@@ -153,6 +153,12 @@
     flex: 1;
     justify-content: center;
     padding: var(--space-5) 0;
+  }
+
+  /* One of the decisions under something being reviewed ("Keep both", "Merge tags"). */
+  .action {
+    padding: var(--space-6) var(--space-14);
+    font-size: var(--fs-12);
   }
 
   /* A screen's one call to action, in its head ("✦ Identify all"). */

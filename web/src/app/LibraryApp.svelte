@@ -22,6 +22,7 @@
   import { Selection } from "../state/selection.svelte";
   import { ConfirmDialog, EmptyState, Spinner } from "../ui";
   import DeleteFlow from "./DeleteFlow.svelte";
+  import DuplicatesApp from "./DuplicatesApp.svelte";
   import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
   import { keymap } from "./keymap.svelte";
@@ -488,6 +489,8 @@
         navigate("library");
       }}
     />
+  {:else if route === "duplicates"}
+    <DuplicatesApp {services} />
   {:else if route === "trash"}
     <TrashApp {services} ondelete={(targets) => deletion?.ask(targets)} />
   {:else if !family}

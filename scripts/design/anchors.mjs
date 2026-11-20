@@ -369,6 +369,30 @@ const identify = {
   "staging.tab": library["staging.tab"],
 };
 
+// Duplicates, as the prototype opens it: one group — the keeper (Rock_Mossy_03) and its
+// duplicate (Rock_Mossy_L) side by side — and the three decisions under them.
+const DUPLICATES = '[data-screen-label="Duplicate review"]';
+const DUPLICATES_LINE = "Near-duplicates found across packs. Nothing is ever auto-deleted — you decide.";
+const inDuplicates = (text, up = 0) => ({ text, within: DUPLICATES, ...(up ? { up } : {}) });
+const keeperCard = (extra) => ({ ...inDuplicates("★ keeper", 1), ...extra });
+const duplicates = {
+  ...head(DUPLICATES, "Duplicate Review", DUPLICATES_LINE),
+  "duplicates.group": { proto: inDuplicates("Possible duplicate", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "duplicates.group.head": { proto: inDuplicates("Possible duplicate", 1), compare: ["pos", "space"] },
+  "duplicates.group.mark": { proto: { ...inDuplicates("Possible duplicate", 1), child: 0 }, compare: ["pos", "color"] },
+  "duplicates.group.title": { proto: inDuplicates("Possible duplicate"), compare: ["pos", "type", "color"] },
+  "duplicates.group.reason": { proto: { ...inDuplicates("Possible duplicate", 1), child: 2 }, compare: ["type", "color"] },
+  "duplicates.member": { proto: keeperCard(), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.member.other": { proto: inDuplicates("Rock_Mossy_L", 3), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.keeper": { proto: inDuplicates("★ keeper"), compare: ["pos", ...control] },
+  "duplicates.member.thumb": { proto: keeperCard({ child: 1 }), compare: ["box", "pos", "fill"] },
+  "duplicates.member.name": { proto: inDuplicates("Rock_Mossy_03", 1), compare: ["pos", "type", "color"] },
+  "duplicates.member.meta": { proto: { ...inDuplicates("Rock_Mossy_03", 2), child: 1 }, compare: ["pos", "type", "color"] },
+  "duplicates.keep": { proto: inDuplicates("Keep both"), compare: ["pos", ...control] },
+  "duplicates.merge": { proto: inDuplicates("Merge tags"), compare: ["pos", ...control] },
+  "duplicates.trash": { proto: inDuplicates("Move duplicate to Trash"), compare: ["pos", ...control] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -390,4 +414,5 @@ export const ANCHORS = {
   "favorites+empty": favoritesEmpty,
   collections,
   identify,
+  duplicates,
 };
