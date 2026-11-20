@@ -92,6 +92,9 @@ fn indexed_within_bound(cfg: &EngineConfig, name: &str) -> Duration {
 fn a_file_dropped_into_a_watched_library_is_indexed_within_the_bound() {
     let dir = tempfile::tempdir().expect("tmp");
     let (_engine, cfg, lib) = start(dir.path(), true);
+    // Let the look that follows arming the watch go by (two idle ticks), so what is measured
+    // below is the watcher's own signal.
+    std::thread::sleep(Duration::from_millis(2500));
 
     write_png(&lib.join("dropped.png"));
     let took = indexed_within_bound(&cfg, "dropped.png");
@@ -100,6 +103,23 @@ fn a_file_dropped_into_a_watched_library_is_indexed_within_the_bound() {
         took >= QUIET - Duration::from_millis(300),
         "indexed after {took:?}: the watcher is meant to wait for the folder to go quiet"
     );
+}
+
+/// A file dropped the moment a scan is reported done is not lost. The scan's answer used to be
+/// sent before the watch was armed, so a file landing between the two was seen by neither the
+/// crawl nor the watcher, and stayed out of the catalog until something else in the folder
+/// changed — this test failed about one run in five. The watch is armed before the answer, and
+/// arming is followed by one look at the folders.
+#[test]
+fn a_file_dropped_as_the_scan_finishes_is_not_lost() {
+    for round in 0..3 {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (_engine, cfg, lib) = start(dir.path(), true);
+        // `start` returns as soon as the scan's write is answered.
+        let name = format!("at_once_{round}.png");
+        write_png(&lib.join(&name));
+        indexed_within_bound(&cfg, &name);
+    }
 }
 
 /// Switching **Watch library folders** on in Settings takes effect while the app runs. It used

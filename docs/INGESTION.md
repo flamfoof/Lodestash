@@ -301,6 +301,15 @@ next idle tick and rescans the watched libraries once — nobody was watching wh
 and switching it off disarms it. It used to be read once at start-up: switched on in Settings,
 nothing was watched until a restart, or until the next scan happened to re-arm it.
 
+**Arming is followed by one look.** A watcher reports only what happens after it is armed.
+Whenever the watch is (re)armed — a library added or rescanned, a library's watch resumed, the
+setting switched on — the watched libraries are rescanned once on the next idle tick, so what
+changed between a crawl's walk and that moment is not left waiting for an unrelated later change.
+And the watch is armed **before** the scan that caused it is answered: the answer used to go
+first, and a file dropped into a library the moment its scan was reported done fell between the
+two (about one run in five of the test that drops it at once). The cost is one incremental walk
+of the watched libraries after each scan — a `stat` per file, no hashing of unchanged ones.
+
 Not built: the *periodic full reconcile* DATA-MODEL §6 pairs the watcher with. A change made while
 the app is closed, or while watching is off, is picked up by the next rescan of that library —
 the one switching watching on performs, or one the person asks for — not on a timer and not at
