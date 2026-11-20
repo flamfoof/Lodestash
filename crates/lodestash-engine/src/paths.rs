@@ -5,6 +5,23 @@
 
 use std::path::{Path, PathBuf};
 
+/// The file `rel` under `root`, spelled the way this platform spells paths.
+///
+/// The catalog stores relative paths `/`-separated on every platform (DATA-MODEL §2), and
+/// `Path::join` appends one as it is — so on Windows a library at `D:\Lib` and `sub/pine.png`
+/// became `D:\Lib\sub/pine.png`: one file, two separators, in every place a path is shown or
+/// copied. Joining segment by segment gives the platform's own separator throughout. A segment
+/// is never interpreted: `..` stays `..` for the fences that refuse it.
+pub fn under(root: &Path, rel: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    // A backslash separates only where the platform says so; elsewhere it is a legal name.
+    let separates = |c: char| c == '/' || (cfg!(windows) && c == '\\');
+    for segment in rel.split(separates).filter(|s| !s.is_empty()) {
+        path.push(segment);
+    }
+    path
+}
+
 /// Default cache locations, shared by the GUI and the `--mcp` entry point.
 pub fn default_cache_dirs() -> (Option<PathBuf>, Option<PathBuf>) {
     (

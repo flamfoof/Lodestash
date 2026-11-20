@@ -304,3 +304,30 @@ async fn the_cloud_estimate_honours_the_cap_and_names_the_endpoint() {
         "an outbound request was attempted while the estimate was being read"
     );
 }
+
+/// An Identify job counts the assets it has work for, and its label counts them in English. It
+/// used to report `total: 0` for its whole life, under the label "Identify 1 assets".
+#[tokio::test]
+async fn an_identify_job_says_how_many_assets_it_has_and_says_it_in_english() {
+    let i = Ident::new().await;
+    let one = vec![i.id("ash.png")];
+    let two = vec![i.id("birch.png"), i.id("cork.png")];
+    for (ids, label, total) in [(one, "Identify 1 asset", 1), (two, "Identify 2 assets", 2)] {
+        let (s, started) = i.f.post("/v1/identify", json!({ "asset_ids": ids })).await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{started}");
+        assert_eq!(started["summary"], label);
+        let id = started["job_id"].as_str().unwrap().to_string();
+        let done = i.f.settle(&id).await;
+        assert_eq!(done["state"], "done", "{done}");
+        let (_, tray) = i.get("/v1/jobs").await;
+        let row = tray["recent"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["job_id"] == id.as_str())
+            .unwrap_or_else(|| panic!("the tray lacks {id}: {tray}"));
+        assert_eq!(row["label"], label);
+        assert_eq!(row["total"], total, "the pass counted its assets: {row}");
+        assert!(row["done"].as_u64().unwrap() <= total, "{row}");
+    }
+}

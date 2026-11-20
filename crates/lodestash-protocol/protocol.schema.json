@@ -2729,6 +2729,41 @@
               "name"
             ],
             "type": "object"
+          },
+          "StageFailureInfo": {
+            "description": "One appraisal stage's failure for one asset (DATA-MODEL §8.1): the stage could not do its\nwork, said so, and wrote nothing else. The asset is out of that stage's queue until its file\nchanges, its library is seen again (`unreachable`), or the person retries.",
+            "properties": {
+              "attempts": {
+                "description": "How many times the stage has tried since the failure was last cleared.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "failed_at": {
+                "description": "When it last tried, Unix seconds.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "kind": {
+                "description": "unreachable (the file, its library folder or its package is not there) | unreadable (it\nis there and could not be used) | failed (the stage itself produced nothing).",
+                "type": "string"
+              },
+              "reason": {
+                "description": "One line saying what happened.",
+                "type": "string"
+              },
+              "stage": {
+                "description": "metrics | dependencies | preview | audio_embed | audio_tags | visual_embed | tags.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "stage",
+              "kind",
+              "reason",
+              "attempts",
+              "failed_at"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2846,6 +2881,13 @@
           "source_id": {
             "format": "int64",
             "type": "integer"
+          },
+          "stage_failures": {
+            "description": "The appraisal stages that failed for it and are waiting on a change or a retry\n(`retry_failed_stages`). Absent when none has.",
+            "items": {
+              "$ref": "#/$defs/StageFailureInfo"
+            },
+            "type": "array"
           },
           "staged": {
             "description": "In the active staging tray (ENGINE-API §6).",
@@ -5859,6 +5901,28 @@
               "remaining"
             ],
             "type": "object"
+          },
+          "StageFailureCount": {
+            "description": "How many live assets have a failure of one kind in one stage.",
+            "properties": {
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stage",
+              "kind",
+              "count"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5880,6 +5944,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "failed_assets": {
+            "default": 0,
+            "description": "Live assets an appraisal stage has failed on and will not try again by itself\n(`stage_failures` lists them; `retry_failed_stages` retries). They are still in\n`remaining`. (Optional in the schema, as the next field is, so a shape built before they\nexisted still fits; always sent.)",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "libraries": {
             "description": "The same, per library — every library, a cleared one with `0`.",
             "items": {
@@ -5892,6 +5963,14 @@
             "format": "uint",
             "minimum": 0,
             "type": "integer"
+          },
+          "stage_failures": {
+            "default": [],
+            "description": "The same, per stage and kind of failure.",
+            "items": {
+              "$ref": "#/$defs/StageFailureCount"
+            },
+            "type": "array"
           },
           "total": {
             "format": "uint64",
@@ -6038,6 +6117,214 @@
       },
       "path": "/v1/identify/cloud-estimate",
       "summary": "Whether an Identify run would spend money at the cloud endpoint, and on how many assets."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`stage_failures`.",
+        "properties": {
+          "limit": {
+            "description": "Rows to return (default 200, maximum 1000).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "stage": {
+            "description": "Only this stage's failures (`StageFailureInfo.stage`); absent: every stage's.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "StageFailuresArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "stage_failures",
+      "output": {
+        "$defs": {
+          "StageFailureCount": {
+            "description": "How many live assets have a failure of one kind in one stage.",
+            "properties": {
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stage",
+              "kind",
+              "count"
+            ],
+            "type": "object"
+          },
+          "StageFailureRow": {
+            "description": "One row of `stage_failures`.",
+            "properties": {
+              "asset_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "attempts": {
+                "description": "How many times the stage has tried since the failure was last cleared.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "failed_at": {
+                "description": "When it last tried, Unix seconds.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "kind": {
+                "description": "unreachable (the file, its library folder or its package is not there) | unreadable (it\nis there and could not be used) | failed (the stage itself produced nothing).",
+                "type": "string"
+              },
+              "name": {
+                "description": "The asset's name.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "One line saying what happened.",
+                "type": "string"
+              },
+              "stage": {
+                "description": "metrics | dependencies | preview | audio_embed | audio_tags | visual_embed | tags.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "asset_id",
+              "name",
+              "stage",
+              "kind",
+              "reason",
+              "attempts",
+              "failed_at"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`stage_failures` — what appraisal has failed on, newest first.",
+        "properties": {
+          "counts": {
+            "description": "Per stage and kind, over all of them.",
+            "items": {
+              "$ref": "#/$defs/StageFailureCount"
+            },
+            "type": "array"
+          },
+          "failed_assets": {
+            "description": "Live assets with at least one failure — all of them, not only the rows returned.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failures": {
+            "items": {
+              "$ref": "#/$defs/StageFailureRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "failed_assets",
+          "counts",
+          "failures"
+        ],
+        "title": "StageFailureList",
+        "type": "object"
+      },
+      "path": "/v1/identify/failures",
+      "summary": "What appraisal has failed on — per asset and stage, with the reason — newest first."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`retry_failed_stages` — exactly one of `asset_ids` and `all` says which assets.",
+        "properties": {
+          "all": {
+            "description": "`true`: retry every asset's. Never implied — a request naming neither is refused.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "asset_ids": {
+            "description": "Retry these assets' failed stages.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "stage": {
+            "description": "Only this stage (`StageFailureInfo.stage`); absent: every failed stage of those assets.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "RetryStagesArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "retry_failed_stages",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/identify/retry-failed",
+      "summary": "Retry failed appraisal stages: of the assets named, or of all. The next pass does the work."
     },
     {
       "audience": "ui",

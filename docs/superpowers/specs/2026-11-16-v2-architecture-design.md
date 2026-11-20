@@ -107,6 +107,11 @@ to top-level `web/`: it is a client of `/v1`, not a Tauri frontend.
   cloud), previews, metrics, dependency scans. A lane computes off-thread and submits results to the
   writer as one command; the writer applies a result only if the asset's content stamp
   (hash + mtime) still matches what the lane read (fixes B7).
+  - *As built (2026-11-20, P8 Task 2):* the stamp is the content hash, size and mtime of the
+    asset's primary file (`VisualEmbedJob::stamp`); the embedding and tag store phases drop a
+    result whose asset no longer has it or has left the library (`Catalog::stamp_is_current`,
+    `appraise::still_current`). A kick runs the same store phases, so the rule is one rule.
+    Metrics, dependencies and previews read and write in one writer turn and need no stamp.
 - **One job registry** (replaces three): id, kind, origin, progress, state
   (`queued|running|awaiting_approval|done|failed|cancelled`), error text on failure.
   - *As built (2026-11-19, plan Task 2.5):* `crates/lodestash-engine/src/jobs.rs` —
@@ -276,8 +281,12 @@ and `run`, the one function that orders stages (`Stage::ORDER`).
   store split the visual ones had.
 - **B3 is fixed here, not in P8:** the preview queue leaves out a model still inside its package,
   and the preview stage resolves a job without pulling.
-- Not built: recording a stage's *failure* (B6) and stamping results against the content they were
-  computed from (B7) — both need a schema addition (P8).
+- *Since P8 (2026-11-19;
+  [ADR-0028](../../decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md),
+  [P8 plan](../plans/2026-11-19-v2-p8-integrity.md)):* a stage that fails records it in
+  `asset_stage_failure` (M34) and writes nothing in the result's place; its queue leaves the asset
+  out and the flag stays raised (`DATA-MODEL.md` §8.1). No stage stores a zero vector, and the
+  search index does not rank one (B9).
 
 ## 5. The operation catalog (`lodestash-protocol`)
 
@@ -592,7 +601,7 @@ screenshot baseline and the side-by-side report — are not built.
 | S3 Remove from Library errors | engine port of the op, regression test |
 | B1, B2 move/rename | core `reconcile_moves` fix (repoint present set; one-to-one hash matching) |
 | B3, B4, B5 in-pack previews, idle lane, audio tags | §4.6 AppraisePlan |
-| B6, B7 failures recorded as done | §4.1 content stamp; per-stage failure state (phase 8) |
+| B6, B7 failures recorded as done | §4.1 content stamp; per-stage failure state (phase 8, ADR-0028) |
 | B8 IPv6/underscore producer | canonical producer id in `lodestash-ai` |
 | B11 `./` archives | ingest path normalisation |
 | B12 config loss | §4.5 |

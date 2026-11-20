@@ -688,7 +688,7 @@ impl Library {
             for e in entries {
                 // Trashed rows are **kept**, flagged: the Trash screen is the only way back from
                 // a soft delete, and a row the shell never loaded cannot be restored.
-                paths.insert(e.asset_id, root.join(&e.rel_path));
+                paths.insert(e.asset_id, crate::paths::under(&root, &e.rel_path));
                 rows.push(row_from(e, info.id, &info.name, None));
             }
 
@@ -723,7 +723,7 @@ impl Library {
                 .map_err(|e| failed(&format!("the extracted assets of {}", info.name), e))?;
             for e in extracted {
                 if let Some(ws) = workspace_dir.as_ref() {
-                    paths.insert(e.asset.asset_id, ws.join(&e.workspace_rel));
+                    paths.insert(e.asset.asset_id, crate::paths::under(ws, &e.workspace_rel));
                 }
                 rows.push(row_from(e.asset, info.id, &info.name, Some(e.package_name)));
             }

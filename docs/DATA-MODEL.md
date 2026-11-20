@@ -217,6 +217,21 @@ CREATE TABLE asset_embedding (
   PRIMARY KEY (asset_id, model_id)
 );
 
+-- ---------- Per-stage failure state (M34, §8.1, ADR-0028) ----------
+-- A stage that could not do its work for an asset says so here. The asset's queue flag stays
+-- raised (the work is not done) and the stage's queue leaves the asset out (it is not retried
+-- on every pass) until the row goes.
+CREATE TABLE asset_stage_failure (
+    asset_id  INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    stage     TEXT NOT NULL,   -- metrics | dependencies | preview | audio_embed | audio_tags | visual_embed | tags
+    kind      TEXT NOT NULL,   -- unreachable | unreadable | failed
+    reason    TEXT NOT NULL,   -- one line, at most 300 characters
+    attempts  INTEGER NOT NULL DEFAULT 1,
+    failed_at INTEGER NOT NULL,  -- Unix seconds of the last attempt
+    PRIMARY KEY (asset_id, stage)
+) WITHOUT ROWID;
+CREATE INDEX idx_stage_failure_stage ON asset_stage_failure(stage, asset_id);
+
 -- Full-text search (M25): one canonical definition of an asset's searchable text…
 CREATE VIEW asset_search_text AS
   SELECT a.id, a.name, a.description,
@@ -617,7 +632,7 @@ appraisal pass (AI-PIPELINE §2.2) and runs on the writer connection, confined t
 | Transition | Earned by |
 |---|---|
 | `discovered → indexed` | `metrics_dirty = 0` — the technical facets (§14) have been extracted |
-| `discovered`/`indexed` → `identified` | a row in `asset_embedding` (with `embedding_dirty = 0`) **and** at least one `asset_tag` |
+| `discovered`/`indexed` → `identified` | a row in `asset_embedding` (with `embedding_dirty = 0`) **and** at least one `asset_tag`. A file the embed stage could not read has neither: it keeps its flag and a failure row (§8.1) — it used to get a zero vector and be promoted |
 | `identified → indexed` | `embedding_dirty = 1` again (the file's bytes changed, so the vector is stale), **or** the asset has no tags |
 
 **`embedding_dirty` means the bytes changed — nothing else may raise it.** An **Identify** kick
@@ -652,6 +667,41 @@ resolve an asset's bytes through §7's precedence ladder, so an asset whose byte
 this table — materializing a file on disk changes *where the bytes are*, not *how far it has been
 processed*. A pack the user imports is therefore fully searchable from `catalog.db` after its identify
 pass, with the archive touched only to preview full-res or to extract.
+
+### 8.1 When a stage fails
+
+*(M34; [ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md);
+`crates/lodestash-core/src/catalog/failures.rs`, `crates/lodestash-engine/src/appraise/fault.rs`.)*
+
+Each queue above is a flag, and a stage used to have one way to stop being handed a row: clear
+the flag — which records the work as done. A missing file became a zero vector, an unreadable
+clip an empty tag set written over its tags, an unreadable material a material with no textures.
+Now **a stage that cannot do its work records that, and writes nothing else**:
+
+- one row in `asset_stage_failure` per `(asset, stage)`: the kind, one line of reason, how many
+  times it has tried, when;
+- the asset's **flag stays raised** — so `discovered → indexed` and `→ identified` are not earned
+  by work nobody did;
+- the asset is **left out of that stage's queue** (and no other's) while the row stands — so the
+  stage does not read a broken file once per pass;
+- what the catalog already held — facets, perceptual hash, dependency edges, tags, an earlier
+  vector — is **not touched**.
+
+| `kind` | Means | Goes on its own when |
+|---|---|---|
+| `unreachable` | The bytes are not where the catalog says: the library folder, the file, or the package archive is not there | a scan of the library is recorded, or the health check (§10, `refresh_source_health`) finds a library folder that was away |
+| `unreadable` | The bytes are there and cannot be used: undecodable, unparseable, too large to pull out of their package (256 MiB) | the file's bytes change, or its package is extracted |
+| `failed` | The stage's own machinery failed: a model with no geometry to draw, an embedder that answered no vector | the file's bytes change |
+
+Every kind also goes when the stage later succeeds, when the person identifies **that asset**
+again (the per-asset ✦, `identify_asset`), and on the person's retry (`retry_failed_stages`,
+ENGINE-API §2). ✦ Identify **all** does not clear failures — it would re-run every broken file on
+each press. A file that is gone for good is marked `missing` by the next scan's reconcile (§6) and
+leaves every queue that way.
+
+Which outcomes are failures is each stage's to say, and the line is "could not look" against
+"looked and found nothing": a clip CLAP has no label for, a font with nothing to measure, a model
+with no triangles (an animation clip) and an asset with no `.meta` are **results**.
 
 ---
 
@@ -749,7 +799,11 @@ goes to the recycle bin through a seam (`lodestash_engine::recycle`): the OS bin
 for the app's own config, a folder for any engine laid out under a test's directory or a
 `LODESTASH_CONFIG_DIR` — so no test can reach the real bin. Fenced: an explicit confirmation naming
 the files (the request carries the confirmed paths); only a file under one of the user's source
-roots; an asset inside a package — in its archive, or its extracted copy in the workspace — has
+roots — **by where it really is, not by how its path is spelled**: the file and the roots are
+resolved through every junction and symlink (`std::fs::canonicalize`) and compared again, so a
+link under a library folder that leads out of it does not make what it reaches deletable, and a
+path that cannot be resolved is refused (review B15; `writer::really_under_a_root`); an asset
+inside a package — in its archive, or its extracted copy in the workspace — has
 no file of its own and is **refused** with that reason; a volume with no recycle bin is refused
 with that reason and nothing falls back to unlinking. The answer lists each file as `deleted`,
 `refused` or `failed`. The row changes **only after** the file left: retired (below) and marked
@@ -1131,6 +1185,7 @@ Shipped so far:
 | **M4** | `asset.rating`, `package.pipeline`, `project.pipeline` (§12) |
 | **M32** | Lookup indexes (v2 plan Task 1.4, review P1): `idx_file_rel_path ON asset_file(rel_path)` and `idx_pkgentry_path ON package_entry(package_id, pathname)`. `record_crawl` looks every crawled path up in its source, and with no index led by `rel_path` SQLite walked the source's assets per file — persisting a crawl was quadratic (2,000 lookups over a 20k-asset replica: 4.5 s). Materializing an extracted pack walked the pack's manifest per file the same way. Indexes only; no row changes. The first catalog version the lifecycle above backs up before migrating |
 | **M33** | The Library's operations (v2 plan P3 Task 3.6): `project.color` and `project.dest_subfolder` (the person's colour for a project and where its imports land under `Assets/`; NULL until set — `update_project`), and `asset.file_deleted_at` (ADR-0027: the file was deleted to the recycle bin; the row is kept out of the library and out of the Trash, and a scan finding the same content at its path clears it — §9 "Delete, as built"). Columns only; no row changes. Backed up before migrating, as every step since M32 |
+| **M34** | Per-stage failure state (v2 P8, review R8/B6/B9; [ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md)): `asset_stage_failure` and its index (§2, §8.1). **Data step:** every `asset_embedding` row whose vector is all zeros is deleted and its asset's `embedding_dirty` raised. A zero vector is what an embed stage that could not read a file used to store; it scored `0.0` against every query — above a real match scoring below zero — and made its asset promotable. Those assets are read again and, where the file still cannot be read, get a failure row instead. An asset that was `identified` on a zero vector drops to `indexed` at the next pass. Backed up before migrating |
 | **M31** | Catalog identity (v1 plan S11): `catalog_meta(key, value)` holding a random `catalog_id`, minted by the migration. A path is not an identity — it changes when the file moves — and a headless MCP server must only forward to an app serving the same catalog (ENGINE-API §1). Readers refuse any schema but their own (`Catalog::open_reader`), so an agent host connecting first cannot upgrade a catalog the app has not |
 | **M30** | Embedding generations (v1 plan S09): `embedding_generation(model_id, generation, updated_at)`, bumped inside every `upsert_embedding` transaction. A resident vector snapshot (§3) is only safe if staleness is a fact in the catalog — a GUI process cannot notify an independent headless one. Existing models start at generation 1; no vector is touched and the cache starts empty on every restart |
 | **M29** | Texture roles (v1 plan S07): `asset_relationship.role` holds the material property a `uses_texture` edge fills (`_MainTex`, `_BumpMap`…), so a preview paints with the albedo instead of the lowest-id texture (§10). Every live material is queued for one more dependency scan to fill it; an edge without a role is judged by its texture's file name |
@@ -1230,8 +1285,12 @@ Rules:
 - **Extraction is lazy and queued**, mirroring embeddings: `metrics_dirty=1` on insert and whenever
   a crawl sees changed bytes; `Catalog::assets_needing_metrics` is the queue, `set_metrics` stores
   the result and clears the flag. Writes happen on the single writer connection (ARCHITECTURE §5).
-- **The flag clears even when nothing was extracted** — an unparseable file must not re-queue on
-  every scan (the same forward-progress rule as the embedding drain's zero vector).
-- **Every field is nullable.** A facet that does not apply to a media type stays NULL; so does one
-  whose extraction failed. UI and filters treat NULL as "unknown", never as zero.
+- **The flag clears when the file was measured, whatever was found** — a font, a material, a
+  model with no triangles and a clip whose length is not in its header are measured, with the
+  facet unknown. **A file that could not be read is not measured:** the stage records a `metrics`
+  failure (§8.1), stores nothing — the facets and the perceptual hash it had stay — and the flag
+  stays raised. (The rule used to be "the flag always clears", which is how an unplugged drive's
+  files came to be recorded as measured, with empty facets.)
+- **Every field is nullable.** A facet that does not apply to a media type, or that the file does
+  not state, stays NULL. UI and filters treat NULL as "unknown", never as zero.
 - Extraction is **read-only** on the source file, like everything else in the catalog (§6).

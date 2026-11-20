@@ -182,6 +182,29 @@ fn serve_prints_a_url_that_signs_in_and_ends_when_stdin_closes() {
     let status_body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(status_body["state"], "ready", "{status_body}");
 
+    // This process has no window and runs under profile overrides (the sandbox): it must not
+    // act on the desktop. The person's own session asking for a dialog or a link is answered
+    // `503 unavailable` — and nothing opens on anyone's screen (`boot::acts_on_the_desktop`).
+    let origin = format!("http://127.0.0.1:{port}");
+    for path in ["/v1/system/pick-folder", "/v1/system/pick-file"] {
+        let (status, _, body) = http(
+            port,
+            "POST",
+            path,
+            &[
+                ("Cookie", &cookie),
+                ("Origin", &origin),
+                ("Content-Length", "0"),
+            ],
+        );
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+        assert_eq!(
+            (status, body["error"]["code"].as_str()),
+            (503, Some("unavailable")),
+            "{path}: {body}"
+        );
+    }
+
     let hs = read_handshake(&sandbox.handshake());
     assert_eq!(hs["port"], port);
     assert_eq!(hs["pid"], child.id());

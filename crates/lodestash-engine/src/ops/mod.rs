@@ -409,7 +409,7 @@ impl Engine {
         }
         let job = self.jobs().create(
             "identify",
-            format!("Identify {} assets", asset_ids.len()),
+            crate::jobs::counted("Identify", asset_ids.len(), "asset"),
             origin_of(caller),
             crate::jobs::JobState::Queued,
             false,
@@ -840,6 +840,22 @@ impl Operations for Engine {
 
     fn cloud_run_estimate(&self, _: &Caller, _: NoInput) -> Result<CloudEstimate, ApiError> {
         self.cloud_estimate()
+    }
+
+    fn stage_failures(
+        &self,
+        _: &Caller,
+        input: StageFailuresArgs,
+    ) -> Result<StageFailureList, ApiError> {
+        self.stage_failures(input)
+    }
+
+    fn retry_failed_stages(
+        &self,
+        _: &Caller,
+        input: RetryStagesArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.retry_failed_stages(input)
     }
 
     // Duplicates and Stats (slice 4, `stats.rs`).

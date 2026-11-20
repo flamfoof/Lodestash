@@ -18,6 +18,8 @@ fn in_pack_job(pack_size: i64) -> VisualEmbedJob {
         pack_offset: Some(0),
         pack_size: Some(pack_size),
         ext: Some("png".into()),
+        source_root: String::new(),
+        stamp: String::new(),
     }
 }
 
@@ -66,10 +68,13 @@ fn resolve_job_path_refuses_oversized_in_pack_payloads() {
         IN_PACK_PULL_MAX_BYTES + 1,
         "P.unitypackage"
     ));
-    assert!(
-        resolve_job_path(&in_pack_job(IN_PACK_PULL_MAX_BYTES + 1), None).is_none(),
-        "an over-cap payload resolves to None rather than being pulled into memory"
+    let refused = resolve_job_path(&in_pack_job(IN_PACK_PULL_MAX_BYTES + 1), None)
+        .expect_err("an over-cap payload is refused rather than pulled into memory");
+    assert_eq!(
+        refused.kind,
+        lodestash_core::catalog::FailureKind::Unreadable
     );
+    assert!(refused.reason.contains("extract the package"), "{refused}");
 }
 
 fn subject(value: &str, confidence: f64) -> lodestash_core::catalog::TagAssignment {
@@ -213,14 +218,18 @@ fn a_slice_stores_each_producer_under_its_own_source() {
         tagger: ("ollama@localhost:11434".into(), "qwen3:8b".into()),
         zero_shot: Some(("siglip-zeroshot".into(), "siglip2-base".into())),
     };
+    let stamp = cat.assets_needing_tags(1).expect("queue")[0].stamp.clone();
     let stored = store_tags(
         &mut cat,
+        lodestash_core::catalog::StageKey::Tags,
         &producers,
         &[ComputedTags {
             asset_id: id,
+            stamp,
             caption: Some("A mossy wall.".into()),
             tags: vec![subject("wall", 0.9)],
             zero_shot: vec![subject("brick", 0.6)],
+            fault: None,
         }],
     );
     assert_eq!(stored, Some(2));
@@ -524,4 +533,112 @@ fn a_material_harvest_keeps_each_texture_role() {
         cat.material_albedo_texture(ids["rock.mat"]).unwrap(),
         Some(ids["t_b.png"])
     );
+}
+
+/// The picture `name` under `dir`, seen again by a scan at another size: its bytes changed.
+fn rescan_changed(cat: &mut Catalog, name: &str) {
+    let src = cat.source_infos().expect("sources")[0].id;
+    cat.record_crawl(
+        src,
+        None,
+        &[lodestash_core::catalog::CrawlRecord {
+            workspace_rel: None,
+            content_hash: None,
+            rel_path: name.into(),
+            name: name.into(),
+            media_type: "image".into(),
+            size_bytes: 17,
+            mtime: 2,
+        }],
+    )
+    .expect("rescan");
+}
+
+fn filename_producers() -> TagProducers {
+    use lodestash_ai::tagger::Tagger;
+    TagProducers {
+        tagger: (
+            lodestash_ai::tagger::FilenameTagger.producer_id(),
+            lodestash_ai::tagger::FilenameTagger.model_id().to_string(),
+        ),
+        zero_shot: None,
+    }
+}
+
+/// Review B7. The idle lane reads a slice, computes it on a worker and stores it when it comes
+/// back — by asset id alone. A file that changed in between had the old bytes' vector stored
+/// against it and its `embedding_dirty`, raised by the rescan, cleared again: the new bytes
+/// were never embedded. A result is stored only against the content it was read from.
+#[test]
+fn an_embedding_computed_before_the_file_changed_is_not_stored_after() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (mut cat, id) = catalog_with_image(dir.path(), "wall.png");
+    let emb = testkit::stub_siglip();
+    let scope = Scope::All;
+
+    // Read and compute, as the worker does…
+    let (jobs, albedo) = visual_embed_batch(&cat, 8, &scope);
+    assert_eq!(jobs.len(), 1);
+    let done = compute_visual_embeddings(jobs, &albedo, emb.as_ref(), None, None);
+    // …while a rescan finds the file changed.
+    rescan_changed(&mut cat, "wall.png");
+
+    store_embeddings(&mut cat, emb.model_id(), &done);
+
+    assert_eq!(
+        cat.embedding_of(id).expect("embedding"),
+        None,
+        "the old bytes' vector was stored against the new bytes"
+    );
+    let queued = visual_embed_batch(&cat, 8, &scope).0;
+    assert_eq!(queued.len(), 1, "the changed file left the embed queue");
+
+    // The same slice with nothing changed in between is stored.
+    let (jobs, albedo) = visual_embed_batch(&cat, 8, &scope);
+    let done = compute_visual_embeddings(jobs, &albedo, emb.as_ref(), None, None);
+    store_embeddings(&mut cat, emb.model_id(), &done);
+    assert!(cat.embedding_of(id).expect("embedding").is_some());
+    assert!(visual_embed_batch(&cat, 8, &scope).0.is_empty());
+}
+
+/// Review B7, the tag half — and an asset that left the library while its slice was out.
+#[test]
+fn tags_computed_before_the_file_changed_or_the_asset_left_are_not_stored_after() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (mut cat, id) = catalog_with_image(dir.path(), "wall.png");
+    let scope = Scope::All;
+    let compute = |cat: &Catalog| {
+        compute_tags(
+            tag_batch(cat, 8, &scope),
+            &lodestash_ai::tagger::FilenameTagger,
+            None,
+            None,
+            None,
+            &SlotTextures::new(),
+        )
+    };
+    let key = lodestash_core::catalog::StageKey::Tags;
+
+    let done = compute(&cat);
+    assert!(!done[0].tags.is_empty(), "the filename tagger knows `wall`");
+    rescan_changed(&mut cat, "wall.png");
+    store_tags(&mut cat, key, &filename_producers(), &done);
+    assert!(
+        cat.asset_tag_rows(id).expect("tags").is_empty(),
+        "tags computed from the old bytes were stored against the new"
+    );
+    assert_eq!(tag_batch(&cat, 8, &scope).len(), 1, "it left the tag queue");
+
+    // Removed (trashed) while the slice was out: nothing is written to an asset that left.
+    let done = compute(&cat);
+    cat.set_trashed(&[id], true).expect("trash");
+    store_tags(&mut cat, key, &filename_producers(), &done);
+    assert!(cat.asset_tag_rows(id).expect("tags").is_empty());
+    cat.set_trashed(&[id], false).expect("restore");
+
+    // Unchanged in between: stored, and done.
+    let done = compute(&cat);
+    store_tags(&mut cat, key, &filename_producers(), &done);
+    assert!(!cat.asset_tag_rows(id).expect("tags").is_empty());
+    assert!(tag_batch(&cat, 8, &scope).is_empty());
 }

@@ -89,6 +89,7 @@ impl Library {
             audio_embedder: Some(stub_clap("explosion")),
             progress: &self.progress,
             graph_due: &self.graph_due,
+            tally: None,
         };
         run(&mut self.cat, plan, &env, None)
     }

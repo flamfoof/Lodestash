@@ -202,6 +202,26 @@ dependencies before anything paints with a material's textures; promotion last b
 what the others wrote. A stage whose model is not installed does nothing and **leaves its assets
 queued**.
 
+**A stage that fails says so, and writes nothing else**
+([ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md); DATA-MODEL §8.1). An
+asset whose bytes cannot be reached, decoded or drawn gets a failure row for that stage — kind
+(`unreachable`, `unreadable`, `failed`), a reason, the time — its queue flag stays raised, and the
+stage's queue leaves it out until its bytes change, its library is seen again, or the person
+retries. No stage stores a zero vector or an empty tag set to get a row off its hands: that is how
+a file nobody read came to be `identified`, and how asking again about a clip that had gone bad
+deleted its tags. "Looked and found nothing" is still a result — a clip no label fits, an asset the
+tagger does not support — and finishes the asset.
+
+**A result is stored only against the content it was computed from.** Every queued job carries its
+asset's *content stamp* — the content hash, size and mtime of its primary file — and every
+computed vector, tag set and fault carries it back. Before the store phase writes, it asks whether
+the asset is still live with that stamp (`Catalog::stamp_is_current`); if a scan has recorded other
+bytes meanwhile, or the asset was removed, the result is dropped: nothing is written, the flag the
+scan raised stands, and the asset is read again. A slice computed off the writer used to be stored
+by asset id alone, which filed the old bytes' vector against the new bytes and cleared the flag
+that would have had them embedded (review B7). The check and the write are one turn of the one
+writer.
+
 **Scope.** `All`, `Assets(ids)`, `Source(id)` or `Package(id)`. A scope confines *every* stage,
 promotion included: a pass asked about three assets measures, embeds, tags and promotes those
 three and reports only those as promoted. An explicit empty set is no assets — such a pass reads

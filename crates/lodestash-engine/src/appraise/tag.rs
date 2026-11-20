@@ -5,9 +5,11 @@ use lodestash_ai::image_tags::ImageZeroShot;
 use lodestash_ai::ollama::OllamaTagger;
 use lodestash_ai::openai::OpenAiTagger;
 use lodestash_ai::tagger::{FilenameTagger, Tagger, TeachTrait};
-use lodestash_core::catalog::{Catalog, TeachRow};
+use lodestash_core::catalog::{Catalog, StageKey, TeachRow};
 
 use super::cloud::drain_api_tags;
+use super::embed::still_current;
+use super::fault::{note, StageFault};
 use super::plan::{Budget, Env, Scope};
 use super::resolve::resolve_job_path;
 use crate::config::AppConfig;
@@ -137,11 +139,18 @@ pub(super) fn zeroshot_tags(
 /// One asset's finished tag proposal, computed away from the writer.
 pub struct ComputedTags {
     pub asset_id: i64,
+    /// The content stamp of the job this was computed from (`VisualEmbedJob::stamp`): the store
+    /// phase writes nothing for an asset that no longer has it (review B7).
+    pub stamp: String,
     pub caption: Option<String>,
     pub tags: Vec<lodestash_core::catalog::TagAssignment>,
     /// The zero-shot pass's proposals, kept apart: it is its own producer, and storing them under
     /// the VLM's model id is the attribution M26 had to mark unrecoverable.
     pub zero_shot: Vec<lodestash_core::catalog::TagAssignment>,
+    /// Why this asset could not be tagged at all: its bytes could not be reached or read. The
+    /// store phase records it and writes **nothing** for the asset — an empty set written here
+    /// replaced the producer's earlier tags with none (review R8).
+    pub fault: Option<StageFault>,
 }
 
 /// Who wrote a slice's tags: `(producer id, model id)` of the tagger, and of the zero-shot pass
@@ -240,9 +249,24 @@ pub fn compute_tags(
         return Vec::new();
     }
     let mut prepared = Vec::with_capacity(jobs.len());
+    let mut faulted = Vec::new();
     for job in jobs {
         // In-pack payloads pull to a scratch file; keep the guard alive while `path` is read.
-        let resolved = resolve_job_path(&job, workspace_dir);
+        let resolved = match resolve_job_path(&job, workspace_dir) {
+            Ok(resolved) => Some(resolved),
+            // Nothing to look at and no name worth trusting: a fault, not "no tags".
+            Err(fault) => {
+                faulted.push(ComputedTags {
+                    asset_id: job.asset_id,
+                    stamp: job.stamp.clone(),
+                    caption: None,
+                    tags: Vec::new(),
+                    zero_shot: Vec::new(),
+                    fault: Some(fault),
+                });
+                continue;
+            }
+        };
         let path = resolved.as_ref().map(|(p, _)| p.clone());
         // A scratch pull (in-pack) has a random temp stem — don't feed it as the asset name; the
         // caption carries the signal.
@@ -294,11 +318,14 @@ pub fn compute_tags(
             };
             ComputedTags {
                 asset_id: job.asset_id,
+                stamp: job.stamp,
                 caption: result.caption,
                 tags: lodestash_ai::tagger::validate(result.tags),
                 zero_shot: lodestash_ai::tagger::validate(zs_tags),
+                fault: None,
             }
         })
+        .chain(faulted)
         .collect()
 }
 
@@ -306,8 +333,12 @@ pub fn compute_tags(
 /// source, the configured captioner's caption with them. `Some` with the number of tag rows
 /// proposed when the slice was stored (an empty slice is stored trivially), `None` when the
 /// catalog refused it — its assets stay queued, and a caller that loops must stop.
+///
+/// A result that carries a fault is recorded against `stage` and is not in the batch: nothing is
+/// written for that asset, its flag stays raised, and it leaves the stage's queue (ADR-0028).
 pub fn store_tags(
     cat: &mut Catalog,
+    stage: StageKey,
     producers: &TagProducers,
     results: &[ComputedTags],
 ) -> Option<usize> {
@@ -318,7 +349,17 @@ pub fn store_tags(
         return Some(0);
     }
     let mut items = Vec::with_capacity(results.len() * 2);
+    let mut proposed = 0;
     for r in results {
+        // Computed from bytes that have since changed, or for an asset that has since left:
+        // nothing is written, and the flag the scan raised stands.
+        if !still_current(cat, r.asset_id, &r.stamp) {
+            continue;
+        }
+        if let Some(fault) = &r.fault {
+            note(cat, r.asset_id, stage, fault);
+            continue;
+        }
         // The caption is the model's own words about the asset; it lands in `description`, which
         // FTS indexes, so it is searchable rather than decorative.
         let caption = r
@@ -327,6 +368,7 @@ pub fn store_tags(
             .map(str::trim)
             .filter(|c| !c.is_empty())
             .map(|c| c.chars().take(MAX_DESCRIPTION_CHARS).collect::<String>());
+        proposed += r.tags.len() + r.zero_shot.len();
         items.push(TagBatchItem {
             asset_id: r.asset_id,
             source: ai_source(&producers.tagger.0),
@@ -348,18 +390,16 @@ pub fn store_tags(
             });
         }
     }
+    if items.is_empty() {
+        return Some(0);
+    }
     match cat.apply_tag_batch(&TagBatch {
         items,
         completes_queue: true,
         history: Some(HistoryOrigin::Background),
         receipt: None,
     }) {
-        Ok(_) => Some(
-            results
-                .iter()
-                .map(|r| r.tags.len() + r.zero_shot.len())
-                .sum(),
-        ),
+        Ok(_) => Some(proposed),
         Err(e) => {
             tracing::warn!(%e, "tag slice refused; its assets stay queued");
             None
@@ -373,9 +413,10 @@ pub fn store_tags(
 /// grid shows, produced by the same `thumb::generate` (decode for 2D, hero render for 3D), so the
 /// model sees what the user sees and no second rendering path exists to drift.
 ///
-/// Forward progress is unconditional: an asset the tagger does not support, one whose preview
-/// can't be made, and one the model answers nothing for all still clear `tags_dirty` via an
-/// empty write. Otherwise the queue would hand back the same rows forever.
+/// The queue always advances, and not by pretending: an asset the tagger does not support, and
+/// one the model answers nothing for, are finished by an empty write; an asset whose bytes could
+/// not be reached is **recorded as failed** and leaves the queue that way (ADR-0028). It used to
+/// get the empty write too.
 ///
 /// The three phases back-to-back on one thread — the **kick** path, where the user asked for it
 /// and is watching a progress bar. The idle path drives the phases separately so the inference
@@ -434,7 +475,7 @@ pub fn drain_tags(
         // the same rows would come straight back, so stop rather than spin on them.
         let Some(stored) = Some(&done)
             .filter(|d| !d.is_empty())
-            .and_then(|d| store_tags(cat, &producers, d))
+            .and_then(|d| store_tags(cat, StageKey::Tags, &producers, d))
         else {
             break;
         };

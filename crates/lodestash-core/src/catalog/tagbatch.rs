@@ -692,6 +692,13 @@ impl Catalog {
                     params![id],
                 )
                 .map_err(|e| CoreError::Catalog(format!("tag queue clear: {e}")))?;
+                // The tagger finished it, so whatever a tag stage recorded against it is over.
+                tx.execute(
+                    "DELETE FROM asset_stage_failure
+                      WHERE asset_id = ?1 AND stage IN ('tags', 'audio_tags')",
+                    params![id],
+                )
+                .map_err(|e| CoreError::Catalog(format!("tag failure clear: {e}")))?;
             }
         }
         if let (Some(origin), false) = (batch.history, changes.is_empty()) {

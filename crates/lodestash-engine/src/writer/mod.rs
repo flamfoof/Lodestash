@@ -65,6 +65,13 @@ pub enum Op {
         ids: Vec<i64>,
         on: bool,
     },
+    /// The person's retry (ADR-0028): forget the stage failures of `ids` — `None` is every
+    /// asset's — for one stage or all. Their queue flags were never cleared, so the next pass
+    /// takes them up again; nothing is appraised here.
+    RetryStageFailures {
+        ids: Option<Vec<i64>>,
+        stage: Option<lodestash_core::catalog::StageKey>,
+    },
     /// Mute or unmute one dependency edge — UI-SPEC §13.6's **⊘ Ignore link** / **↺ restore**.
     /// A muted edge keeps its row (an ignore has to survive the next dependency scan, which
     /// re-derives the harvest wholesale) and stops resolving to anything.
@@ -1399,8 +1406,13 @@ fn writer_main(
                 done,
             }) => {
                 let before = Stamp::of(&catalog);
+                let key = if stage == Stage::AudioTags {
+                    lodestash_core::catalog::StageKey::AudioTags
+                } else {
+                    lodestash_core::catalog::StageKey::Tags
+                };
                 let n = guarded("tags store", || {
-                    crate::appraise::store_tags(&mut catalog, &producers, &done)
+                    crate::appraise::store_tags(&mut catalog, key, &producers, &done)
                 })
                 .flatten()
                 .unwrap_or(0);
@@ -1663,6 +1675,14 @@ fn run(
                 ..Default::default()
             })
         }
+
+        Op::RetryStageFailures { ids, stage } => catalog
+            .retry_stage_failures(ids.as_deref(), stage)
+            .map(|changed| WriteResult {
+                changed,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
 
         Op::SetLinkIgnored { edge_id, ignored } => {
             let r = if ignored {
@@ -2070,7 +2090,12 @@ fn run(
         Op::IdentifyAll => {
             // ✦ Identify all: the whole library.
             let (_, job) = jobs.open("Identify all".into(), "appraise", false);
-            let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
+            let result = identify::kick(
+                catalog,
+                ctx,
+                &AppraisePlan::kick(Scope::All, origin),
+                job.job().progress_handle(),
+            );
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));
             result
@@ -2078,7 +2103,12 @@ fn run(
 
         Op::IdentifyBacklog { job } => {
             let (_, job) = jobs.adopt(job);
-            let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
+            let result = identify::kick(
+                catalog,
+                ctx,
+                &AppraisePlan::kick(Scope::All, origin),
+                job.job().progress_handle(),
+            );
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));
             result
@@ -2091,7 +2121,12 @@ fn run(
                 .mark_for_identify(asset_id)
                 .map_err(|e| e.to_string())?;
             let (_, job) = jobs.open(format!("Identify asset {asset_id}"), "appraise", false);
-            let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
+            let result = identify::kick(
+                catalog,
+                ctx,
+                &AppraisePlan::kick(Scope::All, origin),
+                job.job().progress_handle(),
+            );
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));
             result
@@ -2106,7 +2141,7 @@ fn run(
             let (_, job) = match job {
                 Some(job) => jobs.adopt(job),
                 None => jobs.open(
-                    format!("Identify {} assets", asset_ids.len()),
+                    crate::jobs::counted("Identify", asset_ids.len(), "asset"),
                     "appraise",
                     false,
                 ),
@@ -2120,7 +2155,7 @@ fn run(
                 return Err(why.into());
             }
             let plan = AppraisePlan::kick(Scope::Assets(asset_ids), origin);
-            let result = identify::kick(catalog, ctx, &plan);
+            let result = identify::kick(catalog, ctx, &plan, job.job().progress_handle());
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));
             result
@@ -3014,7 +3049,33 @@ fn deletable<'a>(
         tracing::warn!(path = %path.display(), "refused to delete: outside every known root");
         return Err("the file is outside every library folder".into());
     }
+    // The test above compares spellings, and a spelling can lie: a junction or symlink under a
+    // library folder leads wherever it likes (review B15). So the same question is asked of
+    // where the file and the folders **really** are. What cannot be resolved is not deleted.
+    if !really_under_a_root(path, roots) {
+        tracing::warn!(
+            path = %path.display(),
+            "refused to delete: the file is reached through a link that leaves its library folder"
+        );
+        return Err(
+            "the file is reached through a link that leads outside its library folder".into(),
+        );
+    }
     Ok(path)
+}
+
+/// Is the file `path` names, with every link on the way resolved, inside one of `roots` with
+/// its own links resolved? `false` when the file cannot be resolved; a root that cannot be is
+/// no root.
+fn really_under_a_root(path: &Path, roots: &[PathBuf]) -> bool {
+    let Ok(real) = std::fs::canonicalize(path) else {
+        return false;
+    };
+    roots
+        .iter()
+        .filter(|root| !root.as_os_str().is_empty())
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .any(|root| real.starts_with(&root))
 }
 
 /// The file `asset_id` names **now**, composed the way the read model composes the paths it
@@ -3034,8 +3095,10 @@ fn current_path(
         Some(FileLocation::Source {
             root_path,
             rel_path,
-        }) => Some(PathBuf::from(root_path).join(rel_path)),
-        Some(FileLocation::Workspace { workspace_rel }) => workspace.map(|w| w.join(workspace_rel)),
+        }) => Some(crate::paths::under(Path::new(&root_path), &rel_path)),
+        Some(FileLocation::Workspace { workspace_rel }) => {
+            workspace.map(|w| crate::paths::under(w, &workspace_rel))
+        }
         Some(FileLocation::InPack) | None => None,
     })
 }
@@ -3090,6 +3153,7 @@ fn confirm_unmoved(
 ///    and can name an unrelated real file — that is the primary protection.
 /// 3. [`under_known_root`] bounds the blast radius if (2) is ever got wrong. It is fenced by
 ///    `only_paths_under_known_roots_may_be_deleted`, which is mutation-checked and must stay that way.
+///    It compares spellings, so [`really_under_a_root`] asks again of the resolved paths (B15).
 ///
 /// Trashing happens **after** the delete and only for files that succeeded: doing it first lets a
 /// failed delete leave the catalog claiming a file is gone while it sits on disk.
@@ -3789,6 +3853,78 @@ mod tests {
              other asset in that pack with it"
         );
         assert!(outside.exists(), "the file outside the root is still there");
+    }
+
+    /// Make `link` a directory that leads to `target`: a junction on Windows (no privilege
+    /// needed, unlike a symlink there), a symlink elsewhere.
+    fn link_dir(link: &Path, target: &Path) {
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .output()
+                .expect("run mklink");
+            assert!(
+                made.status.success(),
+                "mklink /J failed: {}",
+                String::from_utf8_lossy(&made.stderr)
+            );
+        }
+        #[cfg(not(windows))]
+        std::os::unix::fs::symlink(target, link).expect("symlink");
+    }
+
+    /// Review B15. The fence compared spellings: `<library>/link/secret.fbx` *starts with* the
+    /// library folder, so it passed — though `link` leads out of the library and the file it
+    /// names is somewhere the person never added. The fence compares where things really are.
+    #[test]
+    fn delete_refuses_a_file_reached_through_a_link_that_leaves_the_library() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("library");
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir_all(&root).expect("library");
+        std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+        let secret = elsewhere.join("secret.fbx");
+        std::fs::write(&secret, b"not yours").expect("write");
+        link_dir(&root.join("link"), &elsewhere);
+        let through = root.join("link").join("secret.fbx");
+        assert!(through.is_file(), "the link resolves");
+        assert!(
+            crate::thumbs::under_known_root(&through, std::slice::from_ref(&root), None),
+            "by its spelling the path is under the library — that is the defect"
+        );
+
+        let named = target(through.to_str());
+        let refused = deletable(&named, std::slice::from_ref(&root), None);
+
+        assert!(
+            refused.is_err(),
+            "a file outside the library was deletable through a link inside it"
+        );
+        assert!(secret.exists());
+
+        // A link that stays inside the library is still the library.
+        let inner = root.join("real");
+        std::fs::create_dir_all(&inner).expect("inner");
+        std::fs::write(inner.join("rock.fbx"), b"mine").expect("write");
+        link_dir(&root.join("alias"), &inner);
+        let aliased = root.join("alias").join("rock.fbx");
+        assert!(
+            deletable(&target(aliased.to_str()), std::slice::from_ref(&root), None).is_ok(),
+            "a link that stays inside the library is refused"
+        );
+        // And a library the person added *as* a link is the folder it leads to.
+        link_dir(&dir.path().join("lib-link"), &root);
+        let via = dir.path().join("lib-link");
+        std::fs::write(root.join("top.fbx"), b"mine").expect("write");
+        assert!(deletable(
+            &target(via.join("top.fbx").to_str()),
+            std::slice::from_ref(&via),
+            None
+        )
+        .is_ok());
     }
 
     /// The other half: a file that *is* under a known root passes the fence. Without this the

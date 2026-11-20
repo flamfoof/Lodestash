@@ -52,6 +52,16 @@ Every request, on all three, first passes the `Host`/`Origin` checks (item 4 bel
 - **`--background`**: `--serve` without the line — what `lodestash-mcp` launches when no app
   answers. It exits after **30 minutes with no request and no open event stream**
   (`ServerState::idle_for`), or on Ctrl-C.
+- **Who acts on the desktop.** The folder and file dialogs, reveal, open and external links
+  (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`, §2) are the shell's
+  actions on the person's screen. A process **with a window** has them. A **window-less** one
+  (`--serve`, `--background`) has them only as the person's own app; under any profile override
+  (`LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`, `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`) it
+  is a test, a gate run or a fixture, nobody is in front of it, and it has none: those
+  operations answer `503 unavailable` and nothing is launched
+  (`boot::acts_on_the_desktop` in `crates/lodestash-desktop/src/boot.rs`). Plain `--serve` and
+  `--background` on the person's own profile keep them — the only caller is the person's own UI
+  session, in their browser on this machine.
 - A catalog another running instance holds (`catalog_locked`) is not served: a headless start
   exits with code 3 rather than write over that instance's handshake, and the window shows the
   reason on its own page and binds nothing. Any other start failure is served, so a client can
@@ -239,7 +249,9 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `create_collection` | `POST /v1/collections` | `{name}` → `{op_id, changed, gen, id, name}`; the name is trimmed, 1–80 characters (`422 invalid`) and not another collection's, case ignored (`409 conflict`); undoable by its `op_id` |
 | `rename_collection` | `PUT /v1/collections/{collection_id}` | `{name}`, the same rule; an unknown id is `404`, a staging tray `422` |
 | `identify_backlog` | `POST /v1/identify/backlog` | `{library_id?}` → `202` with a job (kind `identify`): one appraisal pass over everything unidentified, or over one library's backlog. The pass is bounded, so the job ends when the pass does, with `result.changed`; what is left is `identify_progress.remaining`. Asking again while that job waits or runs answers the same job. An unknown library is `404` |
-| `identify_progress` | `GET /v1/identify/progress` | `{active, done, total, failed, remaining, libraries: [{id, name, remaining}]}` — whether a requested pass is running, its counters, and the live unidentified assets in all and per library |
+| `identify_progress` | `GET /v1/identify/progress` | `{active, done, total, failed, remaining, libraries: [{id, name, remaining}], failed_assets, stage_failures: [{stage, kind, count}]}` — whether a requested pass is running, its counters, and the live unidentified assets in all and per library. `failed_assets` is how many live assets an appraisal stage has failed on and will not try again by itself (DATA-MODEL §8.1) — they are still in `remaining`; `stage_failures` is the same per stage and kind. (`failed` is older and narrower: assets the cloud tagger could not tag in the running pass) |
+| `stage_failures` | `GET /v1/identify/failures` | `?stage=&limit=` (default 200, maximum 1000) → `{failed_assets, counts: [{stage, kind, count}], failures: [{asset_id, name, stage, kind, reason, attempts, failed_at}]}` — what appraisal failed on, newest first. `failed_assets` and `counts` are of every failure, not of the rows returned. `stage` is `metrics`\|`dependencies`\|`preview`\|`audio_embed`\|`audio_tags`\|`visual_embed`\|`tags`; `kind` is `unreachable`\|`unreadable`\|`failed`; an unknown stage is `400`. `Ui`: a reason can name a path on the person's disk |
+| `retry_failed_stages` | `POST /v1/identify/retry-failed` | `{asset_ids}` **or** `{all: true}`, with an optional `stage` → `{op_id: null, changed, gen}` — `changed` is the failure rows forgotten. It only forgets: the assets' queue flags were never cleared, so the next pass (`identify_backlog`, or the background lane) takes them up, and a file that still cannot be read fails again, once. Naming neither `asset_ids` nor `all`, an empty list, or both is `400` — an absent field never means "all" (ADR-0024). Not undoable |
 | `set_confirmed` | `POST /v1/assets/confirm` | `{asset_ids, on}` — the one status a person sets (DATA-MODEL §8); `on: false` returns each asset to the status its appraisal earned. Never an agent operation: `confirmed` is the claim that a person looked |
 | `cloud_run_estimate` | `GET /v1/identify/cloud-estimate` | `{confirm, queued, calls, capped, endpoint, model}` (AI-PIPELINE §5.1) — `confirm` only when cloud tagging is configured at an endpoint not known to be free; `calls` is the queue under the per-run cap. Reads settings and counts a queue; sends nothing |
 | `duplicate_groups` | `GET /v1/duplicates?kind=` | `kind` = `exact` (default: one content hash) \| `near` (perceptual hashes within 6 bits, over the first 4,000 hashed assets) → `{groups: [{key, kind, reason, size_bytes, keeper_id, cross_pack, assets}]}`. Members are full `AssetSummary`s, keeper first — the highest status, then the earliest indexed; the group that would free the most comes first. A review queue: nothing resolves itself, and a removed asset leaves its group |
@@ -269,7 +281,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `rename_category` / `delete_category` | `PUT` / `DELETE /v1/categories/{category_id}` | `{label}` — the paths under it follow; deleting takes its subtree |
 | `add_rule` / `delete_rule` | `POST /v1/taxonomies/{taxonomy_id}/rules` / `DELETE /v1/rules/{rule_id}` | `{category_id, match_type, pattern, priority?}` — `match_type` is `exact_tag`\|`alias`\|`media_type`\|`glob_path`\|`regex`\|`embedding_knn`, `priority` defaults to 100 (lower runs first). Deleting a rule removes the assignments it made; a pinned one stays. Apply with `apply_mapping` |
 | `models_status` | `GET /v1/models` | `{device, models_dir, models: [{id, label, installed, size_mb}]}` — `id` is `siglip`\|`clap`\|`ort`; `device` is what inference runs on (`cpu`: the only device this build uses). A profile that is not the person's own has `models_dir: null` and nothing installed unless `LODESTASH_MODELS_DIR` names a folder (§1) |
-| `download_model` | `POST /v1/models/download` | `{model}` → `202` with a job (kind `download`, cancellable) whose counters are bytes; an unknown model is `422`, a profile with nowhere to put it `503`. The ONNX Runtime loads at start-up: a fresh download needs a restart |
+| `download_model` | `POST /v1/models/download` | `{model}` → `202` with a job (kind `download`, cancellable) whose counters are bytes; an unknown model is `422`, a profile with nowhere to put it `503`. Every file is fetched from an immutable address and installed only if it is the pinned length and SHA-256 (AI-MODELS-BY-GPU "What the app itself downloads"); a job that met other bytes ends `error` saying so, with nothing installed. **`ort` currently fails**: this build has no verified source for the ONNX Runtime and does not download code it cannot check — the job's error says how to install it by hand. The ONNX Runtime loads at start-up: a newly installed one needs a restart |
 | `remove_models` | `POST /v1/models/remove` | removes the SigLIP and CLAP folders, nothing beside them |
 | `storage_usage` | `GET /v1/storage` | a look, never a sweep: `{preview_cache_bytes, preview_cache_files, reclaimable_bytes, reclaimable_files, reclaimable_folders, kept_folders, packs: [{id, name, package_path, keep_cached, files, archive_present}]}`. `503` when the engine cannot say what is still referenced — never an empty plan |
 | `reclaim_workspace` | `POST /v1/storage/reclaim` | removes the extracted-pack folders no live asset resolves through → `{removed, freed_bytes, log}`. Re-planned on the writer in the turn that deletes; `409 conflict`, nothing removed, while a pack is extracting |
@@ -285,10 +297,10 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |
 | `update_project` | `PUT /v1/projects/{project_id}` | `{color?, dest_subfolder?}` (`""` clears) → the project |
 | `reveal_asset` / `open_asset` | `POST /v1/assets/{id}/reveal` / `…/open` | through the desktop shell; `503 unavailable` with none attached |
-| `pick_folder` | `POST /v1/system/pick-folder` | the native folder dialog, owned by the app's window → `{path}` (`null`: cancelled) |
+| `pick_folder` | `POST /v1/system/pick-folder` | the native folder dialog, owned by the app's window → `{path}` (`null`: cancelled); `503 unavailable` with no shell attached (§1 "Who acts on the desktop") |
 | `approve_job` / `deny_job` | `POST /v1/jobs/{job_id}/approve` / `…/deny` | the person's answer to a job in `awaiting_approval` (the tray's rows carry its `detail`) → the job. Approving starts the parked work; denying cancels it for good. A job that is not waiting is `409 conflict`, an unknown one `404 job_not_found`. **Never an agent operation**: a bearer holder would be approving its own request |
 | `bridge_status` | `GET /v1/bridge` | `{live, port, token_set, tools_enabled, tools_total, bytes_released, agent_producer}` — what an agent or the Unity plugin can reach; the token itself is never in an answer |
-| `list_jobs` | `GET /v1/jobs` | the jobs tray: `{active, recent}` — every unfinished job in start order and the last 20 finished, newest first. Each row: `job_id` (what `get_job_status` / `cancel_job` take), `kind`, `label`, `origin` (`user`\|`agent`\|`background`), `state` (as §3 `Job`: `error`, not `failed`), `done`/`total` (`total: 0` = not known), `cancellable`, and for a finished job `error`, `changed`, `finished_at`. `Ui`, not an agent read: a label can name a folder on the person's disk |
+| `list_jobs` | `GET /v1/jobs` | the jobs tray: `{active, recent}` — every unfinished job in start order and the last 20 finished, newest first. Each row: `job_id` (what `get_job_status` / `cancel_job` take), `kind`, `label`, `origin` (`user`\|`agent`\|`background`), `state` (as §3 `Job`: `error`, not `failed`), `done`/`total` (`total: 0` = not known; an `identify` job's `total` is the assets in its scope with identification work when the pass began, and `done` how many of those have none left — brought up to date after each model stage, so it moves a few times in a pass, not once per asset), `cancellable`, and for a finished job `error`, `changed`, `finished_at`. `Ui`, not an agent read: a label can name a folder on the person's disk |
 | `set_active_project` | `POST /v1/projects/{project_id}/activate` | which project is active — nothing else about it changes (`register_project` again would overwrite version, pipeline and last-seen); the staging tray follows; an unknown id is `404` and changes nothing |
 | `stage_assets` | `POST /v1/stage/add` | `{asset_ids}` into the active tray in one write, in the order given; `changed` is how many joined it (one already staged is not counted); an empty list is `400`. `stage_asset` is the one-asset agent operation |
 | `unstage_assets` | `POST /v1/stage/remove` | `{asset_ids}` out of the active tray; `changed` is how many left it; an empty or absent list is `400` — it never means "all" |
@@ -488,7 +500,9 @@ looking at the disk — it is inside a package and has no file of its own — an
 sentence `delete_asset_files` answers; the Trash screen is `query_assets` with `trash`, and reads
 it to leave **Delete file…** off a row (UI-SPEC §7). The UI's `AssetDetail` adds `description`, `license: {name, url}`,
 `dependencies`, `library: {id, name}`, `links: [{id, kind, source, state, same_pack, asset_id,
-name, declared_path, outbound}]`, `collection_ids` and `abs_path`. The agent operations' answers
+name, declared_path, outbound}]`, `collection_ids`, `abs_path`, and — only when a stage has failed
+for it — `stage_failures: [{stage, kind, reason, attempts, failed_at}]` (DATA-MODEL §8.1; absent
+otherwise). The agent operations' answers
 are unchanged — the §3 shape plus §8.1's additions — and keep their own fields.
 
 ---

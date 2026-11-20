@@ -1,8 +1,9 @@
 //! The preview stage: vector previews for models that have none (M15).
 use std::time::Instant;
 
-use lodestash_core::catalog::Catalog;
+use lodestash_core::catalog::{Catalog, StageKey};
 
+use super::fault::{check_file, note, StageFault};
 use super::plan::{past, Scope};
 use super::resolve::local_job_path;
 
@@ -72,7 +73,15 @@ pub fn drain_previews(
             let Some(path) = local_job_path(&job, workspace_dir) else {
                 continue;
             };
-            store_vector_preview(cat, job.asset_id, &path, &job.media_code, dir, proxy);
+            // A model that cannot be drawn writes no preview — so it used to stay in this
+            // queue and be parsed again on every pass, for ever (the rest of review B3). It is
+            // recorded as failed and leaves the queue (ADR-0028).
+            let drawn = check_file(&job, &path).and_then(|()| {
+                store_vector_preview(cat, job.asset_id, &path, &job.media_code, dir, proxy)
+            });
+            if let Err(fault) = drawn {
+                note(cat, job.asset_id, StageKey::Preview, &fault);
+            }
             total += 1;
         }
         if n < BATCH {
@@ -90,8 +99,9 @@ pub fn drain_previews(
 /// waveform, so neither gains anything from being vectorised.
 ///
 /// Skipped when the asset already has a preview built from the same mesh cache key, so a re-scan
-/// that finds nothing changed doesn't spend four CPU renders per model. Every failure is silent:
-/// a missing preview falls back to the raster thumbnail, which is not worth failing a scan over.
+/// that finds nothing changed doesn't spend four CPU renders per model. A model that cannot be
+/// loaded or drawn is an `Err` for the caller to record; the grid falls back to the raster
+/// thumbnail either way.
 ///
 /// **Never called for an in-pack asset** (the caller checks the scratch guard). Its bytes resolve to
 /// a temp file with a random stem, so `mesh::cache_key` — which is `(path, size, mtime)` — is unique
@@ -107,27 +117,26 @@ pub(super) fn store_vector_preview(
     media_code: &str,
     cache_dir: &std::path::Path,
     budget: lodestash_ingest::decimate::Budget,
-) {
+) -> Result<(), StageFault> {
     use lodestash_ingest::{mesh, render3d, vectorize};
 
     if media_code != "model_3d" {
-        return;
+        return Ok(());
     }
     let key = format!("{}-{}", mesh::cache_key(path), budget.tag());
     match cat.has_current_preview(asset_id, &key) {
-        Ok(true) => return,
+        Ok(true) => return Ok(()),
         Ok(false) => {}
         Err(e) => {
             tracing::debug!(%e, "preview staleness check failed; regenerating");
         }
     }
-    let Ok(meshes) = mesh::load_preview_cached(path, cache_dir, budget) else {
-        return;
-    };
+    let meshes = mesh::load_preview_cached(path, cache_dir, budget)
+        .map_err(|e| StageFault::unreadable(format!("the model could not be loaded: {e}")))?;
     let views =
         render3d::render_views_on(&meshes, PREVIEW_RENDER_PX, render3d::DEFAULT_VIEWS, [0; 4]);
     if views.is_empty() {
-        return;
+        return Err(StageFault::failed("the model has no geometry to draw"));
     }
     let traced: Vec<vectorize::ViewBands> = views
         .iter()
@@ -137,6 +146,7 @@ pub(super) fn store_vector_preview(
     if let Err(e) = cat.set_vector_preview(asset_id, &svg, traced.len() as i64, &key) {
         tracing::debug!(%e, "storing vector preview failed");
     }
+    Ok(())
 }
 
 /// Trace resolution. The SVG is resolution-independent once traced, so this only sets how finely

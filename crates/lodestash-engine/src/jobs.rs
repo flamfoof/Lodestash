@@ -20,6 +20,13 @@ use serde_json::Value;
 
 use crate::changes::{Changes, Origin};
 
+/// A job label that counts things: `Identify 1 asset`, `Identify 12 assets`. ("Identify 1
+/// assets" was on screen.)
+pub fn counted(verb: &str, n: usize, noun: &str) -> String {
+    let s = if n == 1 { "" } else { "s" };
+    format!("{verb} {n} {noun}{s}")
+}
+
 /// Shared progress of a background job (written by the worker, read by whoever shows it).
 #[derive(Default)]
 pub struct JobProgress {

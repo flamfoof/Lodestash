@@ -12,23 +12,42 @@ use lodestash_core::catalog::AssetMetrics;
 /// Extract whatever facets `media_code` implies. Unknown/unsupported types yield an empty set,
 /// which the caller still stores — clearing the dirty flag is the forward-progress rule (§14).
 pub fn extract(path: &Path, media_code: &str, cache_dir: Option<&Path>) -> AssetMetrics {
+    try_extract(path, media_code, cache_dir).unwrap_or_default()
+}
+
+/// [`extract`], telling a file that **could not be read as what it is** (`Err`, with why) from
+/// one with nothing to measure (`Ok`, the facet unknown): a model whose parse fails is the first,
+/// a model with no triangles — an animation clip — the second. A caller that records what it
+/// measured needs the difference; storing "unknown" for a file it could not read is how a broken
+/// file came to count as measured.
+pub fn try_extract(
+    path: &Path,
+    media_code: &str,
+    cache_dir: Option<&Path>,
+) -> Result<AssetMetrics, String> {
     match media_code {
-        "model_3d" => AssetMetrics {
-            tri_count: triangle_count(path, cache_dir),
-            ..Default::default()
-        },
-        "image" | "texture" | "sprite" => {
-            let (width_px, height_px) = match dimensions(path) {
-                Some((w, h)) => (Some(w), Some(h)),
-                None => (None, None),
-            };
-            AssetMetrics {
-                width_px,
-                height_px,
-                ..Default::default()
+        "model_3d" => {
+            let meshes = match cache_dir {
+                Some(dir) => crate::mesh::load_cached(path, dir),
+                None => crate::mesh::load_any(path, &std::collections::BTreeMap::new()),
             }
+            .map_err(|e| format!("the model could not be loaded: {e}"))?;
+            let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
+            Ok(AssetMetrics {
+                tri_count: (tris > 0).then_some(tris as i64),
+                ..Default::default()
+            })
         }
-        _ => AssetMetrics::default(),
+        "image" | "texture" | "sprite" => {
+            let (w, h) =
+                dimensions(path).ok_or_else(|| "the picture could not be decoded".to_string())?;
+            Ok(AssetMetrics {
+                width_px: Some(w),
+                height_px: Some(h),
+                ..Default::default()
+            })
+        }
+        _ => Ok(AssetMetrics::default()),
     }
 }
 

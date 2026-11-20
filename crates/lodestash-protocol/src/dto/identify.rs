@@ -56,6 +56,81 @@ pub struct IdentifyProgress {
     pub remaining: usize,
     /// The same, per library — every library, a cleared one with `0`.
     pub libraries: Vec<LibraryBacklog>,
+    /// Live assets an appraisal stage has failed on and will not try again by itself
+    /// (`stage_failures` lists them; `retry_failed_stages` retries). They are still in
+    /// `remaining`. (Optional in the schema, as the next field is, so a shape built before they
+    /// existed still fits; always sent.)
+    #[serde(default)]
+    pub failed_assets: usize,
+    /// The same, per stage and kind of failure.
+    #[serde(default)]
+    pub stage_failures: Vec<StageFailureCount>,
+}
+
+/// One appraisal stage's failure for one asset (DATA-MODEL §8.1): the stage could not do its
+/// work, said so, and wrote nothing else. The asset is out of that stage's queue until its file
+/// changes, its library is seen again (`unreachable`), or the person retries.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StageFailureInfo {
+    /// metrics | dependencies | preview | audio_embed | audio_tags | visual_embed | tags.
+    pub stage: String,
+    /// unreachable (the file, its library folder or its package is not there) | unreadable (it
+    /// is there and could not be used) | failed (the stage itself produced nothing).
+    pub kind: String,
+    /// One line saying what happened.
+    pub reason: String,
+    /// How many times the stage has tried since the failure was last cleared.
+    pub attempts: i64,
+    /// When it last tried, Unix seconds.
+    pub failed_at: i64,
+}
+
+/// How many live assets have a failure of one kind in one stage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StageFailureCount {
+    pub stage: String,
+    pub kind: String,
+    pub count: usize,
+}
+
+/// `stage_failures`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StageFailuresArgs {
+    /// Only this stage's failures (`StageFailureInfo.stage`); absent: every stage's.
+    pub stage: Option<String>,
+    /// Rows to return (default 200, maximum 1000).
+    pub limit: Option<usize>,
+}
+
+/// One row of `stage_failures`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StageFailureRow {
+    pub asset_id: i64,
+    /// The asset's name.
+    pub name: String,
+    #[serde(flatten)]
+    pub failure: StageFailureInfo,
+}
+
+/// `stage_failures` — what appraisal has failed on, newest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StageFailureList {
+    /// Live assets with at least one failure — all of them, not only the rows returned.
+    pub failed_assets: usize,
+    /// Per stage and kind, over all of them.
+    pub counts: Vec<StageFailureCount>,
+    pub failures: Vec<StageFailureRow>,
+}
+
+/// `retry_failed_stages` — exactly one of `asset_ids` and `all` says which assets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RetryStagesArgs {
+    /// Retry these assets' failed stages.
+    pub asset_ids: Option<Vec<i64>>,
+    /// `true`: retry every asset's. Never implied — a request naming neither is refused.
+    pub all: Option<bool>,
+    /// Only this stage (`StageFailureInfo.stage`); absent: every failed stage of those assets.
+    pub stage: Option<String>,
 }
 
 /// `set_confirmed`.

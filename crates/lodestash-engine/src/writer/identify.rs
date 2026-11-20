@@ -39,6 +39,7 @@ fn appraise(
     embedder: Option<SharedEmbedder>,
     audio_embedder: Option<SharedEmbedder>,
     offload: Option<&mut dyn Offload>,
+    tally: Option<&crate::jobs::JobProgress>,
 ) -> Appraised {
     // UI-SPEC §3: what the user is looking at goes first. Refreshed here rather than by each
     // caller because every pass — the idle slice, ✦ Identify all, a per-card kick — must read the
@@ -65,6 +66,7 @@ fn appraise(
         audio_embedder,
         progress,
         graph_due: &ctx.graph_due,
+        tally,
     };
     tracing::debug!(scope = ?plan.scope, stages = ?plan.stages, origin = ?plan.origin, "appraise pass");
     appraise::run(catalog, plan, &env, offload)
@@ -75,10 +77,13 @@ fn appraise(
 /// The embedders are resolved here even when auto-identify is off — someone asked. With no local
 /// model the pass still measures, scans and tags, and the model stages leave their assets queued
 /// for a pass that has one.
+///
+/// `tally` is the progress of the job the kick runs under: the pass counts its assets into it.
 pub(super) fn kick(
     catalog: &mut Catalog,
     ctx: &WriterCtx,
     plan: &AppraisePlan,
+    tally: &crate::jobs::JobProgress,
 ) -> Result<WriteResult, String> {
     let (embedder, audio_embedder) = (ctx.models.visual(), ctx.models.audio());
     if embedder.is_none() && audio_embedder.is_none() {
@@ -87,7 +92,15 @@ pub(super) fn kick(
             "identify: no local embedder models — nothing can be embedded in this pass"
         );
     }
-    let done = appraise(catalog, ctx, plan, embedder, audio_embedder, None);
+    let done = appraise(
+        catalog,
+        ctx,
+        plan,
+        embedder,
+        audio_embedder,
+        None,
+        Some(tally),
+    );
     // changed = the appraised backlog the pass reconciled; when nothing was promoted report 1 so
     // the frontend toasts a real kick, not a silent no-op.
     Ok(WriteResult {
@@ -177,6 +190,7 @@ impl IdleLane {
             embedder,
             audio_embedder,
             Some(&mut slices),
+            None,
         );
         pump.store(false, Ordering::Relaxed);
     }
