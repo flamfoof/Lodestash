@@ -22,12 +22,14 @@
   import { Selection } from "../state/selection.svelte";
   import { ConfirmDialog, EmptyState, Spinner } from "../ui";
   import DeleteFlow from "./DeleteFlow.svelte";
+  import DuplicatesApp from "./DuplicatesApp.svelte";
   import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
   import { keymap } from "./keymap.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import type { Services } from "./services.svelte";
   import Shell from "./Shell.svelte";
+  import StatsApp from "./StatsApp.svelte";
   import TrashApp from "./TrashApp.svelte";
   import { CATEGORIES, NAV, type Category, type NavId, type SearchMode, type ShellData, type StatusFacet } from "./shell";
 
@@ -439,6 +441,8 @@
       onsearchtag={(tag) => (query = tag)}
       onpack={(p) => (pack = p)}
       onexternal={openExternal}
+      onretrystages={() => void identify.retry([inspected.id])}
+      retrying={identify.retrying}
     />
   {:else if selection.lead === null}
     <InspectorTab last={reopenable} anchored onreopen={() => reopenable && selection.moveTo(reopenable.id)} />
@@ -486,6 +490,25 @@
         clearFilters();
         collection = { id: c.id, name: c.name };
         navigate("library");
+      }}
+    />
+  {:else if route === "duplicates"}
+    <DuplicatesApp {services} />
+  {:else if route === "stats"}
+    <StatsApp
+      {services}
+      onnavigate={navigate}
+      onpack={(p) => {
+        clearFilters();
+        pack = p;
+        navigate("library");
+      }}
+      onasset={(asset) => {
+        // The Library, searched to that asset's name, with it selected: "click selects in Library".
+        clearFilters();
+        query = asset.name;
+        navigate("library");
+        selection.moveTo(asset.id);
       }}
     />
   {:else if route === "trash"}
@@ -555,6 +578,8 @@
       onpause={() => void identify.doPause()}
       onresume={() => void identify.doResume()}
       onstop={() => void identify.doStop()}
+      onretryfailed={() => void identify.retry(null)}
+      retrying={identify.retrying}
       onbrowse={() => navigate("library")}
       onpack={(p: PackageRef) => {
         pack = p;

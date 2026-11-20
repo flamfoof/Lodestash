@@ -10,30 +10,12 @@
 // keychain, recycle bin or `engine.json`: the gate refuses to start the app unless every one of
 // those paths is inside its own temp directory, and no window is opened (`--serve` has none).
 //
-// **The desktop seam is fenced.** A window-less app still has a desktop: under `--serve`,
-// `pick_folder` opens a real folder dialog, `open_external` the person's browser, and
-// `reveal_asset` / `open_asset` their file manager. Those four requests never leave the gate's
-// browser — it answers them itself with the `503 unavailable` a shell-less app is specified to
-// answer (ENGINE-API §2), and its last check is that only the requests it expected were made.
-//
-// Then, in headless Edge at the contract's viewport:
-//
-// (a) **The contract, on real data.** The app is driven into each contract state the way a person
-//     would get there, and every anchor of the state is measured and compared, positions included.
-//     Real data is not the prototype's data in a few places (the engine lists by name, orders
-//     tags its own way, answers fewer metrics than the prototype draws); each anchor that cannot
-//     match for such a reason is listed in `REAL_DATA` **with the reason** and checked for
-//     everything the reason does not cover. An entry that is no longer needed fails the gate, so
-//     the list cannot outlive its reasons. Nothing is skipped silently.
-// (b) **Behaviour.** A favourite toggle, a Remove and its undo, a tag write, a filter and a sort
-//     change, paging, and a write made by another client — each read back from the UI after the
-//     change feed has fired (the gate listens to `/v1/events` itself and waits for the catalog
-//     generation to move before it reads the page). And the frame (plan P7 Screens A, item 0):
-//     unstage and clear, view preferences that survive a reload with browser storage emptied, a
-//     job in the tray, the project switcher, and what a window-less app says about a folder dialog.
-//
-// Writes `test-reports/MM-DD-HH-MM.csv` like the gallery gate. A check over 5 s fails unless it
-// declares its budget; building and starting declare theirs.
+// **The desktop seam stays shut.** Under a `LODESTASH_*` override a window-less app has no desktop:
+// `pick_folder`, `open_external`, `reveal_asset` and `open_asset` answer `503 unavailable`
+// (ENGINE-API §2; `lodestash-desktop` `boot.rs`). The gate does not answer for the app any more —
+// it watches those four requests, and its last behaviour check is that the page made only the
+// ones a check expected and that the app refused every one. A seam request the app *answered*
+// would mean a dialog, a browser or a file manager opened on this machine: that fails the gate.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -58,6 +40,8 @@ const WHY = {
   device: "the engine's inference device is the CPU (models_status.device: the only one this build uses), so the chip reads \"local · CPU\" where the prototype's reads \"local · RTX 4070\" — narrower, and the search well takes the room",
   importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
   wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
+  keepBoth:
+    "the engine in this tree has no dismiss_duplicate_group, so Keep both is disabled and its reason is written under the buttons — one more line in the group's card. When the operation is in generated.ts the line goes, and this entry fails the gate until it is removed",
   inPack:
     "the fixture catalog has no asset with a file of its own — all 19 are pack members, extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7)",
 };
@@ -108,6 +92,9 @@ const REAL_DATA = {
   "quicklook+image": {
     "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats} (for an image: Channels and Color space); ${WHY.tagOrder}` },
   },
+  duplicates: {
+    "duplicates.group": { ignore: ["h"], why: WHY.keepBoth },
+  },
   trash: {
     "trash.delete": { absent: true, why: WHY.inPack },
     // Restore sits left of whatever ends the row: the reason is not the button's width.
@@ -116,7 +103,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -303,7 +290,7 @@ export async function runApp({ ROOT, WEB }) {
   let browser = null;
   let context = null;
   let page = null;
-  /** Requests for the desktop seam the page made, each answered by the gate and never sent. */
+  /** Requests for the desktop seam the page made, each with the status the app answered. */
   const fenced = [];
   const errors = [];
   /** Requests the gate expects to fail, by a substring of the URL (each said where it is added). */
@@ -316,10 +303,10 @@ export async function runApp({ ROOT, WEB }) {
       browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
       context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
       page = await context.newPage();
-      // The fence: nothing the page asks may act on this machine's desktop.
-      await context.route(DESKTOP_SEAM, (route) => {
-        fenced.push(new URL(route.request().url()).pathname);
-        return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "unavailable", message: "This app has no window to show that on." } }) });
+      // Watched, not answered: the app itself must refuse to act on this machine's desktop.
+      page.on("response", (r) => {
+        const pathname = new URL(r.url()).pathname;
+        if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
       });
       const unexpected = (url) => !expected.some((part) => url.includes(part));
       page.on("pageerror", (e) => errors.push(e.message));
@@ -473,6 +460,20 @@ export async function runApp({ ROOT, WEB }) {
         await goTo("Identify");
         await page.locator('[data-screen="identify"] [role="gridcell"]').nth(4).waitFor({ timeout: 4000 });
         await page.locator("[data-identify-where]").waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "stats",
+      reach: async () => {
+        await goTo("Stats");
+        await page.locator(q("stats.insight")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "duplicates",
+      reach: async () => {
+        await goTo("Duplicates");
+        await page.locator(q("duplicates.member.other")).waitFor({ timeout: 4000 });
       },
     },
     {
@@ -801,8 +802,8 @@ export async function runApp({ ROOT, WEB }) {
     return `tray: "${said}"; dismissed`;
   });
 
-  await behaviour("export: Export to folder… asks the app for a folder dialog first — refused (by the gate's fence), the window says so and starts nothing", async () => {
-    expected.push("/v1/system/pick-folder"); // the fence's 503: no dialog may open on this machine
+  await behaviour("export: Export to folder… asks the app for a folder dialog first — refused (the app has no window), the window says so and starts nothing", async () => {
+    expected.push("/v1/system/pick-folder"); // 503: a window-less app under an override has no desktop
     const before = (await api("GET", "/v1/jobs")).recent.length;
     const asked = fenced.length;
     await card("Beaver_LowPoly").locator(".open").click({ button: "right" });
@@ -810,7 +811,8 @@ export async function runApp({ ROOT, WEB }) {
     const toast = page.locator("[data-toasts]").getByRole("alert");
     await toast.waitFor({ timeout: 4000 });
     const said = (await toast.first().textContent()).trim();
-    if (fenced.slice(asked).join() !== "/v1/system/pick-folder") throw new Error(`Export asked the desktop for ${fenced.slice(asked)}`);
+    const made = fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join();
+    if (made !== "/v1/system/pick-folder 503") throw new Error(`Export asked the desktop for: ${made}`);
     if (await page.locator("[data-engine]").count()) throw new Error("one operation's refusal blanked the window");
     const jobs = await api("GET", "/v1/jobs");
     if (jobs.active.length || jobs.recent.length !== before) throw new Error("an export job was started without a destination");
@@ -906,6 +908,11 @@ export async function runApp({ ROOT, WEB }) {
     const cell = card(listed[0]);
     await cell.hover();
     if (await cell.locator("button", { hasText: "stage" }).count()) throw new Error("an Identify card offers the stage button");
+    // Nor does its context menu: Stage is left out here, as it is on the card.
+    await cell.locator(".open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Identify/ }).waitFor({ timeout: 4000 });
+    if (await page.getByRole("menuitem", { name: /^(Stage|Unstage)$/ }).count()) throw new Error("Identify's context menu offers Stage");
+    await page.keyboard.press("Escape");
     const stops = await page.locator('[data-screen="identify"] [role="grid"] [tabindex="0"]').count();
     if (stops !== 1) throw new Error(`the grid has ${stops} tab stops`);
     await cell.locator(".open").click();
@@ -943,6 +950,115 @@ export async function runApp({ ROOT, WEB }) {
     await pass.waitFor({ state: "detached", timeout: 12_000 });
     await until("Identify all is offered again", (s) => document.querySelector(s)?.textContent?.trim() === "✦ Identify all (5)", q("identify.all"));
     return `${name}: "${said.slice(0, 40)}…", controls explained, pass ended`;
+  });
+
+  await behaviour("identify: stages that failed are counted by stage, an asset's reasons are in its inspector, and Retry — there and for all — asks the engine to try again", async () => {
+    // A pass over the fixture's backlog: three of its models are files no loader can read.
+    await api("POST", "/v1/identify/backlog", {});
+    for (let i = 0; i < 40 && (await api("GET", "/v1/jobs")).active.length > 0; i++) await page.waitForTimeout(300);
+    const wire = await api("GET", "/v1/identify/progress");
+    if (!wire.failed_assets) throw new Error("the pass recorded no failed stage on the fixture — this check has nothing to read");
+    await goTo("Identify");
+    const notice = page.locator("[data-identify-failed]");
+    await notice.waitFor({ timeout: 4000 });
+    const said = (await notice.textContent()).replace(/\s+/g, " ").trim();
+    const perStage = wire.stage_failures.reduce((n, c) => n + c.count, 0);
+    if (!said.startsWith(`! ${wire.failed_assets} assets could not be fully appraised`) || !said.includes(`Visual search ${perStage}`)) throw new Error(`the notice reads "${said}"; the engine says ${wire.failed_assets} assets, ${JSON.stringify(wire.stage_failures)}`);
+    // One of them, in its inspector: a line per failed stage, with the engine's reason.
+    const first = (await api("GET", "/v1/identify/failures")).failures[0];
+    const detail = await api("GET", `/v1/assets/${first.asset_id}/detail`);
+    await card(first.name).locator(".open").click();
+    const problems = page.locator(q("inspector")).locator("[data-stage-failures]");
+    await problems.waitFor({ timeout: 4000 });
+    const lines = await problems.locator("li").allTextContents();
+    if (lines.length !== detail.stage_failures.length || !lines[0].includes(first.reason)) throw new Error(`the inspector lists ${JSON.stringify(lines)}; the engine says ${JSON.stringify(detail.stage_failures)}`);
+    // Retry, with the keyboard: that asset's failures are cleared for another try.
+    await problems.getByRole("button", { name: "Retry", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: /Retrying 1 failed stage/ }).waitFor({ timeout: 4000 });
+    // Retry failed, for everything still recorded (the lane may already have failed that one again).
+    const left = (await api("GET", "/v1/identify/progress")).failed_assets;
+    if (left > 0) {
+      await notice.locator("[data-identify-retry]").click();
+      await page.locator("[data-toasts]").getByRole("status").filter({ hasText: /Retrying \d+ failed stages?|Nothing was waiting/ }).last().waitFor({ timeout: 4000 });
+    }
+    return `"${said.slice(0, 96)}…" · ${first.name}: ${lines[0].slice(0, 70)} · retried`;
+  });
+
+  // ---- Stats (plan P7 Screens A, item 6; UI-SPEC §8.1) ----
+
+  await behaviour("stats: the tiles and breakdowns are library_stats' figures; a pack, a heaviest asset and an insight each lead where they say — by keyboard", async () => {
+    await goTo("Stats");
+    await page.locator(q("stats.insight")).waitFor({ timeout: 4000 });
+    const wire = await api("GET", "/v1/library/stats");
+    const tiles = await page.locator(`${q("stats.tiles")} > div`).evaluateAll((els) => els.map((el) => [...el.children].map((c) => c.textContent.trim())));
+    const pct = Math.round((wire.identified / wire.total_assets) * 100);
+    const want = [String(wire.total_assets), `${wire.libraries} libraries · ${wire.packs} packs`, `${(wire.triangles_total / 1000).toFixed(1)}k`, `${wire.models} models`, `${pct}%`, `${wire.unidentified} remaining`];
+    const drawn = tiles.flat();
+    const missing = want.filter((w) => !drawn.includes(w));
+    if (missing.length) throw new Error(`the tiles ${JSON.stringify(tiles)} do not say ${missing.join(", ")}`);
+    const packs = await page.locator(`${q("stats.packs")} button`).evaluateAll((els) => els.map((el) => el.querySelector(".label").textContent));
+    if (packs.join() !== wire.by_pack.map((p) => p.name).join()) throw new Error(`packs drawn ${packs}; the engine answered ${wire.by_pack.map((p) => p.name)}`);
+    const heavy = await page.locator(`${q("stats.heaviest")} button .title`).allTextContents();
+    if (heavy.join() !== wire.heaviest.map((a) => a.name).join()) throw new Error(`heaviest drawn ${heavy}`);
+    // A pack's line, with the keyboard: the Library on that pack.
+    await page.locator(`${q("stats.packs")} button`).first().focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await until(`the Library shows ${packs[0]}`, ([s, name, n]) => document.querySelector(s)?.textContent === `${n} ${n === 1 ? "asset" : "assets"} · ${name}`, [q("library.toolbar.count"), packs[0], wire.by_pack[0].count]);
+    // A heaviest asset: the Library with it selected.
+    await goTo("Stats");
+    await page.locator(`${q("stats.heaviest")} button`).first().click();
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await page.locator(q("inspector.name")).filter({ hasText: heavy[0] }).waitFor({ timeout: 4000 });
+    // An insight: where it says.
+    await goTo("Stats");
+    await page.locator(q("stats.insights")).getByRole("button", { name: "Identify →" }).click();
+    await page.locator('[data-screen="identify"]').waitFor({ timeout: 4000 });
+    return `${want[0]} assets · ${want[2]} tris · ${want[4]} identified · ${packs.length} packs · pack → Library, ${heavy[0]} → inspector, insight → Identify`;
+  });
+
+  // ---- Duplicates (plan P7 Screens A, item 5; UI-SPEC §5) ----
+
+  await behaviour("duplicates: the group names its keeper; Merge tags answers; Move duplicate to Trash — by keyboard — asks, removes the duplicate alone, and Undo brings the group back", async () => {
+    await goTo("Duplicates");
+    const group = page.locator('[data-screen="duplicates"] article[data-group]').first();
+    await group.waitFor({ timeout: 4000 });
+    const wire = (await api("GET", "/v1/duplicates")).groups[0];
+    const keeper = wire.assets.find((a) => a.id === wire.keeper_id).name;
+    const dupe = wire.assets.find((a) => a.id !== wire.keeper_id).name;
+    const drawn = await group.locator("figure").evaluateAll((els) => els.map((el) => `${el.querySelector(".name").textContent}${el.querySelector(".ribbon") ? " ★" : ""}`));
+    if (drawn.join() !== `${keeper} ★,${dupe}`) throw new Error(`the group draws ${drawn}; the engine's keeper is ${keeper}`);
+    if ((await group.locator(".reason").textContent()).trim() !== wire.reason) throw new Error("the reason line is not the engine's");
+    // Keep both: offered only if the engine can record it; otherwise disabled, its reason in words.
+    const keep = group.getByRole("button", { name: "Keep both" });
+    if (await keep.isDisabled()) {
+      const why = await keep.getAttribute("title");
+      if (!why || !(await group.textContent()).includes(why)) throw new Error(`Keep both is disabled without its reason in words (title: ${why})`);
+    }
+    // Merge tags is answered either way: tags written to the keeper, or "nothing to merge".
+    const before = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
+    await group.getByRole("button", { name: "Merge tags" }).click();
+    const merged = page.locator("[data-toasts]").getByRole("status").filter({ hasText: /Merged \d+ tags? onto|Nothing to merge/ });
+    await merged.waitFor({ timeout: 4000 });
+    const said = (await merged.first().textContent()).trim();
+    const after = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
+    if (/^Merged/.test(said) ? after <= before : after !== before) throw new Error(`"${said}", but the keeper went from ${before} to ${after} tags`);
+    // Move duplicate to Trash, by keyboard: the question, then only the duplicate leaves.
+    await group.getByRole("button", { name: "Move duplicate to Trash" }).focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Remove the duplicate from the library?" });
+    await dialog.waitFor({ timeout: 4000 });
+    if (!(await dialog.textContent()).includes(dupe) || !(await dialog.textContent()).includes(`${keeper} stays`)) throw new Error("the question does not name the duplicate and the keeper");
+    await afterFeed(() => dialog.getByRole("button", { name: "Remove", exact: true }).click());
+    await until("no group is left to review", () => document.querySelector('[data-screen="duplicates"]')?.textContent?.includes("No duplicates left to review."));
+    const live = (await api("GET", "/v1/library/assets?limit=500")).assets.map((a) => a.name);
+    if (live.includes(dupe) || !live.includes(keeper)) throw new Error("the wrong member left the library");
+    if (await badge("Duplicates")) throw new Error("the Duplicates row still shows a count");
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: `Removed ${dupe}` });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await page.locator('[data-screen="duplicates"] article[data-group]').first().waitFor({ timeout: 4000 });
+    return `${keeper} ★ + ${dupe} · "${said.slice(0, 50)}" · removed ${dupe} (asked first) · Undo restored the group`;
   });
 
   // ---- Collections (plan P7 Screens A, item 3; UI-SPEC §6) ----
@@ -1107,12 +1223,14 @@ export async function runApp({ ROOT, WEB }) {
     return `${loose.name}: modal (count, Recycle Bin, path) → Esc → confirmed → ${path.relative(sandbox, binned[0])}`;
   });
 
-  if (setupError) report.notRun("the page reached the desktop seam only where a check expected it", setupError);
+  if (setupError) report.notRun("the page reached the desktop seam only where a check expected it, and the app refused every time", setupError);
   else {
-    await report.check("the page reached the desktop seam only where a check expected it", async () => {
-      const stray = fenced.filter((p) => !expected.includes(p));
-      if (stray.length) throw new Error(`fenced, and not expected by any check: ${[...new Set(stray)].join(", ")}`);
-      return `${fenced.length} request(s) answered by the gate, none sent to the app`;
+    await report.check("the page reached the desktop seam only where a check expected it, and the app refused every time", async () => {
+      const acted = fenced.filter((r) => r.status !== 503);
+      if (acted.length) throw new Error(`the app ANSWERED a desktop request instead of refusing it — something opened on this machine: ${acted.map((r) => `${r.pathname} ${r.status}`).join(", ")}`);
+      const stray = fenced.filter((r) => !expected.includes(r.pathname));
+      if (stray.length) throw new Error(`asked of the desktop, and not expected by any check: ${[...new Set(stray.map((r) => r.pathname))].join(", ")}`);
+      return `${fenced.length} request(s), each refused by the app with 503`;
     });
   }
 

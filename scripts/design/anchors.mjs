@@ -369,6 +369,78 @@ const identify = {
   "staging.tab": library["staging.tab"],
 };
 
+// Duplicates, as the prototype opens it: one group — the keeper (Rock_Mossy_03) and its
+// duplicate (Rock_Mossy_L) side by side — and the three decisions under them.
+const DUPLICATES = '[data-screen-label="Duplicate review"]';
+const DUPLICATES_LINE = "Near-duplicates found across packs. Nothing is ever auto-deleted — you decide.";
+const inDuplicates = (text, up = 0) => ({ text, within: DUPLICATES, ...(up ? { up } : {}) });
+const keeperCard = (extra) => ({ ...inDuplicates("★ keeper", 1), ...extra });
+const duplicates = {
+  ...head(DUPLICATES, "Duplicate Review", DUPLICATES_LINE),
+  "duplicates.group": { proto: inDuplicates("Possible duplicate", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "duplicates.group.head": { proto: inDuplicates("Possible duplicate", 1), compare: ["pos", "space"] },
+  "duplicates.group.mark": { proto: { ...inDuplicates("Possible duplicate", 1), child: 0 }, compare: ["pos", "color"] },
+  "duplicates.group.title": { proto: inDuplicates("Possible duplicate"), compare: ["pos", "type", "color"] },
+  "duplicates.group.reason": { proto: { ...inDuplicates("Possible duplicate", 1), child: 2 }, compare: ["type", "color"] },
+  "duplicates.member": { proto: keeperCard(), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.member.other": { proto: inDuplicates("Rock_Mossy_L", 3), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.keeper": { proto: inDuplicates("★ keeper"), compare: ["pos", ...control] },
+  "duplicates.member.thumb": { proto: keeperCard({ child: 1 }), compare: ["box", "pos", "fill"] },
+  "duplicates.member.name": { proto: inDuplicates("Rock_Mossy_03", 1), compare: ["pos", "type", "color"] },
+  "duplicates.member.meta": { proto: { ...inDuplicates("Rock_Mossy_03", 2), child: 1 }, compare: ["pos", "type", "color"] },
+  "duplicates.keep": { proto: inDuplicates("Keep both"), compare: ["pos", ...control] },
+  "duplicates.merge": { proto: inDuplicates("Merge tags"), compare: ["pos", ...control] },
+  "duplicates.trash": { proto: inDuplicates("Move duplicate to Trash"), compare: ["pos", ...control] },
+};
+
+// Stats, as the prototype opens it (Overview): four tiles, then two rows of two sections. The
+// screen's values are all interpolated, so its parts are found by place: the body is the screen's
+// second child, and each section's first row proves the rhythm of what is above it.
+const STATS = '[data-screen-label="Stats"]';
+const statsBody = (path, extra = {}) => ({ css: `${STATS} > div:nth-child(2) > ${path}`, ...extra });
+const statsSection = (row, nth) => statsBody(`div:nth-child(${row}) > div`, { nth });
+const statsRow = (row, nth, rows, tail = "") => statsBody(`div:nth-child(${row}) > div:nth-child(${nth + 1}) > div:nth-child(2) > div${tail}`, rows);
+const words = ["pos", "type", "color"];
+const stats = {
+  "screen.head": { proto: { text: "Stats", within: STATS, up: 2 }, compare: ["box", "pos", "space"] },
+  "screen.title": { proto: { text: "Stats", within: STATS }, compare: words },
+  "screen.subtitle": { proto: { text: "Stats", within: STATS, up: 1, child: 1 }, compare: words },
+  "stats.body": { proto: { css: `${STATS} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "stats.tiles": { proto: statsBody("div:nth-child(1)"), compare: ["box", "pos", "space"] },
+  "stats.tile": { proto: statsBody("div:nth-child(1) > div"), compare: ["box", "pos", "fill", "edge", "space"] },
+  "stats.tile.last": { proto: statsBody("div:nth-child(1) > div", { nth: 3 }), compare: ["box", "pos"] },
+  "stats.tile.value": { proto: statsBody("div:nth-child(1) > div > div"), compare: words },
+  "stats.tile.label": { proto: statsBody("div:nth-child(1) > div > div", { nth: 1 }), compare: words },
+  "stats.tile.sub": { proto: statsBody("div:nth-child(1) > div > div", { nth: 2 }), compare: words },
+  // SIZE BY TYPE and DISK WEIGHT BY PACK
+  "stats.types": { proto: statsSection(2, 0), compare: ["box", "pos", "fill", "edge", "space"] },
+  "stats.heading": { proto: { text: "SIZE BY TYPE", within: STATS }, compare: words },
+  "stats.type": { proto: statsRow(2, 0), compare: ["box", "pos"] },
+  "stats.type.mark": { proto: statsRow(2, 0, {}, " > div > span"), compare: ["box", "fill", "edge"] },
+  "stats.type.label": { proto: statsRow(2, 0, { nth: 1 }, " > div > span"), compare: words },
+  "stats.type.size": { proto: statsRow(2, 0, { nth: 2 }, " > div > span"), compare: ["type", "color"] },
+  "stats.type.bar": { proto: statsRow(2, 0, { nth: 1 }, " > div"), compare: ["box", "pos", "fill", "edge"] },
+  "stats.type.meta": { proto: statsRow(2, 0, { nth: 2 }, " > div"), compare: words },
+  "stats.packs": { proto: statsSection(2, 1), compare: ["box", "pos"] },
+  "stats.pack": { proto: statsRow(2, 1), compare: ["box", "pos"] },
+  "stats.pack.name": { proto: statsRow(2, 1, {}, " > div > span"), compare: words },
+  "stats.pack.count": { proto: statsRow(2, 1, { nth: 1 }, " > div > span"), compare: ["type", "color"] },
+  "stats.pack.size": { proto: statsRow(2, 1, { nth: 2 }, " > div > span"), compare: ["box", "type", "color"] },
+  "stats.pack.bar": { proto: statsRow(2, 1, { nth: 1 }, " > div"), compare: ["box", "pos", "fill", "edge"] },
+  // HEAVIEST ASSETS and INSIGHTS
+  "stats.heaviest": { proto: statsSection(3, 0), compare: ["box", "pos"] },
+  "stats.heavy": { proto: statsRow(3, 0), compare: ["box", "pos", "fill", "edge", "space"] },
+  "stats.heavy.tier": { proto: statsRow(3, 0, {}, " > span"), compare: ["pos", "type", "edge", "space"] },
+  "stats.heavy.name": { proto: statsRow(3, 0, {}, " > div > div"), compare: words },
+  "stats.heavy.desc": { proto: statsRow(3, 0, { nth: 1 }, " > div > div"), compare: ["type", "color"] },
+  "stats.heavy.stats": { proto: statsRow(3, 0, { nth: 1 }, " > span"), compare: ["type", "color"] },
+  "stats.insights": { proto: statsSection(3, 1), compare: ["box", "pos"] },
+  "stats.insight": { proto: statsRow(3, 1), compare: ["pos", "fill", "edge", "space"] },
+  "stats.insight.mark": { proto: statsRow(3, 1, {}, " > span"), compare: ["pos"] },
+  "stats.insight.text": { proto: statsRow(3, 1, { nth: 1 }, " > span"), compare: ["type", "color"] },
+  "stats.insight.action": { proto: statsRow(3, 1, { nth: 2 }, " > span"), compare: ["type"] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -390,4 +462,6 @@ export const ANCHORS = {
   "favorites+empty": favoritesEmpty,
   collections,
   identify,
+  duplicates,
+  stats,
 };

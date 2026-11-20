@@ -3,6 +3,7 @@
   import { intentFor, whyNot, type AssetActionId, type AssetIntent } from "../asset/actions";
   import type { AssetDetail, Collection, PackageRef, ProjectRef, TraitDef } from "../asset/model";
   import { chipOf, importedState, quickAddTraits, statRows, typeLabel, typeTone, userStatus } from "../asset/present";
+  import { failureLine } from "../identify/failures";
   import CollectionsPicker from "./CollectionsPicker.svelte";
   import LinkedFiles from "./LinkedFiles.svelte";
 
@@ -31,6 +32,8 @@
     onsearchtag,
     onpack,
     onexternal,
+    onretrystages,
+    retrying = false,
   }: {
     asset: AssetDetail;
     /** Every collection, to offer membership in. */
@@ -50,7 +53,14 @@
     onpack?: (pack: PackageRef) => void;
     /** A link that leaves the app was pressed: its `http(s)` URL. */
     onexternal?: (url: string) => void;
+    /** Retry this asset's failed appraisal stages. */
+    onretrystages?: () => void;
+    /** That retry has been asked for and not yet answered. */
+    retrying?: boolean;
   } = $props();
+
+  /** The appraisal stages that failed for this asset and wait on a change or a retry (ADR-0028). */
+  const failures = $derived(asset.stage_failures ?? []);
 
   const status = $derived(userStatus(asset.status));
   const unidentified = $derived(status === "unidentified");
@@ -106,6 +116,21 @@
     </header>
 
     <StatList rows={statRows(asset)} anchors={anchored ? { row: "inspector.stat", key: "inspector.stat.key", value: "inspector.stat.value" } : {}} />
+
+    {#if failures.length > 0}
+      <section aria-label="Appraisal problems" data-stage-failures>
+        <SectionHeading text="APPRAISAL PROBLEMS" />
+        <ul class="failures">
+          {#each failures as failure (failure.stage)}
+            <li data-stage={failure.stage}><Text variant="warning">{failureLine(failure)}</Text></li>
+          {/each}
+        </ul>
+        <div class="retry">
+          <Button size="xs" disabled={retrying || !onretrystages} onclick={() => onretrystages?.()}>{retrying ? "Retrying…" : "Retry"}</Button>
+          <Text variant="note">Not tried again until the file changes, or you retry.</Text>
+        </div>
+      </section>
+    {/if}
 
     <section aria-label="Traits">
       <SectionHeading text="TRAITS" textAttrs={{ "data-anchor": anchor("inspector.heading") }} />
@@ -254,5 +279,22 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: var(--space-8);
+  }
+
+  .failures {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+
+  .retry {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin-top: var(--space-8);
   }
 </style>

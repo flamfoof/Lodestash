@@ -206,9 +206,13 @@ export const MENU: readonly (AssetActionId | null)[] = [
   "trash",
 ];
 
-/** The menu's entries for `ctx`: the same menu for one asset and for many. */
-export function menuFor(ctx: ActionContext): MenuEntry[] {
-  return MENU.map((id) => {
+/**
+ * The menu's entries for `ctx`: the same menu for one asset and for many. `without` leaves
+ * actions out for a screen that does not offer them at all (Identify has no Stage: identification
+ * first) — left out, not disabled, because there is no reason to give that the person can act on.
+ */
+export function menuFor(ctx: ActionContext, without: readonly AssetActionId[] = []): MenuEntry[] {
+  return MENU.filter((id) => id === null || !without.includes(id)).map((id) => {
     if (id === null) return { separator: true };
     const def = ACTIONS[id];
     const hint = whyNot(id, ctx);

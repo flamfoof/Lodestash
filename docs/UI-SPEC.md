@@ -502,6 +502,16 @@ removed. Cards are the Library's without the stage button; the grid is one tab s
 when the pass's job is not cancellable. Not drawn: throughput and a time estimate (the engine
 reports neither), the queue-order explanation, the per-card ✦ and the identify shimmer.
 
+**Failed stages** ([ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md);
+2026-11-20). When an appraisal stage has failed for some assets — they stay in the backlog and
+are not tried again until the file changes or the person retries — a warning line under the head
+says how many assets and in which stages (`identify_progress.failed_assets`, `.stage_failures`:
+*"3 assets could not be fully appraised … — Visual search 3"*) with **Retry failed**
+(`retry_failed_stages` with `all`). Each asset's own reasons are in its inspector (§13): an
+APPRAISAL PROBLEMS section, one line per failed stage — the stage in words, what kind of failure,
+the engine's reason, how often it was tried — and **Retry** for that asset
+(`retry_failed_stages` with its id). Identify's context menu has no Stage, like its cards.
+
 ---
 
 ## 4. Packages
@@ -547,6 +557,19 @@ Actions (footer): **Keep both** (dismisses group) · **Merge tags** (union of ta
 arcane) · **Move duplicate to Trash** (danger outline; respects confirm-before-Trash §11.6).
 Empty state: ⧉ *"No duplicates left to review."* + *"Lodestash flags byte-identical and
 near-identical assets across packs. Nothing is ever deleted for you."*
+
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built as the prototype draws it — **one card per group, stacked**, every member side by side with
+the keeper marked — on `duplicate_groups` (byte-identical groups first, then near-identical ones
+that are not the same members again). **Merge tags** writes each tag the keeper lacks
+(`tag_assets`) and says "nothing to merge" when there is none; **Move duplicate to Trash** is
+`trash_assets` on the members that are not the keeper, through confirm-before-Trash, with Undo;
+**Keep both** is disabled with its reason in words until the engine has
+`dismiss_duplicate_group`, and then switches on by itself. A line above the groups says
+`n / N groups reviewed` once something was decided. **Not built: the queue layout above** — the
+280 px group list with `↑ ↓`, the header's progress bar, the §13 compare pane with its
+differ-is-gold stat table, and the `2 of 3 ›` cycle for larger groups. Pixels follow the
+prototype (ADR-0023); the queue is a design to draw there first.
 
 ---
 
@@ -613,6 +636,17 @@ Two tabs (segmented in the header): **▦ Overview** and **◉ Tag Graph**.
   Unidentified backlog (→ Identify), open dup groups (→ Duplicates), heaviest model's share of
   total tris (→ View), heaviest pack's share of disk (→ Browse), traits teaching the identifier
   (→ Vocabulary, Traits tab).
+
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+The Overview is built on `library_stats`: the four tiles, SIZE BY TYPE (grouped as the type tabs
+group `media_type`; a group with nothing in it has no row), DISK WEIGHT BY PACK, HEAVIEST ASSETS
+and INSIGHTS. A pack's line opens the **Library on that pack** (the Pack stats modal, §15, is not
+rebuilt yet); a heaviest asset opens the Library searched to its name, with it selected; an
+insight goes where it says. Insights drawn: the backlog, duplicate groups, the heaviest pack's
+share, the traits teaching the identifier. **Not drawn:** "heaviest model's share of total tris"
+(`library_stats` does not answer which model has the most triangles) and a heaviest asset's
+description (its summary carries none). **The header has no Overview / Tag Graph toggle yet:**
+§8.2 is not built, and the toggle arrives with it.
 
 ### 8.2 Tag Graph
 Full-bleed force-directed canvas of the identified library: **gold tag nodes** (radius ∝ usage,

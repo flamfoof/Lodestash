@@ -28,6 +28,21 @@ export function useIdentify(services: Services, shown: () => boolean, page: () =
   const { client, cache, mutations, toasts } = services;
   const jobs = frameMutations(client);
   const backlog = opMutation(client, "identify_backlog", ["jobs"]);
+  /** Clears the failures named so the stages try again: the catalog changes, and the lane picks them up. */
+  const retryStages = opMutation(client, "retry_failed_stages", ["catalog", "jobs"]);
+  let retrying = $state(false);
+
+  /** Retry failed stages: every asset's (`null`), or these assets'. Never both, never neither. */
+  async function retry(assetIds: readonly number[] | null) {
+    if (retrying) return;
+    retrying = true;
+    try {
+      const done = await attempt(() => mutations.run(retryStages, assetIds === null ? { all: true } : { asset_ids: [...assetIds] }));
+      if (done) toasts.show(done.data.changed > 0 ? `Retrying ${done.data.changed} failed ${done.data.changed === 1 ? "stage" : "stages"} — it runs in the background` : "Nothing was waiting to be retried", { tone: done.data.changed > 0 ? "arcane" : "muted" });
+    } finally {
+      retrying = false;
+    }
+  }
 
   const progress = useResource(cache, () => (shown() ? opResource(client, "identify_progress", {}, ["catalog", "jobs"]) : null));
   const tray = useResource(cache, () => (shown() ? frameResources(client).jobs() : null));
@@ -151,6 +166,10 @@ export function useIdentify(services: Services, shown: () => boolean, page: () =
     get stop() {
       return { blocked: job?.cancellable ? undefined : "This pass cannot be stopped from here: the app does not offer to cancel it. It is bounded, and ends by itself" };
     },
+    get retrying() {
+      return retrying;
+    },
+    retry,
     start,
     answer(yes: boolean) {
       const pending = asking;
