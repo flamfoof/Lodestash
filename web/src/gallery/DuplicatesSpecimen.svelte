@@ -40,7 +40,7 @@
       groups = groups.map((g) => (g.key === group.key ? { ...g, assets: g.assets.map((a) => (a.id === g.keeper_id ? { ...a, tags: [...a.tags, ...tags.map((t) => ({ ...t, source: "manual", confidence: null }))] } : a)) } : g));
       said = tags.length === 0 ? "Nothing to merge — the keeper already has every tag" : `Merged ${tags.length} ${tags.length === 1 ? "tag" : "tags"} onto the keeper`;
     }}
-    ontrash={(group) => resolve(group, `Moved ${duplicatesOf(group)[0].name} to Trash`)}
+    ontrash={(group) => resolve(group, `Removed ${duplicatesOf(group)[0].name}`)}
   />
 </Shell>
 

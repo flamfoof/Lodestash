@@ -536,7 +536,7 @@
       <Button variant="primary" size="lg">+ Create</Button>
       <Button variant="secondary">Secondary</Button>
       <Button variant="ghost">Ghost</Button>
-      <Button variant="danger">Move duplicate to Trash</Button>
+      <Button variant="danger">Remove duplicate</Button>
       <Button variant="link">Open Identify mode →</Button>
       <Button size="sm" icon="action-copy" iconSize="10">Copy</Button>
       <Button disabled>Disabled</Button>

@@ -8,8 +8,8 @@
    * - `pick` — something to go and look at (a heaviest asset): `lead` (its tier), a bold name over
    *   a mono line, and a mono figure at the far end. The whole line is a button; its edge turns
    *   gold under the pointer.
-   * - `note` — an observation with somewhere to go (an insight): a mark in the note's colour, the
-   *   sentence, and its one action as a link in that colour.
+   * - `note` — an observation with somewhere to go (an insight): a mark in the note's colour (the
+   *   icon ladder's 16 rung, in a slot of its own — DESIGN-GUIDELINES §5), the sentence, and its one action as a link in that colour.
    * `attrs` reaches the parts by name (the contract gate marks them).
    */
   let {
@@ -57,7 +57,7 @@
   </button>
 {:else}
   <div class="inset note {tone}" data-anchor={attrs.row}>
-    <span class="mark" data-anchor={attrs.mark}>{#if icon}<Icon name={icon} size="12" box="6" bleed />{/if}</span>
+    <span class="mark" data-anchor={attrs.mark}>{#if icon}<Icon name={icon} size="16" />{/if}</span>
     <span class="sentence" data-anchor={attrs.text}>{@render children?.()}</span>
     {#if action}<button type="button" class="go" onclick={action.onclick} data-anchor={attrs.action}>{action.label}</button>{/if}
   </div>

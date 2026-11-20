@@ -12,7 +12,7 @@
 
   /**
    * Duplicates on the engine (UI-SPEC §5, §19): `duplicate_groups`, byte-identical groups first
-   * and then near-identical ones, as one queue. *Move duplicate to Trash* is `trash_assets` on the
+   * and then near-identical ones, as one queue. *Remove duplicate* is `trash_assets` on the
    * members that are not the keeper (through "ask before removing", with Undo); *Merge tags* is
    * `tag_assets` once per tag the keeper lacks. *Keep both* waits for the engine: it is disabled
    * with its reason until `dismiss_duplicate_group` is in the generated catalog (`gaps.ts`), and

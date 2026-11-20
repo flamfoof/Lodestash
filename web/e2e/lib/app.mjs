@@ -1020,7 +1020,7 @@ export async function runApp({ ROOT, WEB }) {
 
   // ---- Duplicates (plan P7 Screens A, item 5; UI-SPEC §5) ----
 
-  await behaviour("duplicates: the group names its keeper; Merge tags answers; Move duplicate to Trash — by keyboard — asks, removes the duplicate alone, and Undo brings the group back", async () => {
+  await behaviour("duplicates: the group names its keeper; Merge tags answers; Remove duplicate — by keyboard — asks, removes the duplicate alone, and Undo brings the group back", async () => {
     await goTo("Duplicates");
     const group = page.locator('[data-screen="duplicates"] article[data-group]').first();
     await group.waitFor({ timeout: 4000 });
@@ -1044,8 +1044,8 @@ export async function runApp({ ROOT, WEB }) {
     const said = (await merged.first().textContent()).trim();
     const after = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
     if (/^Merged/.test(said) ? after <= before : after !== before) throw new Error(`"${said}", but the keeper went from ${before} to ${after} tags`);
-    // Move duplicate to Trash, by keyboard: the question, then only the duplicate leaves.
-    await group.getByRole("button", { name: "Move duplicate to Trash" }).focus();
+    // Remove duplicate, by keyboard: the question, then only the duplicate leaves.
+    await group.getByRole("button", { name: "Remove duplicate" }).focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Remove the duplicate from the library?" });
     await dialog.waitFor({ timeout: 4000 });

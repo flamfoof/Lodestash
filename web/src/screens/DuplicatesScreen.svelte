@@ -10,8 +10,8 @@
    * Duplicates (UI-SPEC §5): a review queue — **nothing is ever resolved for the person**. Each
    * group is a card: why these are a group, the members side by side with the one to keep marked
    * **★ keeper** (the engine's rule: highest status, then earliest indexed), and the three
-   * decisions — **Keep both**, **Merge tags** (the duplicates' tags onto the keeper), **Move
-   * duplicate to Trash** (Remove: the file is untouched and it can be restored).
+   * decisions — **Keep both**, **Merge tags** (the duplicates' tags onto the keeper), **Remove
+   * duplicate** (ADR-0027's Remove: the file is untouched, the Trash holds it, it can be restored).
    *
    * It holds nothing: the groups are `duplicate_groups`' (a decided group leaves when the catalog
    * says so), every decision is an intent, and one the engine cannot carry out is disabled with
@@ -110,7 +110,7 @@
             <Button size="action" variant="outline-arcane" disabled={waiting} title={merge === 0 ? "The keeper already has every tag its duplicate has" : `Add ${merge} ${merge === 1 ? "tag" : "tags"} to the keeper`} onclick={() => onmerge?.(group)} data-anchor={first(i, "duplicates.merge")}>
               Merge tags
             </Button>
-            <Button size="action" variant="danger" disabled={waiting} onclick={() => ontrash?.(group)} data-anchor={first(i, "duplicates.trash")}>Move {extra === 1 ? "duplicate" : `${extra} duplicates`} to Trash</Button>
+            <Button size="action" variant="danger" disabled={waiting} onclick={() => ontrash?.(group)} data-anchor={first(i, "duplicates.trash")}>Remove {extra === 1 ? "duplicate" : `${extra} duplicates`}</Button>
           {/snippet}
         </ReviewCard>
       {/each}

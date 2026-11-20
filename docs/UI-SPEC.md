@@ -554,7 +554,8 @@ cycle the right pane (`2 of 3 ›`) — always one comparison against the keeper
 stare.
 
 Actions (footer): **Keep both** (dismisses group) · **Merge tags** (union of tags onto keeper,
-arcane) · **Move duplicate to Trash** (danger outline; respects confirm-before-Trash §11.6).
+arcane) · **Remove duplicate** (danger outline; [ADR-0027](decisions/ADR-0027-remove-and-delete.md)'s
+Remove — catalog-only, to the Trash; respects confirm-before-Trash §11.6).
 Empty state: ⧉ *"No duplicates left to review."* + *"Lodestash flags byte-identical and
 near-identical assets across packs. Nothing is ever deleted for you."*
 
@@ -562,7 +563,7 @@ near-identical assets across packs. Nothing is ever deleted for you."*
 Built as the prototype draws it — **one card per group, stacked**, every member side by side with
 the keeper marked — on `duplicate_groups` (byte-identical groups first, then near-identical ones
 that are not the same members again). **Merge tags** writes each tag the keeper lacks
-(`tag_assets`) and says "nothing to merge" when there is none; **Move duplicate to Trash** is
+(`tag_assets`) and says "nothing to merge" when there is none; **Remove duplicate** is
 `trash_assets` on the members that are not the keeper, through confirm-before-Trash, with Undo;
 **Keep both** is disabled with its reason in words until the engine has
 `dismiss_duplicate_group`, and then switches on by itself. A line above the groups says
@@ -1292,7 +1293,7 @@ browser storage (it lasts one launch).
 | Collections | `list_collections`, `create_collection`, `rename_collection`, `delete_collection`, `collection_add` / `collection_remove`; a card's **Browse →** is `query_assets` with `collection_id` |
 | Trash | `query_assets` with `trash` (each row's `delete_blocked`), `restore_assets`, `delete_asset_files` |
 | Favorites | `query_assets` with `favorites`, `set_favorite` |
-| Duplicates | `duplicate_groups` (`exact` \| `near`); *Move duplicate to Trash* is `trash_assets`, *Merge tags* is `tag_assets` per tag onto the keeper |
+| Duplicates | `duplicate_groups` (`exact` \| `near`); *Remove duplicate* is `trash_assets`, *Merge tags* is `tag_assets` per tag onto the keeper |
 | Stats overview / Tag Graph | `library_stats` / `tag_graph` |
 | View preferences (inspector width, layout, grid size, sort) | `get_ui_prefs`, `update_ui_prefs` |
 | A link that leaves the app (licence, docs) | `open_external` |
