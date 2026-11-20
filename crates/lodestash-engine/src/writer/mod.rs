@@ -1271,6 +1271,9 @@ fn writer_main(
     } else {
         None
     };
+    // The setting the watch above was last armed (or disarmed) under. Settings changes apply
+    // while the app runs (v2 spec §4.5); this one is noticed on the idle tick.
+    let mut watching = display.watch_sources;
     loop {
         if stop.load(Ordering::Relaxed) {
             break;
@@ -1356,7 +1359,8 @@ fn writer_main(
                 // A source set (or its watch flags) changed — re-arm the watch so new roots are
                 // covered and unwatched ones stop firing.
                 if source_set_changed {
-                    watch = if drain_enabled && ctx.config.read(|c| c.watch_sources) {
+                    watching = ctx.config.read(|c| c.watch_sources);
+                    watch = if drain_enabled && watching {
                         rebuild_watch(&catalog)
                     } else {
                         None
@@ -1508,11 +1512,26 @@ fn writer_main(
                 // that panics part-way still publishes the rows it had committed (it used to mark
                 // only at the end of each branch, which a panic never reached).
                 let before = Stamp::of(&catalog);
+                // **Watch library folders** was switched in Settings. It used to be read once,
+                // when this thread started, so switching it on did nothing until a restart (or a
+                // scan, which happened to re-arm the watch). Switched on, the folders are also
+                // looked at once: nobody was watching while it was off.
+                let wanted = ctx.config.read(|c| c.watch_sources);
+                let mut catch_up = false;
+                if wanted != watching {
+                    watching = wanted;
+                    watch = if wanted {
+                        rebuild_watch(&catalog)
+                    } else {
+                        None
+                    };
+                    catch_up = watch.is_some();
+                }
                 guarded("idle pass", || {
                     // Watch signal (debounced upstream): rescan every watched source with the
                     // incremental crawl. The writer is idle here by construction.
                     if let Some(w) = &watch {
-                        if w.rx.recv_timeout(std::time::Duration::ZERO).is_ok() {
+                        if w.rx.recv_timeout(std::time::Duration::ZERO).is_ok() || catch_up {
                             rescan_watched(&mut catalog, &ctx);
                         }
                     }

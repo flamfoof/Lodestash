@@ -274,7 +274,7 @@ each, the first one first.
 - [x] **`UiPrefs` gains the pager's page size; `list_projects` rows gain staged and imported counts**
 - [x] **An Identify job reports `total: 0` throughout and is labelled "Identify 1 assets"** — real
   totals, a correct plural
-- **Investigate:** with `watch_sources` on, a file dropped into a library folder was not indexed
+- [x] **Investigate:** with `watch_sources` on, a file dropped into a library folder was not indexed
   within about 25 s. Reproduce in a test with a declared time bound; fix it, or state the real
   latency contract in `INGESTION.md`
 
@@ -320,6 +320,26 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 8a — the watch-latency investigation (2026-11-21)
+
+Two tests with a declared bound (10 s; the watcher's 2 s quiet period and the writer's 1 s idle
+tick are why they cannot fit the 5 s rule) in `crates/lodestash-engine/src/tests_watch.rs`.
+
+- **A watching engine indexes a dropped file inside the bound** — about 3–4 s — every time it
+  was run. The steady state was not the defect.
+- **One defect was found and fixed:** `watch_sources` was read once, when the writer started.
+  Switched on in Settings on a running app, nothing was watched until a restart or the next scan.
+  The test failed first ("not indexed within 10s"). The writer now applies the setting on its
+  idle tick, and arming it rescans the watched libraries once.
+- **The reported 25 s is most likely not that defect but the gate's own environment**, and this
+  is an inference from the code, not a reproduction of the web agent's run: the fixture catalog
+  sets `LODESTASH_NO_PREVIEW_DRAIN=1`, which switches the watch off with the background lane, and
+  its config has `watch_sources` off. Under that environment nothing is ever watched, whatever
+  Settings says. Left as it is — the hatch is what keeps a hundred gate launches from doing
+  background work — and written down: a gate that drops a file calls `rescan_source`.
+- **The contract** is now in `INGESTION.md` ("Watching: what is promised, and when").
+- **Not built:** the periodic full reconcile DATA-MODEL §6 mentions; a rescan at start-up.
 
 ### Task 8a — the pager's page size, and a project's counts (2026-11-21)
 

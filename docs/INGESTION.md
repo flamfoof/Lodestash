@@ -264,6 +264,48 @@ to a single entry; reaching any entry means decompressing from the start. Lodest
 - **Watch** the cache root (`notify`) so newly downloaded purchases appear automatically; detect
   re-downloaded/updated packages by `.unitypackage` content hash + version.
 
+#### Watching: what is promised, and when
+
+*(As built, measured 2026-11-21; `crates/lodestash-ingest/src/watch.rs`, the writer's idle branch
+in `crates/lodestash-engine/src/writer/mod.rs`, `crates/lodestash-engine/src/tests_watch.rs`.)*
+
+With **Watch library folders** on (`watch_sources`) and a library's own watch not paused, a file
+that appears, changes or goes in that library's folder is in the catalog **a few seconds later**:
+
+1. the watcher waits until the folder has been **quiet for 2 s** — a pack landing is hundreds of
+   events, and one rescan is wanted, not hundreds;
+2. the writer looks for the signal on its **idle tick, once a second**, and only when no command
+   is waiting — a write the person asked for goes first;
+3. it then rescans every watched library incrementally (unchanged files are not re-read) and the
+   change feed says the catalog moved.
+
+On an idle app that is about **3–4 s** for one dropped file; the test bounds it at 10 s on a
+loaded machine. It is longer while files keep arriving (the quiet period restarts with each
+event) and while the writer is busy. It is a rescan signal, never a description of what changed,
+so a burst the OS dropped events from is still caught by the rescan it triggers.
+
+**When nothing is watched — each of these looks like "the file never showed up":**
+
+- `watch_sources` is off, or that library's watch is paused (`set_source_watch`). Use
+  `rescan_source`.
+- **`LODESTASH_NO_PREVIEW_DRAIN=1`** — the test and gate escape hatch — switches the watch off
+  along with the background lane. The fixture catalog's environment sets it and its config has
+  `watch_sources` off, so **the app gate never watches**: a gate that drops a file has to call
+  `rescan_source`. (This is what "not indexed within ~25 s" was, as far as the engine can
+  reproduce it: a watching engine indexed the dropped file inside the bound every time.)
+- The platform watcher could not start (no permission, too many watches): logged once, and the
+  library is rescanned by hand.
+
+**The setting applies while the app runs.** Switching `watch_sources` on arms the watch on the
+next idle tick and rescans the watched libraries once — nobody was watching while it was off —
+and switching it off disarms it. It used to be read once at start-up: switched on in Settings,
+nothing was watched until a restart, or until the next scan happened to re-arm it.
+
+Not built: the *periodic full reconcile* DATA-MODEL §6 pairs the watcher with. A change made while
+the app is closed, or while watching is off, is picked up by the next rescan of that library —
+the one switching watching on performs, or one the person asks for — not on a timer and not at
+start-up.
+
 ### Scope notes
 - **Owned-but-not-downloaded (Unity account registry) — optional, best-effort, low priority.** This
   section covers **downloaded** packages (the cache). To also list what you *own but haven't downloaded*

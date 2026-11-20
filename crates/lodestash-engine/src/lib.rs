@@ -48,3 +48,5 @@ mod tests_engine;
 mod tests_failures;
 #[cfg(test)]
 mod tests_identity;
+#[cfg(test)]
+mod tests_watch;
