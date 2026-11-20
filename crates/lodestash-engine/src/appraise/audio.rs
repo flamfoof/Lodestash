@@ -264,14 +264,29 @@ pub(super) fn tag_stage(
 /// for WAV/FLAC; formats that can't (some MP3s) report `None`, which stays "unknown" rather than
 /// paying for a full decode just to fill a stat row.
 pub fn audio_duration_ms(path: &std::path::Path) -> Option<i64> {
-    measure_audio(path).ok().flatten()
+    measure_audio(path).ok().and_then(|a| a.duration_ms)
 }
 
-/// [`audio_duration_ms`], telling "this is not a sound we can open" (`Err`) from "its length is
-/// not in its header" (`Ok(None)`). The first is a failed measurement; the second is a result.
-pub fn measure_audio(path: &std::path::Path) -> Result<Option<i64>, String> {
+/// What a clip's header says, read by the decoder that opens it anyway (DATA-MODEL §14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioFacts {
+    /// `None`: the format does not state its length up front (some MP3s).
+    pub duration_ms: Option<i64>,
+    pub sample_rate_hz: i64,
+    /// 1 mono, 2 stereo…
+    pub channels: i64,
+}
+
+/// [`audio_duration_ms`] and the rest of the header, telling "this is not a sound we can open"
+/// (`Err`) from "its length is not in its header" (`duration_ms: None`). The first is a failed
+/// measurement; the second is a result.
+pub fn measure_audio(path: &std::path::Path) -> Result<AudioFacts, String> {
     use rodio::Source;
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let dec = rodio::Decoder::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
-    Ok(dec.total_duration().map(|d| d.as_millis() as i64))
+    Ok(AudioFacts {
+        duration_ms: dec.total_duration().map(|d| d.as_millis() as i64),
+        sample_rate_hz: i64::from(dec.sample_rate()),
+        channels: i64::from(dec.channels()),
+    })
 }

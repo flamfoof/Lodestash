@@ -51,6 +51,25 @@ pub struct AssetStats {
     pub height: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_s: Option<f64>,
+    // The four below are never `null` on the wire — absent or a value — and their schema says
+    // so (`schemars(with)`): the web's own model already declares them that way.
+    /// Distinct materials a 3D model's meshes use (`0`: none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "i64")]
+    pub materials: Option<i64>,
+    /// A sound's sample rate, in hertz.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "i64")]
+    pub sample_rate_hz: Option<i64>,
+    /// A sound's channels: 1 mono, 2 stereo…
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "i64")]
+    pub channels: Option<i64>,
+    /// How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `la8`, `rgba16`, `rgb32f`… — or, for
+    /// a DDS, the container's own format name (`bc7_unorm_srgb`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    pub pixel_format: Option<String>,
 }
 
 /// Where an asset was imported (DATA-MODEL §9).

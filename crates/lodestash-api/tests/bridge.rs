@@ -480,6 +480,9 @@ async fn an_import_run_is_listed_and_undone() {
     assert_eq!(run["project_name"], "Game");
     let (_, detail) = b.get(&format!("/v1/assets/{oak}/detail")).await;
     assert_eq!(detail["imported_in"][0]["dest_path"], "Assets/Wood/oak.png");
+    // The project's row counts it.
+    let imported = |list: Value| list["projects"][0]["imported"].as_u64();
+    assert_eq!(imported(b.f.get("/v1/projects").await.1), Some(1));
 
     let (s, undone) = b
         .post(
@@ -490,6 +493,7 @@ async fn an_import_run_is_listed_and_undone() {
     assert_eq!(s, StatusCode::OK, "{undone}");
     assert_eq!(undone["changed"], 1);
     assert!(!copied.exists(), "the copy left the project");
+    assert_eq!(imported(b.f.get("/v1/projects").await.1), Some(0));
     assert!(
         b.lib.join("oak.png").exists(),
         "the library's file is untouched"

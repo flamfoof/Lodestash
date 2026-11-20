@@ -45,6 +45,10 @@ mod tests_appraise;
 #[cfg(test)]
 mod tests_engine;
 #[cfg(test)]
+mod tests_facets;
+#[cfg(test)]
 mod tests_failures;
 #[cfg(test)]
 mod tests_identity;
+#[cfg(test)]
+mod tests_watch;

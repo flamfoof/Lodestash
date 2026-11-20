@@ -95,6 +95,8 @@ json_answers!(
     ExportBatches,
     UndoneBatch,
     StageFailureList,
+    ExportJob,
+    ImportAnswer,
 );
 
 /// Who an operation is for.
@@ -287,7 +289,7 @@ operations! {
     unpack_package: POST "/v1/packages/unpack" (UnpackArgs) -> JobStatus, Agent, Job,
         "Extract a .unitypackage into the workspace so its assets become local files. \
          Long-running: returns a job id.";
-    export_asset: POST "/v1/export" (ExportArgs) -> Value, Agent, Gated,
+    export_asset: POST "/v1/export" (ExportArgs) -> ExportJob, Agent, Gated,
         "Copy assets to a folder outside the library. Returns a job that stays in state \
          'awaiting_approval' until the desktop app's owner approves it — poll get_job_status.";
     register_project: POST "/v1/projects/register" (RegisterProjectArgs) -> Value, Agent, Write,
@@ -295,7 +297,7 @@ operations! {
          returns { project_id, is_active }.";
     list_projects: GET "/v1/projects" (NoInput) -> ProjectList, Agent, Read,
         "Registered Unity editors (path, version, pipeline) and which is active.";
-    import_to_project: POST "/v1/import" (ImportRequest) -> Value, Agent, Gated,
+    import_to_project: POST "/v1/import" (ImportRequest) -> ImportAnswer, Agent, Gated,
         "Import assets — with their dependency closure — into the open Unity project. Returns a \
          job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), \
          reports assets already imported, or errors if no editor is registered.";
@@ -304,7 +306,7 @@ operations! {
          registered editor.";
     list_staged: GET "/v1/stage" (NoInput) -> Value, Agent, Read,
         "List the active project's staged assets (the shortlist before import).";
-    import_staged: POST "/v1/stage/import" (NoInput) -> Value, Agent, Gated,
+    import_staged: POST "/v1/stage/import" (NoInput) -> ImportAnswer, Agent, Gated,
         "Queue every staged asset for import into the active project. Parks on the human approval \
          gate; returns a job id.";
     get_job_status: GET "/v1/jobs/{job_id}" (JobArgs) -> JobStatus, Agent, Read,

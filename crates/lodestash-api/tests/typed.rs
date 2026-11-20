@@ -109,11 +109,13 @@ async fn the_newly_typed_answers_keep_their_fields() {
             "color",
             "dest_subfolder",
             "id",
+            "imported",
             "is_active",
             "last_seen_at",
             "name",
             "pipeline",
             "project_path",
+            "staged",
             "unity_version"
         ]
     );

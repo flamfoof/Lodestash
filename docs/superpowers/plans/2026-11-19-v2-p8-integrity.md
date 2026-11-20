@@ -206,11 +206,11 @@ parse or a cache format change) and glTF skins, which `three-d-asset` does not s
 `image` exposes the ICC profile bytes but not what they say — and a decision on whether the file's
 tag or Unity's `sRGBTexture` import setting is the answer.
 
-- [ ] Tests: each metric from a real small file; M35 on a catalog at M34 keeps every row and leaves
+- [x] Tests: each metric from a real small file; M35 on a catalog at M34 keeps every row and leaves
   the four null; an idle turn fills them for an asset indexed before; a kick does not re-measure;
   `asset_detail.stats` carries them
-- [ ] Docs: `DATA-MODEL.md` §2, §13, §14; `ENGINE-API.md` §3; the P7 API plan's item struck
-- [ ] Commit `feat(engine): four more measured facets, re-measured lazily`
+- [x] Docs: `DATA-MODEL.md` §2, §13, §14; `ENGINE-API.md` §3; the P7 API plan's item struck
+- [x] Commit `feat(engine): four more measured facets, re-measured lazily`
 
 ## Task 7 — Identify: pause, resume, throughput, estimate
 
@@ -224,6 +224,11 @@ measures but does not identify. An interrupted backlog pass is started again by 
   there is a basis: at least three assets identified over at least ten seconds of unpaused work in
   the last five minutes. `null` is "unknown"; nothing is guessed
 
+- *Added by the lead (2026-11-20) — the web already switches on these names by presence, so
+  they are fixed:* `pause_identify`, `resume_identify`, boolean `paused` on `identify_progress`.
+  Also in this task: **an identify job is `cancellable: true` and its cancel is real** (Stop —
+  the pass ends at its next asset, the job ends `cancelled`), and the job's `total` / `done` move
+  **while the pass runs**, per asset rather than per stage
 - [ ] Tests: the rate meter as a pure function of a clock; a paused engine's idle turn measures
   and embeds nothing; a kick while paused is `409`; resume clears it; a new engine on the same
   catalog is not paused; no estimate before the basis, one after
@@ -236,6 +241,7 @@ measures but does not identify. An interrupted backlog pass is started again by 
 `(kind, member_key)`; `member_key` is the group's member asset ids, sorted. A new copy joining —
 or a member leaving — is a different set, so a different group, shown again.
 
+- *(The web switches on `dismiss_duplicate_group` by presence — the name is fixed.)*
 - `dismiss_duplicate_group` — `POST /v1/duplicates/dismiss` `{kind, asset_ids}`: the ids must be
   exactly a current group (`409` otherwise — the group changed since it was shown)
 - `restore_duplicate_group` — `POST /v1/duplicates/restore` `{kind, asset_ids}`: the undo
@@ -259,16 +265,16 @@ each, the first one first.
   `503 unavailable`, as ENGINE-API says a shell-less app does. A gate run opened real folder
   dialogs on the owner's screen four times. Decide and write down whether plain `--serve` on the
   person's own profile keeps the seam. Test: the override case launches nothing
-- **`fixture-catalog` gains two or more assets with files of their own** — loose files in a
+- [x] **`fixture-catalog` gains two or more assets with files of their own** — loose files in a
   library folder inside the fixture directory — so the app gate can drive Delete end to end into
   the folder bin. The 19 prototype assets stay the default view the contract measures; the plan's
   *As built* note says how
-- **Typed answers** for `import_to_project`, `import_staged` and `export_asset` (advisories, skip
-  reasons, `job_id`)
-- **`UiPrefs` gains the pager's page size; `list_projects` rows gain staged and imported counts**
+- [x] **Typed answers** for `import_to_project`, `import_staged` and `export_asset` (advisories,
+  skip reasons, `job_id`)
+- [x] **`UiPrefs` gains the pager's page size; `list_projects` rows gain staged and imported counts**
 - [x] **An Identify job reports `total: 0` throughout and is labelled "Identify 1 assets"** — real
   totals, a correct plural
-- **Investigate:** with `watch_sources` on, a file dropped into a library folder was not indexed
+- [x] **Investigate:** with `watch_sources` on, a file dropped into a library folder was not indexed
   within about 25 s. Reproduce in a test with a declared time bound; fix it, or state the real
   latency contract in `INGESTION.md`
 
@@ -314,6 +320,117 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 6 — four more measured facets (2026-11-21)
+
+M35, as planned: `material_count`, `sample_rate_hz`, `channels`, `pixel_format` and
+`metrics_version` on `asset`; `AssetStats.materials`, `.sample_rate_hz`, `.channels`,
+`.pixel_format` on the wire, each absent when not known.
+
+- **Kept apart from `AssetMetrics`.** The four live in a new `AssetFacts`, read only by the
+  per-asset summary (`asset_summaries`), not by the library snapshot: nothing filters or sorts on
+  them yet, `AssetMetrics` stays `Copy`, and the five queries that read it by column position
+  were not touched. When a filter wants one, it joins the snapshot then.
+- **A model's materials without a second parse.** The geometry cache keeps triangles only, so
+  the count is written beside it (`<key>.mats`) by the parse that fills the cache. A cache from
+  before this costs one more parse of that model, once, in the idle lane.
+- **Narrower than the plan in one place, on purpose:** the re-measure queue lists only files on
+  this machine. An asset still inside its package is not pulled out of its archive to fill a stat
+  (that is review B3's cost, once per asset over a whole library); it joins when the pack is
+  extracted. On a library that is mostly in-pack, most assets therefore keep these four unknown
+  until then — or until their bytes change, which measures everything.
+- **`pixel_format` for a PSD is unknown** (the flattened composite is what is decoded), and for a
+  DDS it is the container's format name rather than a channel layout.
+- **The four are absent-or-a-value in the schema, never `null`.** The web's own asset model
+  already declared them as optional numbers and a string; a nullable schema type (what an
+  `Option` gives by default, as the older four have) failed `web:check` against it, so these
+  carry `schemars(with = …)`. They were never going to be sent as `null` either way.
+- **`bones` and `color_space`: not built.** `bones`: `ufbx` exposes the skin in the parse the
+  metrics stage already does (FBX would be free); `three-d-asset` exposes none for glTF, so the
+  facet would be right for one format and silent for the other — it needs a glTF skin reader, or
+  a decision that FBX-only is acceptable. `color_space`: a per-format reader (PNG
+  `sRGB`/`gAMA`/`iCCP`, JPEG ICC, DDS format suffix) and a decision on whether the file's own tag
+  or Unity's `sRGBTexture` import setting is the answer.
+
+### Task 8a — the watch-latency investigation (2026-11-21)
+
+Two tests with a declared bound (10 s; the watcher's 2 s quiet period and the writer's 1 s idle
+tick are why they cannot fit the 5 s rule) in `crates/lodestash-engine/src/tests_watch.rs`.
+
+- **A watching engine indexes a dropped file inside the bound** — about 3–4 s — every time it
+  was run. The steady state was not the defect.
+- **One defect was found and fixed:** `watch_sources` was read once, when the writer started.
+  Switched on in Settings on a running app, nothing was watched until a restart or the next scan.
+  The test failed first ("not indexed within 10s"). The writer now applies the setting on its
+  idle tick, and arming it rescans the watched libraries once.
+- **The reported 25 s is most likely not that defect but the gate's own environment**, and this
+  is an inference from the code, not a reproduction of the web agent's run: the fixture catalog
+  sets `LODESTASH_NO_PREVIEW_DRAIN=1`, which switches the watch off with the background lane, and
+  its config has `watch_sources` off. Under that environment nothing is ever watched, whatever
+  Settings says. Left as it is — the hatch is what keeps a hundred gate launches from doing
+  background work — and written down: a gate that drops a file calls `rescan_source`.
+- **The contract** is now in `INGESTION.md` ("Watching: what is promised, and when").
+- **Not built:** the periodic full reconcile DATA-MODEL §6 mentions; a rescan at start-up.
+- **A second defect, found a day later by the first test itself.** That test went green and
+  then failed about one run in five under the full suite: "not indexed within 10s". It was not
+  load. The writer answered a scan and *then* armed the watch, and the test dropped its file the
+  moment the scan was answered — between the two, where neither the crawl nor the watcher saw it.
+  A real file dropped into a library just as its scan finished had the same fate. The watch is
+  now armed before the answer, and every arming is followed by one rescan of the watched
+  libraries on the next idle tick. A new test drops the file at once, three times; the engine
+  suite then ran green twenty times in a loop.
+
+### Task 8a — the pager's page size, and a project's counts (2026-11-21)
+
+`UiPrefs.page_size` / `UiPrefsPatch.page_size`: stored in the engine's config beside the other
+view preferences, 100 until set, kept within 1–500 — the bounds of `query_assets`' `limit`, which
+is what it is passed as (the web's own pager may offer a narrower range). `ProjectInfo.staged` and
+`.imported` (`Catalog::project_counts`, one grouped query each): live assets in the project's own
+tray, and live assets with an import record for it. All three are optional in the schema and
+always sent, so shapes the web already builds still fit. `list_projects` is an agent read: its
+rows grew by two fields, nothing else about it changed.
+
+### Task 8a — typed answers for import and export (2026-11-21)
+
+The three operations answered `Value`; they now declare `ImportAnswer` (`ImportStarted` — the job
+plus `pipeline_mismatch` — or `ImportSkipped`: `job_id: null` and `imported_existing`) and
+`ExportJob` (the job with a typed `result`: `ExportResult`, with the `in_pack` / `unreachable`
+skip counts). **The bytes did not change**: the engine still builds each body with the one
+builder it had (`ImportKickoff::to_json`, `Job::to_wire`) and reads it into the declared type, so
+a body that would not fit is an `internal` error rather than a silently different answer. These
+are `Agent` operations — the names, paths and the MCP tools' inputs are untouched, and MCP does
+not publish output schemas. `get_job_status` still answers the general `JobStatus` (`result` is
+any JSON); a client that knows the job is an export reads its `result` as `ExportResult`.
+
+### Task 8a — the fixture catalog's loose files (2026-11-20)
+
+`fixture-catalog <dir> --loose-files` adds a fifth library, `Loose files`, with `Pebble_Loose.png`
+and `Chime_Loose.wav` as files of their own under `<dir>/libraries/Loose files/`. **How the 19
+stay the default view: a flag.** Without it the fixture is byte-for-byte what it was — 19 assets,
+four libraries, the same counts and first page — so every contract state the gate measures is
+unchanged; a gate run that drives Delete passes the flag and gets 21. (A separate always-present
+library would have changed `library_counts` and the sidebar under every measured state.) With the
+flag the printed JSON carries `loose: [{id, name, path}]`; a deleted file lands in
+`<dir>/config/recycle-bin`. The builder's test drives `delete_asset_files` on one of them end to
+end and finds it in that bin. **For the web agent:** `web/e2e/lib/app.mjs` has to pass the flag
+for the run that deletes; this branch does not edit `web/e2e`.
+
+### The intermittent test — an import was answered before it was queued (2026-11-20)
+
+`an_import_run_is_listed_and_undone` (`crates/lodestash-api/tests/bridge.rs`) failed one run in
+many at "a queued request". **The cause was in the engine, not the test:** `Engine::set_going`
+started a worker thread and returned, and the import's enqueue ran on that thread — so `POST
+/v1/import` answered `202` (job `queued`) before the request was in the plugin's queue, and a
+poll that followed at once found it empty. A new test asks 200 times and failed on round 0
+(`ops::tests::an_import_that_was_answered_is_in_the_queue_when_the_plugin_polls`). The enqueue —
+one read and a push — now runs before the answer; every approved job leaves `awaiting_approval`
+before `approve_job` returns; the long work (export copy, tag batch) still goes to a worker.
+Visible on the wire: the person's import kickoff says `state: "running"`, which is what it is.
+
+The **second, unnamed failure** of the first report did not show again: after the fix the whole
+suite ran green eight times in a row (two, then a loop of six). It stopped the run at the 37th
+suite, which is where the API crate's suites begin, so it was most likely this same race; that is
+an inference — its name was never captured.
 
 ### Task 8a — an Identify job counts its assets (2026-11-20)
 

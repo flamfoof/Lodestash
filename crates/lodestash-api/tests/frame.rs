@@ -193,6 +193,19 @@ async fn activating_a_project_switches_the_tray_and_only_that() {
     fr.stage(&["birch.png", "cork.png"]).await;
     assert_eq!(fr.staged().await, ["birch.png", "cork.png"]);
     let (_, before) = fr.f.get("/v1/projects").await;
+    // Each project's row counts its own tray: A's one pick, B's two; nothing is imported yet.
+    let counts = |list: &Value, id: i64| {
+        let p = list["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .unwrap()
+            .clone();
+        (p["staged"].as_u64(), p["imported"].as_u64())
+    };
+    assert_eq!(counts(&before, a), (Some(1), Some(0)), "{before}");
+    assert_eq!(counts(&before, b), (Some(2), Some(0)), "{before}");
 
     let (s, w) = fr
         .post(&format!("/v1/projects/{a}/activate"), json!({}))
@@ -286,7 +299,8 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
     let fr = Frame::new().await;
     let put = |body: Value| fr.call(Method::PUT, "/v1/ui-prefs", body);
     let defaults = json!({
-        "inspector_width": 300, "layout": "grid", "grid_size": "cozy", "sort": "default"
+        "inspector_width": 300, "layout": "grid", "grid_size": "cozy", "sort": "default",
+        "page_size": 100
     });
     let (s, prefs) = fr.get("/v1/ui-prefs").await;
     assert_eq!((s, &prefs), (StatusCode::OK, &defaults));
@@ -297,7 +311,8 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
     let (s, stored) = put(json!({ "layout": "list", "sort": "size_desc" })).await;
     assert_eq!(s, StatusCode::OK, "{stored}");
     let want = json!({
-        "inspector_width": 332, "layout": "list", "grid_size": "cozy", "sort": "size_desc"
+        "inspector_width": 332, "layout": "list", "grid_size": "cozy", "sort": "size_desc",
+        "page_size": 100
     });
     assert_eq!(stored, want, "the width written before is still there");
     assert_eq!(fr.get("/v1/ui-prefs").await.1, want);
@@ -318,11 +333,32 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
     let (_, stored) = put(json!({ "inspector_width": 1 })).await;
     assert_eq!(stored["inspector_width"], 260);
 
+    // The pager's page size: what `query_assets` takes as `limit`, within that limit's bounds.
+    let (s, stored) = put(json!({ "page_size": 75 })).await;
+    assert_eq!(s, StatusCode::OK, "{stored}");
+    assert_eq!(
+        (stored["page_size"].as_u64(), stored["layout"].as_str()),
+        (Some(75), Some("list")),
+        "only the page size moved"
+    );
+    assert_eq!(fr.f.cfg.open_config().read(|c| c.web.page_size), 75);
+    let (_, stored) = put(json!({ "page_size": 9000 })).await;
+    assert_eq!(
+        stored["page_size"], 500,
+        "clamped to the largest page there is"
+    );
+    let (_, stored) = put(json!({ "page_size": 0 })).await;
+    assert_eq!(stored["page_size"], 1);
+    let (_, stored) = put(json!({ "page_size": 75 })).await;
+    assert_eq!(stored["page_size"], 75);
+
     for bad in [
         json!({ "sort": "rating" }),
         json!({ "layout": "mosaic" }),
         json!({ "inspectorWidth": 300 }),
         json!({ "inspector_width": "wide" }),
+        json!({ "page_size": "lots" }),
+        json!({ "page_size": -5 }),
     ] {
         let (s, e) = put(bad.clone()).await;
         assert_eq!(
@@ -334,7 +370,10 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
     let (_, stored) = put(json!({})).await;
     assert_eq!(
         stored,
-        json!({ "inspector_width": 260, "layout": "list", "grid_size": "cozy", "sort": "size_desc" }),
+        json!({
+            "inspector_width": 260, "layout": "list", "grid_size": "cozy", "sort": "size_desc",
+            "page_size": 75
+        }),
         "an empty write and the refused ones changed nothing"
     );
 

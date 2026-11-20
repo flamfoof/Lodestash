@@ -421,7 +421,10 @@ fn the_migration_deletes_zero_vectors_and_requeues_their_assets() {
     c.conn
         .execute_batch("DROP TABLE asset_stage_failure; PRAGMA user_version = 33;")
         .expect("rewind");
-    c.apply_migrations().expect("migrate");
+    c.apply_migrations_up_to(34).expect("migrate");
+    c.conn
+        .execute_batch("PRAGMA user_version = 35;")
+        .expect("back to the current schema");
 
     assert!(c.embedding_of(ids[0]).expect("unread").is_none());
     assert!(flag(&c, ids[0], "embedding_dirty"));

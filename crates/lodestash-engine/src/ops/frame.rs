@@ -69,6 +69,7 @@ fn prefs_of(web: &WebPrefs) -> UiPrefs {
         layout: stored(&web.row_style),
         grid_size: stored(&web.density),
         sort: stored(&web.sort),
+        page_size: web.page_size.clamp(PAGE_SIZE_MIN, PAGE_SIZE_MAX),
     }
 }
 
@@ -195,6 +196,9 @@ impl Engine {
                 if let Some(sort) = patch.sort {
                     c.web.sort = text(sort);
                 }
+                if let Some(size) = patch.page_size {
+                    c.web.page_size = size.clamp(PAGE_SIZE_MIN, PAGE_SIZE_MAX);
+                }
                 prefs_of(&c.web)
             })
             .map_err(|e| {
@@ -261,6 +265,7 @@ mod tests {
             density: "large".into(),
             sort: "rating".into(),
             inspector_width: 9000,
+            page_size: 9000,
             ..Default::default()
         };
         assert_eq!(
@@ -270,6 +275,7 @@ mod tests {
                 layout: UiLayout::Grid,
                 grid_size: UiGridSize::Large,
                 sort: UiSort::Default,
+                page_size: PAGE_SIZE_MAX,
             }
         );
         assert_eq!(prefs_of(&WebPrefs::default()), UiPrefs::default());

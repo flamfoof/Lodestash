@@ -95,6 +95,16 @@ pub const INSPECTOR_WIDTH_MIN: u32 = 260;
 pub const INSPECTOR_WIDTH_MAX: u32 = 520;
 pub const INSPECTOR_WIDTH_DEFAULT: u32 = 300;
 
+/// The pager's page size: the bounds of `query_assets`' `limit`, and what it is when never set
+/// (that operation's own default).
+pub const PAGE_SIZE_MIN: u32 = 1;
+pub const PAGE_SIZE_MAX: u32 = 500;
+pub const PAGE_SIZE_DEFAULT: u32 = 100;
+
+fn page_size_default() -> u32 {
+    PAGE_SIZE_DEFAULT
+}
+
 /// The window's view preferences, kept by the engine: the window's origin has a new port on
 /// every launch, and browser storage is per origin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -104,6 +114,11 @@ pub struct UiPrefs {
     pub layout: UiLayout,
     pub grid_size: UiGridSize,
     pub sort: UiSort,
+    /// The pager's page size — what the Library passes as `query_assets`' `limit`: 1–500,
+    /// 100 until the person changes it. (Optional in the schema so a shape built before it
+    /// existed still fits; always sent.)
+    #[serde(default = "page_size_default")]
+    pub page_size: u32,
 }
 
 impl Default for UiPrefs {
@@ -113,6 +128,7 @@ impl Default for UiPrefs {
             layout: UiLayout::default(),
             grid_size: UiGridSize::default(),
             sort: UiSort::default(),
+            page_size: PAGE_SIZE_DEFAULT,
         }
     }
 }
@@ -127,6 +143,8 @@ pub struct UiPrefsPatch {
     pub layout: Option<UiLayout>,
     pub grid_size: Option<UiGridSize>,
     pub sort: Option<UiSort>,
+    /// Assets per page; stored within 1–500 whatever is sent.
+    pub page_size: Option<u32>,
 }
 
 // ---------------------------------------------------------------------------------------------
