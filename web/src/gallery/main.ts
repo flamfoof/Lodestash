@@ -4,6 +4,7 @@ import CollectionsSpecimen from "./CollectionsSpecimen.svelte";
 import DuplicatesSpecimen from "./DuplicatesSpecimen.svelte";
 import Gallery from "./Gallery.svelte";
 import LibrarySpecimen from "./LibrarySpecimen.svelte";
+import PackagesSpecimen from "./PackagesSpecimen.svelte";
 import ShellSpecimen from "./ShellSpecimen.svelte";
 import StatsSpecimen from "./StatsSpecimen.svelte";
 import TrashSpecimen from "./TrashSpecimen.svelte";
@@ -65,6 +66,9 @@ function page() {
   if (location.hash === "#duplicates") return mount(DuplicatesSpecimen, { target: target! });
   // contract state `stats`: the Overview
   if (location.hash === "#stats") return mount(StatsSpecimen, { target: target! });
+  // contract state `packages`: the prototype's eight packs by publisher; and none at all
+  if (location.hash === "#packages") return mount(PackagesSpecimen, { target: target! });
+  if (location.hash === "#packages-empty") return mount(PackagesSpecimen, { target: target!, props: { empty: true } });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

@@ -19,6 +19,7 @@
 //   - Unidentified assets carry no tags. The tags the prototype applies when one is identified
 //     are in PENDING_TAGS, for the Identify screen's specimen.
 
+import type { PackageRow } from "../api/generated";
 import type { ShellData } from "../app/shell";
 import type {
   AssetDetail,
@@ -305,6 +306,35 @@ function build(row: Row): AssetDetail {
 /** The 19 assets, in the prototype's order. A detail is a summary, so the grid takes these too. */
 export const ASSETS: AssetDetail[] = ROWS.map(build);
 
+/**
+ * The packs as `package_overview` answers them, summed from the assets above — publisher being the
+ * library's name, as the prototype's Packages screen groups them. Every archive is present and
+ * extracted, and nothing is pinned or kept: the prototype's fresh page.
+ */
+export const PACKAGE_ROWS: PackageRow[] = Object.values(PACKS).map((p) => {
+  const of = ASSETS.filter((a) => a.package?.id === p.id);
+  const sum = (list: readonly AssetDetail[], f: (a: AssetDetail) => number) => list.reduce((n, a) => n + f(a), 0);
+  const types = [...new Set(of.map((a) => a.media_type))];
+  return {
+    id: p.id,
+    name: p.name,
+    publisher: LIBRARIES.find((l) => l.id === p.library)?.name ?? "Unknown publisher",
+    category: null,
+    count: of.length,
+    unidentified: of.filter((a) => a.status === "discovered" || a.status === "indexed").length,
+    bytes: sum(of, (a) => a.size_bytes),
+    triangles: sum(of, (a) => a.stats.tris ?? 0),
+    by_type: types.map((media_type) => {
+      const t = of.filter((a) => a.media_type === media_type);
+      return { media_type, count: t.length, bytes: sum(t, (a) => a.size_bytes), triangles: sum(t, (a) => a.stats.tris ?? 0), duration_ms: sum(t, (a) => (a.stats.duration_s ?? 0) * 1000) };
+    }),
+    pinned: false,
+    keep_cached: false,
+    package_path: `C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/${p.name}.unitypackage`,
+    archive_present: true,
+    extracted: true,
+  };
+});
 /** The band Quick Look's waveform is drawn in, in px: the prototype states bar heights in px. */
 const WAVE_BAND = 130;
 

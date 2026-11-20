@@ -42,6 +42,8 @@ const WHY = {
   wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
   keepBoth:
     "the engine in this tree has no dismiss_duplicate_group, so Keep both is disabled and its reason is written under the buttons — one more line in the group's card. When the operation is in generated.ts the line goes, and this entry fails the gate until it is removed",
+  publisher:
+    "the fixture catalog's packs carry no publisher (fixture-catalog.rs registers each with none), so package_overview names every one 'Unknown publisher' and the eight are one card; the prototype groups them under four. The first card is taller, and there is no second",
   inPack:
     "the fixture catalog has no asset with a file of its own — all 19 are pack members, extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7)",
 };
@@ -95,6 +97,10 @@ const REAL_DATA = {
   duplicates: {
     "duplicates.group": { ignore: ["h"], why: WHY.keepBoth },
   },
+  packages: {
+    "packages.group": { ignore: ["h"], why: WHY.publisher },
+    "packages.group.second": { absent: true, why: WHY.publisher },
+  },
   trash: {
     "trash.delete": { absent: true, why: WHY.inPack },
     // Restore sits left of whatever ends the row: the reason is not the button's width.
@@ -103,7 +109,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -359,6 +365,11 @@ export async function runApp({ ROOT, WEB }) {
     }
     const starred = (await api("GET", "/v1/library/assets?favorites=true&limit=500")).assets.map((a) => a.id);
     if (starred.length) await api("POST", "/v1/assets/favorite", { asset_ids: starred, on: false });
+    // Packs a check pinned or kept: a new profile has neither.
+    for (const p of (await api("GET", "/v1/packages/overview")).packages) {
+      if (p.pinned) await api("PUT", `/v1/packages/${p.id}/pinned`, { pinned: false });
+      if (p.keep_cached) await api("PUT", `/v1/packages/${p.id}/keep-cached`, { keep: false });
+    }
     const removed = (await api("GET", "/v1/library/assets?trash=true&limit=500")).assets.map((a) => a.id);
     if (removed.length) await api("POST", "/v1/assets/restore", { asset_ids: removed });
     await page.evaluate(() => localStorage.clear());
@@ -481,6 +492,14 @@ export async function runApp({ ROOT, WEB }) {
       reach: async () => {
         await goTo("Collections");
         await page.locator(q("collection.second")).waitFor({ timeout: 4000 });
+      },
+    },
+    // ---- the last screens (plan P7 Screens B) ----
+    {
+      state: "packages",
+      reach: async () => {
+        await goTo("Packages");
+        await page.locator(q("packages.pack.browse")).waitFor({ timeout: 4000 });
       },
     },
   ];
@@ -1223,6 +1242,79 @@ export async function runApp({ ROOT, WEB }) {
     return `${loose.name}: modal (count, Recycle Bin, path) → Esc → confirmed → ${path.relative(sandbox, binned[0])}`;
   });
 
+  // ---- Packages (plan P7 Screens B, item 1; UI-SPEC §4, §15) ----
+
+  const packLine = (name) => page.locator('[data-screen="packages"] li[data-pack]').filter({ has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });
+
+  await behaviour("packages: grouped by publisher with the engine's counts; ◉ Stats shows the pack's figures and folders, Escape returns focus; Browse — by keyboard — opens the Library on that pack", async () => {
+    await goTo("Packages");
+    const wire = (await api("GET", "/v1/packages/overview")).packages;
+    await page.locator(q("packages.pack")).waitFor({ timeout: 4000 });
+    const groups = await page.locator('[data-screen="packages"] section[aria-label]').evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+    const publishers = [...new Set(wire.map((p) => p.publisher))];
+    if (groups.join() !== publishers.join()) throw new Error(`the cards are ${groups}; the engine's publishers are ${publishers}`);
+    for (const p of wire) {
+      const figures = await packLine(p.name).locator(".figure").allTextContents();
+      if (figures[0] !== String(p.count)) throw new Error(`${p.name} reads ${figures[0]} assets; the engine counts ${p.count}`);
+      if (!/\d/.test(figures[1] ?? "")) throw new Error(`${p.name} draws no size`);
+      const unid = await packLine(p.name).getByText(/\d+ unid$/).count();
+      if ((p.unidentified > 0) !== (unid === 1)) throw new Error(`${p.name}: ${p.unidentified} unidentified, pill drawn ${unid}`);
+    }
+    // ◉ Stats: the pack's tiles and its folders, as package_tree answers them.
+    const first = wire[0];
+    const opener = packLine(first.name).getByRole("button", { name: `Stats of ${first.name}` });
+    await opener.click();
+    const modal = page.locator(`[data-pack-stats="${first.id}"]`);
+    await modal.waitFor({ timeout: 4000 });
+    if (!new RegExp(`${first.count}\\s*assets`).test(await modal.textContent())) throw new Error("the modal's tiles do not count the pack's assets");
+    const tree = (await api("GET", `/v1/packages/${first.id}/tree`)).folders.filter((f) => f.depth === 1).map((f) => f.name);
+    if (tree.length) {
+      await modal.locator("[data-pack-tree]").waitFor({ timeout: 4000 });
+      const drawn = await modal.locator("[data-folder]").evaluateAll((els) => els.map((el) => el.getAttribute("data-folder")).filter((p) => !p.includes("/")));
+      if (drawn.join() !== tree.join()) throw new Error(`the tree draws ${drawn}; package_tree answers ${tree}`);
+    } else await modal.getByText("No folders").waitFor({ timeout: 4000 });
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await opener.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ◉ Stats");
+    // Browse →, by keyboard: the Library on that pack.
+    await packLine(first.name).getByRole("button", { name: `Browse ${first.name}` }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const want = `${first.count} ${first.count === 1 ? "asset" : "assets"} · ${first.name}`;
+    await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
+    return `${groups.length} publisher(s), ${wire.length} packs counted · ${first.name}: tiles, ${tree.length} top folder(s), Esc → ◉ Stats · Browse (Enter) → "${want}"`;
+  });
+
+  await behaviour("packages: Add to Library and Keep cached are written and read back; Retarget… asks the desktop for the archive and is refused, saying so", async () => {
+    await goTo("Packages");
+    const first = (await api("GET", "/v1/packages/overview")).packages[0];
+    await packLine(first.name).getByRole("button", { name: `Stats of ${first.name}` }).click();
+    const modal = page.locator(`[data-pack-stats="${first.id}"]`);
+    await modal.waitFor({ timeout: 4000 });
+    for (const [title, field] of [["Add to Library", "pinned"], ["Keep cached", "keep_cached"]]) {
+      const toggle = modal.getByRole("switch", { name: title });
+      await afterFeed(() => toggle.click());
+      await modal.locator(`[aria-labelledby="${field === "pinned" ? "pack-pin" : "pack-keep"}-${first.id}"][aria-checked="true"]`).waitFor({ timeout: 4000 });
+      const stored = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.id === first.id)[field];
+      if (stored !== true) throw new Error(`${title}: the engine stored ${stored}`);
+      await afterFeed(() => toggle.click());
+      if ((await api("GET", "/v1/packages/overview")).packages.find((p) => p.id === first.id)[field] !== false) throw new Error(`${title} did not come off`);
+    }
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached", timeout: 4000 });
+    // Retarget… is offered where the archive is gone (every pack of the fixture: no archive is written).
+    const missing = (await api("GET", "/v1/packages/overview")).packages.find((p) => !p.archive_present);
+    if (!missing) return "pinned and kept, both read back; no pack has a missing archive, so Retarget… is not offered";
+    expected.push("/v1/system/pick-file"); // 503: a window-less app under an override has no desktop
+    const asked = fenced.length;
+    await packLine(missing.name).getByRole("button", { name: `Retarget ${missing.name}` }).click();
+    const toast = page.locator("[data-toasts]").getByRole("alert");
+    await toast.waitFor({ timeout: 4000 });
+    const made = fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join();
+    if (made !== "/v1/system/pick-file 503") throw new Error(`Retarget asked the desktop for: ${made}`);
+    if (await page.getByRole("dialog", { name: "Point the pack at this archive?" }).count()) throw new Error("the retarget question opened without an archive chosen");
+    return `pinned and kept, both read back · Retarget… → pick-file 503 → "${(await toast.first().textContent()).trim().slice(0, 70)}"`;
+  });
   if (setupError) report.notRun("the page reached the desktop seam only where a check expected it, and the app refused every time", setupError);
   else {
     await report.check("the page reached the desktop seam only where a check expected it, and the app refused every time", async () => {

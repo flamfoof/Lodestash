@@ -537,6 +537,16 @@ per-pack Extract through the pending-package flow, the batch tick/queue describe
 for packs extracted this session — the `N assets` / `N unid` counts and **Browse →**. The `N unid` pill, ◉ Stats, and Browse→ need
 catalog `package` rows — they land with the P2 Packages model.)*
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md).)*
+Built on `package_overview`: a card per publisher, a line per pack with the `N unid` pill, its
+count and its size, **◉ Stats** and **Browse →** (the Library on that pack). A pack whose archive
+is gone says *archive missing* and offers **Retarget…** on its line (§15); one never unpacked whose
+archive is there offers **Extract** (`unpack_package`, a job in the tray). **◉ Stats** opens §15's
+modal: the four tiles, CONTENTS, the pack's folders (`package_tree`, collapsible), and the **Add to
+Library** (`pinned`) and **Keep cached** switches. Not built: the tick boxes and the **▶ Extract
+selected (N)** queue, TAGS IN THIS PACK and HEAVIEST IN PACK in the modal, and the licence /
+exported meta line.
+
 ---
 
 ## 5. Duplicates

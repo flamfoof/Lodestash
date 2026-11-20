@@ -441,6 +441,32 @@ const stats = {
   "stats.insight.action": { proto: statsRow(3, 1, { nth: 2 }, " > span"), compare: ["type"] },
 };
 
+// ---- the last screens (plan P7 Screens B) ----
+
+// Packages, as the prototype opens it: a card per publisher (a raised head — ▤, the name, how many
+// assets — over a line per pack: name, the amber `N unid` pill when there are any, the count,
+// ◉ Stats, Browse →). The first card carries the positions; the second proves the rhythm; the
+// first pill is POLYGON City's, in the third card.
+const PACKAGES = '[data-screen-label="Packages"]';
+const PACKAGES_LINE = "Everything you own, by publisher → pack. Browse a pack to see just its contents.";
+const inPackages = (text, up = 0) => ({ text, within: PACKAGES, ...(up ? { up } : {}) });
+const packages = {
+  ...head(PACKAGES, "Packages", PACKAGES_LINE),
+  "packages.list": { proto: { css: `${PACKAGES} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "packages.group": { proto: inPackages("Synty", 3), compare: ["box", "pos", "fill", "edge"] },
+  "packages.group.head": { proto: inPackages("Synty", 2), compare: ["box", "pos", "fill", "space"] },
+  "packages.group.mark": { proto: { ...inPackages("Synty", 2), child: 0 }, compare: ["pos", "color"] },
+  "packages.group.name": { proto: inPackages("Synty"), compare: ["type", "color"] },
+  "packages.group.count": { proto: { ...inPackages("Synty", 2), child: 2 }, compare: ["type", "color"] },
+  "packages.group.second": { proto: inPackages("Human3", 3), compare: ["box", "pos"] },
+  "packages.pack": { proto: inPackages("Forest Pack", 2), compare: ["box", "pos", "space"] },
+  "packages.pack.name": { proto: inPackages("Forest Pack"), compare: ["type", "color"] },
+  "packages.pack.count": { proto: { ...inPackages("Forest Pack", 2), child: 1 }, compare: ["type", "color"] },
+  "packages.pack.stats": { proto: inPackages("◉ Stats"), compare: ["pos", ...control] },
+  "packages.pack.browse": { proto: inPackages("Browse →"), compare: ["pos", ...control] },
+  "packages.unid": { proto: inPackages("unid"), compare: ["box", "type", "color", "edge", "space"] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -464,4 +490,5 @@ export const ANCHORS = {
   identify,
   duplicates,
   stats,
+  packages,
 };

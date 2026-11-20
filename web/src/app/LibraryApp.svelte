@@ -25,6 +25,7 @@
   import DuplicatesApp from "./DuplicatesApp.svelte";
   import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
+  import PackagesApp from "./PackagesApp.svelte";
   import { keymap } from "./keymap.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import type { Services } from "./services.svelte";
@@ -510,6 +511,17 @@
         navigate("library");
         selection.moveTo(asset.id);
       }}
+    />
+  {:else if route === "packages"}
+    <PackagesApp
+      {services}
+      onbrowse={(p) => {
+        // The Library on that pack, every other constraint cleared — the pack's own Browse →.
+        clearFilters();
+        pack = { id: p.id, name: p.name };
+        navigate("library");
+      }}
+      onunity={() => navigate("unity")}
     />
   {:else if route === "trash"}
     <TrashApp {services} ondelete={(targets) => deletion?.ask(targets)} />

@@ -370,6 +370,8 @@
   --stat-tile-min: 170px; /* a Stats tile's minimum width in its row */
   --stats-size-w: 62px; /* the size column of a pack's line on the Stats screen */
   --member-w: 200px; /* one side of a duplicate comparison, inside its hairline */
+  --pack-tree-max-h: 240px; /* Pack stats: the folder tree scrolls past this (app-drawn; not in the prototype) */
+  --line-count-w: 24px; /* a group line's count column: three mono figures (Packages) */
   --empty-mark: 38px; /* the tilted frame of a screen-sized empty state, inside its 2 px edge */
   /* A list row's rings are drawn inside it: the list frame clips what is outside a row, so the
      prototype's outer selection ring shows only above and below. Focus has no prototype at all. */

@@ -14,7 +14,7 @@
     | "gold-line"
     | "quiet-danger"
     | "favorite";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "xl" | "hero" | "card" | "card-wide" | "action";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "xl" | "hero" | "card" | "card-wide" | "action";
 </script>
 
 <script lang="ts">
@@ -39,7 +39,8 @@
    * `card` is the size of a button at the foot of a card (5/12 px, 12 px type, a 5 px corner) and
    * `card-wide` the same taking the row's remaining width, its label centred.
    * `bar` is the size of a button in that bar (2/10 px, the bar's 12 px type, a 4 px corner);
-   * `row` the size of one at the end of a table row (2/12 px, 11 px type, a 4 px corner).
+   * `row` the size of one at the end of a table row (2/12 px, 11 px type, a 4 px corner);
+   * `line` the size of one at the end of a group's line (Packages: 2/10 px, 11 px type, 4 px).
    * `md` is the toolbar size (5/11 px padding, 12 px type); `xs` the on-thumbnail size (2/8, 11 px);
    * `sm` the settings-row size (2/9, 10 px); `lg` the screen-header size (7/16, 13 px); `pill` the
    * rounded "⤢ full size" on a preview (4/12, 11 px); `block` / `block-sm` fill their column (8 px
@@ -202,6 +203,12 @@
 
   .row {
     padding: var(--space-2) var(--space-12);
+    font-size: var(--fs-11);
+    border-radius: var(--r-4);
+  }
+
+  .line {
+    padding: var(--space-2) var(--space-10);
     font-size: var(--fs-11);
     border-radius: var(--r-4);
   }

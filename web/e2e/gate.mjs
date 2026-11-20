@@ -96,6 +96,8 @@ const PAGES = [
   screen("identify", "#identify", "identify"),
   screen("duplicates", "#duplicates", "duplicates"),
   screen("stats", "#stats", "stats"),
+  // The last screens (plan P7 Screens B).
+  screen("packages", "#packages", "packages"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */
