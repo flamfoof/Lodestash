@@ -905,6 +905,8 @@ export async function runApp({ ROOT, WEB }) {
     const refused = page.locator("#collection-create-error");
     await refused.waitFor({ timeout: 4000 });
     const why = (await refused.textContent()).trim();
+    // Said once, where it was typed — not also as a toast.
+    if (await page.locator("[data-toasts]").getByRole("alert").count()) throw new Error("the refused name is also a toast");
     if ((await collectionNames()).length !== 3) throw new Error(`a refused name made a collection: ${await collectionNames()}`);
     // Rename in place: the name is a button; F2 starts, Enter commits, focus returns to the name.
     const name = collectionCard("Gate picks").getByRole("button", { name: "Gate picks", exact: true });

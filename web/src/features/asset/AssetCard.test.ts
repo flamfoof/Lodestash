@@ -93,6 +93,9 @@ describe("AssetCard", () => {
     expect(card(2).querySelector('[aria-label="Remove from Favorites"]')?.getAttribute("aria-pressed")).toBe("true");
     expect([...card(2).querySelectorAll("button")].some((b) => text(b) === "✓ staged")).toBe(true);
     expect(card(1).querySelector('[aria-label="Add to Favorites"]')?.getAttribute("aria-pressed")).toBe("false");
+    // On and off differ by shape, not by colour alone: a filled star and an outlined one.
+    const star = (id: number) => card(id).querySelector('[aria-label$="Favorites"] use')?.getAttribute("href");
+    expect([star(2), star(1)]).toEqual(["/icons.svg#ls-favorite-on", "/icons.svg#ls-nav-favorites"]);
   });
 
   it("the lead is selected; so is a picked card", () => {

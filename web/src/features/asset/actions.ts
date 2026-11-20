@@ -103,6 +103,8 @@ export const ACTIONS: Record<AssetActionId, ActionDef> = {
     label: (ctx) => (every(ctx, "favorite") ? "Remove from Favorites" : "Add to Favorites"),
     icon: "nav-favorites",
     shortcut: "F",
+    // On and off differ by shape as well as colour (the filled star): colour alone says nothing
+    // to someone who cannot tell gold from slate. The card and the row draw `favorite-on`.
     on: (ctx) => !every(ctx, "favorite"),
   },
   stage: {

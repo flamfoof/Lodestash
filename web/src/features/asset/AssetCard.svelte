@@ -115,7 +115,7 @@
   {#snippet topEnd()}
     <IconButton
       variant="tile"
-      icon="nav-favorites"
+      icon={asset.favorite ? "favorite-on" : "nav-favorites"}
       iconSize="10"
       label={asset.favorite ? "Remove from Favorites" : "Add to Favorites"}
       pressed={asset.favorite}

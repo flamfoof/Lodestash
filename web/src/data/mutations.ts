@@ -74,6 +74,16 @@ function asApiError(e: unknown): ApiError {
   return new ApiError("internal", e instanceof Error ? e.message : String(e), 0, "client");
 }
 
+export interface RunOptions {
+  signal?: AbortSignal;
+  /**
+   * Error codes this call shows beside the control that sent it (a taken name under its field).
+   * Such a failure is still thrown, but is not also reported to the sink — the global policy for
+   * the code is unchanged; this one call site has said it handles it.
+   */
+  inline?: readonly string[];
+}
+
 export interface MutationsOptions {
   /** Where toast and blocking failures go — the same sink as the cache's. */
   report?(error: ApiError): void;
@@ -115,8 +125,8 @@ export class Mutations {
   }
 
   /** Perform `spec` with `input`; resolves once the resources it invalidated have re-read. */
-  async run<I, O>(spec: MutationSpec<I, O>, input: I, options: { signal?: AbortSignal } = {}): Promise<Outcome<O>> {
-    const answer = await this.#send(() => spec.send(input, options.signal ?? new AbortController().signal));
+  async run<I, O>(spec: MutationSpec<I, O>, input: I, options: RunOptions = {}): Promise<Outcome<O>> {
+    const answer = await this.#send(() => spec.send(input, options.signal ?? new AbortController().signal), options.inline);
     const opId = written(answer.data).op_id ?? null;
     const gen = written(answer.data).gen ?? answer.gen ?? null;
     if (opId !== null) {
@@ -163,12 +173,13 @@ export class Mutations {
     this.#changed();
   }
 
-  async #send<O>(send: () => Promise<Answer<O>>): Promise<Answer<O>> {
+  async #send<O>(send: () => Promise<Answer<O>>, inline: readonly string[] = []): Promise<Answer<O>> {
     try {
       return await send();
     } catch (e) {
       const error = asApiError(e);
-      if (error.policy === "toast" || error.policy === "blocking") this.#report(error);
+      // The caller has a place for this refusal: it is thrown to it and said there, once.
+      if (!inline.includes(error.code) && (error.policy === "toast" || error.policy === "blocking")) this.#report(error);
       throw error;
     }
   }

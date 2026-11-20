@@ -121,7 +121,7 @@
     <Button
       variant="favorite"
       size="xs"
-      icon="nav-favorites"
+      icon={asset.favorite ? "favorite-on" : "nav-favorites"}
       iconBox="12"
       active={asset.favorite}
       aria-pressed={asset.favorite}

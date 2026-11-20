@@ -302,7 +302,7 @@
       <MiniWave unknown />
       <Button size="xs" onMedia data-anchor="card.stage">+ stage</Button>
       <IconButton variant="tile" icon="nav-favorites" iconSize="10" label="Favorite" pressed={false} data-anchor="card.favorite" />
-      <IconButton variant="tile" icon="nav-favorites" iconSize="10" label="Favorite" pressed />
+      <IconButton variant="tile" icon="favorite-on" iconSize="10" label="Favorite" pressed />
       <StatusGem status="confirmed" data-anchor="card.status" />
       <StatusGem status="identified" />
       <StatusGem status="unidentified" />
@@ -373,7 +373,7 @@
           {#snippet stats()}0:01 · 44.1 kHz{/snippet}
           {#snippet state()}<StatusLine status="identified" inline />{/snippet}
           {#snippet actions()}
-            <Button variant="favorite" size="xs" icon="nav-favorites" iconBox="12" active aria-label="Favorite" tabindex={-1} />
+            <Button variant="favorite" size="xs" icon="favorite-on" iconBox="12" active aria-label="Favorite" tabindex={-1} />
             <Button size="xs" accent="gold" active tabindex={-1}>✓ staged</Button>
           {/snippet}
         </ItemRow>
