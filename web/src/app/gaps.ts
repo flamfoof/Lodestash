@@ -11,6 +11,7 @@
 // Controls that are not asset actions (the project switcher's Connect) state their reason here
 // too, so the list of what is honestly disabled is in one file.
 
+import { OPERATIONS } from "../api/generated";
 import type { AssetActionId, Blocker } from "../features/asset/actions";
 
 export const ACTION_GAPS: Partial<Record<AssetActionId, Blocker>> = {
@@ -28,3 +29,24 @@ export const ACTION_GAPS: Partial<Record<AssetActionId, Blocker>> = {
 
 /** The project switcher's **+ Connect Unity project…**: `register_project` exists; the wizard (UI-SPEC §17) does not. */
 export const CONNECT_PROJECT_GAP = "The Connect wizard is not rebuilt yet (v2 plan P7)";
+
+/**
+ * Whether the engine in this tree has an operation — read from the generated catalog, so a
+ * control that waits for one switches on when `generated.ts` is regenerated with it, with no flag
+ * to remember to flip. The name is the operation's in `lodestash-protocol`'s `operations!`.
+ */
+export const hasOperation = (name: string): boolean => Object.hasOwn(OPERATIONS, name);
+
+/**
+ * Operations the Rust side is adding (additions only) that screens already draw controls for.
+ * Each control is disabled with its reason until its operation is in the catalog. **The names are
+ * this side's expectation**: if the engine lands one under another name, that name goes here.
+ */
+export const PENDING = {
+  identifyPause: { op: "pause_identify", why: "Pausing a pass is not available yet: the app has no operation for it — Stop ends the pass, and nothing already appraised is lost" },
+  identifyResume: { op: "resume_identify", why: "Resuming a paused pass is not available yet: the app has no operation for it" },
+  duplicateKeepBoth: { op: "dismiss_duplicate_group", why: "Keep both is not available yet: the app has nowhere to record that a group was reviewed, so it would come back on the next read" },
+} as const;
+
+/** Why a pending control cannot run in this build — undefined once its operation exists. */
+export const pendingReason = (key: keyof typeof PENDING): string | undefined => (hasOperation(PENDING[key].op) ? undefined : PENDING[key].why);

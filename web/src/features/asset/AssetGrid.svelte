@@ -60,6 +60,7 @@
     columns,
     label = "Assets",
     anchored = false,
+    stageable = true,
     onintent,
     onmenu,
     onpack,
@@ -77,6 +78,8 @@
     label?: string;
     /** Mark the grid (or the list) and its first cells for the contract gate. */
     anchored?: boolean;
+    /** Whether cards offer their stage button. */
+    stageable?: boolean;
     onintent?: (intent: AssetIntent) => void;
     /** Open the context menu for `asset`: at the pointer (`event`) or at the card (`anchor`). */
     onmenu?: (asset: AssetSummary, at: { event?: MouseEvent; anchor?: HTMLElement }) => void;
@@ -298,6 +301,7 @@
         {traits}
         {thresholds}
         anchored={anchored && i === 0}
+        {stageable}
         onopen={(event) => open(asset, event)}
         onpick={() => selection.toggle(asset.id)}
         onaction={(id) => emit(id, asset)}

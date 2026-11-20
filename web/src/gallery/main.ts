@@ -42,6 +42,8 @@ const LIBRARY: Record<string, LibraryProps> = {
   // `favorites`: the first three assets starred; `favorites+empty`: none (plan P7 Screens A)
   "#favorites": { screen: "favorites", favorites: [1, 2, 3] },
   "#favorites-empty": { screen: "favorites" },
+  // `identify`: the backlog as the prototype opens it — five Unidentified
+  "#identify": { screen: "identify" },
 };
 
 /** The Trash's pages (plan P7 Screens A): contract states `trash` and `trash+empty`. */

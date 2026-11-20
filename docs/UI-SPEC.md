@@ -489,6 +489,19 @@ dashboard you can walk away from:
 - Engine: `identify_asset` per IDENTIFICATION-AND-SEARCH §3 tiers; the run is a cancellable job
   (jobs/toasts per DESIGN-GUIDELINES §7). **Auto-identify new files** (§11.2) feeds this screen.
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built on `identify_progress` (the count, the per-library lines, the running pass),
+`identify_backlog` (all, or one library's), `identify_asset` (the inspector's ✦ Identify now, the
+context menu), `cloud_run_estimate` (asked before every run: a run that would be billed is a
+question first) and `query_assets` with `statuses: unidentified`. The **session set** is that
+page followed by the assets that were on it since the screen opened and are no longer — each read
+back by `asset_detail`, so a flipped card shows its new tags and status, and is dropped if it was
+removed. Cards are the Library's without the stage button; the grid is one tab stop.
+**What the engine cannot do yet is drawn, disabled, with its reason in words**: ⏸ Pause / ▶ Resume
+(no operation — each switches on when its operation is in the generated catalog), and **Stop**
+when the pass's job is not cancellable. Not drawn: throughput and a time estimate (the engine
+reports neither), the queue-order explanation, the per-card ✦ and the identify shimmer.
+
 ---
 
 ## 4. Packages

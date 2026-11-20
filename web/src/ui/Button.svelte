@@ -14,7 +14,7 @@
     | "gold-line"
     | "quiet-danger"
     | "favorite";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "xl" | "card" | "card-wide";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "xl" | "hero" | "card" | "card-wide";
 </script>
 
 <script lang="ts">
@@ -153,6 +153,19 @@
     flex: 1;
     justify-content: center;
     padding: var(--space-5) 0;
+  }
+
+  /* A screen's one call to action, in its head ("✦ Identify all"). */
+  .hero {
+    padding: var(--space-10) var(--space-20);
+  }
+
+  .arcane.hero {
+    box-shadow: var(--glow-arcane-12-a25);
+  }
+
+  .arcane.hero:hover:not(:disabled) {
+    box-shadow: var(--glow-arcane-18-a50);
   }
 
   /* The one action of a screen-sized empty state ("Browse Library →"). */

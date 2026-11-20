@@ -16,11 +16,13 @@
   import type { LibraryView } from "../features/library/view";
   import StagingTray from "../features/staging/StagingTray.svelte";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
+  import IdentifyScreen from "../screens/IdentifyScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
   import { Player } from "../state/player.svelte";
   import { Selection } from "../state/selection.svelte";
   import { ConfirmDialog, EmptyState, Spinner } from "../ui";
   import DeleteFlow from "./DeleteFlow.svelte";
+  import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
   import { keymap } from "./keymap.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
@@ -87,10 +89,11 @@
   const tagCounts = $derived(tagFacet(counts.data));
 
   /** The Library-family screens: the same cards, inspector, Quick Look and tray (UI-SPEC §16.2). */
-  const family = $derived(route === "library" || route === "favorites");
-  // Favorites asks one fixed question — what is starred — whatever the Library is filtered by.
+  const family = $derived(route === "library" || route === "favorites" || route === "identify");
+  // Favorites and Identify each ask one fixed question — what is starred, what is still
+  // Unidentified — whatever the Library is filtered by.
   const base = $derived(
-    route === "favorites" ? { favorites: true } : queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }),
+    route === "favorites" ? { favorites: true } : route === "identify" ? { statuses: ["unidentified"] } : queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }),
   );
   /** Names the result being paged: a cursor belongs to one query at one page size. */
   const resultKey = $derived(stableKey({ ...base, limit: perPage }));
@@ -107,7 +110,19 @@
   });
   // A result that failed has no stand-in: an older answer under a newer question would be a lie.
   const result = $derived(page.data ?? (page.error ? undefined : previous));
-  const assets = $derived(result?.assets ?? []);
+  // svelte-ignore state_referenced_locally
+  const identify = useIdentify(
+    services,
+    () => route === "identify",
+    () => (page.data ? { assets: page.data.assets, index: at.index } : null),
+  );
+  // Identify's session set: what is still Unidentified, then what was identified since it opened.
+  const assets = $derived.by(() => {
+    const listed = result?.assets ?? [];
+    if (route !== "identify") return listed;
+    const here = new Set(listed.map((a) => a.id));
+    return [...listed, ...identify.flipped.filter((a) => !here.has(a.id))];
+  });
   const pages = $derived(pageCount(result?.total ?? 0, perPage));
 
   $effect(() => {
@@ -510,6 +525,42 @@
         navigate("library");
       }}
     />
+  {:else if route === "identify"}
+    <IdentifyScreen
+      {assets}
+      progress={identify.progress}
+      starting={identify.starting}
+      paused={identify.paused}
+      pause={identify.pause}
+      resume={identify.resume}
+      stop={identify.stop}
+      {selection}
+      {project}
+      traits={traitLibrary.data?.traits ?? []}
+      {thresholds}
+      {quickLook}
+      playback={player.current}
+      peaks={wave.data?.peaks ?? null}
+      pager={{ page: at.index + 1, pages, perPage, busy: page.data === undefined }}
+      loading={result === undefined && page.error === null}
+      failure={result === undefined ? (page.error?.message ?? null) : identify.failure}
+      onretry={() => void page.refetch()}
+      onpage={step}
+      onperpage={setPerPage}
+      onintent={carryOut}
+      onquicklook={showQuickLook}
+      onseek={seek}
+      onidentifyall={() => void identify.start(null)}
+      onappraise={(lib) => void identify.start(lib)}
+      onpause={() => void identify.doPause()}
+      onresume={() => void identify.doResume()}
+      onstop={() => void identify.doStop()}
+      onbrowse={() => navigate("library")}
+      onpack={(p: PackageRef) => {
+        pack = p;
+        navigate("library");
+      }}
+    />
   {:else}
     <LibraryScreen
       {assets}
@@ -566,6 +617,15 @@
 
 <ProjectMenu {services} bind:open={switcher.open} anchor={switcher.chip} />
 <DeleteFlow bind:this={deletion} {services} />
+
+<ConfirmDialog
+  open={identify.asking !== null}
+  title="Send assets to the cloud tagger?"
+  message={identify.asking?.question ?? ""}
+  confirmLabel="Run it"
+  onconfirm={() => identify.answer(true)}
+  oncancel={() => identify.answer(false)}
+/>
 
 <ConfirmDialog
   open={removing !== null}

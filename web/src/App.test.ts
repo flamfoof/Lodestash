@@ -33,9 +33,13 @@ let server: {
   deleted: Set<number>;
   /** What `delete_asset_files` answers per asset; `deleted` unless said otherwise. */
   outcome: Map<number, { result: string; reason?: string }>;
+  /** Assets identified since the test began (their status, as the engine would now answer it). */
+  identified: Set<number>;
+  /** What `cloud_run_estimate` answers. */
+  estimate: Record<string, unknown>;
 };
 
-const row = (a: (typeof ASSETS)[number]) => ({ ...a, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id), trashed: server.trashed.has(a.id), delete_blocked: server.blocked.get(a.id) ?? null });
+const row = (a: (typeof ASSETS)[number]) => ({ ...a, status: server.identified.has(a.id) ? "identified" : a.status, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id), trashed: server.trashed.has(a.id), delete_blocked: server.blocked.get(a.id) ?? null });
 const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id) && !server.trashed.has(a.id) && !server.deleted.has(a.id)).map(row);
 const pathOf = (id: number) => `D:\\Libraries\\${ASSETS.find((a) => a.id === id)!.name}`;
 
@@ -90,6 +94,16 @@ function respond(req: Sent): Reply | undefined {
     const assets = ASSETS.filter((a) => server.trashed.has(a.id)).map(row);
     return { json: { assets, total: assets.length, next_cursor: null }, gen };
   }
+  if (path === "/v1/library/assets" && req.url.includes("statuses=unidentified")) {
+    const assets = ASSETS.filter((a) => ["discovered", "indexed"].includes(a.status) && !server.identified.has(a.id)).map(row);
+    return { json: { assets, total: assets.length, next_cursor: null }, gen };
+  }
+  if (path === "/v1/identify/progress") {
+    const remaining = ASSETS.filter((a) => ["discovered", "indexed"].includes(a.status) && !server.identified.has(a.id)).length;
+    return { json: { active: false, done: 0, total: 0, failed: 0, remaining, libraries: [{ id: 4, name: "Humble", remaining }] }, gen };
+  }
+  if (path === "/v1/identify/cloud-estimate") return { json: server.estimate, gen };
+  if (path === "/v1/identify/backlog") return { status: 202, json: { job_id: "b1", kind: "identify", state: "queued", progress: 0, summary: "Identify the backlog" } };
   if (path === "/v1/library/assets") {
     const assets = page([1, 2, 3]);
     return { json: { assets, total: assets.length, next_cursor: null }, gen };
@@ -124,7 +138,7 @@ beforeEach(() => {
   FakeEventSource.reset();
   keymap.reset();
   detachKeys = keymap.attach(window); // as `main.ts` does: the keys are the app's
-  server = { favorites: new Set(), staged: new Set(), gen: 1, failWrites: null, prefs: { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 }, jobs: { active: [], recent: [] }, recovered: null, picked: null, trashed: new Set(), blocked: new Map(), deleted: new Set(), outcome: new Map() };
+  server = { favorites: new Set(), staged: new Set(), gen: 1, failWrites: null, prefs: { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 }, jobs: { active: [], recent: [] }, recovered: null, picked: null, trashed: new Set(), blocked: new Map(), deleted: new Set(), outcome: new Map(), identified: new Set(), estimate: { confirm: false, calls: 0, queued: 0, capped: false } };
   net = new FakeFetch();
   net.respond = respond;
   services = createServices({ client: createClient({ fetch: net.fetch }), live: { EventSource: FakeEventSource } });
@@ -437,6 +451,58 @@ describe("the app", () => {
       flushSync();
       expect(dialog()).toBeNull();
       expect(toasts()).toEqual(["Rock_Mossy_03 cannot be deleted: this asset lives inside a package and has no file of its own — Remove it instead"]);
+    });
+  });
+
+  describe("Identify (UI-SPEC §3)", () => {
+    const nav = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent?.includes(label))!;
+    const flush = async () => {
+      for (let i = 0; i < 4; i++) {
+        await settle();
+        flushSync();
+      }
+    };
+    const idCards = () => [...document.querySelectorAll<HTMLElement>('[data-screen="identify"] [role="gridcell"]')].map((c) => c.querySelector(".open")?.textContent);
+    const open = async () => {
+      await ready();
+      nav("Identify").click();
+      flushSync();
+      await flush();
+    };
+
+    it("lists what is still Unidentified — and keeps an asset on screen after it is identified, read back from the engine", async () => {
+      await open();
+      expect(net.to("/v1/library/assets").some((s) => s.url.includes("statuses=unidentified"))).toBe(true);
+      const before = idCards();
+      expect(before).toHaveLength(5);
+      // The background lane identifies one: it leaves the engine's backlog…
+      const flipped = ASSETS.find((a) => a.name === before[0])!;
+      server.identified.add(flipped.id);
+      server.gen = 9;
+      feed().emit("changed", { catalog_gen: 9, jobs_gen: 0, config_gen: 0, origins: ["background"] });
+      await flush();
+      // …and stays in the session set, after what is still Unidentified, as the engine now describes it.
+      expect(idCards()).toEqual([...before.slice(1), before[0]]);
+      expect(net.to(`/v1/assets/${flipped.id}/detail`).length).toBeGreaterThan(0);
+      expect(document.querySelector('[data-anchor="identify.count"]')?.textContent?.replace(/\s+/g, " ").trim()).toBe("4 unidentified");
+    });
+
+    it("a local run starts at once; a run that would be billed asks first, and only the answer starts it", async () => {
+      await open();
+      const all = () => document.querySelector<HTMLButtonElement>('[data-anchor="identify.all"]')!;
+      all().click();
+      await flush();
+      expect(net.to("/v1/identify/cloud-estimate")).toHaveLength(1);
+      expect(net.to("/v1/identify/backlog").map((s) => s.body)).toEqual([{}]);
+      server.estimate = { confirm: true, calls: 5, queued: 5, capped: false, endpoint: "api.example.com", model: "tagger-1" };
+      [...document.querySelectorAll<HTMLButtonElement>("[data-identify-where] button")][0].click();
+      await flush();
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      expect(dialog.textContent).toContain("send 5 assets to api.example.com (tagger-1)");
+      expect(net.to("/v1/identify/backlog")).toHaveLength(1); // not started by asking
+      [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Run it")!.click();
+      await flush();
+      expect(net.to("/v1/identify/backlog").map((s) => s.body)).toEqual([{}, { library_id: 4 }]);
     });
   });
 

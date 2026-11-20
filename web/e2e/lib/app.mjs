@@ -116,7 +116,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -467,6 +467,14 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     { state: "favorites+empty", reach: () => goTo("Favorites") },
+    {
+      state: "identify",
+      reach: async () => {
+        await goTo("Identify");
+        await page.locator('[data-screen="identify"] [role="gridcell"]').nth(4).waitFor({ timeout: 4000 });
+        await page.locator("[data-identify-where]").waitFor({ timeout: 4000 });
+      },
+    },
     {
       state: "collections",
       reach: async () => {
@@ -882,6 +890,59 @@ export async function runApp({ ROOT, WEB }) {
     await afterFeed(() => stageButton("Rock_Mossy_03", "+ stage").click());
     await until("the tray counts 1", (s) => document.querySelector(s)?.textContent === "1 asset", q("staging.count"));
     return "one tab stop; → moves the lead; staged from Favorites";
+  });
+
+  // ---- Identify (plan P7 Screens A, item 4; UI-SPEC §3) ----
+
+  await behaviour("identify: the backlog is counted and placed by library; a card is the Library's without its stage button, and the inspector identifies one asset", async () => {
+    await goTo("Identify");
+    await page.locator('[data-screen="identify"] [role="gridcell"]').nth(4).waitFor({ timeout: 4000 });
+    if ((await text(q("identify.count"))).replace(/\s+/g, " ").trim() !== "5 unidentified") throw new Error(`the head counts "${await text(q("identify.count"))}"`);
+    const lines = await page.locator("[data-identify-where] li").evaluateAll((els) => els.map((el) => `${el.querySelector(".label").textContent} ${el.querySelector(".figure").textContent}`));
+    const want = (await api("GET", "/v1/identify/progress")).libraries.filter((l) => l.remaining > 0).sort((a, b) => b.remaining - a.remaining || a.name.localeCompare(b.name)).map((l) => `${l.name} ${l.remaining}`);
+    if (lines.join() !== want.join()) throw new Error(`where the backlog is: ${lines} — the engine says ${want}`);
+    const listed = await names();
+    if (listed.length !== 5) throw new Error(`the session set lists ${listed}`);
+    const cell = card(listed[0]);
+    await cell.hover();
+    if (await cell.locator("button", { hasText: "stage" }).count()) throw new Error("an Identify card offers the stage button");
+    const stops = await page.locator('[data-screen="identify"] [role="grid"] [tabindex="0"]').count();
+    if (stops !== 1) throw new Error(`the grid has ${stops} tab stops`);
+    await cell.locator(".open").click();
+    const now = page.locator(q("inspector")).getByRole("button", { name: /Identify now/ });
+    await now.waitFor({ timeout: 4000 });
+    await now.click();
+    const tray = page.locator("[data-jobs]");
+    await tray.locator('[data-job][data-state="done"]').waitFor({ timeout: 12_000 }); // the writer's turn, then the pass
+    return `5 unidentified · ${lines.join(", ")} · no stage on a card · Identify now ran as a job`;
+  });
+
+  await behaviour("identify: ✦ Appraise on a library — by keyboard — runs a pass in the background, the head says so, and what cannot be done to it says why", async () => {
+    await goTo("Identify");
+    const where = page.locator("[data-identify-where]");
+    await where.waitFor({ timeout: 4000 });
+    const first = where.locator("li").first();
+    const name = (await first.locator(":scope > .label").textContent()).trim();
+    await first.getByRole("button", { name: `Appraise ${name}` }).focus();
+    await page.keyboard.press("Enter");
+    // No model in the gate's profile, so nothing is sent anywhere: no cloud question is asked.
+    if (await page.getByRole("dialog", { name: "Send assets to the cloud tagger?" }).count()) throw new Error("a local run asked the cloud question");
+    const pass = page.locator("[data-identify-pass]");
+    await pass.waitFor({ timeout: 8000 }); // queued behind the writer's turn before it is active
+    const head = page.locator(q("screen.head"));
+    const said = (await head.getByRole("status").textContent()).replace(/\s+/g, " ").trim();
+    if (!said.startsWith("Running in the background")) throw new Error(`the head says "${said}"`);
+    if ((await text(q("identify.all"))).trim() !== "✦ Appraising…" || !(await page.locator(q("identify.all")).isDisabled())) throw new Error("Identify all is still offered while a pass runs");
+    // Every control of the running row either works or is disabled with its reason written out.
+    for (const label of ["⏸ Pause", "Stop"]) {
+      const button = head.getByRole("button", { name: label, exact: true });
+      if (!(await button.isDisabled())) continue;
+      const why = await button.getAttribute("title");
+      if (!why || !(await head.textContent()).includes(why)) throw new Error(`${label} is disabled without its reason in words (title: ${why})`);
+    }
+    await pass.waitFor({ state: "detached", timeout: 12_000 });
+    await until("Identify all is offered again", (s) => document.querySelector(s)?.textContent?.trim() === "✦ Identify all (5)", q("identify.all"));
+    return `${name}: "${said.slice(0, 40)}…", controls explained, pass ended`;
   });
 
   // ---- Collections (plan P7 Screens A, item 3; UI-SPEC §6) ----
