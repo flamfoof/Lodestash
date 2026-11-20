@@ -7,6 +7,7 @@
   import type { AssetIntent } from "../features/asset/actions";
   import { thresholdsOf, type AssetSummary, type PackageRef } from "../features/asset/model";
   import { deviceLabel, engineLabel } from "../features/asset/present";
+  import CollectionsApp from "./CollectionsApp.svelte";
   import ConfigNotice from "../features/engine/ConfigNotice.svelte";
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, type LibraryFilters } from "../features/filters/filters";
@@ -60,6 +61,8 @@
   let status = $state<StatusFacet>("all");
   let library = $state("all");
   let pack = $state<PackageRef | null>(null);
+  /** The collection a card's Browse → narrowed the Library to (UI-SPEC §6). */
+  let collection = $state<{ id: number; name: string } | null>(null);
   let filters = $state<LibraryFilters>(NO_FILTERS);
   const view = $derived(prefs.view);
   const perPage = $derived(prefs.perPage);
@@ -87,7 +90,7 @@
   const family = $derived(route === "library" || route === "favorites");
   // Favorites asks one fixed question — what is starred — whatever the Library is filtered by.
   const base = $derived(
-    route === "favorites" ? { favorites: true } : queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }),
+    route === "favorites" ? { favorites: true } : queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }),
   );
   /** Names the result being paged: a cursor belongs to one query at one page size. */
   const resultKey = $derived(stableKey({ ...base, limit: perPage }));
@@ -161,6 +164,7 @@
     status: status === "all" ? undefined : status,
     library: libraryChoice ? { id: libraryChoice.id, name: libraryChoice.label } : undefined,
     pack: pack ? { id: pack.id, name: pack.name } : undefined,
+    collection: collection ?? undefined,
   });
 
   function unconstrain(axis: ShellAxis) {
@@ -169,6 +173,7 @@
     else if (axis === "status") status = "all";
     else if (axis === "library") library = "all";
     else if (axis === "pack") pack = null;
+    else if (axis === "collection") collection = null;
   }
 
   /** The reset the sidebar's Library row performs (UI-SPEC §0.2). */
@@ -178,6 +183,7 @@
     status = "all";
     library = "all";
     pack = null;
+    collection = null;
     filters = NO_FILTERS;
     prefs.setView({ favoritesOnly: false });
   }
@@ -457,7 +463,17 @@
     route = "library";
   }}
 >
-  {#if route === "trash"}
+  {#if route === "collections"}
+    <CollectionsApp
+      {services}
+      onbrowse={(c) => {
+        // The Library, showing exactly this collection: every other constraint is cleared.
+        clearFilters();
+        collection = { id: c.id, name: c.name };
+        navigate("library");
+      }}
+    />
+  {:else if route === "trash"}
     <TrashApp {services} ondelete={(targets) => deletion?.ask(targets)} />
   {:else if !family}
     <EmptyState icon={here?.icon ?? "nav-library"} title="{here?.label ?? 'This screen'} is not rebuilt yet" line="The Library is the first screen on the new engine API; the others follow (v2 plan P7)." />
@@ -499,7 +515,7 @@
       {assets}
       count={result?.total ?? 0}
       total={counts.data?.total ?? 0}
-      scope={pack?.name ?? libraryChoice?.label ?? "all libraries"}
+      scope={collection?.name ?? pack?.name ?? libraryChoice?.label ?? "all libraries"}
       unidentified={counts.data?.unidentified ?? 0}
       {nudgeDismissed}
       {view}

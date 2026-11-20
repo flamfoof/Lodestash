@@ -327,6 +327,29 @@ const favoritesEmpty = {
   "favorites.empty.action": { proto: inFavorites("Browse Library →"), compare: control },
 };
 
+// Collections, as the prototype opens it: two cards. The first ("Dungeon tileset picks", three
+// models) carries the positions; the second ("Forest ambience") has a sound's tile, which draws
+// its type mark where a picture would be.
+const COLLECTIONS = '[data-screen-label="Collections"]';
+const COLLECTIONS_LINE = "Pinned loadouts of assets per project or theme — stash tabs for your hoard. Add from any asset's inspector.";
+const inCollections = (text, up = 0) => ({ text, within: COLLECTIONS, ...(up ? { up } : {}) });
+const firstCollection = (extra) => ({ ...inCollections("Dungeon tileset picks", 3), ...extra });
+const collections = {
+  ...head(COLLECTIONS, "Collections", COLLECTIONS_LINE, 2),
+  "collections.name": { proto: { placeholder: "new collection name…" }, compare: ["pos", ...control] },
+  "collections.create": { proto: inCollections("+ Create"), compare: ["pos", ...control] },
+  "collections.grid": { proto: inCollections("Dungeon tileset picks", 4), compare: ["pos", "space"] },
+  "collection": { proto: firstCollection(), compare: ["box", "pos", "fill", "edge", "space"] },
+  "collection.second": { proto: inCollections("Forest ambience", 3), compare: ["box", "pos"] },
+  "collection.mark": { proto: { ...inCollections("Dungeon tileset picks", 2), child: 0 }, compare: ["pos", "color"] },
+  "collection.name": { proto: inCollections("Dungeon tileset picks", 1), compare: ["pos", "type", "color"] },
+  "collection.count": { proto: inCollections("3 assets", 1), compare: ["pos", "type", "color"] },
+  "collection.thumbs": { proto: firstCollection({ child: 1 }), compare: ["pos", "space"] },
+  "collection.thumb": { proto: { css: `${COLLECTIONS} > div:nth-child(2) > div > div:nth-child(2) > div` }, compare: ["box", "pos", "fill", "edge"] },
+  "collection.browse": { proto: inCollections("Browse →"), compare: ["pos", ...control] },
+  "collection.delete": { proto: inCollections("✕"), compare: ["pos", ...control] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -346,4 +369,5 @@ export const ANCHORS = {
   "trash+empty": trashEmpty,
   favorites,
   "favorites+empty": favoritesEmpty,
+  collections,
 };

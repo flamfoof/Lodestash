@@ -364,6 +364,9 @@
   --tray-w: 300px; /* the staging tray's content width */
   --field-prefix-max-w: 110px; /* "→ <project> /" before the tray's destination field */
   --record-name-w: 180px; /* a table row's name column (the Trash) */
+  --collection-thumb: 40px; /* a collection card's member tile, inside its hairline */
+  --collection-min-w: 280px; /* a collection card's minimum width in its grid */
+  --collection-name-w: 206px; /* the new-collection field: 180 px of text inside its padding and edge */
   --empty-mark: 38px; /* the tilted frame of a screen-sized empty state, inside its 2 px edge */
   /* A list row's rings are drawn inside it: the list frame clips what is outside a row, so the
      prototype's outer selection ring shows only above and below. Focus has no prototype at all. */
@@ -373,6 +376,7 @@
   --field-h-sm: 19px; /* fields the prototype left as unstyled inputs: their heights as drawn */
   --field-h-bar: 22px;
   --field-h-dense: 24px;
+  --field-h-head: 30px;
   --token-label-max-w: 180px; /* an active-filter chip's label before it is cut (UI-SPEC §2 item 7) */
   /* A chosen size-filter chip is tinted with its tier's colour at 15 %. The prototype derives the
      tint at run time (colour + "26") and only ever draws M chosen, so S and XL have no instance. */

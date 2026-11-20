@@ -92,6 +92,7 @@ const PAGES = [
   screen("trash-empty", "#trash-empty", "trash+empty"),
   screen("favorites", "#favorites", "favorites"),
   screen("favorites-empty", "#favorites-empty", "favorites+empty"),
+  screen("collections", "#collections", "collections"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */

@@ -116,7 +116,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -365,6 +365,11 @@ export async function runApp({ ROOT, WEB }) {
   async function fresh() {
     await api("PUT", "/v1/ui-prefs", DEFAULT_PREFS);
     await api("DELETE", "/v1/stage");
+    // Collections the checks made: only the fixture's two are a new profile's.
+    for (const c of (await api("GET", "/v1/collections")).collections) {
+      if (!c.is_staging && !["Dungeon tileset picks", "Forest ambience"].includes(c.name)) await api("DELETE", `/v1/collections/${c.id}`);
+      else if (c.name === "Forest ambience" && c.asset_count !== 2) throw new Error("a check changed the fixture's collections");
+    }
     const starred = (await api("GET", "/v1/library/assets?favorites=true&limit=500")).assets.map((a) => a.id);
     if (starred.length) await api("POST", "/v1/assets/favorite", { asset_ids: starred, on: false });
     const removed = (await api("GET", "/v1/library/assets?trash=true&limit=500")).assets.map((a) => a.id);
@@ -462,6 +467,13 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     { state: "favorites+empty", reach: () => goTo("Favorites") },
+    {
+      state: "collections",
+      reach: async () => {
+        await goTo("Collections");
+        await page.locator(q("collection.second")).waitFor({ timeout: 4000 });
+      },
+    },
   ];
 
   /** ★ on a card, pressed; resolves once the change feed has announced it. */
@@ -870,6 +882,84 @@ export async function runApp({ ROOT, WEB }) {
     await afterFeed(() => stageButton("Rock_Mossy_03", "+ stage").click());
     await until("the tray counts 1", (s) => document.querySelector(s)?.textContent === "1 asset", q("staging.count"));
     return "one tab stop; → moves the lead; staged from Favorites";
+  });
+
+  // ---- Collections (plan P7 Screens A, item 3; UI-SPEC §6) ----
+
+  const collectionCard = (name) => page.locator(`[data-screen="collections"] article[aria-label="${name}"]`);
+  const collectionNames = () => page.locator('[data-screen="collections"] article').evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+
+  await behaviour("collections: create by keyboard, refuse a taken name where it was typed, rename in place, and Undo a create", async () => {
+    await goTo("Collections");
+    await collectionCard("Forest ambience").waitFor({ timeout: 4000 });
+    const field = page.locator(q("collections.name"));
+    await field.fill("Gate picks");
+    await afterFeed(() => field.press("Enter"));
+    await collectionCard("Gate picks").waitFor({ timeout: 4000 });
+    if ((await field.inputValue()) !== "") throw new Error("the field kept the name after the collection was made");
+    if (!(await collectionCard("Gate picks").textContent()).includes("0 assets")) throw new Error("a new collection does not say it is empty");
+    // A taken name (case ignored) is the engine's refusal, said under the field; nothing is made.
+    expected.push("/v1/collections");
+    await field.fill("gate picks");
+    await field.press("Enter");
+    const refused = page.locator("#collection-create-error");
+    await refused.waitFor({ timeout: 4000 });
+    const why = (await refused.textContent()).trim();
+    if ((await collectionNames()).length !== 3) throw new Error(`a refused name made a collection: ${await collectionNames()}`);
+    // Rename in place: the name is a button; F2 starts, Enter commits, focus returns to the name.
+    const name = collectionCard("Gate picks").getByRole("button", { name: "Gate picks", exact: true });
+    await name.focus();
+    await page.keyboard.press("F2");
+    await page.keyboard.press("End"); // the field opens with the name selected: keep it, add to it
+    await page.keyboard.type(" renamed");
+    await afterFeed(() => page.keyboard.press("Enter"));
+    await collectionCard("Gate picks renamed").waitFor({ timeout: 4000 });
+    if (!(await collectionCard("Gate picks renamed").getByRole("button", { name: "Gate picks renamed", exact: true }).evaluate((el) => el === document.activeElement))) throw new Error("focus did not return to the name after the rename");
+    // Escape abandons an edit.
+    await page.keyboard.press("F2");
+    await page.keyboard.type("nonsense");
+    await page.keyboard.press("Escape");
+    if (!(await collectionNames()).includes("Gate picks renamed")) throw new Error("Escape renamed the collection");
+    // A second one, undone from its toast by op id.
+    await field.fill("Undo me");
+    await afterFeed(() => field.press("Enter"));
+    await collectionCard("Undo me").waitFor({ timeout: 4000 });
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Created collection "Undo me"' });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await until("the undone collection is gone", () => !document.querySelector('[data-screen="collections"] article[aria-label="Undo me"]'));
+    return `created (Enter) · "${why.slice(0, 60)}" · renamed (F2, Enter) · Esc abandons · Undo removes`;
+  });
+
+  await behaviour("collections: Browse → opens the Library filtered to the collection, its chip clears it; ✕ deletes after asking and leaves the assets", async () => {
+    await goTo("Collections");
+    await collectionCard("Dungeon tileset picks").getByRole("button", { name: "Browse Dungeon tileset picks" }).click();
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await until("the Library lists the collection's 3", (s) => document.querySelector(s)?.textContent === "3 assets · Dungeon tileset picks", q("library.toolbar.count"));
+    if ((await names()).join() !== "Rock_Mossy_03,Sword_Iron_02,untitled_scan_08") throw new Error(`the collection lists ${await names()}`);
+    await page.getByRole("button", { name: "Clear all", exact: true }).click();
+    await until("19 assets again", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    // A collection made for the purpose, with one member, deleted through the question.
+    const made = await api("POST", "/v1/collections", { name: "Gate delete" });
+    const member = (await api("GET", "/v1/library/assets?limit=500")).assets.find((a) => a.name === "Cart_Wooden").id;
+    await api("POST", `/v1/collections/${made.id}/add`, { asset_ids: [member] });
+    await goTo("Collections");
+    const card = collectionCard("Gate delete");
+    await card.waitFor({ timeout: 4000 });
+    await until("the card counts its member", (n) => document.querySelector(`[data-screen="collections"] article[aria-label="${n}"]`)?.textContent?.includes("1 asset"), "Gate delete");
+    const opener = card.getByRole("button", { name: "Delete Gate delete" });
+    await opener.click();
+    const dialog = page.getByRole("dialog", { name: "Delete this collection?" });
+    await dialog.waitFor({ timeout: 4000 });
+    if (!/stay in the library, untouched/.test(await dialog.textContent())) throw new Error("the question does not say the assets stay");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await opener.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ✕");
+    await opener.click();
+    await afterFeed(() => dialog.getByRole("button", { name: "Delete collection" }).click());
+    await until("the card is gone", () => !document.querySelector('[data-screen="collections"] article[aria-label="Gate delete"]'));
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "assets untouched" }).waitFor({ timeout: 4000 });
+    if (!(await api("GET", "/v1/library/assets?limit=500")).assets.some((a) => a.id === member)) throw new Error("deleting the collection removed its asset");
+    return "browsed (3, chip, cleared) · delete: asked, Esc kept it, confirmed, asset still in the library";
   });
 
   // ---- Trash (plan P7 Screens A, item 1; UI-SPEC §7, ADR-0027) ----
