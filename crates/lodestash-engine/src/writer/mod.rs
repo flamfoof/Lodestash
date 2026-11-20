@@ -3080,8 +3080,10 @@ fn current_path(
         Some(FileLocation::Source {
             root_path,
             rel_path,
-        }) => Some(PathBuf::from(root_path).join(rel_path)),
-        Some(FileLocation::Workspace { workspace_rel }) => workspace.map(|w| w.join(workspace_rel)),
+        }) => Some(crate::paths::under(Path::new(&root_path), &rel_path)),
+        Some(FileLocation::Workspace { workspace_rel }) => {
+            workspace.map(|w| crate::paths::under(w, &workspace_rel))
+        }
         Some(FileLocation::InPack) | None => None,
     })
 }

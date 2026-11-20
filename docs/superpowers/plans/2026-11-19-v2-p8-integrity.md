@@ -274,7 +274,7 @@ each, the first one first.
 
 ## Task 9 — Three small defects
 
-- **Mixed separators.** `abs_path` is composed by `PathBuf::join` of a root and a `/`-separated
+- [x] **Mixed separators.** `abs_path` is composed by `PathBuf::join` of a root and a `/`-separated
   relative path, which on Windows reads `…\moved\sub/pine.png`. One composer joins by component.
   Test: a nested file's `asset_detail.abs_path` holds only the platform's separator, and Delete
   still accepts the path the detail showed
@@ -314,6 +314,15 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 9, first defect — one separator in a path (2026-11-20)
+
+`crates/lodestash-api/tests/paths.rs` failed first with
+`…\lib\sub/deep/pine.png`. `paths::under(root, rel)` joins segment by segment; the read model's
+path map and the writer's re-resolve (`current_path`) both use it, so the path the detail shows is
+still the path Delete is confirmed with — the test deletes with it. A backslash splits only on
+Windows. Not touched: the queue jobs' `disk_path`, composed in SQL with `/` — never shown, and
+every reader of it takes either separator.
 
 ### Task 4 — pinned downloads (2026-11-20)
 
