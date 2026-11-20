@@ -74,6 +74,32 @@ impl Catalog {
         Ok(name.to_string())
     }
 
+    /// Disk weight by pack (UI-SPEC §8.1): each pack's live assets and their primary files'
+    /// bytes, heaviest first, `limit` at most — `(package id, name, assets, bytes)`. By id: two
+    /// packs may share a name.
+    pub fn pack_weights(&self, limit: usize) -> Result<Vec<(i64, String, i64, i64)>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT p.id, p.name, COUNT(a.id), COALESCE(SUM(af.size_bytes), 0) AS bytes
+                   FROM asset a
+                   JOIN package p ON p.id = a.package_id
+                   LEFT JOIN asset_file af ON af.id = a.primary_file_id
+                  WHERE a.deleted_at IS NULL
+                  GROUP BY p.id
+                  ORDER BY bytes DESC, p.name COLLATE NOCASE, p.id
+                  LIMIT ?1",
+            )
+            .map_err(|e| CoreError::Catalog(format!("pack weights prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![limit as i64], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
+            .map_err(|e| CoreError::Catalog(format!("pack weights: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("pack weights row: {e}")))
+    }
+
     /// Whether collection `id` is a staging tray; `None` when there is no such collection.
     pub fn collection_is_staging(&self, id: i64) -> Result<Option<bool>> {
         self.conn
@@ -189,28 +215,31 @@ impl Catalog {
 
 impl Catalog {
     /// Add an asset to a collection (UI-SPEC §6 — membership is toggled from the asset
-    /// inspector, §13.5). Idempotent: adding an already-present member is a no-op.
-    pub fn collection_add_asset(&self, collection_id: i64, asset_id: i64) -> Result<()> {
-        self.conn
+    /// inspector, §13.5). Idempotent: adding an already-present member is a no-op. Answers
+    /// whether the asset was added.
+    pub fn collection_add_asset(&self, collection_id: i64, asset_id: i64) -> Result<bool> {
+        let n = self
+            .conn
             .execute(
                 "INSERT OR IGNORE INTO collection_asset (collection_id, asset_id, added_at)
                  VALUES (?1, ?2, ?3)",
                 params![collection_id, asset_id, unix_now()],
             )
             .map_err(|e| CoreError::Catalog(format!("collection_add_asset: {e}")))?;
-        Ok(())
+        Ok(n > 0)
     }
 
     /// Remove an asset from a collection (UI-SPEC §6 membership toggle). Removing an
-    /// absent member is a no-op.
-    pub fn collection_remove_asset(&self, collection_id: i64, asset_id: i64) -> Result<()> {
-        self.conn
+    /// absent member is a no-op. Answers whether the asset was a member.
+    pub fn collection_remove_asset(&self, collection_id: i64, asset_id: i64) -> Result<bool> {
+        let n = self
+            .conn
             .execute(
                 "DELETE FROM collection_asset WHERE collection_id = ?1 AND asset_id = ?2",
                 params![collection_id, asset_id],
             )
             .map_err(|e| CoreError::Catalog(format!("collection_remove_asset: {e}")))?;
-        Ok(())
+        Ok(n > 0)
     }
 }
 

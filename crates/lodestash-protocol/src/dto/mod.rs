@@ -10,18 +10,26 @@
 //!   `with_dependencies`); a limit's default and cap belong to the operation, because they come as a
 //!   pair and differ per operation.
 
+mod bridge;
 mod collections;
 mod common;
 mod discovery;
 mod frame;
 mod identify;
 mod library;
+mod mapping;
 mod packages;
 mod projects;
 mod settings;
+mod sources;
 mod stats;
+mod system;
 mod tags;
 
+pub use bridge::{
+    BatchArgs, BatchesArgs, BridgeStatus, ExportBatch, ExportBatches, ImportBatch, ImportBatches,
+    MatchCount, RelinkArgs, RetargetArgs, UndoneBatch,
+};
 pub use collections::{
     CollectionArgs, CollectionCard, CollectionCreated, CollectionList, CollectionThumb,
     CreateCollectionArgs, RenameCollectionArgs,
@@ -44,6 +52,11 @@ pub use library::{
     QueryAssetsArgs, SetFavoriteArgs, StagingTray, TagAssetsArgs, TraitDef, Traits,
     UpdateProjectArgs, Waveform, WaveformArgs, WriteAnswer,
 };
+pub use mapping::{
+    AddCategoryArgs, AddRuleArgs, CategoryArgs, CategoryRow, CreateTaxonomyArgs,
+    RenameCategoryArgs, RuleArgs, RuleRow, TaxonomyArgs, TaxonomyDetail, TaxonomyList, TaxonomyRow,
+    TraitArgs, UpdateTraitArgs, UpsertTraitArgs,
+};
 pub use packages::{ExportArgs, UnpackArgs};
 pub use projects::{
     AckAsset, AckRequest, ImportQueueArgs, ImportRequest, ProjectInfo, ProjectList,
@@ -53,9 +66,20 @@ pub use settings::{
     AgentSettings, AppearanceSettings, CloudSettings, IdentifySettings, LibrarySettings,
     PreviewQuality, Settings, StorageSettings,
 };
+pub use sources::{
+    AddSourceArgs, CacheCandidate, CacheCandidates, DiscoverArgs, DiscoveredPackage,
+    DiscoveredPackages, ImportPackagesArgs, ImportSelection, PackDirNode, PackageArgs,
+    PackageKeepArgs, PackageOverview, PackagePinnedArgs, PackageRow, PackageTree, PickFileArgs,
+    PickedFile, SourceArgs, SourceExcludeArgs, SourceExcludeRow, SourceExcludes, SourceList,
+    SourceRow, SourceWatchArgs,
+};
 pub use stats::{
     DependencyEdge, DuplicateGroup, DuplicateGroups, DuplicatesArgs, LibraryStats, PackStat,
     TagGraph, TagLink, TagNode, TypeStat,
+};
+pub use system::{
+    ApiPreset, ApiPresets, CacheCleared, DownloadModelArgs, ModelRow, ModelsStatus, Reclaimed,
+    StorageUsage, TaggerTest, WorkspacePack,
 };
 pub use tags::{
     AddTagArgs, IdentifyArgs, MappingArgs, TagBatchAsset, TagBatchRequest, TagCount, TagIn,

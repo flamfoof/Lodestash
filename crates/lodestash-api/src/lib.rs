@@ -139,7 +139,10 @@ impl ServerState {
     /// The port this state answers on. [`serve`] binds it; a caller serving the router on a
     /// listener of its own (a test) says which. The first port bound stays.
     pub fn bind_port(&self, port: u16) {
-        let _ = self.port.set(port);
+        if self.port.set(port).is_ok() {
+            // The engine answers `bridge_status`; only this adapter knows the port.
+            self.engine().set_bridge_port(port);
+        }
     }
 
     pub fn port(&self) -> Option<u16> {

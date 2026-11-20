@@ -74,6 +74,26 @@ json_answers!(
     DuplicateGroups,
     LibraryStats,
     TagGraph,
+    SourceList,
+    SourceExcludes,
+    CacheCandidates,
+    PackageOverview,
+    PackageTree,
+    DiscoveredPackages,
+    PickedFile,
+    TaxonomyList,
+    TaxonomyDetail,
+    ModelsStatus,
+    StorageUsage,
+    Reclaimed,
+    CacheCleared,
+    ApiPresets,
+    TaggerTest,
+    BridgeStatus,
+    MatchCount,
+    ImportBatches,
+    ExportBatches,
+    UndoneBatch,
 );
 
 /// Who an operation is for.
@@ -377,6 +397,8 @@ operations! {
         "The jobs tray: every job that has not finished and the most recent that have.";
     set_active_project: POST "/v1/projects/{project_id}/activate" (ProjectArgs) -> WriteAnswer, Ui, Write,
         "Make a registered project the active one; the staging tray follows it.";
+    stage_assets: POST "/v1/stage/add" (AssetIdsArgs) -> WriteAnswer, Ui, Write,
+        "Add these assets to the active staging tray, in one write.";
     unstage_assets: POST "/v1/stage/remove" (AssetIdsArgs) -> WriteAnswer, Ui, Write,
         "Take these assets out of the active staging tray.";
     clear_stage: DELETE "/v1/stage" (NoInput) -> WriteAnswer, Ui, Write,
@@ -412,6 +434,111 @@ operations! {
         "The Stats overview: totals, size by type, disk weight by pack, the heaviest assets.";
     tag_graph: GET "/v1/library/tag-graph" (NoInput) -> TagGraph, Ui, Read,
         "The tag graph: tags, which appear together, and the dependency links between assets.";
+
+    list_sources: GET "/v1/sources" (NoInput) -> SourceList, Ui, Read,
+        "The library sources: folder, availability, watch, counts, last scan.";
+    add_source: POST "/v1/sources" (AddSourceArgs) -> JobStatus, Ui, Job,
+        "Add a folder as a library and index it, as a job.";
+    rescan_source: POST "/v1/sources/{source_id}/rescan" (SourceArgs) -> JobStatus, Ui, Job,
+        "Scan a library's folder again, as a job.";
+    refresh_source_health: POST "/v1/sources/refresh" (NoInput) -> WriteAnswer, Ui, Write,
+        "Check which libraries' folders are reachable now.";
+    set_source_watch: PUT "/v1/sources/{source_id}/watch" (SourceWatchArgs) -> WriteAnswer, Ui, Write,
+        "Pause or resume watching a library for changes.";
+    list_source_excludes: GET "/v1/sources/{source_id}/excludes" (SourceArgs) -> SourceExcludes, Ui, Read,
+        "The folders and assets a library's scans skip.";
+    add_source_exclude: POST "/v1/sources/{source_id}/excludes" (SourceExcludeArgs) -> WriteAnswer, Ui, Write,
+        "Make a library's scans skip a folder or an asset.";
+    remove_source_exclude: DELETE "/v1/sources/{source_id}/excludes" (SourceExcludeArgs) -> WriteAnswer, Ui, Write,
+        "Stop skipping a folder or an asset in a library's scans.";
+    unity_cache_candidates: GET "/v1/unity-cache/candidates" (NoInput) -> CacheCandidates, Ui, Read,
+        "Unity Asset Store cache folders on this machine that are not libraries yet.";
+    sync_unity_cache: POST "/v1/unity-cache/sync" (NoInput) -> JobStatus, Ui, Job,
+        "Scan the Unity Asset Store cache for packs, as a job.";
+    package_overview: GET "/v1/packages/overview" (NoInput) -> PackageOverview, Ui, Read,
+        "Every pack with its counts, size, pin and where its archive is.";
+    package_tree: GET "/v1/packages/{package_id}/tree" (PackageArgs) -> PackageTree, Ui, Read,
+        "The folders inside one pack.";
+    set_package_pinned: PUT "/v1/packages/{package_id}/pinned" (PackagePinnedArgs) -> WriteAnswer, Ui, Write,
+        "Add a pack to the library as its own entry, or take it out.";
+    set_package_keep_cached: PUT "/v1/packages/{package_id}/keep-cached" (PackageKeepArgs) -> WriteAnswer, Ui, Write,
+        "Keep a pack's extracted bytes in the workspace, or let them be reclaimed.";
+    discover_packages: POST "/v1/packages/discover" (DiscoverArgs) -> JobStatus, Ui, Job,
+        "Read every .unitypackage under a folder, as a job; nothing is written to the catalog.";
+    discovered_packages: GET "/v1/packages/discovered" (DiscoverArgs) -> DiscoveredPackages, Ui, Read,
+        "What the last discovery of a folder found.";
+    import_packages: POST "/v1/packages/import" (ImportPackagesArgs) -> WriteAnswer, Ui, Write,
+        "Import discovered packs as libraries, in place: nothing is copied or unpacked.";
+    pick_file: POST "/v1/system/pick-file" (PickFileArgs) -> PickedFile, Ui, Read,
+        "The native file dialog, on the person's screen.";
+
+    upsert_trait: POST "/v1/traits" (UpsertTraitArgs) -> WriteAnswer, Ui, Write,
+        "Create a trait, or promote a tag already in use to one.";
+    demote_trait: POST "/v1/traits/{trait_id}/demote" (TraitArgs) -> WriteAnswer, Ui, Write,
+        "Make a trait a plain tag again; assets keep it.";
+    update_trait: PUT "/v1/traits/{trait_id}" (UpdateTraitArgs) -> WriteAnswer, Ui, Write,
+        "Change a trait's teaching, colour or icon — only what is named.";
+    list_taxonomies: GET "/v1/taxonomies" (NoInput) -> TaxonomyList, Ui, Read,
+        "The mapping libraries, active first.";
+    get_taxonomy: GET "/v1/taxonomies/{taxonomy_id}" (TaxonomyArgs) -> TaxonomyDetail, Ui, Read,
+        "One mapping library with its categories and rules.";
+    create_taxonomy: POST "/v1/taxonomies" (CreateTaxonomyArgs) -> WriteAnswer, Ui, Write,
+        "Create an empty mapping library.";
+    set_active_taxonomy: POST "/v1/taxonomies/{taxonomy_id}/activate" (TaxonomyArgs) -> WriteAnswer, Ui, Write,
+        "Make a mapping library the active one.";
+    delete_taxonomy: DELETE "/v1/taxonomies/{taxonomy_id}" (TaxonomyArgs) -> WriteAnswer, Ui, Write,
+        "Delete a mapping library with its categories, rules and the assignments they made.";
+    add_category: POST "/v1/taxonomies/{taxonomy_id}/categories" (AddCategoryArgs) -> WriteAnswer, Ui, Write,
+        "Add a category to a mapping library, under a parent or at the top.";
+    rename_category: PUT "/v1/categories/{category_id}" (RenameCategoryArgs) -> WriteAnswer, Ui, Write,
+        "Rename a category; the paths under it follow.";
+    delete_category: DELETE "/v1/categories/{category_id}" (CategoryArgs) -> WriteAnswer, Ui, Write,
+        "Delete a category and everything under it.";
+    add_rule: POST "/v1/taxonomies/{taxonomy_id}/rules" (AddRuleArgs) -> WriteAnswer, Ui, Write,
+        "Add a mapping rule to a mapping library.";
+    delete_rule: DELETE "/v1/rules/{rule_id}" (RuleArgs) -> WriteAnswer, Ui, Write,
+        "Delete a mapping rule.";
+
+    models_status: GET "/v1/models" (NoInput) -> ModelsStatus, Ui, Read,
+        "Which AI models are installed, where, and the device inference runs on.";
+    download_model: POST "/v1/models/download" (DownloadModelArgs) -> JobStatus, Ui, Job,
+        "Download an AI model (or the ONNX Runtime), as a job.";
+    remove_models: POST "/v1/models/remove" (NoInput) -> Done, Ui, Write,
+        "Remove the downloaded SigLIP and CLAP models.";
+    storage_usage: GET "/v1/storage" (NoInput) -> StorageUsage, Ui, Read,
+        "What the app holds on disk — the preview cache, extracted packs — and what a reclaim \
+         would free. Removes nothing.";
+    reclaim_workspace: POST "/v1/storage/reclaim" (NoInput) -> Reclaimed, Ui, Write,
+        "Remove the extracted-pack folders no live asset uses.";
+    clear_preview_cache: POST "/v1/storage/clear-previews" (NoInput) -> CacheCleared, Ui, Write,
+        "Empty the preview cache; everything in it regenerates.";
+    api_presets: GET "/v1/settings/api-presets" (NoInput) -> ApiPresets, Ui, Read,
+        "The cloud endpoint presets.";
+    test_tagger: POST "/v1/settings/test-tagger" (NoInput) -> TaggerTest, Ui, Read,
+        "Make one call to the saved cloud endpoint with a sample image and answer its raw reply.";
+
+    approve_job: POST "/v1/jobs/{job_id}/approve" (JobArgs) -> JobStatus, Ui, Write,
+        "Approve a job that is waiting on the person; the work it parked starts.";
+    deny_job: POST "/v1/jobs/{job_id}/deny" (JobArgs) -> JobStatus, Ui, Write,
+        "Deny a job that is waiting on the person; it is cancelled for good.";
+    bridge_status: GET "/v1/bridge" (NoInput) -> BridgeStatus, Ui, Read,
+        "What agents and the Unity plugin can reach: the port, the tool switches, byte release.";
+    relink_preview: GET "/v1/sources/{source_id}/relink-preview" (RelinkArgs) -> MatchCount, Ui, Read,
+        "How many of a library's files a folder has, before relinking to it.";
+    relink_source: POST "/v1/sources/{source_id}/relink" (RelinkArgs) -> WriteAnswer, Ui, Write,
+        "Point a library at the folder it moved to; every asset keeps its identity.";
+    retarget_preview: GET "/v1/packages/{package_id}/retarget-preview" (RetargetArgs) -> MatchCount, Ui, Read,
+        "How many of a pack's entries another archive has, before retargeting to it.";
+    retarget_package: POST "/v1/packages/{package_id}/retarget" (RetargetArgs) -> WriteAnswer, Ui, Write,
+        "Point a pack at the .unitypackage it moved to.";
+    recent_imports: GET "/v1/history/imports" (BatchesArgs) -> ImportBatches, Ui, Read,
+        "The recent import runs into projects, newest first.";
+    undo_import: POST "/v1/history/imports/undo" (BatchArgs) -> UndoneBatch, Ui, Write,
+        "Undo an import run: remove the files it copied into the project and its records.";
+    recent_exports: GET "/v1/history/exports" (BatchesArgs) -> ExportBatches, Ui, Read,
+        "The recent exports to a folder, newest first.";
+    undo_export: POST "/v1/history/exports/undo" (BatchArgs) -> UndoneBatch, Ui, Write,
+        "Undo an export run: remove the files it copied out, and forget it.";
 }
 
 #[cfg(test)]

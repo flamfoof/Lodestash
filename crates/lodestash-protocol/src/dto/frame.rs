@@ -33,6 +33,10 @@ pub struct JobRow {
     pub changed: Option<usize>,
     /// When it ended, Unix seconds; `null` while it runs.
     pub finished_at: Option<i64>,
+    /// What an approval prompt shows beyond the label (`write_tags`: the tag and caption diff);
+    /// `null` for a job with nothing more to show. (Optional in the schema; always sent.)
+    #[serde(default)]
+    pub detail: Option<serde_json::Value>,
 }
 
 /// `list_jobs` — the tray: every job that has not finished, in the order they started, and the

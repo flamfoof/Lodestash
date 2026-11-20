@@ -197,6 +197,7 @@ impl OpenAiTagger {
         // **No redirects** (v1 plan S10). The request carries the key and the image; a 3xx would
         // hand both to whatever origin the response names, after the fact. A moved endpoint is a
         // configuration change the user makes knowingly, not one a server announces mid-upload.
+        crate::outbound::begin(&url).map_err(ApiError::Hard)?;
         let agent = ureq::builder().redirects(0).timeout(self.timeout).build();
         let resp = agent
             .post(&url)

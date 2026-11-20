@@ -70,6 +70,7 @@ impl OllamaTagger {
     /// decide whether local tagging is available at all — an absent Ollama is a normal state, not
     /// an error the user should see as a failure.
     pub fn installed_models(host: &str) -> Result<Vec<String>, String> {
+        crate::outbound::begin(host)?;
         let body: serde_json::Value = ureq::get(&format!("{host}/api/tags"))
             .timeout(Duration::from_secs(5))
             .call()
@@ -114,6 +115,7 @@ impl OllamaTagger {
         if let Some(png) = image_png {
             body["images"] = serde_json::json!([base64(png)]);
         }
+        crate::outbound::begin(&self.host)?;
         let resp: serde_json::Value = ureq::post(&format!("{}/api/generate", self.host))
             .timeout(self.timeout)
             .send_json(body)
