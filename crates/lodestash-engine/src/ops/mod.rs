@@ -409,7 +409,7 @@ impl Engine {
         }
         let job = self.jobs().create(
             "identify",
-            format!("Identify {} assets", asset_ids.len()),
+            crate::jobs::counted("Identify", asset_ids.len(), "asset"),
             origin_of(caller),
             crate::jobs::JobState::Queued,
             false,

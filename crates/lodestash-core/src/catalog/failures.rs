@@ -235,6 +235,37 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("content stamp: {e}")))
     }
 
+    /// How many assets in `scope` an identification pass still has work for: live, their file
+    /// present, and queued for an embedding or for tags by a stage that has not failed on them.
+    /// What a pass's job counts down from (it used to report `total: 0` for its whole life).
+    pub fn identify_pending_within(&self, scope: &AppraiseScope) -> Result<i64> {
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT COUNT(*)
+                       FROM asset a
+                       JOIN media_type mt ON mt.id = a.media_type_id
+                       JOIN asset_file af ON af.id = a.primary_file_id
+                      WHERE a.deleted_at IS NULL AND af.missing = 0
+                        AND ((a.embedding_dirty = 1
+                              AND mt.code IN ('image', 'texture', 'sprite', 'model_3d',
+                                              'material', 'audio')
+                              AND NOT EXISTS (SELECT 1 FROM asset_stage_failure f
+                                               WHERE f.asset_id = a.id
+                                                 AND f.stage IN ('visual_embed', 'audio_embed')))
+                          OR (a.tags_dirty = 1
+                              AND NOT EXISTS (SELECT 1 FROM asset_stage_failure f
+                                               WHERE f.asset_id = a.id
+                                                 AND f.stage IN ('tags', 'audio_tags'))))
+                      {scope}",
+                    scope = scope.clause("a")
+                ),
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("identify pending: {e}")))
+    }
+
     /// Record that `stage` failed for `asset_id` — or failed again. The asset's queue flag is not
     /// touched: the work is still owed, and [`Self::stage_queue`] leaves the asset out until the
     /// row is cleared.

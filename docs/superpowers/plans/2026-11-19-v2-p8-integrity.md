@@ -266,7 +266,7 @@ each, the first one first.
 - **Typed answers** for `import_to_project`, `import_staged` and `export_asset` (advisories, skip
   reasons, `job_id`)
 - **`UiPrefs` gains the pager's page size; `list_projects` rows gain staged and imported counts**
-- **An Identify job reports `total: 0` throughout and is labelled "Identify 1 assets"** — real
+- [x] **An Identify job reports `total: 0` throughout and is labelled "Identify 1 assets"** — real
   totals, a correct plural
 - **Investigate:** with `watch_sources` on, a file dropped into a library folder was not indexed
   within about 25 s. Reproduce in a test with a declared time bound; fix it, or state the real
@@ -314,6 +314,21 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 8a — an Identify job counts its assets (2026-11-20)
+
+A pass run under a job (`identify_asset`, `identify_backlog`, the per-card and "all" kicks) now
+sets the job's `total` to the assets in its scope that have identification work when it starts
+(`Catalog::identify_pending_within`: queued for an embedding or for tags by a stage that has not
+failed on them) and brings `done` up to date after each model stage — how many of those have none
+left. Labels go through `jobs::counted` ("Identify 1 asset", "Identify 2 assets").
+
+**The granularity is a stage, not an asset:** `done` moves four times in a pass, not once per
+asset. Per-asset movement needs the stages to report into the job as they go; the Identify
+screen's own per-asset counters (`identify_progress.done` / `.total`) are unchanged. With no
+embedding model installed, a job ends `done` with `done < total`: those assets still wait for a
+model, which is what is true. The test was written with the fix, not before it — the old label
+and the never-set total are in the removed lines.
 
 ### Task 9, first defect — one separator in a path (2026-11-20)
 

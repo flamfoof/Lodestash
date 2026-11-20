@@ -233,6 +233,29 @@ pub struct Env<'a> {
     /// Raised by a pass that harvested dependencies without reconciling the library's graph —
     /// a scoped pass, or one whose time ran out — and lowered by the pass that does.
     pub graph_due: &'a AtomicBool,
+    /// The job this pass runs under, when it has one: its counters are the pass's — `total` the
+    /// assets in scope with identification work when it starts, `done` how many of those have
+    /// none left, brought up to date after every stage. (`progress` above is the Identify
+    /// screen's, filled by the tag stages; a job used to report `total: 0` for its whole life.)
+    pub tally: Option<&'a JobProgress>,
+}
+
+/// Bring the pass's job counters up to date: `done` is what has left the pending set since the
+/// pass began. A count that cannot be read leaves the counters as they were.
+fn tally(cat: &Catalog, scope: &Scope, env: &Env<'_>, begin: bool) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let Some(job) = env.tally else { return };
+    let Ok(pending) = cat.identify_pending_within(scope) else {
+        return;
+    };
+    let pending = pending.max(0) as u64;
+    if begin {
+        job.total.store(pending, Relaxed);
+        job.done.store(0, Relaxed);
+    } else {
+        let total = job.total.load(Relaxed);
+        job.done.store(total.saturating_sub(pending), Relaxed);
+    }
 }
 
 /// Takes a model stage off the calling thread (ADR-0013): read a slice here, compute it on a
@@ -269,11 +292,11 @@ pub fn run(
         return out;
     }
     let scope = &plan.scope;
-    let (ws, cache) = (env.workspace_dir, env.cache_dir);
     let pass_deadline = match plan.budget.time {
         TimeBudget::Pass(d) => Some(Instant::now() + d),
         _ => None,
     };
+    tally(cat, scope, env, true);
     for stage in plan.stages.in_order() {
         let deadline = match plan.budget.time {
             TimeBudget::Unbounded => None,
@@ -287,6 +310,26 @@ pub fn run(
                 continue;
             }
         }
+        run_stage(cat, plan, env, stage, deadline, &mut out);
+        if stage.is_inference() {
+            tally(cat, scope, env, false);
+        }
+    }
+    out
+}
+
+/// One stage of `plan`, inline.
+fn run_stage(
+    cat: &mut Catalog,
+    plan: &AppraisePlan,
+    env: &Env<'_>,
+    stage: Stage,
+    deadline: Option<Instant>,
+    out: &mut Appraised,
+) {
+    let scope = &plan.scope;
+    let (ws, cache) = (env.workspace_dir, env.cache_dir);
+    {
         match stage {
             Stage::Metrics => {
                 let proxy = env.config.preview_quality.proxy_budget();
@@ -322,7 +365,6 @@ pub fn run(
             },
         }
     }
-    out
 }
 
 /// Per-status counts over every source, for the caller's report.

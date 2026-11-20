@@ -2090,7 +2090,12 @@ fn run(
         Op::IdentifyAll => {
             // ✦ Identify all: the whole library.
             let (_, job) = jobs.open("Identify all".into(), "appraise", false);
-            let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
+            let result = identify::kick(
+                catalog,
+                ctx,
+                &AppraisePlan::kick(Scope::All, origin),
+                job.job().progress_handle(),
+            );
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));
             result
@@ -2098,7 +2103,12 @@ fn run(
 
         Op::IdentifyBacklog { job } => {
             let (_, job) = jobs.adopt(job);
-            let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
+            let result = identify::kick(
+                catalog,
+                ctx,
+                &AppraisePlan::kick(Scope::All, origin),
+                job.job().progress_handle(),
+            );
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));
             result
@@ -2111,7 +2121,12 @@ fn run(
                 .mark_for_identify(asset_id)
                 .map_err(|e| e.to_string())?;
             let (_, job) = jobs.open(format!("Identify asset {asset_id}"), "appraise", false);
-            let result = identify::kick(catalog, ctx, &AppraisePlan::kick(Scope::All, origin));
+            let result = identify::kick(
+                catalog,
+                ctx,
+                &AppraisePlan::kick(Scope::All, origin),
+                job.job().progress_handle(),
+            );
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));
             result
@@ -2126,7 +2141,7 @@ fn run(
             let (_, job) = match job {
                 Some(job) => jobs.adopt(job),
                 None => jobs.open(
-                    format!("Identify {} assets", asset_ids.len()),
+                    crate::jobs::counted("Identify", asset_ids.len(), "asset"),
                     "appraise",
                     false,
                 ),
@@ -2140,7 +2155,7 @@ fn run(
                 return Err(why.into());
             }
             let plan = AppraisePlan::kick(Scope::Assets(asset_ids), origin);
-            let result = identify::kick(catalog, ctx, &plan);
+            let result = identify::kick(catalog, ctx, &plan, job.job().progress_handle());
             let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
             job.finish(ended(&result, changed, false));
             result
