@@ -133,6 +133,13 @@ pub struct ProjectInfo {
     pub color: Option<String>,
     /// Where under `Assets/` its imports land; `null` is the import default.
     pub dest_subfolder: Option<String>,
+    /// Live assets in this project's staging tray. (Optional in the schema, as the next field
+    /// is, so a shape built before they existed still fits; always sent.)
+    #[serde(default)]
+    pub staged: usize,
+    /// Live assets that have been imported into this project.
+    #[serde(default)]
+    pub imported: usize,
 }
 
 /// `list_projects` — active first.

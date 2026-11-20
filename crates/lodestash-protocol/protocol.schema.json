@@ -1213,6 +1213,13 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "imported": {
+                "default": 0,
+                "description": "Live assets that have been imported into this project.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "is_active": {
                 "type": "boolean"
               },
@@ -1237,6 +1244,13 @@
               "project_path": {
                 "description": "The project's root on this machine.",
                 "type": "string"
+              },
+              "staged": {
+                "default": 0,
+                "description": "Live assets in this project's staging tray. (Optional in the schema, as the next field\nis, so a shape built before they existed still fits; always sent.)",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
               },
               "unity_version": {
                 "description": "The editor version the plugin reported, e.g. \"6000.0.23f1\"; `null` when it did not.",
@@ -5780,6 +5794,13 @@
           "layout": {
             "$ref": "#/$defs/UiLayout"
           },
+          "page_size": {
+            "default": 100,
+            "description": "The pager's page size — what the Library passes as `query_assets`' `limit`: 1–500,\n100 until the person changes it. (Optional in the schema so a shape built before it\nexisted still fits; always sent.)",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "sort": {
             "$ref": "#/$defs/UiSort"
           }
@@ -5864,6 +5885,15 @@
               }
             ]
           },
+          "page_size": {
+            "description": "Assets per page; stored within 1–500 whatever is sent.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "sort": {
             "anyOf": [
               {
@@ -5925,6 +5955,13 @@
           },
           "layout": {
             "$ref": "#/$defs/UiLayout"
+          },
+          "page_size": {
+            "default": 100,
+            "description": "The pager's page size — what the Library passes as `query_assets`' `limit`: 1–500,\n100 until the person changes it. (Optional in the schema so a shape built before it\nexisted still fits; always sent.)",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
           },
           "sort": {
             "$ref": "#/$defs/UiSort"

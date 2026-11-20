@@ -1119,6 +1119,8 @@ export interface ProjectInfo {
   /** Where under `Assets/` its imports land; `null` is the import default. */
   dest_subfolder?: string | null;
   id: number;
+  /** Live assets that have been imported into this project. */
+  imported?: number;
   is_active: boolean;
   /** Unix seconds of the last registration; `null` when never seen. */
   last_seen_at?: number | null;
@@ -1127,6 +1129,11 @@ export interface ProjectInfo {
   pipeline?: string | null;
   /** The project's root on this machine. */
   project_path: string;
+  /**
+   * Live assets in this project's staging tray. (Optional in the schema, as the next field
+   * is, so a shape built before they existed still fits; always sent.)
+   */
+  staged?: number;
   /** The editor version the plugin reported, e.g. "6000.0.23f1"; `null` when it did not. */
   unity_version?: string | null;
 }
@@ -1757,6 +1764,12 @@ export interface UiPrefs {
   /** The inspector's width in CSS pixels, 260–520. */
   inspector_width: number;
   layout: UiLayout;
+  /**
+   * The pager's page size — what the Library passes as `query_assets`' `limit`: 1–500,
+   * 100 until the person changes it. (Optional in the schema so a shape built before it
+   * existed still fits; always sent.)
+   */
+  page_size?: number;
   sort: UiSort;
 }
 
@@ -1769,6 +1782,8 @@ export interface UiPrefsPatch {
   /** CSS pixels; stored within 260–520 whatever is sent. */
   inspector_width?: number | null;
   layout?: UiLayout | null;
+  /** Assets per page; stored within 1–500 whatever is sent. */
+  page_size?: number | null;
   sort?: UiSort | null;
 }
 

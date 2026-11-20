@@ -271,7 +271,7 @@ each, the first one first.
   *As built* note says how
 - [x] **Typed answers** for `import_to_project`, `import_staged` and `export_asset` (advisories,
   skip reasons, `job_id`)
-- **`UiPrefs` gains the pager's page size; `list_projects` rows gain staged and imported counts**
+- [x] **`UiPrefs` gains the pager's page size; `list_projects` rows gain staged and imported counts**
 - [x] **An Identify job reports `total: 0` throughout and is labelled "Identify 1 assets"** — real
   totals, a correct plural
 - **Investigate:** with `watch_sources` on, a file dropped into a library folder was not indexed
@@ -320,6 +320,16 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 8a — the pager's page size, and a project's counts (2026-11-21)
+
+`UiPrefs.page_size` / `UiPrefsPatch.page_size`: stored in the engine's config beside the other
+view preferences, 100 until set, kept within 1–500 — the bounds of `query_assets`' `limit`, which
+is what it is passed as (the web's own pager may offer a narrower range). `ProjectInfo.staged` and
+`.imported` (`Catalog::project_counts`, one grouped query each): live assets in the project's own
+tray, and live assets with an import record for it. All three are optional in the schema and
+always sent, so shapes the web already builds still fit. `list_projects` is an agent read: its
+rows grew by two fields, nothing else about it changed.
 
 ### Task 8a — typed answers for import and export (2026-11-21)
 

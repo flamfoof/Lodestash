@@ -206,6 +206,8 @@ pub struct WebPrefs {
     pub sort: String,
     /// The inspector's width in CSS pixels.
     pub inspector_width: u32,
+    /// The pager's page size (`query_assets`' `limit`).
+    pub page_size: u32,
 }
 
 impl Default for WebPrefs {
@@ -216,6 +218,7 @@ impl Default for WebPrefs {
             density: "cozy".into(),
             sort: "default".into(),
             inspector_width: lodestash_protocol::dto::INSPECTOR_WIDTH_DEFAULT,
+            page_size: lodestash_protocol::dto::PAGE_SIZE_DEFAULT,
         }
     }
 }
