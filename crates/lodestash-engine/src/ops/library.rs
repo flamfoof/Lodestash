@@ -473,6 +473,12 @@ impl Engine {
                 links,
                 collection_ids: cat.collections_of(id).map_err(core_err)?,
                 abs_path,
+                stage_failures: cat
+                    .stage_failures_of(id)
+                    .map_err(core_err)?
+                    .into_iter()
+                    .map(super::identify::failure_info)
+                    .collect(),
                 summary,
             })
         })

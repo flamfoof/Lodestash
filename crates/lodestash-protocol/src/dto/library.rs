@@ -158,6 +158,10 @@ pub struct AssetDetail {
     pub collection_ids: Vec<i64>,
     /// Where its file is on this machine (Copy path); `null` for an asset inside a pack.
     pub abs_path: Option<String>,
+    /// The appraisal stages that failed for it and are waiting on a change or a retry
+    /// (`retry_failed_stages`). Absent when none has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stage_failures: Vec<super::StageFailureInfo>,
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -42,7 +42,8 @@ pub use frame::{
 };
 pub use identify::{
     CloudEstimate, IdentifyBacklogArgs, IdentifyProgress, JobStatus, LibraryBacklog,
-    SetConfirmedArgs,
+    RetryStagesArgs, SetConfirmedArgs, StageFailureCount, StageFailureInfo, StageFailureList,
+    StageFailureRow, StageFailuresArgs,
 };
 pub use library::{
     AssetDetail, AssetIdsArgs, AssetLink, AssetPage, AssetStats, AssetSummary, AssetTag, Closure,

@@ -8,6 +8,9 @@ use lodestash_core::types::AssetStatus;
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError};
 
+use lodestash_core::catalog::{CatalogReader, StageFailure, StageKey};
+
+use super::{core_err, invalid};
 use crate::jobs::{Job, JobState};
 use crate::read_model::{Library, LibraryQuery, LibrarySort};
 use crate::writer::Op;
@@ -47,7 +50,104 @@ fn backlog(lib: &Library, library_id: Option<i64>, limit: usize) -> (Vec<i64>, u
     (page.items.iter().map(|i| i.asset_id).collect(), page.total)
 }
 
+/// A recorded failure as the wire says it.
+pub(crate) fn failure_info(f: StageFailure) -> StageFailureInfo {
+    StageFailureInfo {
+        stage: f.stage,
+        kind: f.kind,
+        reason: f.reason,
+        attempts: f.attempts,
+        failed_at: f.failed_at,
+    }
+}
+
+/// How many live assets have failed, and how, per stage.
+fn failure_counts(cat: &CatalogReader) -> Result<(usize, Vec<StageFailureCount>), ApiError> {
+    let assets = cat.failed_asset_count().map_err(core_err)?.max(0) as usize;
+    let counts = cat
+        .stage_failure_counts()
+        .map_err(core_err)?
+        .into_iter()
+        .map(|(stage, kind, count)| StageFailureCount {
+            stage,
+            kind,
+            count: count.max(0) as usize,
+        })
+        .collect();
+    Ok((assets, counts))
+}
+
+/// The stage a request names, or `invalid` saying which names there are.
+fn stage_named(name: Option<&str>) -> Result<Option<StageKey>, ApiError> {
+    name.map(|name| {
+        StageKey::parse(name).ok_or_else(|| {
+            let known: Vec<&str> = StageKey::ALL.iter().map(|s| s.as_str()).collect();
+            invalid(format!(
+                "unknown stage {name:?} — one of {}",
+                known.join(", ")
+            ))
+        })
+    })
+    .transpose()
+}
+
 impl Engine {
+    /// `stage_failures` — what appraisal has failed on (DATA-MODEL §8.1).
+    pub(crate) fn stage_failures(
+        &self,
+        args: StageFailuresArgs,
+    ) -> Result<StageFailureList, ApiError> {
+        let stage = stage_named(args.stage.as_deref())?;
+        let limit = args.limit.unwrap_or(200).clamp(1, 1000);
+        self.with_reader(|cat| {
+            let (failed_assets, counts) = failure_counts(cat)?;
+            let failures = cat
+                .list_stage_failures(stage, limit)
+                .map_err(core_err)?
+                .into_iter()
+                .map(|(f, name)| StageFailureRow {
+                    asset_id: f.asset_id,
+                    name,
+                    failure: failure_info(f),
+                })
+                .collect();
+            Ok(StageFailureList {
+                failed_assets,
+                counts,
+                failures,
+            })
+        })
+    }
+
+    /// `retry_failed_stages` — the person's retry (ADR-0028). It only forgets the failures: the
+    /// assets' queue flags were never cleared, so the next pass — a kick or the idle lane —
+    /// takes them up again.
+    ///
+    /// Which assets is said outright: `asset_ids`, or `all: true`. A request naming neither (or
+    /// both) is refused — an absent field never widens a write (ADR-0024).
+    pub(crate) fn retry_failed_stages(
+        &self,
+        args: RetryStagesArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        let stage = stage_named(args.stage.as_deref())?;
+        let ids = match (args.asset_ids, args.all.unwrap_or(false)) {
+            (Some(ids), false) if !ids.is_empty() => Some(ids),
+            (None, true) => None,
+            (Some(_), true) => {
+                return Err(invalid("name asset_ids or all: true, not both"));
+            }
+            _ => {
+                return Err(invalid(
+                    "say which assets to retry: asset_ids (not empty), or all: true",
+                ));
+            }
+        };
+        self.person(
+            Op::RetryStageFailures { ids, stage },
+            ("write_failed", "The retry was not recorded."),
+        )
+    }
+
     /// `identify_backlog` — one appraisal pass as a job. The whole backlog, or one library's.
     ///
     /// The pass is bounded (the writer never holds every other write for the length of a
@@ -120,7 +220,10 @@ impl Engine {
             })
             .collect();
         let p = self.appraise_progress();
+        let (failed_assets, stage_failures) = self.with_reader(failure_counts)?;
         Ok(IdentifyProgress {
+            failed_assets,
+            stage_failures,
             active: self.pump_active(),
             done: p.done.load(Relaxed),
             total: p.total.load(Relaxed),

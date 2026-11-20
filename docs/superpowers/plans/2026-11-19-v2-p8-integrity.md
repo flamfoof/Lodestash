@@ -143,14 +143,14 @@ raised, the asset is read again. On the writer thread the check and the write ar
 - `stage_failures` — `GET /v1/identify/failures` (`Ui`, read): the rows, newest first, with the
   asset's name; `stage`, `limit` filters
 - `retry_failed_stages` — `POST /v1/identify/retry-failed` (`Ui`, write): `{asset_ids}` **or**
-  `{all: true}`, optionally one `stage`; neither is `422` (an absent field never widens a write,
+  `{all: true}`, optionally one `stage`; neither is `400` (an absent field never widens a write,
   ADR-0024). Answers `WriteAnswer`; the work itself is the next pass's
 
-- [ ] Tests through HTTP as the person (`crates/lodestash-api/tests/failures.rs`): a failure shows
+- [x] Tests through HTTP as the person (`crates/lodestash-api/tests/failures.rs`): a failure shows
   in `asset_detail`, in `identify_progress` and in `stage_failures`; a retry clears it and is read
-  back; `{}` is `422`; a bearer caller is refused both operations (the catalog-wide test)
-- [ ] Docs: `ENGINE-API.md` §2, §3; schema export and `generated.ts` regenerated
-- [ ] Commit `feat(api): stage failures are visible and retryable`
+  back; `{}` is `400`; a bearer caller is refused both operations (the catalog-wide test)
+- [x] Docs: `ENGINE-API.md` §2, §3; schema export and `generated.ts` regenerated
+- [x] Commit `feat(api): stage failures are visible and retryable`
 
 ## Task 4 — Pinned downloads (B14)
 
@@ -314,6 +314,15 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 3 — the person can see a failure and retry it (2026-11-20)
+
+Two `Ui` operations (`stage_failures`, `retry_failed_stages`), `AssetDetail.stage_failures`
+(absent when empty), and `IdentifyProgress.failed_assets` / `.stage_failures`. The refusal is
+`400 invalid_argument`, the code every other list operation here answers, not the `422` the plan
+first wrote. `stage_failures` carries the totals beside its rows so one read draws a header and a
+page. **Not built:** a marker on `AssetSummary` (a card cannot show "failed" without a detail
+read) and a `query_assets` filter for failed assets — both are additions a screen can ask for.
 
 ### Task 2 — a result is stored only against the content it was read from (2026-11-20)
 

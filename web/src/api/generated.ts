@@ -116,6 +116,11 @@ export interface AssetDetail {
   preview_url?: string | null;
   size_bytes: number;
   source_id: number;
+  /**
+   * The appraisal stages that failed for it and are waiting on a change or a retry
+   * (`retry_failed_stages`). Absent when none has.
+   */
+  stage_failures?: StageFailureInfo[];
   /** In the active staging tray (ENGINE-API §6). */
   staged: boolean;
   stats: AssetStats;
@@ -572,10 +577,19 @@ export interface IdentifyProgress {
   done: number;
   /** Assets the cloud tagger could not tag in that pass. */
   failed: number;
+  /**
+   * Live assets an appraisal stage has failed on and will not try again by itself
+   * (`stage_failures` lists them; `retry_failed_stages` retries). They are still in
+   * `remaining`. (Optional in the schema, as the next field is, so a shape built before they
+   * existed still fits; always sent.)
+   */
+  failed_assets?: number;
   /** The same, per library — every library, a cleared one with `0`. */
   libraries: LibraryBacklog[];
   /** Live assets still unidentified, in all. */
   remaining: number;
+  /** The same, per stage and kind of failure. */
+  stage_failures?: StageFailureCount[];
   total: number;
 }
 
@@ -1122,6 +1136,16 @@ export interface RetargetArgs {
   path: string;
 }
 
+/** `retry_failed_stages` — exactly one of `asset_ids` and `all` says which assets. */
+export interface RetryStagesArgs {
+  /** `true`: retry every asset's. Never implied — a request naming neither is refused. */
+  all?: boolean | null;
+  /** Retry these assets' failed stages. */
+  asset_ids?: number[] | null;
+  /** Only this stage (`StageFailureInfo.stage`); absent: every failed stage of those assets. */
+  stage?: string | null;
+}
+
 /** One rule by id — `delete_rule`. */
 export interface RuleArgs {
   rule_id: number;
@@ -1317,6 +1341,71 @@ export interface SourceWatchArgs {
 export interface StageArgs {
   /** The asset to add to the active project's staging tray. */
   asset_id: number;
+}
+
+/** How many live assets have a failure of one kind in one stage. */
+export interface StageFailureCount {
+  count: number;
+  kind: string;
+  stage: string;
+}
+
+/**
+ * One appraisal stage's failure for one asset (DATA-MODEL §8.1): the stage could not do its
+ * work, said so, and wrote nothing else. The asset is out of that stage's queue until its file
+ * changes, its library is seen again (`unreachable`), or the person retries.
+ */
+export interface StageFailureInfo {
+  /** How many times the stage has tried since the failure was last cleared. */
+  attempts: number;
+  /** When it last tried, Unix seconds. */
+  failed_at: number;
+  /**
+   * unreachable (the file, its library folder or its package is not there) | unreadable (it
+   * is there and could not be used) | failed (the stage itself produced nothing).
+   */
+  kind: string;
+  /** One line saying what happened. */
+  reason: string;
+  /** metrics | dependencies | preview | audio_embed | audio_tags | visual_embed | tags. */
+  stage: string;
+}
+
+/** `stage_failures` — what appraisal has failed on, newest first. */
+export interface StageFailureList {
+  /** Per stage and kind, over all of them. */
+  counts: StageFailureCount[];
+  /** Live assets with at least one failure — all of them, not only the rows returned. */
+  failed_assets: number;
+  failures: StageFailureRow[];
+}
+
+/** One row of `stage_failures`. */
+export interface StageFailureRow {
+  asset_id: number;
+  /** How many times the stage has tried since the failure was last cleared. */
+  attempts: number;
+  /** When it last tried, Unix seconds. */
+  failed_at: number;
+  /**
+   * unreachable (the file, its library folder or its package is not there) | unreadable (it
+   * is there and could not be used) | failed (the stage itself produced nothing).
+   */
+  kind: string;
+  /** The asset's name. */
+  name: string;
+  /** One line saying what happened. */
+  reason: string;
+  /** metrics | dependencies | preview | audio_embed | audio_tags | visual_embed | tags. */
+  stage: string;
+}
+
+/** `stage_failures`. */
+export interface StageFailuresArgs {
+  /** Rows to return (default 200, maximum 1000). */
+  limit?: number | null;
+  /** Only this stage's failures (`StageFailureInfo.stage`); absent: every stage's. */
+  stage?: string | null;
 }
 
 /** `staging_tray` — the active project's shortlist, in the order it was staged. */
@@ -1832,6 +1921,10 @@ export interface Operations {
   set_confirmed: { input: SetConfirmedArgs; output: WriteAnswer };
   /** Whether an Identify run would spend money at the cloud endpoint, and on how many assets. */
   cloud_run_estimate: { input: NoInput; output: CloudEstimate };
+  /** What appraisal has failed on — per asset and stage, with the reason — newest first. */
+  stage_failures: { input: StageFailuresArgs; output: StageFailureList };
+  /** Retry failed appraisal stages: of the assets named, or of all. The next pass does the work. */
+  retry_failed_stages: { input: RetryStagesArgs; output: WriteAnswer };
   /** Groups of duplicate assets for review — byte-identical, or the same picture in different bytes — each with the member to keep. */
   duplicate_groups: { input: DuplicatesArgs; output: DuplicateGroups };
   /** The Stats overview: totals, size by type, disk weight by pack, the heaviest assets. */
@@ -2031,6 +2124,8 @@ export const OPERATIONS = {
   identify_progress: { method: "GET", path: "/v1/identify/progress", audience: "ui", effect: "read", bytes: false },
   set_confirmed: { method: "POST", path: "/v1/assets/confirm", audience: "ui", effect: "write", bytes: false },
   cloud_run_estimate: { method: "GET", path: "/v1/identify/cloud-estimate", audience: "ui", effect: "read", bytes: false },
+  stage_failures: { method: "GET", path: "/v1/identify/failures", audience: "ui", effect: "read", bytes: false },
+  retry_failed_stages: { method: "POST", path: "/v1/identify/retry-failed", audience: "ui", effect: "write", bytes: false },
   duplicate_groups: { method: "GET", path: "/v1/duplicates", audience: "ui", effect: "read", bytes: false },
   library_stats: { method: "GET", path: "/v1/library/stats", audience: "ui", effect: "read", bytes: false },
   tag_graph: { method: "GET", path: "/v1/library/tag-graph", audience: "ui", effect: "read", bytes: false },

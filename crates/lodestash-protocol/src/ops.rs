@@ -94,6 +94,7 @@ json_answers!(
     ImportBatches,
     ExportBatches,
     UndoneBatch,
+    StageFailureList,
 );
 
 /// Who an operation is for.
@@ -426,6 +427,11 @@ operations! {
         "Mark assets confirmed — the person checked them — or clear that.";
     cloud_run_estimate: GET "/v1/identify/cloud-estimate" (NoInput) -> CloudEstimate, Ui, Read,
         "Whether an Identify run would spend money at the cloud endpoint, and on how many assets.";
+
+    stage_failures: GET "/v1/identify/failures" (StageFailuresArgs) -> StageFailureList, Ui, Read,
+        "What appraisal has failed on — per asset and stage, with the reason — newest first.";
+    retry_failed_stages: POST "/v1/identify/retry-failed" (RetryStagesArgs) -> WriteAnswer, Ui, Write,
+        "Retry failed appraisal stages: of the assets named, or of all. The next pass does the work.";
 
     duplicate_groups: GET "/v1/duplicates" (DuplicatesArgs) -> DuplicateGroups, Ui, Read,
         "Groups of duplicate assets for review — byte-identical, or the same picture in different \

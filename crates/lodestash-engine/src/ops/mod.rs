@@ -842,6 +842,22 @@ impl Operations for Engine {
         self.cloud_estimate()
     }
 
+    fn stage_failures(
+        &self,
+        _: &Caller,
+        input: StageFailuresArgs,
+    ) -> Result<StageFailureList, ApiError> {
+        self.stage_failures(input)
+    }
+
+    fn retry_failed_stages(
+        &self,
+        _: &Caller,
+        input: RetryStagesArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.retry_failed_stages(input)
+    }
+
     // Duplicates and Stats (slice 4, `stats.rs`).
 
     fn duplicate_groups(
