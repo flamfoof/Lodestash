@@ -39,6 +39,11 @@ fn engine_over(root: &Path, seed: impl FnOnce(&mut Catalog)) -> (Engine, EngineC
     (engine, cfg)
 }
 
+/// A typed answer as the JSON it is on the wire — what these tests read.
+fn wire<T: serde::Serialize>(answer: T) -> Value {
+    serde_json::to_value(answer).expect("an answer serializes")
+}
+
 fn rec(name: &str, media: &str) -> CrawlRecord {
     CrawlRecord {
         workspace_rel: None,
@@ -487,7 +492,7 @@ fn an_agents_export_waits_for_approval_and_copies_the_closure() {
         dest_path: dest.to_string_lossy().into(),
         with_dependencies: true,
     };
-    let parked = engine.export_asset(&AGENT, export(&dest)).unwrap();
+    let parked = wire(engine.export_asset(&AGENT, export(&dest)).unwrap());
     assert_eq!(parked["state"], "awaiting_approval");
     assert!(!dest.exists(), "an unapproved export writes nothing");
     let job_id = parked["job_id"].as_str().unwrap();
@@ -502,9 +507,11 @@ fn an_agents_export_waits_for_approval_and_copies_the_closure() {
     assert_eq!(done["result"]["dependencies_added"], 1);
     assert!(lib.join("rock.mat").exists(), "the original is untouched");
 
-    let denied = engine
-        .export_asset(&AGENT, export(&dir.path().join("out2")))
-        .unwrap();
+    let denied = wire(
+        engine
+            .export_asset(&AGENT, export(&dir.path().join("out2")))
+            .unwrap(),
+    );
     let denied_id = denied["job_id"].as_str().unwrap();
     engine.deny_job(denied_id);
     assert_eq!(
@@ -535,6 +542,7 @@ fn the_persons_export_runs_without_the_gate_but_not_without_the_sandbox() {
                 with_dependencies: false,
             },
         )
+        .map(wire)
         .unwrap();
     assert_ne!(started["state"], "awaiting_approval");
     let done = settle(&engine, started["job_id"].as_str().unwrap());
@@ -667,9 +675,9 @@ fn an_import_parks_queues_leases_and_dup_guards() {
     let pid = registered["project_id"].as_i64().unwrap();
     assert_eq!(registered["is_active"], true);
 
-    let parked = engine.import_to_project(&AGENT, mk(None)).unwrap();
+    let parked = wire(engine.import_to_project(&AGENT, mk(None)).unwrap());
     assert_eq!(parked["state"], "awaiting_approval");
-    let again = engine.import_to_project(&AGENT, mk(Some(pid))).unwrap();
+    let again = wire(engine.import_to_project(&AGENT, mk(Some(pid))).unwrap());
     assert_eq!(
         again["state"], "awaiting_approval",
         "nothing recorded before approval"
@@ -720,8 +728,14 @@ fn an_import_parks_queues_leases_and_dup_guards() {
         .unwrap();
     assert_eq!(settle(&engine, job_id)["state"], "done");
     let replay = engine.import_to_project(&AGENT, mk(Some(pid))).unwrap();
+    assert!(
+        matches!(&replay, ImportAnswer::Skipped(s) if s.job_id.is_none()),
+        "the dup-guard answers the typed 'nothing to do': {replay:?}"
+    );
+    let replay = wire(replay);
     assert_eq!(replay["job_id"], Value::Null);
     assert_eq!(replay["imported_existing"], json!([asset]));
+    assert!(replay.get("state").is_none(), "no job fields on a skip");
 }
 
 /// An import that has been answered **is queued**. The enqueue used to happen on a worker thread
@@ -754,7 +768,7 @@ fn an_import_that_was_answered_is_in_the_queue_when_the_plugin_polls() {
     };
     for round in 0..200 {
         // The person's own import: no approval, so it is queued by the time it is answered.
-        let started = engine.import_to_project(&UI, request()).unwrap();
+        let started = wire(engine.import_to_project(&UI, request()).unwrap());
         assert_eq!(started["state"], "running", "round {round}: {started}");
         assert_eq!(
             engine.poll_import_queue(pid).unwrap().len(),
@@ -762,7 +776,7 @@ fn an_import_that_was_answered_is_in_the_queue_when_the_plugin_polls() {
             "round {round}: the person's import was answered before it was queued"
         );
         // An agent's, once approved.
-        let parked = engine.import_to_project(&AGENT, request()).unwrap();
+        let parked = wire(engine.import_to_project(&AGENT, request()).unwrap());
         engine.approve_job(parked["job_id"].as_str().unwrap());
         assert_eq!(
             engine.poll_import_queue(pid).unwrap().len(),

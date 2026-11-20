@@ -269,8 +269,8 @@ each, the first one first.
   library folder inside the fixture directory — so the app gate can drive Delete end to end into
   the folder bin. The 19 prototype assets stay the default view the contract measures; the plan's
   *As built* note says how
-- **Typed answers** for `import_to_project`, `import_staged` and `export_asset` (advisories, skip
-  reasons, `job_id`)
+- [x] **Typed answers** for `import_to_project`, `import_staged` and `export_asset` (advisories,
+  skip reasons, `job_id`)
 - **`UiPrefs` gains the pager's page size; `list_projects` rows gain staged and imported counts**
 - [x] **An Identify job reports `total: 0` throughout and is labelled "Identify 1 assets"** — real
   totals, a correct plural
@@ -320,6 +320,18 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 8a — typed answers for import and export (2026-11-21)
+
+The three operations answered `Value`; they now declare `ImportAnswer` (`ImportStarted` — the job
+plus `pipeline_mismatch` — or `ImportSkipped`: `job_id: null` and `imported_existing`) and
+`ExportJob` (the job with a typed `result`: `ExportResult`, with the `in_pack` / `unreachable`
+skip counts). **The bytes did not change**: the engine still builds each body with the one
+builder it had (`ImportKickoff::to_json`, `Job::to_wire`) and reads it into the declared type, so
+a body that would not fit is an `internal` error rather than a silently different answer. These
+are `Agent` operations — the names, paths and the MCP tools' inputs are untouched, and MCP does
+not publish output schemas. `get_job_status` still answers the general `JobStatus` (`result` is
+any JSON); a client that knows the job is an export reads its `result` as `ExportResult`.
 
 ### Task 8a — the fixture catalog's loose files (2026-11-20)
 

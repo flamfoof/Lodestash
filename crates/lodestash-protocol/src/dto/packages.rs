@@ -22,3 +22,44 @@ pub struct ExportArgs {
     #[serde(default)]
     pub with_dependencies: bool,
 }
+
+/// What an export did, once its job is `done` — the job's `result`. The two skip counts are
+/// apart because they have different fixes: an **in-pack** asset needs its pack extracted, an
+/// **unreachable** one needs its drive back.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ExportResult {
+    /// Files written into the destination.
+    pub written: u64,
+    /// Picks that were skipped, for either reason: `in_pack + unreachable`.
+    pub missing: usize,
+    /// Skipped: the asset's bytes are still inside a `.unitypackage` (an export never unpacks).
+    pub in_pack: usize,
+    /// Skipped: the catalog knows the file and the disk does not have it.
+    pub unreachable: usize,
+    pub dest_path: String,
+    /// The request asked for dependencies. (`requested_dependencies` is the same value, kept for
+    /// clients that read that name.)
+    pub dependencies_included: bool,
+    pub requested_dependencies: bool,
+    /// Extra files the dependency closure pulled in.
+    pub dependencies_added: usize,
+}
+
+/// `export_asset`'s answer — the export's job (ENGINE-API §3 `Job`), with its `result` typed.
+/// `get_job_status` answers the same body for the same job.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ExportJob {
+    pub job_id: String,
+    /// `export`.
+    pub kind: String,
+    /// awaiting_approval (an agent's, until the person approves) | queued | running | done |
+    /// error | cancelled.
+    pub state: String,
+    pub summary: String,
+    pub progress: f32,
+    /// What it did, once `done`; `null` before.
+    pub result: Option<ExportResult>,
+    /// Why it failed — a string exactly when `state` is `error`.
+    pub error: Option<String>,
+    pub detail: Option<serde_json::Value>,
+}

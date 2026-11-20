@@ -520,6 +520,53 @@ export interface ExportBatches {
   batches: ExportBatch[];
 }
 
+/**
+ * `export_asset`'s answer — the export's job (ENGINE-API §3 `Job`), with its `result` typed.
+ * `get_job_status` answers the same body for the same job.
+ */
+export interface ExportJob {
+  detail?: unknown;
+  /** Why it failed — a string exactly when `state` is `error`. */
+  error?: string | null;
+  job_id: string;
+  /** `export`. */
+  kind: string;
+  progress: number;
+  /** What it did, once `done`; `null` before. */
+  result?: ExportResult | null;
+  /**
+   * awaiting_approval (an agent's, until the person approves) | queued | running | done |
+   * error | cancelled.
+   */
+  state: string;
+  summary: string;
+}
+
+/**
+ * What an export did, once its job is `done` — the job's `result`. The two skip counts are
+ * apart because they have different fixes: an **in-pack** asset needs its pack extracted, an
+ * **unreachable** one needs its drive back.
+ */
+export interface ExportResult {
+  /** Extra files the dependency closure pulled in. */
+  dependencies_added: number;
+  /**
+   * The request asked for dependencies. (`requested_dependencies` is the same value, kept for
+   * clients that read that name.)
+   */
+  dependencies_included: boolean;
+  dest_path: string;
+  /** Skipped: the asset's bytes are still inside a `.unitypackage` (an export never unpacks). */
+  in_pack: number;
+  /** Picks that were skipped, for either reason: `in_pack + unreachable`. */
+  missing: number;
+  requested_dependencies: boolean;
+  /** Skipped: the catalog knows the file and the disk does not have it. */
+  unreachable: number;
+  /** Files written into the destination. */
+  written: number;
+}
+
 /** What became of one file a Delete named. */
 export interface FileOutcome {
   asset_id: number;
@@ -593,6 +640,9 @@ export interface IdentifyProgress {
   total: number;
 }
 
+/** `import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none. */
+export type ImportAnswer = ImportStarted | ImportSkipped;
+
 /** One import run into a project. */
 export interface ImportBatch {
   batch_id: string;
@@ -657,6 +707,41 @@ export interface ImportSelection {
   name?: string | null;
   /** Absent: the discovered publisher. */
   publisher?: string | null;
+}
+
+/**
+ * An import with nothing to do: every asset asked for is already in the project (the
+ * dup-guard). No job was made.
+ */
+export interface ImportSkipped {
+  /** The assets asked for, all already imported into that project. */
+  imported_existing: number[];
+  /** Always `null` — the sign that nothing started. */
+  job_id?: string | null;
+  pipeline_mismatch?: PipelineAdvisory[];
+}
+
+/**
+ * An import that started: its job (ENGINE-API §3 `Job`) — `awaiting_approval` for an agent,
+ * `running` and already in the plugin's queue for the person — with any advisories.
+ */
+export interface ImportStarted {
+  /** What an approval shows beyond the summary (`write_tags`: the diff). */
+  detail?: unknown;
+  /** Why it failed — a string exactly when `state` is `error`. */
+  error?: string | null;
+  job_id: string;
+  kind: string;
+  /** Absent when there is nothing to advise. */
+  pipeline_mismatch?: PipelineAdvisory[];
+  /** 0–1; `0` while the amount of work is not known. */
+  progress: number;
+  /** What the job produced, once `done`; `null` before. */
+  result?: unknown;
+  /** awaiting_approval | queued | running | done | error | cancelled. */
+  state: string;
+  /** One line saying what the job is. */
+  summary: string;
 }
 
 /** One job by id — `get_job_status`, `cancel_job`. */
@@ -1003,6 +1088,20 @@ export interface PickedFile {
 /** The folder the person chose; `null` when they cancelled. */
 export interface PickedFolder {
   path?: string | null;
+}
+
+/**
+ * A render-pipeline advisory (ENGINE-API §5.4): assets of a pack built for one pipeline are
+ * going into a project on another. Advice, never a refusal — the import still runs.
+ */
+export interface PipelineAdvisory {
+  /** The requested assets that come from that pack. */
+  asset_ids: number[];
+  package: string;
+  package_id: number;
+  /** built_in | urp | hdrp. */
+  package_pipeline: string;
+  project_pipeline: string;
 }
 
 /** Grid-only preview render quality (UI-SPEC §11.3). Quick Look always renders full detail. */
@@ -1808,19 +1907,19 @@ export interface Operations {
   /** Extract a .unitypackage into the workspace so its assets become local files. Long-running: returns a job id. */
   unpack_package: { input: UnpackArgs; output: JobStatus };
   /** Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status. */
-  export_asset: { input: ExportArgs; output: unknown };
+  export_asset: { input: ExportArgs; output: ExportJob };
   /** Register the open Unity editor as the active import target. Idempotent per project path; returns { project_id, is_active }. */
   register_project: { input: RegisterProjectArgs; output: unknown };
   /** Registered Unity editors (path, version, pipeline) and which is active. */
   list_projects: { input: NoInput; output: ProjectList };
   /** Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), reports assets already imported, or errors if no editor is registered. */
-  import_to_project: { input: ImportRequest; output: unknown };
+  import_to_project: { input: ImportRequest; output: ImportAnswer };
   /** Add an asset to the active project's staging tray (per-project shortlist). Requires a registered editor. */
   stage_asset: { input: StageArgs; output: WriteAnswer };
   /** List the active project's staged assets (the shortlist before import). */
   list_staged: { input: NoInput; output: unknown };
   /** Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id. */
-  import_staged: { input: NoInput; output: unknown };
+  import_staged: { input: NoInput; output: ImportAnswer };
   /** State and progress of a job (awaiting_approval | queued | running | done | error | cancelled). */
   get_job_status: { input: JobArgs; output: JobStatus };
   /** Request cancellation of a job. Idempotent; finished jobs are unaffected. */

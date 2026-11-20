@@ -216,8 +216,8 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 | `suggest_tags` | `GET /v1/assets/{id}/suggest-tags` | read-only tag proposals + confidences |
 | `list_packages` | `GET /v1/packages` | every pack, unfiltered and unpaged |
 | `unpack_package` | `POST /v1/packages/unpack` | *long-running* → returns `job_id` |
-| `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path` |
-| `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5) |
+| `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path`. Typed (`ExportJob`): the export's job — §3 `Job` — whose `result`, once `done`, is `{written, missing, in_pack, unreachable, dest_path, dependencies_included, requested_dependencies, dependencies_added}`. The two skip reasons are apart because their fixes differ: `in_pack` wants the pack extracted, `unreachable` wants the drive back; `missing` is their sum |
+| `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5). Typed (`ImportAnswer`), one of two bodies told apart by `job_id`: **started** — the job (§3 `Job`: `job_id`, `kind`, `state`, `summary`, `progress`, `result`, `error`, `detail`) plus `pipeline_mismatch` when there is something to advise (§5.4; absent otherwise); or **nothing to do** — `{job_id: null, imported_existing: [ids]}` (plus `pipeline_mismatch`) when every asset asked for is already in the project. `import_staged` answers the same type |
 | `register_project` | `POST /v1/projects/register` | plugin announces the open editor (§5) |
 | `list_projects` | `GET /v1/projects` | typed: `{projects: [{id, name, project_path, unity_version, pipeline, is_active, last_seen_at, color, dest_subfolder}]}`, active first |
 | `stage_asset` / `list_staged` / `import_staged` | `POST` / `GET /v1/stage`, `POST /v1/stage/import` | the shortlist (§6); `stage_asset` answers `{op_id: null, changed, gen}`; removing from it is the UI's (`unstage_assets`, `clear_stage`) |

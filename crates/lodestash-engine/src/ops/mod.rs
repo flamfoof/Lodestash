@@ -144,6 +144,16 @@ pub(crate) fn refusal(code: &str, message: impl Into<String>, detail: &str) -> A
 }
 
 /// ENGINE-API §8.4 `invalid_argument` (400): the request is malformed or out of range.
+/// A body the engine built, as the type its operation declares. The one builder stays the
+/// source of the bytes (`Job::to_wire`, `ImportKickoff::to_json`), so typing an answer cannot
+/// change it; a body that does not fit its declared type is our fault, logged and `internal`.
+fn typed<T: serde::de::DeserializeOwned>(body: Value) -> Result<T, ApiError> {
+    serde_json::from_value(body).map_err(|e| {
+        tracing::error!(%e, "an answer does not fit its declared shape");
+        ApiError::new(codes::INTERNAL, "The answer could not be reported.")
+    })
+}
+
 pub(crate) fn invalid(message: impl Into<String>) -> ApiError {
     ApiError::new("invalid_argument", message)
 }
@@ -542,8 +552,9 @@ impl Operations for Engine {
         self.unpack(caller, input.package_id)
     }
 
-    fn export_asset(&self, caller: &Caller, input: ExportArgs) -> Result<Value, ApiError> {
-        self.request_export(caller, input).map(|job| job.to_wire())
+    fn export_asset(&self, caller: &Caller, input: ExportArgs) -> Result<ExportJob, ApiError> {
+        let job = self.request_export(caller, input)?;
+        typed(job.to_wire())
     }
 
     fn register_project(
@@ -559,8 +570,12 @@ impl Operations for Engine {
         self.projects()
     }
 
-    fn import_to_project(&self, caller: &Caller, input: ImportRequest) -> Result<Value, ApiError> {
-        self.import(caller, input).map(|k| k.to_json())
+    fn import_to_project(
+        &self,
+        caller: &Caller,
+        input: ImportRequest,
+    ) -> Result<ImportAnswer, ApiError> {
+        typed(self.import(caller, input)?.to_json())
     }
 
     fn stage_asset(&self, caller: &Caller, input: StageArgs) -> Result<WriteAnswer, ApiError> {
@@ -578,8 +593,8 @@ impl Operations for Engine {
         self.staged(caller)
     }
 
-    fn import_staged(&self, caller: &Caller, _: NoInput) -> Result<Value, ApiError> {
-        self.import_the_tray(caller).map(|k| k.to_json())
+    fn import_staged(&self, caller: &Caller, _: NoInput) -> Result<ImportAnswer, ApiError> {
+        typed(self.import_the_tray(caller)?.to_json())
     }
 
     fn get_job_status(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {

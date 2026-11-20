@@ -1024,8 +1024,114 @@
       "method": "POST",
       "name": "export_asset",
       "output": {
+        "$defs": {
+          "ExportResult": {
+            "description": "What an export did, once its job is `done` — the job's `result`. The two skip counts are\napart because they have different fixes: an **in-pack** asset needs its pack extracted, an\n**unreachable** one needs its drive back.",
+            "properties": {
+              "dependencies_added": {
+                "description": "Extra files the dependency closure pulled in.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "dependencies_included": {
+                "description": "The request asked for dependencies. (`requested_dependencies` is the same value, kept for\nclients that read that name.)",
+                "type": "boolean"
+              },
+              "dest_path": {
+                "type": "string"
+              },
+              "in_pack": {
+                "description": "Skipped: the asset's bytes are still inside a `.unitypackage` (an export never unpacks).",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "missing": {
+                "description": "Picks that were skipped, for either reason: `in_pack + unreachable`.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "requested_dependencies": {
+                "type": "boolean"
+              },
+              "unreachable": {
+                "description": "Skipped: the catalog knows the file and the disk does not have it.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "written": {
+                "description": "Files written into the destination.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "written",
+              "missing",
+              "in_pack",
+              "unreachable",
+              "dest_path",
+              "dependencies_included",
+              "requested_dependencies",
+              "dependencies_added"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`export_asset`'s answer — the export's job (ENGINE-API §3 `Job`), with its `result` typed.\n`get_job_status` answers the same body for the same job.",
+        "properties": {
+          "detail": true,
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "`export`.",
+            "type": "string"
+          },
+          "progress": {
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ExportResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it did, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval (an agent's, until the person approves) | queued | running | done |\nerror | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "ExportJob",
+        "type": "object"
       },
       "path": "/v1/export",
       "summary": "Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status."
@@ -1214,8 +1320,136 @@
       "method": "POST",
       "name": "import_to_project",
       "output": {
+        "$defs": {
+          "ImportSkipped": {
+            "description": "An import with nothing to do: every asset asked for is already in the project (the\ndup-guard). No job was made.",
+            "properties": {
+              "imported_existing": {
+                "description": "The assets asked for, all already imported into that project.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "job_id": {
+                "description": "Always `null` — the sign that nothing started.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pipeline_mismatch": {
+                "items": {
+                  "$ref": "#/$defs/PipelineAdvisory"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "imported_existing"
+            ],
+            "type": "object"
+          },
+          "ImportStarted": {
+            "description": "An import that started: its job (ENGINE-API §3 `Job`) — `awaiting_approval` for an agent,\n`running` and already in the plugin's queue for the person — with any advisories.",
+            "properties": {
+              "detail": {
+                "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+              },
+              "error": {
+                "description": "Why it failed — a string exactly when `state` is `error`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "job_id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "pipeline_mismatch": {
+                "description": "Absent when there is nothing to advise.",
+                "items": {
+                  "$ref": "#/$defs/PipelineAdvisory"
+                },
+                "type": "array"
+              },
+              "progress": {
+                "description": "0–1; `0` while the amount of work is not known.",
+                "format": "float",
+                "type": "number"
+              },
+              "result": {
+                "description": "What the job produced, once `done`; `null` before."
+              },
+              "state": {
+                "description": "awaiting_approval | queued | running | done | error | cancelled.",
+                "type": "string"
+              },
+              "summary": {
+                "description": "One line saying what the job is.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "job_id",
+              "kind",
+              "state",
+              "summary",
+              "progress"
+            ],
+            "type": "object"
+          },
+          "PipelineAdvisory": {
+            "description": "A render-pipeline advisory (ENGINE-API §5.4): assets of a pack built for one pipeline are\ngoing into a project on another. Advice, never a refusal — the import still runs.",
+            "properties": {
+              "asset_ids": {
+                "description": "The requested assets that come from that pack.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "package": {
+                "type": "string"
+              },
+              "package_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "package_pipeline": {
+                "description": "built_in | urp | hdrp.",
+                "type": "string"
+              },
+              "project_pipeline": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "package_id",
+              "package",
+              "package_pipeline",
+              "project_pipeline",
+              "asset_ids"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ImportStarted"
+          },
+          {
+            "$ref": "#/$defs/ImportSkipped"
+          }
+        ],
+        "description": "`import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none.",
+        "title": "ImportAnswer"
       },
       "path": "/v1/import",
       "summary": "Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), reports assets already imported, or errors if no editor is registered."
@@ -1309,8 +1543,136 @@
       "method": "POST",
       "name": "import_staged",
       "output": {
+        "$defs": {
+          "ImportSkipped": {
+            "description": "An import with nothing to do: every asset asked for is already in the project (the\ndup-guard). No job was made.",
+            "properties": {
+              "imported_existing": {
+                "description": "The assets asked for, all already imported into that project.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "job_id": {
+                "description": "Always `null` — the sign that nothing started.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pipeline_mismatch": {
+                "items": {
+                  "$ref": "#/$defs/PipelineAdvisory"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "imported_existing"
+            ],
+            "type": "object"
+          },
+          "ImportStarted": {
+            "description": "An import that started: its job (ENGINE-API §3 `Job`) — `awaiting_approval` for an agent,\n`running` and already in the plugin's queue for the person — with any advisories.",
+            "properties": {
+              "detail": {
+                "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+              },
+              "error": {
+                "description": "Why it failed — a string exactly when `state` is `error`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "job_id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "pipeline_mismatch": {
+                "description": "Absent when there is nothing to advise.",
+                "items": {
+                  "$ref": "#/$defs/PipelineAdvisory"
+                },
+                "type": "array"
+              },
+              "progress": {
+                "description": "0–1; `0` while the amount of work is not known.",
+                "format": "float",
+                "type": "number"
+              },
+              "result": {
+                "description": "What the job produced, once `done`; `null` before."
+              },
+              "state": {
+                "description": "awaiting_approval | queued | running | done | error | cancelled.",
+                "type": "string"
+              },
+              "summary": {
+                "description": "One line saying what the job is.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "job_id",
+              "kind",
+              "state",
+              "summary",
+              "progress"
+            ],
+            "type": "object"
+          },
+          "PipelineAdvisory": {
+            "description": "A render-pipeline advisory (ENGINE-API §5.4): assets of a pack built for one pipeline are\ngoing into a project on another. Advice, never a refusal — the import still runs.",
+            "properties": {
+              "asset_ids": {
+                "description": "The requested assets that come from that pack.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "package": {
+                "type": "string"
+              },
+              "package_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "package_pipeline": {
+                "description": "built_in | urp | hdrp.",
+                "type": "string"
+              },
+              "project_pipeline": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "package_id",
+              "package",
+              "package_pipeline",
+              "project_pipeline",
+              "asset_ids"
+            ],
+            "type": "object"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ImportStarted"
+          },
+          {
+            "$ref": "#/$defs/ImportSkipped"
+          }
+        ],
+        "description": "`import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none.",
+        "title": "ImportAnswer"
       },
       "path": "/v1/stage/import",
       "summary": "Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id."

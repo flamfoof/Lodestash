@@ -58,10 +58,10 @@ pub use mapping::{
     RenameCategoryArgs, RuleArgs, RuleRow, TaxonomyArgs, TaxonomyDetail, TaxonomyList, TaxonomyRow,
     TraitArgs, UpdateTraitArgs, UpsertTraitArgs,
 };
-pub use packages::{ExportArgs, UnpackArgs};
+pub use packages::{ExportArgs, ExportJob, ExportResult, UnpackArgs};
 pub use projects::{
-    AckAsset, AckRequest, ImportQueueArgs, ImportRequest, ProjectInfo, ProjectList,
-    RegisterProjectArgs, StageArgs,
+    AckAsset, AckRequest, ImportAnswer, ImportQueueArgs, ImportRequest, ImportSkipped,
+    ImportStarted, PipelineAdvisory, ProjectInfo, ProjectList, RegisterProjectArgs, StageArgs,
 };
 pub use settings::{
     AgentSettings, AppearanceSettings, CloudSettings, IdentifySettings, LibrarySettings,
