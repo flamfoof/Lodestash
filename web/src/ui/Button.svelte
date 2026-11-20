@@ -10,8 +10,9 @@
     | "outline-arcane"
     | "arcane"
     | "quiet-gold"
+    | "outline-success"
     | "favorite";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row";
 </script>
 
 <script lang="ts">
@@ -30,7 +31,9 @@
    *   outline), ✦ Re-identify (arcane outline), ✦ Identify now (arcane fill);
    * - `quiet-gold` — an action in the bulk bar ("+ Add tag", "⟡ Stage all"): gold text on a faint
    *   gold hairline, regular weight — one of several in a row, none of them the call to action.
-   * `bar` is the size of a button in that bar (2/10 px, the bar's 12 px type, a 4 px corner).
+   * - `outline-success` — what brings something back ("↩ Restore"): green text on a green hairline.
+   * `bar` is the size of a button in that bar (2/10 px, the bar's 12 px type, a 4 px corner);
+   * `row` the size of one at the end of a table row (2/12 px, 11 px type, a 4 px corner).
    * `md` is the toolbar size (5/11 px padding, 12 px type); `xs` the on-thumbnail size (2/8, 11 px);
    * `sm` the settings-row size (2/9, 10 px); `lg` the screen-header size (7/16, 13 px); `pill` the
    * rounded "⤢ full size" on a preview (4/12, 11 px); `block` / `block-sm` fill their column (8 px
@@ -155,6 +158,12 @@
     border-radius: var(--r-4);
   }
 
+  .row {
+    padding: var(--space-2) var(--space-12);
+    font-size: var(--fs-11);
+    border-radius: var(--r-4);
+  }
+
   /* A label longer than its column is cut, not spilled (a long project name in "Import all → …"). */
   .block .label,
   .block-sm .label {
@@ -206,6 +215,15 @@
   .danger:hover:not(:disabled) {
     border-color: var(--ls-danger);
     box-shadow: var(--glow-danger-10-a20);
+  }
+
+  .outline-success {
+    color: var(--ls-success);
+    border: 1px solid var(--ls-success-a40);
+  }
+
+  .outline-success:hover:not(:disabled) {
+    border-color: var(--ls-success);
   }
 
   .link {

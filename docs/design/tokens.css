@@ -363,6 +363,7 @@
   --tile-size: 34px; /* a staged pick's tile, inside its hairline */
   --tray-w: 300px; /* the staging tray's content width */
   --field-prefix-max-w: 110px; /* "→ <project> /" before the tray's destination field */
+  --record-name-w: 180px; /* a table row's name column (the Trash) */
   /* A list row's rings are drawn inside it: the list frame clips what is outside a row, so the
      prototype's outer selection ring shows only above and below. Focus has no prototype at all. */
   --ring-inset-gold-2: inset 0 0 0 2px #e7b765;

@@ -90,5 +90,6 @@ export interface ShellEvents {
   onstatus?: (value: StatusFacet) => void;
   onlibrary?: (id: string) => void;
   onaddsource?: () => void;
-  onproject?: () => void;
+  /** The project chip was pressed: the chip itself, for the switcher to hang from. */
+  onproject?: (chip: HTMLElement) => void;
 }

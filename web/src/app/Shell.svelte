@@ -3,7 +3,7 @@
   import Sidebar from "../features/sidebar/Sidebar.svelte";
   import TopBar from "../features/topbar/TopBar.svelte";
   import { ResizeHandle } from "../ui";
-  import { clampInspectorWidth, INSPECTOR_WIDTH, loadInspectorWidth, maxInspectorWidth, saveInspectorWidth } from "./inspectorWidth";
+  import { clampInspectorWidth, INSPECTOR_WIDTH, maxInspectorWidth } from "./inspectorWidth";
   import type { ShellData, ShellEvents } from "./shell";
 
   /**
@@ -17,9 +17,10 @@
    * (`inspectorOpen` false) that is its 26 px edge tab, and the column is as wide as the tab — at
    * every window width, so opening the panel below 1280 px covers the grid without moving it.
    * Open, the column is the panel's width: 300 px by default, dragged by its left edge between 260
-   * and 520 px (never leaving the grid less than one card column of `gridSize`), kept per viewer
-   * across restarts (`inspectorWidth.ts`). The width is this frame's view state and nobody else's,
-   * so it lives here.
+   * and 520 px (never leaving the grid less than one card column of `gridSize`). The width the
+   * person chose is a view preference: the owner hands it in (`inspectorWidth`) and is told when a
+   * resize changes it (`oninspectorwidth`) — in the app the engine keeps it, because the window's
+   * origin, and so its browser storage, is new on every launch (`state/prefs.svelte.ts`).
    */
   let {
     data,
@@ -28,6 +29,11 @@
     children,
     inspector,
     inspectorOpen = false,
+    inspectorWidth = INSPECTOR_WIDTH.default,
+    oninspectorwidth,
+    notice,
+    dock,
+    projectOpen = false,
     ...events
   }: ShellEvents & {
     data: ShellData;
@@ -39,12 +45,24 @@
     inspector?: Snippet;
     /** Whether `inspector` is the open panel (resizable) rather than the collapsed tab. */
     inspectorOpen?: boolean;
+    /** The width the person last chose for the open panel (260–520 px). */
+    inspectorWidth?: number;
+    /** A resize settled on a new width. */
+    oninspectorwidth?: (width: number) => void;
+    /** A standing line across the top of the main pane (the engine's config notices). */
+    notice?: Snippet;
+    /** What floats over the main pane's bottom-left corner (the jobs tray). */
+    dock?: Snippet;
+    /** Whether the project switcher is showing (the chip says so). */
+    projectOpen?: boolean;
   } = $props();
 
   let frame = $state<HTMLElement>();
   let side = $state<HTMLElement>();
+  /** A resize made here, until the owner's own value catches up with it. */
+  let resizedTo = $state<number | null>(null);
   /** The width the person chose; what is drawn is this, clamped to the room there is now. */
-  let wanted = $state(loadInspectorWidth());
+  const wanted = $derived(resizedTo ?? inspectorWidth);
   /** Bumped when the window resizes, so the clamp is taken again. */
   let resized = $state(0);
 
@@ -64,8 +82,8 @@
   const width = $derived(clampInspectorWidth(wanted, ...limits));
 
   function resize(next: number) {
-    wanted = clampInspectorWidth(next, ...room());
-    saveInspectorWidth(wanted);
+    resizedTo = clampInspectorWidth(next, ...room());
+    oninspectorwidth?.(resizedTo);
   }
 
   $effect(() => {
@@ -84,6 +102,7 @@
       health={data.health}
       project={data.project}
       device={data.device}
+      {projectOpen}
       onmode={events.onmode}
       onquery={events.onquery}
       oncategory={events.oncategory}
@@ -102,7 +121,11 @@
       onaddsource={events.onaddsource}
     />
   </div>
-  <main class="main" id="main">{@render children()}</main>
+  <main class="main" id="main">
+    {#if notice}{@render notice()}{/if}
+    {@render children()}
+    {#if dock}<div class="dock">{@render dock()}</div>{/if}
+  </main>
   {#if inspector}
     <div class="inspector" class:open={inspectorOpen} style:--inspector-open-w={inspectorOpen ? `${width}px` : undefined}>
       {#if inspectorOpen}
@@ -147,12 +170,21 @@
 
   .main {
     grid-area: main;
+    position: relative;
     container: main / size;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
+  }
+
+  /* Over the main pane's bottom-left corner, clear of the staging tray in the window's other. */
+  .dock {
+    position: absolute;
+    left: var(--space-16);
+    bottom: var(--space-16);
+    z-index: var(--z-tray);
   }
 
   /* Collapsed, the column is as wide as the edge tab in it. */

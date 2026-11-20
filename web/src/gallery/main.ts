@@ -3,6 +3,7 @@ import { mount, type ComponentProps } from "svelte";
 import Gallery from "./Gallery.svelte";
 import LibrarySpecimen from "./LibrarySpecimen.svelte";
 import ShellSpecimen from "./ShellSpecimen.svelte";
+import TrashSpecimen from "./TrashSpecimen.svelte";
 import { keymap } from "../app/keymap.svelte";
 import { setAppRoot } from "../app/overlay";
 
@@ -39,10 +40,19 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#staging-empty": { trayOpen: true },
 };
 
-// `#shell` is the frame alone; anything else that is not a Library page is the primitive sheet.
+/** The Trash's pages (plan P7 Screens A): contract states `trash` and `trash+empty`. */
+const TRASH: Record<string, ComponentProps<typeof TrashSpecimen>> = {
+  // Rock_Mossy_L removed — what the prototype's duplicate review leaves in the Trash
+  "#trash": { removed: [19] },
+  "#trash-empty": {},
+};
+
+// `#shell` is the frame alone; anything else that is not a screen's page is the primitive sheet.
 function page() {
   const library = LIBRARY[location.hash];
   if (library) return mount(LibrarySpecimen, { target: target!, props: library });
+  const trash = TRASH[location.hash];
+  if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });
   return mount(Gallery, { target: target! });
 }

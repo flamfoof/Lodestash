@@ -1,29 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampInspectorWidth, INSPECTOR_WIDTH, loadInspectorWidth, maxInspectorWidth, saveInspectorWidth } from "./inspectorWidth";
-
-/** A store that works, and remembers what was done to it. */
-function memory(initial: Record<string, string> = {}) {
-  const data = new Map(Object.entries(initial));
-  return {
-    data,
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => void data.set(k, v),
-    removeItem: (k: string) => void data.delete(k),
-  };
-}
-
-/** A store that refuses everything, as a blocked or private one does. */
-const refusing = {
-  getItem: () => {
-    throw new Error("SecurityError");
-  },
-  setItem: () => {
-    throw new Error("QuotaExceededError");
-  },
-  removeItem: () => {
-    throw new Error("SecurityError");
-  },
-};
+import { clampInspectorWidth, INSPECTOR_WIDTH, maxInspectorWidth } from "./inspectorWidth";
 
 describe("the inspector's width (UI-SPEC §13 Resizable)", () => {
   it("is 300 px by default, between 260 and 520, moved 16 px a key", () => {
@@ -62,33 +38,3 @@ describe("the inspector's width (UI-SPEC §13 Resizable)", () => {
   });
 });
 
-describe("remembering the inspector's width", () => {
-  it("reads back what was saved", () => {
-    const store = memory();
-    saveInspectorWidth(412, store);
-    expect(loadInspectorWidth(store)).toBe(412);
-  });
-
-  it("clamps what it finds: a stored width is a wish like any other", () => {
-    expect(loadInspectorWidth(memory({ "lodestash.inspector.width": "9000" }))).toBe(520);
-    expect(loadInspectorWidth(memory({ "lodestash.inspector.width": "12" }))).toBe(260);
-  });
-
-  it("is the default when nothing, or nonsense, is stored", () => {
-    expect(loadInspectorWidth(memory())).toBe(300);
-    expect(loadInspectorWidth(memory({ "lodestash.inspector.width": "" }))).toBe(300);
-    expect(loadInspectorWidth(memory({ "lodestash.inspector.width": "wide" }))).toBe(300);
-  });
-
-  it("remembers the default by forgetting", () => {
-    const store = memory({ "lodestash.inspector.width": "412" });
-    saveInspectorWidth(300, store);
-    expect(store.data.size).toBe(0);
-  });
-
-  it("works without storage: a store that throws, or none at all", () => {
-    expect(loadInspectorWidth(refusing)).toBe(300);
-    expect(() => saveInspectorWidth(412, refusing)).not.toThrow();
-    expect(() => saveInspectorWidth(300, refusing)).not.toThrow();
-  });
-});

@@ -13,17 +13,21 @@
     title,
     line,
     action,
-  }: {
+    titleAttrs = {},
+    ...rest
+  }: Record<`data-${string}`, string | undefined> & {
     icon: IconName;
     title: string;
     line?: string;
     action?: Snippet;
+    /** Reaches the title (the contract gate marks it). */
+    titleAttrs?: Record<`data-${string}`, string | undefined>;
   } = $props();
 </script>
 
-<div class="empty">
+<div class="empty" {...rest}>
   <Icon name={icon} size="32" />
-  <div class="title">{title}</div>
+  <div class="title" {...titleAttrs}>{title}</div>
   {#if line}<div class="line">{line}</div>{/if}
   {#if action}<div class="action">{@render action()}</div>{/if}
 </div>

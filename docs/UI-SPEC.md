@@ -188,6 +188,7 @@ A **Favorites screen** sits second in the nav (§0.2), header `★ Favorites` + 
 | `Ctrl/Cmd-K` | anywhere | open the command palette: asset search + navigation (ROADMAP P7) |
 | `/` | anywhere | focus the search box |
 | `Delete` | asset selected | move it to Trash (through the §11.7 confirm gate) |
+| `Shift+Delete` | asset selected | **Delete file…** for the pick set, else the lead: the §7 danger modal, always ([ADR-0027](decisions/ADR-0027-remove-and-delete.md)) |
 
 Keys never fire while an input/textarea has focus — **except `Ctrl/Cmd-K`**, since the search
 box is where people press it. `Space` is also left to a focused button or link, which it activates.
@@ -549,6 +550,18 @@ reason as the row's tooltip). Empty state: ⊘ *"Trash is empty."* Removed asset
 groups, and staging everywhere, and a rescan does not bring them back. **Delete file…** always
 opens the danger modal (count, "goes to the Recycle Bin", the paths on demand); a deleted asset
 leaves this screen — it comes back from the OS recycle bin, not from here.
+
+*(v2 web UI, 2026-11-19 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built as above, on `query_assets` with `trash` (name order, the Library's pager past one page).
+The danger modal reads each file's path when it opens and sends exactly those as
+`confirmed_paths`: **Delete** is not offered before they are in, **Show paths** reveals them,
+Cancel has focus, and Escape returns focus to the button that opened it. What became of each file
+is said — a toast for what went; the modal stays, listing each file that did not go with the
+engine's reason, until closed. A row the engine would refuse (`delete_blocked`) shows *"inside a
+package — no file of its own to delete"* where the button would be, with the engine's sentence as
+its tooltip. `Shift+Delete` in the Library opens the same modal for the pick set, else the lead;
+an asset with no file of its own is told so in a toast and no modal opens. Not built: Delete in
+the inspector's overflow (the inspector has no overflow menu yet).
 
 ---
 
@@ -1055,6 +1068,13 @@ The GUI face of ENGINE-API §5–6 / MCP-AND-ENGINES §3.
 - **+ Connect Unity project…** (dashed) → wizard (§17).
 - Footnote: *"staging trays are per-project — switching never mixes picks."*
 
+*(v2 web UI, 2026-11-19 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built: EXPORT TARGETS (dot, name, the editor's release — "Unity 6" for a `6000.0.x` editor — the
+project's path, ✓ on the active one; a row is `set_active_project`), the footnote, Escape back to
+the chip. Not drawn, because nothing answers them yet: the `N staged` / `N imported` counts and
+RECENT EXPORTS (`recent_imports`, `undo_import` — P7 API slice 6c). **+ Connect Unity project…** is
+there and disabled with its reason until the wizard (§17) is rebuilt.
+
 ### 16.2 Staging tray (fixed bottom-right, 300px, gold border + glow)
 **⚖ Resolution:** staging is **per-project** — one staging collection per registered project
 (replaces the single shared shortlist; DATA-MODEL §9 / ENGINE-API §6 delta in §20). The tray always
@@ -1114,7 +1134,12 @@ Contents:
 header, tiles, dependency line (with the §13.6 warning when links are missing), destination row,
 **Import all → <project>** and **⤓ Export to folder…** side by side on one row, and the caption.
 Without a project the head names none, the destination row is absent, and Import all is disabled
-with the reason; Export still works. **clear** is one unstage intent for every pick. With nothing
+with the reason; Export still works. **clear** empties the tray (`clear_stage`); a card's or a
+row's **✓ staged** takes that asset out (`unstage_assets`). **⤓ Export to folder…** asks the app for
+the folder dialog (`pick_folder`) and then copies with the linked files, as a job in the jobs tray
+(§18). **Import all** is disabled with its reason: `import_staged` / `import_to_project` answer
+untyped JSON, and that answer is where "already in the project" and the pipeline warning arrive
+(ENGINE-API §5.4). With nothing
 staged the tray is its tab, and the tab opens the empty state above (plan Task D.1; contract state
 `staging+empty`). Not built: the conflict and running states (they belong to the import run and
 need §5.4's dup-guard answer).
@@ -1151,6 +1176,25 @@ mutating action confirms itself with a toast naming the object (*"⟡ Staged Bea
 MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits. Long-running work
 (scan, identify-all, extraction, import) surfaces in the jobs tray with progress + cancel
 (`cancel_job`).
+
+*(v2 web UI, 2026-11-19 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+The jobs tray is a dock over the main pane's bottom-left corner — the staging tray has the
+window's other corner — drawn only while `list_jobs` has a job that has not finished, or one that
+ended since the window opened (or since **dismiss**). Its head counts what is running and waiting
+over a meter of the measured jobs; each row has the job's label, who asked (you / an agent /
+background), a bar — or a spinner while the amount of work is not known (`total: 0`) — and **Stop**
+where `cancellable`; a finished row says what it changed, or why it failed. The change feed's
+`jobs_gen` re-reads it. It is a dock, not an overlay: no keymap scope, Escape hands focus back.
+
+**The engine's config notices** sit across the top of the main pane on every screen: where an
+unreadable settings file was set aside (`config_recovered`, dismissed with ✕ →
+`dismiss_config_recovered`), and a standing line while the settings cannot be read at all
+(`config_unreadable` — a state, so it has no dismiss).
+
+**View preferences** (§19) are local state first: a change is drawn at once and written to the
+engine after a 400 ms pause, one write at a time, each naming only the fields that changed; no
+answer is copied back over a newer choice. Assets-per-page has no field in `UiPrefs` and stays in
+browser storage (it lasts one launch).
 
 ---
 

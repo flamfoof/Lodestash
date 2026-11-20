@@ -98,6 +98,18 @@ export const STATES = {
   traits: { screen: "Trait library", steps: nav("Traits") },
   stats: { screen: "Stats", steps: nav("Stats") },
   duplicates: { screen: "Duplicate review", steps: nav("Duplicates") },
-  trash: { screen: "Trash", steps: nav("Trash") },
+  // The prototype's one way into the Trash is the duplicate review: its "Move duplicate to Trash"
+  // leaves one row (Rock_Mossy_L). The toast it raises is waited out, as in `staging`.
+  trash: {
+    screen: "Trash",
+    steps: async (page) => {
+      await openLibrary(page);
+      await clickText(page, "Duplicates");
+      await clickText(page, "Move duplicate to Trash");
+      await clickText(page, "Trash");
+      await page.waitForTimeout(3400);
+    },
+  },
+  "trash+empty": { screen: "Trash", steps: nav("Trash") },
   settings: { screen: "Settings", steps: nav("Settings") },
 };

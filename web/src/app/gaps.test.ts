@@ -28,25 +28,30 @@ describe("what the app cannot carry out yet (app/gaps.ts)", () => {
 
   it("a blocked action is unavailable, with its reason, wherever actions.ts is asked", () => {
     blockActions(ACTION_GAPS);
-    for (const id of ["import", "export", "identify", "collect", "edit-tags", "find-similar"] as const) {
+    for (const id of ["import", "collect", "edit-tags", "find-similar"] as const) {
       const why = whyNot(id, ctx([beaver]));
       expect(why, id).toBeTruthy();
       expect(intentFor(id, ctx([beaver])), id).toBeNull();
       const entry = menuFor(ctx([beaver])).find((e) => "id" in e && e.id === id) as { disabled?: boolean; hint?: string };
       expect([entry.disabled, entry.hint], id).toEqual([true, why]);
     }
-    expect(whyNot("import", ctx([beaver]))).toContain("jobs tray");
+    // Import's reason is the engine's: its answer is where the advisories arrive, and it is not typed.
+    expect(whyNot("import", ctx([beaver]))).toContain("not typed");
   });
 
-  it("staging works; only taking an asset out of the tray has no operation", () => {
+  it("staging works both ways: a staged set is offered Unstage, a mixed one stages the rest", () => {
     blockActions(ACTION_GAPS);
     const staged = { ...beaver, staged: true };
-    expect(whyNot("stage", ctx([beaver]))).toBeUndefined();
     expect(intentFor("stage", ctx([beaver, rock]))).toMatchObject({ action: "stage", on: true });
-    // A set that is not all staged still stages the rest.
-    expect(whyNot("stage", ctx([staged, rock]))).toBeUndefined();
-    expect(whyNot("stage", ctx([staged]))).toContain("no operation");
-    expect(intentFor("stage", ctx([staged]))).toBeNull();
+    expect(intentFor("stage", ctx([staged, rock]))).toMatchObject({ action: "stage", on: true });
+    expect(whyNot("stage", ctx([staged]))).toBeUndefined();
+    expect(intentFor("stage", ctx([staged]))).toMatchObject({ action: "stage", on: false, ids: [staged.id] });
+  });
+
+  it("what runs as a job is offered now that the jobs tray shows it: identify and export", () => {
+    blockActions(ACTION_GAPS);
+    expect(intentFor("identify", ctx([beaver]))).toMatchObject({ action: "identify", ids: [beaver.id] });
+    expect(intentFor("export", ctx([beaver, rock]))).toMatchObject({ action: "export", ids: [beaver.id, rock.id] });
   });
 
   it("what the engine can do stays offered", () => {

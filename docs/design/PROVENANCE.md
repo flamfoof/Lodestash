@@ -39,12 +39,14 @@ or take them into the canvas first — and the hash below is the file with them 
 | 2026-11-19 | **"+ hero-prop", "+ Dungeon tileset picks"**: `white-space:pre` on the inspector's quick-add and collection chips. The template always wrote "+ name"; as flex items the mark lost its trailing space | same |
 | 2026-11-19 | **The collapsed inspector's edge tab** (`data-screen-label="Inspector tab"`): 25px + the hairline, `INSPECTOR` written vertically in the section-heading type over a `‹`, on Library, Favorites and Identify while nothing is selected. Pressing it reopens the last asset inspected (`lastSelId`, `reopenSel`) | same; UI-SPEC §13 |
 | 2026-11-19 | **The empty staging tray**: with nothing staged, a `⟡ Staging` tab in the tray's corner (`showTrayTab`) that opens the tray on DESIGN-GUIDELINES §7's line, with **hide** in place of `clear` (`showTrayEmpty`, state `trayOpen`). Contract state `staging+empty` | same; UI-SPEC §16.2 |
+| 2026-11-19 | **Trash: "Delete file…"** on every row, after ↩ Restore, in the danger outline (`onDelete` takes the row out and toasts), and the subtitle *"Removed from the library — files stay on disk. Restore any time, or delete the file to the Recycle Bin."* (was *"Removed from the catalog only — files stay on disk. Restore any time."*). Contract states `trash` (one row, reached through the duplicate review) and `trash+empty` | [ADR-0027](../decisions/ADR-0027-remove-and-delete.md); UI-SPEC §7; plan [P7 Screens A](../superpowers/plans/2026-11-19-v2-p7-screens-a.md) item 1 |
 
 Every value these draw was already in the prototype's vocabulary: no token was added for them.
 
-Result: `ad7a2659abe13ede` (was `aa58c48ec649d282`). Checked by re-extracting the contract — 22
-states, 191 anchors — and by looking at the `library`, `library+inspector`, `staging` and
-`staging+empty` states rendered headless.
+Result: `fb114f9b81326448` (was `ad7a2659abe13ede` after the 2026-11-19 design decisions, `aa58c48ec649d282`
+as merged). Checked by re-extracting the contract — 23 states, 206 anchors — and by looking at
+the `library`, `library+inspector`, `staging`, `staging+empty`, `trash` and `trash+empty` states
+rendered headless.
 
 ## Re-importing
 

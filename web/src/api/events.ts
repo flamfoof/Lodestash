@@ -81,7 +81,17 @@ const isChanged = (v: unknown): v is ChangedEvent => {
   const c = v as Partial<ChangedEvent> | null;
   return !!c && [c.catalog_gen, c.jobs_gen, c.config_gen].every((g) => typeof g === "number") && Array.isArray(c.origins);
 };
-const isStatus = (v: unknown): v is StatusReport => typeof (v as { state?: unknown } | null)?.state === "string";
+const STATES: readonly string[] = ["starting", "migrating", "ready", "failed"];
+
+/**
+ * An answered status — `get_status`' typed body, or a `status` event's payload — as the union the
+ * UI switches on. The wire types `state` as a string; a state this build does not know is not a
+ * status it can draw, so this answers null and the caller reports it.
+ */
+export function asStatus(v: unknown): StatusReport | null {
+  const state = (v as { state?: unknown } | null)?.state;
+  return typeof state === "string" && STATES.includes(state) ? (v as StatusReport) : null;
+}
 
 /** Subscribe to the change feed until `close()`. */
 export function connectFeed(handlers: FeedHandlers, options: FeedOptions = {}): Feed {
@@ -116,7 +126,8 @@ export function connectFeed(handlers: FeedHandlers, options: FeedOptions = {}): 
     es.addEventListener("status", (e) => {
       if (source !== es) return;
       const report = parse<unknown>(e.data);
-      if (isStatus(report)) handlers.status?.(report);
+      const status = asStatus(report);
+      if (status) handlers.status?.(status);
       else malformed("status", e.data);
     });
     es.addEventListener("changed", (e) => {

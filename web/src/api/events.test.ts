@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectFeed, type ChangedEvent, type StatusReport } from "./events";
+import { asStatus, connectFeed, type ChangedEvent, type StatusReport } from "./events";
 import { FakeEventSource } from "./test/fakes";
 
 beforeEach(() => {
@@ -42,6 +42,17 @@ describe("the change feed", () => {
     expect(seen.status).toEqual([{ state: "ready", config_recovered: null, config_unreadable: null }]);
     expect(seen.changed).toEqual([CHANGED]);
     expect(seen.malformed).toEqual(["changed", "changed"]);
+  });
+
+  it("a status is one of the four states the UI can draw — from the feed or from get_status — or it is not a status", () => {
+    expect(asStatus({ state: "ready", config_recovered: "config.json.unreadable-1" })).toMatchObject({ state: "ready", config_recovered: "config.json.unreadable-1" });
+    expect(asStatus({ state: "migrating", from: 31, to: 33 })).toMatchObject({ from: 31, to: 33 });
+    expect([asStatus({ state: "hibernating" }), asStatus({ status: "ready" }), asStatus(undefined), asStatus(null)]).toEqual([null, null, null, null]);
+    // The feed reports a state it does not know rather than hand it on as if it could be drawn.
+    const { seen } = start();
+    FakeEventSource.last.open();
+    FakeEventSource.last.emit("status", { state: "hibernating" });
+    expect([seen.status, seen.malformed]).toEqual([[], ["status"]]);
   });
 
   it("reconnects with a doubling backoff, reset by a connection that opens", () => {

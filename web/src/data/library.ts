@@ -7,10 +7,10 @@
 // `query_assets`' input. It is pure, so a test can read what a filter puts on the wire.
 
 import type { Answer, Client } from "../api/client";
-import type { Closure, QueryAssetsArgs } from "../api/generated";
+import type { Closure, CollectionCard, LibraryCounts, QueryAssetsArgs } from "../api/generated";
 import type { Category, SearchMode, StatusFacet } from "../app/shell";
 import { asDetail, asSummary, type AssetDetail, type AssetSummary, type MediaType, type ProjectRef } from "../features/asset/model";
-import type { LibraryFilters } from "../features/filters/filters";
+import type { LibraryFilters, TraitCount } from "../features/filters/filters";
 import type { SortKey } from "../features/library/view";
 import { opMutation } from "./mutations";
 import type { ResourceSpec } from "./query.svelte";
@@ -118,10 +118,15 @@ function through<A, B>(spec: ResourceSpec<A>, read: (data: A) => B): ResourceSpe
   return { key: spec.key, tags: spec.tags, load: (signal) => spec.load(signal).then((a): Answer<B> => ({ ...a, data: read(a.data) })) };
 }
 
+/** `library_counts`' tag facet as the ⚑ popover offers it: the tags in use, most used first. */
+export const tagFacet = (counts: Pick<LibraryCounts, "tags"> | undefined): TraitCount[] => (counts?.tags ?? []).filter((t) => t.count > 0).map((t) => ({ name: t.key, count: t.count }));
+
 /** The Library's reads. Size tiers come from the config, so the page depends on it too. */
 export function libraryResources(client: Client) {
   return {
     counts: () => opResource(client, "library_counts", {}, ["catalog"]),
+    /** The person's named collections — not the staging tray, which `list_collections` also lists. */
+    collections: (): ResourceSpec<CollectionCard[]> => through(opResource(client, "list_collections", {}, ["catalog"]), (d) => d.collections.filter((c) => !c.is_staging)),
     page: (args: QueryAssetsArgs): ResourceSpec<LibraryPage> =>
       through(opResource(client, "query_assets", args, ["catalog", "config"]), (p) => ({ assets: p.assets.map(asSummary), total: p.total, next_cursor: p.next_cursor ?? null })),
     detail: (id: number): ResourceSpec<AssetDetail> => through(opResource(client, "asset_detail", { id }, ["catalog"]), asDetail),
@@ -146,6 +151,10 @@ export function libraryMutations(client: Client) {
     collect: opMutation(client, "collection_add", catalog),
     uncollect: opMutation(client, "collection_remove", catalog),
     stage: opMutation(client, "stage_asset", catalog),
+    /** Take the assets named out of the active tray; an empty list is refused (ADR-0024). */
+    unstage: opMutation(client, "unstage_assets", catalog),
+    /** Empty the active tray — its own operation, never "unstage nothing". */
+    clearStage: opMutation(client, "clear_stage", catalog),
     project: opMutation(client, "update_project", catalog),
   };
 }

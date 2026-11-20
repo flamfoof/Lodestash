@@ -369,7 +369,9 @@ quick-add tags, collection membership, stage, the tray's destination (`update_pr
 open, copy name / path, undo and redo by op id (also Ctrl/Cmd-Z, Shift-Z). Remove asks first when
 Settings says to. The size tiers are `get_settings`'.
 
-**Seams, each marked where it is:**
+**Seams, each marked where it is** *(2026-11-19: `data/untyped.ts`, the unstage / export /
+identify gaps, the engine version and the browser-storage preferences are closed —
+[P7 Screens A](2026-11-19-v2-p7-screens-a.md), item 0; this list is the state at Task 6.8)*:
 - `data/untyped.ts` — three operations whose output the catalog still types as free JSON
   (`list_collections`, `list_tags`, `get_status`), read narrowly in that one file.
 - `app/gaps.ts` — actions disabled with their reason: unstage (no operation); import, export,

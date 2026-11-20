@@ -185,8 +185,19 @@ export function importedState(asset: Pick<AssetSummary, "imported_in">, project:
   return { tone: "others", label: `in ${n} other${n === 1 ? "" : "s"}` };
 }
 
-/** "Unity", "Godot": an engine's code as a name. */
-export const engineLabel = (engine: string): string => (engine ? engine[0].toUpperCase() + engine.slice(1) : "");
+/**
+ * "Unity 6", "Unity 2022": an engine's code as a name, with the release the editor's version
+ * belongs to when the plugin reported one. Unity numbers its sixth generation `6000.<minor>`
+ * (6000.0 is Unity 6, 6000.1 is Unity 6.1); before that the major is the release year. The patch
+ * and build ("23f1") identify an install, not what a project is for, and are left out.
+ */
+export function engineLabel(engine: string, version?: string | null): string {
+  const name = engine ? engine[0].toUpperCase() + engine.slice(1) : "";
+  const [major, minor] = (version ?? "").trim().split(".").map(Number);
+  if (!Number.isInteger(major) || major <= 0) return name;
+  if (engine !== "unity" || major < 6000) return `${name} ${major}`;
+  return `${name} ${major / 1000}${Number.isInteger(minor) && minor > 0 ? `.${minor}` : ""}`;
+}
 
 /**
  * Where a project's imports land, as the tray's field shows it: `Assets/<subfolder>/`. The stored
