@@ -54,8 +54,18 @@ pub fn load_meshes(
     path: &Path,
     tex_files: &BTreeMap<String, PathBuf>,
 ) -> Result<Vec<MeshData>, String> {
+    load_meshes_counted(path, tex_files).map(|(meshes, _)| meshes)
+}
+
+/// [`load_meshes`], and how many distinct materials the meshes it returned use — read off the
+/// scene this parse already has in hand.
+fn load_meshes_counted(
+    path: &Path,
+    tex_files: &BTreeMap<String, PathBuf>,
+) -> Result<(Vec<MeshData>, usize), String> {
     let scene = ufbx::load_file(path.to_string_lossy().as_ref(), load_opts())
         .map_err(|e| e.description.to_string())?;
+    let mut materials = std::collections::BTreeSet::new();
 
     let fbx_dir = path.parent().unwrap_or(Path::new("."));
     // Same texture file referenced by many materials decodes once per load.
@@ -73,6 +83,7 @@ pub fn load_meshes(
         };
         let indices = (0..positions.len() as u32).collect();
         let first = node.materials.first().map(|m| &**m);
+        materials.extend(node.materials.iter().map(|m| m.element.element_id));
         out.push(MeshData {
             name: node.element.name.to_string(),
             positions,
@@ -86,7 +97,7 @@ pub fn load_meshes(
     if out.is_empty() {
         return Err("no triangle meshes in file".into());
     }
-    Ok(out)
+    Ok((out, materials.len()))
 }
 
 fn load_opts() -> ufbx::LoadOpts<'static> {
@@ -156,7 +167,7 @@ pub fn load_textured(
     tex_files: &BTreeMap<String, PathBuf>,
 ) -> Result<Vec<(u32, MeshData)>, String> {
     if is_gltf_model(path) {
-        return load_gltf_with(path, true);
+        return load_gltf_with(path, true).map(|(meshes, _)| meshes);
     }
     let scene = ufbx::load_file(path.to_string_lossy().as_ref(), load_opts())
         .map_err(|e| e.description.to_string())?;
@@ -385,6 +396,7 @@ pub fn is_gltf_model(path: &Path) -> bool {
 
 pub fn load_gltf(path: &Path) -> Result<Vec<MeshData>, String> {
     Ok(load_gltf_with(path, false)?
+        .0
         .into_iter()
         .map(|(_, m)| m)
         .collect())
@@ -393,15 +405,20 @@ pub fn load_gltf(path: &Path) -> Result<Vec<MeshData>, String> {
 /// [`load_gltf`], each primitive tagged with its material index. `textured` also carries each
 /// primitive's base-colour texture and turns its UVs to the bottom-left origin ([`AlbedoTex`] rows
 /// are bottom-up); without it the UVs stay as the file wrote them and no texture is read.
-fn load_gltf_with(path: &Path, textured: bool) -> Result<Vec<(u32, MeshData)>, String> {
+///
+/// Also answers how many distinct materials the returned primitives use.
+#[allow(clippy::type_complexity)]
+fn load_gltf_with(path: &Path, textured: bool) -> Result<(Vec<(u32, MeshData)>, usize), String> {
     let mut raw = three_d_asset::io::load(&[path]).map_err(|e| e.to_string())?;
     let model: three_d_asset::Model = raw.deserialize(path).map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
+    let mut materials = std::collections::BTreeSet::new();
     for prim in &model.geometries {
         let three_d_asset::geometry::Geometry::Triangles(tri) = &prim.geometry else {
             continue; // point clouds carry no silhouette
         };
+        materials.extend(prim.material_index);
         // Bake the node transform in, so every mesh is world-space like the ufbx path.
         let m = prim.transformation;
         let positions: Vec<[f32; 3]> = tri
@@ -460,7 +477,7 @@ fn load_gltf_with(path: &Path, textured: bool) -> Result<Vec<(u32, MeshData)>, S
     if out.is_empty() {
         return Err("no triangle geometry in model".into());
     }
-    Ok(out)
+    Ok((out, materials.len()))
 }
 
 /// A decoded glTF texture as an [`AlbedoTex`]: 8-bit channels only (an HDR base colour is not a
@@ -484,12 +501,50 @@ pub fn load_any(
     path: &Path,
     tex_files: &BTreeMap<String, PathBuf>,
 ) -> Result<Vec<MeshData>, String> {
+    load_any_counted(path, tex_files).map(|(meshes, _)| meshes)
+}
+
+/// [`load_any`], and how many distinct materials the model's meshes use — one parse for both.
+pub fn load_any_counted(
+    path: &Path,
+    tex_files: &BTreeMap<String, PathBuf>,
+) -> Result<(Vec<MeshData>, usize), String> {
     if is_gltf_model(path) {
-        load_gltf(path)
+        let (meshes, materials) = load_gltf_with(path, false)?;
+        Ok((meshes.into_iter().map(|(_, m)| m).collect(), materials))
     } else {
         // ufbx covers FBX and OBJ (and is tolerant of a few other odds and ends).
-        load_meshes(path, tex_files)
+        load_meshes_counted(path, tex_files)
     }
+}
+
+/// Where the parse-once cache keeps a model's material count: beside its geometry, same key.
+fn material_count_path(path: &Path, cache_dir: &Path) -> PathBuf {
+    cache_dir
+        .join("mesh")
+        .join(format!("{}.mats", cache_key(path)))
+}
+
+/// How many distinct materials the model at `path` uses (DATA-MODEL §14 `material_count`).
+///
+/// Free when [`load_cached`] parsed the file — that parse writes the count beside the geometry
+/// it caches. A geometry cache written before the count existed has none, and then the file is
+/// parsed once more, for the count alone, and the count kept. Without a `cache_dir` it is a
+/// parse.
+pub fn material_count(path: &Path, cache_dir: Option<&Path>) -> Result<usize, String> {
+    let kept = cache_dir.map(|dir| material_count_path(path, dir));
+    if let Some(n) = kept
+        .as_deref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| s.trim().parse().ok())
+    {
+        return Ok(n);
+    }
+    let (_, materials) = load_any_counted(path, &BTreeMap::new())?;
+    if let Some(kept) = &kept {
+        write_cache(kept, materials.to_string().as_bytes());
+    }
+    Ok(materials)
 }
 
 /// Load `path` through a **normalized-geometry cache** (TECH-STACK §7, parse-once): parse it once
@@ -514,8 +569,13 @@ pub fn load_cached(path: &Path, cache_dir: &Path) -> Result<Vec<MeshData>, Strin
             return Ok(meshes);
         }
     }
-    let mut meshes = load_any(path, &BTreeMap::new())?;
+    let (mut meshes, materials) = load_any_counted(path, &BTreeMap::new())?;
     write_cache(&cache_path, &encode_meshes(&meshes));
+    // The scene is in hand: keep what else it says, so nobody parses it again to ask.
+    write_cache(
+        &material_count_path(path, cache_dir),
+        materials.to_string().as_bytes(),
+    );
     // Hand back exactly what the cache would decode next time. A fresh parse resolves the file's
     // own declared textures, the cache does not carry them, and the embedding render samples an
     // albedo when one is attached — so before this the very first encode of a model saw a textured

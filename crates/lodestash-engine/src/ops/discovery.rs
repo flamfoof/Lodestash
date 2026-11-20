@@ -545,11 +545,22 @@ impl Engine {
 
     /// `list_projects` — registered editors, active first.
     pub(crate) fn projects(&self) -> Result<ProjectList, ApiError> {
-        let rows = self.with_reader(|cat| cat.list_projects().map_err(core_err))?;
+        let (rows, counts) = self.with_reader(|cat| {
+            Ok((
+                cat.list_projects().map_err(core_err)?,
+                cat.project_counts().map_err(core_err)?,
+            ))
+        })?;
+        let count = |id: i64| {
+            let (staged, imported) = counts.get(&id).copied().unwrap_or_default();
+            (staged.max(0) as usize, imported.max(0) as usize)
+        };
         Ok(ProjectList {
             projects: rows
                 .into_iter()
                 .map(|p| ProjectInfo {
+                    staged: count(p.id).0,
+                    imported: count(p.id).1,
                     id: p.id,
                     name: p.name,
                     project_path: p.project_path,

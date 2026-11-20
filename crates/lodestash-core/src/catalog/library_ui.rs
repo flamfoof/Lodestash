@@ -15,6 +15,51 @@ pub struct ImportRecordRow {
 }
 
 impl Catalog {
+    /// Per project: how many live assets are in its staging tray, and how many live assets have
+    /// been imported into it — `project id → (staged, imported)`. A project with neither is
+    /// absent. What the project switcher shows beside each name.
+    pub fn project_counts(&self) -> Result<HashMap<i64, (i64, i64)>> {
+        let mut out: HashMap<i64, (i64, i64)> = HashMap::new();
+        let mut count = |sql: &str, staged: bool| -> Result<()> {
+            let mut stmt = self
+                .conn
+                .prepare(sql)
+                .map_err(|e| CoreError::Catalog(format!("project counts prep: {e}")))?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+                .map_err(|e| CoreError::Catalog(format!("project counts query: {e}")))?;
+            for row in rows {
+                let (project, n) =
+                    row.map_err(|e| CoreError::Catalog(format!("project counts row: {e}")))?;
+                let entry = out.entry(project).or_default();
+                if staged {
+                    entry.0 = n;
+                } else {
+                    entry.1 = n;
+                }
+            }
+            Ok(())
+        };
+        count(
+            "SELECT c.project_id, COUNT(*)
+               FROM collection c
+               JOIN collection_asset ca ON ca.collection_id = c.id
+               JOIN asset a ON a.id = ca.asset_id
+              WHERE c.is_staging = 1 AND c.project_id IS NOT NULL AND a.deleted_at IS NULL
+              GROUP BY c.project_id",
+            true,
+        )?;
+        count(
+            "SELECT ir.project_id, COUNT(DISTINCT ir.asset_id)
+               FROM import_record ir
+               JOIN asset a ON a.id = ir.asset_id
+              WHERE a.deleted_at IS NULL
+              GROUP BY ir.project_id",
+            false,
+        )?;
+        Ok(out)
+    }
+
     /// Every import record of `asset_ids`, by asset — one query for a page of them.
     pub fn import_records_for(
         &self,

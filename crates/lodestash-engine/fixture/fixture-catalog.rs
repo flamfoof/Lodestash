@@ -14,6 +14,14 @@
 //! Also its two collections, three traits, the active project `MyRPG` with three imports, and one
 //! exact-duplicate pair.
 //!
+//! **`--loose-files`** adds a fifth library, `Loose files`, holding two assets that are files of
+//! their own in a library folder (`Pebble_Loose.png`, `Chime_Loose.wav`) — the 19 are all inside
+//! packs, and an asset inside a pack cannot be deleted (ADR-0027), so without these the app gate
+//! has nothing to drive **Delete** on. They are opt-in so that the default fixture stays exactly
+//! the 19 assets the contract measures: counts, facets and the first page are unchanged unless
+//! the flag is given. With it, the printed JSON also carries `loose: [{id, name, path}]`, and a
+//! deleted file lands in `<dir>/config/recycle-bin`.
+//!
 //! **What is deliberately different from `library.ts`:**
 //! - *Linked files.* A resolved link points at a catalogued asset, so only the prototype's
 //!   cross-pack links (three) and its missing ones (seven) are here. Its in-pack materials and
@@ -526,6 +534,67 @@ fn io<T>(what: &Path, r: std::io::Result<T>) -> Result<T, String> {
 pub struct Built {
     pub cfg: EngineConfig,
     pub ids: HashMap<String, i64>,
+    /// The loose files `--loose-files` added: `(asset id, name, path)`. Empty without it.
+    pub loose: Vec<(i64, String, PathBuf)>,
+}
+
+/// The library `--loose-files` adds, and its two files: `(file name, media type)`.
+const LOOSE_LIBRARY: &str = "Loose files";
+const LOOSE: &[(&str, &str)] = &[("Pebble_Loose.png", "image"), ("Chime_Loose.wav", "audio")];
+
+/// Add [`LOOSE_LIBRARY`]: two assets whose files are their own, in a library folder under `root`.
+/// Like the 19, nothing re-measures them — every backfill flag is cleared.
+fn add_loose_files(cat: &mut Catalog, root: &Path) -> Result<Vec<(i64, String, PathBuf)>, String> {
+    let dir = root.join("libraries").join(LOOSE_LIBRARY);
+    io(&dir, std::fs::create_dir_all(&dir))?;
+    let source = core(
+        "loose library",
+        cat.upsert_import_source(LOOSE_LIBRARY, &dir.to_string_lossy(), "folder"),
+    )?;
+    let mut out = Vec::new();
+    for (n, (file_name, media)) in LOOSE.iter().enumerate() {
+        let path = dir.join(file_name);
+        let bytes = if *media == "audio" {
+            wav(0.5)
+        } else {
+            png(tint(0.3, 0.2))?
+        };
+        let size = bytes.len() as i64;
+        io(&path, std::fs::write(&path, bytes))?;
+        core(
+            "loose crawl",
+            cat.record_crawl(
+                source,
+                None,
+                &[CrawlRecord {
+                    rel_path: (*file_name).into(),
+                    name: (*file_name).into(),
+                    media_type: (*media).into(),
+                    size_bytes: size,
+                    mtime: 1_700_100_000 + n as i64,
+                    workspace_rel: None,
+                    content_hash: Some(format!("fixture-loose-{file_name}")),
+                }],
+            ),
+        )?;
+        let id = core("loose ids", cat.assets_for_source(source))?
+            .into_iter()
+            .find(|a| a.rel_path == *file_name)
+            .map(|a| a.asset_id)
+            .ok_or_else(|| format!("{file_name} was not catalogued"))?;
+        core(
+            "loose metrics",
+            cat.set_metrics(id, AssetMetrics::default()),
+        )?;
+        core("loose tags", cat.set_tags(id, "manual", None, &[]))?;
+        core("loose tags", cat.set_tags(id, "ai", Some("fixture"), &[]))?;
+        core(
+            "loose guid",
+            cat.record_dependencies(id, None, "uses_texture", &[]),
+        )?;
+        out.push((id, (*file_name).to_string(), path));
+    }
+    Ok(out)
 }
 
 /// The engine's layout under `root` — exactly what `lodestash-desktop --serve` derives from the
@@ -545,8 +614,13 @@ fn layout(root: &Path) -> EngineConfig {
     cfg
 }
 
-/// Build the fixture under `root`, which must hold no catalog.
+/// Build the fixture under `root`, which must hold no catalog: the prototype's 19 assets.
 pub fn build(root: &Path) -> Result<Built, String> {
+    build_with(root, false)
+}
+
+/// [`build`], and with `loose_files` the two deletable assets of [`LOOSE_LIBRARY`] as well.
+pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
     let cfg = layout(root);
     if cfg.catalog.exists() {
         return Err(format!(
@@ -711,6 +785,12 @@ pub fn build(root: &Path) -> Result<Built, String> {
         )?;
     }
 
+    let loose = if loose_files {
+        add_loose_files(&mut cat, root)?
+    } else {
+        Vec::new()
+    };
+
     core("statuses", cat.promote_statuses())?;
     for row in rows.iter().filter(|r| r.status == Confirmed) {
         core("confirm", cat.set_confirmed(ids[row.name], true))?;
@@ -769,7 +849,7 @@ pub fn build(root: &Path) -> Result<Built, String> {
         cat.record_imports(project, &specs, "fixture-imports"),
     )?;
 
-    Ok(Built { cfg, ids })
+    Ok(Built { cfg, ids, loose })
 }
 
 /// The environment `lodestash-desktop --serve` runs the fixture with.
@@ -787,17 +867,37 @@ fn env_for(root: &Path) -> serde_json::Value {
 }
 
 fn main() {
-    let Some(dir) = std::env::args().nth(1) else {
-        eprintln!("usage: fixture-catalog <empty dir>");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let loose_files = args.iter().any(|a| a == "--loose-files");
+    let dirs: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    let unknown = args
+        .iter()
+        .any(|a| a.starts_with("--") && a != "--loose-files");
+    let [dir] = dirs[..] else {
+        eprintln!("usage: fixture-catalog <empty dir> [--loose-files]");
         std::process::exit(2);
     };
+    if unknown {
+        eprintln!("usage: fixture-catalog <empty dir> [--loose-files]");
+        std::process::exit(2);
+    }
     let root = PathBuf::from(dir);
-    match build(&root) {
+    match build_with(&root, loose_files) {
         Ok(built) => {
-            println!(
-                "{}",
-                serde_json::json!({ "assets": built.ids.len(), "env": env_for(&root) })
-            );
+            let mut out = serde_json::json!({
+                "assets": built.ids.len() + built.loose.len(),
+                "env": env_for(&root),
+            });
+            if loose_files {
+                out["loose"] = built
+                    .loose
+                    .iter()
+                    .map(|(id, name, path)| {
+                        serde_json::json!({ "id": id, "name": name, "path": path.to_string_lossy() })
+                    })
+                    .collect();
+            }
+            println!("{out}");
         }
         Err(e) => {
             eprintln!("fixture-catalog: {e}");
@@ -880,6 +980,60 @@ mod tests {
         assert!(cart
             .iter()
             .any(|l| l.asset_id == Some(built.ids["bark_oak_albedo"])));
+    }
+
+    /// `--loose-files`: two assets with files of their own, so Delete can be driven end to end
+    /// — into the fixture's own folder bin, never the system's. The 19 are untouched by it.
+    #[test]
+    fn with_loose_files_delete_runs_end_to_end_into_the_fixtures_bin() {
+        use lodestash_engine::protocol::{dto, Caller, Operations};
+        let dir = tempfile::tempdir().expect("tmp");
+        let built = build_with(dir.path(), true).expect("build");
+        assert_eq!((built.ids.len(), built.loose.len()), (19, 2));
+        let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        {
+            let lib = engine.read().expect("read model");
+            let s = lib.status();
+            assert_eq!(s.total_assets, 21);
+            assert_eq!(
+                s.duplicate_groups, 1,
+                "the loose files are nobody's duplicate"
+            );
+        }
+
+        let (id, _, path) = &built.loose[0];
+        let detail = engine
+            .asset_detail(&Caller::Ui, dto::AssetArgs { id: *id })
+            .expect("detail");
+        assert!(!detail.summary.in_pack);
+        assert_eq!(detail.summary.delete_blocked, None, "Delete is offered");
+        let shown = detail.abs_path.expect("a file of its own");
+        assert_eq!(shown, path.to_string_lossy());
+
+        let answer = engine
+            .delete_asset_files(
+                &Caller::Ui,
+                dto::DeleteFilesArgs {
+                    asset_ids: vec![*id],
+                    confirmed_paths: vec![shown],
+                },
+            )
+            .expect("delete");
+        assert_eq!(answer.outcomes[0].result, "deleted", "{answer:?}");
+        assert!(!path.exists(), "the file left its library folder");
+        let bin = built.cfg.config_dir.join("recycle-bin");
+        let binned = std::fs::read_dir(&bin).expect("the fixture's bin").count();
+        assert_eq!(binned, 1, "it is in {}", bin.display());
+        // A pack asset is still refused, with the reason.
+        let beaver = built.ids["Beaver_LowPoly"];
+        let packed = engine
+            .asset_detail(&Caller::Ui, dto::AssetArgs { id: beaver })
+            .expect("detail");
+        assert!(packed.summary.delete_blocked.is_some());
     }
 
     /// It never writes into a folder that already has a catalog.

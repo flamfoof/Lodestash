@@ -156,6 +156,19 @@ impl Catalog {
         limit: usize,
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
+        self.queue(stage, stage.pending(), skip, limit, scope)
+    }
+
+    /// The rows `pending` selects that `stage` has not failed on, as jobs — [`Self::stage_queue`]
+    /// for a stage's own queue, and the re-measure queue, which is the metrics stage's second.
+    pub(super) fn queue(
+        &self,
+        stage: StageKey,
+        pending: &str,
+        skip: &[i64],
+        limit: usize,
+        scope: &AppraiseScope,
+    ) -> Result<Vec<VisualEmbedJob>> {
         let what = stage.as_str();
         let sql = format!(
             "SELECT a.id,
@@ -184,7 +197,6 @@ impl Catalog {
             } else {
                 "af.id = a.primary_file_id"
             },
-            pending = stage.pending(),
             skip = skip_clause(skip),
             scope = scope.clause("a"),
             order = self.appraise_focus.order_by("a.id"),

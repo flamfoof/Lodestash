@@ -216,10 +216,10 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 | `suggest_tags` | `GET /v1/assets/{id}/suggest-tags` | read-only tag proposals + confidences |
 | `list_packages` | `GET /v1/packages` | every pack, unfiltered and unpaged |
 | `unpack_package` | `POST /v1/packages/unpack` | *long-running* → returns `job_id` |
-| `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path` |
-| `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5) |
+| `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path`. Typed (`ExportJob`): the export's job — §3 `Job` — whose `result`, once `done`, is `{written, missing, in_pack, unreachable, dest_path, dependencies_included, requested_dependencies, dependencies_added}`. The two skip reasons are apart because their fixes differ: `in_pack` wants the pack extracted, `unreachable` wants the drive back; `missing` is their sum |
+| `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5). Typed (`ImportAnswer`), one of two bodies told apart by `job_id`: **started** — the job (§3 `Job`: `job_id`, `kind`, `state`, `summary`, `progress`, `result`, `error`, `detail`) plus `pipeline_mismatch` when there is something to advise (§5.4; absent otherwise); or **nothing to do** — `{job_id: null, imported_existing: [ids]}` (plus `pipeline_mismatch`) when every asset asked for is already in the project. `import_staged` answers the same type |
 | `register_project` | `POST /v1/projects/register` | plugin announces the open editor (§5) |
-| `list_projects` | `GET /v1/projects` | typed: `{projects: [{id, name, project_path, unity_version, pipeline, is_active, last_seen_at, color, dest_subfolder}]}`, active first |
+| `list_projects` | `GET /v1/projects` | typed: `{projects: [{id, name, project_path, unity_version, pipeline, is_active, last_seen_at, color, dest_subfolder, staged, imported}]}`, active first. `staged` is the live assets in that project's own staging tray; `imported` the live assets that have an import record for it |
 | `stage_asset` / `list_staged` / `import_staged` | `POST` / `GET /v1/stage`, `POST /v1/stage/import` | the shortlist (§6); `stage_asset` answers `{op_id: null, changed, gen}`; removing from it is the UI's (`unstage_assets`, `clear_stage`) |
 | `get_job_status` | `GET /v1/jobs/{id}` | progress/result for long ops |
 | `cancel_job` | `POST /v1/jobs/{id}/cancel` | idempotent; job flips to `cancelled` |
@@ -305,7 +305,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `stage_assets` | `POST /v1/stage/add` | `{asset_ids}` into the active tray in one write, in the order given; `changed` is how many joined it (one already staged is not counted); an empty list is `400`. `stage_asset` is the one-asset agent operation |
 | `unstage_assets` | `POST /v1/stage/remove` | `{asset_ids}` out of the active tray; `changed` is how many left it; an empty or absent list is `400` — it never means "all" |
 | `clear_stage` | `DELETE /v1/stage` | the active tray emptied; `changed` is how many picks it held |
-| `get_ui_prefs` / `update_ui_prefs` | `GET` / `PUT /v1/ui-prefs` | the window's view preferences `{inspector_width, layout: grid\|list, grid_size: compact\|cozy\|large, sort}` (`sort` is `query_assets`' key). The PUT takes any subset and changes only the fields it names (ADR-0024); a width is stored within 260–520; an unknown field or value is `400`; it answers what is stored. Kept in the engine's config because the window's origin has a new port each launch and browser storage is per origin |
+| `get_ui_prefs` / `update_ui_prefs` | `GET` / `PUT /v1/ui-prefs` | the window's view preferences `{inspector_width, layout: grid\|list, grid_size: compact\|cozy\|large, sort, page_size}` (`sort` is `query_assets`' key; `page_size` is the pager's — what the Library passes as `query_assets`' `limit` — 100 until changed). The PUT takes any subset and changes only the fields it names (ADR-0024); a width is stored within 260–520 and a page size within 1–500 (that `limit`'s own bounds); an unknown field or value is `400`; it answers what is stored. Kept in the engine's config because the window's origin has a new port each launch and browser storage is per origin |
 | `open_external` | `POST /v1/system/open-url` | `{url}` opened in the person's browser by the desktop shell. Only an absolute `http`/`https` URL with a host, no credentials and no whitespace, quote or backslash; anything else is `422 invalid` and the shell is never called; `503 unavailable` with no shell attached |
 
 Every write answers `{op_id, changed, gen}` — the undo-log row it recorded (`null` when the write
@@ -488,7 +488,8 @@ has stopped — a job whose work cannot be interrupted finishes as `done`.
 exported with every operation in `crates/lodestash-protocol/protocol.schema.json`, from which the
 web client's types are generated. The UI's `AssetSummary` is the summary above (tags as objects)
 plus `source_id`, `package_id`, `package.publisher`, `size_bytes`, `stats` (`tris`, `width`,
-`height`, `duration_s` — absent when not known), `favorite`, `staged`, `trashed`, `in_pack` (the
+`height`, `duration_s`, and since M35 `materials`, `sample_rate_hz`, `channels`, `pixel_format` —
+each absent when not known; `bones` and `color_space` are not measured, DATA-MODEL §14), `favorite`, `staged`, `trashed`, `in_pack` (the
 asset belongs to a package and has no file of its own: inside the archive, or the pack's
 extracted copy) and
 `imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source`, `model_id`
@@ -626,6 +627,13 @@ the MCP tool — fixed 2026-11-17,
 opposite default, `false`, also on both planes: a copy out of the library takes only what was
 named unless asked. If `project_id` is omitted it targets the **active** project; if **none is registered** it
 returns `409 project_not_registered` (the AI/GUI then falls back to `export` to a path).
+
+**An import that has been answered is in the queue.** The person's own import answers `202` with
+its job already `running` and its request already pollable; an agent's is queued by the time
+`approve_job` answers. (The enqueue used to run on a worker thread started after the answer, so a
+plugin poll that followed at once could find nothing — and an approval could answer a job still
+`awaiting_approval`. Fixed 2026-11-20; a job leaves `awaiting_approval` before the approval
+returns, for exports and tag batches too, whose long work still goes to a worker.)
 
 ### 5.3 The plugin drains the queue on Unity's main thread
 The plugin runs a **long-poll** loop (on an `EditorApplication.update` / main-thread pump):

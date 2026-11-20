@@ -88,15 +88,27 @@ impl Engine {
         }
     }
 
+    /// Set approved (or the person's own) work going.
+    ///
+    /// **What the caller is about to be told is true before this returns.** The job has left
+    /// `awaiting_approval`, and an import is *in the plugin's queue*: both used to happen on the
+    /// worker thread, after the answer had gone — so a plugin poll that followed an accepted
+    /// import at once found nothing, and an approval could answer a job still "awaiting". An
+    /// import's enqueue is one read and a push, so it runs here; the long work (a copy, a tag
+    /// batch through the writer) goes to a worker.
     fn set_going(&self, job: Arc<Job>, parked: Parked) {
+        if job.state() == JobState::AwaitingApproval {
+            job.set_state(JobState::Queued);
+        }
         let engine = self.clone();
-        std::thread::spawn(move || match parked {
+        match parked {
+            Parked::Import(req, project_id) => self.enqueue_import(job, req, project_id),
             Parked::Export(req, dest) => {
-                job.set_state(JobState::Queued);
-                engine.run_export(job, req, dest)
+                std::thread::spawn(move || engine.run_export(job, req, dest));
             }
-            Parked::Import(req, project_id) => engine.enqueue_import(job, req, project_id),
-            Parked::TagBatch(req, digest) => engine.run_tag_batch(job, req, digest),
-        });
+            Parked::TagBatch(req, digest) => {
+                std::thread::spawn(move || engine.run_tag_batch(job, req, digest));
+            }
+        }
     }
 }

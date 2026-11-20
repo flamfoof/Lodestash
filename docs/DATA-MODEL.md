@@ -96,6 +96,11 @@ CREATE TABLE asset (
   width_px        INTEGER,                -- 2D: pixel dimensions
   height_px       INTEGER,
   duration_ms     INTEGER,                -- audio: clip length
+  material_count  INTEGER,                -- 3D: distinct materials its meshes use (M35)
+  sample_rate_hz  INTEGER,                -- audio (M35)
+  channels        INTEGER,                -- audio: 1 mono, 2 stereo… (M35)
+  pixel_format    TEXT,                   -- 2D: rgba8 | rgb8 | l8 | … ; a DDS's own format name (M35)
+  metrics_version INTEGER NOT NULL DEFAULT 0,  -- which set of facets it was measured for (§14, M35)
   metrics_dirty   INTEGER NOT NULL DEFAULT 1,  -- extraction queue flag (mirrors embedding_dirty)
   variant_group_id INTEGER,               -- groups near-identical variants under one grid tile (§10)
   embedding_dirty INTEGER NOT NULL DEFAULT 1,
@@ -1185,6 +1190,7 @@ Shipped so far:
 | **M4** | `asset.rating`, `package.pipeline`, `project.pipeline` (§12) |
 | **M32** | Lookup indexes (v2 plan Task 1.4, review P1): `idx_file_rel_path ON asset_file(rel_path)` and `idx_pkgentry_path ON package_entry(package_id, pathname)`. `record_crawl` looks every crawled path up in its source, and with no index led by `rel_path` SQLite walked the source's assets per file — persisting a crawl was quadratic (2,000 lookups over a 20k-asset replica: 4.5 s). Materializing an extracted pack walked the pack's manifest per file the same way. Indexes only; no row changes. The first catalog version the lifecycle above backs up before migrating |
 | **M33** | The Library's operations (v2 plan P3 Task 3.6): `project.color` and `project.dest_subfolder` (the person's colour for a project and where its imports land under `Assets/`; NULL until set — `update_project`), and `asset.file_deleted_at` (ADR-0027: the file was deleted to the recycle bin; the row is kept out of the library and out of the Trash, and a scan finding the same content at its path clears it — §9 "Delete, as built"). Columns only; no row changes. Backed up before migrating, as every step since M32 |
+| **M35** | Four more measured facets (v2 P8 Task 6; §14): `asset.material_count`, `sample_rate_hz`, `channels` (INTEGER), `pixel_format` (TEXT) — typed columns, so they can be filtered and sorted in SQL — and `asset.metrics_version` (`0` on every existing row: measured before these existed). **Columns only; no row is changed and nothing is re-queued.** Assets measured earlier are measured again lazily by the background lane's re-measure queue (`Catalog::assets_needing_remeasure_within`), never by a pass someone is waiting on, and never by pulling a payload out of its package. Backed up before migrating |
 | **M34** | Per-stage failure state (v2 P8, review R8/B6/B9; [ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md)): `asset_stage_failure` and its index (§2, §8.1). **Data step:** every `asset_embedding` row whose vector is all zeros is deleted and its asset's `embedding_dirty` raised. A zero vector is what an embed stage that could not read a file used to store; it scored `0.0` against every query — above a real match scoring below zero — and made its asset promotable. Those assets are read again and, where the file still cannot be read, get a failure row instead. An asset that was `identified` on a zero vector drops to `indexed` at the next pass. Backed up before migrating |
 | **M31** | Catalog identity (v1 plan S11): `catalog_meta(key, value)` holding a random `catalog_id`, minted by the migration. A path is not an identity — it changes when the file moves — and a headless MCP server must only forward to an app serving the same catalog (ENGINE-API §1). Readers refuse any schema but their own (`Catalog::open_reader`), so an agent host connecting first cannot upgrade a catalog the app has not |
 | **M30** | Embedding generations (v1 plan S09): `embedding_generation(model_id, generation, updated_at)`, bumped inside every `upsert_embedding` transaction. A resident vector snapshot (§3) is only safe if staleness is a fact in the catalog — a GUI process cannot notify an independent headless one. Existing models start at generation 1; no vector is touched and the cache starts empty on every restart |
@@ -1275,7 +1281,8 @@ are per-machine preferences, not catalog data.
 
 ## 14. Technical facets (extracted metrics)
 
-`asset.tri_count`, `width_px`/`height_px` and `duration_ms` are the **technical facets**: measured
+`asset.tri_count`, `width_px`/`height_px` and `duration_ms` — and since M35 `material_count`,
+`sample_rate_hz`, `channels` and `pixel_format` — are the **technical facets**: measured
 properties of the file rather than anything a model or a user asserts. They back the ⚑ Filters
 Triangles chip, the inspector stat block, and the `tris:`/`duration:` structural filters of
 [`IDENTIFICATION-AND-SEARCH.md`](IDENTIFICATION-AND-SEARCH.md) §6.
@@ -1294,3 +1301,24 @@ Rules:
 - **Every field is nullable.** A facet that does not apply to a media type, or that the file does
   not state, stays NULL. UI and filters treat NULL as "unknown", never as zero.
 - Extraction is **read-only** on the source file, like everything else in the catalog (§6).
+- **Each facet is read where the file is already open** (M35), so the four newer ones cost no
+  second look: a sound's `sample_rate_hz` and `channels` from the decoder that reads its length;
+  a picture's `pixel_format` from the header its dimensions come from — `rgba8`, `rgb8`, `l8`,
+  `la8`, their 16-bit forms, `rgb32f`/`rgba32f`, or for a DDS the container's own format name in
+  lower case (`bc7_unorm_srgb`), `NULL` for a PSD; a model's `material_count` — the distinct
+  materials its meshes use, `0` for none — from the parse that counts its triangles, kept beside
+  the cached geometry (`<key>.mats`) so asking again parses nothing.
+- **`metrics_version` says which facets an asset was measured for.** `set_measured` stamps the
+  build's `METRICS_VERSION`. An asset behind it, with its flag clear, is in the **re-measure
+  queue**: drained by the background lane only, after the metrics queue itself is empty, in the
+  same second — an upgrade catches up while the app is idle, and ✦ Identify does not spend its
+  time re-reading a library that was already measured. Only the media types a newer facet
+  applies to are listed, and only files on this machine: an asset still inside its package joins
+  when the pack is extracted. A re-measure that fails is a `metrics` failure (§8.1) and keeps
+  what was measured before.
+- **Not measured: `bones` and `color_space`** (ENGINE-API §3 draws them). Bones need a skin
+  read: `ufbx` exposes one for FBX in the parse above, `three-d-asset` exposes none for glTF, so
+  it would be right for one format and silent for the other. Colour space needs a per-format
+  reader — PNG `sRGB`/`gAMA`/`iCCP`, JPEG ICC, a DDS's format suffix; `image` hands back the ICC
+  bytes but not what they mean — and a decision on whether the file's tag or Unity's
+  `sRGBTexture` import setting is the answer.
