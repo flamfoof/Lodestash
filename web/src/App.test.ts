@@ -14,6 +14,7 @@ import { ASSETS, LIBRARIES, PROJECT, TRAITS } from "./fixtures/library";
 let net: FakeFetch;
 let services: Services;
 let app: ReturnType<typeof mount> | null = null;
+let detachKeys: () => void;
 let server: {
   favorites: Set<number>;
   staged: Set<number>;
@@ -24,9 +25,18 @@ let server: {
   recovered: string | null;
   /** What the folder dialog answers: a path, null (cancelled), or a refusal. */
   picked: string | null | Reply;
+  /** Removed assets (the Trash), and those Delete would refuse, with the reason. */
+  trashed: Set<number>;
+  blocked: Map<number, string>;
+  /** Assets whose file was deleted: in neither the library nor the Trash. */
+  deleted: Set<number>;
+  /** What `delete_asset_files` answers per asset; `deleted` unless said otherwise. */
+  outcome: Map<number, { result: string; reason?: string }>;
 };
 
-const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id)).map((a) => ({ ...a, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id) }));
+const row = (a: (typeof ASSETS)[number]) => ({ ...a, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id), trashed: server.trashed.has(a.id), delete_blocked: server.blocked.get(a.id) ?? null });
+const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id) && !server.trashed.has(a.id) && !server.deleted.has(a.id)).map(row);
+const pathOf = (id: number) => `D:\\Libraries\\${ASSETS.find((a) => a.id === id)!.name}`;
 
 function respond(req: Sent): Reply | undefined {
   const path = req.url.split("?")[0];
@@ -55,7 +65,7 @@ function respond(req: Sent): Reply | undefined {
   }
   if (path === "/v1/library/counts")
     return {
-      json: { total: 19, unidentified: 5, identified: 9, confirmed: 5, favorites: server.favorites.size, trashed: 0, staged: server.staged.size, in_pack: 0, duplicate_groups: 1, tabs: [], media_types: [], libraries: LIBRARIES, tags: [{ key: "rock", count: 3 }] },
+      json: { total: 19, unidentified: 5, identified: 9, confirmed: 5, favorites: server.favorites.size, trashed: server.trashed.size, staged: server.staged.size, in_pack: 0, duplicate_groups: 1, tabs: [], media_types: [], libraries: LIBRARIES, tags: [{ key: "rock", count: 3 }] },
       gen,
     };
   if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true }, gen };
@@ -71,7 +81,31 @@ function respond(req: Sent): Reply | undefined {
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
   }
   if (path === "/v1/collections") return { json: { collections: [{ id: 1, name: "Dungeon tileset picks", is_staging: false, asset_count: 0, preview: [] }] }, gen };
-  if (path === "/v1/library/assets") return { json: { assets: page([1, 2, 3]), total: 3, next_cursor: null }, gen };
+  if (path === "/v1/library/assets" && req.url.includes("trash=true")) {
+    const assets = ASSETS.filter((a) => server.trashed.has(a.id)).map(row);
+    return { json: { assets, total: assets.length, next_cursor: null }, gen };
+  }
+  if (path === "/v1/library/assets") {
+    const assets = page([1, 2, 3]);
+    return { json: { assets, total: assets.length, next_cursor: null }, gen };
+  }
+  const detail = /^\/v1\/assets\/(\d+)\/detail$/.exec(path);
+  if (detail) return { json: { ...row(ASSETS.find((a) => a.id === Number(detail[1]))!), abs_path: pathOf(Number(detail[1])) }, gen };
+  if (path === "/v1/assets/trash" || path === "/v1/assets/restore") {
+    const ids = (req.body as { asset_ids: number[] }).asset_ids;
+    for (const id of ids) (path.endsWith("trash") ? server.trashed.add(id) : server.trashed.delete(id));
+    return { json: { op_id: null, changed: ids.length, gen: ++server.gen } };
+  }
+  if (path === "/v1/assets/delete-files") {
+    const body = req.body as { asset_ids: number[]; confirmed_paths: string[] };
+    const outcomes = body.asset_ids.map((asset_id) => ({ asset_id, ...(server.outcome.get(asset_id) ?? { result: "deleted" }) }));
+    for (const o of outcomes) {
+      if (o.result !== "deleted") continue;
+      server.trashed.delete(o.asset_id);
+      server.deleted.add(o.asset_id);
+    }
+    return { json: { op_id: null, changed: outcomes.filter((o) => o.result === "deleted").length, gen: ++server.gen, outcomes } };
+  }
   if (path === "/v1/assets/favorite") {
     if (server.failWrites) return server.failWrites;
     const body = req.body as { asset_ids: number[]; on: boolean };
@@ -84,7 +118,8 @@ function respond(req: Sent): Reply | undefined {
 beforeEach(() => {
   FakeEventSource.reset();
   keymap.reset();
-  server = { favorites: new Set(), staged: new Set(), gen: 1, failWrites: null, prefs: { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 }, jobs: { active: [], recent: [] }, recovered: null, picked: null };
+  detachKeys = keymap.attach(window); // as `main.ts` does: the keys are the app's
+  server = { favorites: new Set(), staged: new Set(), gen: 1, failWrites: null, prefs: { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 }, jobs: { active: [], recent: [] }, recovered: null, picked: null, trashed: new Set(), blocked: new Map(), deleted: new Set(), outcome: new Map() };
   net = new FakeFetch();
   net.respond = respond;
   services = createServices({ client: createClient({ fetch: net.fetch }), live: { EventSource: FakeEventSource } });
@@ -94,6 +129,7 @@ beforeEach(() => {
 afterEach(() => {
   if (app) unmount(app);
   app = null;
+  detachKeys();
   services.toasts.clear();
   services.close();
   document.body.innerHTML = "";
@@ -275,6 +311,128 @@ describe("the app", () => {
     await exportIt();
     expect(net.to("/v1/export").map((s) => s.body)).toEqual([{ asset_ids: [1], dest_path: "D:/Exports/Forest", with_dependencies: true }]);
     expect(toasts()).toEqual(["Exporting Beaver_LowPoly to D:/Exports/Forest"]);
+  });
+
+  describe("Trash (UI-SPEC §7, ADR-0027)", () => {
+    const nav = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent?.includes(label))!;
+    const trashRows = () => [...document.querySelectorAll<HTMLElement>('[data-screen="trash"] li[data-id]')];
+    const rowButton = (id: number, label: string) => [...document.querySelector<HTMLElement>(`[data-screen="trash"] li[data-id="${id}"]`)!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label)!;
+    const dialog = () => document.querySelector<HTMLElement>("[data-delete-dialog]");
+    const inDialog = (label: string) => [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label)!;
+    const flush = async () => {
+      for (let i = 0; i < 3; i++) {
+        await settle();
+        flushSync();
+      }
+    };
+    async function openTrash(ids: number[]) {
+      for (const id of ids) server.trashed.add(id);
+      await ready();
+      nav("Trash").click();
+      flushSync();
+      await flush();
+    }
+
+    it("lists what was removed, counts it on the nav row, and Restore returns it to the Library", async () => {
+      await openTrash([2, 3]);
+      expect(net.to("/v1/library/assets").some((s) => s.url.includes("trash=true") && s.url.includes("sort=name"))).toBe(true);
+      expect(trashRows().map((r) => r.querySelector(".name")?.textContent)).toEqual(["Rock_Mossy_03", "Sword_Iron_02"]);
+      expect(nav("Trash").textContent).toContain("2");
+      rowButton(2, "↩ Restore").click();
+      await flush();
+      expect(net.to("/v1/assets/restore").map((s) => s.body)).toEqual([{ asset_ids: [2] }]);
+      expect(trashRows().map((r) => r.querySelector(".name")?.textContent)).toEqual(["Sword_Iron_02"]);
+      expect(toasts()).toEqual(["Restored Rock_Mossy_03 — back in the library with its tags"]);
+      nav("Library").click();
+      flushSync();
+      await flush();
+      expect(names()).toContain("Rock_Mossy_03");
+    });
+
+    it("Delete file… confirms in the danger modal and sends exactly the paths it read; the row leaves and the file is reported", async () => {
+      await openTrash([2]);
+      rowButton(2, "Delete file…").click();
+      flushSync();
+      expect(dialog()!.textContent).toContain("Delete 1 file?");
+      expect(dialog()!.textContent).toContain("Recycle Bin");
+      expect(inDialog("Delete file").disabled).toBe(true); // not before the path is in
+      await flush();
+      inDialog("Show paths").click();
+      flushSync();
+      expect(dialog()!.querySelector("[data-delete-paths]")?.textContent).toContain(pathOf(2));
+      expect(net.to("/v1/assets/delete-files")).toEqual([]); // nothing is sent before the answer
+      inDialog("Delete file").click();
+      await flush();
+      expect(net.to("/v1/assets/delete-files").map((s) => s.body)).toEqual([{ asset_ids: [2], confirmed_paths: [pathOf(2)] }]);
+      expect(dialog()).toBeNull();
+      expect(trashRows()).toEqual([]);
+      expect(document.querySelector('[data-screen="trash"]')!.textContent).toContain("Trash is empty.");
+      expect(toasts()).toEqual(["Rock_Mossy_03's file is in the Recycle Bin"]);
+    });
+
+    it("a file the engine would not delete is reported with its reason, and its row stays", async () => {
+      server.outcome.set(3, { result: "refused", reason: "this volume has no recycle bin" });
+      await openTrash([3]);
+      rowButton(3, "Delete file…").click();
+      await flush();
+      inDialog("Delete file").click();
+      await flush();
+      expect(dialog()!.querySelector("[data-delete-kept]")?.textContent).toContain("Sword_Iron_02 — not deleted: this volume has no recycle bin");
+      expect(toasts()).toEqual([]);
+      inDialog("Close").click();
+      flushSync();
+      expect(dialog()).toBeNull();
+      expect(trashRows().map((r) => r.querySelector(".name")?.textContent)).toEqual(["Sword_Iron_02"]);
+    });
+
+    it("Cancel deletes nothing", async () => {
+      await openTrash([2]);
+      rowButton(2, "Delete file…").click();
+      await flush();
+      inDialog("Cancel").click();
+      await flush();
+      expect(net.to("/v1/assets/delete-files")).toEqual([]);
+      expect(trashRows()).toHaveLength(1);
+    });
+
+    it("an asset inside a package shows the reason instead of the button", async () => {
+      server.blocked.set(2, "this asset lives inside a package and has no file of its own — Remove it instead");
+      await openTrash([2]);
+      expect(rowButton(2, "Delete file…")).toBeUndefined();
+      expect(document.querySelector<HTMLElement>("[data-delete-blocked]")?.title).toContain("inside a package");
+    });
+
+    it("Shift+Delete on the Library's selection opens the same modal; Delete alone asks to Remove", async () => {
+      await ready();
+      cards()[1].querySelector<HTMLElement>(".open")!.click();
+      flushSync();
+      await flush();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", shiftKey: true, bubbles: true, cancelable: true }));
+      flushSync();
+      await flush();
+      expect(dialog()!.textContent).toContain("Delete 1 file?");
+      expect(dialog()!.textContent).toContain("Rock_Mossy_03's file goes to the Recycle Bin");
+      inDialog("Cancel").click();
+      flushSync();
+      await flush();
+      expect(net.to("/v1/assets/delete-files")).toEqual([]);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+      flushSync();
+      expect(dialog()).toBeNull();
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Remove from the library?");
+    });
+
+    it("Shift+Delete on an asset with no file of its own says why, and opens nothing", async () => {
+      server.blocked.set(2, "this asset lives inside a package and has no file of its own — Remove it instead");
+      await ready();
+      cards()[1].querySelector<HTMLElement>(".open")!.click();
+      flushSync();
+      await flush();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", shiftKey: true, bubbles: true, cancelable: true }));
+      flushSync();
+      expect(dialog()).toBeNull();
+      expect(toasts()).toEqual(["Rock_Mossy_03 cannot be deleted: this asset lives inside a package and has no file of its own — Remove it instead"]);
+    });
   });
 
   it("a config the engine set aside is a standing line until it is dismissed", async () => {

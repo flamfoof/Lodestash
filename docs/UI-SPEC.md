@@ -188,6 +188,7 @@ A **Favorites screen** sits second in the nav (§0.2), header `★ Favorites` + 
 | `Ctrl/Cmd-K` | anywhere | open the command palette: asset search + navigation (ROADMAP P7) |
 | `/` | anywhere | focus the search box |
 | `Delete` | asset selected | move it to Trash (through the §11.7 confirm gate) |
+| `Shift+Delete` | asset selected | **Delete file…** for the pick set, else the lead: the §7 danger modal, always ([ADR-0027](decisions/ADR-0027-remove-and-delete.md)) |
 
 Keys never fire while an input/textarea has focus — **except `Ctrl/Cmd-K`**, since the search
 box is where people press it. `Space` is also left to a focused button or link, which it activates.
@@ -549,6 +550,18 @@ reason as the row's tooltip). Empty state: ⊘ *"Trash is empty."* Removed asset
 groups, and staging everywhere, and a rescan does not bring them back. **Delete file…** always
 opens the danger modal (count, "goes to the Recycle Bin", the paths on demand); a deleted asset
 leaves this screen — it comes back from the OS recycle bin, not from here.
+
+*(v2 web UI, 2026-11-19 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built as above, on `query_assets` with `trash` (name order, the Library's pager past one page).
+The danger modal reads each file's path when it opens and sends exactly those as
+`confirmed_paths`: **Delete** is not offered before they are in, **Show paths** reveals them,
+Cancel has focus, and Escape returns focus to the button that opened it. What became of each file
+is said — a toast for what went; the modal stays, listing each file that did not go with the
+engine's reason, until closed. A row the engine would refuse (`delete_blocked`) shows *"inside a
+package — no file of its own to delete"* where the button would be, with the engine's sentence as
+its tooltip. `Shift+Delete` in the Library opens the same modal for the pick set, else the lead;
+an asset with no file of its own is told so in a toast and no modal opens. Not built: Delete in
+the inspector's overflow (the inspector has no overflow menu yet).
 
 ---
 

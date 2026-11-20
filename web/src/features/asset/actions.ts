@@ -32,6 +32,7 @@ export type AssetActionId =
   | "identify"
   | "find-similar"
   | "trash"
+  | "delete"
   | "restore";
 
 declare const brand: unique symbol;
@@ -132,6 +133,10 @@ export const ACTIONS: Record<AssetActionId, ActionDef> = {
   },
   // ADR-0027: the verb the person sees is Remove (on the wire, `trash_assets`).
   trash: { label: () => "Remove", icon: "nav-trash", shortcut: "Del", danger: true },
+  // ADR-0027's other verb: the file goes to the Recycle Bin, always through the danger modal —
+  // which is also where an asset with no file of its own is told so. Not in the context menu
+  // (DESIGN-GUIDELINES §7 lists Remove there); it is `Shift+Delete` and the Trash's row button.
+  delete: { label: () => "Delete file…", shortcut: "Shift+Del", danger: true },
   restore: { label: () => "Restore", icon: "action-regenerate" },
 };
 
@@ -226,8 +231,9 @@ export interface KeySource {
 /**
  * Bind the asset keys of UI-SPEC §0.4 in the keymap's global scope, so an open overlay's blocking
  * scope stops them: Space → Quick Look (the lead), F → favourite (the pick set, else the lead),
- * Delete → Remove (the lead only — a key must not remove a pick set no bar announces).
- * Returns the unbind function.
+ * Delete → Remove (the lead only — a key must not remove a pick set no bar announces),
+ * Shift+Delete → Delete file… (the pick set, else the lead — ADR-0027 "on a selection"; nothing
+ * happens before the danger modal is answered). Returns the unbind function.
  */
 export function bindAssetKeys(keymap: Keymap, source: KeySource, emit: (intent: AssetIntent) => void): () => void {
   const run = (id: AssetActionId, targets: readonly AssetSummary[]) => {
@@ -245,6 +251,7 @@ export function bindAssetKeys(keymap: Keymap, source: KeySource, emit: (intent: 
     keymap.bind("Space", (event) => !isControl(event.target) && run("quick-look", lead())),
     keymap.bind("f", () => run("favorite", source.selection())),
     keymap.bind("Delete", () => run("trash", lead())),
+    keymap.bind("Shift+Delete", () => run("delete", source.selection())),
   ];
   return () => unbind.forEach((off) => off());
 }

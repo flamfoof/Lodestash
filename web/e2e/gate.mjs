@@ -87,6 +87,9 @@ const PAGES = [
   screen("quicklook-image", "#quicklook-image", "quicklook+image"),
   screen("staging", "#staging", "staging"),
   screen("staging-empty", "#staging-empty", "staging+empty"),
+  // The screens after the Library (plan P7 Screens A), each the whole of its state.
+  screen("trash", "#trash", "trash"),
+  screen("trash-empty", "#trash-empty", "trash+empty"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */

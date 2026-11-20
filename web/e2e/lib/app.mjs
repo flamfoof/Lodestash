@@ -58,6 +58,8 @@ const WHY = {
   device: "API gap: no operation answers the detected inference device, so the hardware chip is not drawn",
   importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
   wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
+  inPack:
+    "the fixture catalog has no asset with a file of its own — all 19 are pack members, extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7)",
 };
 
 const CHIP = ["w", "color", "background", "borderColor"];
@@ -107,7 +109,15 @@ const REAL_DATA = {
   "quicklook+image": {
     "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats} (for an image: Channels and Color space); ${WHY.tagOrder}` },
   },
+  trash: {
+    "trash.delete": { absent: true, why: WHY.inPack },
+    // Restore sits left of whatever ends the row: the reason is not the button's width.
+    "trash.restore": { ignore: ["x"], why: WHY.inPack },
+  },
 };
+
+/** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
+const SHOTS = ["trash", "trash+empty"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -356,6 +366,8 @@ export async function runApp({ ROOT, WEB }) {
   async function fresh() {
     await api("PUT", "/v1/ui-prefs", DEFAULT_PREFS);
     await api("DELETE", "/v1/stage");
+    const removed = (await api("GET", "/v1/library/assets?trash=true&limit=500")).assets.map((a) => a.id);
+    if (removed.length) await api("POST", "/v1/assets/restore", { asset_ids: removed });
     await page.evaluate(() => localStorage.clear());
     await page.goto(`${origin}/`, { waitUntil: "load" });
     await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 4000 });
@@ -364,7 +376,7 @@ export async function runApp({ ROOT, WEB }) {
 
   /** The result drawn is the one asked for; fonts in, pictures decoded, entry animations over. */
   async function settled() {
-    await page.waitForFunction(() => !document.querySelector('[data-screen="library"] [aria-busy="true"]'), null, { timeout: 4000 });
+    await page.waitForFunction(() => !document.querySelector('[data-screen] [aria-busy="true"], [data-screen][aria-busy="true"]'), null, { timeout: 4000 });
     await page.evaluate(() => document.fonts.ready);
     await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 4000 });
     await page.waitForTimeout(200);
@@ -428,7 +440,36 @@ export async function runApp({ ROOT, WEB }) {
         await page.mouse.move(0, 0);
       },
     },
+    // ---- the screens after the Library (plan P7 Screens A) ----
+    {
+      // As the prototype reaches it: the duplicate (Rock_Mossy_L) is removed, then the Trash opened.
+      state: "trash",
+      reach: async () => {
+        await removeFromLibrary("Rock_Mossy_L");
+        await goTo("Trash");
+        await page.locator(q("trash.row")).waitFor({ timeout: 4000 });
+      },
+    },
+    { state: "trash+empty", reach: () => goTo("Trash") },
   ];
+
+  /** A sidebar destination, pressed. */
+  async function goTo(label) {
+    await page.locator('nav[aria-label="Main"] button', { hasText: label }).click();
+    await page.locator(`[data-screen="${label.toLowerCase()}"]`).waitFor({ timeout: 4000 });
+    await page.mouse.move(0, 0);
+  }
+
+  /** Remove an asset the way a person does: select its card, press Delete, answer the question. */
+  async function removeFromLibrary(name) {
+    await card(name).locator(".open").click();
+    await page.keyboard.press("Delete");
+    const dialog = page.getByRole("dialog", { name: "Remove from the library?" });
+    await dialog.waitFor({ timeout: 4000 });
+    const before = feed.gen;
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    await feed.past(before);
+  }
 
   async function quickLook(name) {
     const cell = card(name);
@@ -453,6 +494,12 @@ export async function runApp({ ROOT, WEB }) {
       await reach();
       await settled();
       if (errors.length) throw new Error([...new Set(errors)].join("; "));
+      if (SHOTS.includes(state)) {
+        const file = path.join(ROOT, "test-reports", "screens", `${state.replace("+", "-")}.png`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await page.screenshot({ path: file });
+        return path.relative(ROOT, file);
+      }
     }, { budget: 15_000 }); // a page load, a handful of clicks and each write's change event
     let passed = 0;
     for (const name of anchors) {
@@ -761,6 +808,88 @@ export async function runApp({ ROOT, WEB }) {
     if (!(await connect.isDisabled()) || !/wizard/.test((await connect.getAttribute("title")) ?? "")) throw new Error("Connect is offered, or disabled without its reason");
     await page.keyboard.press("Escape");
     return `switched Platformer → MyRPG; trays kept apart (${await trayCount()})`;
+  });
+
+  // ---- Trash (plan P7 Screens A, item 1; UI-SPEC §7, ADR-0027) ----
+
+  const trashRow = (name) => page.locator('[data-screen="trash"] li[data-id]').filter({ has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });
+  const trashRows = () => page.locator('[data-screen="trash"] li[data-id] .name').allTextContents();
+
+  await behaviour("trash: Remove lands in the Trash and is counted; Restore — by keyboard — returns it to the Library", async () => {
+    await removeFromLibrary("Fern_Cluster_01");
+    await until("the Trash row counts 1", () => [...document.querySelectorAll('nav[aria-label="Main"] button')].some((b) => /Trash/.test(b.textContent) && /1/.test(b.textContent)));
+    await goTo("Trash");
+    await trashRow("Fern_Cluster_01").waitFor({ timeout: 4000 });
+    if ((await trashRows()).join() !== "Fern_Cluster_01") throw new Error(`the Trash lists ${await trashRows()}`);
+    const meta = (await trashRow("Fern_Cluster_01").locator(".meta").textContent()).trim();
+    if (meta !== "Synty · Forest Pack · 420 tris · 922 KB") throw new Error(`the row reads "${meta}", not library · pack · stats`);
+    // Every button of a row is a tab stop, in reading order; Restore is pressed with the keyboard.
+    const stops = await trashRow("Fern_Cluster_01").locator("button").evaluateAll((els) => els.map((b) => `${b.textContent.trim()}:${b.tabIndex}`));
+    if (stops[0] !== "↩ Restore:0") throw new Error(`the row's buttons are ${stops}`);
+    await trashRow("Fern_Cluster_01").getByRole("button", { name: "Restore Fern_Cluster_01" }).focus();
+    await afterFeed(() => page.keyboard.press("Enter"));
+    await until("the Trash is empty again", () => document.querySelector('[data-screen="trash"]')?.textContent?.includes("Trash is empty."));
+    if (await badge("Trash")) throw new Error("the Trash row still shows a count");
+    await goTo("Library");
+    await until("19 assets, the restored one among them", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    if (!(await names()).includes("Fern_Cluster_01")) throw new Error("the restored asset is not back in the Library");
+    return `removed → Trash ("${meta}") → restored with Enter → Library (19)`;
+  });
+
+  await behaviour("delete: Delete file… goes through the danger modal into the temp profile's folder bin — or, for a pack member, the row and Shift+Delete say why not", async () => {
+    const all = (await api("GET", "/v1/library/assets?limit=500")).assets;
+    const loose = all.find((a) => !a.delete_blocked);
+    if (!loose) {
+      // The fixture's limit (WHY.inPack): no asset can be deleted, so the refusal is what is shown.
+      await removeFromLibrary("Cart_Wooden");
+      await goTo("Trash");
+      const row = trashRow("Cart_Wooden");
+      await row.waitFor({ timeout: 4000 });
+      if (await row.getByRole("button", { name: /Delete file/ }).count()) throw new Error("Delete file… is offered for an asset the engine says it would refuse");
+      const note = row.locator("[data-delete-blocked]");
+      const [said, why] = [(await note.textContent()).trim(), await note.getAttribute("title")];
+      if (!/no file of its own/.test(said) || !/inside a package/.test(why ?? "")) throw new Error(`the row says "${said}" (title: ${why})`);
+      // Shift+Delete on a Library selection asks for the same Delete: it says why, and opens no modal.
+      await goTo("Library");
+      await card("Beaver_LowPoly").locator(".open").click();
+      await page.keyboard.press("Shift+Delete");
+      const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Beaver_LowPoly cannot be deleted" });
+      await toast.waitFor({ timeout: 4000 });
+      if (await page.locator("[data-delete-dialog]").count()) throw new Error("the danger modal opened for a file that cannot be deleted");
+      if ((await api("GET", "/v1/library/assets?limit=500")).assets.length !== 18) throw new Error("something left the library besides the asset removed");
+      return `NOT DRIVEN INTO THE BIN — ${WHY.inPack}. Shown instead: "${said}"; Shift+Delete: "${(await toast.textContent()).trim().slice(0, 60)}…". The modal and the outcomes run on a scripted engine (App.test.ts)`;
+    }
+    // A file of its own: it may only ever be one inside the gate's temp directory.
+    const file = (await api("GET", `/v1/assets/${loose.id}/detail`)).abs_path;
+    if (!file || !inside(sandbox, file)) throw new Error(`${loose.name}'s file (${file}) is not inside the gate's temp directory — refusing to delete it`);
+    await removeFromLibrary(loose.name);
+    await goTo("Trash");
+    const opener = trashRow(loose.name).getByRole("button", { name: `Delete file… ${loose.name}` });
+    await opener.click();
+    const modal = page.locator("[data-delete-dialog]");
+    await modal.waitFor({ timeout: 4000 });
+    const text = await modal.textContent();
+    if (!/Delete 1 file\?/.test(text) || !/Recycle Bin/.test(text)) throw new Error(`the modal reads "${text.slice(0, 120)}"`);
+    await modal.getByRole("button", { name: "Show paths" }).click();
+    if (!(await modal.locator("[data-delete-paths]").textContent()).includes(file)) throw new Error("Show paths does not show the file's path");
+    // Escape closes it, deletes nothing, and focus returns to the button that opened it.
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached", timeout: 4000 });
+    if (!fs.existsSync(file)) throw new Error("the file left its folder though the modal was cancelled");
+    if (!(await opener.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to Delete file…");
+    await opener.click();
+    await modal.getByRole("button", { name: "Delete file", exact: true }).waitFor({ timeout: 4000 });
+    await afterFeed(() => modal.getByRole("button", { name: "Delete file", exact: true }).click());
+    await until("the row has left the Trash", (name) => ![...document.querySelectorAll('[data-screen="trash"] .name')].some((n) => n.textContent === name), loose.name);
+    if (fs.existsSync(file)) throw new Error("the file is still in its folder");
+    const walk = (dir, out = []) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) (e.isDirectory() ? walk(path.join(dir, e.name), out) : out.push(path.join(dir, e.name)));
+      return out;
+    };
+    const binned = walk(sandbox).filter((f) => path.basename(f) === path.basename(file));
+    if (binned.length !== 1) throw new Error(`expected the file once in the temp profile's folder bin, found ${binned.length}`);
+    if ((await api("GET", "/v1/library/assets?limit=500")).assets.some((a) => a.id === loose.id)) throw new Error("the deleted asset is back in the library");
+    return `${loose.name}: modal (count, Recycle Bin, path) → Esc → confirmed → ${path.relative(sandbox, binned[0])}`;
   });
 
   if (setupError) report.notRun("the page reached the desktop seam only where a check expected it", setupError);

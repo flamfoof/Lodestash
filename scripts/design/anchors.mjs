@@ -266,6 +266,39 @@ const stagingEmpty = {
   },
 };
 
+// ---- the screens after the Library (plan P7 Screens A) ----
+//
+// Every one opens with the same head: a Cinzel title over a muted line, on a hairline. Its box is
+// measured once per screen — the head's height is what puts everything under it where it is.
+const head = (screen, title, subtitle) => ({
+  "screen.head": { proto: { text: title, within: screen, up: 1 }, compare: ["box", "pos", "space"] },
+  "screen.title": { proto: { text: title, within: screen }, compare: ["pos", "type", "color"] },
+  "screen.subtitle": { proto: { text: subtitle, within: screen }, compare: ["pos", "type", "color"] },
+});
+
+// Trash, with the one row the duplicate review put there (Rock_Mossy_L). The row's parts carry
+// positions: the name is a fixed 180 px, the meta line takes the rest, so the two buttons' x
+// prove both. "Delete file…" and the subtitle are drawn into the prototype (PROVENANCE, ADR-0027).
+const TRASH = '[data-screen-label="Trash"]';
+const TRASH_LINE = "Removed from the library — files stay on disk. Restore any time, or delete the file to the Recycle Bin.";
+const trashRow = (extra) => ({ text: "Rock_Mossy_L", within: TRASH, up: 2, ...extra });
+const trash = {
+  ...head(TRASH, "Trash", TRASH_LINE),
+  "trash.list": { proto: { text: "Rock_Mossy_L", within: TRASH, up: 3 }, compare: ["box", "pos", "edge"] },
+  "trash.row": { proto: trashRow(), compare: ["box", "pos", "fill", "space"] },
+  "trash.row.type": { proto: trashRow({ child: 0 }), compare: ["box", "fill", "edge"] },
+  "trash.row.name": { proto: { text: "Rock_Mossy_L", within: TRASH, up: 1 }, compare: ["box", "pos", "type", "color"] },
+  "trash.row.meta": { proto: trashRow({ child: 2 }), compare: ["pos", "type", "color"] },
+  "trash.restore": { proto: { text: "↩ Restore", within: TRASH }, compare: ["pos", ...control] },
+  "trash.delete": { proto: { text: "Delete file…", within: TRASH }, compare: ["pos", ...control] },
+};
+// Nothing removed: the mark and the line, centred under the head.
+const trashEmpty = {
+  ...head(TRASH, "Trash", TRASH_LINE),
+  "trash.empty": { proto: { text: "Trash is empty.", within: TRASH, up: 1 }, compare: ["pos", "space"] },
+  "trash.empty.line": { proto: { text: "Trash is empty.", within: TRASH }, compare: ["type", "color"] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -281,4 +314,6 @@ export const ANCHORS = {
   "quicklook+image": quicklookImage,
   staging,
   "staging+empty": stagingEmpty,
+  trash,
+  "trash+empty": trashEmpty,
 };

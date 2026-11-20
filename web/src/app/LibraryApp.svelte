@@ -18,11 +18,13 @@
   import { Player } from "../state/player.svelte";
   import { Selection } from "../state/selection.svelte";
   import { ConfirmDialog, EmptyState, Spinner } from "../ui";
+  import DeleteFlow from "./DeleteFlow.svelte";
   import JobsDock from "./JobsDock.svelte";
   import { keymap } from "./keymap.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import type { Services } from "./services.svelte";
   import Shell from "./Shell.svelte";
+  import TrashApp from "./TrashApp.svelte";
   import { CATEGORIES, NAV, type Category, type NavId, type SearchMode, type ShellData, type StatusFacet } from "./shell";
 
   /*
@@ -66,6 +68,8 @@
   let trayOpen = $state(false);
   /** The assets a Remove is waiting on the person's answer for. */
   let removing = $state<readonly number[] | null>(null);
+  /** Delete's one path to the Recycle Bin (ADR-0027): the danger modal, whoever asks. */
+  let deletion = $state<ReturnType<typeof DeleteFlow>>();
   /** The project switcher: whether it is open, and the chip it hangs from. */
   let switcher = $state<{ open: boolean; chip: HTMLElement | null }>({ open: false, chip: null });
 
@@ -304,6 +308,9 @@
         if (settings.data?.confirm_before_trash) removing = ids;
         else await remove(ids);
         return;
+      case "delete":
+        // The modal names what it would delete; an asset with no file of its own is told so there.
+        return deletion?.ask(ids.flatMap((id) => assets.find((a) => a.id === id) ?? []));
       case "restore": {
         const done = await attempt(() => mutations.run(writes.restore, { asset_ids: [...ids] }));
         if (done) toasts.show(`Restored ${named(ids)}`);
@@ -429,10 +436,19 @@
   onmode={(m) => (mode = m)}
   onquery={(q) => (query = q)}
   oncategory={(c) => (category = c)}
-  onstatus={(s) => (status = s)}
-  onlibrary={(l) => (library = l)}
+  onstatus={(s) => {
+    // A facet is a Library filter: choosing one on any screen goes there (UI-SPEC §0.2).
+    status = s;
+    route = "library";
+  }}
+  onlibrary={(l) => {
+    library = l;
+    route = "library";
+  }}
 >
-  {#if route !== "library"}
+  {#if route === "trash"}
+    <TrashApp {services} ondelete={(targets) => deletion?.ask(targets)} />
+  {:else if route !== "library"}
     <EmptyState icon={here?.icon ?? "nav-library"} title="{here?.label ?? 'This screen'} is not rebuilt yet" line="The Library is the first screen on the new engine API; the others follow (v2 plan P7)." />
   {:else if !thresholds || !prefs.hydrated}
     <!-- The size tiers are the person's (Settings): no card is drawn until they are known. -->
@@ -492,6 +508,7 @@
 {/if}
 
 <ProjectMenu {services} bind:open={switcher.open} anchor={switcher.chip} />
+<DeleteFlow bind:this={deletion} {services} />
 
 <ConfirmDialog
   open={removing !== null}
