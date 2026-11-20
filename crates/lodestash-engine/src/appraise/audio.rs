@@ -95,6 +95,7 @@ pub fn compute_audio_embeddings(
                 media_type_id: job.media_type_id,
                 source_id: job.source_id,
                 modality: "audio",
+                stamp: job.stamp,
                 outcome,
             }
         })
@@ -166,6 +167,7 @@ pub fn compute_audio_tags(
             };
             ComputedTags {
                 asset_id: job.asset_id,
+                stamp: job.stamp,
                 caption: None,
                 tags,
                 zero_shot: Vec::new(),

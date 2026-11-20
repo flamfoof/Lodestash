@@ -8,6 +8,7 @@ use lodestash_ai::tagger::{FilenameTagger, Tagger, TeachTrait};
 use lodestash_core::catalog::{Catalog, StageKey, TeachRow};
 
 use super::cloud::drain_api_tags;
+use super::embed::still_current;
 use super::fault::{note, StageFault};
 use super::plan::{Budget, Env, Scope};
 use super::resolve::resolve_job_path;
@@ -138,6 +139,9 @@ pub(super) fn zeroshot_tags(
 /// One asset's finished tag proposal, computed away from the writer.
 pub struct ComputedTags {
     pub asset_id: i64,
+    /// The content stamp of the job this was computed from (`VisualEmbedJob::stamp`): the store
+    /// phase writes nothing for an asset that no longer has it (review B7).
+    pub stamp: String,
     pub caption: Option<String>,
     pub tags: Vec<lodestash_core::catalog::TagAssignment>,
     /// The zero-shot pass's proposals, kept apart: it is its own producer, and storing them under
@@ -254,6 +258,7 @@ pub fn compute_tags(
             Err(fault) => {
                 faulted.push(ComputedTags {
                     asset_id: job.asset_id,
+                    stamp: job.stamp.clone(),
                     caption: None,
                     tags: Vec::new(),
                     zero_shot: Vec::new(),
@@ -313,6 +318,7 @@ pub fn compute_tags(
             };
             ComputedTags {
                 asset_id: job.asset_id,
+                stamp: job.stamp,
                 caption: result.caption,
                 tags: lodestash_ai::tagger::validate(result.tags),
                 zero_shot: lodestash_ai::tagger::validate(zs_tags),
@@ -343,7 +349,13 @@ pub fn store_tags(
         return Some(0);
     }
     let mut items = Vec::with_capacity(results.len() * 2);
+    let mut proposed = 0;
     for r in results {
+        // Computed from bytes that have since changed, or for an asset that has since left:
+        // nothing is written, and the flag the scan raised stands.
+        if !still_current(cat, r.asset_id, &r.stamp) {
+            continue;
+        }
         if let Some(fault) = &r.fault {
             note(cat, r.asset_id, stage, fault);
             continue;
@@ -356,6 +368,7 @@ pub fn store_tags(
             .map(str::trim)
             .filter(|c| !c.is_empty())
             .map(|c| c.chars().take(MAX_DESCRIPTION_CHARS).collect::<String>());
+        proposed += r.tags.len() + r.zero_shot.len();
         items.push(TagBatchItem {
             asset_id: r.asset_id,
             source: ai_source(&producers.tagger.0),
@@ -386,13 +399,7 @@ pub fn store_tags(
         history: Some(HistoryOrigin::Background),
         receipt: None,
     }) {
-        Ok(_) => Some(
-            results
-                .iter()
-                .filter(|r| r.fault.is_none())
-                .map(|r| r.tags.len() + r.zero_shot.len())
-                .sum(),
-        ),
+        Ok(_) => Some(proposed),
         Err(e) => {
             tracing::warn!(%e, "tag slice refused; its assets stay queued");
             None

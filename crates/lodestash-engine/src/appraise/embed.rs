@@ -106,7 +106,33 @@ pub struct ComputedEmbedding {
     pub media_type_id: i64,
     pub source_id: i64,
     pub modality: &'static str,
+    /// The content stamp of the job this was computed from (`VisualEmbedJob::stamp`).
+    pub stamp: String,
     pub outcome: Result<Vec<f32>, StageFault>,
+}
+
+/// Is a result computed from content `stamp` still about `asset_id`? `false` — after a scan saw
+/// the file change, or the asset left the library — means: write nothing, not even a failure.
+/// The flag the scan raised stands, and the asset is read again (review B7).
+///
+/// The check and the write that follows are one turn of the one writer, so nothing can change
+/// between them. A catalog that cannot answer is treated as "not current": the asset stays
+/// queued, which costs a second look, where a wrong "current" stores stale work as done.
+pub(super) fn still_current(cat: &Catalog, asset_id: i64, stamp: &str) -> bool {
+    match cat.stamp_is_current(asset_id, stamp) {
+        Ok(true) => true,
+        Ok(false) => {
+            tracing::debug!(
+                asset_id,
+                "a result for content that has since changed was dropped"
+            );
+            false
+        }
+        Err(e) => {
+            tracing::warn!(%e, asset_id, "content stamp unreadable; the result was dropped");
+            false
+        }
+    }
 }
 
 /// Phase 1 of the visual embed drain: **read** a slice of the queue. Fast, catalog-only.
@@ -181,6 +207,7 @@ pub fn compute_visual_embeddings(
                 media_type_id: job.media_type_id,
                 source_id: job.source_id,
                 modality,
+                stamp: job.stamp,
                 outcome,
             }
         })
@@ -193,6 +220,10 @@ pub fn compute_visual_embeddings(
 pub fn store_embeddings(cat: &mut Catalog, model_id: &str, done: &[ComputedEmbedding]) -> usize {
     let mut n = 0;
     for d in done {
+        if !still_current(cat, d.asset_id, &d.stamp) {
+            n += 1;
+            continue;
+        }
         match &d.outcome {
             Ok(vector) => {
                 if let Err(e) = cat.upsert_embedding(

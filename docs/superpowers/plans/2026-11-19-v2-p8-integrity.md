@@ -126,11 +126,12 @@ The store phase asks the catalog whether the asset is still live with that stamp
 (`Catalog::stamp_is_current`) and drops a result that is not: nothing is written, the flag stays
 raised, the asset is read again. On the writer thread the check and the write are one turn.
 
-- [ ] Tests first (`tests_failures.rs`): a slice read before a rescan and landing after it — the
-  file changed in between — writes no vector and no tags and leaves the asset queued; the same for
-  an asset trashed in between; an unchanged asset's result is stored
-- [ ] Docs: `AI-PIPELINE.md` §2.2; spec §4.1 "As built"
-- [ ] Commit `fix(engine): a result is stored only against the content it was read from (B7)`
+- [x] Tests first (`crates/lodestash-engine/src/appraise/tests.rs`, the three phases driven as
+  the idle lane drives them): a slice read before a rescan and landing after it — the file
+  changed in between — writes no vector and no tags and leaves the asset queued; the same for an
+  asset trashed in between; an unchanged asset's result is stored
+- [x] Docs: `AI-PIPELINE.md` §2.2; spec §4.1 "As built"
+- [x] Commit `fix(engine): a result is stored only against the content it was read from (B7)`
 
 ## Task 3 — The person can see a failure and retry it
 
@@ -313,6 +314,14 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 2 — a result is stored only against the content it was read from (2026-11-20)
+
+Both tests failed first: the old bytes' vector was stored against the changed file and its tags
+written. The tests drive read → compute → *rescan* → store on one catalog, which is the order the
+idle lane produces across two threads, without a thread to race. A **fault** computed from old
+bytes is dropped too — it says nothing about the new ones. A catalog that cannot answer the stamp
+question counts as "changed": a second look, never stale work stored as done.
 
 ### Task 1 — a failed stage is recorded, not finished (2026-11-20)
 

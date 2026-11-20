@@ -107,6 +107,11 @@ to top-level `web/`: it is a client of `/v1`, not a Tauri frontend.
   cloud), previews, metrics, dependency scans. A lane computes off-thread and submits results to the
   writer as one command; the writer applies a result only if the asset's content stamp
   (hash + mtime) still matches what the lane read (fixes B7).
+  - *As built (2026-11-20, P8 Task 2):* the stamp is the content hash, size and mtime of the
+    asset's primary file (`VisualEmbedJob::stamp`); the embedding and tag store phases drop a
+    result whose asset no longer has it or has left the library (`Catalog::stamp_is_current`,
+    `appraise::still_current`). A kick runs the same store phases, so the rule is one rule.
+    Metrics, dependencies and previews read and write in one writer turn and need no stamp.
 - **One job registry** (replaces three): id, kind, origin, progress, state
   (`queued|running|awaiting_approval|done|failed|cancelled`), error text on failure.
   - *As built (2026-11-19, plan Task 2.5):* `crates/lodestash-engine/src/jobs.rs` —

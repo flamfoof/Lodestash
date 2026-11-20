@@ -207,6 +207,10 @@ pub struct VisualEmbedJob {
     /// The library folder the asset belongs to (`import_source.root_path`). When the bytes cannot
     /// be read, whether this folder is there says which kind of failure it is.
     pub source_root: String,
+    /// The asset's content stamp when the job was read — hash, size and mtime of its primary
+    /// file. A result computed from this job is stored only while the asset still has it
+    /// ([`Catalog::stamp_is_current`], review B7).
+    pub stamp: String,
 }
 
 impl StatusCounts {

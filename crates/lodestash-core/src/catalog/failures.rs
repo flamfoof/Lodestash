@@ -115,6 +115,13 @@ pub struct StageFailure {
     pub failed_at: i64,
 }
 
+/// An asset's **content stamp** as SQL over `asset a`: the content hash, size and mtime of its
+/// primary file, as one string. Two reads that give the same stamp read the same bytes, as far
+/// as the catalog knows — a crawl that sees a file change moves at least one of the three.
+const STAMP_SQL: &str = "(SELECT COALESCE(a.content_hash, '') || ':' || COALESCE(pf.size_bytes, '')
+                                 || ':' || COALESCE(pf.mtime, '')
+                            FROM asset_file pf WHERE pf.id = a.primary_file_id)";
+
 /// The longest reason line kept. A decoder's error can carry a whole path twice.
 const REASON_MAX: usize = 300;
 
@@ -155,7 +162,8 @@ impl Catalog {
                     CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
                          THEN s.root_path || '/' || af.rel_path END,
                     af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                    pk.package_path, pe.tar_offset, pe.size_bytes, af.ext, s.root_path
+                    pk.package_path, pe.tar_offset, pe.size_bytes, af.ext, s.root_path,
+                    {STAMP_SQL}
              FROM asset a
              JOIN media_type mt   ON mt.id = a.media_type_id
              JOIN import_source s ON s.id = a.source_id
@@ -199,11 +207,32 @@ impl Catalog {
                     pack_size: r.get(8)?,
                     ext: r.get(9)?,
                     source_root: r.get(10)?,
+                    stamp: r.get::<_, Option<String>>(11)?.unwrap_or_default(),
                 })
             })
             .map_err(|e| CoreError::Catalog(format!("{what} queue query: {e}")))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Catalog(format!("{what} queue row: {e}")))
+    }
+
+    /// Is `asset_id` still live with the content `stamp` names ([`VisualEmbedJob::stamp`])?
+    ///
+    /// What a store phase asks before it writes a result that was computed away from the catalog
+    /// (review B7): `false` when a scan has recorded other bytes for the file since the job was
+    /// read, or the asset was removed or deleted — the result is about something that is no
+    /// longer there, and writing it would also clear a flag the scan raised for the new bytes.
+    pub fn stamp_is_current(&self, asset_id: i64, stamp: &str) -> Result<bool> {
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM asset a
+                                     WHERE a.id = ?1 AND a.deleted_at IS NULL
+                                       AND {STAMP_SQL} = ?2)"
+                ),
+                params![asset_id, stamp],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("content stamp: {e}")))
     }
 
     /// Record that `stage` failed for `asset_id` — or failed again. The asset's queue flag is not
