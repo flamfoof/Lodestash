@@ -799,7 +799,11 @@ goes to the recycle bin through a seam (`lodestash_engine::recycle`): the OS bin
 for the app's own config, a folder for any engine laid out under a test's directory or a
 `LODESTASH_CONFIG_DIR` — so no test can reach the real bin. Fenced: an explicit confirmation naming
 the files (the request carries the confirmed paths); only a file under one of the user's source
-roots; an asset inside a package — in its archive, or its extracted copy in the workspace — has
+roots — **by where it really is, not by how its path is spelled**: the file and the roots are
+resolved through every junction and symlink (`std::fs::canonicalize`) and compared again, so a
+link under a library folder that leads out of it does not make what it reaches deletable, and a
+path that cannot be resolved is refused (review B15; `writer::really_under_a_root`); an asset
+inside a package — in its archive, or its extracted copy in the workspace — has
 no file of its own and is **refused** with that reason; a volume with no recycle bin is refused
 with that reason and nothing falls back to unlinking. The answer lists each file as `deleted`,
 `refused` or `failed`. The row changes **only after** the file left: retired (below) and marked

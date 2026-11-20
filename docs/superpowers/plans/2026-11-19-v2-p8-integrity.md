@@ -177,11 +177,11 @@ resolved file to be under a resolved folder; a path that cannot be resolved is r
 test stays as the first gate. Against the Delete path as it is now: the recycle bin (`recycle.rs`),
 `confirm_unmoved`, the in-pack and workspace refusals are unchanged.
 
-- [ ] Test first: a library folder holding a junction (Windows) or symlink (Unix) to a folder
+- [x] Test first: a library folder holding a junction (Windows) or symlink (Unix) to a folder
   outside it — Delete of a file reached through the link is refused, nothing is in the bin, the
   file is where it was; a file really under the folder is still deleted
-- [ ] Docs: `DATA-MODEL.md` §9
-- [ ] Commit `fix(engine): the delete fence compares resolved paths (B15)`
+- [x] Docs: `DATA-MODEL.md` §9
+- [x] Commit `fix(engine): the delete fence compares resolved paths (B15)`
 
 ## Task 6 — `AssetStats`: materials, sample rate, channels, pixel format
 
@@ -314,6 +314,16 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 5 — the delete fence compares real paths (2026-11-20)
+
+Done before Task 4 (which needs the publishers' digests fetched). The test built a junction under
+a library folder to a folder outside it and `deletable` let the file through — by its spelling it
+*is* under the library. `really_under_a_root` resolves the file and each folder and compares
+again; the spelling test stays first. Also covered: a link that stays inside the library, and a
+library that was itself added as a link, both still deletable. The test runs at the fence
+(`deletable`), where the two existing fence tests are; nothing reaches a bin. The Unix arm
+(symlink) compiles only there and was not run.
 
 ### Task 3 — the person can see a failure and retry it (2026-11-20)
 

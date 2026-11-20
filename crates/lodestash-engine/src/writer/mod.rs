@@ -3034,7 +3034,33 @@ fn deletable<'a>(
         tracing::warn!(path = %path.display(), "refused to delete: outside every known root");
         return Err("the file is outside every library folder".into());
     }
+    // The test above compares spellings, and a spelling can lie: a junction or symlink under a
+    // library folder leads wherever it likes (review B15). So the same question is asked of
+    // where the file and the folders **really** are. What cannot be resolved is not deleted.
+    if !really_under_a_root(path, roots) {
+        tracing::warn!(
+            path = %path.display(),
+            "refused to delete: the file is reached through a link that leaves its library folder"
+        );
+        return Err(
+            "the file is reached through a link that leads outside its library folder".into(),
+        );
+    }
     Ok(path)
+}
+
+/// Is the file `path` names, with every link on the way resolved, inside one of `roots` with
+/// its own links resolved? `false` when the file cannot be resolved; a root that cannot be is
+/// no root.
+fn really_under_a_root(path: &Path, roots: &[PathBuf]) -> bool {
+    let Ok(real) = std::fs::canonicalize(path) else {
+        return false;
+    };
+    roots
+        .iter()
+        .filter(|root| !root.as_os_str().is_empty())
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .any(|root| real.starts_with(&root))
 }
 
 /// The file `asset_id` names **now**, composed the way the read model composes the paths it
@@ -3110,6 +3136,7 @@ fn confirm_unmoved(
 ///    and can name an unrelated real file — that is the primary protection.
 /// 3. [`under_known_root`] bounds the blast radius if (2) is ever got wrong. It is fenced by
 ///    `only_paths_under_known_roots_may_be_deleted`, which is mutation-checked and must stay that way.
+///    It compares spellings, so [`really_under_a_root`] asks again of the resolved paths (B15).
 ///
 /// Trashing happens **after** the delete and only for files that succeeded: doing it first lets a
 /// failed delete leave the catalog claiming a file is gone while it sits on disk.
@@ -3809,6 +3836,78 @@ mod tests {
              other asset in that pack with it"
         );
         assert!(outside.exists(), "the file outside the root is still there");
+    }
+
+    /// Make `link` a directory that leads to `target`: a junction on Windows (no privilege
+    /// needed, unlike a symlink there), a symlink elsewhere.
+    fn link_dir(link: &Path, target: &Path) {
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .output()
+                .expect("run mklink");
+            assert!(
+                made.status.success(),
+                "mklink /J failed: {}",
+                String::from_utf8_lossy(&made.stderr)
+            );
+        }
+        #[cfg(not(windows))]
+        std::os::unix::fs::symlink(target, link).expect("symlink");
+    }
+
+    /// Review B15. The fence compared spellings: `<library>/link/secret.fbx` *starts with* the
+    /// library folder, so it passed — though `link` leads out of the library and the file it
+    /// names is somewhere the person never added. The fence compares where things really are.
+    #[test]
+    fn delete_refuses_a_file_reached_through_a_link_that_leaves_the_library() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("library");
+        let elsewhere = dir.path().join("elsewhere");
+        std::fs::create_dir_all(&root).expect("library");
+        std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+        let secret = elsewhere.join("secret.fbx");
+        std::fs::write(&secret, b"not yours").expect("write");
+        link_dir(&root.join("link"), &elsewhere);
+        let through = root.join("link").join("secret.fbx");
+        assert!(through.is_file(), "the link resolves");
+        assert!(
+            crate::thumbs::under_known_root(&through, std::slice::from_ref(&root), None),
+            "by its spelling the path is under the library — that is the defect"
+        );
+
+        let named = target(through.to_str());
+        let refused = deletable(&named, std::slice::from_ref(&root), None);
+
+        assert!(
+            refused.is_err(),
+            "a file outside the library was deletable through a link inside it"
+        );
+        assert!(secret.exists());
+
+        // A link that stays inside the library is still the library.
+        let inner = root.join("real");
+        std::fs::create_dir_all(&inner).expect("inner");
+        std::fs::write(inner.join("rock.fbx"), b"mine").expect("write");
+        link_dir(&root.join("alias"), &inner);
+        let aliased = root.join("alias").join("rock.fbx");
+        assert!(
+            deletable(&target(aliased.to_str()), std::slice::from_ref(&root), None).is_ok(),
+            "a link that stays inside the library is refused"
+        );
+        // And a library the person added *as* a link is the folder it leads to.
+        link_dir(&dir.path().join("lib-link"), &root);
+        let via = dir.path().join("lib-link");
+        std::fs::write(root.join("top.fbx"), b"mine").expect("write");
+        assert!(deletable(
+            &target(via.join("top.fbx").to_str()),
+            std::slice::from_ref(&via),
+            None
+        )
+        .is_ok());
     }
 
     /// The other half: a file that *is* under a known root passes the fence. Without this the
