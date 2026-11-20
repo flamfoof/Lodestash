@@ -134,6 +134,8 @@ export function libraryResources(client: Client) {
       through(opResource(client, "staging_tray", {}, ["catalog"]), (t) => ({ assets: t.assets.map(asSummary), closure: t.closure, project: t.project ?? null })),
     traits: () => opResource(client, "list_traits", {}, ["catalog"]),
     settings: () => opResource(client, "get_settings", {}, ["config"]),
+    /** Which models are installed and what inference runs on (the top bar's chip). */
+    models: () => opResource(client, "models_status", {}, ["config", "jobs"]),
     waveform: (id: number, bars: number) => opResource(client, "asset_waveform", { id, bars }, ["catalog"]),
   };
 }
@@ -150,7 +152,8 @@ export function libraryMutations(client: Client) {
     untag: opMutation(client, "untag_assets", catalog),
     collect: opMutation(client, "collection_add", catalog),
     uncollect: opMutation(client, "collection_remove", catalog),
-    stage: opMutation(client, "stage_asset", catalog),
+    /** Add the assets named to the active tray, in one write. */
+    stage: opMutation(client, "stage_assets", catalog),
     /** Take the assets named out of the active tray; an empty list is refused (ADR-0024). */
     unstage: opMutation(client, "unstage_assets", catalog),
     /** Empty the active tray — its own operation, never "unstage nothing". */

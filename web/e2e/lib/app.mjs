@@ -55,7 +55,7 @@ const WHY = {
   tagOrder: "the engine answers an asset's tags by source, then name (ai before manual); the prototype lists them in the order its data was written in",
   stats: "API gap: AssetStats carries tris, width, height and duration only — the prototype's Materials and Rig rows (two rows of 21 px) have no source, so what is under the stat block sits higher",
   links: "the fixture catalog has no in-pack links (they would be assets beyond the 19): Beaver_LowPoly has no LINKED FILES section, and a staged pick brings no linked files",
-  device: "API gap: no operation answers the detected inference device, so the hardware chip is not drawn",
+  device: "the engine's inference device is the CPU (models_status.device: the only one this build uses), so the chip reads \"local · CPU\" where the prototype's reads \"local · RTX 4070\" — narrower, and the search well takes the room",
   importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
   wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
   inPack:
@@ -71,7 +71,6 @@ const CHIP = ["w", "color", "background", "borderColor"];
  */
 const REAL_DATA = {
   library: {
-    "topbar.hardware": { absent: true, why: WHY.device },
     // The search well takes the room the chips beside it leave.
     "topbar.search": { ignore: ["w"], why: WHY.device },
     "card.type": { ignore: ["background"], why: WHY.order },

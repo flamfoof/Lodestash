@@ -6,7 +6,7 @@
   import { stableKey } from "../data/resources";
   import type { AssetIntent } from "../features/asset/actions";
   import { thresholdsOf, type AssetSummary, type PackageRef } from "../features/asset/model";
-  import { engineLabel } from "../features/asset/present";
+  import { deviceLabel, engineLabel } from "../features/asset/present";
   import ConfigNotice from "../features/engine/ConfigNotice.svelte";
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, type LibraryFilters } from "../features/filters/filters";
@@ -79,6 +79,7 @@
   const traitLibrary = useResource(cache, () => reads.traits());
   const tray = useResource(cache, () => reads.tray());
   const collections = useResource(cache, () => reads.collections());
+  const models = useResource(cache, () => reads.models());
   const tagCounts = $derived(tagFacet(counts.data));
 
   const base = $derived(queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }));
@@ -136,8 +137,8 @@
       category,
       health: { identified: (c?.identified ?? 0) + (c?.confirmed ?? 0), total },
       project: project ? { name: project.name, engine: engineLabel(project.engine, project.engine_version), color: project.color ?? undefined } : null,
-      // No operation answers the inference device yet (an API gap): the chip is not drawn.
-      device: null,
+      // What inference runs on, as the engine names it ("cpu" → "CPU"); no chip until it answers.
+      device: models.data ? deviceLabel(models.data.device) : null,
       status: { value: status, counts: { all: total, unidentified: c?.unidentified ?? 0, identified: c?.identified ?? 0, confirmed: c?.confirmed ?? 0 } },
       libraries: {
         value: library,
@@ -290,8 +291,7 @@
           if (done) toasts.show(all ? "Staging cleared" : `Unstaged ${what}`, { tone: "muted" });
           return;
         }
-        // `stage_asset` takes one asset.
-        for (const asset_id of ids) if (!(await attempt(() => mutations.run(writes.stage, { asset_id })))) return;
+        if (!(await attempt(() => mutations.run(writes.stage, { asset_ids: [...ids] })))) return;
         toasts.show(`⟡ Staged ${what}${project ? ` → ${project.name}` : ""}`);
         return;
       }
