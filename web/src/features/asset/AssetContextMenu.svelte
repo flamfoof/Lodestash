@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ContextMenu } from "../../ui";
-  import { intentFor, isActionId, menuFor, type AssetIntent } from "./actions";
+  import { intentFor, isActionId, menuFor, type AssetActionId, type AssetIntent } from "./actions";
   import type { AssetSummary, ProjectRef } from "./model";
 
   /**
@@ -15,8 +15,11 @@
     at = $bindable(null),
     targets,
     project,
+    without = [],
     onintent,
   }: {
+    /** Actions this screen does not offer at all. */
+    without?: readonly AssetActionId[];
     at: { event?: MouseEvent; anchor?: HTMLElement } | null;
     targets: readonly AssetSummary[];
     project: ProjectRef | null;
@@ -26,7 +29,7 @@
   const ctx = $derived({ targets, project });
 
   function choose(id: string) {
-    if (!isActionId(id)) return;
+    if (!isActionId(id) || without.includes(id)) return;
     const intent = intentFor(id, ctx);
     if (intent) onintent?.(intent);
   }
@@ -35,7 +38,7 @@
 <ContextMenu
   event={at?.event ?? null}
   anchor={at?.anchor ?? null}
-  items={menuFor(ctx)}
+  items={menuFor(ctx, without)}
   label={targets.length === 1 ? `Actions for ${targets[0].name}` : `Actions for ${targets.length} assets`}
   onselect={choose}
   onclose={() => (at = null)}

@@ -908,6 +908,11 @@ export async function runApp({ ROOT, WEB }) {
     const cell = card(listed[0]);
     await cell.hover();
     if (await cell.locator("button", { hasText: "stage" }).count()) throw new Error("an Identify card offers the stage button");
+    // Nor does its context menu: Stage is left out here, as it is on the card.
+    await cell.locator(".open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Identify/ }).waitFor({ timeout: 4000 });
+    if (await page.getByRole("menuitem", { name: /^(Stage|Unstage)$/ }).count()) throw new Error("Identify's context menu offers Stage");
+    await page.keyboard.press("Escape");
     const stops = await page.locator('[data-screen="identify"] [role="grid"] [tabindex="0"]').count();
     if (stops !== 1) throw new Error(`the grid has ${stops} tab stops`);
     await cell.locator(".open").click();
@@ -945,6 +950,39 @@ export async function runApp({ ROOT, WEB }) {
     await pass.waitFor({ state: "detached", timeout: 12_000 });
     await until("Identify all is offered again", (s) => document.querySelector(s)?.textContent?.trim() === "✦ Identify all (5)", q("identify.all"));
     return `${name}: "${said.slice(0, 40)}…", controls explained, pass ended`;
+  });
+
+  await behaviour("identify: stages that failed are counted by stage, an asset's reasons are in its inspector, and Retry — there and for all — asks the engine to try again", async () => {
+    // A pass over the fixture's backlog: three of its models are files no loader can read.
+    await api("POST", "/v1/identify/backlog", {});
+    for (let i = 0; i < 40 && (await api("GET", "/v1/jobs")).active.length > 0; i++) await page.waitForTimeout(300);
+    const wire = await api("GET", "/v1/identify/progress");
+    if (!wire.failed_assets) throw new Error("the pass recorded no failed stage on the fixture — this check has nothing to read");
+    await goTo("Identify");
+    const notice = page.locator("[data-identify-failed]");
+    await notice.waitFor({ timeout: 4000 });
+    const said = (await notice.textContent()).replace(/\s+/g, " ").trim();
+    const perStage = wire.stage_failures.reduce((n, c) => n + c.count, 0);
+    if (!said.startsWith(`! ${wire.failed_assets} assets could not be fully appraised`) || !said.includes(`Visual search ${perStage}`)) throw new Error(`the notice reads "${said}"; the engine says ${wire.failed_assets} assets, ${JSON.stringify(wire.stage_failures)}`);
+    // One of them, in its inspector: a line per failed stage, with the engine's reason.
+    const first = (await api("GET", "/v1/identify/failures")).failures[0];
+    const detail = await api("GET", `/v1/assets/${first.asset_id}/detail`);
+    await card(first.name).locator(".open").click();
+    const problems = page.locator(q("inspector")).locator("[data-stage-failures]");
+    await problems.waitFor({ timeout: 4000 });
+    const lines = await problems.locator("li").allTextContents();
+    if (lines.length !== detail.stage_failures.length || !lines[0].includes(first.reason)) throw new Error(`the inspector lists ${JSON.stringify(lines)}; the engine says ${JSON.stringify(detail.stage_failures)}`);
+    // Retry, with the keyboard: that asset's failures are cleared for another try.
+    await problems.getByRole("button", { name: "Retry", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: /Retrying 1 failed stage/ }).waitFor({ timeout: 4000 });
+    // Retry failed, for everything still recorded (the lane may already have failed that one again).
+    const left = (await api("GET", "/v1/identify/progress")).failed_assets;
+    if (left > 0) {
+      await notice.locator("[data-identify-retry]").click();
+      await page.locator("[data-toasts]").getByRole("status").filter({ hasText: /Retrying \d+ failed stages?|Nothing was waiting/ }).last().waitFor({ timeout: 4000 });
+    }
+    return `"${said.slice(0, 96)}…" · ${first.name}: ${lines[0].slice(0, 70)} · retried`;
   });
 
   // ---- Stats (plan P7 Screens A, item 6; UI-SPEC §8.1) ----

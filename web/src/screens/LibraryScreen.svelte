@@ -330,7 +330,7 @@
   {/if}
 </section>
 
-<AssetContextMenu bind:at={menuAt} targets={menuTargets} {project} onintent={dispatch} />
+<AssetContextMenu bind:at={menuAt} targets={menuTargets} {project} without={stageable ? [] : ["stage"]} onintent={dispatch} />
 
 <QuickLook asset={peeked} {project} {traits} {playback} {peaks} onintent={dispatch} onstep={stepQuickLook} {onseek} onclose={() => onquicklook?.(null)} />
 

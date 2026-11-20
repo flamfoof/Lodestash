@@ -441,6 +441,8 @@
       onsearchtag={(tag) => (query = tag)}
       onpack={(p) => (pack = p)}
       onexternal={openExternal}
+      onretrystages={() => void identify.retry([inspected.id])}
+      retrying={identify.retrying}
     />
   {:else if selection.lead === null}
     <InspectorTab last={reopenable} anchored onreopen={() => reopenable && selection.moveTo(reopenable.id)} />
@@ -576,6 +578,8 @@
       onpause={() => void identify.doPause()}
       onresume={() => void identify.doResume()}
       onstop={() => void identify.doStop()}
+      onretryfailed={() => void identify.retry(null)}
+      retrying={identify.retrying}
       onbrowse={() => navigate("library")}
       onpack={(p: PackageRef) => {
         pack = p;

@@ -502,6 +502,16 @@ removed. Cards are the Library's without the stage button; the grid is one tab s
 when the pass's job is not cancellable. Not drawn: throughput and a time estimate (the engine
 reports neither), the queue-order explanation, the per-card ✦ and the identify shimmer.
 
+**Failed stages** ([ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md);
+2026-11-20). When an appraisal stage has failed for some assets — they stay in the backlog and
+are not tried again until the file changes or the person retries — a warning line under the head
+says how many assets and in which stages (`identify_progress.failed_assets`, `.stage_failures`:
+*"3 assets could not be fully appraised … — Visual search 3"*) with **Retry failed**
+(`retry_failed_stages` with `all`). Each asset's own reasons are in its inspector (§13): an
+APPRAISAL PROBLEMS section, one line per failed stage — the stage in words, what kind of failure,
+the engine's reason, how often it was tried — and **Retry** for that asset
+(`retry_failed_stages` with its id). Identify's context menu has no Stage, like its cards.
+
 ---
 
 ## 4. Packages

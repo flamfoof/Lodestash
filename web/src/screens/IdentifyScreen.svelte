@@ -2,7 +2,8 @@
   import type { ComponentProps } from "svelte";
   import type { IdentifyProgress, LibraryBacklog } from "../api/generated";
   import { backlogLines, identifyAllLabel, passProgress, progressLabel } from "../features/identify/identify";
-  import { Button, EmptyState, MeterRow, ProgressBar, ScreenHead, SectionHeading, Text } from "../ui";
+  import { failedSummary } from "../features/identify/failures";
+  import { Banner, Button, EmptyState, MeterRow, ProgressBar, ScreenHead, SectionHeading, Text } from "../ui";
   import LibraryScreen from "./LibraryScreen.svelte";
 
   /**
@@ -18,6 +19,10 @@
    *   opened, so a result does not vanish as it flips. They are the Library's cards — selection,
    *   the inspector (its ✦ Identify now), Quick Look, the keys — without the stage button:
    *   identification comes first.
+   *
+   * - **What appraisal gave up on**: when a stage has failed for some assets, a line says how
+   *   many and in which stages, with **Retry failed**; each asset's own reasons are in its
+   *   inspector.
    *
    * A control the engine cannot carry out yet is drawn disabled with its reason (`pause`,
    * `resume`, `stop`: each is `{ blocked }` while it cannot run). Nothing here decides that: the
@@ -35,6 +40,8 @@
     onpause,
     onresume,
     onstop,
+    onretryfailed,
+    retrying = false,
     onbrowse,
     ...library
   }: Omit<ComponentProps<typeof LibraryScreen>, "head" | "nothing" | "screen" | "label" | "view" | "stageable"> & {
@@ -52,6 +59,10 @@
     onpause?: () => void;
     onresume?: () => void;
     onstop?: () => void;
+    /** Retry every failed stage (`retry_failed_stages`). */
+    onretryfailed?: () => void;
+    /** That retry has been asked for and not yet answered. */
+    retrying?: boolean;
     /** The empty state's "Go to Library →". */
     onbrowse?: () => void;
   } = $props();
@@ -60,6 +71,8 @@
   const active = $derived(progress?.active ?? false);
   const bar = $derived(progress ? passProgress(progress) : null);
   const lines = $derived(backlogLines(progress?.libraries ?? []));
+  /** Assets a stage failed on and will not try again by itself (ADR-0028); 0 where the engine does not say. */
+  const failed = $derived(progress?.failed_assets ?? 0);
 </script>
 
 {#snippet head()}
@@ -109,6 +122,11 @@
       {/if}
     {/snippet}
   </ScreenHead>
+  {#if failed > 0}
+    <Banner tone="warning" mark="!" figure={failed} action={onretryfailed && !retrying ? { label: "Retry failed", onclick: onretryfailed } : undefined} actionAttrs={{ "data-identify-retry": "" }} data-identify-failed>
+      {failedSummary(failed, progress?.stage_failures ?? [])}{retrying ? " Retrying…" : ""}
+    </Banner>
+  {/if}
   {#if lines.length > 0}
     <section class="where" aria-label="Where the backlog is" data-identify-where>
       <SectionHeading text="WHERE THE BACKLOG IS" />
