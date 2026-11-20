@@ -20,14 +20,50 @@ pub fn start_engine() -> Option<Engine> {
     EngineConfig::os_default().map(Engine::start)
 }
 
+/// Does this process act on the person's desktop — open the folder and file dialogs, their
+/// browser, their file manager, an asset's default application?
+///
+/// **With a window, yes:** someone is looking at it and the dialogs are its children. **Without
+/// one (`--serve`, `--background`), only as the person's own app.** A window-less process under a
+/// `LODESTASH_*` override is a test, the web gate or a fixture run: nobody is in front of it, and
+/// a dialog it opens lands on the owner's screen out of nowhere — a gate run did that four times.
+/// It gets no desktop, and those operations answer `503 unavailable` (ENGINE-API §2), which is
+/// what a shell-less engine has always answered.
+///
+/// Plain `--serve` and `--background` on the person's own profile keep it: the only caller of
+/// these operations is the person's own UI session (`Ui` audience), in their browser, on this
+/// machine — where a folder dialog is what they asked for.
+pub fn acts_on_the_desktop(has_window: bool, profile: &Profile) -> bool {
+    has_window || profile.own
+}
+
+/// Give `engine` this desktop's actions when this process may have them
+/// ([`acts_on_the_desktop`]). `true` when it did.
+pub fn attach_desktop(
+    engine: &Engine,
+    window: Option<tauri::WebviewWindow>,
+    profile: &Profile,
+) -> bool {
+    let attach = acts_on_the_desktop(window.is_some(), profile);
+    if attach {
+        crate::system::attach(engine, window);
+    } else {
+        tracing::info!(
+            "no window and a profile override: the dialogs, reveal, open and links are off"
+        );
+    }
+    attach
+}
+
 /// Serve `engine` on a loopback port and publish the handshake (ENGINE-API §1). The engine gets
 /// this desktop's actions first (reveal, open, the dialogs, links) — with `window` as the dialogs'
-/// parent when there is one.
+/// parent when there is one, and not at all for a window-less process under a profile override
+/// ([`acts_on_the_desktop`]).
 pub fn serve(
     engine: &Engine,
     window: Option<tauri::WebviewWindow>,
 ) -> std::io::Result<(Arc<lodestash_api::ServerState>, u16)> {
-    crate::system::attach(engine, window);
+    attach_desktop(engine, window, &Profile::from_env());
     let state = Arc::new(lodestash_api::ServerState::new(engine.clone()));
     let handshake = lodestash_api::serve(state.clone())?;
     Ok((state, handshake.port))
@@ -84,6 +120,56 @@ mod tests {
                 .find(|(k, _)| *k == name)
                 .map(|(_, v)| OsString::from(v))
         })
+    }
+
+    /// A window-less process under any override never touches the desktop; a window, or the
+    /// person's own profile, does.
+    #[test]
+    fn a_window_less_process_under_an_override_does_not_act_on_the_desktop() {
+        let own = profile(&[]);
+        assert!(acts_on_the_desktop(false, &own), "--serve as the person");
+        assert!(acts_on_the_desktop(true, &own));
+        for name in Profile::OVERRIDES {
+            let other = profile(&[(name, "x")]);
+            assert!(!acts_on_the_desktop(false, &other), "{name}: no window");
+            assert!(acts_on_the_desktop(true, &other), "{name}: a window");
+        }
+    }
+
+    /// The engine of such a process has no desktop attached: the dialogs answer `unavailable`
+    /// — nothing is launched to find that out.
+    #[test]
+    fn an_engine_served_without_a_window_under_an_override_has_no_desktop() {
+        use lodestash_engine::protocol::{dto, Caller, Operations};
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::start(EngineConfig::under(dir.path()));
+        engine.wait_settled(std::time::Duration::from_secs(5));
+        let other = profile(&[("LODESTASH_CATALOG", "x.db")]);
+
+        assert!(!attach_desktop(&engine, None, &other));
+
+        let unavailable = |code: String| assert_eq!(code, "unavailable");
+        unavailable(
+            engine
+                .pick_folder(&Caller::Ui, dto::PickFolderArgs { title: None })
+                .unwrap_err()
+                .code,
+        );
+        unavailable(
+            engine
+                .pick_file(&Caller::Ui, serde_json::from_str("{}").unwrap())
+                .unwrap_err()
+                .code,
+        );
+        unavailable(
+            engine
+                .open_external(
+                    &Caller::Ui,
+                    serde_json::from_str(r#"{"url":"https://example.com/"}"#).unwrap(),
+                )
+                .unwrap_err()
+                .code,
+        );
     }
 
     #[test]

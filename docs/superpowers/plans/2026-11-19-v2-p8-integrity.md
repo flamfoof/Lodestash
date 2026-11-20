@@ -252,7 +252,7 @@ Six items the lead added after the web agent's Trash and frame work merged (`rew
 `0e9c838`, merged into this branch at a task boundary). Additions only; names stable. One commit
 each, the first one first.
 
-- **Safety — the desktop seam under a profile override.** A process started `--serve` or
+- [x] **Safety — the desktop seam under a profile override.** A process started `--serve` or
   `--background` under any `LODESTASH_*` profile override attaches **no** desktop seam:
   `pick_folder`, `pick_file`, `open_external`, `reveal_asset` and `open_asset` answer
   `503 unavailable`, as ENGINE-API says a shell-less app does. A gate run opened real folder
@@ -297,6 +297,22 @@ each, the first one first.
 - [ ] Commit `docs: P8 engine half — as built`
 
 ## As built
+
+### Task 8a, first item — no desktop for a window-less process under an override (2026-11-20)
+
+Done ahead of the other tasks, as asked. `boot::serve` attached the desktop seam in every mode;
+it now asks `boot::acts_on_the_desktop(has_window, profile)`: a window, or the person's own
+profile. **Decided:** plain `--serve` and `--background` on the person's own profile keep the
+seam — the only caller of these `Ui` operations is the person's own session, in their browser on
+this machine, where a folder dialog is what they asked for. A window under an override keeps it
+too (a developer looking at a fixture catalog). ENGINE-API §1 "Who acts on the desktop".
+
+Proven three ways, none of which opens anything: the decision as a function; an engine served
+that way answers `unavailable` to `pick_folder`, `pick_file` and `open_external`; and the real
+binary under `--serve` with the sandbox's overrides answers `503 unavailable` to the person's own
+session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
+running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
+`boot::serve` is the evidence.
 
 ### Task 1 — a failed stage is recorded, not finished (2026-11-20)
 

@@ -52,6 +52,16 @@ Every request, on all three, first passes the `Host`/`Origin` checks (item 4 bel
 - **`--background`**: `--serve` without the line — what `lodestash-mcp` launches when no app
   answers. It exits after **30 minutes with no request and no open event stream**
   (`ServerState::idle_for`), or on Ctrl-C.
+- **Who acts on the desktop.** The folder and file dialogs, reveal, open and external links
+  (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`, §2) are the shell's
+  actions on the person's screen. A process **with a window** has them. A **window-less** one
+  (`--serve`, `--background`) has them only as the person's own app; under any profile override
+  (`LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`, `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`) it
+  is a test, a gate run or a fixture, nobody is in front of it, and it has none: those
+  operations answer `503 unavailable` and nothing is launched
+  (`boot::acts_on_the_desktop` in `crates/lodestash-desktop/src/boot.rs`). Plain `--serve` and
+  `--background` on the person's own profile keep them — the only caller is the person's own UI
+  session, in their browser on this machine.
 - A catalog another running instance holds (`catalog_locked`) is not served: a headless start
   exits with code 3 rather than write over that instance's handshake, and the window shows the
   reason on its own page and binds nothing. Any other start failure is served, so a client can
@@ -285,7 +295,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |
 | `update_project` | `PUT /v1/projects/{project_id}` | `{color?, dest_subfolder?}` (`""` clears) → the project |
 | `reveal_asset` / `open_asset` | `POST /v1/assets/{id}/reveal` / `…/open` | through the desktop shell; `503 unavailable` with none attached |
-| `pick_folder` | `POST /v1/system/pick-folder` | the native folder dialog, owned by the app's window → `{path}` (`null`: cancelled) |
+| `pick_folder` | `POST /v1/system/pick-folder` | the native folder dialog, owned by the app's window → `{path}` (`null`: cancelled); `503 unavailable` with no shell attached (§1 "Who acts on the desktop") |
 | `approve_job` / `deny_job` | `POST /v1/jobs/{job_id}/approve` / `…/deny` | the person's answer to a job in `awaiting_approval` (the tray's rows carry its `detail`) → the job. Approving starts the parked work; denying cancels it for good. A job that is not waiting is `409 conflict`, an unknown one `404 job_not_found`. **Never an agent operation**: a bearer holder would be approving its own request |
 | `bridge_status` | `GET /v1/bridge` | `{live, port, token_set, tools_enabled, tools_total, bytes_released, agent_producer}` — what an agent or the Unity plugin can reach; the token itself is never in an answer |
 | `list_jobs` | `GET /v1/jobs` | the jobs tray: `{active, recent}` — every unfinished job in start order and the last 20 finished, newest first. Each row: `job_id` (what `get_job_status` / `cancel_job` take), `kind`, `label`, `origin` (`user`\|`agent`\|`background`), `state` (as §3 `Job`: `error`, not `failed`), `done`/`total` (`total: 0` = not known), `cancellable`, and for a finished job `error`, `changed`, `finished_at`. `Ui`, not an agent read: a label can name a folder on the person's disk |
