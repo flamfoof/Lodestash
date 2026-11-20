@@ -103,7 +103,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -460,6 +460,13 @@ export async function runApp({ ROOT, WEB }) {
         await goTo("Identify");
         await page.locator('[data-screen="identify"] [role="gridcell"]').nth(4).waitFor({ timeout: 4000 });
         await page.locator("[data-identify-where]").waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "stats",
+      reach: async () => {
+        await goTo("Stats");
+        await page.locator(q("stats.insight")).waitFor({ timeout: 4000 });
       },
     },
     {
@@ -938,6 +945,39 @@ export async function runApp({ ROOT, WEB }) {
     await pass.waitFor({ state: "detached", timeout: 12_000 });
     await until("Identify all is offered again", (s) => document.querySelector(s)?.textContent?.trim() === "✦ Identify all (5)", q("identify.all"));
     return `${name}: "${said.slice(0, 40)}…", controls explained, pass ended`;
+  });
+
+  // ---- Stats (plan P7 Screens A, item 6; UI-SPEC §8.1) ----
+
+  await behaviour("stats: the tiles and breakdowns are library_stats' figures; a pack, a heaviest asset and an insight each lead where they say — by keyboard", async () => {
+    await goTo("Stats");
+    await page.locator(q("stats.insight")).waitFor({ timeout: 4000 });
+    const wire = await api("GET", "/v1/library/stats");
+    const tiles = await page.locator(`${q("stats.tiles")} > div`).evaluateAll((els) => els.map((el) => [...el.children].map((c) => c.textContent.trim())));
+    const pct = Math.round((wire.identified / wire.total_assets) * 100);
+    const want = [String(wire.total_assets), `${wire.libraries} libraries · ${wire.packs} packs`, `${(wire.triangles_total / 1000).toFixed(1)}k`, `${wire.models} models`, `${pct}%`, `${wire.unidentified} remaining`];
+    const drawn = tiles.flat();
+    const missing = want.filter((w) => !drawn.includes(w));
+    if (missing.length) throw new Error(`the tiles ${JSON.stringify(tiles)} do not say ${missing.join(", ")}`);
+    const packs = await page.locator(`${q("stats.packs")} button`).evaluateAll((els) => els.map((el) => el.querySelector(".label").textContent));
+    if (packs.join() !== wire.by_pack.map((p) => p.name).join()) throw new Error(`packs drawn ${packs}; the engine answered ${wire.by_pack.map((p) => p.name)}`);
+    const heavy = await page.locator(`${q("stats.heaviest")} button .title`).allTextContents();
+    if (heavy.join() !== wire.heaviest.map((a) => a.name).join()) throw new Error(`heaviest drawn ${heavy}`);
+    // A pack's line, with the keyboard: the Library on that pack.
+    await page.locator(`${q("stats.packs")} button`).first().focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await until(`the Library shows ${packs[0]}`, ([s, name, n]) => document.querySelector(s)?.textContent === `${n} ${n === 1 ? "asset" : "assets"} · ${name}`, [q("library.toolbar.count"), packs[0], wire.by_pack[0].count]);
+    // A heaviest asset: the Library with it selected.
+    await goTo("Stats");
+    await page.locator(`${q("stats.heaviest")} button`).first().click();
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await page.locator(q("inspector.name")).filter({ hasText: heavy[0] }).waitFor({ timeout: 4000 });
+    // An insight: where it says.
+    await goTo("Stats");
+    await page.locator(q("stats.insights")).getByRole("button", { name: "Identify →" }).click();
+    await page.locator('[data-screen="identify"]').waitFor({ timeout: 4000 });
+    return `${want[0]} assets · ${want[2]} tris · ${want[4]} identified · ${packs.length} packs · pack → Library, ${heavy[0]} → inspector, insight → Identify`;
   });
 
   // ---- Duplicates (plan P7 Screens A, item 5; UI-SPEC §5) ----

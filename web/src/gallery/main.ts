@@ -5,6 +5,7 @@ import DuplicatesSpecimen from "./DuplicatesSpecimen.svelte";
 import Gallery from "./Gallery.svelte";
 import LibrarySpecimen from "./LibrarySpecimen.svelte";
 import ShellSpecimen from "./ShellSpecimen.svelte";
+import StatsSpecimen from "./StatsSpecimen.svelte";
 import TrashSpecimen from "./TrashSpecimen.svelte";
 import { keymap } from "../app/keymap.svelte";
 import { setAppRoot } from "../app/overlay";
@@ -62,6 +63,8 @@ function page() {
   if (location.hash === "#collections") return mount(CollectionsSpecimen, { target: target! });
   // contract state `duplicates`: the prototype's one group
   if (location.hash === "#duplicates") return mount(DuplicatesSpecimen, { target: target! });
+  // contract state `stats`: the Overview
+  if (location.hash === "#stats") return mount(StatsSpecimen, { target: target! });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

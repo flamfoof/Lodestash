@@ -95,6 +95,7 @@ const PAGES = [
   screen("collections", "#collections", "collections"),
   screen("identify", "#identify", "identify"),
   screen("duplicates", "#duplicates", "duplicates"),
+  screen("stats", "#stats", "stats"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */

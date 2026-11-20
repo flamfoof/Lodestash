@@ -29,6 +29,7 @@
   import ProjectMenu from "./ProjectMenu.svelte";
   import type { Services } from "./services.svelte";
   import Shell from "./Shell.svelte";
+  import StatsApp from "./StatsApp.svelte";
   import TrashApp from "./TrashApp.svelte";
   import { CATEGORIES, NAV, type Category, type NavId, type SearchMode, type ShellData, type StatusFacet } from "./shell";
 
@@ -491,6 +492,23 @@
     />
   {:else if route === "duplicates"}
     <DuplicatesApp {services} />
+  {:else if route === "stats"}
+    <StatsApp
+      {services}
+      onnavigate={navigate}
+      onpack={(p) => {
+        clearFilters();
+        pack = p;
+        navigate("library");
+      }}
+      onasset={(asset) => {
+        // The Library, searched to that asset's name, with it selected: "click selects in Library".
+        clearFilters();
+        query = asset.name;
+        navigate("library");
+        selection.moveTo(asset.id);
+      }}
+    />
   {:else if route === "trash"}
     <TrashApp {services} ondelete={(targets) => deletion?.ask(targets)} />
   {:else if !family}

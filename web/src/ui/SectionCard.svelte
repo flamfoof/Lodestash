@@ -5,14 +5,20 @@
    * A settings group: a card on the surface with a letter-spaced caps heading (written in capitals,
    * as the prototype writes it — not transformed), an optional line of
    * explanation, and its controls. `actions` sits right of the heading ("+ Add source"). A
-   * `<section>` named by its heading.
+   * `<section>` named by its heading. `roomy` gives the heading the 10 px under it that a Stats
+   * section has, where a settings group has 4. `data-*` reaches the card, `headingAttrs` the heading.
    */
   let {
     heading,
     description,
     actions,
+    roomy = false,
+    headingAttrs = {},
     children,
-  }: {
+    ...rest
+  }: Record<`data-${string}`, string | undefined> & {
+    roomy?: boolean;
+    headingAttrs?: Record<`data-${string}`, string | undefined>;
     heading: string;
     description?: string;
     actions?: Snippet;
@@ -22,9 +28,9 @@
   const uid = $props.id();
 </script>
 
-<section class="card" aria-labelledby="{uid}-h">
-  <div class="head">
-    <h3 id="{uid}-h" class="heading">{heading}</h3>
+<section class="card" aria-labelledby="{uid}-h" {...rest}>
+  <div class="head" class:roomy>
+    <h3 id="{uid}-h" class="heading" {...headingAttrs}>{heading}</h3>
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
   </div>
   {#if description}<p class="desc">{description}</p>{/if}
@@ -45,6 +51,10 @@
     align-items: center;
     gap: var(--space-10);
     margin-bottom: var(--space-4);
+  }
+
+  .roomy {
+    margin-bottom: var(--space-10);
   }
 
   .heading {

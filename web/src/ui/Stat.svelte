@@ -8,7 +8,10 @@
     label,
     sub,
     tone = "text",
+    attrs = {},
   }: {
+    /** Reaches the parts by name (the contract gate marks them). */
+    attrs?: Partial<Record<"tile" | "value" | "label" | "sub", string | undefined>>;
     value: string;
     label: string;
     sub?: string;
@@ -16,10 +19,10 @@
   } = $props();
 </script>
 
-<div class="stat">
-  <div class="value {tone}">{value}</div>
-  <div class="label">{label}</div>
-  {#if sub}<div class="sub">{sub}</div>{/if}
+<div class="stat" data-anchor={attrs.tile}>
+  <div class="value {tone}" data-anchor={attrs.value}>{value}</div>
+  <div class="label" data-anchor={attrs.label}>{label}</div>
+  {#if sub}<div class="sub" data-anchor={attrs.sub}>{sub}</div>{/if}
 </div>
 
 <style>
