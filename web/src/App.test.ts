@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createClient } from "./api/client";
+import { OPERATIONS } from "./api/generated";
 import { FakeEventSource, FakeFetch, settle, type Reply, type Sent } from "./api/test/fakes";
 import App from "./App.svelte";
 import { keymap } from "./app/keymap.svelte";
@@ -38,6 +39,9 @@ const row = (a: (typeof ASSETS)[number]) => ({ ...a, favorite: server.favorites.
 const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id) && !server.trashed.has(a.id) && !server.deleted.has(a.id)).map(row);
 const pathOf = (id: number) => `D:\\Libraries\\${ASSETS.find((a) => a.id === id)!.name}`;
 
+const MODELS = OPERATIONS.models_status.path;
+const STAGE = OPERATIONS.stage_assets.path;
+
 function respond(req: Sent): Reply | undefined {
   const path = req.url.split("?")[0];
   const gen = server.gen;
@@ -51,6 +55,7 @@ function respond(req: Sent): Reply | undefined {
     return { json: server.prefs, gen };
   }
   if (path === "/v1/jobs") return { json: server.jobs };
+  if (path === MODELS) return { json: { device: "cpu", models: [], models_dir: null }, gen };
   if (path === "/v1/system/pick-folder") return typeof server.picked === "object" && server.picked !== null ? server.picked : { json: { path: server.picked } };
   if (path === "/v1/export") return { status: 202, json: { job_id: "x1", kind: "export", state: "queued", progress: 0, summary: "Export 1 asset" } };
   if (path === "/v1/identify") {
@@ -71,9 +76,9 @@ function respond(req: Sent): Reply | undefined {
   if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true }, gen };
   if (path === "/v1/traits") return { json: { traits: TRAITS }, gen };
   if (path === "/v1/stage/tray") return { json: { assets: page([...server.staged]), closure: { files: server.staged.size, missing: 0 }, project: PROJECT }, gen };
-  if (path === "/v1/stage") {
+  if (path === "/v1/stage" || path === STAGE) {
     if (req.method === "DELETE") server.staged.clear();
-    else server.staged.add((req.body as { asset_id: number }).asset_id);
+    else for (const id of (req.body as { asset_ids: number[] }).asset_ids) server.staged.add(id);
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
   }
   if (path === "/v1/stage/remove") {
@@ -169,9 +174,9 @@ describe("the app", () => {
     expect(document.querySelector('[data-anchor="library.toolbar.count"]')?.textContent).toBe("3 assets · all libraries");
     // The first page is asked for at the preferred page size, with no filter.
     expect(net.to("/v1/library/assets").map((s) => s.url)).toEqual(["/v1/library/assets?limit=50"]);
-    // The project chip is the tray's project; no operation answers the device, so no chip.
+    // The project chip is the tray's project; the device chip is what models_status answers.
     expect(document.querySelector('[data-anchor="topbar.project"]')?.textContent).toContain("MyRPG · Unity");
-    expect(document.querySelector('[data-anchor="topbar.hardware"]')).toBeNull();
+    expect(document.querySelector('[data-anchor="topbar.hardware"]')?.textContent).toContain("local · CPU");
   });
 
   it("a write is one operation, and the page shows its result without keeping a copy", async () => {

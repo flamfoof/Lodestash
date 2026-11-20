@@ -1,7 +1,7 @@
 // The prototype's library, as typed fixture data.
 //
 // Provenance: derived by hand from `docs/design/Lodestash Prototype.dc.html` (sha256 prefix
-// aa58c48ec649d282, the hash `docs/design/contract.json` records) — `buildAssets()` for the 19
+// aa58c48ec649d282 when derived; the repo edits since — PROVENANCE.md — changed none of its data) — `buildAssets()` for the 19
 // assets, and the component's initial `state` for the collections, the trait library, the active
 // project and the size-tier thresholds. The specimen pages (gallery.html#library,
 // #library-inspector) and the tests render this, so the app is measured showing the same content

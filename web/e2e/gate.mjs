@@ -90,6 +90,9 @@ const PAGES = [
   // The screens after the Library (plan P7 Screens A), each the whole of its state.
   screen("trash", "#trash", "trash"),
   screen("trash-empty", "#trash-empty", "trash+empty"),
+  screen("favorites", "#favorites", "favorites"),
+  screen("favorites-empty", "#favorites-empty", "favorites+empty"),
+  screen("collections", "#collections", "collections"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */

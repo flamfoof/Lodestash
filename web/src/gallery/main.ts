@@ -1,5 +1,6 @@
 import "../styles/app.css";
 import { mount, type ComponentProps } from "svelte";
+import CollectionsSpecimen from "./CollectionsSpecimen.svelte";
 import Gallery from "./Gallery.svelte";
 import LibrarySpecimen from "./LibrarySpecimen.svelte";
 import ShellSpecimen from "./ShellSpecimen.svelte";
@@ -38,6 +39,9 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#staging": { staged: [1, 2, 8] },
   // `staging+empty`: nothing staged, and the tray's tab pressed — the empty tray
   "#staging-empty": { trayOpen: true },
+  // `favorites`: the first three assets starred; `favorites+empty`: none (plan P7 Screens A)
+  "#favorites": { screen: "favorites", favorites: [1, 2, 3] },
+  "#favorites-empty": { screen: "favorites" },
 };
 
 /** The Trash's pages (plan P7 Screens A): contract states `trash` and `trash+empty`. */
@@ -51,6 +55,8 @@ const TRASH: Record<string, ComponentProps<typeof TrashSpecimen>> = {
 function page() {
   const library = LIBRARY[location.hash];
   if (library) return mount(LibrarySpecimen, { target: target!, props: library });
+  // contract state `collections`: the prototype's two
+  if (location.hash === "#collections") return mount(CollectionsSpecimen, { target: target! });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

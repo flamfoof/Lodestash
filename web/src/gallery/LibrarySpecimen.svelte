@@ -12,6 +12,7 @@
   import StagingTray from "../features/staging/StagingTray.svelte";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
   import { ASSETS, COLLECTIONS, PROJECT, SIZE_THRESHOLDS, TRAITS, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
   import type { Playback } from "../state/playback";
   import { Selection } from "../state/selection.svelte";
@@ -44,7 +45,13 @@
     trayOpen: startTrayOpen = false,
     inspectorWidth: startWidth = 300,
     oninspectorwidth,
+    screen = "library",
+    favorites = [],
   }: {
+    /** Which Library-family screen the page shows: the Library, or Favorites (`#favorites`). */
+    screen?: "library" | "favorites";
+    /** Assets starred when the page loads. */
+    favorites?: readonly number[];
     /** The inspector's width when the page loads (the app's is the engine's stored preference). */
     inspectorWidth?: number;
     /** Told when a resize settles — what the app writes to the engine. */
@@ -74,10 +81,12 @@
     for (const id of picks) selection.toggle(id);
   });
 
-  let assets = $state<AssetDetail[]>(untrack(() => ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id) }))));
+  let assets = $state<AssetDetail[]>(untrack(() => ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id), favorite: favorites.includes(a.id) }))));
   // The active project, with the destination the tray edits (UI-SPEC §16.2: persisted per project).
   let project = $state({ ...PROJECT });
-  let shell = $state<ShellData>(shellData());
+  let shell = $state<ShellData>(untrack(() => ({ ...shellData(), route: screen })));
+  /** Favorites asks one fixed question: what is starred. The Library's filters are not its. */
+  const starred = $derived(assets.filter((a) => a.favorite));
   let view = $state<LibraryView>(untrack(() => ({ ...DEFAULT_VIEW, layout })));
   let filters = $state<LibraryFilters>(untrack(() => startFilters));
   let nudgeDismissed = $state(false);
@@ -269,6 +278,28 @@
   onstatus={(s) => (shell.status.value = s)}
   onlibrary={(l) => (shell.libraries.value = l)}
 >
+  {#if shell.route === "favorites"}
+    <FavoritesScreen
+      assets={starred}
+      starred={starred.length}
+      {selection}
+      {project}
+      traits={TRAITS}
+      thresholds={SIZE_THRESHOLDS}
+      {quickLook}
+      {playback}
+      peaks={peeked?.media_type === "audio" ? wavePeaks(peeked.id) : null}
+      onintent={carryOut}
+      onquicklook={showQuickLook}
+      onseek={(position) => quickLook !== null && (playback = { id: quickLook, playing: playback?.playing ?? false, position })}
+      onbrowse={() => (shell.route = "library")}
+      onpack={(pack) => say(`Pack stats · ${pack.name}`)}
+      onsearchtag={(tag) => {
+        shell.query = tag;
+        shell.route = "library";
+      }}
+    />
+  {:else}
   <LibraryScreen
     assets={page}
     total={assets.length}
@@ -299,6 +330,7 @@
     onpack={(pack) => say(`Pack stats · ${pack.name}`)}
     onsearchtag={(tag) => (shell.query = tag)}
   />
+  {/if}
 </Shell>
 
 <StagingTray

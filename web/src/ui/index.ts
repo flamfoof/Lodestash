@@ -8,6 +8,7 @@ export { default as Banner } from "./Banner.svelte";
 export { default as Button, type ButtonSize, type ButtonVariant } from "./Button.svelte";
 export { default as Checkbox } from "./Checkbox.svelte";
 export { default as Chip, type ChipTone } from "./Chip.svelte";
+export { default as CollectionCard, type CollectionTile } from "./CollectionCard.svelte";
 export { default as ConfirmDialog } from "./ConfirmDialog.svelte";
 export { default as ContextMenu } from "./ContextMenu.svelte";
 export { default as Dialog } from "./Dialog.svelte";

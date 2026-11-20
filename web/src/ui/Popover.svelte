@@ -55,6 +55,9 @@
       pos = place(boxOf(anchorEl), { width: r.width, height: r.height }, viewportBox(), { align: side });
     };
     reposition();
+    // Placed, so shown — now, not when the template next flushes: what is hidden cannot take
+    // focus, and focus has to land on the first control, not on the panel around it.
+    if (anchorEl) layer.style.visibility = "visible";
     // Content can change size while open (a filtered chip list): re-place when it does.
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(reposition);
     resize?.observe(layer);

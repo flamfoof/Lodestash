@@ -6,7 +6,8 @@
   import { stableKey } from "../data/resources";
   import type { AssetIntent } from "../features/asset/actions";
   import { thresholdsOf, type AssetSummary, type PackageRef } from "../features/asset/model";
-  import { engineLabel } from "../features/asset/present";
+  import { deviceLabel, engineLabel } from "../features/asset/present";
+  import CollectionsApp from "./CollectionsApp.svelte";
   import ConfigNotice from "../features/engine/ConfigNotice.svelte";
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, type LibraryFilters } from "../features/filters/filters";
@@ -14,6 +15,7 @@
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
   import StagingTray from "../features/staging/StagingTray.svelte";
+  import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
   import { Player } from "../state/player.svelte";
   import { Selection } from "../state/selection.svelte";
@@ -59,6 +61,8 @@
   let status = $state<StatusFacet>("all");
   let library = $state("all");
   let pack = $state<PackageRef | null>(null);
+  /** The collection a card's Browse → narrowed the Library to (UI-SPEC §6). */
+  let collection = $state<{ id: number; name: string } | null>(null);
   let filters = $state<LibraryFilters>(NO_FILTERS);
   const view = $derived(prefs.view);
   const perPage = $derived(prefs.perPage);
@@ -79,9 +83,15 @@
   const traitLibrary = useResource(cache, () => reads.traits());
   const tray = useResource(cache, () => reads.tray());
   const collections = useResource(cache, () => reads.collections());
+  const models = useResource(cache, () => reads.models());
   const tagCounts = $derived(tagFacet(counts.data));
 
-  const base = $derived(queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }));
+  /** The Library-family screens: the same cards, inspector, Quick Look and tray (UI-SPEC §16.2). */
+  const family = $derived(route === "library" || route === "favorites");
+  // Favorites asks one fixed question — what is starred — whatever the Library is filtered by.
+  const base = $derived(
+    route === "favorites" ? { favorites: true } : queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }),
+  );
   /** Names the result being paged: a cursor belongs to one query at one page size. */
   const resultKey = $derived(stableKey({ ...base, limit: perPage }));
   const at = $derived(pageFor(paging, resultKey));
@@ -136,8 +146,8 @@
       category,
       health: { identified: (c?.identified ?? 0) + (c?.confirmed ?? 0), total },
       project: project ? { name: project.name, engine: engineLabel(project.engine, project.engine_version), color: project.color ?? undefined } : null,
-      // No operation answers the inference device yet (an API gap): the chip is not drawn.
-      device: null,
+      // What inference runs on, as the engine names it ("cpu" → "CPU"); no chip until it answers.
+      device: models.data ? deviceLabel(models.data.device) : null,
       status: { value: status, counts: { all: total, unidentified: c?.unidentified ?? 0, identified: c?.identified ?? 0, confirmed: c?.confirmed ?? 0 } },
       libraries: {
         value: library,
@@ -154,6 +164,7 @@
     status: status === "all" ? undefined : status,
     library: libraryChoice ? { id: libraryChoice.id, name: libraryChoice.label } : undefined,
     pack: pack ? { id: pack.id, name: pack.name } : undefined,
+    collection: collection ?? undefined,
   });
 
   function unconstrain(axis: ShellAxis) {
@@ -162,6 +173,7 @@
     else if (axis === "status") status = "all";
     else if (axis === "library") library = "all";
     else if (axis === "pack") pack = null;
+    else if (axis === "collection") collection = null;
   }
 
   /** The reset the sidebar's Library row performs (UI-SPEC §0.2). */
@@ -171,12 +183,18 @@
     status = "all";
     library = "all";
     pack = null;
+    collection = null;
     filters = NO_FILTERS;
     prefs.setView({ favoritesOnly: false });
   }
 
   function navigate(id: NavId) {
     if (id === "library" && route === "library") clearFilters();
+    if (id !== route) {
+      // Another screen lists other assets: what was selected, or being looked at, stays behind.
+      selection.clear();
+      showQuickLook(null);
+    }
     route = id;
   }
 
@@ -290,8 +308,7 @@
           if (done) toasts.show(all ? "Staging cleared" : `Unstaged ${what}`, { tone: "muted" });
           return;
         }
-        // `stage_asset` takes one asset.
-        for (const asset_id of ids) if (!(await attempt(() => mutations.run(writes.stage, { asset_id })))) return;
+        if (!(await attempt(() => mutations.run(writes.stage, { asset_ids: [...ids] })))) return;
         toasts.show(`⟡ Staged ${what}${project ? ` → ${project.name}` : ""}`);
         return;
       }
@@ -424,7 +441,7 @@
 <Shell
   data={shell}
   gridSize={view.size}
-  inspector={route === "library" ? panel : undefined}
+  inspector={family ? panel : undefined}
   inspectorOpen={selection.lead !== null}
   inspectorWidth={prefs.inspectorWidth}
   oninspectorwidth={(width) => prefs.setInspectorWidth(width)}
@@ -446,19 +463,59 @@
     route = "library";
   }}
 >
-  {#if route === "trash"}
+  {#if route === "collections"}
+    <CollectionsApp
+      {services}
+      onbrowse={(c) => {
+        // The Library, showing exactly this collection: every other constraint is cleared.
+        clearFilters();
+        collection = { id: c.id, name: c.name };
+        navigate("library");
+      }}
+    />
+  {:else if route === "trash"}
     <TrashApp {services} ondelete={(targets) => deletion?.ask(targets)} />
-  {:else if route !== "library"}
+  {:else if !family}
     <EmptyState icon={here?.icon ?? "nav-library"} title="{here?.label ?? 'This screen'} is not rebuilt yet" line="The Library is the first screen on the new engine API; the others follow (v2 plan P7)." />
   {:else if !thresholds || !prefs.hydrated}
     <!-- The size tiers are the person's (Settings): no card is drawn until they are known. -->
     <div class="waiting"><Spinner label="Loading the library" size="24" /></div>
+  {:else if route === "favorites"}
+    <FavoritesScreen
+      {assets}
+      starred={counts.data?.favorites ?? 0}
+      {selection}
+      {project}
+      traits={traitLibrary.data?.traits ?? []}
+      {thresholds}
+      {quickLook}
+      playback={player.current}
+      peaks={wave.data?.peaks ?? null}
+      pager={{ page: at.index + 1, pages, perPage, busy: page.data === undefined }}
+      loading={result === undefined && page.error === null}
+      failure={result === undefined ? (page.error?.message ?? null) : null}
+      onretry={() => void page.refetch()}
+      onpage={step}
+      onperpage={setPerPage}
+      onintent={carryOut}
+      onquicklook={showQuickLook}
+      onseek={seek}
+      onbrowse={() => navigate("library")}
+      onpack={(p: PackageRef) => {
+        pack = p;
+        navigate("library");
+      }}
+      onsearchtag={(tag) => {
+        query = tag;
+        navigate("library");
+      }}
+    />
   {:else}
     <LibraryScreen
       {assets}
       count={result?.total ?? 0}
       total={counts.data?.total ?? 0}
-      scope={pack?.name ?? libraryChoice?.label ?? "all libraries"}
+      scope={collection?.name ?? pack?.name ?? libraryChoice?.label ?? "all libraries"}
       unidentified={counts.data?.unidentified ?? 0}
       {nudgeDismissed}
       {view}
@@ -494,7 +551,7 @@
   {/if}
 </Shell>
 
-{#if route === "library"}
+{#if family}
   <StagingTray
     items={tray.data?.assets ?? ([] as AssetSummary[])}
     fileCount={tray.data?.closure.files}

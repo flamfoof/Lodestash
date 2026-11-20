@@ -185,6 +185,9 @@ export function importedState(asset: Pick<AssetSummary, "imported_in">, project:
   return { tone: "others", label: `in ${n} other${n === 1 ? "" : "s"}` };
 }
 
+/** The inference device as the top bar's chip names it: a short code is an acronym ("cpu" → "CPU"), a name is a name. */
+export const deviceLabel = (device: string): string => (/^[a-z]{2,4}$/.test(device) ? device.toUpperCase() : device);
+
 /**
  * "Unity 6", "Unity 2022": an engine's code as a name, with the release the editor's version
  * belongs to when the plugin reported one. Unity numbers its sixth generation `6000.<minor>`

@@ -9,7 +9,9 @@
    * - `bar` — a field in a strip of actions, the bulk bar's tag name (3/9 px, 12 px, the stronger
    *   edge its neighbours have);
    * - `dense` — a short value beside its label, the staging tray's destination (4/8 px, 11 px).
-   * The last three have a stated height: the prototype drew them as unstyled inputs, whose height
+   * - `head` — a field in a screen's head, beside its call to action (7/12 px, 12 px, the
+   *   stronger edge, a 6 px corner): Collections' new-collection name.
+   * `sm`, `bar`, `dense` and `head` have a stated height: the prototype drew them as unstyled inputs, whose height
    * came from the browser's default font rather than from the type the app sets.
    * `fill` makes the field take its container's width (the container is the layout's to size).
    */
@@ -26,7 +28,7 @@
     label: string;
     hideLabel?: boolean;
     value?: string;
-    size?: "sm" | "md" | "bar" | "dense";
+    size?: "sm" | "md" | "bar" | "dense" | "head";
     mono?: boolean;
     fill?: boolean;
   } = $props();
@@ -98,6 +100,14 @@
     border-color: var(--ls-border-strong);
     border-radius: var(--r-4);
     font-size: var(--fs-11);
+  }
+
+  .head {
+    height: var(--field-h-head);
+    padding: var(--space-7) var(--space-12);
+    border-color: var(--ls-border-strong);
+    border-radius: var(--r-6);
+    font-size: var(--fs-12);
   }
 
   .mono {

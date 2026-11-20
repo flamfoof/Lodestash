@@ -90,7 +90,18 @@ export const STATES = {
       await clickText(page, "⟡ Staging");
     },
   },
-  favorites: { screen: "Favorites", steps: nav("Favorites") },
+  // The first three cards starred in the Library (Beaver_LowPoly, Rock_Mossy_03, Sword_Iron_02),
+  // then the screen; each star raises a toast, waited out. The fresh page is the empty state.
+  favorites: {
+    screen: "Favorites",
+    steps: async (page) => {
+      await openLibrary(page);
+      for (const i of [0, 1, 2]) await clickCss(page, `${LIBRARY} [title="Favorite"]`, i);
+      await clickText(page, "Favorites");
+      await page.waitForTimeout(3400);
+    },
+  },
+  "favorites+empty": { screen: "Favorites", steps: nav("Favorites") },
   identify: { screen: "Identify mode", steps: nav("Identify") },
   collections: { screen: "Collections", steps: nav("Collections") },
   packages: { screen: "Packages", steps: nav("Packages") },

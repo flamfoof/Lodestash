@@ -11,8 +11,10 @@
     | "arcane"
     | "quiet-gold"
     | "outline-success"
+    | "gold-line"
+    | "quiet-danger"
     | "favorite";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "xl" | "card" | "card-wide";
 </script>
 
 <script lang="ts">
@@ -32,6 +34,10 @@
    * - `quiet-gold` — an action in the bulk bar ("+ Add tag", "⟡ Stage all"): gold text on a faint
    *   gold hairline, regular weight — one of several in a row, none of them the call to action.
    * - `outline-success` — what brings something back ("↩ Restore"): green text on a green hairline.
+   * - `gold-line` / `quiet-danger` — a card's own two actions: the one that opens it ("Browse →":
+   *   gold, bold, on a faint gold hairline) and the quiet ✕ that turns red under the pointer.
+   * `card` is the size of a button at the foot of a card (5/12 px, 12 px type, a 5 px corner) and
+   * `card-wide` the same taking the row's remaining width, its label centred.
    * `bar` is the size of a button in that bar (2/10 px, the bar's 12 px type, a 4 px corner);
    * `row` the size of one at the end of a table row (2/12 px, 11 px type, a 4 px corner).
    * `md` is the toolbar size (5/11 px padding, 12 px type); `xs` the on-thumbnail size (2/8, 11 px);
@@ -134,7 +140,24 @@
 
   .lg {
     padding: var(--space-7) var(--space-16);
-    gap: var(--space-6);
+  }
+
+  .card,
+  .card-wide {
+    padding: var(--space-5) var(--space-12);
+    font-size: var(--fs-12);
+    border-radius: var(--r-5);
+  }
+
+  .card-wide {
+    flex: 1;
+    justify-content: center;
+    padding: var(--space-5) 0;
+  }
+
+  /* The one action of a screen-sized empty state ("Browse Library →"). */
+  .xl {
+    padding: var(--space-8) var(--space-16);
   }
 
   .pill {
@@ -215,6 +238,26 @@
   .danger:hover:not(:disabled) {
     border-color: var(--ls-danger);
     box-shadow: var(--glow-danger-10-a20);
+  }
+
+  .gold-line {
+    color: var(--ls-gold);
+    border: 1px solid var(--ls-gold-a40);
+    font-weight: var(--fw-600);
+  }
+
+  .gold-line:hover:not(:disabled) {
+    border-color: var(--ls-gold);
+  }
+
+  .quiet-danger {
+    color: var(--ls-text-dim);
+    border: 1px solid var(--ls-border-strong);
+  }
+
+  .quiet-danger:hover:not(:disabled) {
+    color: var(--ls-danger);
+    border-color: var(--ls-danger-a50);
   }
 
   .outline-success {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { keymap } from "../app/keymap.svelte";
   import { bindAssetKeys, type AssetIntent } from "../features/asset/actions";
   import AssetContextMenu from "../features/asset/AssetContextMenu.svelte";
@@ -70,6 +70,10 @@
     playback = null,
     peaks = null,
     pager = null,
+    head,
+    nothing,
+    screen = "library",
+    label = "Library",
     loading = false,
     failure = null,
     onretry,
@@ -122,6 +126,16 @@
      * the result says so (`aria-busy`) and the steps wait.
      */
     pager?: { page: number; pages: number; perPage: number; busy?: boolean } | null;
+    /**
+     * A Library-family screen's own head (Favorites): drawn in place of the nudge, the toolbar
+     * and the active-filter bar — such a screen has one fixed question, so nothing to filter by.
+     */
+    head?: Snippet;
+    /** What such a screen says when it has nothing, in place of "Nothing matches". */
+    nothing?: Snippet;
+    /** The screen's id (`data-screen`) and its name, when it is not the Library itself. */
+    screen?: string;
+    label?: string;
     /** The result has not answered yet (and there is no earlier page to keep showing). */
     loading?: boolean;
     /** Why the result could not be listed, in the app's words; null when it could. */
@@ -242,7 +256,10 @@
   });
 </script>
 
-<section class="screen" aria-label="Library" data-screen="library">
+<section class="screen" aria-label={label} data-screen={screen}>
+  {#if head}
+    {@render head()}
+  {:else}
   {#if !nudgeDismissed}
     <UnidentifiedBanner count={unidentified} {onidentify} ondismiss={ondismissnudge} />
   {/if}
@@ -260,6 +277,7 @@
     }}
   />
   <ActiveFilterBar filters={active} shown={count} {total} onremove={removeFilter} onclear={() => onclearfilters?.()} />
+  {/if}
   <BulkBar targets={picked} {project} onintent={dispatch} onclear={() => selection.picks.clear()} />
   <div class="body" class:list={view.layout === "list" && assets.length > 0} aria-busy={pager?.busy ?? loading}>
     {#if assets.length === 0 && failure}
@@ -269,6 +287,8 @@
       </EmptyState>
     {:else if assets.length === 0 && loading}
       <div class="waiting"><Spinner label="Loading the library" size="24" /></div>
+    {:else if assets.length === 0 && nothing}
+      {@render nothing()}
     {:else if assets.length === 0}
       <EmptyState
         icon="search"
@@ -301,7 +321,7 @@
       />
     {/if}
   </div>
-  {#if pager}
+  {#if pager && (!head || pager.pages > 1)}
     <Pager page={pager.page} pages={pager.pages} perPage={pager.perPage} busy={pager.busy} onstep={onpage} {onperpage} />
   {/if}
 </section>

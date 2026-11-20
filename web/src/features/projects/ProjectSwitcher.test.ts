@@ -60,9 +60,9 @@ describe("ProjectSwitcher", () => {
     expect(onpick.mock.calls.map(([p]) => (p as ProjectInfo).id)).toEqual([2]);
   });
 
-  it("takes focus when it opens, and Escape closes it and hands focus back to the chip", () => {
+  it("opens with focus on its first control, and Escape closes it and hands focus back to the chip", () => {
     render();
-    expect(panel()!.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(rows()[0]);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     flushSync();
     expect(panel()).toBeNull();

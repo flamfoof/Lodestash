@@ -76,6 +76,9 @@ function known<T extends string>(what: string, value: string, all: readonly T[])
   throw new ApiError("internal", `The app answered an unknown ${what}: ${JSON.stringify(value)}.`, 0, "decode");
 }
 
+/** A media type as answered on something that is not a whole asset (a collection's member), checked. */
+export const asMediaType = (value: string): MediaType => known("media type", value, MEDIA_TYPES);
+
 /** An answered summary, its vocabularies checked. */
 export function asSummary(a: wire.AssetSummary): AssetSummary {
   return { ...a, media_type: known("media type", a.media_type, MEDIA_TYPES), status: known("status", a.status, ASSET_STATUSES) };

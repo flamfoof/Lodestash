@@ -169,6 +169,14 @@ the selection (or the lead card), toasting *"★ Added to Favorites"* / *"Remove
 A **Favorites screen** sits second in the nav (§0.2), header `★ Favorites` + starred count, with the
 "Nothing starred yet → Browse Library" empty state.
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built on `query_assets` with `favorites` — one fixed question, whatever the Library is filtered
+by — and `library_counts.favorites` for the head's count. It is the Library's screen under another
+head: the same cards, selection, inspector, Quick Look, staging tray, context menu and keys (the
+grid is one tab stop; `F` unstars the lead), the Library's pager past one page, and no toolbar. A
+card unstarred here leaves when the catalog says so. A card's pack or trait link goes to the
+Library with that filter.
+
 ### 0.4 Keyboard map (global)
 
 | Key | Context | Action |
@@ -536,6 +544,15 @@ hoard. Add from any asset's inspector."* + inline **create** (name input + gold 
 Grid of collection cards: ⟡ + name + count; strip of up to 5 member thumbs (type-color border;
 ♪ tile for sounds); **Browse →** (Library filtered by the collection, shown as a header chip) and
 ✕ delete (toast confirms *"assets untouched"*). Membership is toggled from the inspector (§13.5).
+
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built on `list_collections` (its `preview` is the thumb strip; the staging tray is left out). The
+inline create submits with Enter; its toast offers **Undo** (`create_collection` is undoable). A
+name the engine refuses is said under the field, in the engine's words. **Rename** is in place:
+the card's name is a button — a click or F2 opens a field with the name selected, Enter commits
+(`rename_collection`), Escape or leaving abandons. ✕ asks before deleting (it is not undoable) and
+the toast says the assets are untouched. **Browse →** clears the Library's other constraints and
+shows the collection as its one active-filter chip (`coll · <name>`), which removes it.
 
 ---
 
