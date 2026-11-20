@@ -224,6 +224,11 @@ measures but does not identify. An interrupted backlog pass is started again by 
   there is a basis: at least three assets identified over at least ten seconds of unpaused work in
   the last five minutes. `null` is "unknown"; nothing is guessed
 
+- *Added by the lead (2026-11-20) — the web already switches on these names by presence, so
+  they are fixed:* `pause_identify`, `resume_identify`, boolean `paused` on `identify_progress`.
+  Also in this task: **an identify job is `cancellable: true` and its cancel is real** (Stop —
+  the pass ends at its next asset, the job ends `cancelled`), and the job's `total` / `done` move
+  **while the pass runs**, per asset rather than per stage
 - [ ] Tests: the rate meter as a pure function of a clock; a paused engine's idle turn measures
   and embeds nothing; a kick while paused is `409`; resume clears it; a new engine on the same
   catalog is not paused; no estimate before the basis, one after
@@ -236,6 +241,7 @@ measures but does not identify. An interrupted backlog pass is started again by 
 `(kind, member_key)`; `member_key` is the group's member asset ids, sorted. A new copy joining —
 or a member leaving — is a different set, so a different group, shown again.
 
+- *(The web switches on `dismiss_duplicate_group` by presence — the name is fixed.)*
 - `dismiss_duplicate_group` — `POST /v1/duplicates/dismiss` `{kind, asset_ids}`: the ids must be
   exactly a current group (`409` otherwise — the group changed since it was shown)
 - `restore_duplicate_group` — `POST /v1/duplicates/restore` `{kind, asset_ids}`: the undo
@@ -259,7 +265,7 @@ each, the first one first.
   `503 unavailable`, as ENGINE-API says a shell-less app does. A gate run opened real folder
   dialogs on the owner's screen four times. Decide and write down whether plain `--serve` on the
   person's own profile keeps the seam. Test: the override case launches nothing
-- **`fixture-catalog` gains two or more assets with files of their own** — loose files in a
+- [x] **`fixture-catalog` gains two or more assets with files of their own** — loose files in a
   library folder inside the fixture directory — so the app gate can drive Delete end to end into
   the folder bin. The 19 prototype assets stay the default view the contract measures; the plan's
   *As built* note says how
@@ -314,6 +320,19 @@ binary under `--serve` with the sandbox's overrides answers `503 unavailable` to
 session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not** reproduced by
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
+
+### Task 8a — the fixture catalog's loose files (2026-11-20)
+
+`fixture-catalog <dir> --loose-files` adds a fifth library, `Loose files`, with `Pebble_Loose.png`
+and `Chime_Loose.wav` as files of their own under `<dir>/libraries/Loose files/`. **How the 19
+stay the default view: a flag.** Without it the fixture is byte-for-byte what it was — 19 assets,
+four libraries, the same counts and first page — so every contract state the gate measures is
+unchanged; a gate run that drives Delete passes the flag and gets 21. (A separate always-present
+library would have changed `library_counts` and the sidebar under every measured state.) With the
+flag the printed JSON carries `loose: [{id, name, path}]`; a deleted file lands in
+`<dir>/config/recycle-bin`. The builder's test drives `delete_asset_files` on one of them end to
+end and finds it in that bin. **For the web agent:** `web/e2e/lib/app.mjs` has to pass the flag
+for the run that deletes; this branch does not edit `web/e2e`.
 
 ### The intermittent test — an import was answered before it was queued (2026-11-20)
 
