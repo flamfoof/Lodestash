@@ -53,6 +53,7 @@ export const ICON_NAMES = [
   "type-font",
   "type-sprite",
   "nav-favorites",
+  "favorite-on",
   "folder",
   "folder-open",
   "file",

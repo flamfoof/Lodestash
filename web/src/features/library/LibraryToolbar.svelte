@@ -84,7 +84,7 @@
   <ToggleButton
     pressed={view.favoritesOnly}
     onchange={(favoritesOnly) => onview?.({ favoritesOnly })}
-    icon="nav-favorites"
+    icon={view.favoritesOnly ? "favorite-on" : "nav-favorites"}
     iconBox="13"
     title="Show only favorites"
     data-anchor="library.favorites"

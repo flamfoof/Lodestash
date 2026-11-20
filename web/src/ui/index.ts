@@ -29,6 +29,7 @@ export { default as Kbd } from "./Kbd.svelte";
 export { default as LinkRow, type LinkRowState } from "./LinkRow.svelte";
 export { default as ListRow } from "./ListRow.svelte";
 export { default as Menu, type MenuEntry } from "./Menu.svelte";
+export { default as MeterRow } from "./MeterRow.svelte";
 export { default as MiniWave } from "./MiniWave.svelte";
 export { default as OptionRow } from "./OptionRow.svelte";
 export { default as PanelTitle } from "./PanelTitle.svelte";

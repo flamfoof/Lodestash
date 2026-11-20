@@ -89,6 +89,19 @@ describe("mutations", () => {
     await expect(muts.run(tagAssets(), tag(1, "x"))).rejects.toBeInstanceOf(ApiError);
     expect(reported.map((e) => e.code)).toEqual(["busy"]);
   });
+
+  it("a call site that shows a refusal beside its control says so: that code is thrown to it and not also reported — for that call only", async () => {
+    net.respond = () => ({ status: 409, json: { error: { code: "conflict", message: "A collection is already called that." } } });
+    await expect(muts.run(tagAssets(), tag(1, "x"), { inline: ["conflict"] })).rejects.toMatchObject({ code: "conflict", message: "A collection is already called that." });
+    expect(reported).toEqual([]);
+    // The policy for the code is unchanged: the same failure from a call that did not claim it is reported.
+    await expect(muts.run(tagAssets(), tag(1, "x"))).rejects.toMatchObject({ code: "conflict", policy: "toast" });
+    expect(reported.map((e) => e.code)).toEqual(["conflict"]);
+    // And claiming one code claims no other.
+    net.respond = () => ({ status: 429, json: { error: { code: "busy", message: "The writer is busy." } } });
+    await expect(muts.run(tagAssets(), tag(1, "x"), { inline: ["conflict"] })).rejects.toBeInstanceOf(ApiError);
+    expect(reported.map((e) => e.code)).toEqual(["conflict", "busy"]);
+  });
 });
 
 describe("a component never sees a stale value after a write it made (review U3)", () => {

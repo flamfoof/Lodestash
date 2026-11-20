@@ -26,6 +26,7 @@
     traits = [],
     thresholds,
     anchored = false,
+    stageable = true,
     row,
     col,
     onopen,
@@ -48,6 +49,8 @@
     thresholds: SizeThresholds;
     /** Mark this card's parts for the contract gate (the grid marks its first card). */
     anchored?: boolean;
+    /** Whether the card offers its stage button (Identify's cards do not: identification first). */
+    stageable?: boolean;
     /** The card's place in the grid, 1-based: it says so itself (AssetGrid explains why). */
     row?: number;
     col?: number;
@@ -115,7 +118,7 @@
   {#snippet topEnd()}
     <IconButton
       variant="tile"
-      icon="nav-favorites"
+      icon={asset.favorite ? "favorite-on" : "nav-favorites"}
       iconSize="10"
       label={asset.favorite ? "Remove from Favorites" : "Add to Favorites"}
       pressed={asset.favorite}
@@ -147,9 +150,11 @@
       onclick={() => onaction?.("quick-look")}
       data-anchor={anchor("card.quicklook")}
     />
-    <Button size="xs" onMedia active={asset.staged} aria-pressed={asset.staged} tabindex={-1} disabled={stageBlocked !== undefined} title={stageBlocked} onclick={() => onaction?.("stage")} data-anchor={anchor(asset.staged ? "card.stage.on" : "card.stage")}>
-      {asset.staged ? "✓ staged" : "+ stage"}
-    </Button>
+    {#if stageable}
+      <Button size="xs" onMedia active={asset.staged} aria-pressed={asset.staged} tabindex={-1} disabled={stageBlocked !== undefined} title={stageBlocked} onclick={() => onaction?.("stage")} data-anchor={anchor(asset.staged ? "card.stage.on" : "card.stage")}>
+        {asset.staged ? "✓ staged" : "+ stage"}
+      </Button>
+    {/if}
   {/snippet}
 
   {#snippet mark()}

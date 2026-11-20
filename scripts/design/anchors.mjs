@@ -350,6 +350,25 @@ const collections = {
   "collection.delete": { proto: inCollections("✕"), compare: ["pos", ...control] },
 };
 
+// Identify, as the prototype opens it: the arcane-washed head with what is left and the one
+// action, then the backlog's cards (the first is SM_Asset_0117). The head is a block around its
+// row, so the title is three hops from it.
+const IDENTIFY = '[data-screen-label="Identify mode"]';
+const IDENTIFY_LINE = "Fresh loot is Unidentified — no tags, no embeddings, invisible to AI search. Appraisal runs once per asset, locally.";
+const inIdentify = (text, up = 0) => ({ text, within: IDENTIFY, ...(up ? { up } : {}) });
+const identify = {
+  ...head(IDENTIFY, "Appraise the Backlog", IDENTIFY_LINE, 3),
+  // This head is washed in the AI's colour: its fill is measured too.
+  "screen.head": { proto: inIdentify("Appraise the Backlog", 3), compare: ["box", "pos", "space", "fill"] },
+  "identify.count": { proto: inIdentify("unidentified", 1), compare: ["pos", "type", "color"] },
+  "identify.count.unit": { proto: inIdentify("unidentified"), compare: ["type", "color"] },
+  "identify.all": { proto: inIdentify("✦ Identify all (5)", 1), compare: ["pos", ...control] },
+  "library.grid": { proto: inIdentify("SM_Asset_0117", 5), compare: ["pos", "space"] },
+  "card": { proto: inIdentify("SM_Asset_0117", 4), compare: ["box", "pos", "fill", "edge"] },
+  "inspector.tab": library["inspector.tab"],
+  "staging.tab": library["staging.tab"],
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -370,4 +389,5 @@ export const ANCHORS = {
   favorites,
   "favorites+empty": favoritesEmpty,
   collections,
+  identify,
 };

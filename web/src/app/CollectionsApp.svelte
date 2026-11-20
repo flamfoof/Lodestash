@@ -31,16 +31,15 @@
   let createError = $state<string | null>(null);
   let renameErrors = $state<Record<number, string>>({});
 
-  /**
-   * What a refused name says. The sink has already toasted anything that is not the form's to
-   * show; a name's refusal (`conflict` is a toast by policy) belongs under the field either way.
-   */
-  const refusal = (e: unknown): string | null => (e instanceof ApiError && ["inline", "toast"].includes(e.policy) ? e.message : null);
+  /** A taken name is a `conflict`, a toast by policy: here it has a field to be said under, once. */
+  const NAMED = { inline: ["conflict"] } as const;
+  /** What a refused name says — null for a failure that is not about the name (the sink has it). */
+  const refusal = (e: unknown): string | null => (e instanceof ApiError && (e.policy === "inline" || NAMED.inline.includes(e.code as "conflict")) ? e.message : null);
 
   async function create(name: string): Promise<boolean> {
     creating = true;
     try {
-      const done = await mutations.run(writes.create, { name });
+      const done = await mutations.run(writes.create, { name }, NAMED);
       createError = null;
       const opId = done.opId;
       toasts.show(`⟡ Created collection "${done.data.name}"`, { action: opId === null ? undefined : { label: "Undo", run: () => void undo(opId, done.data.name) } });
@@ -69,7 +68,7 @@
     const { [collection.id]: _cleared, ...rest } = renameErrors;
     renameErrors = rest;
     try {
-      await mutations.run(writes.rename, { collection_id: collection.id, name });
+      await mutations.run(writes.rename, { collection_id: collection.id, name }, NAMED);
       toasts.show(`Renamed "${collection.name}" to "${name}"`);
     } catch (e) {
       const why = refusal(e);

@@ -28,7 +28,7 @@
   <ScreenHead
     title="Favorites"
     subtitle="Assets you've starred — your go-to loot, one click away. Star anything from the ☆ on its card in any view."
-    icon="nav-favorites"
+    icon="favorite-on"
     figure={{ value: starred, unit: "starred" }}
     data-anchor="screen.head"
     titleAttrs={{ "data-anchor": "screen.title" }}

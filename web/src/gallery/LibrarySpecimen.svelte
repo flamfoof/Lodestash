@@ -11,8 +11,9 @@
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import StagingTray from "../features/staging/StagingTray.svelte";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
-  import { ASSETS, COLLECTIONS, PROJECT, SIZE_THRESHOLDS, TRAITS, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
+  import IdentifyScreen from "../screens/IdentifyScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
   import type { Playback } from "../state/playback";
   import { Selection } from "../state/selection.svelte";
@@ -49,7 +50,7 @@
     favorites = [],
   }: {
     /** Which Library-family screen the page shows: the Library, or Favorites (`#favorites`). */
-    screen?: "library" | "favorites";
+    screen?: "library" | "favorites" | "identify";
     /** Assets starred when the page loads. */
     favorites?: readonly number[];
     /** The inspector's width when the page loads (the app's is the engine's stored preference). */
@@ -87,6 +88,16 @@
   let shell = $state<ShellData>(untrack(() => ({ ...shellData(), route: screen })));
   /** Favorites asks one fixed question: what is starred. The Library's filters are not its. */
   const starred = $derived(assets.filter((a) => a.favorite));
+  /** Identify's set: what is still Unidentified, and where it is (the engine's `identify_progress`). */
+  const backlog = $derived(assets.filter((a) => userStatus(a.status) === "unidentified"));
+  const progress = $derived({
+    active: false,
+    done: 0,
+    total: 0,
+    failed: 0,
+    remaining: backlog.length,
+    libraries: LIBRARIES.map((l) => ({ id: l.id, name: l.name, remaining: backlog.filter((a) => a.library.id === l.id).length })),
+  });
   let view = $state<LibraryView>(untrack(() => ({ ...DEFAULT_VIEW, layout })));
   let filters = $state<LibraryFilters>(untrack(() => startFilters));
   let nudgeDismissed = $state(false);
@@ -298,6 +309,25 @@
         shell.query = tag;
         shell.route = "library";
       }}
+    />
+  {:else if shell.route === "identify"}
+    <IdentifyScreen
+      assets={backlog}
+      {progress}
+      pause={{ blocked: "Pausing a pass is not available in the specimen" }}
+      {selection}
+      {project}
+      traits={TRAITS}
+      thresholds={SIZE_THRESHOLDS}
+      {quickLook}
+      {playback}
+      peaks={peeked?.media_type === "audio" ? wavePeaks(peeked.id) : null}
+      onintent={carryOut}
+      onquicklook={showQuickLook}
+      onidentifyall={() => say(`✦ Appraising ${backlog.length} — it runs in the background in the app`)}
+      onappraise={(library) => say(`✦ Appraising ${library.name}`)}
+      onbrowse={() => (shell.route = "library")}
+      onpack={(pack) => say(`Pack stats · ${pack.name}`)}
     />
   {:else}
   <LibraryScreen

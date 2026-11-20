@@ -74,6 +74,7 @@
     nothing,
     screen = "library",
     label = "Library",
+    stageable = true,
     loading = false,
     failure = null,
     onretry,
@@ -136,6 +137,8 @@
     /** The screen's id (`data-screen`) and its name, when it is not the Library itself. */
     screen?: string;
     label?: string;
+    /** Whether cards offer their stage button (Identify's do not). */
+    stageable?: boolean;
     /** The result has not answered yet (and there is no earlier page to keep showing). */
     loading?: boolean;
     /** Why the result could not be listed, in the app's words; null when it could. */
@@ -310,6 +313,7 @@
         {thresholds}
         size={view.size}
         layout={view.layout}
+        {stageable}
         anchored
         onintent={dispatch}
         onmenu={(asset: AssetSummary, at) => {
