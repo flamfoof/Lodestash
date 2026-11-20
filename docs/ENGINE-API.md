@@ -627,6 +627,13 @@ opposite default, `false`, also on both planes: a copy out of the library takes 
 named unless asked. If `project_id` is omitted it targets the **active** project; if **none is registered** it
 returns `409 project_not_registered` (the AI/GUI then falls back to `export` to a path).
 
+**An import that has been answered is in the queue.** The person's own import answers `202` with
+its job already `running` and its request already pollable; an agent's is queued by the time
+`approve_job` answers. (The enqueue used to run on a worker thread started after the answer, so a
+plugin poll that followed at once could find nothing — and an approval could answer a job still
+`awaiting_approval`. Fixed 2026-11-20; a job leaves `awaiting_approval` before the approval
+returns, for exports and tag batches too, whose long work still goes to a worker.)
+
 ### 5.3 The plugin drains the queue on Unity's main thread
 The plugin runs a **long-poll** loop (on an `EditorApplication.update` / main-thread pump):
 

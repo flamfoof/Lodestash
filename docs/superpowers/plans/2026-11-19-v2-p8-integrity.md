@@ -315,6 +315,23 @@ session (`crates/lodestash-desktop/tests/serve.rs`). The old behaviour was **not
 running it — that is a dialog on the owner's screen; the unconditional `system::attach` in
 `boot::serve` is the evidence.
 
+### The intermittent test — an import was answered before it was queued (2026-11-20)
+
+`an_import_run_is_listed_and_undone` (`crates/lodestash-api/tests/bridge.rs`) failed one run in
+many at "a queued request". **The cause was in the engine, not the test:** `Engine::set_going`
+started a worker thread and returned, and the import's enqueue ran on that thread — so `POST
+/v1/import` answered `202` (job `queued`) before the request was in the plugin's queue, and a
+poll that followed at once found it empty. A new test asks 200 times and failed on round 0
+(`ops::tests::an_import_that_was_answered_is_in_the_queue_when_the_plugin_polls`). The enqueue —
+one read and a push — now runs before the answer; every approved job leaves `awaiting_approval`
+before `approve_job` returns; the long work (export copy, tag batch) still goes to a worker.
+Visible on the wire: the person's import kickoff says `state: "running"`, which is what it is.
+
+The **second, unnamed failure** of the first report did not show again: after the fix the whole
+suite ran green eight times in a row (two, then a loop of six). It stopped the run at the 37th
+suite, which is where the API crate's suites begin, so it was most likely this same race; that is
+an inference — its name was never captured.
+
 ### Task 8a — an Identify job counts its assets (2026-11-20)
 
 A pass run under a job (`identify_asset`, `identify_backlog`, the per-card and "all" kicks) now

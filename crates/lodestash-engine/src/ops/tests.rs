@@ -724,6 +724,54 @@ fn an_import_parks_queues_leases_and_dup_guards() {
     assert_eq!(replay["imported_existing"], json!([asset]));
 }
 
+/// An import that has been answered **is queued**. The enqueue used to happen on a worker thread
+/// started after the answer, so a plugin poll that followed the `202` at once found an empty
+/// queue — which is how `an_import_run_is_listed_and_undone` failed one run in many, on a loaded
+/// machine. Asked many times here, because the old code lost this race only sometimes.
+#[test]
+fn an_import_that_was_answered_is_in_the_queue_when_the_plugin_polls() {
+    const UI: Caller = Caller::Ui;
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, _, src, _) = two_libraries(dir.path(), 1, 0);
+    let asset = ids(&engine.list_assets(&AGENT, walk_args(src)).unwrap())[0];
+    let pid = engine
+        .register_project(
+            &AGENT,
+            RegisterProjectArgs {
+                project_path: "C:/dev/Game".into(),
+                unity_version: None,
+                pipeline: None,
+            },
+        )
+        .unwrap()["project_id"]
+        .as_i64()
+        .unwrap();
+    let request = || ImportRequest {
+        asset_ids: vec![asset],
+        project_id: Some(pid),
+        dest_subfolder: None,
+        with_dependencies: true,
+    };
+    for round in 0..200 {
+        // The person's own import: no approval, so it is queued by the time it is answered.
+        let started = engine.import_to_project(&UI, request()).unwrap();
+        assert_eq!(started["state"], "running", "round {round}: {started}");
+        assert_eq!(
+            engine.poll_import_queue(pid).unwrap().len(),
+            1,
+            "round {round}: the person's import was answered before it was queued"
+        );
+        // An agent's, once approved.
+        let parked = engine.import_to_project(&AGENT, request()).unwrap();
+        engine.approve_job(parked["job_id"].as_str().unwrap());
+        assert_eq!(
+            engine.poll_import_queue(pid).unwrap().len(),
+            1,
+            "round {round}: an approved import was not queued when approve_job returned"
+        );
+    }
+}
+
 /// Carry-over from Task 2.5: an agent's `identify_asset` is **one** job — the writer's pass
 /// reports through it — and it ends with the pass's real count.
 #[test]
