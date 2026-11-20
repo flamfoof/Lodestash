@@ -14,6 +14,7 @@
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
   import StagingTray from "../features/staging/StagingTray.svelte";
+  import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
   import { Player } from "../state/player.svelte";
   import { Selection } from "../state/selection.svelte";
@@ -82,7 +83,12 @@
   const models = useResource(cache, () => reads.models());
   const tagCounts = $derived(tagFacet(counts.data));
 
-  const base = $derived(queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }));
+  /** The Library-family screens: the same cards, inspector, Quick Look and tray (UI-SPEC §16.2). */
+  const family = $derived(route === "library" || route === "favorites");
+  // Favorites asks one fixed question — what is starred — whatever the Library is filtered by.
+  const base = $derived(
+    route === "favorites" ? { favorites: true } : queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }),
+  );
   /** Names the result being paged: a cursor belongs to one query at one page size. */
   const resultKey = $derived(stableKey({ ...base, limit: perPage }));
   const at = $derived(pageFor(paging, resultKey));
@@ -178,6 +184,11 @@
 
   function navigate(id: NavId) {
     if (id === "library" && route === "library") clearFilters();
+    if (id !== route) {
+      // Another screen lists other assets: what was selected, or being looked at, stays behind.
+      selection.clear();
+      showQuickLook(null);
+    }
     route = id;
   }
 
@@ -424,7 +435,7 @@
 <Shell
   data={shell}
   gridSize={view.size}
-  inspector={route === "library" ? panel : undefined}
+  inspector={family ? panel : undefined}
   inspectorOpen={selection.lead !== null}
   inspectorWidth={prefs.inspectorWidth}
   oninspectorwidth={(width) => prefs.setInspectorWidth(width)}
@@ -448,11 +459,41 @@
 >
   {#if route === "trash"}
     <TrashApp {services} ondelete={(targets) => deletion?.ask(targets)} />
-  {:else if route !== "library"}
+  {:else if !family}
     <EmptyState icon={here?.icon ?? "nav-library"} title="{here?.label ?? 'This screen'} is not rebuilt yet" line="The Library is the first screen on the new engine API; the others follow (v2 plan P7)." />
   {:else if !thresholds || !prefs.hydrated}
     <!-- The size tiers are the person's (Settings): no card is drawn until they are known. -->
     <div class="waiting"><Spinner label="Loading the library" size="24" /></div>
+  {:else if route === "favorites"}
+    <FavoritesScreen
+      {assets}
+      starred={counts.data?.favorites ?? 0}
+      {selection}
+      {project}
+      traits={traitLibrary.data?.traits ?? []}
+      {thresholds}
+      {quickLook}
+      playback={player.current}
+      peaks={wave.data?.peaks ?? null}
+      pager={{ page: at.index + 1, pages, perPage, busy: page.data === undefined }}
+      loading={result === undefined && page.error === null}
+      failure={result === undefined ? (page.error?.message ?? null) : null}
+      onretry={() => void page.refetch()}
+      onpage={step}
+      onperpage={setPerPage}
+      onintent={carryOut}
+      onquicklook={showQuickLook}
+      onseek={seek}
+      onbrowse={() => navigate("library")}
+      onpack={(p: PackageRef) => {
+        pack = p;
+        navigate("library");
+      }}
+      onsearchtag={(tag) => {
+        query = tag;
+        navigate("library");
+      }}
+    />
   {:else}
     <LibraryScreen
       {assets}
@@ -494,7 +535,7 @@
   {/if}
 </Shell>
 
-{#if route === "library"}
+{#if family}
   <StagingTray
     items={tray.data?.assets ?? ([] as AssetSummary[])}
     fileCount={tray.data?.closure.files}

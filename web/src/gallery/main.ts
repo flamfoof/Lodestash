@@ -38,6 +38,9 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#staging": { staged: [1, 2, 8] },
   // `staging+empty`: nothing staged, and the tray's tab pressed — the empty tray
   "#staging-empty": { trayOpen: true },
+  // `favorites`: the first three assets starred; `favorites+empty`: none (plan P7 Screens A)
+  "#favorites": { screen: "favorites", favorites: [1, 2, 3] },
+  "#favorites-empty": { screen: "favorites" },
 };
 
 /** The Trash's pages (plan P7 Screens A): contract states `trash` and `trash+empty`. */

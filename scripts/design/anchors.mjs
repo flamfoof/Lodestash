@@ -270,8 +270,8 @@ const stagingEmpty = {
 //
 // Every one opens with the same head: a Cinzel title over a muted line, on a hairline. Its box is
 // measured once per screen — the head's height is what puts everything under it where it is.
-const head = (screen, title, subtitle) => ({
-  "screen.head": { proto: { text: title, within: screen, up: 1 }, compare: ["box", "pos", "space"] },
+const head = (screen, title, subtitle, up = 1) => ({
+  "screen.head": { proto: { text: title, within: screen, up }, compare: ["box", "pos", "space"] },
   "screen.title": { proto: { text: title, within: screen }, compare: ["pos", "type", "color"] },
   "screen.subtitle": { proto: { text: subtitle, within: screen }, compare: ["pos", "type", "color"] },
 });
@@ -299,6 +299,34 @@ const trashEmpty = {
   "trash.empty.line": { proto: { text: "Trash is empty.", within: TRASH }, compare: ["type", "color"] },
 };
 
+// Favorites: the head with the starred count at its end, then the Library's own cards. The card
+// is measured again here because it is this screen's grid that places it.
+const FAVORITES = '[data-screen-label="Favorites"]';
+const FAVORITES_LINE = "Assets you've starred — your go-to loot, one click away. Star anything from the ☆ on its card in any view.";
+const inFavorites = (text, up = 0) => ({ text, within: FAVORITES, ...(up ? { up } : {}) });
+const favoritesHead = {
+  ...head(FAVORITES, "Favorites", FAVORITES_LINE, 2),
+  "favorites.mark": { proto: inFavorites("★"), compare: ["pos", "color"] },
+  "favorites.count": { proto: inFavorites("starred", 1), compare: ["pos", "type", "color"] },
+  "favorites.count.unit": { proto: inFavorites("starred"), compare: ["type", "color"] },
+};
+const favorites = {
+  ...favoritesHead,
+  "library.grid": { proto: inFavorites("Beaver_LowPoly", 5), compare: ["pos", "space"] },
+  "card": { proto: inFavorites("Beaver_LowPoly", 4), compare: ["box", "pos", "fill", "edge"] },
+  "card.favorite": { proto: { css: `${FAVORITES} [title="Favorite"]` }, compare: ["box", "pos", "type", "color", "fill", "edge"] },
+  "inspector.tab": library["inspector.tab"],
+  "staging.tab": library["staging.tab"],
+};
+const favoritesEmpty = {
+  ...favoritesHead,
+  "favorites.empty": { proto: inFavorites("Nothing starred yet", 1), compare: ["pos", "space"] },
+  "favorites.empty.mark": { proto: { ...inFavorites("Nothing starred yet", 1), child: 0 }, compare: ["box", "edge"] },
+  "favorites.empty.title": { proto: inFavorites("Nothing starred yet"), compare: ["type", "color"] },
+  "favorites.empty.line": { proto: inFavorites("Hover any asset and tap the ☆ to keep it here."), compare: ["type", "color"] },
+  "favorites.empty.action": { proto: inFavorites("Browse Library →"), compare: control },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -316,4 +344,6 @@ export const ANCHORS = {
   "staging+empty": stagingEmpty,
   trash,
   "trash+empty": trashEmpty,
+  favorites,
+  "favorites+empty": favoritesEmpty,
 };

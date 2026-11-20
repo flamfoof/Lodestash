@@ -116,7 +116,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -365,6 +365,8 @@ export async function runApp({ ROOT, WEB }) {
   async function fresh() {
     await api("PUT", "/v1/ui-prefs", DEFAULT_PREFS);
     await api("DELETE", "/v1/stage");
+    const starred = (await api("GET", "/v1/library/assets?favorites=true&limit=500")).assets.map((a) => a.id);
+    if (starred.length) await api("POST", "/v1/assets/favorite", { asset_ids: starred, on: false });
     const removed = (await api("GET", "/v1/library/assets?trash=true&limit=500")).assets.map((a) => a.id);
     if (removed.length) await api("POST", "/v1/assets/restore", { asset_ids: removed });
     await page.evaluate(() => localStorage.clear());
@@ -450,7 +452,27 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     { state: "trash+empty", reach: () => goTo("Trash") },
+    {
+      // The prototype's three: starred from their cards in the Library, then the screen.
+      state: "favorites",
+      reach: async () => {
+        for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Sword_Iron_02"]) await star(name);
+        await goTo("Favorites");
+        await page.locator(`[data-screen="favorites"] [role="gridcell"]`).nth(2).waitFor({ timeout: 4000 });
+      },
+    },
+    { state: "favorites+empty", reach: () => goTo("Favorites") },
   ];
+
+  /** ★ on a card, pressed; resolves once the change feed has announced it. */
+  async function star(name, label = "Add to Favorites") {
+    const cell = card(name);
+    await cell.scrollIntoViewIfNeeded();
+    await cell.hover();
+    const before = feed.gen;
+    await cell.getByRole("button", { name: label }).click();
+    await feed.past(before);
+  }
 
   /** A sidebar destination, pressed. */
   async function goTo(label) {
@@ -807,6 +829,47 @@ export async function runApp({ ROOT, WEB }) {
     if (!(await connect.isDisabled()) || !/wizard/.test((await connect.getAttribute("title")) ?? "")) throw new Error("Connect is offered, or disabled without its reason");
     await page.keyboard.press("Escape");
     return `switched Platformer → MyRPG; trays kept apart (${await trayCount()})`;
+  });
+
+  // ---- Favorites (plan P7 Screens A, item 2; UI-SPEC §0.3) ----
+
+  const starredCount = () => text(q("favorites.count"));
+
+  await behaviour("favorites: starred assets are listed and counted; unstarring one here takes it off the screen; F toggles the lead", async () => {
+    for (const name of ["Fern_Cluster_01", "Cart_Wooden"]) await star(name);
+    await goTo("Favorites");
+    await until("two cards, counted 2", (s) => document.querySelectorAll('[data-screen="favorites"] [role="gridcell"]').length === 2 && document.querySelector(s)?.textContent?.trim() === "2 starred", q("favorites.count"));
+    if ((await names()).join() !== "Cart_Wooden,Fern_Cluster_01") throw new Error(`Favorites lists ${await names()}`);
+    // It is the Library's card: the inspector opens on it, and the keys act on it.
+    await card("Cart_Wooden").locator(".open").click();
+    await page.locator(q("inspector")).waitFor({ timeout: 4000 });
+    await afterFeed(() => page.keyboard.press("f"));
+    await until("Cart_Wooden has left, 1 starred", (s) => document.querySelectorAll('[data-screen="favorites"] [role="gridcell"]').length === 1 && document.querySelector(s)?.textContent?.trim() === "1 starred", q("favorites.count"));
+    await star("Fern_Cluster_01", "Remove from Favorites");
+    await until("nothing starred: the empty state", (s) => !!document.querySelector(s), q("favorites.empty"));
+    if ((await starredCount()).trim() !== "0 starred") throw new Error(`the head counts "${await starredCount()}"`);
+    // The grid is one tab stop, as in the Library; with nothing in it, the way out is the button.
+    await page.locator(q("favorites.empty.action")).focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await until("the Library, all 19", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    return "2 starred → F unstars the lead (1) → ★ off (0, empty state) → Browse Library";
+  });
+
+  await behaviour("favorites: the grid is one tab stop with the Library's keys, and staging works from it", async () => {
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Sword_Iron_02"]) await star(name);
+    await goTo("Favorites");
+    await page.locator('[data-screen="favorites"] [role="gridcell"]').nth(2).waitFor({ timeout: 4000 });
+    const stops = await page.locator('[data-screen="favorites"] [role="grid"] [tabindex="0"]').count();
+    if (stops !== 1) throw new Error(`the grid has ${stops} tab stops`);
+    await page.locator('[data-screen="favorites"] [role="gridcell"][tabindex="0"]').focus();
+    await page.keyboard.press("ArrowRight");
+    const focused = await page.evaluate(() => document.activeElement?.closest('[role="gridcell"]')?.querySelector(".open")?.textContent);
+    if (focused !== "Rock_Mossy_03") throw new Error(`→ moved focus to ${focused}`);
+    await card("Rock_Mossy_03").hover();
+    await afterFeed(() => stageButton("Rock_Mossy_03", "+ stage").click());
+    await until("the tray counts 1", (s) => document.querySelector(s)?.textContent === "1 asset", q("staging.count"));
+    return "one tab stop; → moves the lead; staged from Favorites";
   });
 
   // ---- Trash (plan P7 Screens A, item 1; UI-SPEC §7, ADR-0027) ----

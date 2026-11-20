@@ -12,7 +12,7 @@
     | "quiet-gold"
     | "outline-success"
     | "favorite";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "xl";
 </script>
 
 <script lang="ts">
@@ -135,6 +135,11 @@
   .lg {
     padding: var(--space-7) var(--space-16);
     gap: var(--space-6);
+  }
+
+  /* The one action of a screen-sized empty state ("Browse Library →"). */
+  .xl {
+    padding: var(--space-8) var(--space-16);
   }
 
   .pill {

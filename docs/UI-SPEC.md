@@ -169,6 +169,14 @@ the selection (or the lead card), toasting *"★ Added to Favorites"* / *"Remove
 A **Favorites screen** sits second in the nav (§0.2), header `★ Favorites` + starred count, with the
 "Nothing starred yet → Browse Library" empty state.
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built on `query_assets` with `favorites` — one fixed question, whatever the Library is filtered
+by — and `library_counts.favorites` for the head's count. It is the Library's screen under another
+head: the same cards, selection, inspector, Quick Look, staging tray, context menu and keys (the
+grid is one tab stop; `F` unstars the lead), the Library's pager past one page, and no toolbar. A
+card unstarred here leaves when the catalog says so. A card's pack or trait link goes to the
+Library with that filter.
+
 ### 0.4 Keyboard map (global)
 
 | Key | Context | Action |
