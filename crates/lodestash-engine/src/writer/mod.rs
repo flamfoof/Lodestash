@@ -65,6 +65,13 @@ pub enum Op {
         ids: Vec<i64>,
         on: bool,
     },
+    /// The person's retry (ADR-0028): forget the stage failures of `ids` — `None` is every
+    /// asset's — for one stage or all. Their queue flags were never cleared, so the next pass
+    /// takes them up again; nothing is appraised here.
+    RetryStageFailures {
+        ids: Option<Vec<i64>>,
+        stage: Option<lodestash_core::catalog::StageKey>,
+    },
     /// Mute or unmute one dependency edge — UI-SPEC §13.6's **⊘ Ignore link** / **↺ restore**.
     /// A muted edge keeps its row (an ignore has to survive the next dependency scan, which
     /// re-derives the harvest wholesale) and stops resolving to anything.
@@ -1399,8 +1406,13 @@ fn writer_main(
                 done,
             }) => {
                 let before = Stamp::of(&catalog);
+                let key = if stage == Stage::AudioTags {
+                    lodestash_core::catalog::StageKey::AudioTags
+                } else {
+                    lodestash_core::catalog::StageKey::Tags
+                };
                 let n = guarded("tags store", || {
-                    crate::appraise::store_tags(&mut catalog, &producers, &done)
+                    crate::appraise::store_tags(&mut catalog, key, &producers, &done)
                 })
                 .flatten()
                 .unwrap_or(0);
@@ -1663,6 +1675,14 @@ fn run(
                 ..Default::default()
             })
         }
+
+        Op::RetryStageFailures { ids, stage } => catalog
+            .retry_stage_failures(ids.as_deref(), stage)
+            .map(|changed| WriteResult {
+                changed,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
 
         Op::SetLinkIgnored { edge_id, ignored } => {
             let r = if ignored {

@@ -204,6 +204,9 @@ pub struct VisualEmbedJob {
     /// The file's extension (lowercased, no dot) — the decode-dispatch hint for an in-pack
     /// payload pulled into memory, where there is no path to read it from.
     pub ext: Option<String>,
+    /// The library folder the asset belongs to (`import_source.root_path`). When the bytes cannot
+    /// be read, whether this folder is there says which kind of failure it is.
+    pub source_root: String,
 }
 
 impl StatusCounts {
@@ -448,7 +451,7 @@ impl AppraiseScope {
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 33;
+pub const SCHEMA_VERSION: u32 = 34;
 
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
@@ -704,6 +707,7 @@ impl Catalog {
             (31, MIGRATION_31_CATALOG_IDENTITY),
             (32, MIGRATION_32_LOOKUP_INDEXES),
             (33, MIGRATION_33_PROJECT_PREFS),
+            (34, MIGRATION_34_STAGE_FAILURES),
         ];
 
         for &(version, sql) in migrations {
@@ -1059,6 +1063,9 @@ impl Catalog {
                                 params![file_id],
                             )
                             .map_err(|e| CoreError::Catalog(format!("revive file: {e}")))?;
+                            if version >= 34 {
+                                failures::forget_failures(&tx, asset_id)?;
+                            }
                             stats.revived += 1;
                             Some((file_id, size, mtime, asset_id, recorded))
                         } else {
@@ -1151,6 +1158,11 @@ impl Catalog {
                             params![asset_id, now, rec.content_hash],
                         )
                         .map_err(|e| CoreError::Catalog(format!("asset touch: {e}")))?;
+                        // New bytes are a new question: what a stage could not do with the old
+                        // ones says nothing about these (ADR-0028).
+                        if version >= 34 {
+                            failures::forget_failures(&tx, asset_id)?;
+                        }
                         stats.updated += 1;
                     }
                 }
@@ -1161,6 +1173,18 @@ impl Catalog {
             params![source_id, now],
         )
         .map_err(|e| CoreError::Catalog(format!("last_scanned_at: {e}")))?;
+        // A crawl was recorded, so the library was reachable: what could not be reached in it
+        // is tried again. (A file that is still gone is marked missing by the reconcile and
+        // leaves the queues that way.)
+        if version >= 34 {
+            tx.execute(
+                "DELETE FROM asset_stage_failure
+                  WHERE kind = 'unreachable'
+                    AND asset_id IN (SELECT id FROM asset WHERE source_id = ?1)",
+                params![source_id],
+            )
+            .map_err(|e| CoreError::Catalog(format!("crawl clears unreachable: {e}")))?;
+        }
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("record_crawl commit: {e}")))?;
         Ok(stats)
@@ -1372,6 +1396,17 @@ impl Catalog {
                 params![package_id],
             )
             .map_err(|e| CoreError::Catalog(format!("materialize re-queue deps: {e}")))?;
+        // And what a stage could not do with a payload inside the archive (too large to pull,
+        // no path to key a preview on) it may be able to do with the file.
+        self.conn
+            .execute(
+                "DELETE FROM asset_stage_failure
+                  WHERE asset_id IN (SELECT a.id FROM asset a
+                                       JOIN asset_file af ON af.id = a.primary_file_id
+                                      WHERE a.package_id = ?1 AND af.workspace_rel IS NOT NULL)",
+                params![package_id],
+            )
+            .map_err(|e| CoreError::Catalog(format!("materialize clears failures: {e}")))?;
         Ok(matched)
     }
 
@@ -1681,9 +1716,9 @@ impl Catalog {
     /// embeddings alone reported a library as identified that no one could describe — which is
     /// exactly how this was noticed.
     ///
-    /// ponytail: an undecodable file stores a *zero* vector to guarantee drain progress,
-    /// and that still reads as `identified` here. Filter those out when a zero vector
-    /// starts costing something (a wrong search hit, a wrong count).
+    /// An asset a stage failed on is never promoted on the strength of that stage: the embed
+    /// stages record a failure and leave `embedding_dirty` raised (ADR-0028) — they used to store
+    /// a zero vector, which read as `identified` here.
     pub fn promote_statuses(&self) -> Result<Vec<i64>> {
         self.promote_statuses_within(&AppraiseScope::All)
     }
@@ -2532,6 +2567,39 @@ CREATE INDEX IF NOT EXISTS idx_file_pkgentry
 /// so persisting a crawl was quadratic: 2,000 lookups over a 20k-asset replica took 4.5 s.
 /// `materialize_in_pack_assets` finds each extracted file's entry by `(package_id, pathname)`
 /// (`MATERIALIZE_SQL`) and walked the whole pack's manifest per file. Indexes only — no row changes.
+/// M34 — per-stage failure state (v2 P8, review R8/B6/B9; DATA-MODEL §8.1, ADR-0028).
+///
+/// `asset_stage_failure` is where a stage that could not do its work for an asset says so. Until
+/// it existed a stage had one way to stop being handed the same row: clear the row's queue flag —
+/// which records unread work as done.
+///
+/// The data step undoes the most visible trace of that: an embedding stage that could not read a
+/// file stored a **zero vector** and cleared `embedding_dirty`. A zero vector scores `0.0`
+/// against every query, which outranks a real match that scores below zero (review B9), and it
+/// made the asset promotable to `identified` on the strength of nothing. Those rows are deleted
+/// and their assets re-queued; the stage reads them again and this time records why it cannot.
+/// (`zeroblob(length(x))` is a blob of the same length, all zero bytes — and every f32 of a zero
+/// vector is four zero bytes.)
+const MIGRATION_34_STAGE_FAILURES: &str = "
+CREATE TABLE asset_stage_failure (
+    asset_id  INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    stage     TEXT NOT NULL CHECK (stage IN ('metrics', 'dependencies', 'preview', 'audio_embed',
+                                             'audio_tags', 'visual_embed', 'tags')),
+    kind      TEXT NOT NULL CHECK (kind IN ('unreachable', 'unreadable', 'failed')),
+    reason    TEXT NOT NULL,
+    attempts  INTEGER NOT NULL DEFAULT 1,
+    failed_at INTEGER NOT NULL,
+    PRIMARY KEY (asset_id, stage)
+) WITHOUT ROWID;
+CREATE INDEX idx_stage_failure_stage ON asset_stage_failure(stage, asset_id);
+
+UPDATE asset SET embedding_dirty = 1
+ WHERE id IN (SELECT asset_id FROM asset_embedding
+               WHERE length(embedding) > 0 AND embedding = zeroblob(length(embedding)));
+DELETE FROM asset_embedding
+ WHERE length(embedding) > 0 AND embedding = zeroblob(length(embedding));
+";
+
 /// M33 — the Library's operations (v2 plan P3 Task 3.6).
 ///
 /// - What the person sets per project (UI-SPEC §16.1–§16.2): the project's colour (its dot in the
@@ -3157,47 +3225,7 @@ impl Catalog {
         limit: usize,
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope.clause("a");
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.asset_id = a.id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.embedding_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                   AND mt.code IN ('image', 'texture', 'sprite', 'model_3d', 'material')
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("visual embed queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("visual embed queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("visual embed queue row: {e}")))
+        self.stage_queue(StageKey::VisualEmbed, &[], limit, scope)
     }
 
     /// Dirty **audio** assets for the CLAP drain. Same shape and path rules as
@@ -3223,47 +3251,7 @@ impl Catalog {
         limit: usize,
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope.clause("a");
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.tags_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                   AND mt.code = 'audio'
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("audio tag queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("audio tag queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("audio tag queue row: {e}")))
+        self.stage_queue(StageKey::AudioTags, &[], limit, scope)
     }
 
     pub fn audio_assets_needing_embedding(&self, limit: usize) -> Result<Vec<VisualEmbedJob>> {
@@ -3276,47 +3264,7 @@ impl Catalog {
         limit: usize,
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope.clause("a");
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.asset_id = a.id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.embedding_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                   AND mt.code = 'audio'
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("audio embed queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("audio embed queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("audio embed queue row: {e}")))
+        self.stage_queue(StageKey::AudioEmbed, &[], limit, scope)
     }
 
     /// Assets whose technical facets need (re)extracting — any media type, since the extractor
@@ -3332,46 +3280,7 @@ impl Catalog {
         limit: usize,
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope.clause("a");
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.metrics_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("metrics queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("metrics queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("metrics queue row: {e}")))
+        self.stage_queue(StageKey::Metrics, &[], limit, scope)
     }
 
     /// Assets whose `.meta` GUID and outbound references still need harvesting (§10). Same path
@@ -3387,46 +3296,7 @@ impl Catalog {
         limit: usize,
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope.clause("a");
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.deps_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("dep queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("dep queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("dep queue row: {e}")))
+        self.stage_queue(StageKey::Dependencies, &[], limit, scope)
     }
 
     /// Record one asset's harvested `.meta` GUID plus the GUIDs it declares, and clear
@@ -3514,6 +3384,11 @@ impl Catalog {
             params![asset_id],
         )
         .map_err(|e| CoreError::Catalog(format!("deps clear: {e}")))?;
+        tx.execute(
+            "DELETE FROM asset_stage_failure WHERE asset_id = ?1 AND stage = 'dependencies'",
+            params![asset_id],
+        )
+        .map_err(|e| CoreError::Catalog(format!("deps clear failure: {e}")))?;
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("deps commit: {e}")))
     }
@@ -4248,6 +4123,10 @@ impl Catalog {
             }
             if was != now_state {
                 changed.push(id);
+                // It was away and is back: what could not be reached in it is tried again.
+                if present && was == "unavailable" {
+                    self.clear_unreachable_failures(id)?;
+                }
             }
         }
         Ok(changed)
@@ -4987,7 +4866,9 @@ impl Catalog {
                    JOIN asset_file af ON af.id = a.primary_file_id
                    JOIN media_type mt ON mt.id = a.media_type_id
                   WHERE a.tags_dirty = 1 AND a.deleted_at IS NULL AND af.missing = 0
-                    AND mt.code <> 'audio'",
+                    AND mt.code <> 'audio'
+                    AND NOT EXISTS (SELECT 1 FROM asset_stage_failure f
+                                     WHERE f.asset_id = a.id AND f.stage = 'tags')",
                 [],
                 |r| r.get(0),
             )
@@ -5041,6 +4922,14 @@ impl Catalog {
                     [],
                 )
                 .map_err(|e| CoreError::Catalog(format!("flag identify assets: {e}")))?;
+            // Asking for an asset again is asking every stage to try it again (ADR-0028). The
+            // library-wide flag does not: it would re-run every broken file on each press.
+            self.conn
+                .execute(
+                    &format!("DELETE FROM asset_stage_failure WHERE asset_id IN ({placeholders})"),
+                    [],
+                )
+                .map_err(|e| CoreError::Catalog(format!("flag identify clears failures: {e}")))?;
         }
         Ok(n)
     }
@@ -5593,47 +5482,7 @@ impl Catalog {
         limit: usize,
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope.clause("a");
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.tags_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                   AND mt.code <> 'audio'
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("tag queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("tag queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("tag queue row: {e}")))
+        self.stage_queue(StageKey::Tags, &[], limit, scope)
     }
 
     /// Both sides of an asset's dependency graph for the inspector's LINKED FILES panel
@@ -5925,9 +5774,9 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("resolve pending: {e}")))
     }
 
-    /// Store extracted facets and clear the dirty flag. The flag clears even when every field is
-    /// `None` — same forward-progress rule as the embedding drain's zero vector, so an
-    /// unparseable file isn't retried on every scan.
+    /// Store measured facets and clear the dirty flag. Every field `None` is a measurement too —
+    /// a file with nothing to measure. A file that could **not** be measured is not stored here
+    /// at all: its stage records a failure instead ([`Self::record_stage_failure`], ADR-0028).
     pub fn set_metrics(&self, asset_id: i64, m: AssetMetrics) -> Result<()> {
         self.conn
             .execute(
@@ -5943,6 +5792,7 @@ impl Catalog {
                 ],
             )
             .map_err(|e| CoreError::Catalog(format!("set_metrics: {e}")))?;
+        self.clear_stage_failure(asset_id, StageKey::Metrics)?;
         Ok(())
     }
 
@@ -6051,6 +5901,7 @@ impl Catalog {
                 params![asset_id, svg.as_bytes(), view_count, source_key],
             )
             .map_err(|e| CoreError::Catalog(format!("set_vector_preview: {e}")))?;
+        self.clear_stage_failure(asset_id, StageKey::Preview)?;
         Ok(())
     }
 
@@ -6113,63 +5964,7 @@ impl Catalog {
         limit: usize,
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope.clause("a");
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 LEFT JOIN asset_preview ap ON ap.asset_id = a.id
-                 WHERE mt.code = 'model_3d'
-                   AND ap.asset_id IS NULL
-                   {skip}
-                   AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                   AND (af.package_entry_id IS NULL OR af.workspace_rel IS NOT NULL)
-                 {scope}
-                 {order} LIMIT ?1",
-                skip = if attempted.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        "AND a.id NOT IN ({})",
-                        attempted
-                            .iter()
-                            .map(|i| i.to_string())
-                            .collect::<Vec<_>>()
-                            .join(",")
-                    )
-                },
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("preview queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("preview queue: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("preview queue row: {e}")))
+        self.stage_queue(StageKey::Preview, attempted, limit, scope)
     }
 
     /// Every asset id carrying a stored preview.
@@ -6406,6 +6201,18 @@ impl Catalog {
             params![asset_id],
         )
         .map_err(|e| CoreError::Catalog(format!("embed clear dirty: {e}")))?;
+        tx.execute(
+            "DELETE FROM asset_stage_failure WHERE asset_id = ?1 AND stage = ?2",
+            params![
+                asset_id,
+                if modality == "audio" {
+                    StageKey::AudioEmbed.as_str()
+                } else {
+                    StageKey::VisualEmbed.as_str()
+                }
+            ],
+        )
+        .map_err(|e| CoreError::Catalog(format!("embed clear failure: {e}")))?;
         tx.execute(
             "INSERT INTO embedding_generation (model_id, generation, updated_at)
                   VALUES (?1, 1, ?2)
@@ -6766,6 +6573,7 @@ pub(crate) fn record_op_in(
 mod browse;
 mod collections;
 mod excludes;
+mod failures;
 mod graph;
 mod library_ui;
 mod material_inputs;
@@ -6781,6 +6589,8 @@ mod tests_browse;
 #[cfg(test)]
 mod tests_catalog;
 #[cfg(test)]
+mod tests_failures;
+#[cfg(test)]
 mod tests_lifecycle;
 #[cfg(test)]
 mod tests_material_inputs;
@@ -6794,6 +6604,7 @@ mod tests_snapshots;
 mod tests_tagbatch;
 
 pub use browse::{AssetScope, LibraryRow, TagState};
+pub use failures::{FailureKind, StageFailure, StageKey};
 pub use library_ui::ImportRecordRow;
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
 pub use moves::{Reconciled, SUPERSEDED_DIR};

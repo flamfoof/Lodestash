@@ -24,6 +24,7 @@ mod cloud;
 mod deps;
 mod embed;
 mod embedders;
+mod fault;
 mod metrics;
 mod plan;
 mod preview;
@@ -35,6 +36,7 @@ pub use cloud::*;
 pub use deps::*;
 pub use embed::*;
 pub use embedders::*;
+pub use fault::*;
 pub use metrics::*;
 pub use plan::{
     run, AppraisePlan, Appraised, Budget, Env, Offload, Scope, Stage, Stages, TimeBudget,

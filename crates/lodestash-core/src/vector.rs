@@ -26,6 +26,18 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     dot / (na.sqrt() * nb.sqrt())
 }
 
+/// The similarity of `candidate` to `query`, or `None` when `candidate` is not in the query's
+/// space at all: another dimension, or no direction (all zeros — on either side).
+///
+/// A vector with no direction used to score `0.0`, which is a *rank*: above every real match
+/// that scores below zero (review B9). Nothing writes one any more (ADR-0028), and one that is
+/// met anyway is not a candidate.
+pub fn similarity(query: &[f32], candidate: &[f32]) -> Option<f32> {
+    let has_direction = |v: &[f32]| v.iter().any(|x| *x != 0.0);
+    (query.len() == candidate.len() && has_direction(query) && has_direction(candidate))
+        .then(|| cosine_similarity(query, candidate))
+}
+
 /// K-nearest-neighbour retrieval seam. Returns `(asset_id, similarity)` most-similar-first,
 /// at most `k` items.
 pub trait VectorIndex {
@@ -63,7 +75,7 @@ impl BruteForceIndex {
             .items
             .iter()
             .filter(|(id, _)| eligible.contains(id))
-            .map(|(id, v)| (*id, cosine_similarity(query, v)))
+            .filter_map(|(id, v)| Some((*id, similarity(query, v)?)))
             .collect();
         scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         scored.truncate(k);
@@ -84,12 +96,13 @@ impl VectorIndex for BruteForceIndex {
         if k == 0 || self.items.is_empty() {
             return Vec::new();
         }
-        // Dimension-mismatched candidates score 0 (cosine_similarity guards it); a real
-        // pipeline never mixes dims per model, but a stale row must not panic the search.
+        // A candidate of another dimension, or with no direction, is not in this space: a real
+        // pipeline never mixes dims per model, but a stale row must neither panic the search nor
+        // take a place in it.
         let mut scored: Vec<(i64, f32)> = self
             .items
             .iter()
-            .map(|(id, v)| (*id, cosine_similarity(query, v)))
+            .filter_map(|(id, v)| Some((*id, similarity(query, v)?)))
             .collect();
         // Similarity DESC, ties broken by ascending id for determinism.
         scored.sort_by(|a, b| {
@@ -153,10 +166,27 @@ mod tests {
     fn knn_excludes_wrong_dimension_without_panic() {
         let idx = BruteForceIndex::new(vec![
             (1, vec![1.0, 0.0]),
-            (2, vec![1.0, 0.0, 0.0]), // wrong dim → scores 0, sorts last
+            (2, vec![1.0, 0.0, 0.0]), // wrong dim: not in this space at all
         ]);
-        let hits = idx.knn(&[1.0, 0.0], 5);
-        assert_eq!(hits[0].0, 1);
-        assert_eq!(hits[1], (2, 0.0), "mismatched-dim scored 0, not panicked");
+        assert_eq!(idx.knn(&[1.0, 0.0], 5), vec![(1, 1.0)]);
+    }
+
+    /// Review B9. A vector that says nothing — all zeros, what a stage that could not read a
+    /// file used to store — scored `0.0` and so outranked every real match that scores below
+    /// zero. It is not a match of anything and must not be a candidate.
+    #[test]
+    fn a_zero_vector_never_outranks_a_real_match_that_scores_below_zero() {
+        let idx = BruteForceIndex::new(vec![
+            (1, vec![0.0, 0.0]),   // unread file, as the stages used to store it
+            (2, vec![-1.0, 0.2]),  // a real vector, pointing away from the query
+            (3, vec![-0.5, -1.0]), // another
+        ]);
+        let query = [1.0, 0.0];
+        let ids = |hits: Vec<(i64, f32)>| hits.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert_eq!(ids(idx.knn(&query, 3)), vec![3, 2]);
+        let all: std::collections::HashSet<i64> = [1, 2, 3].into();
+        assert_eq!(ids(idx.knn_eligible(&query, 3, &all)), vec![3, 2]);
+        // And a query that says nothing matches nothing.
+        assert!(idx.knn(&[0.0, 0.0], 3).is_empty());
     }
 }

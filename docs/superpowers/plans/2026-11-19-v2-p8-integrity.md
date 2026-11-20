@@ -52,8 +52,8 @@ Checked against the code, not the board (`CLAUDE.md` rule 9).
 
 ## Task 1 — A failed stage is recorded, not finished (R8, B6, B9; the B3 residual)
 
-**Decision record:** ADR-0028, *A failed stage is recorded, not finished* (written in this task,
-in `docs/decisions/`). It retires the *forward-progress* rule — "every stage clears every row it
+**Decision record:**
+[ADR-0028](../../decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md). It retires the *forward-progress* rule — "every stage clears every row it
 is handed" — which is how unread work came to be recorded as done.
 
 **Schema — M34** (`DATA-MODEL.md` §2, §8, §13):
@@ -86,9 +86,10 @@ library is seen reachable again (`refresh_source_health`, a completed scan). ✦
 **not** clear failures — pressing it would otherwise re-run every broken file each time.
 
 **Engine** (`crates/lodestash-engine/src/appraise/`): a `StageFault { kind, reason }`; a job's bytes
-are located by a function that says *why not* (`fault.rs`): the library folder is gone →
-`unreachable`; the file is not there, cannot be opened, cannot be decoded, is too large to pull from
-its pack → `unreadable`. `ComputedEmbedding` carries `Result<Vec<f32>, StageFault>`,
+are located by a function that says *why not* (`fault.rs`, `resolve.rs`): the library folder, the
+file or the package archive is not there → `unreachable`; it is there and cannot be opened,
+decoded, or is too large to pull from its pack → `unreadable`; the stage's own machinery produced
+nothing → `failed`. `ComputedEmbedding` carries `Result<Vec<f32>, StageFault>`,
 `ComputedTags` an optional fault; the store phases record faults instead of writing a zero vector
 or an empty set. Metrics, dependencies and previews record the same way and leave what was stored
 (facets, perceptual hash, edges, preview) untouched.
@@ -96,10 +97,10 @@ or an empty set. Metrics, dependencies and previews record the same way and leav
 **Search** (`crates/lodestash-core/src/vector.rs`): a zero-magnitude or wrong-dimension vector is
 not a candidate.
 
-- [ ] Tests first, each failing on the old code (`crates/lodestash-engine/src/tests_failures.rs`,
+- [x] Tests first, each failing on the old code (`crates/lodestash-engine/src/tests_failures.rs`,
   through the real writer, read back through a `CatalogReader`):
   - *B6, embed:* a picture whose file vanished after the scan is **not** embedded as a zero vector
-    with its flag cleared; it has a `visual_embed` failure, `kind: unreadable`, and is still dirty
+    with its flag cleared; it has a `visual_embed` failure, `kind: unreachable`, and is still dirty
   - *B6, unreachable:* with the whole library folder gone, the failure is `unreachable`; when the
     folder is back and health is refreshed, the failure is gone and the next pass embeds it
   - *R8, tags:* a clip CLAP tagged, then made unreadable and re-queued, **keeps** its tags
@@ -112,9 +113,10 @@ not a candidate.
   - *B9:* `vector.rs` — a zero vector is not returned ahead of (or at all with) a real match that
     scores below zero; M34 on a catalog holding a zero vector deletes it and re-queues its asset
   - *B3 residual:* a model that cannot be rendered is attempted once, not once per pass
-- [ ] Core tests for the table, the queue exclusion per stage, and each way a row is cleared
-- [ ] Docs: ADR-0028; `DATA-MODEL.md` §2, §8, §13 (M34); `AI-PIPELINE.md` §2.2; spec §4.6 note
-- [ ] Commit `fix(engine): a failed stage is recorded, not finished (R8, B6, B9)`
+- [x] Core tests for the table, the queue exclusion per stage, and each way a row is cleared
+  (`crates/lodestash-core/src/catalog/tests_failures.rs`)
+- [x] Docs: ADR-0028; `DATA-MODEL.md` §2, §8.1, §13 (M34), §14; `AI-PIPELINE.md` §2.2; spec §4.6
+- [x] Commit `fix(engine): a failed stage is recorded, not finished (R8, B6, B9)`
 
 ## Task 2 — A result is stored only against the content it was computed from (B7)
 
@@ -244,6 +246,31 @@ or a member leaving — is a different set, so a different group, shown again.
 - [ ] Docs: `DATA-MODEL.md` §5, §13; `ENGINE-API.md` §2, §3; the P7 API plan's item struck
 - [ ] Commit `feat(api): a duplicate group can be kept, and un-kept`
 
+## Task 8a — What the web's Trash and frame work found (added 2026-11-20)
+
+Six items the lead added after the web agent's Trash and frame work merged (`rewrite/v2` at
+`0e9c838`, merged into this branch at a task boundary). Additions only; names stable. One commit
+each, the first one first.
+
+- **Safety — the desktop seam under a profile override.** A process started `--serve` or
+  `--background` under any `LODESTASH_*` profile override attaches **no** desktop seam:
+  `pick_folder`, `pick_file`, `open_external`, `reveal_asset` and `open_asset` answer
+  `503 unavailable`, as ENGINE-API says a shell-less app does. A gate run opened real folder
+  dialogs on the owner's screen four times. Decide and write down whether plain `--serve` on the
+  person's own profile keeps the seam. Test: the override case launches nothing
+- **`fixture-catalog` gains two or more assets with files of their own** — loose files in a
+  library folder inside the fixture directory — so the app gate can drive Delete end to end into
+  the folder bin. The 19 prototype assets stay the default view the contract measures; the plan's
+  *As built* note says how
+- **Typed answers** for `import_to_project`, `import_staged` and `export_asset` (advisories, skip
+  reasons, `job_id`)
+- **`UiPrefs` gains the pager's page size; `list_projects` rows gain staged and imported counts**
+- **An Identify job reports `total: 0` throughout and is labelled "Identify 1 assets"** — real
+  totals, a correct plural
+- **Investigate:** with `watch_sources` on, a file dropped into a library folder was not indexed
+  within about 25 s. Reproduce in a test with a declared time bound; fix it, or state the real
+  latency contract in `INGESTION.md`
+
 ## Task 9 — Three small defects
 
 - **Mixed separators.** `abs_path` is composed by `PathBuf::join` of a root and a `/`-separated
@@ -271,4 +298,29 @@ or a member leaving — is a different set, so a different group, shown again.
 
 ## As built
 
-*(Filled in as tasks land.)*
+### Task 1 — a failed stage is recorded, not finished (2026-11-20)
+
+All six engine tests failed on the old stage code with the review's symptoms — a 512-float zero
+vector stored for a deleted picture, `[]` where a clip's tag and a material's edge had been, a
+perceptual hash gone — and the `vector.rs` test ranked the zero vector first (`[1, 3, 2]`).
+
+- **The seven queue queries are one** (`Catalog::stage_queue`, keyed by `StageKey`). They were
+  seven copies that each learned scope separately; the failure exclusion would have been the
+  eighth thing to keep in step.
+- **`unreachable` is "not there", whatever is missing** — the library folder, the file, or the
+  archive. The plan first put a missing *file* under `unreadable`; that left a file which came
+  back with the same size and mtime failed for good, because nothing about it had changed. Under
+  `unreachable` the next recorded scan clears it and the stage looks once more.
+- **A zero vector from the embedder is a failure too** (`failed`, "the model produced no vector"):
+  an inference error inside `lodestash-ai` degrades to zeros, and that used to be stored.
+- **Metrics tells "could not read" from "nothing to measure"** through
+  `lodestash_ingest::metrics::try_extract`: a model that fails to parse and a picture that fails
+  to decode are failures; a model with no triangles is a measurement.
+- **The tag stages:** a fault is "the bytes could not be reached or read". A file that is there
+  but that no preview can be made of is still tagged from its name by a tagger that needs no
+  picture; the cloud stage, which needs one, records it.
+- **Found on the way:** the metrics stage produced a preview as a by-product and swallowed its
+  failure, so the preview stage tried the same model again; it records the `preview` failure
+  where it sees it.
+- **Not built here:** the wire (Task 3) and the content stamp (Task 2). `Op::RetryStageFailures`
+  exists on the writer; no operation calls it yet.

@@ -6,9 +6,10 @@
 use std::time::Instant;
 
 use lodestash_ai::clap_tags::AudioZeroShot;
-use lodestash_core::catalog::{Catalog, VisualEmbedJob};
+use lodestash_core::catalog::{Catalog, StageKey, VisualEmbedJob};
 
-use super::embed::{store_embeddings, ComputedEmbedding};
+use super::embed::{real_vector, store_embeddings, ComputedEmbedding};
+use super::fault::StageFault;
 use super::plan::{past, Budget, Env, Scope};
 use super::resolve::resolve_job_path;
 use super::tag::{store_tags, ComputedTags, TagProducers};
@@ -64,9 +65,20 @@ pub fn audio_embed_batch(cat: &Catalog, limit: usize, scope: &Scope) -> Vec<Visu
         })
 }
 
+/// A job's clip, decoded for CLAP — or why it cannot be.
+fn decoded(
+    job: &VisualEmbedJob,
+    workspace_dir: Option<&std::path::Path>,
+) -> Result<Vec<f32>, StageFault> {
+    // In-pack payloads pull to a scratch file; the guard lives until the decode is done.
+    let (path, _guard) = resolve_job_path(job, workspace_dir)?;
+    decode_audio_48k_mono(&path)
+        .map_err(|e| StageFault::unreadable(format!("the clip could not be decoded: {e}")))
+}
+
 /// Phase 2: **compute** — decode → 48 kHz mono → log-mel → the audio tower. No catalog, so it runs
-/// on any thread. An undecodable clip gets a zero vector, which scores 0 and never surfaces, so
-/// the queue always advances (the visual stage's rule).
+/// on any thread. A clip that cannot be reached or decoded is a fault for the store phase to
+/// record (ADR-0028) — it used to be a zero vector with the queue flag cleared.
 pub fn compute_audio_embeddings(
     jobs: Vec<VisualEmbedJob>,
     emb: &(dyn lodestash_ai::embedder::Embedder + Send + Sync),
@@ -74,26 +86,16 @@ pub fn compute_audio_embeddings(
 ) -> Vec<ComputedEmbedding> {
     jobs.into_iter()
         .map(|job| {
-            // In-pack payloads pull to a scratch file; keep the guard alive while `path` is read.
-            let resolved = resolve_job_path(&job, workspace_dir);
-            let vector = resolved
-                .as_ref()
-                .and_then(|(p, _)| {
-                    decode_audio_48k_mono(p)
-                        .map_err(|e| tracing::warn!(%e, "audio decode failed"))
-                        .ok()
-                })
-                .map(|samples| {
-                    let (frames, mel) = lodestash_ingest::melspec::log_mel_spectrogram(&samples);
-                    emb.embed_audio(&mel, frames)
-                })
-                .unwrap_or_else(|| vec![0.0; emb.dim()]);
+            let outcome = decoded(&job, workspace_dir).and_then(|samples| {
+                let (frames, mel) = lodestash_ingest::melspec::log_mel_spectrogram(&samples);
+                real_vector(emb.embed_audio(&mel, frames))
+            });
             ComputedEmbedding {
                 asset_id: job.asset_id,
                 media_type_id: job.media_type_id,
                 source_id: job.source_id,
                 modality: "audio",
-                vector,
+                outcome,
             }
         })
         .collect()
@@ -144,8 +146,9 @@ pub fn audio_tag_batch(cat: &Catalog, limit: usize, scope: &Scope) -> Vec<Visual
 }
 
 /// Phase 2: **compute** — decode → log-mel → score against the label vocabulary in the joint
-/// space the embeddings use (AI-PIPELINE §6). A clip that yields nothing is still a result: its
-/// empty set finishes it, so it is never re-queued for ever.
+/// space the embeddings use (AI-PIPELINE §6). A clip the model says nothing about is still a
+/// result: its empty set finishes it. A clip that could not be **heard** is not — that is a fault,
+/// and the tags it had stay (review R8: it used to be an empty set written over them).
 pub fn compute_audio_tags(
     jobs: Vec<VisualEmbedJob>,
     zero_shot: &AudioZeroShot,
@@ -153,24 +156,20 @@ pub fn compute_audio_tags(
 ) -> Vec<ComputedTags> {
     jobs.into_iter()
         .map(|job| {
-            let resolved = resolve_job_path(&job, workspace_dir);
-            let tags = resolved
-                .as_ref()
-                .and_then(|(p, _)| {
-                    decode_audio_48k_mono(p)
-                        .map_err(|e| tracing::warn!(%e, "audio decode failed"))
-                        .ok()
-                })
-                .map(|samples| {
-                    let (frames, mel) = lodestash_ingest::melspec::log_mel_spectrogram(&samples);
-                    zero_shot.tag(&mel, frames)
-                })
-                .unwrap_or_default();
+            let heard = decoded(&job, workspace_dir).map(|samples| {
+                let (frames, mel) = lodestash_ingest::melspec::log_mel_spectrogram(&samples);
+                zero_shot.tag(&mel, frames)
+            });
+            let (tags, fault) = match heard {
+                Ok(tags) => (tags, None),
+                Err(fault) => (Vec::new(), Some(fault)),
+            };
             ComputedTags {
                 asset_id: job.asset_id,
                 caption: None,
                 tags,
                 zero_shot: Vec::new(),
+                fault,
             }
         })
         .collect()
@@ -218,7 +217,7 @@ pub fn drain_audio_tags(
             let done = compute_audio_tags(vec![job], zero_shot, workspace_dir);
             // Finished by the write, not by a tag count: a clip the model said nothing about
             // stores an empty set and is done.
-            if store_tags(cat, &producers, &done).is_none() {
+            if store_tags(cat, StageKey::AudioTags, &producers, &done).is_none() {
                 return;
             }
             progress.done.fetch_add(1, Ordering::Relaxed);
@@ -263,8 +262,14 @@ pub(super) fn tag_stage(
 /// for WAV/FLAC; formats that can't (some MP3s) report `None`, which stays "unknown" rather than
 /// paying for a full decode just to fill a stat row.
 pub fn audio_duration_ms(path: &std::path::Path) -> Option<i64> {
+    measure_audio(path).ok().flatten()
+}
+
+/// [`audio_duration_ms`], telling "this is not a sound we can open" (`Err`) from "its length is
+/// not in its header" (`Ok(None)`). The first is a failed measurement; the second is a result.
+pub fn measure_audio(path: &std::path::Path) -> Result<Option<i64>, String> {
     use rodio::Source;
-    let file = std::fs::File::open(path).ok()?;
-    let dec = rodio::Decoder::new(std::io::BufReader::new(file)).ok()?;
-    Some(dec.total_duration()?.as_millis() as i64)
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let dec = rodio::Decoder::new(std::io::BufReader::new(file)).map_err(|e| e.to_string())?;
+    Ok(dec.total_duration().map(|d| d.as_millis() as i64))
 }

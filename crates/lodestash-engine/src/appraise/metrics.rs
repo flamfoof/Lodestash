@@ -1,18 +1,46 @@
 //! The metrics stage: technical facets, perceptual hashes, and a model's vector preview while
 //! its mesh is parsed anyway (DATA-MODEL §14).
+use std::path::Path;
 use std::time::Instant;
 
-use lodestash_core::catalog::Catalog;
+use lodestash_core::catalog::{AssetMetrics, Catalog, StageKey, VisualEmbedJob};
 
-use super::audio::audio_duration_ms;
+use super::audio::measure_audio;
+use super::fault::{note, StageFault};
 use super::plan::{past, Scope};
 use super::preview::store_vector_preview;
 use super::resolve::resolve_job_path;
 
+/// Measure one file. `Err` when the file could not be read as what it is — which is not the same
+/// as a file with nothing to measure (a font, a material, a clip whose length is not in its
+/// header): that is `Ok` with the facet unknown.
+fn measure(
+    path: &Path,
+    media_code: &str,
+    cache_dir: Option<&Path>,
+) -> Result<AssetMetrics, StageFault> {
+    if media_code == "audio" {
+        return measure_audio(path)
+            .map(|duration_ms| AssetMetrics {
+                duration_ms,
+                ..Default::default()
+            })
+            .map_err(|e| StageFault::unreadable(format!("the clip could not be opened: {e}")));
+    }
+    // Passing cache_dir warms the parse-once mesh cache (TECH-STACK §7): a 3D asset's FBX parses
+    // here on scan, so its browse-time thumbnail skips it.
+    lodestash_ingest::metrics::try_extract(path, media_code, cache_dir)
+        .map_err(StageFault::unreadable)
+}
+
 /// Extract technical facets (tri counts, dimensions, duration) for the rows `record_crawl` marked
 /// `metrics_dirty` (DATA-MODEL §14), within `scope`. Facets are plain measurements and do not
-/// depend on the AI stack being installed. A file we can't measure still gets its flag cleared
-/// (forward progress).
+/// depend on the AI stack being installed.
+///
+/// A file that cannot be reached or read is **recorded as failed** and nothing about it is
+/// written: the facets and the perceptual hash it had stay, its flag stays raised, and it leaves
+/// this queue (ADR-0028). It used to store empty facets, clear its hash and count as measured —
+/// which is what an unplugged drive did to a library (review B6).
 ///
 /// `deadline` is tested before every file: one unit is a full parse of a model, and this runs in
 /// the idle lane's slice of the writer.
@@ -43,49 +71,11 @@ pub fn drain_metrics(
                 tracing::debug!(measured = total, "metrics pass hit its time budget");
                 break 'queue;
             }
-            // In-pack payloads pull to a scratch file; keep the guard alive while `path` is read.
-            let resolved = resolve_job_path(&job, workspace_dir);
-            let path = resolved.as_ref().map(|(p, _)| p.clone());
-            let metrics = path
-                .as_deref()
-                .map(|p| {
-                    if job.media_code == "audio" {
-                        lodestash_core::catalog::AssetMetrics {
-                            duration_ms: audio_duration_ms(p),
-                            ..Default::default()
-                        }
-                    } else {
-                        // Passing cache_dir warms the parse-once mesh cache (TECH-STACK §7): a 3D
-                        // asset's FBX parses here on scan, so its browse-time thumbnail skips it.
-                        lodestash_ingest::metrics::extract(p, &job.media_code, cache_dir)
-                    }
-                })
-                .unwrap_or_default();
-            if let Err(e) = cat.set_metrics(job.asset_id, metrics) {
-                tracing::warn!(%e, "set_metrics failed; stopping metrics drain");
-                return;
+            match measure_job(cat, &job, workspace_dir, cache_dir, proxy) {
+                Ok(true) => total += 1,
+                Ok(false) => return, // the catalog refused a write; it logged
+                Err(fault) => note(cat, job.asset_id, StageKey::Metrics, &fault),
             }
-            // Perceptual hash (dHash, DATA-MODEL §5) for near-duplicate review: only raster
-            // media get one, and it rides the same decode the metrics just did. In-pack scratch
-            // pulls are fine — the hash is content-derived, not path-derived.
-            if matches!(job.media_code.as_str(), "image" | "texture" | "sprite") {
-                let ph = path
-                    .as_deref()
-                    .and_then(lodestash_ingest::metrics::perceptual_hash);
-                if let Err(e) = cat.set_perceptual_hash(job.asset_id, ph) {
-                    tracing::warn!(%e, "perceptual hash failed; retries next scan");
-                }
-            }
-            // The mesh is parsed and cached right here, so this is the one place that can produce
-            // the vector preview without a second parse — and it is already the writer thread, so
-            // the write respects the single-writer rule (ARCHITECTURE §5).
-            // An in-pack payload resolves to a *scratch* file with a random stem, so it has no
-            // stable identity to key a preview on — see `store_vector_preview`.
-            let is_scratch = resolved.as_ref().is_some_and(|(_, g)| g.is_some());
-            if let (Some(p), Some(dir), false) = (path.as_deref(), cache_dir, is_scratch) {
-                store_vector_preview(cat, job.asset_id, p, &job.media_code, dir, proxy);
-            }
-            total += 1;
         }
         if n < BATCH {
             break;
@@ -94,4 +84,44 @@ pub fn drain_metrics(
     if total > 0 {
         tracing::info!(measured = total, "technical facets extracted");
     }
+}
+
+/// Measure one queued asset and store what was found. `Ok(false)`: the catalog refused the write.
+fn measure_job(
+    cat: &Catalog,
+    job: &VisualEmbedJob,
+    workspace_dir: Option<&Path>,
+    cache_dir: Option<&Path>,
+    proxy: lodestash_ingest::decimate::Budget,
+) -> Result<bool, StageFault> {
+    // In-pack payloads pull to a scratch file; keep the guard alive while `path` is read.
+    let (path, guard) = resolve_job_path(job, workspace_dir)?;
+    let metrics = measure(&path, &job.media_code, cache_dir)?;
+    if let Err(e) = cat.set_metrics(job.asset_id, metrics) {
+        tracing::warn!(%e, "set_metrics failed; stopping metrics drain");
+        return Ok(false);
+    }
+    // Perceptual hash (dHash, DATA-MODEL §5) for near-duplicate review: only raster media get
+    // one, and it rides the same decode the metrics just did. In-pack scratch pulls are fine —
+    // the hash is content-derived, not path-derived.
+    if matches!(job.media_code.as_str(), "image" | "texture" | "sprite") {
+        let ph = lodestash_ingest::metrics::perceptual_hash(&path);
+        if let Err(e) = cat.set_perceptual_hash(job.asset_id, ph) {
+            tracing::warn!(%e, "perceptual hash failed; retries next scan");
+        }
+    }
+    // The mesh is parsed and cached right here, so this is the one place that can produce the
+    // vector preview without a second parse — and it is already the writer thread, so the write
+    // respects the single-writer rule (ARCHITECTURE §5).
+    // An in-pack payload resolves to a *scratch* file with a random stem, so it has no stable
+    // identity to key a preview on — see `store_vector_preview`.
+    if let (Some(dir), None) = (cache_dir, &guard) {
+        if let Err(fault) =
+            store_vector_preview(cat, job.asset_id, &path, &job.media_code, dir, proxy)
+        {
+            // The preview stage would only find the same thing: say so once, here.
+            note(cat, job.asset_id, StageKey::Preview, &fault);
+        }
+    }
+    Ok(true)
 }

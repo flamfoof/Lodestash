@@ -3,14 +3,50 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use lodestash_core::catalog::Catalog;
+use lodestash_core::catalog::{Catalog, StageKey, VisualEmbedJob};
 
+use super::fault::{check_file, note, StageFault};
 use super::plan::{past, Scope};
+use super::resolve::local_job_path;
+
+/// What a material declares: each texture GUID with the property it fills (M29) — that is what
+/// tells a preview the albedo from the normal map declared before it.
+type Refs = Vec<(Option<String>, String)>;
+
+/// Read one asset's GUID and declared references off the disk. `Err` when its file is not there
+/// or — for a material, whose references are *in* the file — cannot be read. An asset with no
+/// `.meta` is not an error: it has no Unity bookkeeping, and that is a result.
+fn harvest(
+    job: &VisualEmbedJob,
+    workspace_dir: Option<&std::path::Path>,
+) -> Result<(Option<String>, Refs), StageFault> {
+    // An asset still inside its package has no file here; its GUID came with the manifest.
+    let Some(path) = local_job_path(job, workspace_dir) else {
+        return Ok((None, Vec::new()));
+    };
+    check_file(job, &path)?;
+    let guid = lodestash_ingest::deps::guid_of(&path);
+    // Materials are the only catalogued type that declares GUIDs today: meshes embed their
+    // materials (`externalObjects` is empty on a stock FBX import), and prefabs aren't a
+    // `media_type`.
+    let refs = if job.media_code == "material" {
+        let yaml = std::fs::read_to_string(&path)
+            .map_err(|e| StageFault::unreadable(format!("the material could not be read: {e}")))?;
+        lodestash_ingest::deps::material_texture_bindings(&yaml)
+            .into_iter()
+            .map(|(property, g)| (Some(property).filter(|p| !p.is_empty()), g))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok((guid, refs))
+}
 
 /// Harvest Unity's own bookkeeping for the rows marked `deps_dirty` (DATA-MODEL §10) within
 /// `scope`: each asset's GUID from its `.meta` sidecar, and — for materials — the texture GUIDs
-/// it declares, which become `asset_relationship` edges. Same forward-progress rule as the other
-/// stages: an asset with no `.meta` still clears its flag.
+/// it declares, which become `asset_relationship` edges. An asset with no `.meta` still clears
+/// its flag; one whose file cannot be read is **recorded as failed** and keeps the edges it had
+/// (ADR-0028) — an unreadable material used to be a material with no textures.
 ///
 /// Order matters within a pass but not across them: an edge whose target isn't catalogued yet is
 /// stored `missing` and late-bound by `resolve_pending_relationships`, so a texture indexed after
@@ -51,29 +87,13 @@ pub fn drain_dependencies(
             if past(deadline) {
                 break 'queue;
             }
-            let path = match (&job.disk_path, &job.workspace_rel) {
-                (Some(p), _) => Some(std::path::PathBuf::from(p)),
-                (None, Some(rel)) => workspace_dir.map(|w| w.join(rel)),
-                _ => None,
+            let (guid, refs) = match harvest(&job, workspace_dir) {
+                Ok(found) => found,
+                Err(fault) => {
+                    note(cat, job.asset_id, StageKey::Dependencies, &fault);
+                    continue;
+                }
             };
-            let guid = path.as_deref().and_then(lodestash_ingest::deps::guid_of);
-            // Materials are the only catalogued type that declares GUIDs today: meshes embed
-            // their materials (`externalObjects` is empty on a stock FBX import), and prefabs
-            // aren't a `media_type`.
-            // Each texture binding keeps the property it fills (M29): that is what tells a preview
-            // the albedo from the normal map declared before it.
-            let refs: Vec<(Option<String>, String)> =
-                match (job.media_code.as_str(), path.as_deref()) {
-                    ("material", Some(p)) => std::fs::read_to_string(p)
-                        .map(|yaml| {
-                            lodestash_ingest::deps::material_texture_bindings(&yaml)
-                                .into_iter()
-                                .map(|(property, g)| (Some(property).filter(|p| !p.is_empty()), g))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                    _ => Vec::new(),
-                };
             edges += refs.len();
             if let Err(e) = cat.record_dependencies_with_roles(
                 job.asset_id,

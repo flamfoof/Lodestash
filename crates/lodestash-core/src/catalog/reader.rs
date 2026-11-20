@@ -60,6 +60,14 @@ reads! {
     fn annotation_revision(&self, asset_id: i64) -> Result<String>;
     fn analysis_revision(&self, asset_id: i64) -> Result<Option<String>>;
     fn dependency_closure(&self, seeds: &[i64]) -> Result<Vec<i64>>;
+    fn stage_failures_of(&self, asset_id: i64) -> Result<Vec<StageFailure>>;
+    fn list_stage_failures(
+        &self,
+        stage: Option<StageKey>,
+        limit: usize,
+    ) -> Result<Vec<(StageFailure, String)>>;
+    fn stage_failure_counts(&self) -> Result<Vec<(String, String, i64)>>;
+    fn failed_asset_count(&self) -> Result<i64>;
     fn embedding_of(&self, asset_id: i64) -> Result<Option<(String, Vec<f32>)>>;
     fn in_pack_entry(&self, asset_id: i64) -> Result<Option<InPackEntry>>;
     fn in_pack_locator(&self, asset_id: i64) -> Result<Option<(String, i64, i64, String)>>;

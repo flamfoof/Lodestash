@@ -1,7 +1,8 @@
 //! The cloud tag stage: one OpenAI-compatible request per asset, behind the egress gate, with
 //! backoff, a per-run cap and a local fallback (AI-PIPELINE §5).
-use lodestash_core::catalog::Catalog;
+use lodestash_core::catalog::{Catalog, StageKey};
 
+use super::fault::{note, StageFault};
 use super::plan::Scope;
 use super::resolve::resolve_job_path;
 use super::tag::{tag_preview_with, write_groups, zeroshot_tags};
@@ -9,7 +10,9 @@ use super::tag::{tag_preview_with, write_groups, zeroshot_tags};
 /// Tag dirty **visual** assets through an OpenAI-compatible cloud VLM (AI-PIPELINE §5). One call per
 /// asset — a capable cloud model holds the schema, so no local caption pre-step. Single pass (no
 /// weight-residency concern), over the generic tag queue — which never holds audio (review B5).
-/// Forward progress preserved: a preview that won't render still clears the flag.
+/// The queue advances without pretending: an asset with nothing to send — unreachable, or no
+/// preview can be made of it — is recorded as failed (ADR-0028), where it used to be finished
+/// with an empty tag set.
 pub fn drain_api_tags(
     cat: &mut Catalog,
     // The consent this pass runs under. Taken from the caller rather than re-read here: the gate
@@ -99,7 +102,14 @@ pub fn drain_api_tags(
                 progress.done.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
-            let resolved = resolve_job_path(&job, workspace_dir);
+            let resolved = match resolve_job_path(&job, workspace_dir) {
+                Ok(resolved) => Some(resolved),
+                Err(fault) => {
+                    note(cat, job.asset_id, StageKey::Tags, &fault);
+                    progress.failed.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+            };
             let path = resolved.as_ref().map(|(p, _)| p.clone());
             let name = path
                 .as_deref()
@@ -115,16 +125,15 @@ pub fn drain_api_tags(
                 .zip(cache_dir)
                 .and_then(|(p, cache)| tag_preview_with(p, cache, TAG_PX, &slots))
             else {
-                // No preview to send. Nothing to look at ⇒ clear (as the local drain does), don't
-                // leave it dirty to re-loop forever.
-                if !write_groups(
+                // No preview to send, so no model looked at it: that is a failure to record,
+                // not a result. It leaves the queue by the record, not by an empty tag set.
+                note(
                     cat,
                     job.asset_id,
-                    vec![(api_source.clone(), Some(model_id.clone()), Vec::new())],
-                ) {
-                    return;
-                }
-                progress.done.fetch_add(1, Ordering::Relaxed);
+                    StageKey::Tags,
+                    &StageFault::unreadable("no preview could be made of it to send"),
+                );
+                progress.failed.fetch_add(1, Ordering::Relaxed);
                 continue;
             };
             let input = TagInput {

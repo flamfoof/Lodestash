@@ -18,6 +18,7 @@ fn in_pack_job(pack_size: i64) -> VisualEmbedJob {
         pack_offset: Some(0),
         pack_size: Some(pack_size),
         ext: Some("png".into()),
+        source_root: String::new(),
     }
 }
 
@@ -66,10 +67,13 @@ fn resolve_job_path_refuses_oversized_in_pack_payloads() {
         IN_PACK_PULL_MAX_BYTES + 1,
         "P.unitypackage"
     ));
-    assert!(
-        resolve_job_path(&in_pack_job(IN_PACK_PULL_MAX_BYTES + 1), None).is_none(),
-        "an over-cap payload resolves to None rather than being pulled into memory"
+    let refused = resolve_job_path(&in_pack_job(IN_PACK_PULL_MAX_BYTES + 1), None)
+        .expect_err("an over-cap payload is refused rather than pulled into memory");
+    assert_eq!(
+        refused.kind,
+        lodestash_core::catalog::FailureKind::Unreadable
     );
+    assert!(refused.reason.contains("extract the package"), "{refused}");
 }
 
 fn subject(value: &str, confidence: f64) -> lodestash_core::catalog::TagAssignment {
@@ -215,12 +219,14 @@ fn a_slice_stores_each_producer_under_its_own_source() {
     };
     let stored = store_tags(
         &mut cat,
+        lodestash_core::catalog::StageKey::Tags,
         &producers,
         &[ComputedTags {
             asset_id: id,
             caption: Some("A mossy wall.".into()),
             tags: vec![subject("wall", 0.9)],
             zero_shot: vec![subject("brick", 0.6)],
+            fault: None,
         }],
     );
     assert_eq!(stored, Some(2));

@@ -121,7 +121,7 @@ fn another_handle_sees_the_write_and_reloads() {
 }
 
 /// Scoring happens over the eligible set, so a trashed or filtered asset cannot spend a slot in the
-/// top K — and a vector stored at the wrong dimension scores rather than panics.
+/// top K — and a vector stored at the wrong dimension is no candidate, and no panic.
 #[test]
 fn only_eligible_assets_are_scored_and_a_bad_dimension_cannot_panic() {
     let dir = tempfile::tempdir().expect("tmp");
@@ -143,8 +143,11 @@ fn only_eligible_assets_are_scored_and_a_bad_dimension_cannot_panic() {
     let snapshot = c.embedding_snapshot("m").expect("snapshot");
     let all: std::collections::HashSet<i64> = [near, far, odd].into_iter().collect();
     let ranked = snapshot.index.knn_eligible(&[1.0, 0.0], 3, &all);
-    assert_eq!(ranked[0].0, near, "the nearest vector did not rank first");
-    assert_eq!(ranked.len(), 3, "a mismatched dimension dropped a row");
+    assert_eq!(
+        ranked.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [near, far],
+        "nearest first; the vector of another dimension is not in this space (review B9)"
+    );
 
     // Exclude the nearest: the answer is the next eligible asset, not an empty slot.
     let without: std::collections::HashSet<i64> = [far, odd].into_iter().collect();
@@ -153,7 +156,7 @@ fn only_eligible_assets_are_scored_and_a_bad_dimension_cannot_panic() {
         ranked.iter().all(|(id, _)| *id != near),
         "an ineligible asset reached the results"
     );
-    assert_eq!(ranked.len(), 2);
+    assert_eq!(ranked.len(), 1);
 
     // Soft-deleting is the library's trash: the eligible set follows it without a rebuild.
     c.set_trashed(&[far], true).expect("trash");

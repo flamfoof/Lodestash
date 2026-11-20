@@ -3,19 +3,20 @@
 //! can run off the writer (ADR-0013).
 use std::time::Instant;
 
-use lodestash_core::catalog::Catalog;
+use lodestash_core::catalog::{Catalog, StageKey};
 
+use super::fault::{note, StageFault};
 use super::plan::{past, Scope};
 use super::resolve::{resolve_job_image, resolve_job_path};
 
 /// Encode one 3D model by rendering it from a few orbit views and mean-pooling the per-view
 /// SigLIP embeddings (IDENTIFICATION-AND-SEARCH §3 Tier 1, "SigLIP 2 image / 3D-multiview").
-/// `None` when the mesh can't be loaded or carries no geometry.
+/// A fault when the mesh can't be loaded or carries no geometry.
 pub fn embed_model_multiview(
     path: &std::path::Path,
     emb: &(dyn lodestash_ai::embedder::Embedder + Send + Sync),
     cache_dir: Option<&std::path::Path>,
-) -> Option<Vec<f32>> {
+) -> Result<Vec<f32>, StageFault> {
     // Untextured multiview, so it shares the parse-once mesh cache with thumbnails/metrics
     // (TECH-STACK §7): the FBX parses once across all three consumers. It embeds the same low-poly
     // proxy the grid thumbnails render — SigLIP reads silhouette, which decimation preserves, and
@@ -28,15 +29,14 @@ pub fn embed_model_multiview(
         ),
         None => lodestash_ingest::mesh::load_any(path, &std::collections::BTreeMap::new()),
     }
-    .map_err(|e| tracing::warn!(%e, "mesh load failed"))
-    .ok()?;
+    .map_err(|e| StageFault::unreadable(format!("the model could not be loaded: {e}")))?;
     let views = lodestash_ingest::render3d::render_views(
         &meshes,
         RENDER_SIZE,
         lodestash_ingest::render3d::DEFAULT_VIEWS,
     );
     if views.is_empty() {
-        return None;
+        return Err(StageFault::failed("the model has no geometry to draw"));
     }
     // Mean-pool then L2-normalise: the standard multiview aggregation, and it keeps the result
     // in the same unit-sphere space as the single-image and text vectors.
@@ -48,12 +48,28 @@ pub fn embed_model_multiview(
     }
     let norm: f32 = acc.iter().map(|x| x * x).sum::<f32>().sqrt();
     if norm <= 0.0 {
-        return None;
+        return Err(no_vector());
     }
     for a in &mut acc {
         *a /= norm;
     }
-    Some(acc)
+    Ok(acc)
+}
+
+/// The embedder answered a vector that says nothing.
+fn no_vector() -> StageFault {
+    StageFault::failed("the model produced no vector for it")
+}
+
+/// A vector is a result only when it has a direction. All zeros is what "unsupported" looks like
+/// from an embedder, and what this stage used to store for a file it could not read — a row that
+/// then scored `0.0` against every query (review B9).
+pub(super) fn real_vector(v: Vec<f32>) -> Result<Vec<f32>, StageFault> {
+    if v.iter().any(|x| *x != 0.0) {
+        Ok(v)
+    } else {
+        Err(no_vector())
+    }
 }
 
 /// Offscreen render resolution per view — SigLIP resizes to 256² anyway, so rendering larger
@@ -84,13 +100,13 @@ pub fn render_job_material(albedo: Option<&std::path::Path>) -> Option<image::Rg
 /// `asset_id` → albedo texture path, read once per batch (materials only).
 pub type AlbedoPaths = std::collections::HashMap<i64, String>;
 
-/// One finished embedding, computed away from the catalog.
+/// One asset's embedding, computed away from the catalog — or why there is none.
 pub struct ComputedEmbedding {
     pub asset_id: i64,
     pub media_type_id: i64,
     pub source_id: i64,
     pub modality: &'static str,
-    pub vector: Vec<f32>,
+    pub outcome: Result<Vec<f32>, StageFault>,
 }
 
 /// Phase 1 of the visual embed drain: **read** a slice of the queue. Fast, catalog-only.
@@ -142,51 +158,63 @@ pub fn compute_visual_embeddings(
             } else {
                 "image"
             };
-            let vector = if job.media_code == "model_3d" {
+            let outcome = if job.media_code == "model_3d" {
                 // On-disk, workspace-extracted, or an in-pack model pulled to a scratch file — the
                 // multiview renderer is geometry-only, so an isolated (untextured) temp .fbx/.glb
                 // embeds by shape exactly as an on-disk one would.
                 resolve_job_path(&job, workspace_dir)
-                    .as_ref()
-                    .and_then(|(p, _)| embed_model_multiview(p, emb, cache_dir))
+                    .and_then(|(p, _guard)| embed_model_multiview(&p, emb, cache_dir))
             } else if job.media_code == "material" {
                 // A `.mat` has no decodable pixels of its own — it encodes as the shader ball the
                 // grid shows for it (UI-SPEC §13.1), so search matches on its look, not its name.
                 render_job_material(albedo.get(&job.asset_id).map(std::path::Path::new))
-                    .map(|img| emb.embed_image(&img))
+                    .ok_or_else(|| StageFault::failed("its shader ball could not be drawn"))
+                    .and_then(|img| real_vector(emb.embed_image(&img)))
             } else {
-                resolve_job_image(&job, workspace_dir).map(|img| emb.embed_image(&img.to_rgba8()))
-            }
-            // ponytail: unusable (undecodable / unrenderable / evicted from the workspace) →
-            // zero vec clears the flag so the drain always advances and never re-queries the
-            // same row forever; it scores 0 in KNN so it never surfaces.
-            .unwrap_or_else(|| vec![0.0; emb.dim()]);
+                resolve_job_image(&job, workspace_dir)
+                    .and_then(|img| real_vector(emb.embed_image(&img.to_rgba8())))
+            };
+            // Unusable — unreachable, undecodable, undrawable — is a fault the store phase
+            // records (ADR-0028). It used to be a zero vector that cleared the flag.
             ComputedEmbedding {
                 asset_id: job.asset_id,
                 media_type_id: job.media_type_id,
                 source_id: job.source_id,
                 modality,
-                vector,
+                outcome,
             }
         })
         .collect()
 }
 
-/// Phase 3: **write**. Fast, catalog-only. Returns how many landed. Serves the audio stage too:
-/// a computed embedding names its own modality.
+/// Phase 3: **write**. Fast, catalog-only. Returns how many were dealt with — a vector stored,
+/// or a fault recorded against the asset (its flag stays raised; it leaves the queue). Serves
+/// the audio stage too: a computed embedding names its own modality.
 pub fn store_embeddings(cat: &mut Catalog, model_id: &str, done: &[ComputedEmbedding]) -> usize {
     let mut n = 0;
     for d in done {
-        if let Err(e) = cat.upsert_embedding(
-            d.asset_id,
-            model_id,
-            d.modality,
-            Some(d.media_type_id),
-            Some(d.source_id),
-            &d.vector,
-        ) {
-            tracing::warn!(%e, "upsert_embedding failed; stopping the store");
-            break;
+        match &d.outcome {
+            Ok(vector) => {
+                if let Err(e) = cat.upsert_embedding(
+                    d.asset_id,
+                    model_id,
+                    d.modality,
+                    Some(d.media_type_id),
+                    Some(d.source_id),
+                    vector,
+                ) {
+                    tracing::warn!(%e, "upsert_embedding failed; stopping the store");
+                    break;
+                }
+            }
+            Err(fault) => {
+                let stage = if d.modality == "audio" {
+                    StageKey::AudioEmbed
+                } else {
+                    StageKey::VisualEmbed
+                };
+                note(cat, d.asset_id, stage, fault);
+            }
         }
         n += 1;
     }
