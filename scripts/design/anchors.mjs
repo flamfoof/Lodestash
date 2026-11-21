@@ -467,6 +467,28 @@ const packages = {
   "packages.unid": { proto: inPackages("unid"), compare: ["box", "type", "color", "edge", "space"] },
 };
 
+// Unity Assets, as the prototype opens it: the head with its one call to action, then a card per
+// .unitypackage that is its own library (mark, name, publisher, kind pill, archive path, figures,
+// ↻ Sync, Open →). The first card carries the positions; the second proves the grid.
+const UNITY = '[data-screen-label="Unity Assets"]';
+const UNITY_LINE = ".unitypackage archives, indexed in place — nothing is unpacked until you preview or pull a file. Each package is its own library.";
+const inUnity = (text, up = 0) => ({ text, within: UNITY, ...(up ? { up } : {}) });
+const unity = {
+  ...head(UNITY, "Unity Assets", UNITY_LINE, 2),
+  "unity.add": { proto: inUnity("Add Unity packages…"), compare: ["pos", ...control] },
+  "unity.grid": { proto: { css: `${UNITY} > div:nth-child(2) > div` }, compare: ["pos", "space"] },
+  "unity.card": { proto: inUnity("POLYGON - City Pack", 4), compare: ["box", "pos", "fill", "edge", "space"] },
+  "unity.card.second": { proto: inUnity("GDC Game Audio Bundle", 4), compare: ["box", "pos"] },
+  "unity.card.mark": { proto: { ...inUnity("POLYGON - City Pack", 3), child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "unity.card.name": { proto: inUnity("POLYGON - City Pack"), compare: ["type", "color"] },
+  "unity.card.meta": { proto: inUnity("Synty Studios · v1.14"), compare: ["type", "color"] },
+  "unity.card.kind": { proto: inUnity("3D Models", 1), compare: ["type", "color", "edge", "space"] },
+  "unity.card.path": { proto: inUnity("Asset Store-5.x/Synty Studios/POLYGON City Pack.unitypackage"), compare: ["type", "color"] },
+  "unity.card.stats": { proto: inUnity("1240 assets · 412.0 MB"), compare: ["type", "color"] },
+  "unity.sync": { proto: inUnity("↻ Sync"), compare: ["pos", ...control] },
+  "unity.open": { proto: inUnity("Open →"), compare: ["pos", ...control] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -491,4 +513,5 @@ export const ANCHORS = {
   duplicates,
   stats,
   packages,
+  unity,
 };

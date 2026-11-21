@@ -8,6 +8,7 @@ import PackagesSpecimen from "./PackagesSpecimen.svelte";
 import ShellSpecimen from "./ShellSpecimen.svelte";
 import StatsSpecimen from "./StatsSpecimen.svelte";
 import TrashSpecimen from "./TrashSpecimen.svelte";
+import UnitySpecimen from "./UnitySpecimen.svelte";
 import { keymap } from "../app/keymap.svelte";
 import { setAppRoot } from "../app/overlay";
 
@@ -69,6 +70,9 @@ function page() {
   // contract state `packages`: the prototype's eight packs by publisher; and none at all
   if (location.hash === "#packages") return mount(PackagesSpecimen, { target: target! });
   if (location.hash === "#packages-empty") return mount(PackagesSpecimen, { target: target!, props: { empty: true } });
+  // contract state `unity`: the prototype's two archives; and none
+  if (location.hash === "#unity") return mount(UnitySpecimen, { target: target! });
+  if (location.hash === "#unity-empty") return mount(UnitySpecimen, { target: target!, props: { empty: true } });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

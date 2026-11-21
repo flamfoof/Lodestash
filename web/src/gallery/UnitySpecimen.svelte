@@ -1,0 +1,59 @@
+<script lang="ts">
+  import type { DiscoveredPackage } from "../api/generated";
+  import Shell from "../app/Shell.svelte";
+  import type { ShellData } from "../app/shell";
+  import { LIBRARIES, UNITY_ROWS, shellData } from "../fixtures/library";
+  import UnityScreen from "../screens/UnityScreen.svelte";
+  import { Toast } from "../ui";
+
+  /*
+   * Unity Assets in the shell, on the prototype's two archives — what the gate measures against
+   * the contract state `unity` (`gallery.html#unity`; `#unity-empty` has none). ＋ Add Unity
+   * packages… opens the import dialog on a made-up discovery.
+   */
+  let { empty = false }: { empty?: boolean } = $props();
+
+  const shell: ShellData = { ...shellData(), route: "unity" };
+  const caches = [{ id: 3, name: LIBRARIES[2].name, kind: "asset_store_cache", state: "available", root_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x", asset_count: 8, watch_enabled: true }];
+  const found: DiscoveredPackage[] = [
+    { abs_path: "D:/Packs/Stylized Trees.unitypackage", name: "Stylized Trees", publisher: "Lowpoly Co", version: "2.1", assets: 84, size_bytes: 52_428_800, group: "", category: "3D Models" },
+    { abs_path: "D:/Packs/POLYGON City Pack.unitypackage", name: "POLYGON City Pack", publisher: "Synty Studios", version: "1.14", assets: 1240, size_bytes: 432_013_312, group: "", duplicate_of: "POLYGON - City Pack" },
+  ];
+  let discovered = $state<{ folder: string; found: DiscoveredPackage[] } | null>(null);
+  let said = $state<string | null>(null);
+</script>
+
+<Shell data={shell}>
+  <UnityScreen
+    packages={empty ? [] : UNITY_ROWS}
+    candidates={[]}
+    {caches}
+    syncBlocked="re-reading one pack's archive is not available yet"
+    {discovered}
+    onadd={() => (discovered = { folder: "D:/Packs", found })}
+    onopen={(pack) => (said = `Open · ${pack.name}`)}
+    onsynccache={() => (said = "Sync cache")}
+    oncheck={() => (said = "Check again")}
+    onimport={(_folder, packs) => {
+      discovered = null;
+      said = `Add · ${packs.map((p) => p.name).join(", ")}`;
+    }}
+    oncloseimport={() => (discovered = null)}
+  />
+</Shell>
+
+{#if said}
+  <div class="said">
+    <Toast tone="gold" message={said} ondismiss={() => (said = null)} />
+  </div>
+{/if}
+
+<style>
+  /* The specimen's own feedback (UI-SPEC §18). */
+  .said {
+    position: fixed;
+    right: var(--space-16);
+    bottom: var(--space-16);
+    z-index: var(--z-toast);
+  }
+</style>

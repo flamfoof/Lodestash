@@ -335,6 +335,17 @@ export const PACKAGE_ROWS: PackageRow[] = Object.values(PACKS).map((p) => {
     extracted: true,
   };
 });
+/**
+ * The prototype's Unity Assets cards: two .unitypackage archives added to the library as their own
+ * entries. Not packs of the 19 assets — the prototype's Unity screen lists archives of its own.
+ * Its card line "Synty Studios · v1.14" carries a version `package_overview` does not answer: the
+ * app writes the publisher alone.
+ */
+export const UNITY_ROWS: PackageRow[] = [
+  { id: 101, name: "POLYGON - City Pack", publisher: "Synty Studios", category: null, count: 1240, unidentified: 0, bytes: mb(412), triangles: 0, by_type: [{ media_type: "model_3d", count: 1240, bytes: mb(412), triangles: 0, duration_ms: 0 }], pinned: true, keep_cached: false, package_path: "Asset Store-5.x/Synty Studios/POLYGON City Pack.unitypackage", archive_present: true, extracted: false },
+  { id: 102, name: "GDC Game Audio Bundle", publisher: "Sonniss", category: null, count: 2100, unidentified: 0, bytes: mb(640), triangles: 0, by_type: [{ media_type: "audio", count: 2100, bytes: mb(640), triangles: 0, duration_ms: 0 }], pinned: true, keep_cached: false, package_path: "Asset Store-5.x/Sonniss/GDC Game Audio Bundle.unitypackage", archive_present: true, extracted: false },
+];
+
 /** The band Quick Look's waveform is drawn in, in px: the prototype states bar heights in px. */
 const WAVE_BAND = 130;
 

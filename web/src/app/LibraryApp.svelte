@@ -26,6 +26,7 @@
   import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
   import PackagesApp from "./PackagesApp.svelte";
+  import UnityApp from "./UnityApp.svelte";
   import { keymap } from "./keymap.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import type { Services } from "./services.svelte";
@@ -543,6 +544,15 @@
         navigate("library");
       }}
       onunity={() => navigate("unity")}
+    />
+  {:else if route === "unity"}
+    <UnityApp
+      {services}
+      onopen={(p) => {
+        clearFilters();
+        pack = { id: p.id, name: p.name };
+        navigate("library");
+      }}
     />
   {:else if route === "trash"}
     <TrashApp {services} ondelete={(targets) => deletion?.ask(targets)} />

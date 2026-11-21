@@ -13,8 +13,10 @@
     | "outline-success"
     | "gold-line"
     | "quiet-danger"
-    | "favorite";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "xl" | "hero" | "card" | "card-wide" | "action";
+    | "favorite"
+    | "success"
+    | "success-line";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "xl" | "hero" | "card" | "card-wide" | "action";
 </script>
 
 <script lang="ts">
@@ -40,7 +42,12 @@
    * `card-wide` the same taking the row's remaining width, its label centred.
    * `bar` is the size of a button in that bar (2/10 px, the bar's 12 px type, a 4 px corner);
    * `row` the size of one at the end of a table row (2/12 px, 11 px type, a 4 px corner);
-   * `line` the size of one at the end of a group's line (Packages: 2/10 px, 11 px type, 4 px).
+   * `line` the size of one at the end of a group's line (Packages: 2/10 px, 11 px type, 4 px);
+   * `tile` / `tile-wide` the size of one at the foot of a tile (Unity Assets: 4/10 and 4/12 px, 11 px
+   * type, a 5 px corner); `cta` a screen's one call to action in its head (8/16 px, 13 px, 7 px).
+   * `success` is the green gradient call to action ("＋ Add Unity packages…"), `success-line` the
+   * green-on-green-hairline action that opens something ("Open →").
+   * `mark` is a leading glyph drawn a step up from the label (the ＋ of a `cta`).
    * `md` is the toolbar size (5/11 px padding, 12 px type); `xs` the on-thumbnail size (2/8, 11 px);
    * `sm` the settings-row size (2/9, 10 px); `lg` the screen-header size (7/16, 13 px); `pill` the
    * rounded "⤢ full size" on a preview (4/12, 11 px); `block` / `block-sm` fill their column (8 px
@@ -66,6 +73,7 @@
     children,
     leading,
     trailing,
+    mark,
     ...rest
   }: HTMLButtonAttributes & {
     variant?: ButtonVariant;
@@ -81,6 +89,8 @@
     leading?: Snippet;
     /** After the label, separated by the button's gap (a count pill, a caret). */
     trailing?: Snippet;
+    /** A leading glyph, a step larger than the label (the ＋ of a `cta`). Decorative. */
+    mark?: string;
   } = $props();
 </script>
 
@@ -94,6 +104,7 @@
   class:pressed={active === "pressed"}
   {...rest}
 >
+  {#if mark}<span class="mark" aria-hidden="true">{mark}</span>{/if}
   {@render leading?.()}
   <span class="label">
     {#if icon}<Icon name={icon} size={iconSize} box={iconBox} />{" "}{/if}{@render children?.()}
@@ -211,6 +222,29 @@
     padding: var(--space-2) var(--space-10);
     font-size: var(--fs-11);
     border-radius: var(--r-4);
+  }
+
+  .tile {
+    padding: var(--space-4) var(--space-10);
+    font-size: var(--fs-11);
+    border-radius: var(--r-5);
+  }
+
+  .tile-wide {
+    padding: var(--space-4) var(--space-12);
+    font-size: var(--fs-11);
+    border-radius: var(--r-5);
+  }
+
+  .cta {
+    gap: var(--space-8);
+    padding: var(--space-8) var(--space-16);
+    font-size: var(--fs-13);
+    border-radius: var(--r-7);
+  }
+
+  .cta .mark {
+    font-size: var(--fs-15);
   }
 
   /* A label longer than its column is cut, not spilled (a long project name in "Import all → …"). */
@@ -343,6 +377,26 @@
   .outline-arcane {
     color: var(--ls-arcane);
     border: 1px solid var(--ls-arcane-a35);
+  }
+
+  .success {
+    background: var(--grad-success);
+    color: var(--ls-on-success);
+    font-weight: var(--fw-700);
+  }
+
+  .success:hover:not(:disabled) {
+    box-shadow: var(--glow-success-14-a50);
+  }
+
+  .success-line {
+    color: var(--ls-success);
+    border: 1px solid var(--ls-success-a40);
+    font-weight: var(--fw-600);
+  }
+
+  .success-line:hover:not(:disabled) {
+    border-color: var(--ls-success);
   }
 
   .outline-arcane:hover:not(:disabled) {

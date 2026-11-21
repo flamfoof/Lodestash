@@ -28,6 +28,7 @@ export { default as GroupCard } from "./GroupCard.svelte";
 export { default as GroupLine } from "./GroupLine.svelte";
 export { default as InsetRow } from "./InsetRow.svelte";
 export { default as SettingRow } from "./SettingRow.svelte";
+export { default as SourceCard } from "./SourceCard.svelte";
 export { default as ItemCard } from "./ItemCard.svelte";
 export { default as ItemRow } from "./ItemRow.svelte";
 export { default as Kbd } from "./Kbd.svelte";

@@ -109,7 +109,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages", "unity"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -502,7 +502,34 @@ export async function runApp({ ROOT, WEB }) {
         await page.locator(q("packages.pack.browse")).waitFor({ timeout: 4000 });
       },
     },
+    {
+      // As a person gets there: two packs added to the library from Packages' ◉ Stats, then the
+      // screen. A pack of models and one of sounds, as the prototype's two cards are.
+      state: "unity",
+      reach: async () => {
+        for (const name of ["Forest Pack", "RPG SFX"]) await addToLibrary(name);
+        await goTo("Unity Assets", "unity");
+        await page.locator(q("unity.card.second")).waitFor({ timeout: 4000 });
+      },
+    },
   ];
+
+  /** Packages → ◉ Stats → Add to Library, for one pack; resolves once the feed has announced it. */
+  async function addToLibrary(name) {
+    await goTo("Packages");
+    await page.getByRole("button", { name: `Stats of ${name}` }).click();
+    const toggle = page.getByRole("dialog").getByRole("switch", { name: "Add to Library" });
+    await afterFeedOf(() => toggle.click());
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached", timeout: 4000 });
+  }
+
+  /** `afterFeed`, for the states (it is declared with the behaviours, below). */
+  async function afterFeedOf(act) {
+    const before = feed.gen;
+    await act();
+    return feed.past(before);
+  }
 
   /** ★ on a card, pressed; resolves once the change feed has announced it. */
   async function star(name, label = "Add to Favorites") {
@@ -515,9 +542,9 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   /** A sidebar destination, pressed. */
-  async function goTo(label) {
+  async function goTo(label, screen = label.toLowerCase()) {
     await page.locator('nav[aria-label="Main"] button', { hasText: label }).click();
-    await page.locator(`[data-screen="${label.toLowerCase()}"]`).waitFor({ timeout: 4000 });
+    await page.locator(`[data-screen="${screen}"]`).waitFor({ timeout: 4000 });
     await page.mouse.move(0, 0);
   }
 
@@ -1301,6 +1328,67 @@ export async function runApp({ ROOT, WEB }) {
     }),
   );
 
+  // ---- Unity Assets (plan P7 Screens B, item 2; UI-SPEC §0.2, §19) ----
+
+  const unityCard = (name) => page.locator(`[data-screen="unity"] article[aria-label="${name}"]`);
+
+  await behaviour("unity: a card per pack added to the library, as package_overview answers; Open → — by keyboard — is the Library on it; ↻ Sync says in words why it waits; Add Unity packages… asks the desktop for a folder and is refused", async () => {
+    await goTo("Unity Assets", "unity");
+    await page.getByText("No Unity packages imported yet.").waitFor({ timeout: 4000 });
+    await addToLibrary("Forest Pack");
+    await goTo("Unity Assets", "unity");
+    const wire = (await api("GET", "/v1/packages/overview")).packages.filter((p) => p.pinned);
+    await unityCard(wire[0].name).waitFor({ timeout: 4000 });
+    const drawn = await page.locator('[data-screen="unity"] article[aria-label]').evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+    if (drawn.join() !== wire.map((p) => p.name).join()) throw new Error(`the cards are ${drawn}; the pinned packs are ${wire.map((p) => p.name)}`);
+    const figures = (await unityCard(wire[0].name).locator(".figures").textContent()).trim();
+    if (!figures.startsWith(`${wire[0].count} assets · `)) throw new Error(`the card reads "${figures}"; the engine counts ${wire[0].count}`);
+    const sync = unityCard(wire[0].name).getByRole("button", { name: `Sync ${wire[0].name}` });
+    if (await sync.isEnabled()) throw new Error("↻ Sync is offered though no operation re-reads one pack");
+    const why = await sync.getAttribute("title");
+    if (!why || !(await page.locator("[data-sync-blocked]").textContent()).includes(why)) throw new Error(`↻ Sync's reason is not in words (title: ${why})`);
+    // Add Unity packages…: the folder dialog is the desktop's, refused under the gate's profile.
+    expected.push("/v1/system/pick-folder");
+    const asked = fenced.length;
+    await page.locator(q("unity.add")).click();
+    await page.locator("[data-toasts]").getByRole("alert").first().waitFor({ timeout: 4000 });
+    const made = fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join();
+    if (made !== "/v1/system/pick-folder 503") throw new Error(`Add Unity packages… asked the desktop for: ${made}`);
+    if ((await api("GET", "/v1/jobs")).active.some((j) => j.kind === "discover")) throw new Error("a search started without a folder");
+    // Open →, by keyboard: the Library on that pack.
+    await unityCard(wire[0].name).getByRole("button", { name: `Open ${wire[0].name}` }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const want = `${wire[0].count} ${wire[0].count === 1 ? "asset" : "assets"} · ${wire[0].name}`;
+    await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
+    return `empty, then ${drawn.length} card(s) ("${figures}") · ↻ Sync waits: "${why.slice(0, 50)}…" · Add → pick-folder 503 · Open (Enter) → "${want}"`;
+  });
+
+  await behaviour("unity: the caches found and the cache libraries' state are the engine's; Sync cache is answered (here: no cache on this profile); Check again — by keyboard — asks the engine to look", async () => {
+    await goTo("Unity Assets", "unity");
+    const box = page.locator("[data-unity-cache]");
+    await box.waitFor({ timeout: 4000 });
+    const candidates = (await api("GET", "/v1/unity-cache/candidates")).candidates;
+    const caches = (await api("GET", "/v1/sources")).sources.filter((s) => s.kind !== "folder");
+    await until("the candidates are read", () => !document.querySelector('[data-unity-cache] [aria-label="Looking for the Asset Store cache"]'));
+    if (candidates.length === 0 && !(await box.textContent()).includes("No Asset Store cache was found")) throw new Error("no candidate, and the card does not say so");
+    const states = await box.locator("[data-cache-state]").evaluateAll((els) => els.map((el) => el.getAttribute("data-cache-state")));
+    if (states.join() !== caches.map((s) => s.state).join()) throw new Error(`the cache libraries read ${states}; the engine says ${caches.map((s) => s.state)}`);
+    // Sync cache: this profile looks nowhere for Unity's cache, and the engine says so.
+    expected.push("/v1/unity-cache/sync");
+    await box.getByRole("button", { name: "↻ Sync cache" }).click();
+    const refused = page.locator("[data-toasts] .msg", { hasText: /cache/ });
+    await refused.first().waitFor({ timeout: 4000 });
+    const said = (await refused.first().textContent()).trim();
+    let check = "";
+    if (caches.length) {
+      await box.getByRole("button", { name: "Check again" }).focus();
+      await page.keyboard.press("Enter");
+      await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Checked where each cache library is" }).waitFor({ timeout: 4000 });
+      check = ` · Check again (Enter) → ${caches.map((s) => `${s.name} ${s.state}`).join(", ")}`;
+    }
+    return `${candidates.length} candidate(s) · Sync cache → "${said.slice(0, 70)}"${check}`;
+  });
   // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----
 
   await behaviour("import: an asset already in the project is answered as such, nothing started; another starts an import the tray follows", async () => {

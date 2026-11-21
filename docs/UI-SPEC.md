@@ -547,6 +547,17 @@ Library** (`pinned`) and **Keep cached** switches. Not built: the tick boxes and
 selected (N)** queue, TAGS IN THIS PACK and HEAVIEST IN PACK in the modal, and the licence /
 exported meta line.
 
+**Unity Assets** (v2 web UI, 2026-11-21 — same plan): a card per pack added to the library
+(`pinned`) — mark, name, publisher, what it mostly holds, its archive's path, `N assets · size` —
+with **Open →** (the Library on that pack) and **↻ Sync** (disabled with its reason: no operation
+re-reads one pack). **＋ Add Unity packages…** is `pick_folder` → `discover_packages` (a job in the
+tray) → `discovered_packages`, listed with a tick per pack — one already in the catalog unticked,
+saying so — and **Add** is `import_packages`. Under the cards, ASSET STORE CACHE: the caches found
+that are not a library yet (**Use as a library** → `add_source`), **↻ Sync cache**
+(`sync_unity_cache`) and each cache library's state with **Check again**
+(`refresh_source_health`). Not built: the in-screen pack browser (folder tree, surgical
+extraction) — **Open →** goes to the Library instead.
+
 ---
 
 ## 5. Duplicates
