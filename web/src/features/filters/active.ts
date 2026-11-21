@@ -11,7 +11,7 @@ import type { SizeThresholds } from "../asset/model";
 import { SIZE_TIERS, sizeRanges, TRI_BUCKETS, type LibraryFilters } from "./filters";
 
 /** The axes a result can be constrained on, in composition order. */
-export type FilterAxis = "query" | "type" | "status" | "library" | "pack" | "collection" | "trait" | "tris" | "size" | "favorite";
+export type FilterAxis = "query" | "type" | "status" | "library" | "pack" | "collection" | "trait" | "tris" | "size" | "failed" | "favorite";
 
 /** The axes the shell owns: removing one of these is the shell's to carry out. */
 export type ShellAxis = "query" | "type" | "status" | "library" | "pack" | "collection";
@@ -64,6 +64,7 @@ export function activeFilters(constraints: Constraints, filters: LibraryFilters,
     // The live range rides along, so the letter is never a mystery.
     if (filters.sizes.includes(tier)) out.push({ key: `size:${tier}`, axis: "size", value: tier, label: `${tier} ${ranges[tier as Tier]}` });
   }
+  if (filters.failed) out.push({ key: "failed", axis: "failed", label: "stage failed", prefix: "!" });
   if (favoritesOnly) out.push({ key: "favorite", axis: "favorite", label: "Favorites" });
   return out;
 }

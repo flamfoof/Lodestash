@@ -231,6 +231,7 @@
     if (filter.axis === "trait") onfilterschange?.(toggleFilter(filters, "traits", filter.value!));
     else if (filter.axis === "tris") onfilterschange?.(toggleFilter(filters, "tris", filter.value as TriBucket));
     else if (filter.axis === "size") onfilterschange?.(toggleFilter(filters, "sizes", filter.value as Tier));
+    else if (filter.axis === "failed") onfilterschange?.({ ...filters, failed: false });
     else if (filter.axis === "favorite") onview?.({ favoritesOnly: false });
     else if (isShellAxis(filter.axis)) onunconstrain?.(filter.axis);
   }

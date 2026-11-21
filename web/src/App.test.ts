@@ -6,7 +6,7 @@ import { FakeEventSource, FakeFetch, settle, type Reply, type Sent } from "./api
 import App from "./App.svelte";
 import { keymap } from "./app/keymap.svelte";
 import { createServices, type Services } from "./app/services.svelte";
-import type { PackageRow } from "./api/generated";
+import type { ImportBatch, PackageRow, ProjectInfo } from "./api/generated";
 import { ASSETS, LIBRARIES, PACKAGE_ROWS, PROJECT, TRAITS } from "./fixtures/library";
 
 // The app on a scripted engine: the fixture's assets answered as the operations answer them.
@@ -43,6 +43,9 @@ let server: {
   pickedFile: string | null | Reply;
 };
 
+/** The registered projects and their import runs, as `list_projects` / `recent_imports` answer them. */
+let wire: { projects: ProjectInfo[]; batches: ImportBatch[] } = { projects: [], batches: [] };
+
 const row = (a: (typeof ASSETS)[number]) => ({ ...a, status: server.identified.has(a.id) ? "identified" : a.status, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id), trashed: server.trashed.has(a.id), delete_blocked: server.blocked.get(a.id) ?? null });
 const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id) && !server.trashed.has(a.id) && !server.deleted.has(a.id)).map(row);
 const pathOf = (id: number) => `D:\\Libraries\\${ASSETS.find((a) => a.id === id)!.name}`;
@@ -63,6 +66,8 @@ function respond(req: Sent): Reply | undefined {
     return { json: server.prefs, gen };
   }
   if (path === "/v1/jobs") return { json: server.jobs };
+  if (path === "/v1/jobs/x1")
+    return { json: { job_id: "x1", kind: "export", state: "done", progress: 1, summary: "Export 1 asset(s)", result: { written: 3, in_pack: 1, unreachable: 1, missing: 2, dest_path: "D:/Exports/Forest", dependencies_added: 2, dependencies_included: true, requested_dependencies: true } } };
   if (path === MODELS) return { json: { device: "cpu", models: [], models_dir: null }, gen };
   if (path === "/v1/system/pick-folder") return typeof server.picked === "object" && server.picked !== null ? server.picked : { json: { path: server.picked } };
   if (path === "/v1/export") return { status: 202, json: { job_id: "x1", kind: "export", state: "queued", progress: 0, summary: "Export 1 asset" } };
@@ -161,6 +166,27 @@ function respond(req: Sent): Reply | undefined {
   if (/^\/v1\/packages\/\d+\/retarget-preview$/.test(path)) return { json: { matched: 40, total: 42 }, gen };
   if (/^\/v1\/packages\/\d+\/retarget$/.test(path)) return { json: { op_id: null, changed: 1, gen: ++server.gen } };
   if (path === "/v1/packages/unpack") return { status: 202, json: { job_id: "u1", kind: "unpack", state: "queued", progress: 0, summary: "Extract a pack" } };
+  // Projects (UI-SPEC §16.1, §17): the switcher's rows, a registration, a project's prefs, its history.
+  if (path === "/v1/projects") return { json: { projects: wire.projects }, gen };
+  if (path === "/v1/projects/register") {
+    const body = req.body as { project_path: string };
+    const id = wire.projects.length + 1;
+    wire.projects = [...wire.projects.map((p) => ({ ...p, is_active: false })), { id, name: body.project_path.split("/").pop()!, project_path: body.project_path, is_active: true, color: null, dest_subfolder: null }];
+    server.gen++;
+    return { json: { project_id: id, is_active: true } };
+  }
+  const project = /^\/v1\/projects\/(\d+)$/.exec(path);
+  if (project && req.method === "PUT") {
+    const body = req.body as { color?: string; dest_subfolder?: string };
+    wire.projects = wire.projects.map((p) => (p.id === Number(project[1]) ? { ...p, ...body } : p));
+    const p = wire.projects.find((x) => x.id === Number(project[1]))!;
+    return { json: { id: p.id, name: p.name, engine: "unity", is_active: p.is_active, color: p.color, dest_subfolder: p.dest_subfolder } };
+  }
+  if (path === "/v1/history/imports") return { json: { batches: wire.batches }, gen };
+  if (path === "/v1/history/imports/undo") {
+    wire.batches = wire.batches.filter((b) => b.batch_id !== (req.body as { batch_id: string }).batch_id);
+    return { json: { op_id: null, changed: 3, gen: ++server.gen, refused: 1, failed: 0 } };
+  }
   return { status: 404, json: { error: { code: "not_found", message: `no route for ${req.url}` } } };
 }
 
@@ -360,6 +386,15 @@ describe("the app", () => {
     await exportIt();
     expect(net.to("/v1/export").map((s) => s.body)).toEqual([{ asset_ids: [1], dest_path: "D:/Exports/Forest", with_dependencies: true }]);
     expect(toasts()).toEqual(["Exporting Beaver_LowPoly to D:/Exports/Forest"]);
+    // The job ends: its result is read and said — written, and the two kinds of skip apart.
+    server.jobs = { active: [], recent: [{ job_id: "x1", kind: "export", label: "Export 1 asset(s)", origin: "user", state: "done", done: 1, total: 1, cancellable: false, changed: 3, finished_at: Date.now() / 1000 }] };
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 9, config_gen: 0, origins: ["user"] });
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      flushSync();
+    }
+    expect(net.to("/v1/jobs/x1")).toHaveLength(1);
+    expect(toasts()).toContain("Exported 3 files (2 pulled in as dependencies) to D:/Exports/Forest · skipped 1 still inside a pack — extract it first · 1 could not be reached — is its drive connected?");
   });
 
   it("Import says what the engine did: a job with its pipeline advice, or nothing because the asset is already there", async () => {
@@ -713,5 +748,100 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     await flush();
     expect(toasts()).toContain("This app has no window to show that on.");
     expect(net.to("/v1/packages/discover")).toEqual([]);
+  });
+});
+
+describe("Projects: RECENT EXPORTS and the Connect wizard (UI-SPEC §16.1, §17)", () => {
+  const flush = async () => {
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      flushSync();
+    }
+  };
+  const chip = () => document.querySelector<HTMLButtonElement>('[data-anchor="topbar.project"]')!;
+  const switcher = () => document.querySelector<HTMLElement>("[data-project-switcher]");
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const inDialog = (text: string) => [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith(text))!;
+  const openSwitcher = async () => {
+    chip().click();
+    await flush();
+  };
+  const openWizard = async () => {
+    await openSwitcher();
+    [...switcher()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Connect Unity project…"))!.click();
+    await flush();
+  };
+
+  beforeEach(() => {
+    wire = {
+      projects: [{ id: 1, name: "MyRPG", project_path: "D:/Unity/MyRPG", is_active: true, color: "var(--ls-success)", dest_subfolder: "Imported", unity_version: "6000.0.23f1", staged: 0, imported: 4 }],
+      batches: [
+        { batch_id: "b9", project_id: 2, project_name: "Other", dest: "Assets/X", file_count: 9, imported_at: Date.now() / 1000 - 60 },
+        { batch_id: "b1", project_id: 1, project_name: "MyRPG", dest: "Assets/Imported", file_count: 4, imported_at: Date.now() / 1000 - 600 },
+      ],
+    };
+  });
+
+  it("RECENT EXPORTS lists the active project's runs; ↩ undo asks, and yes undoes that run and says what it did", async () => {
+    await ready();
+    await openSwitcher();
+    expect(net.to("/v1/history/imports").map((s) => s.url)).toEqual(["/v1/history/imports?limit=50"]);
+    expect([...switcher()!.querySelectorAll("[data-batch]")].map((r) => r.getAttribute("data-batch"))).toEqual(["b1"]); // not Other's
+    switcher()!.querySelector<HTMLButtonElement>('[data-batch="b1"] button')!.click();
+    await flush();
+    expect(switcher()).toBeNull();
+    expect(dialog()!.textContent).toContain("Undo this import?");
+    expect(net.to("/v1/history/imports/undo")).toEqual([]); // nothing before yes
+    inDialog("Undo import").click();
+    await flush();
+    expect(net.to("/v1/history/imports/undo").map((s) => s.body)).toEqual([{ batch_id: "b1" }]);
+    expect(toasts()).toContain("↩ Removed 3 files from MyRPG · 1 left alone (gone already, or outside the run's folder)");
+  });
+
+  it("Connect: Browse asks the app for the folder, step 2 says it back, and Connect registers it then sets its destination and dot", async () => {
+    await ready();
+    await openWizard();
+    expect(switcher()).toBeNull();
+    expect(dialog()!.textContent).toContain("step 1 / 2 · pick folder");
+    expect(dialog()!.querySelector("[data-connect-none]")?.textContent).toContain("cannot look for Unity projects");
+    // Refused by the app (no window to show a dialog on): said, and the wizard stays on step 1.
+    server.picked = { status: 503, json: { error: { code: "unavailable", message: "This app has no window to show that on." } } };
+    inDialog("⌕ Browse elsewhere").click();
+    await flush();
+    expect(toasts()).toContain("This app has no window to show that on.");
+    expect(dialog()!.textContent).toContain("step 1 / 2");
+    // Cancelled: nothing changes.
+    server.picked = null;
+    inDialog("⌕ Browse elsewhere").click();
+    await flush();
+    expect(dialog()!.textContent).toContain("step 1 / 2");
+    server.picked = "G:/Projects/SpaceMiner";
+    inDialog("⌕ Browse elsewhere").click();
+    await flush();
+    expect(dialog()!.textContent).toContain("step 2 / 2 · confirm");
+    expect(dialog()!.textContent).toContain("G:/Projects/SpaceMiner");
+    [...dialog()!.querySelectorAll<HTMLButtonElement>('[aria-label="Destination presets"] button')].find((b) => b.textContent?.trim() === "Assets/ThirdParty")!.click();
+    flushSync();
+    inDialog("Connect project").click();
+    await flush();
+    expect(net.to("/v1/projects/register").map((s) => s.body)).toEqual([{ project_path: "G:/Projects/SpaceMiner" }]);
+    expect(net.to("/v1/projects/2").map((s) => [s.method, s.body])).toEqual([["PUT", { dest_subfolder: "ThirdParty", color: "var(--ls-danger)" }]]);
+    expect(toasts()).toContain("✓ Connected SpaceMiner — exports land in Assets/ThirdParty/");
+    expect(dialog()).toBeNull();
+  });
+
+  it("a folder already connected says so, keeps its dot, and connecting it again makes it active", async () => {
+    wire.projects = [...wire.projects.map((p) => ({ ...p, is_active: false })), { id: 2, name: "Old", project_path: "D:/Unity/Old", is_active: true, color: null, dest_subfolder: null }];
+    await ready();
+    await openWizard();
+    server.picked = "D:\\Unity\\MyRPG";
+    inDialog("⌕ Browse elsewhere").click();
+    await flush();
+    expect(dialog()!.querySelector("[data-connect-existing]")?.textContent).toContain("Already connected as MyRPG — connecting makes it the active project again");
+    expect(dialog()!.querySelector("input")!.value).toBe("Assets/Imported"); // its own destination
+    inDialog("Connect project").click();
+    await flush();
+    expect(net.to("/v1/projects/register").map((s) => s.body)).toEqual([{ project_path: "D:\\Unity\\MyRPG", unity_version: "6000.0.23f1" }]);
+    expect(net.to("/v1/projects/3").map((s) => s.body)).toEqual([{ dest_subfolder: "Imported" }]); // no new dot
   });
 });

@@ -11,7 +11,9 @@
    * - `dense` — a short value beside its label, the staging tray's destination (4/8 px, 11 px).
    * - `head` — a field in a screen's head, beside its call to action (7/12 px, 12 px, the
    *   stronger edge, a 6 px corner): Collections' new-collection name.
-   * `sm`, `bar`, `dense` and `head` have a stated height: the prototype drew them as unstyled inputs, whose height
+   * - `form` — a field in a dialog's form, the Connect wizard's destination (5/9 px, 11 px, the
+   *   stronger edge, a 4 px corner).
+   * `sm`, `bar`, `dense`, `head` and `form` have a stated height: the prototype drew them as unstyled inputs, whose height
    * came from the browser's default font rather than from the type the app sets.
    * `fill` makes the field take its container's width (the container is the layout's to size).
    */
@@ -29,7 +31,7 @@
     label: string;
     hideLabel?: boolean;
     value?: string;
-    size?: "sm" | "md" | "bar" | "dense" | "head";
+    size?: "sm" | "md" | "bar" | "dense" | "head" | "form";
     mono?: boolean;
     fill?: boolean;
     /** On a card rather than a screen's head: the field is the recess colour (Traits' NEW TRAIT). */
@@ -111,6 +113,14 @@
     border-color: var(--ls-border-strong);
     border-radius: var(--r-6);
     font-size: var(--fs-12);
+  }
+
+  .form {
+    height: var(--field-h-form);
+    padding: var(--space-5) var(--space-9);
+    border-color: var(--ls-border-strong);
+    border-radius: var(--r-4);
+    font-size: var(--fs-11);
   }
 
   .recessed {

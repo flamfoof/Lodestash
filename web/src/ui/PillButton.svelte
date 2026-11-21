@@ -10,7 +10,8 @@
    * - `arcane` — the identifier's colour (teaching; a tag to promote); `dim` — paused;
    * - `quiet` / `caution` — a disclosure on the faint hairline, dim or amber (a source's exclusions).
    * Sizes: `sm` 10 px type (a card's actions), `md` 11 px (a choice), `lg` 11 px with more room (an
-   * offer), `action` 11 px wide (a card's head action), `chip` 10 px with a gap (a disclosure). `pressed` makes it a toggle (`aria-pressed`) — state is said, not only coloured.
+   * offer), `action` 11 px wide (a card's head action), `chip` 10 px with a gap (a disclosure), `path` 11 px mono (a folder preset — the Connect wizard's
+   * destinations). `pressed` makes it a toggle (`aria-pressed`) — state is said, not only coloured.
    */
   let {
     tone = "off",
@@ -20,7 +21,7 @@
     ...rest
   }: HTMLButtonAttributes & {
     tone?: "off" | "on" | "arcane" | "dim" | "quiet" | "caution";
-    size?: "sm" | "md" | "lg" | "action" | "chip";
+    size?: "sm" | "md" | "lg" | "action" | "chip" | "path";
     pressed?: boolean;
     children: Snippet;
   } = $props();
@@ -66,6 +67,12 @@
     gap: var(--space-5);
     padding: var(--space-3) var(--space-9);
     font-size: var(--fs-10);
+  }
+
+  .path {
+    padding: var(--space-3) var(--space-11);
+    font-family: var(--ff-mono);
+    font-size: var(--fs-11);
   }
 
   .quiet,

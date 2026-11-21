@@ -101,6 +101,9 @@ const PAGES = [
   screen("unity", "#unity", "unity"),
   screen("traits", "#traits", "traits"),
   screen("settings", "#settings", "settings"),
+  // The Connect wizard (plan P7 Screens C), each step the whole of its state.
+  screen("connect", "#connect", "connect"),
+  screen("connect-confirm", "#connect-confirm", "connect+confirm"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */

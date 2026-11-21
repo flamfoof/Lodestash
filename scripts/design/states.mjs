@@ -123,4 +123,21 @@ export const STATES = {
   },
   "trash+empty": { screen: "Trash", steps: nav("Trash") },
   settings: { screen: "Settings", steps: nav("Settings") },
+  // The Connect wizard (UI-SPEC §17): the top bar's project chip, then the switcher's "+ Connect
+  // Unity project…" — step 1; picking SpaceMiner (a Unity project) is step 2.
+  connect: { screen: "Connect Unity project", steps: openConnect },
+  "connect+confirm": {
+    screen: "Connect Unity project",
+    steps: async (page) => {
+      await openConnect(page);
+      await clickText(page, "SpaceMiner");
+    },
+  },
 };
+
+async function openConnect(page) {
+  await openLibrary(page);
+  await clickText(page, "MyRPG · Unity 6");
+  await clickText(page, "Connect Unity project…");
+  await page.waitForTimeout(250); // the panel's rise
+}

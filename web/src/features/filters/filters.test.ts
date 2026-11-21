@@ -20,6 +20,18 @@ describe("the ⚑ filter predicate", () => {
     expect(names(with_({ sizes: ["XL", "L"] }))).toHaveLength(7);
   });
 
+  it("APPRAISAL's toggle keeps only assets a stage failed on, counts as one filter, and is listed — amber, after the size chips", () => {
+    const failed = ASSETS.map((a, i) => (i === 1 ? { ...a, failed_stages: ["preview"] } : a));
+    expect(names(with_({ failed: true }), failed)).toEqual([ASSETS[1].name]);
+    expect(names(with_({ failed: true, traits: ["sword"] }), failed)).toEqual([]); // AND with the rest
+    expect(filterCount(with_({ failed: true, sizes: ["M"] }))).toBe(2);
+    expect(activeFilters({}, with_({ failed: true, sizes: ["M"] }), true, SIZE_THRESHOLDS).map((f) => [f.axis, f.label, f.prefix ?? null])).toEqual([
+      ["size", "M 1.0 MB–4.0 MB", null],
+      ["failed", "stage failed", "!"],
+      ["favorite", "Favorites", null],
+    ]);
+  });
+
   it("is AND across groups — the prototype's rock ∧ ≤ 1k ∧ M leaves the two mossy rocks", () => {
     expect(names(with_({ traits: ["rock"], tris: ["le1k"], sizes: ["M"] }))).toEqual(["Rock_Mossy_03", "Rock_Mossy_L"]);
     expect(names(with_({ traits: ["rock"], tris: ["k1to3"] }))).toEqual([]);

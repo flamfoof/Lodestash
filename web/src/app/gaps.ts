@@ -8,8 +8,8 @@
 // - **the UI for it is not rebuilt yet** — the operation exists, and what would show its result
 //   (a picker, a panel, a wizard) is a later P7 task; the entry goes with that task.
 //
-// Controls that are not asset actions (the project switcher's Connect) state their reason here
-// too, so the list of what is honestly disabled is in one file.
+// Controls that are not asset actions (the Connect wizard's candidate folders) state their reason
+// here too, so the list of what is honestly disabled is in one file.
 
 import { OPERATIONS } from "../api/generated";
 import type { AssetActionId, Blocker } from "../features/asset/actions";
@@ -21,8 +21,13 @@ export const ACTION_GAPS: Partial<Record<AssetActionId, Blocker>> = {
   "find-similar": () => "The similar-assets panel is not rebuilt yet (v2 plan P7)",
 };
 
-/** The project switcher's **+ Connect Unity project…**: `register_project` exists; the wizard (UI-SPEC §17) does not. */
-export const CONNECT_PROJECT_GAP = "The Connect wizard is not rebuilt yet (v2 plan P7)";
+/**
+ * The Connect wizard's step 1 (UI-SPEC §17) lists the Unity projects near the person's others,
+ * each with its editor and pipeline read from `ProjectSettings/ProjectVersion.txt`. No operation
+ * finds such folders or reads that file (plan P7 Screens C, "API gaps"): the step offers none and
+ * says this, and ⌕ Browse elsewhere… is the way in.
+ */
+export const CONNECT_CANDIDATES_GAP = "Lodestash cannot look for Unity projects on this machine yet — browse to the project's folder.";
 
 /**
  * Whether the engine in this tree has an operation — read from the generated catalog, so a

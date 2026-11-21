@@ -64,6 +64,7 @@ export function queryArgs(state: LibraryQueryState): QueryAssetsArgs {
   if (tris.length) args.tri_buckets = [...tris];
   // The tier letters are the UI's (S M L XL); the wire's are lower case.
   if (sizes.length) args.sizes = sizes.map((tier) => tier.toLowerCase());
+  if (state.filters.failed) args.failed = true;
   if (state.favoritesOnly) args.favorites = true;
   if (state.sort !== "default") args.sort = state.sort;
   return args;

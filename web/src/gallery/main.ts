@@ -1,6 +1,7 @@
 import "../styles/app.css";
 import { mount, type ComponentProps } from "svelte";
 import CollectionsSpecimen from "./CollectionsSpecimen.svelte";
+import ConnectSpecimen from "./ConnectSpecimen.svelte";
 import DuplicatesSpecimen from "./DuplicatesSpecimen.svelte";
 import Gallery from "./Gallery.svelte";
 import LibrarySpecimen from "./LibrarySpecimen.svelte";
@@ -80,6 +81,10 @@ function page() {
   if (location.hash === "#traits-mapping") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping" } });
   // contract state `settings`: the top of its scroll
   if (location.hash === "#settings") return mount(SettingsSpecimen, { target: target! });
+  // contract states `connect` and `connect+confirm`: the wizard's two steps; and step 1 with no candidates
+  if (location.hash === "#connect") return mount(ConnectSpecimen, { target: target! });
+  if (location.hash === "#connect-confirm") return mount(ConnectSpecimen, { target: target!, props: { step: "confirm" } });
+  if (location.hash === "#connect-none") return mount(ConnectSpecimen, { target: target!, props: { none: true } });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

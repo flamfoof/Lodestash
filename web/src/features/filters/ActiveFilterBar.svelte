@@ -75,6 +75,8 @@
         return { tone: filter.value as TokenTone };
       case "favorite":
         return { tone: "gold", icon: "nav-favorites" };
+      case "failed":
+        return { tone: "warning" }; // the "!" prefix says it too — the card's mark
       default:
         return { tone: "neutral" };
     }

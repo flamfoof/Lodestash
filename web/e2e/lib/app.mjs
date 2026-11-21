@@ -43,6 +43,8 @@ const WHY = {
   publisher:
     "the fixture catalog's packs carry no publisher (fixture-catalog.rs registers each with none), so package_overview names every one 'Unknown publisher' and the eight are one card; the prototype groups them under four. The first card is taller, and there is no second",
   sources: "the fixture catalog has four libraries (Synty, Human3, Asset Store, Humble), the prototype's Settings three sources: one more 52 px row and its 8 px gap, so the card is 60 px taller and the next one starts that much lower",
+  candidates:
+    "API gap: no operation finds candidate Unity project folders or reads their ProjectVersion.txt, so step 1 lists none and says why (gaps.ts CONNECT_CANDIDATES_GAP) — the panel is shorter, and being centred, everything in it sits lower",
   inPack:
     "the prototype's 19, which every state is measured on, are all pack members — extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7). The files of their own are a second fixture (--loose-files), where Delete is driven into the bin",
 };
@@ -100,6 +102,18 @@ const REAL_DATA = {
   packages: {
     "packages.group": { ignore: ["h"], why: WHY.publisher },
     "packages.group.second": { absent: true, why: WHY.publisher },
+  },
+  connect: {
+    connect: { ignore: ["h", "y"], why: WHY.candidates },
+    "connect.mark": { ignore: ["y"], why: WHY.candidates },
+    "connect.title": { ignore: ["y"], why: WHY.candidates },
+    "connect.step": { ignore: ["y"], why: WHY.candidates },
+    "connect.close": { ignore: ["y"], why: WHY.candidates },
+    "connect.caption": { ignore: ["y"], why: WHY.candidates },
+    "connect.browse": { ignore: ["y"], why: WHY.candidates },
+    ...Object.fromEntries(
+      ["", ".mark", ".name", ".path", ".badge", ".meta", ".off", ".off.name", ".off.badge"].map((part) => [`connect.candidate${part}`, { absent: true, why: WHY.candidates }]),
+    ),
   },
   trash: {
     "trash.delete": { absent: true, why: WHY.inPack },
@@ -562,6 +576,18 @@ export async function runApp({ ROOT, WEB }) {
         await page.locator(q("settings.card.second")).waitFor({ timeout: 4000 });
       },
     },
+    // ---- the Connect wizard (plan P7 Screens C) — step 1; step 2 starts at the folder dialog,
+    // which this profile refuses (503), so `connect+confirm` is measured in the gallery only ----
+    {
+      state: "connect",
+      reach: async () => {
+        await page.locator(q("topbar.project")).click();
+        await page.locator("[data-project-switcher]").getByRole("button", { name: /Connect Unity project/ }).click();
+        await page.locator(q("connect.browse")).waitFor({ timeout: 4000 });
+        await page.waitForTimeout(250); // the panel's rise
+        await page.mouse.move(0, 0);
+      },
+    },
   ];
 
   /** Packages → ◉ Stats → Add to Library, for one pack; resolves once the feed has announced it. */
@@ -958,10 +984,81 @@ export async function runApp({ ROOT, WEB }) {
     await afterFeed(() => switcher.locator("[data-project]", { hasText: "MyRPG" }).click());
     await until("the chip names MyRPG", (s) => document.querySelector(s)?.textContent?.includes("MyRPG"), q("topbar.project"));
     await until("MyRPG's tray still counts 1", (s) => document.querySelector(s)?.textContent === "1 asset", q("staging.count"));
-    const connect = await chip.click().then(() => switcher.getByRole("button", { name: /Connect Unity project/ }));
-    if (!(await connect.isDisabled()) || !/wizard/.test((await connect.getAttribute("title")) ?? "")) throw new Error("Connect is offered, or disabled without its reason");
-    await page.keyboard.press("Escape");
     return `switched Platformer → MyRPG; trays kept apart (${await trayCount()})`;
+  });
+
+  // ---- the switcher's RECENT EXPORTS and the Connect wizard (plan P7 Screens C) ----
+
+  await behaviour("RECENT EXPORTS: the active project's runs as recent_imports answers them; ↩ undo asks, and Escape keeps the run", async () => {
+    const chip = page.locator(q("topbar.project"));
+    const active = (await api("GET", "/v1/projects")).projects.find((p) => p.is_active);
+    const runs = (await api("GET", "/v1/history/imports?limit=50")).batches.filter((b) => b.project_id === active.id).slice(0, 4);
+    if (!runs.length) throw new Error(`the fixture has no import run into ${active.name} to list`);
+    await chip.click();
+    const switcher = page.locator("[data-project-switcher]");
+    await switcher.locator("[data-project-history]").waitFor({ timeout: 4000 });
+    const heading = await switcher.getByText(/^RECENT EXPORTS · /).textContent();
+    if (heading.trim() !== `RECENT EXPORTS · ${active.name}`) throw new Error(`the section is headed "${heading}"`);
+    const drawn = await switcher.locator("[data-batch]").evaluateAll((els) => els.map((el) => [el.getAttribute("data-batch"), el.querySelector(".label").textContent]));
+    const want = runs.map((b) => [b.batch_id, `${b.file_count} ${b.file_count === 1 ? "file" : "files"} → ${b.dest || b.project_name}`]);
+    if (JSON.stringify(drawn) !== JSON.stringify(want)) throw new Error(`the rows read ${JSON.stringify(drawn)}; recent_imports answers ${JSON.stringify(want)}`);
+    // ↩ undo asks first — the run is not touched until yes (an undo on real data would take the
+    // fixture's import records away from every later check; the yes runs in Vitest).
+    await switcher.locator(`[data-batch="${runs[0].batch_id}"]`).getByRole("button").click();
+    const dialog = page.getByRole("dialog", { name: "Undo this import?" });
+    await dialog.waitFor({ timeout: 4000 });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 4000 });
+    const still = (await api("GET", "/v1/history/imports?limit=50")).batches.some((b) => b.batch_id === runs[0].batch_id);
+    if (!still) throw new Error("Escape undid the run");
+    return `${runs.length} run(s) against recent_imports; undo asked, Escape kept it`;
+  });
+
+  await behaviour("Connect wizard: opened by keyboard from the switcher; with no candidates it says why; Browse reaches the seam's 503 and says so; Escape returns to the chip", async () => {
+    const chip = page.locator(q("topbar.project"));
+    await chip.focus();
+    await page.keyboard.press("Enter");
+    const switcher = page.locator("[data-project-switcher]");
+    const connect = switcher.getByRole("button", { name: /Connect Unity project/ });
+    await connect.waitFor({ timeout: 4000 });
+    if (await connect.isDisabled()) throw new Error("Connect is disabled");
+    await connect.focus();
+    await page.keyboard.press("Enter");
+    const wizard = page.getByRole("dialog", { name: "Connect a Unity project" });
+    await wizard.waitFor({ timeout: 4000 });
+    const none = (await wizard.locator("[data-connect-none]").textContent()).trim();
+    if (!/cannot look for Unity projects/.test(none)) throw new Error(`step 1 says "${none}"`);
+    // Focus starts on Browse (nothing else to choose); Enter asks the app for a folder.
+    const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
+    if (focused !== "⌕ Browse elsewhere…") throw new Error(`focus starts on "${focused}"`);
+    expected.push("/v1/system/pick-folder");
+    const before = fenced.length;
+    await page.keyboard.press("Enter");
+    await page.locator("[data-toasts]").getByRole("alert").first().waitFor({ timeout: 4000 });
+    const asked = fenced.slice(before).filter((f) => f.pathname.endsWith("/pick-folder"));
+    if (asked.length !== 1 || asked[0].status !== 503) throw new Error(`the folder dialog was asked ${asked.length} time(s), answered ${asked.map((a) => a.status)}`);
+    if ((await wizard.getAttribute("data-connect")) !== "pick") throw new Error("the wizard left step 1 without a folder");
+    await page.keyboard.press("Escape");
+    await wizard.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await chip.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to the chip");
+    return "step 1 without candidates; Browse → 503 said; Escape → chip";
+  });
+
+  await behaviour("the failed filter: ⚑ APPRAISAL's chip lists what query_assets?failed=true answers, the bar shows it, and its ✕ brings the 19 back", async () => {
+    const answer = await api("GET", "/v1/library/assets?failed=true&limit=500");
+    await page.locator(q("library.filters")).click();
+    await page.locator(q("filters")).getByRole("group", { name: "Appraisal" }).getByRole("button").click();
+    const want = `${answer.total} ${answer.total === 1 ? "asset" : "assets"}`;
+    await until(`the result counts ${want}`, ([s, w]) => document.querySelector(s)?.textContent?.startsWith(w), [q("library.toolbar.count"), want]);
+    const listed = (await names()).sort();
+    const expectedNames = answer.assets.map((a) => a.name).sort();
+    if (listed.join() !== expectedNames.join()) throw new Error(`the grid lists ${listed}; the engine answers ${expectedNames}`);
+    await page.keyboard.press("Escape");
+    const token = page.locator('[data-active-filters] [data-axis="failed"]');
+    await token.waitFor({ timeout: 4000 });
+    await token.getByRole("button").click();
+    await until("all 19 again", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    return `${answer.total} failed asset(s) (${expectedNames.join(", ") || "none"}); the chip off again`;
   });
 
   // ---- Favorites (plan P7 Screens A, item 2; UI-SPEC §0.3) ----

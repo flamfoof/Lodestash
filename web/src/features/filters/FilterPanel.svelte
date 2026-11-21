@@ -92,7 +92,7 @@
   </div>
 
   <SectionHeading text="FILE SIZE" size="sm" />
-  <div class="chips last" role="group" aria-label="File size">
+  <div class="chips" role="group" aria-label="File size">
     {#each SIZE_TIERS as tier, i (tier)}
       <FilterChip
         kind="size"
@@ -107,6 +107,18 @@
         detailAttrs={{ "data-anchor": i === 0 ? anchor("filters.size.range") : undefined }}
       />
     {/each}
+  </div>
+
+  <!-- Not in the prototype (DEVIATIONS): the assets an appraisal stage failed on, the card's "!". -->
+  <SectionHeading text="APPRAISAL" size="sm" />
+  <div class="chips last" role="group" aria-label="Appraisal">
+    <FilterChip
+      kind="failed"
+      label="stage failed"
+      selected={!!filters.failed}
+      title="Only assets an appraisal stage failed on — each card marks them with !"
+      onclick={() => onchange?.({ ...filters, failed: !filters.failed })}
+    />
   </div>
 </div>
 

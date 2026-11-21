@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JobRow } from "../../api/generated";
-import { aggregate, headline, isActive, jobTone, originLabel, stateLine, unseen } from "./jobs";
+import { aggregate, exportLine, headline, isActive, jobTone, originLabel, stateLine, unseen } from "./jobs";
 import JobsTray from "./JobsTray.svelte";
 
 let app: ReturnType<typeof mount> | null = null;
@@ -25,6 +25,13 @@ const tray = () => document.querySelector<HTMLElement>("[data-jobs]");
 const rows = () => [...document.querySelectorAll<HTMLElement>("[data-job]")];
 
 describe("what a job says (jobs.ts)", () => {
+  it("an export says what it wrote, and each kind of skip apart with its fix", () => {
+    const r = { written: 4, in_pack: 0, unreachable: 0, dest_path: "D:/Out", dependencies_added: 0 };
+    expect(exportLine(r)).toEqual({ line: "Exported 4 files to D:/Out", skipped: false });
+    expect(exportLine({ ...r, written: 1, in_pack: 2 })).toEqual({ line: "Exported 1 file to D:/Out · skipped 2 still inside a pack — extract it first", skipped: true });
+    expect(exportLine({ ...r, written: 0, unreachable: 1 }).line).toBe("Exported 0 files to D:/Out · skipped 1 could not be reached — is its drive connected?");
+  });
+
   it("each state has its line", () => {
     expect(stateLine(job({}))).toBe("1 / 3");
     expect(stateLine(job({ total: 0, done: 0 }))).toBe("working…");

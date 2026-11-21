@@ -549,6 +549,54 @@ const settings = {
   "settings.card.second": { proto: inSettings("IDENTIFY PROFILE", 1), compare: ["pos"] },
 };
 
+// The Connect wizard (UI-SPEC §17), opened from the switcher's "+ Connect Unity project…". The
+// panel is centred in the window, so every position is the dialog's own layout. `wizard` is what
+// both steps share. Step 1 measures the first candidate (a Unity project) and the last (not one);
+// step 2 has SpaceMiner picked.
+const CONNECT = '[data-screen-label="Connect Unity project"]';
+const inConnect = (text, up = 0) => ({ text, within: CONNECT, ...(up ? { up } : {}) });
+const wizard = (step) => ({
+  "connect": { proto: { css: CONNECT, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "connect.scrim": { proto: { css: CONNECT }, compare: ["box", "pos", "fill"] },
+  "connect.mark": { proto: { ...inConnect("Connect a Unity project", 1), child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "connect.title": { proto: inConnect("Connect a Unity project"), compare: ["pos", "type", "color"] },
+  "connect.step": { proto: inConnect(step), compare: ["pos", "type", "color"] },
+  "connect.close": { proto: inConnect("✕"), compare: ["box", "pos", "color", "fill", "edge"] },
+});
+const connect = {
+  ...wizard("step 1 / 2 · pick folder"),
+  "connect.caption": { proto: inConnect("ProjectSettings/ProjectVersion.txt", 1), compare: ["pos", "type", "color"] },
+  "connect.caption.file": { proto: inConnect("ProjectSettings/ProjectVersion.txt"), compare: ["type", "color"] },
+  "connect.candidate": { proto: inConnect("SpaceMiner", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "connect.candidate.mark": { proto: { ...inConnect("SpaceMiner", 3), child: 0 }, compare: ["type", "color"] },
+  "connect.candidate.name": { proto: inConnect("SpaceMiner"), compare: ["pos", "type", "color"] },
+  "connect.candidate.path": { proto: inConnect("G:/Projects/SpaceMiner"), compare: ["type", "color"] },
+  "connect.candidate.badge": { proto: inConnect("✓ Unity project"), compare: ["pos", "type", "color"] },
+  "connect.candidate.meta": { proto: inConnect("Unity 6000.0.32f1 · URP 17"), compare: ["type", "color"] },
+  "connect.candidate.off": { proto: inConnect("Blender_Exports", 3), compare: ["pos", "fill", "edge"] },
+  "connect.candidate.off.name": { proto: inConnect("Blender_Exports"), compare: ["type", "color"] },
+  "connect.candidate.off.badge": { proto: inConnect("✕ not a project"), compare: ["type", "color"] },
+  "connect.browse": { proto: inConnect("⌕ Browse elsewhere…"), compare: ["pos", "type", "color"] },
+};
+const connectConfirm = {
+  ...wizard("step 2 / 2 · confirm"),
+  "connect.lead": { proto: inConnect("Project detected — confirm where exports land."), compare: ["pos", "type", "color"] },
+  "connect.found": { proto: inConnect("SpaceMiner", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "connect.found.mark": { proto: { ...inConnect("SpaceMiner", 3), child: 0 }, compare: ["box", "fill", "edge"] },
+  "connect.found.name": { proto: inConnect("SpaceMiner"), compare: ["type", "color"] },
+  "connect.found.path": { proto: inConnect("G:/Projects/SpaceMiner"), compare: ["type", "color"] },
+  "connect.detail": { proto: inConnect("Editor", 2), compare: ["box", "pos", "space"] },
+  "connect.detail.key": { proto: inConnect("Editor"), compare: ["type", "color"] },
+  "connect.detail.value": { proto: inConnect("Unity 6000.0.32f1 — ProjectVersion.txt"), compare: ["type", "color"] },
+  "connect.dest.heading": { proto: inConnect("DESTINATION FOLDER"), compare: ["pos", "type", "color"] },
+  "connect.dest.on": { proto: inConnect("Assets/Imported", 1), compare: ["pos", ...control] },
+  "connect.dest": { proto: inConnect("Assets/ThirdParty", 1), compare: control },
+  "connect.dest.prefix": { proto: { css: `${CONNECT} input`, up: 1, child: 0 }, compare: ["pos", "type", "color"] },
+  "connect.dest.field": { proto: { css: `${CONNECT} input` }, compare: ["pos", ...control] },
+  "connect.back": { proto: inConnect("← Back"), compare: ["pos", ...control] },
+  "connect.go": { proto: inConnect("Connect project →"), compare: ["pos", ...control] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -576,4 +624,6 @@ export const ANCHORS = {
   unity,
   traits,
   settings,
+  connect,
+  "connect+confirm": connectConfirm,
 };

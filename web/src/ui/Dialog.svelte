@@ -21,6 +21,11 @@
    * its own heading and close button; `title` is then the dialog's accessible name, and focus
    * starts on the panel itself unless something is marked `data-autofocus`.
    *
+   * `head` replaces the title bar with the caller's own (a `DialogHead` — the Connect wizard's,
+   * with its mark and step): it is handed the id its title must carry, so the dialog stays
+   * labelled by it, and a `close` that does what the built-in ✕ does. `wizard` is that dialog's
+   * size: 540 px of content inside 22 px of padding and the hairline (the prototype's box).
+   *
    * `keys` are bound in the dialog's own keymap scope for as long as it is open (Quick Look's
    * Space and ← →): a handler that returns `false` leaves the key to whatever has focus.
    * `scrimAttrs` and `panelAttrs` reach the scrim and the panel (the contract gate marks them).
@@ -38,11 +43,12 @@
     onclose,
     children,
     footer,
+    head,
   }: {
     open?: boolean;
     title: string;
     description?: string;
-    size?: "sm" | "md" | "wide";
+    size?: "sm" | "md" | "wide" | "wizard";
     bare?: boolean;
     dismissable?: boolean;
     keys?: Record<string, KeyHandler>;
@@ -51,6 +57,7 @@
     onclose?: () => void;
     children?: Snippet;
     footer?: Snippet;
+    head?: Snippet<[{ titleId: string; close: () => void }]>;
   } = $props();
 
   const uid = $props.id();
@@ -108,10 +115,14 @@
       {#if bare}
         {@render children?.()}
       {:else}
-        <header class="head">
-          <h2 id="{uid}-title" class="title">{title}</h2>
-          {#if dismissable}<IconButton icon="action-clear" label="Close" onclick={close} />{/if}
-        </header>
+        {#if head}
+          {@render head({ titleId: `${uid}-title`, close })}
+        {:else}
+          <header class="head">
+            <h2 id="{uid}-title" class="title">{title}</h2>
+            {#if dismissable}<IconButton icon="action-clear" label="Close" onclick={close} />{/if}
+          </header>
+        {/if}
         <div class="body">
           {#if description}<p id="{uid}-desc" class="desc">{description}</p>{/if}
           {@render children?.()}
@@ -164,6 +175,12 @@
   }
 
   .md {
+    width: var(--dialog-w-md);
+    padding: var(--space-22);
+  }
+
+  .wizard {
+    box-sizing: content-box;
     width: var(--dialog-w-md);
     padding: var(--space-22);
   }

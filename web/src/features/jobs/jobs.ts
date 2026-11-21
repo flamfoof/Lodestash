@@ -1,7 +1,7 @@
 // What the jobs tray says about a job (UI-SPEC §18; DESIGN-GUIDELINES §7 "Jobs / progress") —
 // pure, so every state's wording is tested without a browser.
 
-import type { JobRow, Jobs } from "../../api/generated";
+import type { ExportResult, JobRow, Jobs } from "../../api/generated";
 
 /** AI work is arcane; ingest, I/O and import are gold (DESIGN-GUIDELINES §7). */
 export const jobTone = (job: Pick<JobRow, "kind">): "arcane" | "gold" => (["identify", "appraise", "write_tags", "embed"].includes(job.kind) ? "arcane" : "gold");
@@ -58,4 +58,21 @@ export function headline(active: readonly JobRow[]): string {
  */
 export function unseen(jobs: Pick<Jobs, "recent">, sinceSeconds: number): JobRow[] {
   return jobs.recent.filter((j) => typeof j.finished_at === "number" && j.finished_at >= sinceSeconds);
+}
+
+/**
+ * What an export did, as its toast says it (UI-SPEC §16.2): the files written, then — apart,
+ * because their fixes differ (ENGINE-API §2 `export_asset`) — the picks still inside a
+ * `.unitypackage` (extract the pack first) and those whose file could not be reached (bring the
+ * drive back). `skipped` when anything was.
+ */
+export function exportLine(result: Pick<ExportResult, "written" | "in_pack" | "unreachable" | "dest_path" | "dependencies_added">): { line: string; skipped: boolean } {
+  const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+  const deps = result.dependencies_added ? ` (${result.dependencies_added} pulled in as dependencies)` : "";
+  const skips = [
+    result.in_pack ? `${result.in_pack} still inside a pack — extract it first` : "",
+    result.unreachable ? `${result.unreachable} could not be reached — is its drive connected?` : "",
+  ].filter(Boolean);
+  const head = `Exported ${files(result.written)}${deps} to ${result.dest_path}`;
+  return { line: skips.length ? `${head} · skipped ${skips.join(" · ")}` : head, skipped: skips.length > 0 };
 }

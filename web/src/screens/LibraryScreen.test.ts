@@ -339,6 +339,21 @@ describe("LibraryScreen — the ⚑ filters and the active-filter bar", () => {
     expect(bar()).toBeNull();
   });
 
+  it("APPRAISAL's chip asks for the failed assets; the bar lists it, amber with its !, and its ✕ turns it off", () => {
+    const { onfilterschange } = render();
+    openFilters();
+    const failed = () => [...popover()!.querySelectorAll<HTMLButtonElement>('[aria-label="Appraisal"] button')][0];
+    expect([failed().textContent?.trim(), failed().getAttribute("aria-pressed")]).toEqual(["!stage failed", "false"]);
+    failed().click();
+    expect(onfilterschange).toHaveBeenLastCalledWith({ traits: [], tris: [], sizes: [], failed: true });
+    unmount(app!);
+    const next = render({ filters: { traits: [], tris: [], sizes: [], failed: true } });
+    expect(filtersButton().textContent).toContain("1");
+    expect(tokens().map((t) => [t.dataset.axis, t.textContent?.trim()])).toEqual([["failed", "! stage failed"]]);
+    remove("failed");
+    expect(next.onfilterschange).toHaveBeenLastCalledWith({ traits: [], tris: [], sizes: [], failed: false });
+  });
+
   it("filters compose across groups, and Clear all hands back the empty set", () => {
     const { onfilterschange } = render({ filters: { traits: ["rock"], tris: ["le1k"], sizes: [] } });
     expect(filtersButton().textContent).toContain("2");

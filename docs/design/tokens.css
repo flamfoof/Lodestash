@@ -392,6 +392,7 @@
   --field-h-bar: 22px;
   --field-h-dense: 24px;
   --field-h-head: 30px;
+  --field-h-form: 26px; /* the Connect wizard's destination field */
   --token-label-max-w: 180px; /* an active-filter chip's label before it is cut (UI-SPEC §2 item 7) */
   /* A chosen size-filter chip is tinted with its tier's colour at 15 %. The prototype derives the
      tint at run time (colour + "26") and only ever draws M chosen, so S and XL have no instance. */

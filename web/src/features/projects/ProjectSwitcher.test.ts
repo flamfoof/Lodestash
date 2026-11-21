@@ -90,11 +90,47 @@ describe("ProjectSwitcher", () => {
     expect(panel()!.textContent).toContain("No project is connected yet.");
   });
 
-  it("Connect is disabled with its reason while the wizard does not exist — said in words, not only a tooltip", () => {
-    render({ connectBlocked: "The Connect wizard is not rebuilt yet (v2 plan P7)" });
+  it("Connect, when something blocks it, is disabled with its reason — said in words, not only a tooltip", () => {
+    render({ connectBlocked: "Connecting a project is not available here" });
     const connect = [...panel()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Connect Unity project…"))!;
-    expect([connect.disabled, connect.title]).toEqual([true, "The Connect wizard is not rebuilt yet (v2 plan P7)"]);
-    expect(panel()!.textContent).toContain("The Connect wizard is not rebuilt yet");
+    expect([connect.disabled, connect.title]).toEqual([true, "Connecting a project is not available here"]);
+    expect(panel()!.textContent).toContain("Connecting a project is not available here");
+  });
+
+  it("RECENT EXPORTS lists the active project's runs with ↩ undo — an intent — and is not drawn while there are none", () => {
+    render();
+    expect(panel()!.querySelector("[data-project-history]")).toBeNull();
+    expect(panel()!.textContent).not.toContain("RECENT EXPORTS");
+    unmount(app!);
+    const onundo = vi.fn();
+    const now = Date.now() / 1000;
+    const history = [
+      { batch_id: "b2", project_id: 1, project_name: "MyRPG", dest: "Assets/Imported", file_count: 3, imported_at: now - 120 },
+      { batch_id: "b1", project_id: 1, project_name: "MyRPG", dest: "", file_count: 1, imported_at: now - 7200 },
+    ];
+    render({ history, historyFor: "MyRPG", undoing: ["b1"], onundo });
+    expect(panel()!.textContent).toContain("RECENT EXPORTS · MyRPG");
+    const rows = [...panel()!.querySelectorAll<HTMLElement>("[data-batch]")];
+    expect(rows.map((r) => [r.querySelector(".label")?.textContent, r.querySelector(".when")?.textContent])).toEqual([
+      ["3 files → Assets/Imported", "2 min ago"],
+      ["1 file → MyRPG", "2 h ago"],
+    ]);
+    const undos = rows.map((r) => r.querySelector<HTMLButtonElement>("button")!);
+    expect(undos.map((b) => [b.getAttribute("aria-label"), b.disabled])).toEqual([
+      ["Undo the import of 3 files into MyRPG", false],
+      ["Undo the import of 1 file into MyRPG", true],
+    ]);
+    undos[0].click();
+    expect(onundo.mock.calls.map(([b]) => b.batch_id)).toEqual(["b2"]);
+  });
+
+  it("Connect opens the wizard when nothing blocks it", () => {
+    const onconnect = vi.fn();
+    render({ onconnect });
+    const connect = [...panel()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Connect Unity project…"))!;
+    expect(connect.disabled).toBe(false);
+    connect.click();
+    expect(onconnect).toHaveBeenCalledTimes(1);
   });
 
   it("an editor is named by its release; without a version it is the engine alone", () => {

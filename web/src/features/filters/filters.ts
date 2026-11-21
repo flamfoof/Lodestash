@@ -1,9 +1,10 @@
 // The ⚑ content filter (UI-SPEC §2 item 3, FEATURES §1.4, DESIGN-GUIDELINES §7): three
-// multi-select groups — trait, triangles, file size — that compose on top of the search box, the
+// multi-select groups — trait, triangles, file size — and one toggle, APPRAISAL's "stage failed"
+// (only assets an appraisal stage failed on, ADR-0028), that compose on top of the search box, the
 // type tabs and the sidebar facets.
 //
 // Everything here is pure. In the app the filter travels with the request (`query_assets`: `tags`,
-// `tri_buckets`, `sizes`) and the engine answers it; `passes` is the same predicate for the
+// `tri_buckets`, `sizes`, `failed`) and the engine answers it; `passes` is the same predicate for the
 // specimen pages and the tests, which have no engine. The filter set itself is a value the screen
 // is handed and reports changes to — never state kept here.
 
@@ -29,9 +30,12 @@ export interface LibraryFilters {
   readonly traits: readonly string[];
   readonly tris: readonly TriBucket[];
   readonly sizes: readonly Tier[];
+  /** Only assets an appraisal stage failed on (`AssetSummary.failed_stages`). Absent is off. */
+  readonly failed?: boolean;
 }
 
-export type FilterGroup = keyof LibraryFilters;
+/** The multi-select groups (the toggle, `failed`, is set directly). */
+export type FilterGroup = "traits" | "tris" | "sizes";
 
 export const NO_FILTERS: LibraryFilters = Object.freeze({ traits: [], tris: [], sizes: [] });
 
@@ -43,7 +47,7 @@ export function toggleFilter<G extends FilterGroup>(filters: LibraryFilters, gro
 }
 
 /** How many values are chosen — the count on the ⚑ button. */
-export const filterCount = (filters: LibraryFilters): number => filters.traits.length + filters.tris.length + filters.sizes.length;
+export const filterCount = (filters: LibraryFilters): number => filters.traits.length + filters.tris.length + filters.sizes.length + (filters.failed ? 1 : 0);
 
 /** The bucket a triangle count falls in; null when the count is not known (DATA-MODEL §14: unknown is not zero). */
 export function triBucket(tris: number | null | undefined): TriBucket | null {
@@ -58,6 +62,7 @@ export function triBucket(tris: number | null | undefined): TriBucket | null {
  * image, a model not measured yet — does not pass.
  */
 export function passes(asset: AssetSummary, filters: LibraryFilters, thresholds: SizeThresholds): boolean {
+  if (filters.failed && !asset.failed_stages?.length) return false;
   if (filters.traits.length > 0 && !asset.tags.some((tag) => filters.traits.includes(tag.value))) return false;
   if (filters.sizes.length > 0 && !filters.sizes.includes(sizeTier(asset.size_bytes, thresholds))) return false;
   if (filters.tris.length > 0) {

@@ -16,7 +16,10 @@
    * - `nothing` — the same for a list a search narrowed to nothing ("No traits match."): 11 px;
    * - `warning` — a note that asks for attention (missing links are skipped on export);
    * - `caption` — a line laid over a picture, on a backdrop that keeps it legible ("low-res
-   *   pre-render · orbit viewport in app"): 10 px, dim.
+   *   pre-render · orbit viewport in app"): 10 px, dim;
+   * - `lead` — the sentence that opens a dialog's step ("Pick the project folder — …"): 12 px,
+   *   muted, a block;
+   * - `code` — a file name or path inside running text: mono, in the text colour, at its line's size.
    * `center` centres a block variant in its container (a caption under a full-width button).
    */
   let {
@@ -25,7 +28,7 @@
     children,
     ...rest
   }: HTMLAttributes<HTMLSpanElement> & {
-    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "empty" | "nothing" | "warning" | "caption";
+    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "empty" | "nothing" | "warning" | "caption" | "lead" | "code";
     center?: boolean;
     children: Snippet;
   } = $props();
@@ -99,6 +102,17 @@
   .warning {
     font-size: var(--fs-10);
     color: var(--ls-warning);
+  }
+
+  .lead {
+    display: block;
+    font-size: var(--fs-12);
+    color: var(--ls-text-muted);
+  }
+
+  .code {
+    font-family: var(--ff-mono);
+    color: var(--ls-text);
   }
 
   .caption {

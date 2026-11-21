@@ -44,6 +44,16 @@ describe("queryArgs — the view's state as query_assets' input", () => {
     });
   });
 
+  it("APPRAISAL's toggle is `failed=true`; off, it is not on the wire at all", async () => {
+    expect(queryArgs({ ...NOTHING, filters: { traits: [], tris: [], sizes: [], failed: true } })).toEqual({ failed: true });
+    expect(queryArgs({ ...NOTHING, filters: { traits: [], tris: [], sizes: [], failed: false } })).toEqual({});
+    const net = new FakeFetch();
+    net.respond = () => ({ json: { assets: [], total: 0, next_cursor: null }, gen: 1 });
+    const reads = libraryResources(createClient({ fetch: net.fetch }));
+    await new QueryCache().fetch(reads.page({ ...queryArgs({ ...NOTHING, filters: { traits: [], tris: [], sizes: [], failed: true } }), limit: 50 }));
+    expect(net.sent[0].url).toBe("/v1/library/assets?failed=true&limit=50");
+  });
+
   it("asks for models by the enum's code, underscore and all", () => {
     expect(queryArgs({ ...NOTHING, category: "model" }).media_types).toEqual(["model_3d"]);
     expect(queryArgs({ ...NOTHING, category: "sound" }).media_types).toEqual(["audio"]);

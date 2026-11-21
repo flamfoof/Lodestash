@@ -1,6 +1,8 @@
 <script lang="ts">
   import { ApiError } from "../api/client";
-  import { frameMutations } from "../data/frame";
+  import type { ExportResult } from "../api/generated";
+  import { frameMutations, frameResources } from "../data/frame";
+  import { exportLine, isActive } from "../features/jobs/jobs";
   import { firstPage, libraryMutations, libraryResources, nextPage, pageCount, pageFor, prevPage, queryArgs, tagFacet, type PageState } from "../data/library";
   import { useResource } from "../data/query.svelte";
   import { stableKey } from "../data/resources";
@@ -395,6 +397,8 @@
   /**
    * Export to folder… (UI-SPEC §16.2): the native folder dialog is the confirmation, so nothing is
    * asked twice; the copy is a job. Where the app has no window to show a dialog on, it says so.
+   * The job is followed in `list_jobs`; once it is done its result (`get_job_status`) is a second
+   * toast — what was written, and the two kinds of skip apart (`exportLine`).
    */
   async function exportTo(ids: readonly number[]) {
     let dest: string | null | undefined;
@@ -406,7 +410,35 @@
     if (!dest) return; // cancelled
     const dest_path = dest;
     const done = await attempt(() => mutations.run(jobs.exportTo, { asset_ids: [...ids], dest_path, with_dependencies: true }));
-    if (done) toasts.show(`Exporting ${named(ids)} to ${dest_path}`);
+    if (!done) return;
+    toasts.show(`Exporting ${named(ids)} to ${dest_path}`);
+    exporting = [...exporting, done.data.job_id];
+  }
+
+  /** Exports started here whose result is still to be said. */
+  let exporting = $state<string[]>([]);
+  const jobRows = useResource(cache, () => (exporting.length > 0 ? frameResources(client).jobs() : null));
+  $effect(() => {
+    const rows = jobRows.data;
+    if (!rows) return;
+    for (const job of [...rows.active, ...rows.recent]) {
+      if (!exporting.includes(job.job_id) || isActive(job)) continue;
+      exporting = exporting.filter((id) => id !== job.job_id);
+      if (job.state === "error") toasts.show(`The export failed: ${job.error ?? "the app did not say why"}`, { tone: "danger" });
+      else if (job.state === "done") void sayExported(job.job_id);
+    }
+  });
+
+  async function sayExported(job_id: string) {
+    try {
+      const result = (await client.call("get_job_status", { job_id }, { signal: new AbortController().signal })).data.result as ExportResult | null | undefined;
+      if (!result) return;
+      const said = exportLine(result);
+      toasts.show(said.line, { tone: said.skipped ? "warning" : "success" });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      services.report(e);
+    }
   }
 
   /** A link that leaves the app: opened by the app in the person's browser, never by this window. */

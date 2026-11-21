@@ -2,7 +2,7 @@
   /**
    * Which axis a constraint is on, as a colour: `gold` the search query and ★; a media type's or a
    * status's own token; `violet` triangles; a size tier's (`S` `M` `L` `XL`); `neutral` a library,
-   * a pack, a collection or a trait.
+   * a pack, a collection or a trait; `warning` the assets an appraisal stage failed on.
    */
   export type TokenTone =
     | "gold"
@@ -18,7 +18,8 @@
     | "S"
     | "M"
     | "L"
-    | "XL";
+    | "XL"
+    | "warning";
 </script>
 
 <script lang="ts">
@@ -133,6 +134,10 @@
 
   .XL {
     --tone: var(--ls-danger);
+  }
+
+  .warning {
+    --tone: var(--ls-warning);
   }
 
   .diamond {
