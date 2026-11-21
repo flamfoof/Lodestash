@@ -284,7 +284,7 @@ each, the first one first.
   relative path, which on Windows reads `…\moved\sub/pine.png`. One composer joins by component.
   Test: a nested file's `asset_detail.abs_path` holds only the platform's separator, and Delete
   still accepts the path the detail showed
-- **`retarget_preview` reads a whole archive on the request thread.** The read moves to a worker;
+- [x] **`retarget_preview` reads a whole archive on the request thread.** The read moves to a worker;
   the request waits a bounded time and answers `busy` ("still reading — ask again") if it is not
   done; the finished read is kept (by path, size, mtime) so asking again answers. Shape unchanged.
   Test: with a zero wait the first answer is `503 busy`, a later one the count
@@ -304,6 +304,19 @@ each, the first one first.
 - [ ] Commit `docs: P8 engine half — as built`
 
 ## As built
+
+### Task 9, second defect — `retarget_preview` off the request thread (2026-11-21)
+
+The manifest read moved to a worker (`ops::bridge::ManifestReads`): one read per file, keyed by
+path, size and mtime, the last eight kept; the request waits at most two seconds and answers
+`busy` otherwise. **Done differently from the plan:** `busy` is `429`, not the `503` the plan's
+test line said — `busy` is the engine's existing code for "not done, ask again", and ENGINE-API §4
+maps it to 429 for every operation; a new code for one read was not worth it. **The test could not
+be run against the old code:** the read was a direct `read_manifest` call with no seam to hold it
+open, and a real archive slow enough to measure would be a test of the disk. The test
+(`ops::tests::a_retarget_preview_does_not_hold_the_request_while_the_archive_is_read`) injects a
+reader that waits for the test's word, so "still reading" is a fact: zero wait answers `busy` at
+once, twice, and after the release the count — from one read.
 
 ### The card's failure marker, the failed filter, and "nothing to draw" (2026-11-21)
 

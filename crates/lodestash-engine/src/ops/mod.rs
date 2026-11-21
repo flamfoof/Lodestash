@@ -87,6 +87,10 @@ pub(crate) struct Agents {
     models_dir: Mutex<Option<std::path::PathBuf>>,
     /// The loopback port the API adapter bound; `0` while none has.
     bridge_port: std::sync::atomic::AtomicU32,
+    /// Candidate archives' manifests, read off the request thread (`retarget_preview`).
+    manifests: bridge::ManifestReads,
+    /// How long `retarget_preview` waits for one; a test shortens it.
+    manifest_wait: Mutex<std::time::Duration>,
 }
 
 /// What only a desktop shell can do for the person at the machine (v2 spec §6 "System
@@ -129,6 +133,8 @@ impl Agents {
             unity_roots: Mutex::new(None),
             models_dir: Mutex::new(None),
             bridge_port: std::sync::atomic::AtomicU32::new(0),
+            manifests: Default::default(),
+            manifest_wait: Mutex::new(bridge::MANIFEST_WAIT),
         }
     }
 }

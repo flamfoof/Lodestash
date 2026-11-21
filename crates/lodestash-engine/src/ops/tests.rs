@@ -960,3 +960,71 @@ fn a_failed_job_is_error_on_the_wire() {
     assert_eq!(body["error"], "the source folder is gone");
     assert_eq!(body["kind"], "import");
 }
+
+/// Task 9 (v2 P8): `retarget_preview` read a whole candidate archive on the request's thread — a
+/// multi-GB pack held the request for as long as the read took. The read runs on a worker; the
+/// request waits a bounded time and answers `busy` while it is not done, and the finished read is
+/// kept, so asking again answers the count. The reader here waits for the test's word, so "not
+/// done yet" is a fact, not a race.
+#[test]
+fn a_retarget_preview_does_not_hold_the_request_while_the_archive_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let pack_path = dir.path().join("Stones.unitypackage");
+    let mut package_id = 0;
+    let (engine, _) = engine_over(dir.path(), |c| {
+        let src = c
+            .upsert_import_source("Packs", &dir.path().to_string_lossy(), "folder")
+            .unwrap();
+        package_id = c
+            .upsert_package(src, &pack_path.to_string_lossy(), "Stones", None, None)
+            .unwrap();
+        c.record_package_entries(
+            package_id,
+            &[("a", "Assets/A.png"), ("b", "Assets/B.png")].map(|(guid, path)| {
+                lodestash_core::catalog::PackageEntryRecord {
+                    guid: guid.repeat(32),
+                    pathname: Some(path.into()),
+                    tar_offset: None,
+                    size_bytes: None,
+                }
+            }),
+        )
+        .unwrap();
+    });
+    let candidate = dir.path().join("Moved.unitypackage");
+    std::fs::write(&candidate, b"stands in for a large archive").unwrap();
+    let (release, gate) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(gate);
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = reads.clone();
+    engine.set_manifest_reader(Arc::new(move |_: &Path| {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        gate.lock().unwrap().recv().ok();
+        Ok(vec!["a".repeat(32), "c".repeat(32)])
+    }));
+    engine.set_manifest_wait(Duration::ZERO);
+    let args = || RetargetArgs {
+        package_id,
+        path: candidate.to_string_lossy().into_owned(),
+    };
+
+    let started = Instant::now();
+    let busy = engine.retarget_preview(args()).expect_err("still reading");
+    assert_eq!(busy.code, "busy", "{busy:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "the request waited for the read"
+    );
+    let again = engine.retarget_preview(args()).expect_err("still reading");
+    assert_eq!(again.code, "busy");
+
+    release.send(()).unwrap();
+    engine.set_manifest_wait(Duration::from_secs(4));
+    let count = engine.retarget_preview(args()).expect("the read finished");
+    assert_eq!((count.matched, count.total), (1, 2));
+    assert_eq!(
+        reads.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "the archive was read once, for all three requests"
+    );
+}
