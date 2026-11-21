@@ -1,4 +1,13 @@
-# Handoff — picking up Lodestash
+# Handoff — the v1 build (archive)
+
+> **Archived 2026-11-21.** This is the pre-rewrite handoff (last updated 2026-08-12), kept whole
+> because code comments cite its sections — `HANDOFF §3`, `§5`, `§6`, `§7 item A` mean the
+> sections below, numbered as they were. It describes the v1 app: the Tauri commands, the
+> `lodestash://` scheme, `crates/lodestash-desktop/ui`, `lodestash-app` and `lodestash-desktop
+> --mcp`, all of which v2 deleted. **For the current state of play start at
+> [`HANDOFF.md`](HANDOFF.md).** What still holds from here — the settled decisions of §3, the
+> verification standard of §5, the ONNX Runtime and environment traps of §4 and §6 — is linked
+> from there; anything else, check against the code before trusting it.
 
 > **2026-09-10 planning handoff:** [MCP-ASSET-ANALYSIS](MCP-ASSET-ANALYSIS.md) and its linked
 > implementation plan cover library/search selection, evidence and file access, surgical Unity

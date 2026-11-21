@@ -1,7 +1,12 @@
 # Handoff prompt — paste this at the start of the next session
 
+> **Superseded for v2 (2026-11-21).** This prompt describes the v1 app (2026-08) — the Tauri
+> commands, `crates/lodestash-desktop/ui`, `KANBAN-SVELTE.md`. On `rewrite/v2` start at
+> [`HANDOFF.md`](HANDOFF.md) instead. The links below that said `HANDOFF.md` §1.9 / §6 now point
+> at the archived v1 handoff, [`HANDOFF-V1.md`](HANDOFF-V1.md).
+
 > Copy this whole file into the first message of the session (or point the agent at it).
-> It is the fast path into [`HANDOFF.md`](HANDOFF.md) §1.9 + the board. The design docs still
+> It is the fast path into [`HANDOFF-V1.md`](HANDOFF-V1.md) §1.9 + the board. The design docs still
 > win on any question of what the software *should* do — this file only says where things are.
 
 ---
@@ -11,7 +16,7 @@ catalogues Unity game assets (3D/audio/image) — Rust core + a Tauri 2 / Svelte
 
 **Start here, in order:**
 
-1. Read [`docs/HANDOFF.md`](HANDOFF.md) **§1.9** (current handoff, 2026-08-12) — what shipped,
+1. Read [`docs/HANDOFF-V1.md`](HANDOFF-V1.md) **§1.9** (current handoff, 2026-08-12) — what shipped,
    what's left, the traps. Then `docs/KANBAN-SVELTE.md` (the living board — the 🟡/🔴/⚪/🔵 lanes
    are the backlog) and [`CLAUDE.md`](../CLAUDE.md) (the design-conformance rule — docs are the
    source of truth; any divergence gets written back into the doc in the same change).
@@ -51,7 +56,7 @@ catalogues Unity game assets (3D/audio/image) — Rust core + a Tauri 2 / Svelte
 5. **Doc drift** — the 🟠 row in KANBAN-SVELTE (DESIGN-GUIDELINES §5, ALIGNMENT-AUDIT, ROADMAP,
    MILESTONES, PACK-DIRECTORY-NAV §1, USER-GUIDE).
 
-**Traps (abridged — full list in HANDOFF §1.9/§6):**
+**Traps (abridged — full list in HANDOFF-V1 §1.9/§6):**
 
 - `cargo build -p lodestash-desktop` before e2e (the harness mtime-guards stale binaries).
 - The harness polls + dismisses the onboarding panel each run; a new overlay must do the same.
