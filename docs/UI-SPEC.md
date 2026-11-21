@@ -956,6 +956,21 @@ with a **Copy** button for the session token (the manual-paste flow of ENGINE-AP
 "Not listening" when the server couldn't start. The project/bridge status row and the two toggles
 arrive with project registration (ENGINE-API §5).
 
+*(v2 web UI, 2026-11-21 — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md).)* Built as one
+column: WATCHED SOURCES (rows on `list_sources`; the watch switch; exclusions listed, added and
+removed; Rescan; Relink… on an unavailable source — the folder dialog, then `relink_preview`'s
+count before `relink_source`; + Add source → the folder dialog → `add_source`), IDENTIFY PROFILE
+(the device, each model with Download — refused, and said, on a profile with no models folder —
+and Remove models…, auto-identify), ON-SCREEN QUALITY, FILE-SIZE LABELS (four MB fields, Reset
+defaults), CLOUD TAGGING (cloud tagging on/off; **Allow image bytes to leave this machine**, off
+by default — ADR-0020; the endpoint, model, write-only key and per-run cap with the presets;
+where the endpoint is, said before **Test**), STORAGE (§11.6: the preview cache and Clear, auto-purge,
+keep every extracted pack, the workspace's reclaimable size and Reclaim…, each cached pack),
+ENGINE BRIDGE (`bridge_status`, **Confirm before Remove**, the first-run screen, agents may receive
+bytes), AGENT REQUESTS (§11.6b's waiting jobs with Approve / Deny), RECENT IMPORTS AND EXPORTS
+with ↩ Undo (asks first). Not built: the GPU tiers, the size track, the MCP per-tool allow-list,
+the preview-cache cap slider.
+
 ---
 
 ## 12. Stub screens

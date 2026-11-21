@@ -7,9 +7,10 @@
    * a toggle (✦ teaching / ⏸ paused, ✎ style), an action on a card (⌕ find tagged), an offer
    * (+ rock · 3). Tones:
    * - `off` — muted on the strong hairline; `on` — gold-bright on a gold hairline (the chosen one);
-   * - `arcane` — the identifier's colour (teaching; a tag to promote); `dim` — paused.
+   * - `arcane` — the identifier's colour (teaching; a tag to promote); `dim` — paused;
+   * - `quiet` / `caution` — a disclosure on the faint hairline, dim or amber (a source's exclusions).
    * Sizes: `sm` 10 px type (a card's actions), `md` 11 px (a choice), `lg` 11 px with more room (an
-   * offer). `pressed` makes it a toggle (`aria-pressed`) — state is said, not only coloured.
+   * offer), `action` 11 px wide (a card's head action), `chip` 10 px with a gap (a disclosure). `pressed` makes it a toggle (`aria-pressed`) — state is said, not only coloured.
    */
   let {
     tone = "off",
@@ -18,8 +19,8 @@
     children,
     ...rest
   }: HTMLButtonAttributes & {
-    tone?: "off" | "on" | "arcane" | "dim";
-    size?: "sm" | "md" | "lg";
+    tone?: "off" | "on" | "arcane" | "dim" | "quiet" | "caution";
+    size?: "sm" | "md" | "lg" | "action" | "chip";
     pressed?: boolean;
     children: Snippet;
   } = $props();
@@ -54,6 +55,27 @@
   .lg {
     padding: var(--space-3) var(--space-12);
     font-size: var(--fs-11);
+  }
+
+  .action {
+    padding: var(--space-2) var(--space-12);
+    font-size: var(--fs-11);
+  }
+
+  .chip {
+    gap: var(--space-5);
+    padding: var(--space-3) var(--space-9);
+    font-size: var(--fs-10);
+  }
+
+  .quiet,
+  .caution {
+    color: var(--ls-text-dim);
+    border-color: var(--ls-border);
+  }
+
+  .caution {
+    color: var(--ls-warning);
   }
 
   .off:hover:not(:disabled) {

@@ -524,6 +524,31 @@ const traits = {
   "traits.promote.tag": { proto: inTraits("rock · 3", 1), compare: ["pos", ...control] },
 };
 
+// Settings, at the top of its scroll: the head, the 760 px column, WATCHED SOURCES with its rows
+// (dot, name, path, meta, the exclusions chip, the watch switch), and where the next card starts.
+// The first row carries the positions; its chip is the cache's ("1 excluded"), so the chip's look
+// is measured on the second row's ("exclusions").
+const SETTINGS = '[data-screen-label="Settings"]';
+const SETTINGS_LINE = "Sources, the identify profile matched to your hardware, storage caps, and the live engine bridge.";
+const inSettings = (text, up = 0) => ({ text, within: SETTINGS, ...(up ? { up } : {}) });
+const firstSource = (up, extra = {}) => ({ ...inSettings("Unity Asset Store cache", up), ...extra });
+const settings = {
+  ...head(SETTINGS, "Settings", SETTINGS_LINE),
+  "settings.body": { proto: { css: `${SETTINGS} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "settings.card": { proto: inSettings("WATCHED SOURCES", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "settings.card.heading": { proto: inSettings("WATCHED SOURCES"), compare: ["pos", "type", "color"] },
+  "settings.add": { proto: inSettings("+ Add source"), compare: ["pos", ...control] },
+  "settings.source": { proto: firstSource(4), compare: ["box", "pos", "fill", "edge"] },
+  "settings.source.main": { proto: firstSource(3), compare: ["space"] },
+  "settings.source.dot": { proto: firstSource(3, { child: 0 }), compare: ["box", "pos"] },
+  "settings.source.name": { proto: inSettings("Unity Asset Store cache"), compare: ["pos", "type", "color"] },
+  "settings.source.path": { proto: inSettings("C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x"), compare: ["type", "color"] },
+  "settings.source.meta": { proto: inSettings("3 packs · auto-detected"), compare: ["type", "color"] },
+  "settings.source.excludes": { proto: { css: `${SETTINGS} [title="Per-source blacklist"]`, nth: 1 }, compare: control },
+  "settings.source.switch": { proto: firstSource(3, { child: 4 }), compare: ["box", "pos", "fill"] },
+  "settings.card.second": { proto: inSettings("IDENTIFY PROFILE", 1), compare: ["pos"] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -550,4 +575,5 @@ export const ANCHORS = {
   packages,
   unity,
   traits,
+  settings,
 };

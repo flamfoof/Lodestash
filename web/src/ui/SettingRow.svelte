@@ -11,6 +11,8 @@
     title,
     line,
     titleId,
+    dot,
+    mono = false,
     lead,
     extra,
     control,
@@ -20,21 +22,26 @@
     title: string;
     line?: string;
     titleId?: string;
+    /** A state dot before the text, in a CSS colour (a source: available, paused, unavailable). */
+    dot?: string;
+    /** The line is a path: mono. */
+    mono?: boolean;
     lead?: Snippet;
     extra?: Snippet;
     control?: Snippet;
     /** Under the row, inside its box (an expanded panel). */
     below?: Snippet;
-    attrs?: Partial<Record<"row" | "title" | "line", string | undefined>>;
+    attrs?: Partial<Record<"row" | "main" | "dot" | "title" | "line", string | undefined>>;
   } = $props();
 </script>
 
 <div class="setting" data-anchor={attrs.row}>
-  <div class="main">
+  <div class="main" data-anchor={attrs.main}>
+    {#if dot}<span class="dot" style:--dot={dot} data-anchor={attrs.dot}></span>{/if}
     {@render lead?.()}
     <div class="text">
-      <div class="title" id={titleId} data-anchor={attrs.title}>{title}</div>
-      {#if line}<div class="line" data-anchor={attrs.line}>{line}</div>{/if}
+      <div class="title" id={titleId}><span data-anchor={attrs.title}>{title}</span></div>
+      {#if line}<div class="line" class:mono><span data-anchor={attrs.line}>{line}</span></div>{/if}
     </div>
     {@render extra?.()}
     {@render control?.()}
@@ -70,5 +77,20 @@
   .line {
     font-size: var(--fs-10);
     color: var(--ls-text-dim);
+  }
+
+  .mono {
+    font-family: var(--ff-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dot {
+    flex: none;
+    width: var(--state-dot);
+    height: var(--state-dot);
+    background: var(--dot);
+    border-radius: var(--r-pill);
   }
 </style>

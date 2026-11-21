@@ -100,6 +100,7 @@ const PAGES = [
   screen("packages", "#packages", "packages"),
   screen("unity", "#unity", "unity"),
   screen("traits", "#traits", "traits"),
+  screen("settings", "#settings", "settings"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */

@@ -5,6 +5,7 @@ import DuplicatesSpecimen from "./DuplicatesSpecimen.svelte";
 import Gallery from "./Gallery.svelte";
 import LibrarySpecimen from "./LibrarySpecimen.svelte";
 import PackagesSpecimen from "./PackagesSpecimen.svelte";
+import SettingsSpecimen from "./SettingsSpecimen.svelte";
 import ShellSpecimen from "./ShellSpecimen.svelte";
 import StatsSpecimen from "./StatsSpecimen.svelte";
 import TraitsSpecimen from "./TraitsSpecimen.svelte";
@@ -77,6 +78,8 @@ function page() {
   // contract state `traits`: the prototype's vocabulary; and the Mapping tab (not in the prototype)
   if (location.hash === "#traits") return mount(TraitsSpecimen, { target: target! });
   if (location.hash === "#traits-mapping") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping" } });
+  // contract state `settings`: the top of its scroll
+  if (location.hash === "#settings") return mount(SettingsSpecimen, { target: target! });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

@@ -1,0 +1,61 @@
+// The Settings screen's view model (UI-SPEC §11): a source's row, where an endpoint is, sizes in
+// the units the fields show, and when something happened. Pure.
+
+import type { Settings, SourceRow } from "../../api/generated";
+import { plural } from "../packages/packages";
+
+/** A source's dot: the cache's gold, a folder's violet, dimmed while paused, red while away. */
+export function sourceDot(source: Pick<SourceRow, "kind" | "state">): string {
+  if (source.state === "unavailable") return "var(--ls-danger)";
+  if (source.state === "paused") return "var(--ls-border-strong)";
+  return source.kind === "folder" ? "var(--ls-violet)" : "var(--ls-gold)";
+}
+
+/** "3 assets · auto-detected" — what it holds and how it came to be a library. */
+export function sourceMeta(source: Pick<SourceRow, "asset_count" | "kind" | "state">): string {
+  const how = source.kind === "folder" ? "folder" : "auto-detected";
+  return `${plural(source.asset_count, "asset")} · ${source.state === "unavailable" ? "unavailable" : how}`;
+}
+
+/**
+ * Where an endpoint is, judged as the engine judges it (ADR-0020): by its text, loopback only for
+ * the literals and the `localhost` name. Anything that does not parse is remote.
+ */
+export function endpointLocality(url: string | null | undefined): { local: boolean; host: string } | null {
+  if (!url || !url.trim()) return null;
+  let host: string;
+  try {
+    host = new URL(url.trim()).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  } catch {
+    return { local: false, host: url.trim() };
+  }
+  const local = host === "localhost" || host.endsWith(".localhost") || /^127(\.\d{1,3}){3}$/.test(host) || host === "::1";
+  return { local, host };
+}
+
+/** KB as the size fields show them: MB to one decimal. */
+export const kbToMb = (kb: number): string => (kb / 1024).toFixed(1);
+
+/** A typed MB back to KB, or null when it is not a number. */
+export function mbToKb(typed: string): number | null {
+  const n = Number(typed.trim());
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1024) : null;
+}
+
+/** UI-SPEC §11.4's defaults: 1 / 4 / 8 MB, cap 10 MB. */
+export const SIZE_DEFAULTS: Pick<Settings, "m_kb" | "l_kb" | "xl_kb" | "cap_kb"> = { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240 };
+
+/** "just now", "5 min ago", "3 h ago", "2 days ago". */
+export function ago(unixSeconds: number, now = Date.now() / 1000): string {
+  const s = Math.max(0, now - unixSeconds);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${plural(Math.floor(s / 86400), "day")} ago`;
+}
+
+/** What a write to `update_settings` must carry: everything read, the write-only fields left out. */
+export function settingsWrite(current: Settings, patch: Partial<Settings>): Settings {
+  const { api_key_configured: _read, api_key: _key, clear_api_key: _clear, ...kept } = current;
+  return { ...kept, ...patch };
+}

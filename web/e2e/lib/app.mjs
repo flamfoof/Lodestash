@@ -44,6 +44,7 @@ const WHY = {
     "the engine in this tree has no dismiss_duplicate_group, so Keep both is disabled and its reason is written under the buttons — one more line in the group's card. When the operation is in generated.ts the line goes, and this entry fails the gate until it is removed",
   publisher:
     "the fixture catalog's packs carry no publisher (fixture-catalog.rs registers each with none), so package_overview names every one 'Unknown publisher' and the eight are one card; the prototype groups them under four. The first card is taller, and there is no second",
+  sources: "the fixture catalog has four libraries (Synty, Human3, Asset Store, Humble), the prototype's Settings three sources: one more 52 px row and its 8 px gap, so the card is 60 px taller and the next one starts that much lower",
   inPack:
     "the prototype's 19, which every state is measured on, are all pack members — extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7). The files of their own are a second fixture (--loose-files), where Delete is driven into the bin",
 };
@@ -97,6 +98,10 @@ const REAL_DATA = {
   duplicates: {
     "duplicates.group": { ignore: ["h"], why: WHY.keepBoth },
   },
+  settings: {
+    "settings.card": { ignore: ["h"], why: WHY.sources },
+    "settings.card.second": { ignore: ["y"], why: WHY.sources },
+  },
   packages: {
     "packages.group": { ignore: ["h"], why: WHY.publisher },
     "packages.group.second": { absent: true, why: WHY.publisher },
@@ -109,7 +114,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages", "unity", "traits"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages", "unity", "traits", "settings"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -374,7 +379,13 @@ export async function runApp({ ROOT, WEB }) {
       if (!style) await api("POST", `/v1/traits/${t.id}/demote`, {});
       else if (t.teach || t.color !== style[0] || t.icon !== style[1]) await api("PUT", `/v1/traits/${t.id}`, { teach: false, color: style[0], icon: style[1] });
     }
-    for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate")) await api("DELETE", `/v1/taxonomies/${t.id}`);    // Packs a check pinned or kept: a new profile has neither.
+    for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate")) await api("DELETE", `/v1/taxonomies/${t.id}`);    // A source a check paused; Settings' confirm-before-Remove, which a check turns off and on.
+    for (const s of (await api("GET", "/v1/sources")).sources) if (!s.watch_enabled) await api("PUT", `/v1/sources/${s.id}/watch`, { watch: true });
+    const kept = await api("GET", "/v1/settings");
+    if (!kept.confirm_before_trash) {
+      const { api_key_configured: _read, ...write } = kept;
+      await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true });
+    }    // Packs a check pinned or kept: a new profile has neither.
     for (const p of (await api("GET", "/v1/packages/overview")).packages) {
       if (p.pinned) await api("PUT", `/v1/packages/${p.id}/pinned`, { pinned: false });
       if (p.keep_cached) await api("PUT", `/v1/packages/${p.id}/keep-cached`, { keep: false });
@@ -533,6 +544,14 @@ export async function runApp({ ROOT, WEB }) {
         }
         await page.locator(q("traits.promote.tag")).waitFor({ timeout: 4000 });
         await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "settings",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator(q("settings.source.switch")).waitFor({ timeout: 4000 });
+        await page.locator(q("settings.card.second")).waitFor({ timeout: 4000 });
       },
     },
   ];
@@ -1511,6 +1530,99 @@ export async function runApp({ ROOT, WEB }) {
     await tab.getByRole("button", { name: "Apply Gate mapping" }).click();
     await page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Applied "Gate mapping"' }).waitFor({ timeout: 4000 });
     return `Gate mapping (active: ${wire.is_active}) · Gate Nature · exact_tag "${tag}" → mapped · applied`;
+  });
+  // ---- Settings (plan P7 Screens B, item 4; UI-SPEC §11) ----
+
+  const sourceRow = (name) => page.locator('[data-settings="sources"] .setting').filter({ has: page.locator(`#source-${name}`) });
+
+  await behaviour("settings: the sources are list_sources'; pausing watching is stored and undone; an exclusion is added and removed; Add source asks the desktop for a folder and is refused", async () => {
+    await goTo("Settings");
+    const wire = (await api("GET", "/v1/sources")).sources;
+    await page.locator(q("settings.source")).waitFor({ timeout: 4000 });
+    const drawn = await page.locator('[data-settings="sources"] .setting .title').allTextContents();
+    if (drawn.join() !== wire.map((s) => s.name).join()) throw new Error(`the rows are ${drawn}; list_sources answers ${wire.map((s) => s.name)}`);
+    const first = wire[0];
+    const row = sourceRow(first.id);
+    await afterFeed(() => row.getByRole("switch").click());
+    let stored = (await api("GET", "/v1/sources")).sources.find((s) => s.id === first.id);
+    if (stored.watch_enabled || stored.state !== "paused") throw new Error(`pausing stored ${stored.watch_enabled} / ${stored.state}`);
+    await afterFeed(() => row.getByRole("switch").click());
+    stored = (await api("GET", "/v1/sources")).sources.find((s) => s.id === first.id);
+    if (!stored.watch_enabled) throw new Error("watching was not resumed");
+    // Exclusions: open, add a folder, see it, remove it.
+    await row.getByRole("button", { name: `Exclusions of ${first.name}` }).click();
+    await row.getByText("Nothing is excluded").waitFor({ timeout: 4000 });
+    await row.getByRole("textbox", { name: "A folder or file to exclude" }).fill("gate-skip");
+    await row.getByRole("button", { name: "⊘ folder" }).click();
+    await row.getByRole("button", { name: "Stop excluding gate-skip" }).waitFor({ timeout: 4000 });
+    const listed = (await api("GET", `/v1/sources/${first.id}/excludes`)).excludes;
+    if (listed.map((e) => `${e.kind}:${e.value}`).join() !== "folder:gate-skip") throw new Error(`the engine lists ${JSON.stringify(listed)}`);
+    await row.getByRole("button", { name: "Stop excluding gate-skip" }).click();
+    await row.getByText("Nothing is excluded").waitFor({ timeout: 4000 });
+    // + Add source: the folder dialog, refused here.
+    expected.push("/v1/system/pick-folder");
+    const asked = fenced.length;
+    await page.locator(q("settings.add")).click();
+    await page.locator("[data-toasts]").getByRole("alert").first().waitFor({ timeout: 4000 });
+    if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-folder 503") throw new Error("Add source did not ask the desktop, or was answered");
+    return `${wire.length} sources · ${first.name} paused and resumed · gate-skip excluded and restored · Add source → pick-folder 503`;
+  });
+
+  await behaviour("settings: a model download on this profile is refused before anything is fetched, and said; Confirm before Remove is stored and the Library follows it; Test with nothing configured says so; storage and history are the engine's", async () => {
+    const status = await api("GET", "/v1/models");
+    // Never start a download that could reach the network: only a profile with no models folder is pressed.
+    if (status.models_dir !== null && status.models_dir !== undefined) throw new Error(`this profile has a models folder (${status.models_dir}) — a download could be real; not pressed`);
+    await goTo("Settings");
+    const model = status.models.find((m) => !m.installed);
+    let refusal = "every model installed — nothing to press";
+    if (model) {
+      expected.push("/v1/models/download");
+      const before = (await api("GET", "/v1/jobs")).recent.length;
+      await page.getByRole("button", { name: `Download ${model.label}` }).click();
+      const toast = page.locator("[data-toasts]").getByRole("alert").filter({ hasText: /models folder/ });
+      await toast.waitFor({ timeout: 4000 });
+      refusal = (await toast.textContent()).trim();
+      const jobs = await api("GET", "/v1/jobs");
+      if (jobs.active.some((j) => j.kind === "download") || jobs.recent.length !== before) throw new Error("a download job was started");
+    }
+    // Confirm before Remove: off — the Library removes without asking; on again — it asks.
+    const confirm = page.getByRole("switch", { name: "Confirm before Remove" });
+    const was = (await api("GET", "/v1/settings")).confirm_before_trash;
+    if (!was) throw new Error("the fixture does not confirm before Remove");
+    await confirm.click();
+    await until("the switch reads off", () => document.querySelector('[aria-labelledby="set-confirm"]')?.getAttribute("aria-checked") === "false");
+    if ((await api("GET", "/v1/settings")).confirm_before_trash !== false) throw new Error("Confirm before Remove was not stored");
+    await goTo("Library");
+    await card("Cart_Wooden").locator(".open").click();
+    await afterFeed(() => page.keyboard.press("Delete"));
+    if (await page.getByRole("dialog", { name: "Remove from the library?" }).count()) throw new Error("the Library asked though Settings says not to");
+    await goTo("Settings");
+    await page.getByRole("switch", { name: "Confirm before Remove" }).click();
+    await until("the switch reads on", () => document.querySelector('[aria-labelledby="set-confirm"]')?.getAttribute("aria-checked") === "true");
+    // Test: only with no endpoint configured — then no request is made, and the window says why.
+    // so it is pressed only where nothing is configured. Otherwise the window must say, before the
+    // press, that the endpoint is remote and that Test sends a request — and it is not pressed.
+    const settings = await api("GET", "/v1/settings");
+    let test;
+    if (settings.api_base_url) {
+      const where = (await page.locator("[data-endpoint-where]").textContent()).trim();
+      const button = (await page.locator('[data-settings="cloud"]').getByRole("button", { name: /^Test/ }).textContent()).trim();
+      if (!/remote/.test(where) || !/sends a request/.test(button)) throw new Error(`a remote endpoint is configured, and the window says "${where}" / "${button}"`);
+      test = `NOT PRESSED — the fixture names ${settings.api_base_url}; the window says "${where}" and "${button}"`;
+    } else {
+      await page.locator('[data-settings="cloud"]').getByRole("button", { name: /^Test/ }).click();
+      const said = page.locator('[data-tagger="error"]');
+      await said.waitFor({ timeout: 4000 });
+      test = `with nothing configured: "${(await said.textContent()).trim().slice(0, 50)}"`;
+    }
+    // Storage and history, as the engine answers them.
+    const storage = await api("GET", "/v1/storage");
+    const files = (await page.locator('[data-settings="storage"]').textContent()).includes(`${storage.preview_cache_files} file`);
+    if (!files) throw new Error("the preview cache's file count is not the engine's");
+    const history = (await api("GET", "/v1/history/imports")).batches.length + (await api("GET", "/v1/history/exports")).batches.length;
+    const rows = await page.locator('[data-settings="history"] .setting').count();
+    if (rows !== history) throw new Error(`history draws ${rows} runs; the engine lists ${history}`);
+    return `download refused: "${refusal.slice(0, 60)}" · confirm off → removed without asking, on again · Test ${test} · storage, ${history} run(s)`;
   });
   // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----
 

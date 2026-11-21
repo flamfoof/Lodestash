@@ -26,6 +26,7 @@
   import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
   import PackagesApp from "./PackagesApp.svelte";
+  import SettingsApp from "./SettingsApp.svelte";
   import TraitsApp from "./TraitsApp.svelte";
   import UnityApp from "./UnityApp.svelte";
   import { keymap } from "./keymap.svelte";
@@ -556,6 +557,8 @@
         navigate("library");
       }}
     />
+  {:else if route === "settings"}
+    <SettingsApp {services} />
   {:else if route === "unity"}
     <UnityApp
       {services}

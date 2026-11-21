@@ -380,6 +380,8 @@
   --swatch-size: 16px; /* a colour to pick for a trait */
   --glyph-size: 20px; /* a glyph to pick for a trait */
   --mapping-pane-w: 300px; /* the Mapping tab's RAW TAGS column */
+  --state-dot: 9px; /* a source's state dot (Settings) */
+  --settings-max-w: 800px; /* the Settings column, with its 20 px gutters: 760 px of cards */
   --empty-mark: 38px; /* the tilted frame of a screen-sized empty state, inside its 2 px edge */
   /* A list row's rings are drawn inside it: the list frame clips what is outside a row, so the
      prototype's outer selection ring shows only above and below. Focus has no prototype at all. */

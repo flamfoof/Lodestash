@@ -1,0 +1,154 @@
+<script lang="ts">
+  import type { SourceExcludeRow, SourceRow } from "../../api/generated";
+  import { Button, Icon, Input, PillButton, SectionCard, SettingRow, Spinner, Switch, Text } from "../../ui";
+  import { sourceDot, sourceMeta } from "./settings";
+
+  /**
+   * WATCHED SOURCES (UI-SPEC §11.1): a row per library source — its state dot, name, folder, what
+   * it holds, its exclusions (a disclosure: the folders and files a scan skips, each removable, and
+   * a field to add one) and the switch that pauses watching. **+ Add source** asks for a folder.
+   * An unavailable source says so and offers **Relink…**; every source offers **Rescan**.
+   *
+   * It holds which source's exclusions are open and what is typed there; every change is an intent.
+   */
+  let {
+    sources,
+    loading = false,
+    failure = null,
+    excludes = null,
+    busy = [],
+    onadd,
+    onwatch,
+    onopen,
+    onexclude,
+    onunexclude,
+    onrescan,
+    onrelink,
+    onretry,
+  }: {
+    sources: readonly SourceRow[];
+    loading?: boolean;
+    failure?: string | null;
+    /** The open source's exclusions: its id and the rows; null while none is open or read. */
+    excludes?: { id: number; rows: readonly SourceExcludeRow[] | null } | null;
+    busy?: readonly number[];
+    onadd?: () => void;
+    onwatch?: (source: SourceRow, on: boolean) => void;
+    /** Open (or, with null, close) a source's exclusions. */
+    onopen?: (source: SourceRow | null) => void;
+    onexclude?: (source: SourceRow, kind: "folder" | "asset", value: string) => void;
+    onunexclude?: (source: SourceRow, row: SourceExcludeRow) => void;
+    onrescan?: (source: SourceRow) => void;
+    onrelink?: (source: SourceRow) => void;
+    onretry?: () => void;
+  } = $props();
+
+  let draft = $state("");
+  const second = $derived(sources[1]?.id ?? null);
+</script>
+
+<SectionCard heading="WATCHED SOURCES" roomy headingAttrs={{ "data-anchor": "settings.card.heading" }} data-anchor="settings.card" data-settings="sources">
+  {#snippet actions()}
+    <PillButton tone="arcane" size="action" onclick={() => onadd?.()} data-anchor="settings.add">+ Add source</PillButton>
+  {/snippet}
+  {#if failure}
+    <Text variant="warning">{failure}</Text>
+    {#if onretry}<Button size="sm" onclick={onretry}>Try again</Button>{/if}
+  {:else if loading}
+    <Spinner label="Loading sources" size="16" />
+  {:else if sources.length === 0}
+    <Text variant="empty">No source yet — add a folder that holds your assets.</Text>
+  {:else}
+    <div class="rows">
+      {#each sources as source, i (source.id)}
+        {@const first = i === 0}
+        {@const open = excludes?.id === source.id}
+        {@const waiting = busy.includes(source.id)}
+        <SettingRow
+          title={source.name}
+          line={source.root_path}
+          mono
+          dot={sourceDot(source)}
+          titleId="source-{source.id}"
+          attrs={first ? { row: "settings.source", main: "settings.source.main", dot: "settings.source.dot", title: "settings.source.name", line: "settings.source.path" } : {}}
+        >
+          {#snippet extra()}
+            <span data-source-state={source.state}><Text variant="note" data-anchor={first ? "settings.source.meta" : undefined}>{sourceMeta(source)}</Text></span>
+            <PillButton
+              size="chip"
+              tone={open ? "on" : "quiet"}
+              pressed={open}
+              title="Per-source blacklist"
+              aria-label="Exclusions of {source.name}"
+              onclick={() => onopen?.(open ? null : source)}
+              data-anchor={source.id === second ? "settings.source.excludes" : undefined}><Icon name="action-exclude" size="16" box="15" bleed /><span>exclusions</span><Icon name={open ? "action-expand-open" : "action-expand-closed"} size="8" box="6" /></PillButton
+            >
+          {/snippet}
+          {#snippet control()}
+            <Switch checked={source.watch_enabled} labelledby="source-{source.id}" disabled={waiting} onchange={(on) => onwatch?.(source, on)} data-anchor={first ? "settings.source.switch" : undefined} />
+          {/snippet}
+          {#snippet below()}
+            {#if source.state === "unavailable" || open}
+              <div class="below">
+                {#if source.state === "unavailable"}
+                  <div class="line">
+                    <Text variant="warning">This folder cannot be reached — its assets stay listed. Point the library at where it is now; nothing is re-scanned.</Text>
+                    <Button size="sm" disabled={waiting} onclick={() => onrelink?.(source)}>Relink…</Button>
+                  </div>
+                {/if}
+                {#if open}
+                  {#if excludes?.rows === null}
+                    <Spinner label="Loading exclusions" size="12" />
+                  {:else}
+                    <div class="chips" aria-label="Excluded from {source.name}">
+                      {#each excludes?.rows ?? [] as row (row.kind + row.value)}
+                        <PillButton size="chip" tone="caution" aria-label="Stop excluding {row.value}" onclick={() => onunexclude?.(source, row)}>{row.kind === "folder" ? "▤" : "◆"} {row.value} ✕</PillButton>
+                      {:else}
+                        <Text variant="note">Nothing is excluded: every folder under it is scanned.</Text>
+                      {/each}
+                    </div>
+                  {/if}
+                  <div class="line">
+                    <Input label="A folder or file to exclude" hideLabel size="dense" placeholder="a path under the source, or a file name…" bind:value={draft} />
+                    <Button size="sm" disabled={draft.trim() === ""} onclick={() => { onexclude?.(source, "folder", draft.trim()); draft = ""; }}>⊘ folder</Button>
+                    <Button size="sm" disabled={draft.trim() === ""} onclick={() => { onexclude?.(source, "asset", draft.trim()); draft = ""; }}>⊘ asset</Button>
+                    <span class="grow"></span>
+                    <Button size="sm" disabled={waiting} onclick={() => onrescan?.(source)}>Rescan</Button>
+                  </div>
+                {/if}
+              </div>
+            {/if}
+          {/snippet}
+        </SettingRow>
+      {/each}
+    </div>
+  {/if}
+</SectionCard>
+
+<style>
+  /* Layout only. */
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+  }
+
+  .below {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
+    padding: 0 var(--space-12) var(--space-9);
+  }
+
+  .line,
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+
+  .grow {
+    flex: 1;
+  }
+</style>

@@ -1,0 +1,35 @@
+<script lang="ts">
+  import type { Settings, SourceRow } from "../api/generated";
+  import Shell from "../app/Shell.svelte";
+  import type { ShellData } from "../app/shell";
+  import { shellData } from "../fixtures/library";
+  import SettingsScreen from "../screens/SettingsScreen.svelte";
+
+  /*
+   * Settings in the shell, on the prototype's three sources — what the gate measures against the
+   * contract state `settings` (`gallery.html#settings`), at the top of its scroll. The cards below
+   * WATCHED SOURCES are drawn from made-up answers; the contract measures only where the second
+   * one starts.
+   */
+  const shell: ShellData = { ...shellData(), route: "settings" };
+  let sources = $state<SourceRow[]>([
+    { id: 1, name: "Unity Asset Store cache", kind: "asset_store_cache", state: "available", root_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x", asset_count: 3, watch_enabled: true },
+    { id: 2, name: "Asset library folder", kind: "folder", state: "available", root_path: "G:/GameDev/AssetLibrary", asset_count: 4, watch_enabled: true },
+    { id: 3, name: "Humble Bundle downloads", kind: "folder", state: "paused", root_path: "D:/Downloads/HumbleBundle", asset_count: 6, watch_enabled: false },
+  ]);
+  let settings = $state<Settings>({ auto_identify: true, auto_purge_preview_cache: true, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 6, preview_quality: "medium", skip_onboarding: true, watch_sources: true, api_base_url: "", api_key_configured: false, api_max_per_run: 0, api_tagging_enabled: false, remote_image_bytes: false, mcp_bytes_enabled: false });
+  const models = { device: "cpu", models_dir: "C:/Users/you/AppData/Roaming/Lodestash/models", models: [{ id: "siglip", label: "Image model (SigLIP)", installed: true, size_mb: 380 }, { id: "clap", label: "Sound model (CLAP)", installed: false, size_mb: 620 }] };
+  const storage = { kept_folders: 12, packs: [], preview_cache_bytes: 3_221_225_472, preview_cache_files: 1904, reclaimable_bytes: 0, reclaimable_files: 0, reclaimable_folders: 0 };
+</script>
+
+<Shell data={shell}>
+  <SettingsScreen
+    {sources}
+    {models}
+    {settings}
+    {storage}
+    bridge={{ live: true, port: 51234, token_set: true, tools_enabled: 24, tools_total: 24, bytes_released: false }}
+    onwatch={(s, on) => (sources = sources.map((x) => (x.id === s.id ? { ...x, watch_enabled: on, state: on ? "available" : "paused" } : x)))}
+    onsettings={(patch) => (settings = { ...settings, ...patch })}
+  />
+</Shell>
