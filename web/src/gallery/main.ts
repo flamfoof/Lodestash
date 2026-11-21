@@ -7,6 +7,7 @@ import LibrarySpecimen from "./LibrarySpecimen.svelte";
 import PackagesSpecimen from "./PackagesSpecimen.svelte";
 import ShellSpecimen from "./ShellSpecimen.svelte";
 import StatsSpecimen from "./StatsSpecimen.svelte";
+import TraitsSpecimen from "./TraitsSpecimen.svelte";
 import TrashSpecimen from "./TrashSpecimen.svelte";
 import UnitySpecimen from "./UnitySpecimen.svelte";
 import { keymap } from "../app/keymap.svelte";
@@ -73,6 +74,9 @@ function page() {
   // contract state `unity`: the prototype's two archives; and none
   if (location.hash === "#unity") return mount(UnitySpecimen, { target: target! });
   if (location.hash === "#unity-empty") return mount(UnitySpecimen, { target: target!, props: { empty: true } });
+  // contract state `traits`: the prototype's vocabulary; and the Mapping tab (not in the prototype)
+  if (location.hash === "#traits") return mount(TraitsSpecimen, { target: target! });
+  if (location.hash === "#traits-mapping") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping" } });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

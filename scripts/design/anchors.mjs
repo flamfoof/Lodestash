@@ -489,6 +489,41 @@ const unity = {
   "unity.open": { proto: inUnity("Open →"), compare: ["pos", ...control] },
 };
 
+// Traits, as the prototype opens it: NEW TRAIT (name, applies-to pills, ⚙ advanced, + Add trait),
+// the three trait cards (hero-prop and loopable teaching, trim-sheet paused), and PROMOTE EXISTING
+// TAGS. The first card carries the positions; the second proves the grid.
+const TRAITS = '[data-screen-label="Trait library"]';
+const TRAITS_LINE = "Your own tagging vocabulary. Traits marked ✦ teaching are fed to the identifier — future scans tag with your words, not just its own.";
+const inTraits = (text, up = 0) => ({ text, within: TRAITS, ...(up ? { up } : {}) });
+const traits = {
+  ...head(TRAITS, "Trait Library", TRAITS_LINE),
+  "traits.body": { proto: { css: `${TRAITS} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "traits.new": { proto: inTraits("NEW TRAIT", 1), compare: ["box", "pos", "fill", "edge", "space"] },
+  "traits.new.heading": { proto: inTraits("NEW TRAIT"), compare: ["type", "color"] },
+  "traits.name": { proto: { placeholder: "trait name — e.g. hero-prop" }, compare: ["pos", ...control] },
+  "traits.scope.label": { proto: inTraits("applies to"), compare: ["type", "color"] },
+  "traits.scope.on": { proto: inTraits("any", 1), compare: ["pos", ...control] },
+  "traits.scope": { proto: inTraits("model", 1), compare: control },
+  "traits.advanced": { proto: inTraits("⚙ advanced"), compare: ["pos", ...control] },
+  "traits.add": { proto: inTraits("+ Add trait"), compare: ["pos", ...control] },
+  "traits.grid": { proto: { css: `${TRAITS} > div:nth-child(2) > div:nth-child(2)` }, compare: ["pos", "space"] },
+  "trait": { proto: inTraits("hero-prop", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "trait.second": { proto: inTraits("loopable", 3), compare: ["box", "pos"] },
+  "trait.chip": { proto: inTraits("hero-prop", 1), compare: ["pos", ...control] },
+  "trait.scope": { proto: inTraits("models only"), compare: ["type", "color"] },
+  "trait.count": { proto: inTraits("0 tagged"), compare: ["type", "color"] },
+  "trait.usage": { proto: inTraits("Set-dressing props important enough for close-ups — higher poly budget is fine."), compare: ["type", "color"] },
+  "trait.teach": { proto: inTraits("✦ teaching identifier", 1), compare: ["pos", ...control] },
+  "trait.paused": { proto: inTraits("⏸ paused", 1), compare: control },
+  "trait.find": { proto: inTraits("⌕ find tagged"), compare: ["pos", ...control] },
+  "trait.style": { proto: inTraits("✎ style"), compare: ["pos", ...control] },
+  "trait.delete": { proto: inTraits("✕"), compare: ["pos", "type", "color"] },
+  "traits.promote": { proto: inTraits("✦ PROMOTE EXISTING TAGS", 1), compare: ["box", "pos", "fill", "edge", "space"] },
+  "traits.promote.heading": { proto: inTraits("✦ PROMOTE EXISTING TAGS"), compare: ["type", "color"] },
+  "traits.promote.line": { proto: inTraits("Tags already on your assets — your manual ones and the identifier's frequent picks. Promote one to make it a first-class trait with a color, icon, and usage note."), compare: ["type", "color"] },
+  "traits.promote.tag": { proto: inTraits("rock · 3", 1), compare: ["pos", ...control] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -514,4 +549,5 @@ export const ANCHORS = {
   stats,
   packages,
   unity,
+  traits,
 };

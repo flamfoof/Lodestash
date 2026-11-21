@@ -26,6 +26,7 @@
   import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
   import PackagesApp from "./PackagesApp.svelte";
+  import TraitsApp from "./TraitsApp.svelte";
   import UnityApp from "./UnityApp.svelte";
   import { keymap } from "./keymap.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
@@ -544,6 +545,16 @@
         navigate("library");
       }}
       onunity={() => navigate("unity")}
+    />
+  {:else if route === "traits"}
+    <TraitsApp
+      {services}
+      onfind={(t) => {
+        // ⌕ find tagged: the Library searched to the trait's name.
+        clearFilters();
+        query = t.name;
+        navigate("library");
+      }}
     />
   {:else if route === "unity"}
     <UnityApp

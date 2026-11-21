@@ -374,6 +374,12 @@
   --line-count-w: 24px; /* a group line's count column: three mono figures (Packages) */
   --source-mark: 42px; /* an archive card's recessed mark: 40 px inside its hairline (Unity Assets) */
   --source-card-min: 310px; /* an archive card's minimum width in its grid (Unity Assets) */
+  --trait-name-w: 246px; /* the new-trait field: 220 px of text inside its padding and edge (Traits) */
+  --trait-card-min: 300px; /* a trait card's minimum width in its grid */
+  --style-label-w: 36px; /* ✎ style's COLOR / ICON labels */
+  --swatch-size: 16px; /* a colour to pick for a trait */
+  --glyph-size: 20px; /* a glyph to pick for a trait */
+  --mapping-pane-w: 300px; /* the Mapping tab's RAW TAGS column */
   --empty-mark: 38px; /* the tilted frame of a screen-sized empty state, inside its 2 px edge */
   /* A list row's rings are drawn inside it: the list frame clips what is outside a row, so the
      prototype's outer selection ring shows only above and below. Focus has no prototype at all. */

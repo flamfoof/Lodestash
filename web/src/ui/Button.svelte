@@ -16,7 +16,7 @@
     | "favorite"
     | "success"
     | "success-line";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "xl" | "hero" | "card" | "card-wide" | "action";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action";
 </script>
 
 <script lang="ts">
@@ -47,6 +47,8 @@
    * type, a 5 px corner); `cta` a screen's one call to action in its head (8/16 px, 13 px, 7 px).
    * `success` is the green gradient call to action ("＋ Add Unity packages…"), `success-line` the
    * green-on-green-hairline action that opens something ("Open →").
+   * `slim` (4/10 px, 11 px) and `form` (6/16 px, 13 px) are a form card's toggle and its submit
+   * (Traits' ⚙ advanced and + Add trait), at the button's 6 px corner.
    * `mark` is a leading glyph drawn a step up from the label (the ＋ of a `cta`).
    * `md` is the toolbar size (5/11 px padding, 12 px type); `xs` the on-thumbnail size (2/8, 11 px);
    * `sm` the settings-row size (2/9, 10 px); `lg` the screen-header size (7/16, 13 px); `pill` the
@@ -241,6 +243,16 @@
     padding: var(--space-8) var(--space-16);
     font-size: var(--fs-13);
     border-radius: var(--r-7);
+  }
+
+  .slim {
+    padding: var(--space-4) var(--space-10);
+    font-size: var(--fs-11);
+  }
+
+  .form {
+    padding: var(--space-6) var(--space-16);
+    font-size: var(--fs-13);
   }
 
   .cta .mark {

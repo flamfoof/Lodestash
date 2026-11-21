@@ -110,8 +110,9 @@ export const TRAITS: TraitDef[] = [
     color: "#ffd98a",
     icon: "★",
     count: 0,
+    teach: true,
   },
-  { id: 2, name: "loopable", namespace: "free", scope: "sound", usage: "", color: "--ls-type-sound", icon: "∞", count: 0 },
+  { id: 2, name: "loopable", namespace: "free", scope: "sound", usage: "", color: "--ls-type-sound", icon: "∞", count: 0, teach: true },
   {
     id: 3,
     name: "trim-sheet",
@@ -121,6 +122,7 @@ export const TRAITS: TraitDef[] = [
     color: "--ls-type-image",
     icon: "▦",
     count: 0,
+    teach: false,
   },
 ];
 

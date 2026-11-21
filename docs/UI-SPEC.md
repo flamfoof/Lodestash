@@ -753,6 +753,23 @@ tags → categories tree, rules between") and the §4 workflow (tab stubbed unti
 
 ---
 
+*(v2 web UI, 2026-11-21 — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md).)*
+Built: the two tabs as a control at the head's end. **Traits** as §9.1 on `list_traits`,
+`upsert_trait`, `update_trait`, `demote_trait` — NEW TRAIT (normalised name; a name that is
+already a trait is refused under the field before anything is sent, because `upsert_trait` would
+take it as an update), the cards (teach toggle, find tagged → the Library searched to the name,
+✎ style's six colours and eight glyphs, ✕ asks first), PROMOTE EXISTING TAGS (the person's own,
+or the identifier's used at least twice). **Mapping** on the taxonomy, category and rule
+operations: the switcher (`● active`, `v<version>`, make active, + New taxonomy, delete after
+asking), RAW TAGS with the category an enabled exact-tag rule sends each to (or `unmapped`), the
+category tree (top level or under the chosen one, rename in place, delete after asking), the
+chosen category's rules (add with match type, pattern and priority; delete), and **Apply**.
+Not built: drag a tag onto a category, aliases, a rule's enable toggle and editable priority,
+`embedding_knn`'s example picker, Preview's dry run, Import starter pack, the sidebar's category
+facet and the inspector's CATEGORY row.
+
+---
+
 ## 10. (merged into §9)
 
 Traits and the Mapping editor share the single **Vocabulary** screen (§9). Number reserved so

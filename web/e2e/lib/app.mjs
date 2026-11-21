@@ -109,7 +109,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages", "unity"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages", "unity", "traits"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -309,6 +309,8 @@ export async function runApp({ ROOT, WEB }) {
       browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
       context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
       page = await context.newPage();
+      // A step that waits on the page fails in 6 s, naming what it waited for, inside its check's budget.
+      page.setDefaultTimeout(6000);
       // Watched, not answered: the app itself must refuse to act on this machine's desktop.
       page.on("response", (r) => {
         const pathname = new URL(r.url()).pathname;
@@ -365,7 +367,14 @@ export async function runApp({ ROOT, WEB }) {
     }
     const starred = (await api("GET", "/v1/library/assets?favorites=true&limit=500")).assets.map((a) => a.id);
     if (starred.length) await api("POST", "/v1/assets/favorite", { asset_ids: starred, on: false });
-    // Packs a check pinned or kept: a new profile has neither.
+    // Traits a check made, taught or restyled; mapping libraries a check made.
+    const FIXTURE_TRAITS = { "hero-prop": ["#ffd98a", "★"], loopable: ["--ls-type-sound", "∞"], "trim-sheet": ["--ls-type-image", "▦"] };
+    for (const t of (await api("GET", "/v1/traits")).traits) {
+      const style = FIXTURE_TRAITS[t.name];
+      if (!style) await api("POST", `/v1/traits/${t.id}/demote`, {});
+      else if (t.teach || t.color !== style[0] || t.icon !== style[1]) await api("PUT", `/v1/traits/${t.id}`, { teach: false, color: style[0], icon: style[1] });
+    }
+    for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate")) await api("DELETE", `/v1/taxonomies/${t.id}`);    // Packs a check pinned or kept: a new profile has neither.
     for (const p of (await api("GET", "/v1/packages/overview")).packages) {
       if (p.pinned) await api("PUT", `/v1/packages/${p.id}/pinned`, { pinned: false });
       if (p.keep_cached) await api("PUT", `/v1/packages/${p.id}/keep-cached`, { keep: false });
@@ -512,6 +521,20 @@ export async function runApp({ ROOT, WEB }) {
         await page.locator(q("unity.card.second")).waitFor({ timeout: 4000 });
       },
     },
+    {
+      // The prototype teaches hero-prop and loopable; the fixture's three start paused, so they are
+      // taught first by their own toggles, as a person would.
+      state: "traits",
+      reach: async () => {
+        await goTo("Traits");
+        for (const name of ["hero-prop", "loopable"]) {
+          await afterFeedOf(() => page.getByRole("button", { name: `Teach the identifier ${name}` }).click());
+          await page.locator(`[data-screen="traits"] article[aria-label="${name}"]`).getByText("✦ teaching identifier").waitFor({ timeout: 4000 });
+        }
+        await page.locator(q("traits.promote.tag")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
   ];
 
   /** Packages → ◉ Stats → Add to Library, for one pack; resolves once the feed has announced it. */
@@ -528,7 +551,12 @@ export async function runApp({ ROOT, WEB }) {
   async function afterFeedOf(act) {
     const before = feed.gen;
     await act();
-    return feed.past(before);
+    return announced(before);
+  }
+
+  /** The feed's next catalog generation after `before` — or a failure that says the write was not announced. */
+  function announced(before) {
+    return Promise.race([feed.past(before), new Promise((_, reject) => setTimeout(() => reject(new Error(`no change event announced a catalog generation past ${before} within 6 s`)), 6000))]);
   }
 
   /** ★ on a card, pressed; resolves once the change feed has announced it. */
@@ -651,7 +679,7 @@ export async function runApp({ ROOT, WEB }) {
   async function afterFeed(act) {
     const before = feed.gen;
     await act();
-    return feed.past(before);
+    return announced(before);
   }
 
   const count = () => text(q("library.toolbar.count"));
@@ -1265,6 +1293,7 @@ export async function runApp({ ROOT, WEB }) {
     try {
       const url = await second.url;
       page = await ctx.newPage();
+      page.setDefaultTimeout(6000);
       page.on("response", (r) => {
         const pathname = new URL(r.url()).pathname;
         if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
@@ -1388,6 +1417,100 @@ export async function runApp({ ROOT, WEB }) {
       check = ` · Check again (Enter) → ${caches.map((s) => `${s.name} ${s.state}`).join(", ")}`;
     }
     return `${candidates.length} candidate(s) · Sync cache → "${said.slice(0, 70)}"${check}`;
+  });
+  // ---- Traits (plan P7 Screens B, item 3; UI-SPEC §9) ----
+
+  const traitCard = (name) => page.locator(`[data-screen="traits"] article[aria-label="${name}"]`);
+
+  await behaviour("traits: add a trait by keyboard (its name normalised), a taken name refused where it was typed; teach toggles and is stored; ⌕ find tagged searches the Library; Stats' Trait library insight lands here", async () => {
+    await goTo("Traits");
+    const field = page.locator(q("traits.name"));
+    await field.fill("Gate Trait");
+    await afterFeed(() => field.press("Enter"));
+    await traitCard("gate-trait").waitFor({ timeout: 4000 });
+    const made = (await api("GET", "/v1/traits")).traits.find((t) => t.name === "gate-trait");
+    if (!made || made.scope !== "any") throw new Error(`the engine stored ${JSON.stringify(made)}`);
+    if ((await field.inputValue()) !== "") throw new Error("the field kept the name after the trait was made");
+    // A taken name: the engine's refusal, under the field, not also a toast.
+    expected.push("/v1/traits");
+    await field.fill("gate-trait");
+    await field.press("Enter");
+    const refused = page.locator("#trait-create-error");
+    await refused.waitFor({ timeout: 4000 });
+    const why = (await refused.textContent()).trim();
+    if (await page.locator("[data-toasts]").getByRole("alert").count()) throw new Error("the refused name is also a toast");
+    // Teach, by keyboard; stored.
+    await traitCard("gate-trait").getByRole("button", { name: "Teach the identifier gate-trait" }).focus();
+    await afterFeed(() => page.keyboard.press("Enter"));
+    await traitCard("gate-trait").getByText("✦ teaching identifier").waitFor({ timeout: 4000 });
+    if (!(await api("GET", "/v1/traits")).traits.find((t) => t.name === "gate-trait").teach) throw new Error("teaching was not stored");
+    // ⌕ find tagged: the Library, searched to the trait.
+    await traitCard("hero-prop").getByRole("button", { name: "Find assets tagged hero-prop" }).click();
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const searched = await page.locator(`${q("topbar.search")} input`).inputValue();
+    if (searched !== "hero-prop") throw new Error(`the Library is searched for "${searched}"`);
+    // Stats' insight about teaching traits opens this screen.
+    await goTo("Stats");
+    await page.locator('[data-screen="stats"]').getByRole("button", { name: "Trait library →" }).click();
+    await page.locator('[data-screen="traits"]').waitFor({ timeout: 4000 });
+    return `added "Gate Trait" as gate-trait · "${why.slice(0, 50)}" · taught (Enter), stored · find → "${searched}" · Stats insight → Traits`;
+  });
+
+  await behaviour("traits: ✎ style stores a colour and a glyph; ✕ asks, Escape keeps the trait, confirmed demotes it; a tag in use is promoted with one press", async () => {
+    await api("POST", "/v1/traits", { value: "gate-style" });
+    await goTo("Traits");
+    const card = traitCard("gate-style");
+    await card.waitFor({ timeout: 4000 });
+    await card.getByRole("button", { name: "Style of gate-style" }).click();
+    await afterFeed(() => card.getByRole("button", { name: "Colour green" }).click());
+    await afterFeed(() => card.getByRole("button", { name: "Icon ⚑" }).click());
+    const styled = (await api("GET", "/v1/traits")).traits.find((t) => t.name === "gate-style");
+    if (styled.color !== "#5bd897" || styled.icon !== "⚑") throw new Error(`the engine stored ${styled.color} ${styled.icon}`);
+    const remove = card.getByRole("button", { name: "Remove the trait gate-style" });
+    await remove.click();
+    const dialog = page.getByRole("dialog", { name: "Remove this trait?" });
+    await dialog.waitFor({ timeout: 4000 });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await remove.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ✕");
+    await remove.click();
+    await afterFeed(() => dialog.getByRole("button", { name: "Remove trait" }).click());
+    await until("the card is gone", () => !document.querySelector('[data-screen="traits"] article[aria-label="gate-style"]'));
+    if ((await api("GET", "/v1/traits")).traits.some((t) => t.name === "gate-style")) throw new Error("the trait is still listed");
+    // Promote: the first offer becomes a trait.
+    const offer = page.locator(q("traits.promote.tag"));
+    const label = (await offer.textContent()).trim();
+    const name = /^\+ (.+) · \d+$/.exec(label)?.[1];
+    await afterFeed(() => offer.click());
+    await traitCard(name).waitFor({ timeout: 4000 });
+    if (!(await api("GET", "/v1/traits")).traits.some((t) => t.name === name)) throw new Error(`${name} was not promoted`);
+    return `gate-style: green ⚑ stored · ✕ asked, Esc kept, confirmed demoted · promoted "${label}"`;
+  });
+
+  await behaviour("mapping: a new library, a category and an exact-tag rule — the raw tag then reads mapped; Apply is answered", async () => {
+    await goTo("Traits");
+    await page.locator("[data-traits-tabs]").getByRole("radio", { name: /Mapping/ }).or(page.locator("[data-traits-tabs]").getByRole("button", { name: /Mapping/ })).first().click();
+    const tab = page.locator("[data-mapping]");
+    await tab.waitFor({ timeout: 4000 });
+    await tab.getByRole("textbox", { name: "New mapping library" }).fill("Gate mapping");
+    // The mapping library's writes are read back by the window itself; the feed need not move.
+    await tab.getByRole("button", { name: "+ New taxonomy" }).click();
+    await tab.getByRole("textbox", { name: "New category" }).waitFor({ timeout: 4000 });
+    await tab.getByRole("textbox", { name: "New category" }).fill("Gate Nature");
+    await tab.getByRole("button", { name: "+ Top level" }).click();
+    const cat = tab.locator('[data-category="Gate Nature"]');
+    await cat.waitFor({ timeout: 4000 });
+    await cat.getByRole("button", { name: "Gate Nature", exact: true }).click();
+    const tag = await tab.locator("[data-raw-tag]").first().getAttribute("data-raw-tag");
+    await tab.getByRole("textbox", { name: "Pattern" }).fill(tag);
+    await tab.getByRole("button", { name: "+ Add rule" }).click();
+    await until(`${tag} reads mapped`, (t) => document.querySelector(`[data-raw-tag="${t}"]`)?.textContent?.includes("→ Gate Nature"), tag);
+    const wire = (await api("GET", "/v1/taxonomies")).taxonomies.find((t) => t.name === "Gate mapping");
+    const detail = await api("GET", `/v1/taxonomies/${wire.id}`);
+    if (detail.rules.length !== 1 || detail.rules[0].pattern !== tag || detail.rules[0].category_path !== "Gate Nature") throw new Error(`the engine stored ${JSON.stringify(detail.rules)}`);
+    await tab.getByRole("button", { name: "Apply Gate mapping" }).click();
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Applied "Gate mapping"' }).waitFor({ timeout: 4000 });
+    return `Gate mapping (active: ${wire.is_active}) · Gate Nature · exact_tag "${tag}" → mapped · applied`;
   });
   // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----
 
