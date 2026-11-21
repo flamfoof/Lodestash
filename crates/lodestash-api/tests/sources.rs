@@ -543,3 +543,286 @@ async fn the_file_dialog_goes_through_the_shell_with_its_filter() {
         ["Find this pack [\"unitypackage\"]", "Choose a file []"]
     );
 }
+
+/// What a pack says about itself — its version, its licence — is on its row, and **↻ Sync**
+/// re-reads its archive: new entries become assets, entries that left are counted and left
+/// alone, and the archive itself is only read. §15's details list its tags and heaviest.
+#[tokio::test]
+async fn a_pack_states_its_version_and_sync_rereads_its_archive() {
+    let s = Src::new().await;
+    let folder = s.dir("packs");
+    let rocks = folder.join("Rocks.unitypackage");
+    let manifest =
+        |v: &str| format!(r#"{{"name":"com.quarry.rocks","version":"{v}","license":"MIT"}}"#);
+    let v1 = manifest("1.0.0");
+    write_unitypackage(
+        &rocks,
+        &[
+            (
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "Assets/Rocks/Slate.png",
+                b"slate-slate",
+            ),
+            (
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "Assets/Rocks/Flint.png",
+                b"flint",
+            ),
+            (
+                "ffffffffffffffffffffffffffffffff",
+                "Assets/Rocks/package.json",
+                v1.as_bytes(),
+            ),
+        ],
+    );
+    let path = text(&folder);
+    s.job("/v1/packages/discover", json!({ "path": path }))
+        .await;
+    let (st, w) = s
+        .post(
+            "/v1/packages/import",
+            json!({ "path": path, "packs": [{ "abs_path": text(&rocks) }] }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{w}");
+    let row = s.get("/v1/packages/overview").await.1["packages"][0].clone();
+    assert_eq!(
+        (row["version"].as_str(), row["license"].as_str()),
+        (Some("1.0.0"), Some("MIT")),
+        "{row}"
+    );
+    let id = row["id"].as_i64().unwrap();
+    assert_eq!(row["count"], 2);
+
+    // The publisher ships 1.1: Flint is gone, Basalt is new.
+    let v2 = manifest("1.1.0");
+    write_unitypackage(
+        &rocks,
+        &[
+            (
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "Assets/Rocks/Slate.png",
+                b"slate-slate",
+            ),
+            (
+                "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "Assets/Rocks/Basalt.png",
+                b"basalt",
+            ),
+            (
+                "ffffffffffffffffffffffffffffffff",
+                "Assets/Rocks/package.json",
+                v2.as_bytes(),
+            ),
+        ],
+    );
+    let before = std::fs::read(&rocks).unwrap();
+    let done = s.job(&format!("/v1/packages/{id}/sync"), json!({})).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["kind"], "sync");
+    assert_eq!(
+        done["result"],
+        json!({ "entries": 3, "added": 1, "gone": 1 }),
+        "{done}"
+    );
+    assert_eq!(
+        std::fs::read(&rocks).unwrap(),
+        before,
+        "the archive was only read"
+    );
+    let row = s.get("/v1/packages/overview").await.1["packages"][0].clone();
+    assert_eq!(row["version"], "1.1.0");
+    assert_eq!(
+        row["count"], 3,
+        "Flint stays: nothing is removed for an entry that left"
+    );
+    assert_eq!(s.names().await, ["Basalt", "Flint", "Slate"]);
+
+    // Again: nothing new, and the same entry still gone.
+    let again = s.job(&format!("/v1/packages/{id}/sync"), json!({})).await;
+    assert_eq!(
+        again["result"],
+        json!({ "entries": 3, "added": 0, "gone": 1 })
+    );
+
+    // §15's details: tags by use, the heaviest first.
+    let (_, page) = s
+        .get(&format!("/v1/library/assets?package_id={id}&sort=name"))
+        .await;
+    let ids: Vec<i64> = page["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_i64().unwrap())
+        .collect();
+    for (value, on) in [("rock", &ids[..]), ("dark", &ids[2..])] {
+        let (st, w) = s
+            .post(
+                "/v1/tags/assign",
+                json!({ "asset_ids": on, "value": value }),
+            )
+            .await;
+        assert_eq!(st, StatusCode::OK, "{w}");
+    }
+    let (st, d) = s.get(&format!("/v1/packages/{id}/details")).await;
+    assert_eq!(st, StatusCode::OK, "{d}");
+    assert_eq!(d["package_id"], id);
+    let heaviest: Vec<&str> = d["heaviest"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(heaviest, ["Slate", "Basalt", "Flint"], "{d}");
+    assert_eq!(
+        d["tags"],
+        json!([{ "tag": "rock", "count": 3 }, { "tag": "dark", "count": 1 }])
+    );
+    assert_eq!(
+        (
+            d["imported_to_active"].as_u64(),
+            d["active_project"].as_str()
+        ),
+        (Some(0), None)
+    );
+
+    // An archive that is gone cannot be re-read: Retarget first.
+    std::fs::remove_file(&rocks).unwrap();
+    let (st, e) = s.post(&format!("/v1/packages/{id}/sync"), json!({})).await;
+    assert_eq!(
+        (st, code(&e)),
+        (StatusCode::CONFLICT, Some("conflict")),
+        "{e}"
+    );
+    let (st, e) = s.post("/v1/packages/999/sync", json!({})).await;
+    assert_eq!((st, code(&e)), (StatusCode::NOT_FOUND, Some("not_found")));
+    let (st, e) = s.get("/v1/packages/999/details").await;
+    assert_eq!((st, code(&e)), (StatusCode::NOT_FOUND, Some("not_found")));
+}
+
+/// A source's row says how many exclusions it has — the chip's "1 excluded".
+#[tokio::test]
+async fn a_source_row_counts_its_exclusions() {
+    let s = Src::new().await;
+    let lib = s.dir("lib");
+    std::fs::write(lib.join("keep.png"), b"k").unwrap();
+    s.job("/v1/sources", json!({ "path": text(&lib) })).await;
+    let id = s.sources().await[0]["id"].as_i64().unwrap();
+    assert_eq!(s.sources().await[0]["excludes"], 0);
+    let excludes = format!("/v1/sources/{id}/excludes");
+    for (kind, value) in [("folder", "drafts"), ("asset", "keep.png")] {
+        let (st, w) = s
+            .post(&excludes, json!({ "kind": kind, "value": value }))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{w}");
+    }
+    assert_eq!(s.sources().await[0]["excludes"], 2);
+}
+
+/// UI-SPEC §0.2's surgical extraction: a pack's entries are listed by folder, and chosen ones are
+/// pulled into the workspace — only those, the archive only read, and the pack not recorded as
+/// unpacked, since a selection is not the whole of it.
+#[tokio::test]
+async fn chosen_entries_of_a_pack_are_listed_and_extracted() {
+    let s = Src::new().await;
+    let folder = s.dir("packs");
+    let rocks = folder.join("Rocks.unitypackage");
+    write_unitypackage(
+        &rocks,
+        &[
+            (
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "Assets/Rocks/Slate.png",
+                b"slate",
+            ),
+            (
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "Assets/Rocks/Deep/Flint.png",
+                b"flint",
+            ),
+            (
+                "cccccccccccccccccccccccccccccccc",
+                "Assets/Rocks/Readme.txt",
+                b"hi",
+            ),
+        ],
+    );
+    let path = text(&folder);
+    s.job("/v1/packages/discover", json!({ "path": path }))
+        .await;
+    s.post(
+        "/v1/packages/import",
+        json!({ "path": path, "packs": [{ "abs_path": text(&rocks) }] }),
+    )
+    .await;
+    let id = s.get("/v1/packages/overview").await.1["packages"][0]["id"]
+        .as_i64()
+        .unwrap();
+
+    let (st, all) = s.get(&format!("/v1/packages/{id}/entries")).await;
+    assert_eq!(st, StatusCode::OK, "{all}");
+    assert_eq!(all["total"], 3);
+    let rows = all["entries"].as_array().unwrap();
+    let names: Vec<&str> = rows
+        .iter()
+        .map(|e| e["pathname"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Assets/Rocks/Deep/Flint.png",
+            "Assets/Rocks/Readme.txt",
+            "Assets/Rocks/Slate.png"
+        ]
+    );
+    assert!(rows[1]["asset_id"].is_null(), "a readme is not an asset");
+    assert!(rows.iter().all(|e| e["extracted"] == false));
+    let (_, deep) = s
+        .get(&format!(
+            "/v1/packages/{id}/entries?folder=Assets/Rocks/Deep&limit=10"
+        ))
+        .await;
+    assert_eq!(deep["total"], 1, "{deep}");
+    assert_eq!(
+        deep["entries"][0]["guid"],
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    );
+
+    let before = std::fs::read(&rocks).unwrap();
+    let done = s
+        .job(
+            &format!("/v1/packages/{id}/extract"),
+            json!({ "guids": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] }),
+        )
+        .await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["summary"], "Extract 1 entry from Rocks");
+    assert_eq!(
+        std::fs::read(&rocks).unwrap(),
+        before,
+        "the archive was only read"
+    );
+    let (_, after) = s.get(&format!("/v1/packages/{id}/entries")).await;
+    let extracted: Vec<bool> = after["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["extracted"].as_bool().unwrap())
+        .collect();
+    assert_eq!(extracted, [false, false, true], "only Slate: {after}");
+    let row = s.get("/v1/packages/overview").await.1["packages"][0].clone();
+    assert_eq!(row["extracted"], false, "a selection is not the whole pack");
+
+    for (body, want) in [
+        (json!({ "guids": [] }), "invalid_argument"),
+        (
+            json!({ "guids": ["dddddddddddddddddddddddddddddddd"] }),
+            "not_found",
+        ),
+    ] {
+        let (st, e) = s.post(&format!("/v1/packages/{id}/extract"), body).await;
+        assert_eq!(code(&e), Some(want), "{st} {e}");
+    }
+    let (st, e) = s.get("/v1/packages/999/entries").await;
+    assert_eq!((st, code(&e)), (StatusCode::NOT_FOUND, Some("not_found")));
+}

@@ -97,6 +97,9 @@ json_answers!(
     StageFailureList,
     ExportJob,
     ImportAnswer,
+    MappingApplied,
+    PackageDetails,
+    PackEntries,
 );
 
 /// Who an operation is for.
@@ -278,9 +281,10 @@ operations! {
     list_collections: GET "/v1/collections" (NoInput) -> CollectionList, Agent, Read,
         "List the user's collections (and the active project's staging tray, flagged is_staging), \
          each with its live member count and its first few members.";
-    apply_mapping: POST "/v1/mapping/apply" (MappingArgs) -> Value, Agent, Write,
+    apply_mapping: POST "/v1/mapping/apply" (MappingArgs) -> MappingApplied, Agent, Write,
         "Run the deterministic mapping engine over one taxonomy, writing category assignments. \
-         Mutating.";
+         Mutating. Answers how many assets were assigned, how many pinned assignments were kept, \
+         how many assets no rule matched, and how many rules ran or were skipped.";
     identify_asset: POST "/v1/identify" (IdentifyArgs) -> JobStatus, Agent, Job,
         "Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a \
          job id to poll with get_job_status.";
@@ -477,6 +481,15 @@ operations! {
         "Every pack with its counts, size, pin and where its archive is.";
     package_tree: GET "/v1/packages/{package_id}/tree" (PackageArgs) -> PackageTree, Ui, Read,
         "The folders inside one pack.";
+    package_details: GET "/v1/packages/{package_id}/details" (PackageArgs) -> PackageDetails, Ui, Read,
+        "One pack's most used tags, its heaviest assets and where its assets were imported.";
+    sync_package: POST "/v1/packages/{package_id}/sync" (PackageArgs) -> JobStatus, Ui, Job,
+        "Re-read one pack's archive, as a job: record its entries, mint what is new. Reads the \
+         archive only; nothing is removed.";
+    package_entries: GET "/v1/packages/{package_id}/entries" (PackEntriesArgs) -> PackEntries, Ui, Read,
+        "The entries recorded for one pack's archive, by folder.";
+    extract_package_entries: POST "/v1/packages/{package_id}/extract" (ExtractEntriesArgs) -> JobStatus, Ui, Job,
+        "Pull chosen entries of one pack into the workspace, as a job. The archive is only read.";
     set_package_pinned: PUT "/v1/packages/{package_id}/pinned" (PackagePinnedArgs) -> WriteAnswer, Ui, Write,
         "Add a pack to the library as its own entry, or take it out.";
     set_package_keep_cached: PUT "/v1/packages/{package_id}/keep-cached" (PackageKeepArgs) -> WriteAnswer, Ui, Write,

@@ -352,6 +352,35 @@ async fn a_mapping_library_is_authored_and_applied() {
         applied["changed"], 2,
         "oak by its tag, the drum by its type"
     );
+    // The typed answer says what the run did: the toast's numbers.
+    assert_eq!(
+        (
+            &applied["assigned"],
+            &applied["unassigned"],
+            &applied["pinned_kept"],
+            &applied["rules_applied"],
+            &applied["rules_skipped"],
+        ),
+        (&json!(2), &json!(1), &json!(0), &json!(2), &json!(0)),
+        "pine matched nothing: {applied}"
+    );
+    assert!(applied["gen"].as_u64().unwrap() > 0, "{applied}");
+    // A rule of a type this build does not evaluate is skipped, and said to be.
+    let (s, w) = m
+        .post(
+            &rules,
+            json!({ "category_id": trees, "match_type": "regex", "pattern": "^pine" }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    let (_, again) = m
+        .post("/v1/mapping/apply", json!({ "taxonomy_id": tax }))
+        .await;
+    assert_eq!(
+        (&again["assigned"], &again["rules_skipped"]),
+        (&json!(2), &json!(1)),
+        "{again}"
+    );
 
     m.ok(
         Method::PUT,

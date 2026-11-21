@@ -86,6 +86,28 @@ pub struct MappingArgs {
     pub taxonomy_id: i64,
 }
 
+/// `apply_mapping`'s answer: a write's answer, and what the run did (UI-SPEC §9.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MappingApplied {
+    /// Mapping runs are not undoable: always `null`.
+    pub op_id: Option<i64>,
+    /// Assets assigned a category by a rule — the same number as `assigned`.
+    pub changed: usize,
+    /// The catalog generation the run committed at.
+    pub gen: u64,
+    /// Assets a rule assigned a category to in this run.
+    pub assigned: usize,
+    /// Assets whose pinned (manual) assignment the run left alone.
+    pub pinned_kept: usize,
+    /// Live assets that no rule matched: no category in this taxonomy afterwards.
+    pub unassigned: usize,
+    /// Enabled rules the run evaluated.
+    pub rules_applied: usize,
+    /// Enabled rules skipped because this build does not evaluate their match type yet
+    /// (`regex`, `embedding_knn`).
+    pub rules_skipped: usize,
+}
+
 /// `identify_asset` ↔ `POST /v1/identify`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct IdentifyArgs {

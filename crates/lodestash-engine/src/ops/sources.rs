@@ -60,12 +60,24 @@ impl Engine {
     /// `list_sources`.
     pub(crate) fn sources(&self) -> Result<SourceList, ApiError> {
         let lib = self.read().map_err(read_err)?;
+        let sources = lib.status().sources;
+        // One small read per source: a library has a handful of exclusions, a profile a handful
+        // of libraries.
+        let excludes: std::collections::HashMap<i64, usize> = self.with_reader(|cat| {
+            sources
+                .iter()
+                .map(|s| {
+                    cat.list_source_excludes(s.id)
+                        .map(|e| (s.id, e.len()))
+                        .map_err(super::core_err)
+                })
+                .collect()
+        })?;
         Ok(SourceList {
-            sources: lib
-                .status()
-                .sources
+            sources: sources
                 .into_iter()
                 .map(|s| SourceRow {
+                    excludes: excludes.get(&s.id).copied().unwrap_or(0),
                     id: s.id,
                     name: s.name,
                     kind: s.kind,

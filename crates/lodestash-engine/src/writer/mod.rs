@@ -176,6 +176,14 @@ pub enum Op {
         root: String,
         packs: Vec<ImportPack>,
     },
+    /// Re-read one pack (UI-SPEC §4 Unity card **↻ Sync**): record the manifest `entries` its
+    /// archive holds now, re-harvest what the pack says about itself, and mint the in-pack assets
+    /// that are new. Read-only on the archive and on every original; nothing is removed — entries
+    /// the archive no longer has are counted (`gone`), their assets left as they are.
+    SyncPack {
+        package_id: i64,
+        entries: Vec<PackageEntryRecord>,
+    },
     /// Trait-library authoring (UI-SPEC §9, B8a): create or promote a trait — an existing tag
     /// keeps its assignments and gains first-class status.
     UpsertTrait {
@@ -325,6 +333,10 @@ pub enum Op {
         /// analyse and extract — report through it, and it ends with the unpack's real outcome,
         /// not when the command is accepted.
         job: Option<Arc<crate::jobs::Job>>,
+        /// Only these entries (UI-SPEC §0.2 surgical extraction), by GUID; `None` is the whole
+        /// pack. A selection needs the pack's locators recorded, and never stamps the pack
+        /// unpacked — it is not the whole of it.
+        guids: Option<Vec<String>>,
     },
     /// Switch which registered Unity editor is active (ENGINE-API §5.1, UI-SPEC §16.1).
     SetActiveProject {
@@ -445,6 +457,9 @@ pub struct WriteResult {
     pub outcomes: Vec<FileOutcome>,
     /// The undo-log row this write recorded, when it recorded one — what `undo` names.
     pub op_id: Option<i64>,
+    /// An operation's own counts, for the ones whose answer says more than `changed`
+    /// (`apply_mapping`, `sync_package`). The operation types it; `None` for every other op.
+    pub report: Option<serde_json::Value>,
 }
 
 pub struct Job {
@@ -507,6 +522,8 @@ pub(crate) enum WriterMsg {
         package_id: i64,
         outcome: Result<Vec<ExtractedAsset>, String>,
         cancelled: bool,
+        /// A selection of the pack's entries: it never stamps the pack unpacked.
+        partial: bool,
     },
     /// A background embed worker finished a slice. The writer only **persists** it — the encode
     /// happened off-thread, which is the point: a four-view render plus four SigLIP passes is
@@ -766,6 +783,8 @@ struct PackReport {
     /// The job is a caller's, carried through both phases: the extract phase adopts it rather
     /// than opening its own.
     carried: bool,
+    /// The extraction is a selection of the pack's entries, not the whole pack.
+    partial: bool,
 }
 
 impl PackReport {
@@ -776,7 +795,13 @@ impl PackReport {
             package_id,
             analysing,
             carried: false,
+            partial: false,
         }
+    }
+
+    fn partial(mut self, partial: bool) -> Self {
+        self.partial = partial;
+        self
     }
 
     fn carrying(mut self, carried: bool) -> Self {
@@ -806,6 +831,7 @@ impl PackReport {
                 package_id: self.package_id,
                 outcome,
                 cancelled,
+                partial: self.partial,
             };
             if self.tx.send(msg).is_ok() {
                 job.hand_over();
@@ -835,6 +861,7 @@ impl Drop for PackReport {
                 package_id,
                 outcome: Err(why),
                 cancelled: false,
+                partial: self.partial,
             }
         };
         // `try_send`: this can run on the writer thread itself (a worker that failed to spawn),
@@ -1404,12 +1431,20 @@ fn writer_main(
                 package_id,
                 outcome,
                 cancelled,
+                partial,
             }) => {
                 // The payloads landed on disk off-thread; materialize them here — the catalog
                 // stays single-writer. Then the next queued pack gets its worker.
                 let before = Stamp::of(&catalog);
                 let result = guarded("extract materialize", || {
-                    materialize_extract(&mut catalog, &ctx, package_id, outcome, cancelled)
+                    // A selection is not the whole pack: it must not be recorded as one.
+                    materialize_extract(
+                        &mut catalog,
+                        &ctx,
+                        package_id,
+                        outcome,
+                        cancelled || partial,
+                    )
                 })
                 .unwrap_or_else(|| Err("materializing the pack's files panicked".into()));
                 let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
@@ -1504,6 +1539,7 @@ fn writer_main(
                         &ctx.tx,
                         &ctx.jobs,
                         carry.clone(),
+                        false,
                     )?;
                     spawned = true;
                     Ok(WriteResult {
@@ -2142,12 +2178,24 @@ fn run(
             .map_err(|e| e.to_string()),
 
         Op::ApplyMapping { taxonomy_id } => catalog
-            .apply_mapping(taxonomy_id)
-            .map(|changed| WriteResult {
-                changed,
+            .apply_mapping_counted(taxonomy_id)
+            .map(|run| WriteResult {
+                changed: run.assigned,
+                report: Some(serde_json::json!({
+                    "assigned": run.assigned,
+                    "pinned_kept": run.pinned_kept,
+                    "unassigned": run.unassigned,
+                    "rules_applied": run.rules_applied,
+                    "rules_skipped": run.rules_skipped,
+                })),
                 ..Default::default()
             })
             .map_err(|e| e.to_string()),
+
+        Op::SyncPack {
+            package_id,
+            entries,
+        } => sync_pack(catalog, package_id, &entries),
 
         // The kicks. Each builds a plan and runs it inline, bounded so a long pass never holds
         // every other write; what is left stays queued for the next kick or the idle lane.
@@ -2255,7 +2303,11 @@ fn run(
             })
             .map_err(|e| e.to_string()),
 
-        Op::ExtractPackage { package_id, job } => {
+        Op::ExtractPackage {
+            package_id,
+            job,
+            guids,
+        } => {
             // A caller's job that is refused before any worker owns it says why.
             let refuse = |why: String| {
                 if let Some(job) = &job {
@@ -2293,6 +2345,33 @@ fn run(
             let entries = catalog
                 .list_package_entries(package_id)
                 .map_err(|e| refuse(e.to_string()))?;
+            if let Some(guids) = &guids {
+                // A selection (UI-SPEC §0.2): only entries already recorded can be chosen.
+                let wanted: std::collections::HashSet<&str> =
+                    guids.iter().map(String::as_str).collect();
+                let chosen: Vec<PackageEntryRecord> = entries
+                    .into_iter()
+                    .filter(|e| wanted.contains(e.guid.as_str()))
+                    .collect();
+                if chosen.is_empty() {
+                    return Err(refuse(format!(
+                        "none of those entries is recorded for {}",
+                        pkg.name
+                    )));
+                }
+                mint_in_pack(catalog, package_id, &chosen).map_err(&refuse)?;
+                spawn_extract_worker(
+                    &pkg,
+                    &workspace_dir,
+                    &chosen,
+                    &ctx.tx,
+                    jobs,
+                    job.clone(),
+                    true,
+                )
+                .map_err(refuse)?;
+                return Ok(WriteResult::default());
+            }
             if entries.is_empty() {
                 // Phase 1: the manifest is unknown — read it on a worker (a big pack must
                 // inflate its whole tar.gz; never on the writer thread). The kind is
@@ -2371,8 +2450,16 @@ fn run(
             } else {
                 // Locators already recorded (browse persistence) — mint + extract right away.
                 mint_in_pack(catalog, package_id, &entries).map_err(&refuse)?;
-                spawn_extract_worker(&pkg, &workspace_dir, &entries, &ctx.tx, jobs, job.clone())
-                    .map_err(refuse)?;
+                spawn_extract_worker(
+                    &pkg,
+                    &workspace_dir,
+                    &entries,
+                    &ctx.tx,
+                    jobs,
+                    job.clone(),
+                    false,
+                )
+                .map_err(refuse)?;
             }
             Ok(WriteResult {
                 changed: 0, // queued — the tray reports the real changed count
@@ -2803,6 +2890,48 @@ fn mint_in_pack(
     Ok(stats.inserted)
 }
 
+/// [`Op::SyncPack`]: upsert the locators, re-harvest the pack's own statement, mint what is new.
+fn sync_pack(
+    catalog: &mut Catalog,
+    package_id: i64,
+    entries: &[PackageEntryRecord],
+) -> Result<WriteResult, String> {
+    let pkg = catalog
+        .list_packages()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|p| p.id == package_id)
+        .ok_or_else(|| format!("package {package_id} not found"))?;
+    let now: std::collections::HashSet<&str> = entries.iter().map(|e| e.guid.as_str()).collect();
+    let gone = catalog
+        .list_package_entries(package_id)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .filter(|e| !now.contains(e.guid.as_str()))
+        .count();
+    catalog
+        .record_package_entries(package_id, entries)
+        .map_err(|e| e.to_string())?;
+    harvest_pack_metadata(
+        catalog,
+        package_id,
+        &pkg.package_path,
+        &pkg.name,
+        pkg.publisher.as_deref(),
+        entries,
+    );
+    let added = mint_in_pack(catalog, package_id, entries)?;
+    Ok(WriteResult {
+        changed: added,
+        report: Some(serde_json::json!({
+            "entries": entries.len(),
+            "added": added,
+            "gone": gone,
+        })),
+        ..Default::default()
+    })
+}
+
 /// Spawn the extract worker for one pack (INGESTION §2 surgical extraction): pull **only** the
 /// payloads whose locators are recorded, with one gzip skip-scan over the archive, into the
 /// workspace. Progress + cooperative cancel ride the job tray; the writer materializes the
@@ -2814,6 +2943,7 @@ fn spawn_extract_worker(
     tx: &SyncSender<WriterMsg>,
     jobs: &JobRegistry,
     carry: Option<Arc<crate::jobs::Job>>,
+    partial: bool,
 ) -> Result<(), String> {
     let wanted: Vec<EntryLocator> = entries
         .iter()
@@ -2835,7 +2965,7 @@ fn spawn_extract_worker(
     };
     // Moved into the worker: it reports back when the work is done, and by itself — as a
     // failure — if the worker unwinds or the thread below never starts.
-    let report_back = PackReport::new(tx, job, pkg.id, false);
+    let report_back = PackReport::new(tx, job, pkg.id, false).partial(partial);
     let wprogress = handles.progress.expect("extract jobs carry progress");
     let wcancel = wprogress.clone();
     let wpath = PathBuf::from(&pkg.package_path);
@@ -3789,6 +3919,7 @@ mod tests {
                     op: Op::ExtractPackage {
                         package_id: 900 + i,
                         job: None,
+                        guids: None,
                     },
                     reply,
                     origin: Origin::User,
@@ -4061,6 +4192,7 @@ mod tests {
                 package_id: 7,
                 outcome: Err(_),
                 cancelled: false,
+                partial: false,
             }) => assert_eq!(reported, job_id),
             _ => panic!("a dead extract worker reported nothing"),
         }

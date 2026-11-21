@@ -119,6 +119,12 @@ reads! {
     fn source_roots(&self) -> Result<Vec<String>>;
     fn package_source_id(&self, package_id: i64) -> Result<Option<i64>>;
     fn list_packages(&self) -> Result<Vec<PackageListing>>;
+    fn package_entry_rows(
+        &self,
+        package_id: i64,
+        folder: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<PackageEntryRow>, usize)>;
 
     // Projects, staging and collections
     fn list_projects(&self) -> Result<Vec<ProjectRow>>;

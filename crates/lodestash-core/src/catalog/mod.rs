@@ -250,6 +250,21 @@ pub struct AssetMetrics {
     pub duration_ms: Option<i64>,
 }
 
+/// What one [`Catalog::apply_mapping_counted`] run did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MappingRun {
+    /// Assets a rule assigned a category to in this run.
+    pub assigned: usize,
+    /// Assets whose pinned (manual) assignment the run left alone.
+    pub pinned_kept: usize,
+    /// Live assets with no category in this taxonomy afterwards: no rule matched them.
+    pub unassigned: usize,
+    /// Enabled rules the run evaluated.
+    pub rules_applied: usize,
+    /// Enabled rules of a match type this build does not evaluate yet (`regex`, `embedding_knn`).
+    pub rules_skipped: usize,
+}
+
 /// The measured facets M35 added (DATA-MODEL §14), kept apart from [`AssetMetrics`] because
 /// only an asset's own detail reads them — the library snapshot does not. Each is `None` until
 /// measured, when it does not apply to the media type, and when the file does not say.
@@ -3078,7 +3093,90 @@ pub struct PackageEntryRecord {
     pub size_bytes: Option<i64>,
 }
 
+/// One recorded entry of a pack, with the catalog's live asset for it — the in-screen pack
+/// browser's row (UI-SPEC §0.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageEntryRow {
+    pub guid: String,
+    pub pathname: Option<String>,
+    pub size_bytes: Option<i64>,
+    /// The live asset minted for it, or carrying its GUID; `None` for an entry Lodestash does
+    /// not classify (a `.cs`, a `package.json`).
+    pub asset_id: Option<i64>,
+    /// That asset has a file in the workspace.
+    pub extracted: bool,
+}
+
 impl Catalog {
+    /// A pack's recorded entries at or under `folder` (an `Assets/…` pathname prefix; `None`:
+    /// all), in pathname order, at most `limit` — and how many matched before the limit.
+    pub fn package_entry_rows(
+        &self,
+        package_id: i64,
+        folder: Option<&str>,
+        limit: usize,
+    ) -> Result<(Vec<PackageEntryRow>, usize)> {
+        let folder = folder
+            .map(|f| f.trim().trim_end_matches('/').to_string())
+            .filter(|f| !f.is_empty());
+        let under = folder.as_ref().map(|f| {
+            format!(
+                "{}/%",
+                f.replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            )
+        });
+        const WHERE: &str = "pe.package_id = ?1
+              AND (?2 IS NULL OR pe.pathname = ?2 OR pe.pathname LIKE ?3 ESCAPE '\\')";
+        let total: i64 = self
+            .conn
+            .query_row(
+                &format!("SELECT COUNT(*) FROM package_entry pe WHERE {WHERE}"),
+                params![package_id, folder, under],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("pkg entry count: {e}")))?;
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "WITH e AS (
+                    SELECT pe.guid, pe.pathname, pe.size_bytes,
+                           COALESCE(
+                             (SELECT af.asset_id FROM asset_file af
+                                JOIN asset a ON a.id = af.asset_id
+                               WHERE af.package_entry_id = pe.id AND a.deleted_at IS NULL
+                               LIMIT 1),
+                             (SELECT a.id FROM asset a
+                               WHERE a.package_id = pe.package_id AND a.unity_guid = pe.guid
+                                 AND a.deleted_at IS NULL
+                               LIMIT 1)) AS asset_id
+                      FROM package_entry pe
+                     WHERE {WHERE}
+                     ORDER BY pe.pathname, pe.guid
+                     LIMIT ?4)
+                 SELECT e.guid, e.pathname, e.size_bytes, e.asset_id,
+                        EXISTS(SELECT 1 FROM asset_file af
+                                WHERE af.asset_id = e.asset_id AND af.workspace_rel IS NOT NULL)
+                   FROM e ORDER BY e.pathname, e.guid"
+            ))
+            .map_err(|e| CoreError::Catalog(format!("pkg entry rows prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![package_id, folder, under, limit as i64], |r| {
+                Ok(PackageEntryRow {
+                    guid: r.get(0)?,
+                    pathname: r.get(1)?,
+                    size_bytes: r.get(2)?,
+                    asset_id: r.get(3)?,
+                    extracted: r.get(4)?,
+                })
+            })
+            .map_err(|e| CoreError::Catalog(format!("pkg entry rows query: {e}")))?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("pkg entry rows row: {e}")))?;
+        Ok((rows, total.max(0) as usize))
+    }
+
     /// Package-extracted assets of a source (the rows `entries_for_source` skips), with
     /// enough location info to rebuild grid entries from the workspace.
     pub fn extracted_entries_for_source(&self, source_id: i64) -> Result<Vec<HydratedExtracted>> {
@@ -4853,6 +4951,12 @@ impl Catalog {
     /// pin. Multi-category assignment and the `regex`/`embedding_knn` match types are deferred (the
     /// latter needs the embedder + seed vectors); unsupported types are skipped with a warning.
     pub fn apply_mapping(&mut self, taxonomy_id: i64) -> Result<usize> {
+        self.apply_mapping_counted(taxonomy_id)
+            .map(|run| run.assigned)
+    }
+
+    /// [`Self::apply_mapping`], answering what the run did — the Mapping tab's toast.
+    pub fn apply_mapping_counted(&mut self, taxonomy_id: i64) -> Result<MappingRun> {
         let tx = self
             .conn
             .transaction()
@@ -4891,6 +4995,7 @@ impl Catalog {
                                WHERE ac.asset_id = a.id AND ac.taxonomy_id = ?2)
                AND ";
         let mut assigned = 0usize;
+        let (mut rules_applied, mut rules_skipped) = (0usize, 0usize);
         for (rule_id, category_id, match_type, pattern) in rules {
             let cond = match match_type.as_str() {
                 "media_type" => "a.media_type_id = (SELECT id FROM media_type WHERE code = ?4)",
@@ -4913,9 +5018,11 @@ impl Catalog {
                 }
                 other => {
                     tracing::warn!(match_type = %other, "mapping: unsupported match_type skipped");
+                    rules_skipped += 1;
                     continue;
                 }
             };
+            rules_applied += 1;
             // exact_tag/alias compare against the lowercased norm text; media_type/glob bind as-is.
             let bind = match match_type.as_str() {
                 "exact_tag" | "alias" => pattern.to_lowercase(),
@@ -4940,9 +5047,33 @@ impl Catalog {
                 .map_err(|e| CoreError::Catalog(format!("apply rule {rule_id}: {e}")))?;
             assigned += n;
         }
+        let pinned_kept: i64 = tx
+            .query_row(
+                "SELECT COUNT(DISTINCT asset_id) FROM asset_category
+                  WHERE taxonomy_id = ?1 AND is_pinned = 1",
+                params![taxonomy_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("apply pinned count: {e}")))?;
+        let unassigned: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM asset a
+                  WHERE a.deleted_at IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM asset_category ac
+                                     WHERE ac.asset_id = a.id AND ac.taxonomy_id = ?1)",
+                params![taxonomy_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("apply unassigned count: {e}")))?;
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("apply commit: {e}")))?;
-        Ok(assigned)
+        Ok(MappingRun {
+            assigned,
+            pinned_kept: pinned_kept.max(0) as usize,
+            unassigned: unassigned.max(0) as usize,
+            rules_applied,
+            rules_skipped,
+        })
     }
 
     /// Store a model-written caption as the asset's description (AI-PIPELINE section 6). The FTS

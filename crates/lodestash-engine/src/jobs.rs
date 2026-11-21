@@ -230,6 +230,12 @@ impl Job {
         }
     }
 
+    /// The result whoever polls it reads once the job ends, set before it ends: [`Self::end`]
+    /// keeps it rather than writing its `{"changed": n}`.
+    pub fn set_result(&self, result: Value) {
+        *lock(&self.result) = Some(result);
+    }
+
     /// Done, with a result for whoever polls it.
     pub fn finish(&self, result: Value) {
         *lock(&self.result) = Some(result);

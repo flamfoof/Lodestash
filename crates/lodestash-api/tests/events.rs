@@ -183,6 +183,59 @@ async fn a_settings_change_moves_the_config_generation() {
     assert!(changed["config_gen"].as_u64().unwrap() >= 1, "{changed}");
 }
 
+/// Creating a mapping library is a catalog change like any other: another window hears it as
+/// one `changed` event from the person, and its next read of the libraries lists the new one.
+/// (P7 Screens B saw it unannounced once within 6 s; this pins that the engine announces it.)
+#[tokio::test]
+async fn creating_a_taxonomy_is_announced() {
+    let (f, _) = wall();
+    let cookie = common::sign_in(&f).await;
+    let mut feed = open(&f).await;
+    feed.next_event("status", Duration::from_secs(2)).await;
+    let before = f.engine.catalog_generation();
+    let (s, w) = send(
+        f.app(),
+        common::ui(
+            axum::http::Method::POST,
+            "/v1/taxonomies",
+            &cookie,
+            Some(common::ORIGIN),
+            Some(json!({ "name": "Biomes" })),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    let changed = feed
+        .next_event("changed", Duration::from_secs(2))
+        .await
+        .expect("the new taxonomy was announced");
+    assert!(
+        changed["catalog_gen"].as_u64().unwrap() > before,
+        "{changed}"
+    );
+    assert_eq!(changed["origins"], json!(["user"]));
+    let (s, list) = send(
+        f.app(),
+        common::ui(
+            axum::http::Method::GET,
+            "/v1/taxonomies",
+            &cookie,
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    assert!(
+        list["taxonomies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "Biomes"),
+        "{list}"
+    );
+}
+
 /// A client that stops reading is dropped once its small queue is full: the stream ends rather
 /// than buffer for it. One that keeps reading is not.
 #[tokio::test]

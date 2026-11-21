@@ -160,6 +160,9 @@ impl Engine {
                     package_path: p.package_path,
                     archive_present: p.archive_present,
                     extracted: p.extracted,
+                    version: p.version,
+                    license: p.license,
+                    license_url: p.license_url,
                 })
                 .collect(),
         })
@@ -183,6 +186,192 @@ impl Engine {
                 })
                 .collect(),
         })
+    }
+
+    /// `package_details` — UI-SPEC §15's TAGS IN THIS PACK, HEAVIEST IN PACK and imports.
+    pub(crate) fn package_details(&self, id: i64) -> Result<PackageDetails, ApiError> {
+        let name = self.package_name(id)?;
+        let lib = self.read().map_err(read_err)?;
+        let d = lib.pack_details(&name, 12, 3);
+        self.with_reader(|cat| {
+            let active_project = cat
+                .list_projects()
+                .map_err(core_err)?
+                .into_iter()
+                .find(|p| p.is_active)
+                .map(|p| p.name);
+            Ok(PackageDetails {
+                package_id: id,
+                tags: d
+                    .tags
+                    .into_iter()
+                    .map(|(tag, count)| PackTag { tag, count })
+                    .collect(),
+                heaviest: self.ui_summaries(&lib, cat, &d.heaviest)?,
+                active_project,
+                imported_to_active: d.imported_to_active,
+                imported_anywhere: d.imported_anywhere,
+            })
+        })
+    }
+
+    /// `sync_package` — re-read one pack's archive, as a job (UI-SPEC §4, a Unity card's
+    /// **↻ Sync**). The archive is read, never written; the catalog gains the entries it holds
+    /// now and the assets that are new, and loses nothing (`PackSynced.gone` counts what left).
+    pub(crate) fn sync_package(&self, id: i64) -> Result<JobStatus, ApiError> {
+        let pkg = self
+            .with_reader(|cat| cat.list_packages().map_err(core_err))?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| ApiError::new(codes::NOT_FOUND, format!("no package has id {id}")))?;
+        let archive = PathBuf::from(&pkg.package_path);
+        if !archive.is_file() {
+            return Err(ApiError::new(
+                codes::CONFLICT,
+                format!(
+                    "{}'s archive is missing ({}) — Retarget… it first",
+                    pkg.name, pkg.package_path
+                ),
+            ));
+        }
+        let label = format!("Sync {}", pkg.name);
+        if let Some(running) = self
+            .jobs()
+            .list()
+            .into_iter()
+            .find(|j| j.kind == "sync" && j.label == label && !j.state().is_terminal())
+        {
+            return job_status(&running);
+        }
+        let (handles, guard) = self.jobs().open(label, "sync", true);
+        let (engine, job) = (self.clone(), handles.job.clone());
+        std::thread::spawn(move || {
+            let report = |done: u64, total: u64| {
+                job.set_counts(done, total);
+                !job.is_cancelled()
+            };
+            let read =
+                lodestash_ingest::unitypackage::read_manifest_with_progress(&archive, &report);
+            if job.is_cancelled() {
+                guard.finish(Outcome::Cancelled { changed: 0 });
+                return;
+            }
+            let entries: Vec<PackageEntryRecord> = match read {
+                Ok(m) if !m.is_empty() => m
+                    .iter()
+                    .map(|e| PackageEntryRecord {
+                        guid: e.guid.clone(),
+                        pathname: e.pathname.clone(),
+                        tar_offset: e.asset_offset.map(|o| o as i64),
+                        size_bytes: e.asset_size.map(|s| s as i64),
+                    })
+                    .collect(),
+                Ok(_) => {
+                    guard.finish(Outcome::Failed(format!(
+                        "{} holds no entries",
+                        archive.display()
+                    )));
+                    return;
+                }
+                Err(e) => {
+                    guard.finish(Outcome::Failed(format!(
+                        "{} could not be read as a package: {e}",
+                        archive.display()
+                    )));
+                    return;
+                }
+            };
+            let written = engine.writer().run_as(
+                Op::SyncPack {
+                    package_id: id,
+                    entries,
+                },
+                crate::Origin::User,
+            );
+            match written {
+                Ok(r) => {
+                    if let Some(report) = r.report {
+                        job.set_result(report);
+                    }
+                    guard.finish(Outcome::Done { changed: r.changed });
+                }
+                Err(e) => guard.finish(Outcome::Failed(e.to_string())),
+            }
+        });
+        job_status(&handles.job)
+    }
+
+    /// `package_entries` — the pack's recorded entries, by folder (UI-SPEC §0.2's pack browser).
+    pub(crate) fn package_entries(&self, args: PackEntriesArgs) -> Result<PackEntries, ApiError> {
+        self.package_name(args.package_id)?;
+        let limit = args.limit.unwrap_or(500).clamp(1, 5000);
+        let (rows, total) = self.with_reader(|cat| {
+            cat.package_entry_rows(args.package_id, args.folder.as_deref(), limit)
+                .map_err(core_err)
+        })?;
+        Ok(PackEntries {
+            package_id: args.package_id,
+            entries: rows
+                .into_iter()
+                .map(|r| PackEntry {
+                    guid: r.guid,
+                    pathname: r.pathname,
+                    size_bytes: r.size_bytes,
+                    asset_id: r.asset_id,
+                    extracted: r.extracted,
+                })
+                .collect(),
+            total,
+        })
+    }
+
+    /// `extract_package_entries` — pull chosen entries into the workspace, as a job (UI-SPEC
+    /// §0.2 surgical extraction). The archive is only read; the pack is not recorded as
+    /// unpacked, since a selection is not the whole of it.
+    pub(crate) fn extract_entries(
+        &self,
+        caller: &lodestash_protocol::Caller,
+        args: ExtractEntriesArgs,
+    ) -> Result<JobStatus, ApiError> {
+        let name = self.package_name(args.package_id)?;
+        if args.guids.is_empty() || args.guids.len() > 1000 {
+            return Err(super::invalid("guids must name 1 to 1000 entries"));
+        }
+        let pkg = self
+            .with_reader(|cat| cat.list_packages().map_err(core_err))?
+            .into_iter()
+            .find(|p| p.id == args.package_id)
+            .ok_or_else(|| ApiError::new(codes::NOT_FOUND, "no such package"))?;
+        if !Path::new(&pkg.package_path).is_file() {
+            return Err(ApiError::new(
+                codes::CONFLICT,
+                format!("{name}'s archive is missing — Retarget… it first"),
+            ));
+        }
+        // Every GUID must be one of this pack's recorded entries: nothing is guessed.
+        let (known, _) = self.with_reader(|cat| {
+            cat.package_entry_rows(args.package_id, None, i64::MAX as usize)
+                .map_err(core_err)
+        })?;
+        let known: std::collections::HashSet<&str> =
+            known.iter().map(|e| e.guid.as_str()).collect();
+        if let Some(stranger) = args.guids.iter().find(|g| !known.contains(g.as_str())) {
+            return Err(ApiError::new(
+                codes::NOT_FOUND,
+                format!("{stranger} is not a recorded entry of {name} — Sync the pack first"),
+            ));
+        }
+        let n = args.guids.len();
+        self.unpack_entries(
+            caller,
+            args.package_id,
+            Some(args.guids),
+            if n == 1 {
+                format!("Extract 1 entry from {name}")
+            } else {
+                format!("Extract {n} entries from {name}")
+            },
+        )
     }
 
     /// `set_package_pinned`.

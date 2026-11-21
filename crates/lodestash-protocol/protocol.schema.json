@@ -817,10 +817,73 @@
       "name": "apply_mapping",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`apply_mapping`'s answer: a write's answer, and what the run did (UI-SPEC §9.2).",
+        "properties": {
+          "assigned": {
+            "description": "Assets a rule assigned a category to in this run.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "changed": {
+            "description": "Assets assigned a category by a rule — the same number as `assigned`.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the run committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "Mapping runs are not undoable: always `null`.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pinned_kept": {
+            "description": "Assets whose pinned (manual) assignment the run left alone.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rules_applied": {
+            "description": "Enabled rules the run evaluated.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rules_skipped": {
+            "description": "Enabled rules skipped because this build does not evaluate their match type yet\n(`regex`, `embedding_knn`).",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unassigned": {
+            "description": "Live assets that no rule matched: no category in this taxonomy afterwards.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed",
+          "gen",
+          "assigned",
+          "pinned_kept",
+          "unassigned",
+          "rules_applied",
+          "rules_skipped"
+        ],
+        "title": "MappingApplied",
+        "type": "object"
       },
       "path": "/v1/mapping/apply",
-      "summary": "Run the deterministic mapping engine over one taxonomy, writing category assignments. Mutating."
+      "summary": "Run the deterministic mapping engine over one taxonomy, writing category assignments. Mutating. Answers how many assets were assigned, how many pinned assignments were kept, how many assets no rule matched, and how many rules ran or were skipped."
     },
     {
       "audience": "agent",
@@ -8257,6 +8320,13 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "excludes": {
+                "default": 0,
+                "description": "How many folders and assets its scans skip (`list_source_excludes`' length). Optional in\nthe schema; always sent.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "id": {
                 "format": "int64",
                 "type": "integer"
@@ -8939,6 +9009,20 @@
                 "description": "Its extracted bytes are kept in the workspace.",
                 "type": "boolean"
               },
+              "license": {
+                "description": "Its licence, as the pack states it or as its origin implies (the Asset Store EULA);\nabsent when unknown.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "license_url": {
+                "description": "Where that licence is published; absent when unknown.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "name": {
                 "type": "string"
               },
@@ -8961,6 +9045,13 @@
                 "format": "uint",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "version": {
+                "description": "The version the pack states about itself (its `package.json`); absent when it states none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -9118,6 +9209,632 @@
       },
       "path": "/v1/packages/{package_id}/tree",
       "summary": "The folders inside one pack."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One pack by id — `package_tree`.",
+        "properties": {
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id"
+        ],
+        "title": "PackageArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "package_details",
+      "output": {
+        "$defs": {
+          "AssetStats": {
+            "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
+            "properties": {
+              "channels": {
+                "description": "A sound's channels: 1 mono, 2 stereo…",
+                "format": "int64",
+                "type": "integer"
+              },
+              "duration_s": {
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "height": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "materials": {
+                "description": "Distinct materials a 3D model's meshes use (`0`: none).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "pixel_format": {
+                "description": "How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `la8`, `rgba16`, `rgb32f`… — or, for\na DDS, the container's own format name (`bc7_unorm_srgb`).",
+                "type": "string"
+              },
+              "sample_rate_hz": {
+                "description": "A sound's sample rate, in hertz.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "tris": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "width": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "AssetSummary": {
+            "description": "One asset, as the grid and the list draw it (ENGINE-API §3, with the UI's additions).",
+            "properties": {
+              "delete_blocked": {
+                "description": "Why Delete (`delete_asset_files`) would refuse this asset — it lives inside a package and\nhas no file of its own. Absent when Delete is offered; the delete itself still checks the\nfile where it is at that moment.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "failed_stages": {
+                "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "favorite": {
+                "type": "boolean"
+              },
+              "file_url": {
+                "type": "string"
+              },
+              "format": {
+                "description": "The primary file's extension, lowercased.",
+                "type": "string"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "imported_in": {
+                "items": {
+                  "$ref": "#/$defs/ImportRecord"
+                },
+                "type": "array"
+              },
+              "in_pack": {
+                "description": "The asset belongs to a package and has no file of its own: its bytes are inside a\n`.unitypackage`, or in the pack's extracted copy in the workspace.",
+                "type": "boolean"
+              },
+              "media_type": {
+                "description": "model_3d | texture | audio | image | sprite | material | font.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "package": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PackageRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "package_id": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "preview_url": {
+                "description": "The grid thumbnail's URL; `null` when there is nothing to draw (a sound draws its waveform,\na model with no traced preview yet).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size_bytes": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "source_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "staged": {
+                "description": "In the active staging tray (ENGINE-API §6).",
+                "type": "boolean"
+              },
+              "stats": {
+                "$ref": "#/$defs/AssetStats"
+              },
+              "status": {
+                "description": "discovered | indexed | identified | confirmed.",
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "$ref": "#/$defs/AssetTag"
+                },
+                "type": "array"
+              },
+              "trashed": {
+                "description": "Removed (in the Trash).",
+                "type": "boolean"
+              },
+              "uuid": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "uuid",
+              "name",
+              "media_type",
+              "format",
+              "status",
+              "tags",
+              "file_url",
+              "source_id",
+              "size_bytes",
+              "stats",
+              "favorite",
+              "staged",
+              "imported_in",
+              "trashed",
+              "in_pack"
+            ],
+            "type": "object"
+          },
+          "AssetTag": {
+            "description": "One tag on an asset, with who wrote it.",
+            "properties": {
+              "confidence": {
+                "description": "0–1; `null` for a tag a person or an importer wrote.",
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "model_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "namespace": {
+                "type": "string"
+              },
+              "source": {
+                "description": "`manual` | `imported` | `ai:<producer>` (DATA-MODEL §2 `asset_tag.source`).",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "written_at": {
+                "description": "When this source wrote the tag, Unix seconds. An asset's tags arrive ordered by source,\nthen name; order by this for the order they were written, or by `confidence`. The engine\nalways sends it; it is optional in the schema so shapes built before it existed still fit.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "namespace",
+              "value",
+              "source"
+            ],
+            "type": "object"
+          },
+          "ImportRecord": {
+            "description": "Where an asset was imported (DATA-MODEL §9).",
+            "properties": {
+              "changed_since": {
+                "description": "The asset's file has changed on disk since that import: the project holds an older copy.",
+                "type": "boolean"
+              },
+              "dest_path": {
+                "description": "The in-project path, e.g. `Assets/Wildlife/Beaver.fbx`.",
+                "type": "string"
+              },
+              "project_id": {
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "project_id",
+              "dest_path",
+              "changed_since"
+            ],
+            "type": "object"
+          },
+          "PackTag": {
+            "description": "One tag in a pack, with how many of the pack's live assets carry it.",
+            "properties": {
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "tag": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tag",
+              "count"
+            ],
+            "type": "object"
+          },
+          "PackageRef": {
+            "description": "An asset's pack, as a card names it.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "publisher": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`package_details` — what §15's modal shows beyond the pack's row: TAGS IN THIS PACK, HEAVIEST\nIN PACK and where its assets were imported.",
+        "properties": {
+          "active_project": {
+            "description": "The active project's name; `null` with none active.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "heaviest": {
+            "description": "Its three largest live assets, largest first.",
+            "items": {
+              "$ref": "#/$defs/AssetSummary"
+            },
+            "type": "array"
+          },
+          "imported_anywhere": {
+            "description": "The pack's live assets imported into any registered project.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "imported_to_active": {
+            "description": "The pack's live assets imported into the active project.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tags": {
+            "description": "The pack's twelve most used tags, most used first (then by name). Empty: nothing in it is\ntagged yet.",
+            "items": {
+              "$ref": "#/$defs/PackTag"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "package_id",
+          "tags",
+          "heaviest",
+          "imported_to_active",
+          "imported_anywhere"
+        ],
+        "title": "PackageDetails",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/details",
+      "summary": "One pack's most used tags, its heaviest assets and where its assets were imported."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One pack by id — `package_tree`.",
+        "properties": {
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id"
+        ],
+        "title": "PackageArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "sync_package",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/sync",
+      "summary": "Re-read one pack's archive, as a job: record its entries, mint what is new. Reads the archive only; nothing is removed."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`package_entries`.",
+        "properties": {
+          "folder": {
+            "description": "Only entries at or under this pack-relative folder (`Assets/Forest/Trees`); absent: all.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "At most this many (default 500, at most 5000).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id"
+        ],
+        "title": "PackEntriesArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "package_entries",
+      "output": {
+        "$defs": {
+          "PackEntry": {
+            "description": "One entry of a pack's archive (its manifest locator), as `package_entries` lists it.",
+            "properties": {
+              "asset_id": {
+                "description": "The catalog's asset for it, when it is one Lodestash classifies.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "extracted": {
+                "description": "Its bytes are in the workspace (extracted at some point).",
+                "type": "boolean"
+              },
+              "guid": {
+                "description": "The entry's Unity GUID — what `extract_package_entries` takes.",
+                "type": "string"
+              },
+              "pathname": {
+                "description": "`Assets/…`-relative; `null` for an entry the manifest did not name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size_bytes": {
+                "description": "The payload's size in the archive; `null` when the manifest did not say.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "guid",
+              "extracted"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`package_entries` — one folder of a pack's archive, or all of it.",
+        "properties": {
+          "entries": {
+            "description": "Entries in pathname order.",
+            "items": {
+              "$ref": "#/$defs/PackEntry"
+            },
+            "type": "array"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Entries matching the request before `limit` cut them.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "entries",
+          "total"
+        ],
+        "title": "PackEntries",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/entries",
+      "summary": "The entries recorded for one pack's archive, by folder."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`extract_package_entries` — pull chosen entries of one pack into the workspace.",
+        "properties": {
+          "guids": {
+            "description": "`PackEntry.guid`s of this pack, 1–1000.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "guids"
+        ],
+        "title": "ExtractEntriesArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "extract_package_entries",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/extract",
+      "summary": "Pull chosen entries of one pack into the workspace, as a job. The archive is only read."
     },
     {
       "audience": "ui",
