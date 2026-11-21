@@ -297,13 +297,45 @@ each, the first one first.
 
 ## Task 10 — Close-out
 
-- [ ] The v2 rewrite plan's P8 outline gets its *As built* note; `KANBAN.md` V2-P8; the spec's
+- [x] The v2 rewrite plan's P8 outline gets its *As built* note; `KANBAN.md` V2-P8; the spec's
   §4.6 and §12 say what landed; the P7 API plan's "Still open" section is struck through to what
   remains
-- [ ] `docs-conformance` pass over the branch's diff
-- [ ] Commit `docs: P8 engine half — as built`
+- [x] `docs-conformance` pass over the branch's diff
+- [x] Commit `docs: P8 engine half — as built`
+
+## Needs the owner — where the ONNX Runtime comes from
+
+The download is off (Task 4): it refuses with the manual-install steps, and stays that way until
+this is decided. `install_runtime` (archive digest, then each DLL's digest, nothing renamed until
+all pass) is written and tested, so any option below that has a digest is "fill in `ORT_ARCHIVE`
+and `ORT_DLLS`". The runtime is loaded in-process, so whatever is chosen is code the app runs.
+
+| Option | What it is | What it costs |
+|---|---|---|
+| **NuGet `Microsoft.ML.OnnxRuntime` 1.22.x** | The official package from `api.nuget.org`. Versions 1.22.0 and 1.22.1 exist; a version's bytes cannot be replaced once published, so the flat-container URL is immutable. 1.22.1 (published 2025-07-01) states `packageHashAlgorithm: SHA512` and `packageSize: 121496950` in its catalog entry; `runtimes/win-x64/native/onnxruntime.dll` is 12,416,032 bytes and `onnxruntime_providers_shared.dll` 22,048. (Read 2026-11-21 from the registry's catalog JSON through a summarising fetch — the digest must be copied from the registry again, verbatim, when this is built.) | A 121 MB download for a 12 MB DLL: the package carries every platform. SHA-512, not SHA-256 — `sha2` has it, no new dependency, but the pin type grows a second algorithm. A `.nupkg` is a zip, which `install_runtime` already reads. The package's metadata names no SPDX licence (a deprecated licence URL); the runtime is MIT, and the notice ships with the app either way. Microsoft and NuGet sign the package; verifying those signatures is more work than the digest and is not needed for the pin. |
+| **A vendored copy** | The two DLLs (≈12.4 MB for win-x64) checked into the repository, or into the installer, with their SHA-256 in the source. | No download at all, and the digest is fixed at build time. The repository grows by every version kept (Git LFS, or an installer step, to avoid it); each platform needs its own copy; updating ORT becomes a commit; the MIT notice and third-party notices must ship beside it. Distributing Microsoft's binary is allowed by the licence — it is a packaging decision, not a legal blocker. |
+| **Manual install only** | What ships now: the app explains where to put `onnxruntime.dll` and uses the file found there. | Nothing to build. Every person who wants local AI does a manual step, and the file is used **as found** — there is nothing to verify it against unless a digest for a known release is pinned anyway (which then needs one of the two sources above to take it from). |
+
+
 
 ## As built
+
+### Task 10 — close-out (2026-11-21)
+
+The rewrite plan's P8 outline, `KANBAN.md` V2-P8, the spec's §4.6 and §12, and the P7 API plan's
+"Still open" section now say what landed. The conformance pass read the branch's diff since
+`e4edb45` against ENGINE-API §2–§4, DATA-MODEL §2/§5/§8.1/§13, AI-PIPELINE §2.2, INGESTION §1 and
+ADR-0028: every operation added is in both the protocol catalog and ENGINE-API §2 (all `Ui`; the
+agent surface, its allow-list and MCP ↔ REST are unchanged); every field added is optional in
+the schema; M36 and M37 are in the ledger and backed up first; no doc claim is contradicted.
+Gaps it found are below, not fixed here.
+
+**What is left of P8:** the SQL-backed read model, MCP streamable HTTP, the prose rewrites
+(`ARCHITECTURE.md`, `ENGINE-API.md` §1, `UI-SPEC.md` shell sections, `HANDOFF.md`), the ONNX
+Runtime source (above), and two facets (`bones`, `color_space`). For the web: Keep both can send
+`asset_ids` beside `{kind, key}` to have a stale group refused; `failed_stages` and the
+`failed` filter are there for a card marker and a "failed" view; `throughput_per_min` and
+`eta_seconds` are `null` until there is a basis.
 
 ### Task 9, third defect — a scan's cancel stops the walk (2026-11-21)
 
@@ -554,8 +586,8 @@ sets the job's `total` to the assets in its scope that have identification work 
 failed on them) and brings `done` up to date after each model stage — how many of those have none
 left. Labels go through `jobs::counted` ("Identify 1 asset", "Identify 2 assets").
 
-**The granularity is a stage, not an asset:** `done` moves four times in a pass, not once per
-asset. Per-asset movement needs the stages to report into the job as they go; the Identify
+~~**The granularity is a stage, not an asset:** `done` moves four times in a pass, not once per
+asset.~~ *Per asset since Task 7.* Per-asset movement needs the stages to report into the job as they go; the Identify
 screen's own per-asset counters (`identify_progress.done` / `.total`) are unchanged. With no
 embedding model installed, a job ends `done` with `done < total`: those assets still wait for a
 model, which is what is true. The test was written with the fix, not before it — the old label
