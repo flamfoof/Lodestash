@@ -1085,6 +1085,82 @@ fn stream_hash_to_file(
     streamed
 }
 
+/// Write a new `.unitypackage` at `path` holding `files` — `(guid, Assets/-relative pathname,
+/// bytes)` each — in the archive's own layout (`<guid>/asset`, `<guid>/pathname`, gzip'd tar).
+///
+/// For building test and fixture archives only: nothing in the app writes a pack. It refuses a
+/// `path` that already exists, so it can never overwrite someone's archive.
+pub fn write_package(path: &Path, files: &[(&str, &str, &[u8])]) -> io::Result<()> {
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    let mut tar = tar::Builder::new(gz);
+    for (guid, pathname, bytes) in files {
+        for (name, body) in [
+            (format!("{guid}/asset"), *bytes),
+            (format!("{guid}/pathname"), pathname.as_bytes()),
+        ] {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(body.len() as u64);
+            h.set_mode(0o644);
+            h.set_cksum();
+            tar.append_data(&mut h, name, body)?;
+        }
+    }
+    tar.into_inner()?.finish()?.flush()
+}
+
+#[cfg(test)]
+mod write_package_tests {
+    use super::*;
+
+    /// What [`write_package`] writes reads back as a manifest with its payloads at their offsets,
+    /// and it never writes over a file that is there.
+    #[test]
+    fn a_written_pack_reads_back_and_an_existing_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Rocks.unitypackage");
+        write_package(
+            &path,
+            &[
+                (
+                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "Assets/Rocks/Slate.png",
+                    b"slate",
+                ),
+                (
+                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "Assets/Rocks/Flint.png",
+                    b"flint!",
+                ),
+            ],
+        )
+        .unwrap();
+        let m = read_manifest(&path).unwrap();
+        let names: Vec<_> = m.iter().map(|e| e.pathname.as_deref().unwrap()).collect();
+        assert_eq!(names, ["Assets/Rocks/Slate.png", "Assets/Rocks/Flint.png"]);
+        let flint = &m[1];
+        assert_eq!(
+            read_payload_at(
+                &path,
+                flint.asset_offset.unwrap(),
+                flint.asset_size.unwrap()
+            )
+            .unwrap(),
+            b"flint!"
+        );
+        let before = std::fs::read(&path).unwrap();
+        assert!(write_package(&path, &[]).is_err());
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "the file is untouched"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
