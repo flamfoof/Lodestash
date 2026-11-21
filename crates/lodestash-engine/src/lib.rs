@@ -26,6 +26,7 @@ pub mod recycle;
 pub mod sandbox;
 pub mod scan;
 pub mod storage;
+pub mod throughput;
 pub mod thumbs;
 pub mod types;
 pub mod writer;
@@ -50,5 +51,7 @@ mod tests_facets;
 mod tests_failures;
 #[cfg(test)]
 mod tests_identity;
+#[cfg(test)]
+mod tests_pause;
 #[cfg(test)]
 mod tests_watch;

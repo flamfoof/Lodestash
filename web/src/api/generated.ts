@@ -90,6 +90,12 @@ export interface AssetDetail {
   delete_blocked?: string | null;
   dependencies: Dependencies;
   description?: string | null;
+  /**
+   * The appraisal stages that failed on this asset and will not try again by themselves
+   * (`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent
+   * when none has. A model with nothing to draw is not a failure and is not listed.
+   */
+  failed_stages?: string[];
   favorite: boolean;
   file_url: string;
   /** The primary file's extension, lowercased. */
@@ -194,6 +200,12 @@ export interface AssetSummary {
    * file where it is at that moment.
    */
   delete_blocked?: string | null;
+  /**
+   * The appraisal stages that failed on this asset and will not try again by themselves
+   * (`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent
+   * when none has. A model with nothing to draw is not a failure and is not listed.
+   */
+  failed_stages?: string[];
   favorite: boolean;
   file_url: string;
   /** The primary file's extension, lowercased. */
@@ -479,6 +491,11 @@ export interface DuplicateGroup {
   assets: AssetSummary[];
   /** The members come from different packs. */
   cross_pack: boolean;
+  /**
+   * The person kept this group (*Keep both*) — listed only when asked for. (Optional in the
+   * schema; always sent.)
+   */
+  dismissed?: boolean;
   /** The member to keep: the highest status, then the earliest indexed. It is `assets[0]`. */
   keeper_id: number;
   /** The group's identity: the shared content hash, or a member's perceptual hash. */
@@ -491,6 +508,22 @@ export interface DuplicateGroup {
   size_bytes: number;
 }
 
+/**
+ * `dismiss_duplicate_group` / `restore_duplicate_group` — one group, as `duplicate_groups`
+ * showed it.
+ */
+export interface DuplicateGroupArgs {
+  /**
+   * The members the person was shown. When given, they must be exactly the group's members
+   * now, or the request is `409` — the group changed since it was shown.
+   */
+  asset_ids?: number[] | null;
+  /** The group's `key` as `duplicate_groups` answered it. */
+  key: string;
+  /** exact | near. */
+  kind: string;
+}
+
 /** `duplicate_groups` — the groups whose removal would free the most first. */
 export interface DuplicateGroups {
   groups: DuplicateGroup[];
@@ -498,6 +531,8 @@ export interface DuplicateGroups {
 
 /** `duplicate_groups`. */
 export interface DuplicatesArgs {
+  /** Groups the person kept (*Keep both*): `hide` (default) | `include` | `only`. */
+  dismissed?: string | null;
   /** `exact` (default: the same bytes) | `near` (the same picture in different bytes). */
   kind?: string | null;
 }
@@ -633,6 +668,11 @@ export interface IdentifyProgress {
   active: boolean;
   /** The running (or last) pass's counters; `total: 0` while it is not known. */
   done: number;
+  /**
+   * How long what is left would take at that rate, in seconds; `null` whenever the rate is
+   * unknown. Failed assets are not counted as left: nothing retries them by itself.
+   */
+  eta_seconds?: number | null;
   /** Assets the cloud tagger could not tag in that pass. */
   failed: number;
   /**
@@ -644,10 +684,22 @@ export interface IdentifyProgress {
   failed_assets?: number;
   /** The same, per library — every library, a cleared one with `0`. */
   libraries: LibraryBacklog[];
+  /**
+   * The person paused identification (`pause_identify`) in this session: no model stage
+   * starts until `resume_identify`. A restart is not paused. (Optional in the schema, as the
+   * next two are; always sent.)
+   */
+  paused?: boolean;
   /** Live assets still unidentified, in all. */
   remaining: number;
   /** The same, per stage and kind of failure. */
   stage_failures?: StageFailureCount[];
+  /**
+   * Assets appraised per minute, over recent unpaused work. `null` is **unknown**: there is
+   * no basis yet — fewer than three assets, or under ten seconds of work, in the last five
+   * minutes. Nothing is guessed.
+   */
+  throughput_per_min?: number | null;
   total: number;
 }
 
@@ -1174,6 +1226,8 @@ export interface QueryAssetsArgs {
   collection_id?: number | null;
   /** `next_cursor` from the previous page of the same query. */
   cursor?: string | null;
+  /** Only assets an appraisal stage failed on (`AssetSummary.failed_stages` not empty). */
+  failed?: boolean | null;
   /** Favourites only. */
   favorites?: boolean | null;
   /** Only these libraries (`library_counts` ids). */
@@ -2042,6 +2096,10 @@ export interface Operations {
   identify_backlog: { input: IdentifyBacklogArgs; output: JobStatus };
   /** Whether a pass is running, its counters, and what is still unidentified per library. */
   identify_progress: { input: NoInput; output: IdentifyProgress };
+  /** Pause identification for this session: no model stage starts, a running pass stops at its next asset. Not remembered across a restart. */
+  pause_identify: { input: NoInput; output: IdentifyProgress };
+  /** Resume identification; a backlog pass the pause cut short starts again. */
+  resume_identify: { input: NoInput; output: IdentifyProgress };
   /** Mark assets confirmed — the person checked them — or clear that. */
   set_confirmed: { input: SetConfirmedArgs; output: WriteAnswer };
   /** Whether an Identify run would spend money at the cloud endpoint, and on how many assets. */
@@ -2052,6 +2110,10 @@ export interface Operations {
   retry_failed_stages: { input: RetryStagesArgs; output: WriteAnswer };
   /** Groups of duplicate assets for review — byte-identical, or the same picture in different bytes — each with the member to keep. */
   duplicate_groups: { input: DuplicatesArgs; output: DuplicateGroups };
+  /** Keep both: remember that the person reviewed this duplicate group, so it is no longer listed. A copy joining the group, or a member leaving, makes it a new group. Undoable. */
+  dismiss_duplicate_group: { input: DuplicateGroupArgs; output: WriteAnswer };
+  /** Un-keep a duplicate group: it is listed for review again. */
+  restore_duplicate_group: { input: DuplicateGroupArgs; output: WriteAnswer };
   /** The Stats overview: totals, size by type, disk weight by pack, the heaviest assets. */
   library_stats: { input: NoInput; output: LibraryStats };
   /** The tag graph: tags, which appear together, and the dependency links between assets. */
@@ -2247,11 +2309,15 @@ export const OPERATIONS = {
   delete_collection: { method: "DELETE", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },
   identify_backlog: { method: "POST", path: "/v1/identify/backlog", audience: "ui", effect: "job", bytes: false },
   identify_progress: { method: "GET", path: "/v1/identify/progress", audience: "ui", effect: "read", bytes: false },
+  pause_identify: { method: "POST", path: "/v1/identify/pause", audience: "ui", effect: "write", bytes: false },
+  resume_identify: { method: "POST", path: "/v1/identify/resume", audience: "ui", effect: "write", bytes: false },
   set_confirmed: { method: "POST", path: "/v1/assets/confirm", audience: "ui", effect: "write", bytes: false },
   cloud_run_estimate: { method: "GET", path: "/v1/identify/cloud-estimate", audience: "ui", effect: "read", bytes: false },
   stage_failures: { method: "GET", path: "/v1/identify/failures", audience: "ui", effect: "read", bytes: false },
   retry_failed_stages: { method: "POST", path: "/v1/identify/retry-failed", audience: "ui", effect: "write", bytes: false },
   duplicate_groups: { method: "GET", path: "/v1/duplicates", audience: "ui", effect: "read", bytes: false },
+  dismiss_duplicate_group: { method: "POST", path: "/v1/duplicates/dismiss", audience: "ui", effect: "write", bytes: false },
+  restore_duplicate_group: { method: "POST", path: "/v1/duplicates/restore", audience: "ui", effect: "write", bytes: false },
   library_stats: { method: "GET", path: "/v1/library/stats", audience: "ui", effect: "read", bytes: false },
   tag_graph: { method: "GET", path: "/v1/library/tag-graph", audience: "ui", effect: "read", bytes: false },
   list_sources: { method: "GET", path: "/v1/sources", audience: "ui", effect: "read", bytes: false },

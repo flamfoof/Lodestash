@@ -29,10 +29,28 @@ pub struct CrawledFile {
 /// never walked — INGESTION.md §1, DATA-MODEL.md §1). Never skips the root itself (depth 0).
 /// Excludes are non-destructive: they only affect cataloguing, never files on disk.
 pub fn crawl(root: &Path, excludes: &[Exclude]) -> Vec<CrawledFile> {
+    crawl_while(root, excludes, &|_| true)
+}
+
+/// [`crawl`], asking `keep_going` at every directory as the walk enters it — the root first. The
+/// first `false` ends the walk there: no later directory is read, and what was found before it is
+/// returned. How a scan job's cancel takes effect part-way through a large library (v2 P8 Task 9);
+/// the walk used to run to its end whatever was asked.
+pub fn crawl_while(
+    root: &Path,
+    excludes: &[Exclude],
+    keep_going: &dyn Fn(&Path) -> bool,
+) -> Vec<CrawledFile> {
     WalkDir::new(root)
         .follow_links(false)
         .into_iter()
         .filter_entry(|e| !is_skip_dir(e) && !is_excluded_entry(e, root, excludes))
+        // Lazy: a directory is read only when the walk descends into it, so stopping here leaves
+        // every later directory unread.
+        .take_while(|entry| match entry {
+            Ok(e) if e.file_type().is_dir() => keep_going(e.path()),
+            _ => true,
+        })
         .filter_map(|entry| entry.ok())
         .filter(|e| e.file_type().is_file() && !is_meta_sidecar(e.path()))
         .filter_map(|entry| {
@@ -129,6 +147,33 @@ pub fn now_unix() -> i64 {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// v2 P8 Task 9: the walk asks before each directory and stops at the first "no" — the
+    /// directories after it are never read. It used to walk to its end whatever was asked.
+    #[test]
+    fn a_walk_told_to_stop_at_a_directory_reads_no_later_one() {
+        let dir = tempfile::tempdir().unwrap();
+        for sub in ["a", "b", "c"] {
+            fs::create_dir(dir.path().join(sub)).unwrap();
+            fs::write(dir.path().join(sub).join(format!("{sub}.png")), b"x").unwrap();
+        }
+        let asked = std::sync::Mutex::new(Vec::<std::path::PathBuf>::new());
+        // The root, the first folder, then "no" on the second.
+        let found = crawl_while(dir.path(), &[], &|d| {
+            let mut asked = asked.lock().unwrap();
+            asked.push(d.to_path_buf());
+            asked.len() < 3
+        });
+        let asked = asked.into_inner().unwrap();
+        assert_eq!(asked.len(), 3, "asked again after it said no: {asked:?}");
+        assert_eq!(asked[0], dir.path());
+        let first = asked[1].file_name().unwrap().to_owned();
+        let names: Vec<_> = found.iter().map(|f| f.rel_path.clone()).collect();
+        assert_eq!(names.len(), 1, "{names:?}");
+        assert_eq!(names[0].parent().unwrap().as_os_str(), first, "{names:?}");
+        // Without a stop the same walk finds all three.
+        assert_eq!(crawl(dir.path(), &[]).len(), 3);
+    }
 
     #[test]
     fn crawl_finds_files() {

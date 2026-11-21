@@ -287,6 +287,10 @@ and `run`, the one function that orders stages (`Stage::ORDER`).
   `asset_stage_failure` (M34) and writes nothing in the result's place; its queue leaves the asset
   out and the flag stays raised (`DATA-MODEL.md` §8.1). No stage stores a zero vector, and the
   search index does not rank one (B9).
+- *Since P8 (2026-11-21):* a result is stored only against the content stamp it was read from
+  (B7); every pass answers to a `PassCtl` — its job's Stop and the person's pause — asked before
+  each asset, so Stop and Pause land at the next asset and a job's counts move per asset
+  (`AI-PIPELINE.md` §2.2); a model with no mesh is `nothing_to_draw`, not a failure (M37).
 
 ## 5. The operation catalog (`lodestash-protocol`)
 
@@ -618,6 +622,11 @@ screenshot baseline and the side-by-side report — are not built.
 
 B9 (zero vectors) is fixed in phase 8 with R8. (B3, in-pack preview re-inflation, was planned for
 phase 8 and is fixed with the plan — §4.6.)
+
+*As built (P8 engine half, 2026-11-21; [plan](../plans/2026-11-19-v2-p8-integrity.md)):* B6/R8
+and B9 by per-stage failure state (M34, ADR-0028), B7 by the content stamp, B14 by digest pins on
+every model file — the ONNX Runtime's download is off until its source is decided — and B15 by
+comparing resolved paths. The SQL-backed read model and MCP streamable HTTP are not built.
 
 ## 13. Phases
 

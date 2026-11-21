@@ -39,7 +39,7 @@ pub use embedders::*;
 pub use fault::*;
 pub use metrics::*;
 pub use plan::{
-    run, AppraisePlan, Appraised, Budget, Env, Offload, Scope, Stage, Stages, TimeBudget,
+    run, AppraisePlan, Appraised, Budget, Env, Offload, PassCtl, Scope, Stage, Stages, TimeBudget,
 };
 pub use preview::*;
 pub use resolve::*;

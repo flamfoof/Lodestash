@@ -24,6 +24,87 @@ fn unprocessable(message: impl Into<String>) -> ApiError {
     ApiError::new(codes::INVALID, message)
 }
 
+/// How long `retarget_preview` waits for a candidate's manifest before answering `busy`. A
+/// multi-GB `.unitypackage` is read end to end to list its entries; that is not a request
+/// thread's work (v2 P8 Task 9).
+pub(crate) const MANIFEST_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// How many finished manifest reads are kept.
+const MANIFESTS_KEPT: usize = 8;
+
+/// One candidate archive's manifest — its entries' GUIDs, or why it could not be read — read on
+/// a worker and kept by the file's path, size and mtime, so a request that timed out finds it
+/// done when it asks again, and a changed file is read afresh.
+#[derive(Default)]
+pub(crate) struct ManifestReads {
+    slots: std::sync::Mutex<Vec<(ManifestKey, std::sync::Arc<ManifestSlot>)>>,
+    /// What reads a manifest instead of the archive reader — a test's.
+    read: std::sync::Mutex<Option<std::sync::Arc<ManifestFn>>>,
+}
+
+/// Reads one archive's entry GUIDs.
+pub(crate) type ManifestFn = dyn Fn(&std::path::Path) -> Result<Vec<String>, String> + Send + Sync;
+
+fn read_guids(path: &std::path::Path) -> Result<Vec<String>, String> {
+    lodestash_ingest::unitypackage::read_manifest(path)
+        .map(|entries| entries.into_iter().map(|e| e.guid).collect())
+        .map_err(|e| e.to_string())
+}
+
+type ManifestKey = (PathBuf, u64, Option<std::time::SystemTime>);
+
+#[derive(Default)]
+struct ManifestSlot {
+    done: std::sync::Mutex<Option<Result<Vec<String>, String>>>,
+    ready: std::sync::Condvar,
+}
+
+impl ManifestReads {
+    /// The manifest of `path`, waiting at most `wait`: `None` while it is still being read.
+    fn guids(
+        &self,
+        path: &std::path::Path,
+        wait: std::time::Duration,
+    ) -> Option<Result<Vec<String>, String>> {
+        let meta = std::fs::metadata(path).ok();
+        let key: ManifestKey = (
+            path.to_path_buf(),
+            meta.as_ref().map(|m| m.len()).unwrap_or(0),
+            meta.and_then(|m| m.modified().ok()),
+        );
+        let slot = {
+            let mut slots = super::lock(&self.slots);
+            match slots.iter().find(|(k, _)| *k == key) {
+                Some((_, slot)) => slot.clone(),
+                None => {
+                    let slot = std::sync::Arc::new(ManifestSlot::default());
+                    let (worker, file) = (slot.clone(), key.0.clone());
+                    let read = super::lock(&self.read).clone();
+                    std::thread::spawn(move || {
+                        let read = match read {
+                            Some(read) => read(&file),
+                            None => read_guids(&file),
+                        };
+                        *super::lock(&worker.done) = Some(read);
+                        worker.ready.notify_all();
+                    });
+                    slots.push((key, slot.clone()));
+                    // The oldest go first; one still being read finishes for nobody.
+                    let over = slots.len().saturating_sub(MANIFESTS_KEPT);
+                    slots.drain(..over);
+                    slot
+                }
+            }
+        };
+        let done = super::lock(&slot.done);
+        let (done, _) = slot
+            .ready
+            .wait_timeout_while(done, wait, |d| d.is_none())
+            .unwrap_or_else(|p| p.into_inner());
+        done.clone()
+    }
+}
+
 /// The parent folder of an in-project path (`Assets/Wildlife/Beaver.fbx` → `Assets/Wildlife`).
 fn dest_directory(dest_path: Option<&str>) -> String {
     let Some(p) = dest_path else {
@@ -163,21 +244,42 @@ impl Engine {
 
     /// `retarget_preview` — how many of the pack's entries the candidate archive has, by GUID.
     /// A publisher's update reshuffles GUIDs legitimately, so this reports and the person decides.
+    ///
+    /// The archive is read on a worker, not on the request's thread: the request waits at most
+    /// [`MANIFEST_WAIT`] and answers `busy` ("still reading — ask again") if the read is not
+    /// done; the finished read is kept, so asking again answers at once.
     pub(crate) fn retarget_preview(&self, args: RetargetArgs) -> Result<MatchCount, ApiError> {
         self.known_package(args.package_id)?;
         let candidate = Self::archive(&args.path)?;
-        let guids: Vec<String> = lodestash_ingest::unitypackage::read_manifest(&candidate)
+        let wait = *super::lock(&self.agents().manifest_wait);
+        let guids = self
+            .agents()
+            .manifests
+            .guids(&candidate, wait)
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::BUSY,
+                    format!("{} is still being read — ask again in a moment.", args.path),
+                )
+            })?
             .map_err(|e| {
                 unprocessable(format!("{} could not be read as a package: {e}", args.path))
-            })?
-            .into_iter()
-            .map(|e| e.guid)
-            .collect();
+            })?;
         let (matched, total) = self.with_reader(|cat| {
             cat.retarget_match(args.package_id, &guids)
                 .map_err(core_err)
         })?;
         Ok(MatchCount { matched, total })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_manifest_wait(&self, wait: std::time::Duration) {
+        *super::lock(&self.agents().manifest_wait) = wait;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_manifest_reader(&self, read: std::sync::Arc<ManifestFn>) {
+        *super::lock(&self.agents().manifests.read) = Some(read);
     }
 
     /// `retarget_package` — the pack's archive is somewhere else now. Only the path moves.

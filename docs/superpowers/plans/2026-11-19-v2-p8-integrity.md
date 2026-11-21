@@ -229,11 +229,11 @@ measures but does not identify. An interrupted backlog pass is started again by 
   Also in this task: **an identify job is `cancellable: true` and its cancel is real** (Stop —
   the pass ends at its next asset, the job ends `cancelled`), and the job's `total` / `done` move
   **while the pass runs**, per asset rather than per stage
-- [ ] Tests: the rate meter as a pure function of a clock; a paused engine's idle turn measures
+- [x] Tests: the rate meter as a pure function of a clock; a paused engine's idle turn measures
   and embeds nothing; a kick while paused is `409`; resume clears it; a new engine on the same
   catalog is not paused; no estimate before the basis, one after
-- [ ] Docs: `ENGINE-API.md` §2, §3; `AI-PIPELINE.md` §2.2; the P7 API plan's item struck
-- [ ] Commit `feat(api): Identify can be paused and resumed, and says how fast it is going`
+- [x] Docs: `ENGINE-API.md` §2, §3; `AI-PIPELINE.md` §2.2; the P7 API plan's item struck
+- [x] Commit `feat(api): Identify can be paused and resumed, and says how fast it is going`
 
 ## Task 8 — Duplicates: *Keep both*
 
@@ -248,10 +248,10 @@ or a member leaving — is a different set, so a different group, shown again.
 - `duplicate_groups` gains `dismissed`: `hide` (default) | `include` | `only`; each group carries
   `dismissed`. The nav badge and the stats count leave dismissed groups out, like the default list
 
-- [ ] Tests: dismiss hides, `only` lists, restore brings back, a third copy re-opens the group,
+- [x] Tests: dismiss hides, `only` lists, restore brings back, a third copy re-opens the group,
   a stale set is `409`, the counts follow
-- [ ] Docs: `DATA-MODEL.md` §5, §13; `ENGINE-API.md` §2, §3; the P7 API plan's item struck
-- [ ] Commit `feat(api): a duplicate group can be kept, and un-kept`
+- [x] Docs: `DATA-MODEL.md` §5, §13; `ENGINE-API.md` §2, §3; the P7 API plan's item struck
+- [x] Commit `feat(api): a duplicate group can be kept, and un-kept`
 
 ## Task 8a — What the web's Trash and frame work found (added 2026-11-20)
 
@@ -284,26 +284,172 @@ each, the first one first.
   relative path, which on Windows reads `…\moved\sub/pine.png`. One composer joins by component.
   Test: a nested file's `asset_detail.abs_path` holds only the platform's separator, and Delete
   still accepts the path the detail showed
-- **`retarget_preview` reads a whole archive on the request thread.** The read moves to a worker;
+- [x] **`retarget_preview` reads a whole archive on the request thread.** The read moves to a worker;
   the request waits a bounded time and answers `busy` ("still reading — ask again") if it is not
   done; the finished read is kept (by path, size, mtime) so asking again answers. Shape unchanged.
   Test: with a zero wait the first answer is `503 busy`, a later one the count
-- **A `scan` job's cancel does not interrupt the walk.** The crawler takes a `keep_going` test and
+- [x] **A `scan` job's cancel does not interrupt the walk.** The crawler takes a `keep_going` test and
   asks it at every directory. Test: a cancel raised when the walk enters the second directory
   leaves the later directories unvisited and the catalog unwritten
 
-- [ ] Docs: `INGESTION.md` §1; `ENGINE-API.md` §2 (retarget); the P7 API plan's notes corrected
-- [ ] Commit per defect
+- [x] Docs: `INGESTION.md` §1; `ENGINE-API.md` §2 (retarget); the P7 API plan's notes corrected
+- [x] Commit per defect
 
 ## Task 10 — Close-out
 
-- [ ] The v2 rewrite plan's P8 outline gets its *As built* note; `KANBAN.md` V2-P8; the spec's
+- [x] The v2 rewrite plan's P8 outline gets its *As built* note; `KANBAN.md` V2-P8; the spec's
   §4.6 and §12 say what landed; the P7 API plan's "Still open" section is struck through to what
   remains
-- [ ] `docs-conformance` pass over the branch's diff
-- [ ] Commit `docs: P8 engine half — as built`
+- [x] `docs-conformance` pass over the branch's diff
+- [x] Commit `docs: P8 engine half — as built`
+
+## Needs the owner — where the ONNX Runtime comes from
+
+The download is off (Task 4): it refuses with the manual-install steps, and stays that way until
+this is decided. `install_runtime` (archive digest, then each DLL's digest, nothing renamed until
+all pass) is written and tested, so any option below that has a digest is "fill in `ORT_ARCHIVE`
+and `ORT_DLLS`". The runtime is loaded in-process, so whatever is chosen is code the app runs.
+
+| Option | What it is | What it costs |
+|---|---|---|
+| **NuGet `Microsoft.ML.OnnxRuntime` 1.22.x** | The official package from `api.nuget.org`. Versions 1.22.0 and 1.22.1 exist; a version's bytes cannot be replaced once published, so the flat-container URL is immutable. 1.22.1 (published 2025-07-01) states `packageHashAlgorithm: SHA512` and `packageSize: 121496950` in its catalog entry; `runtimes/win-x64/native/onnxruntime.dll` is 12,416,032 bytes and `onnxruntime_providers_shared.dll` 22,048. (Read 2026-11-21 from the registry's catalog JSON through a summarising fetch — the digest must be copied from the registry again, verbatim, when this is built.) | A 121 MB download for a 12 MB DLL: the package carries every platform. SHA-512, not SHA-256 — `sha2` has it, no new dependency, but the pin type grows a second algorithm. A `.nupkg` is a zip, which `install_runtime` already reads. The package's metadata names no SPDX licence (a deprecated licence URL); the runtime is MIT, and the notice ships with the app either way. Microsoft and NuGet sign the package; verifying those signatures is more work than the digest and is not needed for the pin. |
+| **A vendored copy** | The two DLLs (≈12.4 MB for win-x64) checked into the repository, or into the installer, with their SHA-256 in the source. | No download at all, and the digest is fixed at build time. The repository grows by every version kept (Git LFS, or an installer step, to avoid it); each platform needs its own copy; updating ORT becomes a commit; the MIT notice and third-party notices must ship beside it. Distributing Microsoft's binary is allowed by the licence — it is a packaging decision, not a legal blocker. |
+| **Manual install only** | What ships now: the app explains where to put `onnxruntime.dll` and uses the file found there. | Nothing to build. Every person who wants local AI does a manual step, and the file is used **as found** — there is nothing to verify it against unless a digest for a known release is pinned anyway (which then needs one of the two sources above to take it from). |
+
+
 
 ## As built
+
+### Task 10 — close-out (2026-11-21)
+
+The rewrite plan's P8 outline, `KANBAN.md` V2-P8, the spec's §4.6 and §12, and the P7 API plan's
+"Still open" section now say what landed. The conformance pass read the branch's diff since
+`e4edb45` against ENGINE-API §2–§4, DATA-MODEL §2/§5/§8.1/§13, AI-PIPELINE §2.2, INGESTION §1 and
+ADR-0028: every operation added is in both the protocol catalog and ENGINE-API §2 (all `Ui`; the
+agent surface, its allow-list and MCP ↔ REST are unchanged); every field added is optional in
+the schema; M36 and M37 are in the ledger and backed up first; no doc claim is contradicted.
+Gaps it found are below, not fixed here.
+
+**What is left of P8:** the SQL-backed read model, MCP streamable HTTP, the prose rewrites
+(`ARCHITECTURE.md`, `ENGINE-API.md` §1, `UI-SPEC.md` shell sections, `HANDOFF.md`), the ONNX
+Runtime source (above), and two facets (`bones`, `color_space`). For the web: Keep both can send
+`asset_ids` beside `{kind, key}` to have a stale group refused; `failed_stages` and the
+`failed` filter are there for a card marker and a "failed" view; `throughput_per_min` and
+`eta_seconds` are `null` until there is a basis.
+
+### Task 9, third defect — a scan's cancel stops the walk (2026-11-21)
+
+`crawler::crawl_while` asks a `keep_going` test at every directory as the walk enters it (the root
+first) and stops at the first "no" — `walkdir` reads a directory only when it descends into it, so
+no later directory is read. `scan::crawl_source_while` also asks before each file it hashes, which
+is the slow half of a crawl. The scan job passes "not cancelled". Tests:
+`crawler::tests::a_walk_told_to_stop_at_a_directory_reads_no_later_one` (three folders, "no" at
+the second: one file found, the test asked exactly three times) and
+`ops::tests::a_scan_cancelled_mid_walk_reads_no_later_folder_and_writes_nothing` (a real
+`add_source` job, cancelled from the walk as it enters the second folder: three directories seen
+of five, the job `cancelled`, no library written). As with the retarget defect, neither test could
+run against the old code — the seam is what was missing; the old `crawl` then `is_cancelled` order
+is in the removed lines.
+
+### Task 9, second defect — `retarget_preview` off the request thread (2026-11-21)
+
+The manifest read moved to a worker (`ops::bridge::ManifestReads`): one read per file, keyed by
+path, size and mtime, the last eight kept; the request waits at most two seconds and answers
+`busy` otherwise. **Done differently from the plan:** `busy` is `429`, not the `503` the plan's
+test line said — `busy` is the engine's existing code for "not done, ask again", and ENGINE-API §4
+maps it to 429 for every operation; a new code for one read was not worth it. **The test could not
+be run against the old code:** the read was a direct `read_manifest` call with no seam to hold it
+open, and a real archive slow enough to measure would be a test of the disk. The test
+(`ops::tests::a_retarget_preview_does_not_hold_the_request_while_the_archive_is_read`) injects a
+reader that waits for the test's word, so "still reading" is a fact: zero wait answers `busy` at
+once, twice, and after the release the count — from one read.
+
+### The card's failure marker, the failed filter, and "nothing to draw" (2026-11-21)
+
+Added by the lead after Task 3. Wire: `AssetSummary.failed_stages` (the stages that failed with an
+error, in stage order; absent when none) and `QueryAssetsArgs.failed` (only such assets) — both
+optional; `query_assets` is a `Ui` read, so the agent surface is unchanged.
+
+- **The defect behind "nothing to draw".** An FBX with no mesh — every animation clip — does not
+  reach the "no geometry" check: the loader refuses it first ("no triangle meshes in file"), and
+  the metrics, preview and visual-embed stages each recorded that as `unreadable`. The test
+  (`tests_failures::a_model_with_nothing_to_draw_is_recorded_but_not_a_failure`) failed on exactly
+  that before the fix. The loader's answer is now a named constant
+  (`lodestash_ingest::mesh::NO_MESHES`); the metrics stage measures such a model (no triangles),
+  and the drawing stages record a new kind, `nothing_to_draw`, which no count, list, marker,
+  filter or retry-all includes. The asset's own `stage_failures` still shows it.
+- **M37** rebuilds `asset_stage_failure` (SQLite cannot widen its `CHECK`) and moves the rows the
+  old code wrote for such models, by their reasons; the metrics row for that load error is
+  dropped so the asset is measured again. `tests_failures::m37_…` covers both spellings and a
+  row that must not move.
+- **Not changed:** such a model has no vector, so it is never `identified` and stays in
+  `remaining`; the estimate leaves it out (`stopped_asset_count`). Whether an animation clip
+  should be identifiable by its name and tags alone is a promotion-rule decision (DATA-MODEL §8),
+  not taken here.
+- Tests: `lodestash-core` `tests_failures::nothing_to_draw_is_recorded_and_counted_nowhere`;
+  `lodestash-api/tests/failures.rs` `a_card_marks_its_failed_stages_and_the_library_filters_by_them`.
+
+### Task 8 — Duplicates: *Keep both* (2026-11-21)
+
+M36 (`duplicate_dismissal`, backed up first like every step since M32), two `Ui` writes and two
+additive fields: `dismiss_duplicate_group` (`POST /v1/duplicates/dismiss`),
+`restore_duplicate_group` (`POST /v1/duplicates/restore`), `DuplicatesArgs.dismissed`
+(`hide`|`include`|`only`) and `DuplicateGroup.dismissed`.
+
+- **The input is the web's `{kind, key}`, plus an optional `asset_ids`** — not the plan's
+  `{kind, asset_ids}`. `{kind, key}` alone is sound for what it names: the engine finds the group
+  as it is *now* by its key and records *that* member set, so the record is always a real group.
+  What it cannot catch alone is a copy that joined between the read and the click — the person
+  would keep a set that includes a copy they never saw. So `asset_ids` is accepted beside it: when
+  sent it must equal the current members, else `409` with the current members in `detail`. The web
+  can start sending it with no change here. A key that is no group any more is `409` too.
+- **Undo is the app's own**: the dismissal is an `op_log` op (`dismiss_duplicate`), so the answer
+  carries an `op_id` and `undo` / `redo` work on it like any other write; `restore_duplicate_group`
+  is the explicit un-keep, itself undoable.
+- **Counts:** `library_counts.duplicate_groups` and `library_stats.duplicate_groups` count exact
+  groups that are not kept. The read model loads the dismissal set with every rebuild
+  (`Library::is_dismissed`); a dismissal is a catalog write, so it rebuilds.
+- **A member leaving re-opens a group** (it is another set), as the plan says: trashing one of three
+  kept copies lists the remaining pair again. Written down in DATA-MODEL §5.
+- **Tests:** `lodestash-core` `catalog::dismissals` (the member key, undo/redo/restore) and
+  `tests_lifecycle::m36_…` (backup, rows kept); `lodestash-api/tests/stats.rs`
+  `a_duplicate_group_can_be_kept_and_un_kept` (hide, `only`/`include`, the badge and Stats count,
+  undo/redo, restore, a third copy re-opens, a stale set and an unknown key are `409`, bad
+  `kind`/`dismissed` are `400`, a refusal changes nothing).
+
+### Task 7 — Identify: pause, resume, throughput, estimate (2026-11-21)
+
+Two `Ui` writes, `pause_identify` (`POST /v1/identify/pause`) and `resume_identify`
+(`POST /v1/identify/resume`), each answering `IdentifyProgress`; `IdentifyProgress.paused`,
+`.throughput_per_min` and `.eta_seconds`, optional in the schema and always sent (the last two
+`null` = unknown).
+
+- **One control object for a pass** (`appraise::PassCtl`: the job, and the engine's shared
+  identify state — `throughput.rs` `IdentifyShared`, which replaced the bare `JobProgress` the
+  Identify screen polled). Every model stage asks `stop()` before each unit and reports
+  `unit_done` after it; a pass under a job takes **one asset per unit** (the visual stage took
+  four, the tag stage sixteen — each unit seconds of inference, computed whole). So Stop and
+  Pause land at the next asset, and the job's `done` moves per asset — the per-stage granularity
+  Task 8a left is gone. The cloud tag drain answers to it too.
+- **Stop is real:** every `identify` and `appraise` job is `cancellable: true`; a cancelled pass
+  ends `cancelled` with what it stored kept (`writer::kick_under`).
+- **409 for an agent's `identify_asset` too**, not only the person's backlog: the pause is "no
+  model stage starts", and an agent pass is one. The agent surface's shape is unchanged.
+- **The rate** counts assets leaving a job's pending set as each is stored, and, for the
+  background lane (no job), what each idle turn promoted — not both, so nothing is counted twice.
+  Pausing and resuming forget it: time paused is not time identification took. The estimate is
+  `remaining − failed_assets` at that rate; failed assets wait for the person.
+- **Resume restarts an interrupted backlog pass as a new job**, which queues behind the old one on
+  the writer if that is still stopping — rather than answering the old job, which is ending.
+- **Tests:** `throughput.rs` (the meter against a clock: no basis, a basis, stale, reset, paused);
+  `tests_pause.rs` through the real writer (a paused idle turn measures and embeds nothing, and
+  embeds once resumed; a kick while paused is refused and a restarted engine is not paused; Stop
+  raised from inside the pass leaves one of three pictures embedded and no tags, the job
+  `cancelled`; mid-pass the job already counts its two clips done; a pause cuts a backlog pass
+  short and resume finishes it); `lodestash-api/tests/identify.rs` the same over HTTP, `409` for
+  both kinds of pass.
+- **Not built:** the rate before a pass under a job has stored three assets over ten seconds —
+  that is "unknown" by design.
 
 ### Task 8a, first item — no desktop for a window-less process under an override (2026-11-20)
 
@@ -440,8 +586,8 @@ sets the job's `total` to the assets in its scope that have identification work 
 failed on them) and brings `done` up to date after each model stage — how many of those have none
 left. Labels go through `jobs::counted` ("Identify 1 asset", "Identify 2 assets").
 
-**The granularity is a stage, not an asset:** `done` moves four times in a pass, not once per
-asset. Per-asset movement needs the stages to report into the job as they go; the Identify
+~~**The granularity is a stage, not an asset:** `done` moves four times in a pass, not once per
+asset.~~ *Per asset since Task 7.* Per-asset movement needs the stages to report into the job as they go; the Identify
 screen's own per-asset counters (`identify_progress.done` / `.total`) are unchanged. With no
 embedding model installed, a job ends `done` with `done < total`: those assets still wait for a
 model, which is what is true. The test was written with the fix, not before it — the old label
@@ -495,8 +641,9 @@ Two `Ui` operations (`stage_failures`, `retry_failed_stages`), `AssetDetail.stag
 (absent when empty), and `IdentifyProgress.failed_assets` / `.stage_failures`. The refusal is
 `400 invalid_argument`, the code every other list operation here answers, not the `422` the plan
 first wrote. `stage_failures` carries the totals beside its rows so one read draws a header and a
-page. **Not built:** a marker on `AssetSummary` (a card cannot show "failed" without a detail
-read) and a `query_assets` filter for failed assets — both are additions a screen can ask for.
+page. ~~**Not built:** a marker on `AssetSummary` (a card cannot show "failed" without a detail
+read) and a `query_assets` filter for failed assets — both are additions a screen can ask for.~~
+Built afterwards — see "The card's failure marker" above.
 
 ### Task 2 — a result is stored only against the content it was read from (2026-11-20)
 

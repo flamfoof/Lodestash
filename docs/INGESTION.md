@@ -24,6 +24,11 @@ target;** Unreal `.pak`/IoStore support is planned for a later phase (§7).
 The user adds one or more **import sources** (roots). Each is recorded; the catalog references files
 in place and is **never destructive**.
 
+**A scan can be stopped part-way** (v2 P8 Task 9). The walk asks its job's cancel at every directory
+it enters and before every file it hashes (`crawler::crawl_while`, `scan::crawl_source_while`); the
+first "stop" ends it there — no later directory is read — and a stopped scan writes nothing to the
+catalog. It used to walk the whole library and only then look.
+
 ---
 
 ## 2. Asset Store Library integration (direct Unity download-cache access)

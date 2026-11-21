@@ -229,13 +229,23 @@ CREATE TABLE asset_embedding (
 CREATE TABLE asset_stage_failure (
     asset_id  INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
     stage     TEXT NOT NULL,   -- metrics | dependencies | preview | audio_embed | audio_tags | visual_embed | tags
-    kind      TEXT NOT NULL,   -- unreachable | unreadable | failed
+    kind      TEXT NOT NULL,   -- unreachable | unreadable | failed | nothing_to_draw (M37; not an error)
     reason    TEXT NOT NULL,   -- one line, at most 300 characters
     attempts  INTEGER NOT NULL DEFAULT 1,
     failed_at INTEGER NOT NULL,  -- Unix seconds of the last attempt
     PRIMARY KEY (asset_id, stage)
 ) WITHOUT ROWID;
 CREATE INDEX idx_stage_failure_stage ON asset_stage_failure(stage, asset_id);
+
+-- ---------- Duplicate groups the person kept (M36, §5 "Keep both") ----------
+-- A group is recomputed on every read; a dismissal remembers the one the person looked at by its
+-- member set. A copy joining it, or a member leaving, is another set: shown again.
+CREATE TABLE duplicate_dismissal (
+    kind         TEXT NOT NULL,   -- exact | near
+    member_key   TEXT NOT NULL,   -- the members' asset ids, ascending, comma-joined
+    dismissed_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, member_key)
+) WITHOUT ROWID;
 
 -- Full-text search (M25): one canonical definition of an asset's searchable text…
 CREATE VIEW asset_search_text AS
@@ -392,6 +402,14 @@ CREATE TABLE asset_category (
 - **Near-dup**: pHash/blockhash (images) and Chromaprint (audio) → `perceptual_hash`; match by Hamming
   distance (threshold ~≤6 bits). For fuzzy "similar asset," use embeddings instead.
 - **Surface, never auto-delete.** Present duplicate groups in a review queue (non-destructive).
+- **Keep both** (M36, v2 P8 Task 8). The person can say a group is reviewed and both copies stay:
+  `duplicate_dismissal` remembers the group's kind and **member set** (asset ids, sorted). Groups are
+  recomputed on every read (by `content_hash`, or by perceptual hash), so the member set is the only
+  identity that means "the group they looked at": a copy joining it, or a member leaving, makes a
+  different set — a different group — which is listed again. A kept group is left out of the review
+  queue, the nav badge and the Stats count by default, can be listed (`dismissed=only`), and is
+  un-kept by `restore_duplicate_group` or the person's Undo (`op_log` kind `dismiss_duplicate`).
+  A stale dismissal (its set no longer a group) is never matched and does no harm.
 
 ---
 
@@ -696,7 +714,8 @@ Now **a stage that cannot do its work records that, and writes nothing else**:
 |---|---|---|
 | `unreachable` | The bytes are not where the catalog says: the library folder, the file, or the package archive is not there | a scan of the library is recorded, or the health check (§10, `refresh_source_health`) finds a library folder that was away |
 | `unreadable` | The bytes are there and cannot be used: undecodable, unparseable, too large to pull out of their package (256 MiB) | the file's bytes change, or its package is extracted |
-| `failed` | The stage's own machinery failed: a model with no geometry to draw, an embedder that answered no vector | the file's bytes change |
+| `failed` | The stage's own machinery failed: an embedder that answered no vector, a render that produced nothing | the file's bytes change |
+| `nothing_to_draw` | **Not an error** (M37): a model with no mesh — an animation clip, a skeleton, an empty scene — has nothing for the preview or visual-embed stage to draw. Recorded so the stage does not ask again; left out of `failed_assets`, the per-stage counts, the failure list, a card's `failed_stages`, the `failed` filter and a retry of *all* | the file's bytes change, or the person names the asset in a retry |
 
 Every kind also goes when the stage later succeeds, when the person identifies **that asset**
 again (the per-asset ✦, `identify_asset`), and on the person's retry (`retry_failed_stages`,
@@ -706,7 +725,12 @@ leaves every queue that way.
 
 Which outcomes are failures is each stage's to say, and the line is "could not look" against
 "looked and found nothing": a clip CLAP has no label for, a font with nothing to measure, a model
-with no triangles (an animation clip) and an asset with no `.meta` are **results**.
+with no triangles (an animation clip) and an asset with no `.meta` are **results**. Until M37 a
+model with no mesh was neither: the FBX loader answered "no triangle meshes in file", and the
+metrics, preview and visual-embed stages each recorded it `unreadable` — three failures for a
+file that is fine. The metrics stage now measures it (no triangles), and the two drawing stages
+record `nothing_to_draw`. Such a model has no vector, so it is not `identified`: it stays in the
+backlog's `remaining`, and out of the work an estimate counts.
 
 ---
 
@@ -1191,6 +1215,8 @@ Shipped so far:
 | **M32** | Lookup indexes (v2 plan Task 1.4, review P1): `idx_file_rel_path ON asset_file(rel_path)` and `idx_pkgentry_path ON package_entry(package_id, pathname)`. `record_crawl` looks every crawled path up in its source, and with no index led by `rel_path` SQLite walked the source's assets per file — persisting a crawl was quadratic (2,000 lookups over a 20k-asset replica: 4.5 s). Materializing an extracted pack walked the pack's manifest per file the same way. Indexes only; no row changes. The first catalog version the lifecycle above backs up before migrating |
 | **M33** | The Library's operations (v2 plan P3 Task 3.6): `project.color` and `project.dest_subfolder` (the person's colour for a project and where its imports land under `Assets/`; NULL until set — `update_project`), and `asset.file_deleted_at` (ADR-0027: the file was deleted to the recycle bin; the row is kept out of the library and out of the Trash, and a scan finding the same content at its path clears it — §9 "Delete, as built"). Columns only; no row changes. Backed up before migrating, as every step since M32 |
 | **M35** | Four more measured facets (v2 P8 Task 6; §14): `asset.material_count`, `sample_rate_hz`, `channels` (INTEGER), `pixel_format` (TEXT) — typed columns, so they can be filtered and sorted in SQL — and `asset.metrics_version` (`0` on every existing row: measured before these existed). **Columns only; no row is changed and nothing is re-queued.** Assets measured earlier are measured again lazily by the background lane's re-measure queue (`Catalog::assets_needing_remeasure_within`), never by a pass someone is waiting on, and never by pulling a payload out of its package. Backed up before migrating |
+| **M37** | "Nothing to draw" is not a failure (v2 P8; §8.1): `asset_stage_failure.kind` gains `nothing_to_draw`. SQLite cannot widen a `CHECK`, so the table is rebuilt — same columns, key and index. **Data step:** the preview and visual-embed rows a model with no mesh produced — `failed` "the model has no geometry to draw", or `unreadable` "the model could not be loaded: no triangle meshes in file" — become `nothing_to_draw`; the metrics row for that load error is dropped (the asset is measured again: no triangles). Every other row is kept as it was. Backed up before migrating |
+| **M36** | Duplicate groups the person kept (v2 P8 Task 8; §5 "Keep both"): `duplicate_dismissal(kind, member_key, dismissed_at)`, primary key `(kind, member_key)` — `member_key` is the group's asset ids, sorted. A new table; no row changes. Backed up before migrating |
 | **M34** | Per-stage failure state (v2 P8, review R8/B6/B9; [ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md)): `asset_stage_failure` and its index (§2, §8.1). **Data step:** every `asset_embedding` row whose vector is all zeros is deleted and its asset's `embedding_dirty` raised. A zero vector is what an embed stage that could not read a file used to store; it scored `0.0` against every query — above a real match scoring below zero — and made its asset promotable. Those assets are read again and, where the file still cannot be read, get a failure row instead. An asset that was `identified` on a zero vector drops to `indexed` at the next pass. Backed up before migrating |
 | **M31** | Catalog identity (v1 plan S11): `catalog_meta(key, value)` holding a random `catalog_id`, minted by the migration. A path is not an identity — it changes when the file moves — and a headless MCP server must only forward to an app serving the same catalog (ENGINE-API §1). Readers refuse any schema but their own (`Catalog::open_reader`), so an agent host connecting first cannot upgrade a catalog the app has not |
 | **M30** | Embedding generations (v1 plan S09): `embedding_generation(model_id, generation, updated_at)`, bumped inside every `upsert_embedding` transaction. A resident vector snapshot (§3) is only safe if staleness is a fact in the catalog — a GUI process cannot notify an independent headless one. Existing models start at generation 1; no vector is touched and the cache starts empty on every restart |

@@ -118,6 +118,11 @@ pub struct AssetSummary {
     /// file where it is at that moment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete_blocked: Option<String>,
+    /// The appraisal stages that failed on this asset and will not try again by themselves
+    /// (`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent
+    /// when none has. A model with nothing to draw is not a failure and is not listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_stages: Vec<String>,
 }
 
 /// The licence that applies: the asset's own, else its pack's (DATA-MODEL §9).
@@ -211,6 +216,9 @@ pub struct QueryAssetsArgs {
     pub favorites: Option<bool>,
     /// The Trash (removed assets) instead of the library.
     pub trash: Option<bool>,
+    /// Only assets an appraisal stage failed on (`AssetSummary.failed_stages` not empty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<bool>,
     /// default | name | size_desc | size_asc | tris. Each a total order (ties by id).
     pub sort: Option<String>,
     /// Page size (default 100, maximum 500).

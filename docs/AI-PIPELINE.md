@@ -209,7 +209,8 @@ asset whose bytes cannot be reached, decoded or drawn gets a failure row for tha
 stage's queue leaves it out until its bytes change, its library is seen again, or the person
 retries. No stage stores a zero vector or an empty tag set to get a row off its hands: that is how
 a file nobody read came to be `identified`, and how asking again about a clip that had gone bad
-deleted its tags. "Looked and found nothing" is still a result — a clip no label fits, an asset the
+deleted its tags. A model with no mesh (an animation clip) is not a failure: the drawing stages
+record `nothing_to_draw`, which nothing counts as one (M37). "Looked and found nothing" is still a result — a clip no label fits, an asset the
 tagger does not support — and finishes the asset.
 
 **A result is stored only against the content it was computed from.** Every queued job carries its
@@ -245,6 +246,16 @@ slow stage cannot take the others' turn. The background slice's clock is for the
 stages take it in order, and what is left waits for the next slice. The generic tag stage is bounded
 by a count rather than a clock — one unit is a whole model call — and a cloud pass by the user's own
 `api_max_per_run` (§5.1).
+
+**Stop and Pause are asked before every asset** (v2 P8 Task 7). A pass run under a job — every
+kick is — answers to that job's cancel (Stop) and to the person's pause (`pause_identify`,
+ENGINE-API §2): each model stage asks before its next unit and takes one asset at a time, so either
+takes effect at the next asset and nothing already stored is lost. A stage the stop reaches before
+it starts does not start; the model-free stages are not identification and still run. While paused,
+the background lane measures and identifies nothing, and a new kick is refused. The pause is the
+session's, in memory: a restart is not paused. The same per-asset step keeps the job's `done` —
+the assets of its scope that have no identification work left — moving as the pass does, and feeds
+the rate `identify_progress` reports (unknown until there is a basis; ENGINE-API §2).
 
 **Audio belongs to the audio stage.** `tags_dirty` is one flag, and the generic tag queue used to
 hold every flagged asset: whichever tagger ran first — one that reads file names, or a vision model

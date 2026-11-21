@@ -575,6 +575,8 @@ pub struct Library {
     tiers: SizeTiers,
     /// How many times the snapshot has been rebuilt — see [`Library::rebuilds`].
     rebuilds: u64,
+    /// Duplicate groups the person kept (*Keep both*, M36): `(kind, member key)`.
+    dismissed: std::collections::HashSet<(String, String)>,
 }
 
 struct Row {
@@ -635,6 +637,7 @@ impl Library {
             paths: HashMap::new(),
             tiers: SizeTiers::default(),
             rebuilds: 0,
+            dismissed: Default::default(),
         }
     }
 
@@ -675,6 +678,11 @@ impl Library {
             .ok_or("no catalog is attached to the read model")?;
         let failed = |what: &str, e: lodestash_core::error::CoreError| format!("{what}: {e}");
         let infos = cat.source_infos().map_err(|e| failed("the sources", e))?;
+        let dismissed = cat
+            .duplicate_dismissals()
+            .map_err(|e| failed("the kept duplicate groups", e))?
+            .into_iter()
+            .collect();
 
         let workspace_dir = self.workspace.clone();
         let mut rows = Vec::new();
@@ -765,6 +773,7 @@ impl Library {
             return Err(e);
         }
         self.mark_tiers();
+        self.dismissed = dismissed;
         self.rebuilds += 1;
         Ok(())
     }
@@ -1021,7 +1030,7 @@ impl Library {
             unidentified: self.count_status(StatusFilter::Unidentified),
             identified: self.count_status(StatusFilter::Identified),
             confirmed: self.count_status(StatusFilter::Confirmed),
-            duplicate_groups: self.duplicates().len(),
+            duplicate_groups: self.open_duplicate_groups(),
             tab_counts: Category::TABS
                 .iter()
                 .map(|(cat, _)| TabCount {
@@ -1449,8 +1458,27 @@ impl Library {
             by_type: by_type.into_values().map(|(_, s)| s).collect(),
             by_pack: packs.into_iter().take(12).collect(),
             heaviest: heaviest.iter().take(5).map(|r| r.item.clone()).collect(),
-            duplicate_groups: self.duplicates().len(),
+            duplicate_groups: self.open_duplicate_groups(),
         }
+    }
+
+    /// Did the person keep this group (*Keep both*)? A group is remembered by its member set,
+    /// so a copy joining it — or a member leaving — makes it another group, not kept.
+    pub fn is_dismissed(&self, kind: &str, group: &DupGroup) -> bool {
+        let ids: Vec<i64> = group.items.iter().map(|i| i.asset_id).collect();
+        self.dismissed.contains(&(
+            kind.to_string(),
+            lodestash_core::catalog::duplicate_member_key(&ids),
+        ))
+    }
+
+    /// Exact-duplicate groups the person has not kept: what the nav badge and the Stats count
+    /// say, like the default Duplicates list.
+    pub fn open_duplicate_groups(&self) -> usize {
+        self.duplicates()
+            .iter()
+            .filter(|g| !self.is_dismissed("exact", g))
+            .count()
     }
 
     /// Exact-duplicate groups: live assets sharing a BLAKE3 (DATA-MODEL §5).
@@ -2633,6 +2661,7 @@ mod tests {
             paths: HashMap::new(),
             tiers: SizeTiers::default(),
             rebuilds: 0,
+            dismissed: Default::default(),
         }
     }
 
