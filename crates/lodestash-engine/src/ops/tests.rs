@@ -1028,3 +1028,52 @@ fn a_retarget_preview_does_not_hold_the_request_while_the_archive_is_read() {
         "the archive was read once, for all three requests"
     );
 }
+
+/// Task 9 (v2 P8): a scan job's cancel did not interrupt the walk — the crawl ran to the end of
+/// the library and only then looked. The cancel is raised here, from the walk, as it enters the
+/// second folder: no later folder is read, nothing is written, and the job ends `cancelled`.
+#[test]
+fn a_scan_cancelled_mid_walk_reads_no_later_folder_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, cfg) = engine_over(dir.path(), |_| {});
+    let lib = dir.path().join("Rocks");
+    for sub in ["a", "b", "c", "d"] {
+        std::fs::create_dir_all(lib.join(sub)).unwrap();
+        std::fs::write(lib.join(sub).join(format!("{sub}.png")), b"x").unwrap();
+    }
+    let folders = Arc::new(std::sync::Mutex::new(Vec::<std::path::PathBuf>::new()));
+    let (seen, jobs) = (folders.clone(), engine.jobs().clone());
+    *super::lock(&engine.agents().scan_visit) = Some(Arc::new(move |p: &Path| {
+        if !p.is_dir() {
+            return;
+        }
+        let mut seen = seen.lock().unwrap();
+        seen.push(p.to_path_buf());
+        // The root, the first folder — and as the walk enters the second, the person's Stop.
+        if seen.len() == 3 {
+            for job in jobs.list() {
+                if job.kind == "scan" {
+                    job.cancel();
+                }
+            }
+        }
+    }));
+
+    let started = engine
+        .add_source(&lib.to_string_lossy())
+        .expect("a scan job");
+    let job = engine.jobs().get(&started.job_id).expect("the job");
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while !job.state().is_terminal() {
+        assert!(Instant::now() < deadline, "the scan never ended");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(job.state(), JobState::Cancelled);
+    let seen = folders.lock().unwrap().clone();
+    assert_eq!(seen.len(), 3, "the walk went on after the cancel: {seen:?}");
+    let reader = Catalog::open_reader(&cfg.catalog).unwrap();
+    assert!(
+        reader.source_infos().unwrap().is_empty(),
+        "a cancelled scan wrote a library"
+    );
+}

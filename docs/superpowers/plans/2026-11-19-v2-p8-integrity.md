@@ -288,12 +288,12 @@ each, the first one first.
   the request waits a bounded time and answers `busy` ("still reading — ask again") if it is not
   done; the finished read is kept (by path, size, mtime) so asking again answers. Shape unchanged.
   Test: with a zero wait the first answer is `503 busy`, a later one the count
-- **A `scan` job's cancel does not interrupt the walk.** The crawler takes a `keep_going` test and
+- [x] **A `scan` job's cancel does not interrupt the walk.** The crawler takes a `keep_going` test and
   asks it at every directory. Test: a cancel raised when the walk enters the second directory
   leaves the later directories unvisited and the catalog unwritten
 
-- [ ] Docs: `INGESTION.md` §1; `ENGINE-API.md` §2 (retarget); the P7 API plan's notes corrected
-- [ ] Commit per defect
+- [x] Docs: `INGESTION.md` §1; `ENGINE-API.md` §2 (retarget); the P7 API plan's notes corrected
+- [x] Commit per defect
 
 ## Task 10 — Close-out
 
@@ -304,6 +304,20 @@ each, the first one first.
 - [ ] Commit `docs: P8 engine half — as built`
 
 ## As built
+
+### Task 9, third defect — a scan's cancel stops the walk (2026-11-21)
+
+`crawler::crawl_while` asks a `keep_going` test at every directory as the walk enters it (the root
+first) and stops at the first "no" — `walkdir` reads a directory only when it descends into it, so
+no later directory is read. `scan::crawl_source_while` also asks before each file it hashes, which
+is the slow half of a crawl. The scan job passes "not cancelled". Tests:
+`crawler::tests::a_walk_told_to_stop_at_a_directory_reads_no_later_one` (three folders, "no" at
+the second: one file found, the test asked exactly three times) and
+`ops::tests::a_scan_cancelled_mid_walk_reads_no_later_folder_and_writes_nothing` (a real
+`add_source` job, cancelled from the walk as it enters the second folder: three directories seen
+of five, the job `cancelled`, no library written). As with the retarget defect, neither test could
+run against the old code — the seam is what was missing; the old `crawl` then `is_cancelled` order
+is in the removed lines.
 
 ### Task 9, second defect — `retarget_preview` off the request thread (2026-11-21)
 

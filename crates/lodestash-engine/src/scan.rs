@@ -42,8 +42,20 @@ pub fn crawl_source(
     excludes: &[Exclude],
     known: &std::collections::HashMap<String, (u64, i64)>,
 ) -> Crawled {
+    crawl_source_while(source_idx, root, excludes, known, &|_| true)
+}
+
+/// [`crawl_source`], asking `keep_going` at every directory the walk enters and before each file
+/// it hashes: the first `false` ends the crawl there, with what it had (a scan job's cancel).
+pub fn crawl_source_while(
+    source_idx: usize,
+    root: &Path,
+    excludes: &[Exclude],
+    known: &std::collections::HashMap<String, (u64, i64)>,
+    keep_going: &dyn Fn(&Path) -> bool,
+) -> Crawled {
     let mut out = Crawled::default();
-    crawl_one(source_idx, root, excludes, known, &mut out);
+    crawl_one(source_idx, root, excludes, known, keep_going, &mut out);
     out
 }
 
@@ -52,9 +64,14 @@ fn crawl_one(
     root: &Path,
     excludes: &[Exclude],
     known: &std::collections::HashMap<String, (u64, i64)>,
+    keep_going: &dyn Fn(&Path) -> bool,
     out: &mut Crawled,
 ) {
-    for file in crawler::crawl(root, excludes) {
+    for file in crawler::crawl_while(root, excludes, keep_going) {
+        // Hashing is the slow half of a crawl: a cancel is heard between two files too.
+        if !keep_going(&file.abs_path) {
+            return;
+        }
         if is_unitypackage(&file.abs_path) {
             if let Some(pkg) = resolve_pending_package(source_idx, &file) {
                 out.pending_packages.push(pkg);

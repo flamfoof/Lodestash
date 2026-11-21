@@ -91,7 +91,14 @@ pub(crate) struct Agents {
     manifests: bridge::ManifestReads,
     /// How long `retarget_preview` waits for one; a test shortens it.
     manifest_wait: Mutex<std::time::Duration>,
+    /// Told of every path a scan's crawl asks about — a test's view of the walk.
+    #[cfg(test)]
+    pub(crate) scan_visit: Mutex<Option<Arc<ScanVisitFn>>>,
 }
+
+/// A test's view of a scan's walk: every path the crawl asks about.
+#[cfg(test)]
+pub(crate) type ScanVisitFn = dyn Fn(&std::path::Path) + Send + Sync;
 
 /// What only a desktop shell can do for the person at the machine (v2 spec §6 "System
 /// operations"): the shell attaches it ([`Engine::set_desktop`]); an engine without one answers
@@ -135,6 +142,8 @@ impl Agents {
             bridge_port: std::sync::atomic::AtomicU32::new(0),
             manifests: Default::default(),
             manifest_wait: Mutex::new(bridge::MANIFEST_WAIT),
+            #[cfg(test)]
+            scan_visit: Mutex::new(None),
         }
     }
 }
