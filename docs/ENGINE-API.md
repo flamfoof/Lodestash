@@ -1,8 +1,8 @@
 # Engine API — the loopback HTTP/JSON contract
 
-> Last reviewed: 2026-11-19 — §1, §2 and §4 describe the API as built at the end of v2 plan P3
-> ([`2026-11-18-v2-p3-api.md`](superpowers/plans/2026-11-18-v2-p3-api.md)); design rationale:
-> [v2 spec](superpowers/specs/2026-11-16-v2-architecture-design.md) §5–§6.
+> Last reviewed: 2026-11-21 — §1 checked against the code on `rewrite/v2` (v2 plan P8); §2–§4 are
+> kept as built by each operation's own change (P3, [P7 API ops](superpowers/plans/2026-11-19-v2-p7-api-ops.md),
+> P8). Design rationale: [v2 spec](superpowers/specs/2026-11-16-v2-architecture-design.md) §5–§6.
 
 The loopback HTTP/JSON API every client of the app speaks: the app's **own web UI** (a cookie
 session), and with the bearer token the **MCP server** (`lodestash-mcp`), the **Unity editor
@@ -17,8 +17,9 @@ its export, from which the web client's types are generated (§2 "The routes are
 > endpoint here (§2) — neither plane has an operation the other can't reach, so they can never drift.
 > Plugins do **not** speak MCP; they speak this REST API.
 
-Verify HTTP/security specifics against [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §5 before
-implementing — the loopback/token/sandbox rules there govern this API too.
+[`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §5 states the security principles (loopback only, a
+token, `Origin`/`Host` checks, sandboxed paths, server-side confirmation); §1 below is how this
+server carries them out, and wins on any detail.
 
 ---
 
@@ -33,7 +34,12 @@ the engine; there is no separate daemon. One server, three paths:
 | `/session?code=` | the person's sign-in | anyone holding a one-time code |
 | everything else | the app's own web UI (`web/dist`; `crates/lodestash-api/src/static_ui.rs`) | anyone — the page needs no credential to load, only to call `/v1` |
 
-Every request, on all three, first passes the `Host`/`Origin` checks (item 4 below).
+Every request, on all three, first passes the `Host`/`Origin` checks (item 4 below). The engine's
+status (`GET /v1/status`) and the change feed (`GET /v1/events`) are routes like the others (§2).
+There is no other channel: the app's window has no Tauri command and no custom scheme (the v1
+`lodestash://` scheme and the 108 commands were deleted in v2 plan P5), and the MCP server is a
+separate binary that calls these routes (ADR-0022) — `lodestash-desktop --mcp` only exits with a
+pointer to it.
 
 **How the app runs** (`crates/lodestash-desktop/src/{lib.rs,window.rs,headless.rs,boot.rs}`):
 
@@ -41,10 +47,15 @@ Every request, on all three, first passes the `Host`/`Origin` checks (item 4 bel
   the engine starts, the server binds, and the window goes to `/session?code=<a code minted
   in-process>` and lands on the UI. It is a client like any other — a cookie session over HTTP; the
   shell has no Tauri command and no custom scheme, and the window may navigate only to this origin.
-  A second launch focuses the first window and exits before an engine starts. A debug build loads
-  the UI through the Vite dev server instead, whose proxy applies the `Origin` rule below itself
-  and then presents the request as this server's origin — the rule here is not relaxed
-  (`scripts/dev-proxy.mjs`).
+  Until the engine is `ready` — starting, migrating, failed, the catalog held by another instance,
+  the server unable to bind, a build with no UI — the window shows the shell's own page with the
+  reason instead (`crates/lodestash-desktop/src/landing.rs`, `Notice`). On the person's own profile
+  a second launch focuses the first window and exits before an engine starts
+  (`tauri-plugin-single-instance`); a launch while a `--background` instance holds the catalog
+  shows `catalog_locked` rather than that instance's window (v2 spec §8, an open owner
+  decision). A debug build loads the UI through the Vite dev server it starts itself, whose proxy
+  applies the `Origin` rule below and then presents the request as this server's origin — the
+  rule here is not relaxed (`scripts/dev-proxy.mjs`).
 - **`--serve`**: engine + server, **no window**. It prints exactly one line to stdout,
   `http://127.0.0.1:<port>/session?code=<code>` — the person's way in — and exits on Ctrl-C or when
   its stdin closes. Logs go to stderr. (A release build is a Windows GUI-subsystem process: its
@@ -154,7 +165,8 @@ Startup sequence:
    directory as `~` (`Engine::status_for`).
 
 5. **The UI** is the built `web/dist`: embedded in a release build (`crates/lodestash-api/build.rs`,
-   one `include_bytes!` per file), read from disk in a debug build or from `LODESTASH_WEB_DIST`.
+   one `include_bytes!` per file), read from `web/dist` on disk in a debug build, and from
+   `LODESTASH_WEB_DIST` in either when it is set (`UiSource::for_build`).
    A request path is percent-decoded and must be plain segments (no `.`/`..`, empty, backslash,
    drive or NUL), so it names only files under the UI's root. A path with no file and no extension
    is a client-side route and answers `index.html`; a missing file is `404`; a build with no UI is

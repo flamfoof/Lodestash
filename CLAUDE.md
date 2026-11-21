@@ -1,7 +1,7 @@
 # Lodestash — Project Rules
 
 > Last reviewed: 2026-08-12 (unchanged — the conformance rule, invariants and conventions below
-> are the standing operating agreement; see `docs/HANDOFF.md` §1.9 for the current state of play).
+> are the standing operating agreement; see `docs/HANDOFF.md` for the current state of play; the v1 handoff is archived as `docs/HANDOFF-V1.md`).
 
 Lodestash is a **local-first desktop app to identify, view, and retrieve game assets (3D/audio/image)
 for Unity** (Godot/Unreal later). The `README.md` + `docs/` are the **design spec and the source of

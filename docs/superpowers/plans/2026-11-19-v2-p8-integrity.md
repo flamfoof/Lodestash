@@ -330,8 +330,9 @@ agent surface, its allow-list and MCP ↔ REST are unchanged); every field added
 the schema; M36 and M37 are in the ledger and backed up first; no doc claim is contradicted.
 Gaps it found are below, not fixed here.
 
-**What is left of P8:** the SQL-backed read model, MCP streamable HTTP, the prose rewrites
-(`ARCHITECTURE.md`, `ENGINE-API.md` §1, `UI-SPEC.md` shell sections, `HANDOFF.md`), the ONNX
+**What is left of P8:** the SQL-backed read model, MCP streamable HTTP, ~~the prose rewrites
+(`ARCHITECTURE.md`, `ENGINE-API.md` §1, `UI-SPEC.md` shell sections, `HANDOFF.md`)~~ *(done
+2026-11-21, branch `v2/p8-prose`)*, the ONNX
 Runtime source (above), and two facets (`bones`, `color_space`). For the web: Keep both can send
 `asset_ids` beside `{kind, key}` to have a stale group refused; `failed_stages` and the
 `failed` filter are there for a card marker and a "failed" view; `throughput_per_min` and
