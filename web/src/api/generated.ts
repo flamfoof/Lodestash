@@ -479,6 +479,11 @@ export interface DuplicateGroup {
   assets: AssetSummary[];
   /** The members come from different packs. */
   cross_pack: boolean;
+  /**
+   * The person kept this group (*Keep both*) — listed only when asked for. (Optional in the
+   * schema; always sent.)
+   */
+  dismissed?: boolean;
   /** The member to keep: the highest status, then the earliest indexed. It is `assets[0]`. */
   keeper_id: number;
   /** The group's identity: the shared content hash, or a member's perceptual hash. */
@@ -491,6 +496,22 @@ export interface DuplicateGroup {
   size_bytes: number;
 }
 
+/**
+ * `dismiss_duplicate_group` / `restore_duplicate_group` — one group, as `duplicate_groups`
+ * showed it.
+ */
+export interface DuplicateGroupArgs {
+  /**
+   * The members the person was shown. When given, they must be exactly the group's members
+   * now, or the request is `409` — the group changed since it was shown.
+   */
+  asset_ids?: number[] | null;
+  /** The group's `key` as `duplicate_groups` answered it. */
+  key: string;
+  /** exact | near. */
+  kind: string;
+}
+
 /** `duplicate_groups` — the groups whose removal would free the most first. */
 export interface DuplicateGroups {
   groups: DuplicateGroup[];
@@ -498,6 +519,8 @@ export interface DuplicateGroups {
 
 /** `duplicate_groups`. */
 export interface DuplicatesArgs {
+  /** Groups the person kept (*Keep both*): `hide` (default) | `include` | `only`. */
+  dismissed?: string | null;
   /** `exact` (default: the same bytes) | `near` (the same picture in different bytes). */
   kind?: string | null;
 }
@@ -2073,6 +2096,10 @@ export interface Operations {
   retry_failed_stages: { input: RetryStagesArgs; output: WriteAnswer };
   /** Groups of duplicate assets for review — byte-identical, or the same picture in different bytes — each with the member to keep. */
   duplicate_groups: { input: DuplicatesArgs; output: DuplicateGroups };
+  /** Keep both: remember that the person reviewed this duplicate group, so it is no longer listed. A copy joining the group, or a member leaving, makes it a new group. Undoable. */
+  dismiss_duplicate_group: { input: DuplicateGroupArgs; output: WriteAnswer };
+  /** Un-keep a duplicate group: it is listed for review again. */
+  restore_duplicate_group: { input: DuplicateGroupArgs; output: WriteAnswer };
   /** The Stats overview: totals, size by type, disk weight by pack, the heaviest assets. */
   library_stats: { input: NoInput; output: LibraryStats };
   /** The tag graph: tags, which appear together, and the dependency links between assets. */
@@ -2275,6 +2302,8 @@ export const OPERATIONS = {
   stage_failures: { method: "GET", path: "/v1/identify/failures", audience: "ui", effect: "read", bytes: false },
   retry_failed_stages: { method: "POST", path: "/v1/identify/retry-failed", audience: "ui", effect: "write", bytes: false },
   duplicate_groups: { method: "GET", path: "/v1/duplicates", audience: "ui", effect: "read", bytes: false },
+  dismiss_duplicate_group: { method: "POST", path: "/v1/duplicates/dismiss", audience: "ui", effect: "write", bytes: false },
+  restore_duplicate_group: { method: "POST", path: "/v1/duplicates/restore", audience: "ui", effect: "write", bytes: false },
   library_stats: { method: "GET", path: "/v1/library/stats", audience: "ui", effect: "read", bytes: false },
   tag_graph: { method: "GET", path: "/v1/library/tag-graph", audience: "ui", effect: "read", bytes: false },
   list_sources: { method: "GET", path: "/v1/sources", audience: "ui", effect: "read", bytes: false },

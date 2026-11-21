@@ -275,6 +275,7 @@ impl Catalog {
     /// - `set_trashed` → re-applies [`Self::set_trashed`] with the opposite direction (an
     ///   untrash is undone by trashing again and vice versa);
     /// - `create_collection` → deletes the created collection;
+    /// - `dismiss_duplicate` → un-keeps (or keeps again) the duplicate group it named;
     /// - `set_tags` / `bulk_tag` (recorded before M26) → refused, with the reason: they carry only an
     ///   inverse that could remove or re-attribute another source's tags.
     pub fn revert_op(&mut self, op_id: i64) -> Result<()> {
@@ -283,6 +284,7 @@ impl Catalog {
             "tag_batch" => self.revert_tag_batch(op_id, &payload),
             "set_trashed" => self.revert_set_trashed(op_id),
             "create_collection" => self.revert_create_collection(op_id),
+            "dismiss_duplicate" => self.revert_duplicate_dismissal(op_id, &payload),
             "set_tags" | "bulk_tag" => Err(legacy_tag_replay(op_id)),
             other => Err(CoreError::Catalog(format!(
                 "revert_op: no revert registered for op kind {other:?}"
@@ -293,7 +295,7 @@ impl Catalog {
     /// Keep a reverted op for redo (UI-SPEC §2 Ctrl/Cmd-Z / Shift-Z): mark it undone instead of
     /// deleting, so [`Self::redo_op`] can apply the forward payload later. New work clears
     /// undone ops (see [`Self::record_op`]).
-    fn mark_undone(&self, op_id: i64) -> Result<()> {
+    pub(super) fn mark_undone(&self, op_id: i64) -> Result<()> {
         self.conn
             .execute(
                 "UPDATE op_log SET undone_at = ?2 WHERE id = ?1",
@@ -306,7 +308,7 @@ impl Catalog {
     /// Put a redone op back on the undo stack. It is the last thing that happened, so it is what
     /// the next undo must revert: redo used to delete the row instead, and undo → redo → undo
     /// then reverted whatever the user had done *before* it (ADR-0006, amended 2026-11-17).
-    fn mark_redone(&self, op_id: i64) -> Result<()> {
+    pub(super) fn mark_redone(&self, op_id: i64) -> Result<()> {
         self.conn
             .execute(
                 "UPDATE op_log SET undone_at = NULL WHERE id = ?1",
@@ -339,6 +341,7 @@ impl Catalog {
             "tag_batch" => self.redo_tag_batch(op_id, &forward),
             "set_trashed" => self.redo_set_trashed(op_id, &forward),
             "create_collection" => self.redo_create_collection(op_id, &forward),
+            "dismiss_duplicate" => self.redo_duplicate_dismissal(op_id, &forward),
             "set_tags" | "bulk_tag" => Err(legacy_tag_replay(op_id)),
             other => Err(CoreError::Catalog(format!(
                 "redo_op: no redo registered for op kind {other:?}"

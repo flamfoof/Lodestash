@@ -72,6 +72,13 @@ pub enum Op {
         ids: Option<Vec<i64>>,
         stage: Option<lodestash_core::catalog::StageKey>,
     },
+    /// Keep (or un-keep) one duplicate group — *Keep both* (M36). `asset_ids` is the group's
+    /// member set, which is what the dismissal remembers.
+    SetDuplicateDismissed {
+        kind: String,
+        asset_ids: Vec<i64>,
+        on: bool,
+    },
     /// Mute or unmute one dependency edge — UI-SPEC §13.6's **⊘ Ignore link** / **↺ restore**.
     /// A muted edge keeps its row (an ignore has to survive the next dependency scan, which
     /// re-derives the harvest wholesale) and stops resolving to anything.
@@ -1724,6 +1731,19 @@ fn run(
             .retry_stage_failures(ids.as_deref(), stage)
             .map(|changed| WriteResult {
                 changed,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
+
+        Op::SetDuplicateDismissed {
+            kind,
+            asset_ids,
+            on,
+        } => catalog
+            .set_duplicate_dismissed(&kind, &asset_ids, on)
+            .map(|(changed, op_id)| WriteResult {
+                changed,
+                op_id,
                 ..Default::default()
             })
             .map_err(|e| e.to_string()),

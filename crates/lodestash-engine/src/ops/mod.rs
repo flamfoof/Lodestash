@@ -898,6 +898,22 @@ impl Operations for Engine {
         self.duplicate_groups(input)
     }
 
+    fn dismiss_duplicate_group(
+        &self,
+        _: &Caller,
+        input: DuplicateGroupArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.keep_duplicate_group(input, true)
+    }
+
+    fn restore_duplicate_group(
+        &self,
+        _: &Caller,
+        input: DuplicateGroupArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.keep_duplicate_group(input, false)
+    }
+
     fn library_stats(&self, _: &Caller, _: NoInput) -> Result<LibraryStats, ApiError> {
         self.library_stats()
     }

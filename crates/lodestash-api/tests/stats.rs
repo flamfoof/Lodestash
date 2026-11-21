@@ -311,3 +311,129 @@ async fn packs_that_share_a_name_are_weighed_apart() {
         json!({ "package_id": 10, "name": "Rocks", "count": 1, "bytes": 100 })
     );
 }
+
+fn group_names(d: &Value) -> Vec<Vec<&str>> {
+    d["groups"].as_array().unwrap().iter().map(names).collect()
+}
+
+/// *Keep both* (v2 P8 Task 8): a kept group leaves the list, the badge and the Stats count; it
+/// is listed with `dismissed=only` (and `include`), marked; restore — or the person's Undo —
+/// brings it back. A group is remembered by its member set: a copy joining it is a new group,
+/// shown again. A group that changed since it was shown is `409`.
+#[tokio::test]
+async fn a_duplicate_group_can_be_kept_and_un_kept() {
+    let s = St::new().await;
+    // c.png is in the Trash: the group the person sees is {a, b}.
+    let c = s.id("c.png");
+    s.post("/v1/assets/trash", json!({ "asset_ids": [c] }))
+        .await;
+    let (_, d) = s.get("/v1/duplicates").await;
+    assert_eq!(
+        group_names(&d),
+        [vec!["d.png", "e.png"], vec!["a.png", "b.png"]]
+    );
+    assert_eq!(d["groups"][1]["dismissed"], false);
+
+    // The web's shape: kind and key.
+    let (st, kept) = s
+        .post(
+            "/v1/duplicates/dismiss",
+            json!({ "kind": "exact", "key": "H-small" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{kept}");
+    assert_eq!(kept["changed"], 1);
+    let op = kept["op_id"].as_i64().expect("an undoable op");
+    assert_eq!(
+        group_names(&s.get("/v1/duplicates").await.1),
+        [vec!["d.png", "e.png"]]
+    );
+    assert_eq!(s.get("/v1/library/counts").await.1["duplicate_groups"], 1);
+    assert_eq!(s.get("/v1/library/stats").await.1["duplicate_groups"], 1);
+    let (_, only) = s.get("/v1/duplicates?dismissed=only").await;
+    assert_eq!(group_names(&only), [vec!["a.png", "b.png"]]);
+    assert_eq!(only["groups"][0]["dismissed"], true);
+    let (_, all) = s.get("/v1/duplicates?dismissed=include").await;
+    assert_eq!(all["groups"].as_array().unwrap().len(), 2);
+    // Keeping it again changes nothing.
+    let (_, again) = s
+        .post(
+            "/v1/duplicates/dismiss",
+            json!({ "kind": "exact", "key": "H-small" }),
+        )
+        .await;
+    assert_eq!(again["changed"], 0, "{again}");
+
+    // Undo un-keeps; redo keeps again; restore un-keeps.
+    let (st, u) = s.post("/v1/undo", json!({ "op_id": op })).await;
+    assert_eq!(st, StatusCode::OK, "{u}");
+    assert_eq!(
+        s.get("/v1/duplicates").await.1["groups"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    s.post("/v1/redo", json!({ "op_id": op })).await;
+    assert_eq!(s.get("/v1/library/counts").await.1["duplicate_groups"], 1);
+    let (st, r) = s
+        .post(
+            "/v1/duplicates/restore",
+            json!({ "kind": "exact", "key": "H-small" }),
+        )
+        .await;
+    assert_eq!((st, &r["changed"]), (StatusCode::OK, &json!(1)), "{r}");
+    assert_eq!(s.get("/v1/library/counts").await.1["duplicate_groups"], 2);
+
+    // Kept again — then a third copy joins (c.png back from the Trash): a new group, shown.
+    s.post(
+        "/v1/duplicates/dismiss",
+        json!({ "kind": "exact", "key": "H-small", "asset_ids": [s.id("b.png"), s.id("a.png")] }),
+    )
+    .await;
+    assert_eq!(s.get("/v1/library/counts").await.1["duplicate_groups"], 1);
+    s.post("/v1/assets/restore", json!({ "asset_ids": [c] }))
+        .await;
+    let (_, d) = s.get("/v1/duplicates").await;
+    assert_eq!(
+        group_names(&d),
+        [vec!["d.png", "e.png"], vec!["a.png", "b.png", "c.png"]],
+        "the group with a new copy is shown again"
+    );
+    assert_eq!(s.get("/v1/library/counts").await.1["duplicate_groups"], 2);
+
+    // Stale: the members shown are not the group's now; a key that is no group.
+    let before = s.get("/v1/duplicates?dismissed=include").await.1;
+    let (st, e) = s
+        .post(
+            "/v1/duplicates/dismiss",
+            json!({ "kind": "exact", "key": "H-small", "asset_ids": [s.id("a.png"), s.id("b.png")] }),
+        )
+        .await;
+    assert_eq!(
+        (st, e["error"]["code"].as_str()),
+        (StatusCode::CONFLICT, Some("conflict")),
+        "{e}"
+    );
+    let (st, _) = s
+        .post(
+            "/v1/duplicates/dismiss",
+            json!({ "kind": "exact", "key": "H-nope" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _) = s
+        .post(
+            "/v1/duplicates/dismiss",
+            json!({ "kind": "fuzzy", "key": "H-small" }),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        s.get("/v1/duplicates?dismissed=include").await.1,
+        before,
+        "a refused request changed nothing"
+    );
+    let (st, _) = s.get("/v1/duplicates?dismissed=maybe").await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}

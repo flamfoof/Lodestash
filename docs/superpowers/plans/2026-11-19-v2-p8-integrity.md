@@ -248,10 +248,10 @@ or a member leaving — is a different set, so a different group, shown again.
 - `duplicate_groups` gains `dismissed`: `hide` (default) | `include` | `only`; each group carries
   `dismissed`. The nav badge and the stats count leave dismissed groups out, like the default list
 
-- [ ] Tests: dismiss hides, `only` lists, restore brings back, a third copy re-opens the group,
+- [x] Tests: dismiss hides, `only` lists, restore brings back, a third copy re-opens the group,
   a stale set is `409`, the counts follow
-- [ ] Docs: `DATA-MODEL.md` §5, §13; `ENGINE-API.md` §2, §3; the P7 API plan's item struck
-- [ ] Commit `feat(api): a duplicate group can be kept, and un-kept`
+- [x] Docs: `DATA-MODEL.md` §5, §13; `ENGINE-API.md` §2, §3; the P7 API plan's item struck
+- [x] Commit `feat(api): a duplicate group can be kept, and un-kept`
 
 ## Task 8a — What the web's Trash and frame work found (added 2026-11-20)
 
@@ -304,6 +304,34 @@ each, the first one first.
 - [ ] Commit `docs: P8 engine half — as built`
 
 ## As built
+
+### Task 8 — Duplicates: *Keep both* (2026-11-21)
+
+M36 (`duplicate_dismissal`, backed up first like every step since M32), two `Ui` writes and two
+additive fields: `dismiss_duplicate_group` (`POST /v1/duplicates/dismiss`),
+`restore_duplicate_group` (`POST /v1/duplicates/restore`), `DuplicatesArgs.dismissed`
+(`hide`|`include`|`only`) and `DuplicateGroup.dismissed`.
+
+- **The input is the web's `{kind, key}`, plus an optional `asset_ids`** — not the plan's
+  `{kind, asset_ids}`. `{kind, key}` alone is sound for what it names: the engine finds the group
+  as it is *now* by its key and records *that* member set, so the record is always a real group.
+  What it cannot catch alone is a copy that joined between the read and the click — the person
+  would keep a set that includes a copy they never saw. So `asset_ids` is accepted beside it: when
+  sent it must equal the current members, else `409` with the current members in `detail`. The web
+  can start sending it with no change here. A key that is no group any more is `409` too.
+- **Undo is the app's own**: the dismissal is an `op_log` op (`dismiss_duplicate`), so the answer
+  carries an `op_id` and `undo` / `redo` work on it like any other write; `restore_duplicate_group`
+  is the explicit un-keep, itself undoable.
+- **Counts:** `library_counts.duplicate_groups` and `library_stats.duplicate_groups` count exact
+  groups that are not kept. The read model loads the dismissal set with every rebuild
+  (`Library::is_dismissed`); a dismissal is a catalog write, so it rebuilds.
+- **A member leaving re-opens a group** (it is another set), as the plan says: trashing one of three
+  kept copies lists the remaining pair again. Written down in DATA-MODEL §5.
+- **Tests:** `lodestash-core` `catalog::dismissals` (the member key, undo/redo/restore) and
+  `tests_lifecycle::m36_…` (backup, rows kept); `lodestash-api/tests/stats.rs`
+  `a_duplicate_group_can_be_kept_and_un_kept` (hide, `only`/`include`, the badge and Stats count,
+  undo/redo, restore, a third copy re-opens, a stale set and an unknown key are `409`, bad
+  `kind`/`dismissed` are `400`, a refusal changes nothing).
 
 ### Task 7 — Identify: pause, resume, throughput, estimate (2026-11-21)
 

@@ -478,7 +478,7 @@ impl AppraiseScope {
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 35;
+pub const SCHEMA_VERSION: u32 = 36;
 
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
@@ -736,6 +736,7 @@ impl Catalog {
             (33, MIGRATION_33_PROJECT_PREFS),
             (34, MIGRATION_34_STAGE_FAILURES),
             (35, MIGRATION_35_MORE_FACETS),
+            (36, MIGRATION_36_DUPLICATE_DISMISSALS),
         ];
 
         for &(version, sql) in migrations {
@@ -2595,6 +2596,21 @@ CREATE INDEX IF NOT EXISTS idx_file_pkgentry
 /// so persisting a crawl was quadratic: 2,000 lookups over a 20k-asset replica took 4.5 s.
 /// `materialize_in_pack_assets` finds each extracted file's entry by `(package_id, pathname)`
 /// (`MATERIALIZE_SQL`) and walked the whole pack's manifest per file. Indexes only — no row changes.
+/// M36 — duplicate groups the person kept (v2 P8 Task 8, *Keep both*; DATA-MODEL §5).
+///
+/// A dismissal is the group's **member set** — its asset ids, sorted, comma-joined — and its
+/// kind. A group is recomputed on every read, so the set is what "the group the person looked
+/// at" means: a copy joining it, or a member leaving, is another set, and is shown again. A new
+/// table; no row changes.
+const MIGRATION_36_DUPLICATE_DISMISSALS: &str = "
+CREATE TABLE duplicate_dismissal (
+    kind         TEXT NOT NULL CHECK (kind IN ('exact', 'near')),
+    member_key   TEXT NOT NULL,
+    dismissed_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, member_key)
+) WITHOUT ROWID;
+";
+
 /// M35 — four more measured facets (v2 P8 Task 6; DATA-MODEL §14).
 ///
 /// Typed columns, so they can be filtered and sorted in SQL. `metrics_version` says which set of
@@ -6663,6 +6679,7 @@ pub(crate) fn record_op_in(
 
 mod browse;
 mod collections;
+mod dismissals;
 mod excludes;
 mod failures;
 mod graph;
@@ -6695,6 +6712,7 @@ mod tests_snapshots;
 mod tests_tagbatch;
 
 pub use browse::{AssetScope, LibraryRow, TagState};
+pub use dismissals::duplicate_member_key;
 pub use failures::{FailureKind, StageFailure, StageKey};
 pub use library_ui::ImportRecordRow;
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};

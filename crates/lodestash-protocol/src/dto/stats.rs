@@ -10,6 +10,21 @@ use super::AssetSummary;
 pub struct DuplicatesArgs {
     /// `exact` (default: the same bytes) | `near` (the same picture in different bytes).
     pub kind: Option<String>,
+    /// Groups the person kept (*Keep both*): `hide` (default) | `include` | `only`.
+    pub dismissed: Option<String>,
+}
+
+/// `dismiss_duplicate_group` / `restore_duplicate_group` — one group, as `duplicate_groups`
+/// showed it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DuplicateGroupArgs {
+    /// exact | near.
+    pub kind: String,
+    /// The group's `key` as `duplicate_groups` answered it.
+    pub key: String,
+    /// The members the person was shown. When given, they must be exactly the group's members
+    /// now, or the request is `409` — the group changed since it was shown.
+    pub asset_ids: Option<Vec<i64>>,
 }
 
 /// One group of duplicates. A review queue — nothing here is ever resolved for the person.
@@ -29,6 +44,10 @@ pub struct DuplicateGroup {
     pub cross_pack: bool,
     /// The members, keeper first.
     pub assets: Vec<AssetSummary>,
+    /// The person kept this group (*Keep both*) — listed only when asked for. (Optional in the
+    /// schema; always sent.)
+    #[serde(default)]
+    pub dismissed: bool,
 }
 
 /// `duplicate_groups` — the groups whose removal would free the most first.

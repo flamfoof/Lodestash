@@ -443,6 +443,11 @@ operations! {
     duplicate_groups: GET "/v1/duplicates" (DuplicatesArgs) -> DuplicateGroups, Ui, Read,
         "Groups of duplicate assets for review — byte-identical, or the same picture in different \
          bytes — each with the member to keep.";
+    dismiss_duplicate_group: POST "/v1/duplicates/dismiss" (DuplicateGroupArgs) -> WriteAnswer, Ui, Write,
+        "Keep both: remember that the person reviewed this duplicate group, so it is no longer \
+         listed. A copy joining the group, or a member leaving, makes it a new group. Undoable.";
+    restore_duplicate_group: POST "/v1/duplicates/restore" (DuplicateGroupArgs) -> WriteAnswer, Ui, Write,
+        "Un-keep a duplicate group: it is listed for review again.";
     library_stats: GET "/v1/library/stats" (NoInput) -> LibraryStats, Ui, Read,
         "The Stats overview: totals, size by type, disk weight by pack, the heaviest assets.";
     tag_graph: GET "/v1/library/tag-graph" (NoInput) -> TagGraph, Ui, Read,

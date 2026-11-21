@@ -7118,6 +7118,13 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "`duplicate_groups`.",
         "properties": {
+          "dismissed": {
+            "description": "Groups the person kept (*Keep both*): `hide` (default) | `include` | `only`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "description": "`exact` (default: the same bytes) | `near` (the same picture in different bytes).",
             "type": [
@@ -7361,6 +7368,11 @@
                 "description": "The members come from different packs.",
                 "type": "boolean"
               },
+              "dismissed": {
+                "default": false,
+                "description": "The person kept this group (*Keep both*) — listed only when asked for. (Optional in the\nschema; always sent.)",
+                "type": "boolean"
+              },
               "keeper_id": {
                 "description": "The member to keep: the highest status, then the earliest indexed. It is `assets[0]`.",
                 "format": "int64",
@@ -7460,6 +7472,150 @@
       },
       "path": "/v1/duplicates",
       "summary": "Groups of duplicate assets for review — byte-identical, or the same picture in different bytes — each with the member to keep."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`dismiss_duplicate_group` / `restore_duplicate_group` — one group, as `duplicate_groups`\nshowed it.",
+        "properties": {
+          "asset_ids": {
+            "description": "The members the person was shown. When given, they must be exactly the group's members\nnow, or the request is `409` — the group changed since it was shown.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "The group's `key` as `duplicate_groups` answered it.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "exact | near.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "key"
+        ],
+        "title": "DuplicateGroupArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "dismiss_duplicate_group",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/duplicates/dismiss",
+      "summary": "Keep both: remember that the person reviewed this duplicate group, so it is no longer listed. A copy joining the group, or a member leaving, makes it a new group. Undoable."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`dismiss_duplicate_group` / `restore_duplicate_group` — one group, as `duplicate_groups`\nshowed it.",
+        "properties": {
+          "asset_ids": {
+            "description": "The members the person was shown. When given, they must be exactly the group's members\nnow, or the request is `409` — the group changed since it was shown.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "The group's `key` as `duplicate_groups` answered it.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "exact | near.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "key"
+        ],
+        "title": "DuplicateGroupArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "restore_duplicate_group",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/duplicates/restore",
+      "summary": "Un-keep a duplicate group: it is listed for review again."
     },
     {
       "audience": "ui",
