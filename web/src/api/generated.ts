@@ -90,6 +90,12 @@ export interface AssetDetail {
   delete_blocked?: string | null;
   dependencies: Dependencies;
   description?: string | null;
+  /**
+   * The appraisal stages that failed on this asset and will not try again by themselves
+   * (`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent
+   * when none has. A model with nothing to draw is not a failure and is not listed.
+   */
+  failed_stages?: string[];
   favorite: boolean;
   file_url: string;
   /** The primary file's extension, lowercased. */
@@ -194,6 +200,12 @@ export interface AssetSummary {
    * file where it is at that moment.
    */
   delete_blocked?: string | null;
+  /**
+   * The appraisal stages that failed on this asset and will not try again by themselves
+   * (`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent
+   * when none has. A model with nothing to draw is not a failure and is not listed.
+   */
+  failed_stages?: string[];
   favorite: boolean;
   file_url: string;
   /** The primary file's extension, lowercased. */
@@ -1214,6 +1226,8 @@ export interface QueryAssetsArgs {
   collection_id?: number | null;
   /** `next_cursor` from the previous page of the same query. */
   cursor?: string | null;
+  /** Only assets an appraisal stage failed on (`AssetSummary.failed_stages` not empty). */
+  failed?: boolean | null;
   /** Favourites only. */
   favorites?: boolean | null;
   /** Only these libraries (`library_counts` ids). */

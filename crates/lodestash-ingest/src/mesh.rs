@@ -36,6 +36,17 @@ pub struct MeshData {
     pub albedo: Option<Arc<AlbedoTex>>,
 }
 
+/// The loaders' answer for a file that parses and holds no triangle mesh — an animation clip, a
+/// skeleton, an empty scene. Not a broken file: there is nothing to draw (M37). Callers tell it
+/// apart with [`is_no_meshes`].
+pub const NO_MESHES: &str = "no triangle meshes in file";
+
+/// Is this loader error [`NO_MESHES`] — a file with nothing to draw, rather than one that could
+/// not be read?
+pub fn is_no_meshes(err: &str) -> bool {
+    err == NO_MESHES
+}
+
 /// Extensions routed through ufbx (three-d-asset handles glTF/GLB/OBJ natively).
 pub fn is_fbx_model(path: &Path) -> bool {
     path.extension()
@@ -95,7 +106,7 @@ fn load_meshes_counted(
         });
     }
     if out.is_empty() {
-        return Err("no triangle meshes in file".into());
+        return Err(NO_MESHES.into());
     }
     Ok((out, materials.len()))
 }
@@ -217,7 +228,7 @@ pub fn load_textured(
         }
     }
     if out.is_empty() {
-        return Err("no triangle meshes in file".into());
+        return Err(NO_MESHES.into());
     }
     Ok(out)
 }

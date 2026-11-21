@@ -78,7 +78,11 @@ row was simply tried again on every pass, for ever (the rest of B3).
 - A model with no geometry — an animation clip in an `.fbx` — measures as "no triangles" (a
   result) but cannot be drawn or embedded: it shows a `preview` and a `visual_embed` failure of
   kind `failed`. That is true, and on a pack of animations it is many rows; the kind and the
-  reason are what a screen filters on.
+  reason are what a screen filters on. *Amended 2026-11-21 (M37):* it was worse than written —
+  the FBX loader refused such a file before the "no geometry" check, so metrics, preview and
+  visual embed each recorded it `unreadable`. It now measures, and the two drawing stages record a
+  kind of its own, `nothing_to_draw`, which is not an error: no count, list, card marker, filter
+  or retry-all includes it (DATA-MODEL §8.1).
 - A file that was unreadable once stays failed until its bytes change or someone retries. A file
   that was briefly locked is not picked up again on its own. That is the price of "not retried
   for ever"; the retry is one call.

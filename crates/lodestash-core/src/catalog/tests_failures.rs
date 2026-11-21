@@ -435,3 +435,165 @@ fn the_migration_deletes_zero_vectors_and_requeues_their_assets() {
     assert!(!flag(&c, ids[1], "embedding_dirty"));
     assert_eq!(queued(&c, StageKey::VisualEmbed), [ids[0]]);
 }
+
+/// "Nothing to draw" (M37) is recorded — the drawing stage does not ask again — and is not a
+/// failure: no count, no listing, no card marker, not in the failed filter, and retrying every
+/// asset leaves it alone. Naming the asset retries it whole.
+#[test]
+fn nothing_to_draw_is_recorded_and_counted_nowhere() {
+    let (c, _, ids) = library(&[("walk.fbx", "model_3d"), ("rock.png", "image")]);
+    let (clip, rock) = (ids[0], ids[1]);
+    c.record_stage_failure(
+        clip,
+        StageKey::VisualEmbed,
+        FailureKind::NothingToDraw,
+        "the model has no geometry to draw",
+    )
+    .expect("record");
+    c.record_stage_failure(rock, StageKey::VisualEmbed, FailureKind::Unreadable, "bad")
+        .expect("record");
+
+    assert_eq!(
+        queued(&c, StageKey::VisualEmbed),
+        Vec::<i64>::new(),
+        "neither is asked again"
+    );
+    assert_eq!(
+        c.stage_failures_of(clip).expect("detail")[0].kind,
+        "nothing_to_draw"
+    );
+    assert_eq!(c.failed_asset_count().expect("count"), 1);
+    assert_eq!(c.stopped_asset_count().expect("stopped"), 2);
+    assert_eq!(
+        c.stage_failure_counts().expect("counts"),
+        vec![("visual_embed".to_string(), "unreadable".to_string(), 1)]
+    );
+    let listed: Vec<i64> = c
+        .list_stage_failures(None, 10)
+        .expect("list")
+        .into_iter()
+        .map(|(f, _)| f.asset_id)
+        .collect();
+    assert_eq!(listed, [rock]);
+    assert_eq!(c.failed_asset_ids().expect("ids"), [rock]);
+    let marked = c.failed_stages_for(&[clip, rock]).expect("marker");
+    assert_eq!(marked.get(&rock), Some(&vec!["visual_embed".to_string()]));
+    assert!(!marked.contains_key(&clip));
+
+    assert_eq!(c.retry_stage_failures(None, None).expect("retry all"), 1);
+    assert_eq!(
+        c.stage_failures_of(clip).expect("kept").len(),
+        1,
+        "retry-all left it"
+    );
+    assert_eq!(
+        c.retry_stage_failures(Some(&[clip]), None).expect("named"),
+        1
+    );
+    assert!(c.stage_failures_of(clip).expect("gone").is_empty());
+}
+
+/// M37 widens the kinds without losing a row, and moves the drawing stages' "no geometry" rows
+/// — recorded as `failed` before it — to `nothing_to_draw`. Other failures keep their kind.
+#[test]
+fn m37_moves_no_geometry_rows_to_nothing_to_draw_and_keeps_the_rest() {
+    let (mut c, _, ids) = library(&[
+        ("walk.fbx", "model_3d"),
+        ("rock.png", "image"),
+        ("run.fbx", "model_3d"),
+    ]);
+    c.conn
+        .execute_batch(
+            "DROP TABLE asset_stage_failure;
+             PRAGMA user_version = 33;",
+        )
+        .expect("rewind");
+    c.apply_migrations_up_to(34).expect("to M34");
+    const LOAD: &str = "the model could not be loaded: no triangle meshes in file";
+    for (id, stage, kind, reason) in [
+        (
+            ids[0],
+            "preview",
+            "failed",
+            "the model has no geometry to draw",
+        ),
+        (
+            ids[0],
+            "visual_embed",
+            "failed",
+            "the model has no geometry to draw",
+        ),
+        (
+            ids[1],
+            "visual_embed",
+            "failed",
+            "the model produced no vector",
+        ),
+        (
+            ids[1],
+            "metrics",
+            "unreadable",
+            "the model has no geometry to draw",
+        ),
+        // An FBX with no mesh failed to *load*, in all three stages.
+        (ids[2], "metrics", "unreadable", LOAD),
+        (ids[2], "preview", "unreadable", LOAD),
+        (ids[2], "visual_embed", "unreadable", LOAD),
+    ] {
+        c.conn
+            .execute(
+                "INSERT INTO asset_stage_failure (asset_id, stage, kind, reason, attempts, failed_at)
+                 VALUES (?1, ?2, ?3, ?4, 2, 7)",
+                params![id, stage, kind, reason],
+            )
+            .expect("an M34 row");
+    }
+    c.conn
+        .execute_batch("PRAGMA user_version = 36;")
+        .expect("to M36");
+    c.apply_migrations_up_to(37).expect("M37");
+
+    let kinds = |id: i64| -> Vec<(String, String, i64)> {
+        c.stage_failures_of(id)
+            .expect("rows")
+            .into_iter()
+            .map(|f| (f.stage, f.kind, f.attempts))
+            .collect()
+    };
+    assert_eq!(
+        kinds(ids[0]),
+        [
+            ("preview".into(), "nothing_to_draw".into(), 2),
+            ("visual_embed".into(), "nothing_to_draw".into(), 2)
+        ]
+    );
+    assert_eq!(
+        kinds(ids[1]),
+        [
+            ("metrics".into(), "unreadable".into(), 2),
+            ("visual_embed".into(), "failed".into(), 2)
+        ]
+    );
+    assert_eq!(
+        kinds(ids[2]),
+        [
+            ("preview".into(), "nothing_to_draw".into(), 2),
+            ("visual_embed".into(), "nothing_to_draw".into(), 2)
+        ],
+        "its metrics row is gone: a model with no mesh is measured, and will be"
+    );
+    assert_eq!(
+        c.stage_failures_of(ids[2]).expect("rows")[0].reason,
+        "the model has no geometry to draw"
+    );
+    assert_eq!(c.failed_asset_count().expect("count"), 1);
+    // The rebuilt table still refuses a kind it does not know, and still keys by asset and stage.
+    assert!(c
+        .conn
+        .execute(
+            "INSERT INTO asset_stage_failure (asset_id, stage, kind, reason, failed_at)
+             VALUES (?1, 'tags', 'odd', 'x', 1)",
+            params![ids[0]],
+        )
+        .is_err());
+}

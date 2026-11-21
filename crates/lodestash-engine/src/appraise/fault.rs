@@ -40,6 +40,15 @@ impl StageFault {
             reason: reason.into(),
         }
     }
+
+    /// Not an error: a model with no geometry (an animation clip, an empty file) has nothing for
+    /// a drawing stage to draw (M37). Recorded so it is not asked again, and counted nowhere.
+    pub fn nothing_to_draw() -> Self {
+        Self {
+            kind: FailureKind::NothingToDraw,
+            reason: "the model has no geometry to draw".into(),
+        }
+    }
 }
 
 impl std::fmt::Display for StageFault {

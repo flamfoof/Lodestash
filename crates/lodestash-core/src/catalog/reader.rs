@@ -68,6 +68,9 @@ reads! {
     ) -> Result<Vec<(StageFailure, String)>>;
     fn stage_failure_counts(&self) -> Result<Vec<(String, String, i64)>>;
     fn failed_asset_count(&self) -> Result<i64>;
+    fn stopped_asset_count(&self) -> Result<i64>;
+    fn failed_asset_ids(&self) -> Result<Vec<i64>>;
+    fn failed_stages_for(&self, ids: &[i64]) -> Result<std::collections::HashMap<i64, Vec<String>>>;
     fn duplicate_dismissals(&self) -> Result<Vec<(String, String)>>;
     fn embedding_of(&self, asset_id: i64) -> Result<Option<(String, Vec<f32>)>>;
     fn in_pack_entry(&self, asset_id: i64) -> Result<Option<InPackEntry>>;

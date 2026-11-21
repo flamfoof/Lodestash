@@ -88,6 +88,11 @@ pub enum FailureKind {
     Unreadable,
     /// The stage's own machinery failed: a render produced nothing, a model answered an error.
     Failed,
+    /// **Not an error** (M37): a model with no geometry — an animation clip, an empty file — has
+    /// nothing for a drawing stage (preview, visual embed) to draw. Recorded so the stage does not
+    /// ask again on every pass, and left out of every failure count, the card marker and the
+    /// failed-assets filter: there is nothing for the person to fix.
+    NothingToDraw,
 }
 
 impl FailureKind {
@@ -96,9 +101,18 @@ impl FailureKind {
             FailureKind::Unreachable => "unreachable",
             FailureKind::Unreadable => "unreadable",
             FailureKind::Failed => "failed",
+            FailureKind::NothingToDraw => "nothing_to_draw",
         }
     }
+
+    /// Is it something that went wrong — counted, marked and offered for retry?
+    pub fn is_error(self) -> bool {
+        !matches!(self, FailureKind::NothingToDraw)
+    }
 }
+
+/// SQL over `asset_stage_failure f`: the rows that are errors ([`FailureKind::is_error`]).
+const IS_ERROR: &str = "f.kind <> 'nothing_to_draw'";
 
 /// One recorded failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -322,6 +336,7 @@ impl Catalog {
     }
 
     /// Failures of live assets, newest first, with each asset's name — `stage` narrows to one.
+    /// Only errors: a model with nothing to draw is not listed.
     pub fn list_stage_failures(
         &self,
         stage: Option<StageKey>,
@@ -334,6 +349,7 @@ impl Catalog {
                    FROM asset_stage_failure f
                    JOIN asset a ON a.id = f.asset_id
                   WHERE a.deleted_at IS NULL AND (?1 IS NULL OR f.stage = ?1)
+                    AND f.kind <> 'nothing_to_draw'
                   ORDER BY f.failed_at DESC, f.asset_id, f.stage
                   LIMIT ?2",
             )
@@ -355,7 +371,7 @@ impl Catalog {
                 "SELECT f.stage, f.kind, COUNT(*)
                    FROM asset_stage_failure f
                    JOIN asset a ON a.id = f.asset_id
-                  WHERE a.deleted_at IS NULL
+                  WHERE a.deleted_at IS NULL AND f.kind <> 'nothing_to_draw'
                   GROUP BY f.stage, f.kind
                   ORDER BY f.stage, f.kind",
             )
@@ -367,23 +383,86 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("stage failure counts row: {e}")))
     }
 
-    /// How many live assets have at least one failure.
+    /// How many live assets have at least one failure — an error, not "nothing to draw".
     pub fn failed_asset_count(&self) -> Result<i64> {
+        self.count_failed(IS_ERROR)
+    }
+
+    /// How many live assets a stage has stopped on for any reason — an error, or nothing to
+    /// draw. What the Identify estimate leaves out of the work still to do.
+    pub fn stopped_asset_count(&self) -> Result<i64> {
+        self.count_failed("1")
+    }
+
+    fn count_failed(&self, which: &str) -> Result<i64> {
         self.conn
             .query_row(
-                "SELECT COUNT(DISTINCT f.asset_id)
-                   FROM asset_stage_failure f
-                   JOIN asset a ON a.id = f.asset_id
-                  WHERE a.deleted_at IS NULL",
+                &format!(
+                    "SELECT COUNT(DISTINCT f.asset_id)
+                       FROM asset_stage_failure f
+                       JOIN asset a ON a.id = f.asset_id
+                      WHERE a.deleted_at IS NULL AND {which}"
+                ),
                 [],
                 |r| r.get(0),
             )
             .map_err(|e| CoreError::Catalog(format!("failed asset count: {e}")))
     }
 
+    /// The live assets with at least one failure that is an error — the failed-assets filter.
+    pub fn failed_asset_ids(&self) -> Result<Vec<i64>> {
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT DISTINCT f.asset_id
+                   FROM asset_stage_failure f
+                   JOIN asset a ON a.id = f.asset_id
+                  WHERE a.deleted_at IS NULL AND {IS_ERROR}"
+            ))
+            .map_err(|e| CoreError::Catalog(format!("failed asset ids: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| r.get(0))
+            .map_err(|e| CoreError::Catalog(format!("failed asset ids: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("failed asset ids: {e}")))
+    }
+
+    /// For each of `ids` that has any: the stages that failed on it with an error, in stage
+    /// order — what a card marks (`AssetSummary.failed_stages`).
+    pub fn failed_stages_for(
+        &self,
+        ids: &[i64],
+    ) -> Result<std::collections::HashMap<i64, Vec<String>>> {
+        let mut out: std::collections::HashMap<i64, Vec<String>> = Default::default();
+        for chunk in ids.chunks(500) {
+            let mut stmt = self
+                .conn
+                .prepare(&format!(
+                    "SELECT f.asset_id, f.stage FROM asset_stage_failure f
+                      WHERE f.asset_id IN ({}) AND {IS_ERROR}",
+                    id_list(chunk)
+                ))
+                .map_err(|e| CoreError::Catalog(format!("failed stages: {e}")))?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                .map_err(|e| CoreError::Catalog(format!("failed stages: {e}")))?;
+            for row in rows {
+                let (id, stage) =
+                    row.map_err(|e| CoreError::Catalog(format!("failed stages: {e}")))?;
+                out.entry(id).or_default().push(stage);
+            }
+        }
+        for stages in out.values_mut() {
+            stages.sort_by_key(|s| StageKey::ALL.iter().position(|k| k.as_str() == s));
+        }
+        Ok(out)
+    }
+
     /// The person's retry: forget the failures of `ids` (`None`: of every asset), for one stage
     /// or all of them. The flags were never cleared, so the next pass takes the assets up again.
-    /// Returns how many failure rows went.
+    /// Returns how many failure rows went. Retrying *every* asset leaves "nothing to draw" alone —
+    /// it is not an error, and drawing an animation clip again finds nothing again; named
+    /// assets are retried whole.
     pub fn retry_stage_failures(
         &self,
         ids: Option<&[i64]>,
@@ -402,7 +481,7 @@ impl Catalog {
                 .map_err(|e| CoreError::Catalog(format!("retry stage failures: {e}")))
         };
         match ids {
-            None => run(""),
+            None => run("AND kind <> 'nothing_to_draw'"),
             Some(ids) => {
                 let mut n = 0;
                 // Chunked IN-lists keep the statement bounded for a huge selection.

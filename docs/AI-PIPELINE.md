@@ -209,7 +209,8 @@ asset whose bytes cannot be reached, decoded or drawn gets a failure row for tha
 stage's queue leaves it out until its bytes change, its library is seen again, or the person
 retries. No stage stores a zero vector or an empty tag set to get a row off its hands: that is how
 a file nobody read came to be `identified`, and how asking again about a clip that had gone bad
-deleted its tags. "Looked and found nothing" is still a result — a clip no label fits, an asset the
+deleted its tags. A model with no mesh (an animation clip) is not a failure: the drawing stages
+record `nothing_to_draw`, which nothing counts as one (M37). "Looked and found nothing" is still a result — a clip no label fits, an asset the
 tagger does not support — and finishes the asset.
 
 **A result is stored only against the content it was computed from.** Every queued job carries its

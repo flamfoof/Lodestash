@@ -29,14 +29,14 @@ pub fn embed_model_multiview(
         ),
         None => lodestash_ingest::mesh::load_any(path, &std::collections::BTreeMap::new()),
     }
-    .map_err(|e| StageFault::unreadable(format!("the model could not be loaded: {e}")))?;
+    .map_err(model_fault)?;
     let views = lodestash_ingest::render3d::render_views(
         &meshes,
         RENDER_SIZE,
         lodestash_ingest::render3d::DEFAULT_VIEWS,
     );
     if views.is_empty() {
-        return Err(StageFault::failed("the model has no geometry to draw"));
+        return Err(StageFault::nothing_to_draw());
     }
     // Mean-pool then L2-normalise: the standard multiview aggregation, and it keeps the result
     // in the same unit-sphere space as the single-image and text vectors.
@@ -54,6 +54,16 @@ pub fn embed_model_multiview(
         *a /= norm;
     }
     Ok(acc)
+}
+
+/// Why a model could not be loaded to draw: nothing to draw (no mesh — an animation clip), or
+/// a file that could not be read.
+pub(super) fn model_fault(e: String) -> StageFault {
+    if lodestash_ingest::mesh::is_no_meshes(&e) {
+        StageFault::nothing_to_draw()
+    } else {
+        StageFault::unreadable(format!("the model could not be loaded: {e}"))
+    }
 }
 
 /// The embedder answered a vector that says nothing.

@@ -305,6 +305,31 @@ each, the first one first.
 
 ## As built
 
+### The card's failure marker, the failed filter, and "nothing to draw" (2026-11-21)
+
+Added by the lead after Task 3. Wire: `AssetSummary.failed_stages` (the stages that failed with an
+error, in stage order; absent when none) and `QueryAssetsArgs.failed` (only such assets) — both
+optional; `query_assets` is a `Ui` read, so the agent surface is unchanged.
+
+- **The defect behind "nothing to draw".** An FBX with no mesh — every animation clip — does not
+  reach the "no geometry" check: the loader refuses it first ("no triangle meshes in file"), and
+  the metrics, preview and visual-embed stages each recorded that as `unreadable`. The test
+  (`tests_failures::a_model_with_nothing_to_draw_is_recorded_but_not_a_failure`) failed on exactly
+  that before the fix. The loader's answer is now a named constant
+  (`lodestash_ingest::mesh::NO_MESHES`); the metrics stage measures such a model (no triangles),
+  and the drawing stages record a new kind, `nothing_to_draw`, which no count, list, marker,
+  filter or retry-all includes. The asset's own `stage_failures` still shows it.
+- **M37** rebuilds `asset_stage_failure` (SQLite cannot widen its `CHECK`) and moves the rows the
+  old code wrote for such models, by their reasons; the metrics row for that load error is
+  dropped so the asset is measured again. `tests_failures::m37_…` covers both spellings and a
+  row that must not move.
+- **Not changed:** such a model has no vector, so it is never `identified` and stays in
+  `remaining`; the estimate leaves it out (`stopped_asset_count`). Whether an animation clip
+  should be identifiable by its name and tags alone is a promotion-rule decision (DATA-MODEL §8),
+  not taken here.
+- Tests: `lodestash-core` `tests_failures::nothing_to_draw_is_recorded_and_counted_nowhere`;
+  `lodestash-api/tests/failures.rs` `a_card_marks_its_failed_stages_and_the_library_filters_by_them`.
+
 ### Task 8 — Duplicates: *Keep both* (2026-11-21)
 
 M36 (`duplicate_dismissal`, backed up first like every step since M32), two `Ui` writes and two
@@ -557,8 +582,9 @@ Two `Ui` operations (`stage_failures`, `retry_failed_stages`), `AssetDetail.stag
 (absent when empty), and `IdentifyProgress.failed_assets` / `.stage_failures`. The refusal is
 `400 invalid_argument`, the code every other list operation here answers, not the `422` the plan
 first wrote. `stage_failures` carries the totals beside its rows so one read draws a header and a
-page. **Not built:** a marker on `AssetSummary` (a card cannot show "failed" without a detail
-read) and a `query_assets` filter for failed assets — both are additions a screen can ask for.
+page. ~~**Not built:** a marker on `AssetSummary` (a card cannot show "failed" without a detail
+read) and a `query_assets` filter for failed assets — both are additions a screen can ask for.~~
+Built afterwards — see "The card's failure marker" above.
 
 ### Task 2 — a result is stored only against the content it was read from (2026-11-20)
 

@@ -278,6 +278,10 @@ impl Engine {
         let shared = self.identify_shared();
         let p = &shared.progress;
         let (failed_assets, stage_failures) = self.with_reader(failure_counts)?;
+        // Assets a stage has stopped on — failed, or with nothing to draw — are not work to do.
+        let stopped = self
+            .with_reader(|cat| cat.stopped_asset_count().map_err(core_err))?
+            .max(0) as usize;
         let remaining = backlog(&lib, None, 1).1;
         let throughput_per_min =
             crate::throughput::lock(&shared.meter).per_minute(std::time::Instant::now());
@@ -286,7 +290,7 @@ impl Engine {
             throughput_per_min,
             // What a pass will take up: failed assets wait for the person, not for the rate.
             eta_seconds: crate::throughput::eta_seconds(
-                remaining.saturating_sub(failed_assets),
+                remaining.saturating_sub(stopped),
                 throughput_per_min,
             ),
             failed_assets,

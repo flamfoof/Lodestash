@@ -2285,6 +2285,13 @@
               "null"
             ]
           },
+          "failed": {
+            "description": "Only assets an appraisal stage failed on (`AssetSummary.failed_stages` not empty).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "favorites": {
             "description": "Favourites only.",
             "type": [
@@ -2467,6 +2474,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "failed_stages": {
+                "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "favorite": {
                 "type": "boolean"
@@ -3214,6 +3228,13 @@
               "null"
             ]
           },
+          "failed_stages": {
+            "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "favorite": {
             "type": "boolean"
           },
@@ -3432,6 +3453,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "failed_stages": {
+                "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "favorite": {
                 "type": "boolean"
@@ -7203,6 +7231,13 @@
                   "null"
                 ]
               },
+              "failed_stages": {
+                "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "favorite": {
                 "type": "boolean"
               },
@@ -7693,6 +7728,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "failed_stages": {
+                "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "favorite": {
                 "type": "boolean"

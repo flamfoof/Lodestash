@@ -478,7 +478,7 @@ impl AppraiseScope {
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 36;
+pub const SCHEMA_VERSION: u32 = 37;
 
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
@@ -737,6 +737,7 @@ impl Catalog {
             (34, MIGRATION_34_STAGE_FAILURES),
             (35, MIGRATION_35_MORE_FACETS),
             (36, MIGRATION_36_DUPLICATE_DISMISSALS),
+            (37, MIGRATION_37_NOTHING_TO_DRAW),
         ];
 
         for &(version, sql) in migrations {
@@ -2596,6 +2597,48 @@ CREATE INDEX IF NOT EXISTS idx_file_pkgentry
 /// so persisting a crawl was quadratic: 2,000 lookups over a 20k-asset replica took 4.5 s.
 /// `materialize_in_pack_assets` finds each extracted file's entry by `(package_id, pathname)`
 /// (`MATERIALIZE_SQL`) and walked the whole pack's manifest per file. Indexes only — no row changes.
+/// M37 — "nothing to draw" is not a failure (v2 P8; DATA-MODEL §8.1).
+///
+/// A model with no geometry — an animation clip, an empty file — was recorded as a `failed`
+/// preview and visual-embed stage, and so counted, marked and offered for retry as though
+/// something were broken. It gets a kind of its own, `nothing_to_draw`, which the counts leave
+/// out. SQLite cannot widen a `CHECK`, so the table is rebuilt (same columns, same key, same
+/// index). The data step moves the drawing stages' rows for that reason — both spellings: an
+/// FBX with no mesh failed to *load* ("no triangle meshes in file", recorded `unreadable`), and
+/// one that loaded and drew nothing was `failed` — and drops the metrics stage's row for the
+/// same load error: a model with no triangles is a measurement, and is measured again.
+const MIGRATION_37_NOTHING_TO_DRAW: &str = "
+CREATE TABLE asset_stage_failure_m37 (
+    asset_id  INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    stage     TEXT NOT NULL CHECK (stage IN ('metrics', 'dependencies', 'preview', 'audio_embed',
+                                             'audio_tags', 'visual_embed', 'tags')),
+    kind      TEXT NOT NULL CHECK (kind IN ('unreachable', 'unreadable', 'failed',
+                                            'nothing_to_draw')),
+    reason    TEXT NOT NULL,
+    attempts  INTEGER NOT NULL DEFAULT 1,
+    failed_at INTEGER NOT NULL,
+    PRIMARY KEY (asset_id, stage)
+) WITHOUT ROWID;
+INSERT INTO asset_stage_failure_m37 (asset_id, stage, kind, reason, attempts, failed_at)
+SELECT asset_id, stage,
+       CASE WHEN stage IN ('preview', 'visual_embed')
+                 AND reason IN ('the model has no geometry to draw',
+                                'the model could not be loaded: no triangle meshes in file')
+            THEN 'nothing_to_draw' ELSE kind END,
+       CASE WHEN stage IN ('preview', 'visual_embed')
+                 AND reason = 'the model could not be loaded: no triangle meshes in file'
+            THEN 'the model has no geometry to draw' ELSE reason END,
+       attempts, failed_at
+  FROM asset_stage_failure
+ -- A model with no mesh is measured (no triangles), not unreadable: the row goes, its
+ -- metrics flag is still raised, and the next pass measures it.
+ WHERE NOT (stage = 'metrics'
+            AND reason = 'the model could not be loaded: no triangle meshes in file');
+DROP TABLE asset_stage_failure;
+ALTER TABLE asset_stage_failure_m37 RENAME TO asset_stage_failure;
+CREATE INDEX idx_stage_failure_stage ON asset_stage_failure(stage, asset_id);
+";
+
 /// M36 — duplicate groups the person kept (v2 P8 Task 8, *Keep both*; DATA-MODEL §5).
 ///
 /// A dismissal is the group's **member set** — its asset ids, sorted, comma-joined — and its

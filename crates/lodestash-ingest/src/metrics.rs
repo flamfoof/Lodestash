@@ -41,8 +41,12 @@ pub fn try_measure(
             let meshes = match cache_dir {
                 Some(dir) => crate::mesh::load_cached(path, dir),
                 None => crate::mesh::load_any(path, &std::collections::BTreeMap::new()),
-            }
-            .map_err(|e| format!("the model could not be loaded: {e}"))?;
+            };
+            // A model with no mesh (an animation clip) is measured: it has no triangles.
+            let meshes = match meshes {
+                Err(e) if crate::mesh::is_no_meshes(&e) => Vec::new(),
+                other => other.map_err(|e| format!("the model could not be loaded: {e}"))?,
+            };
             let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
             // The parse above wrote the count beside the geometry it cached; a cache from before
             // the count existed costs one more parse, once.

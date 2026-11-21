@@ -133,6 +133,14 @@ pub(super) fn preview_url(item: &GridItem) -> Option<String> {
     }
 }
 
+/// What a summary carries from outside the asset's own row.
+struct Beside {
+    imports: Vec<lodestash_core::catalog::ImportRecordRow>,
+    staged: bool,
+    /// The stages that failed on it with an error (`AssetSummary.failed_stages`).
+    failed_stages: Vec<String>,
+}
+
 impl Engine {
     pub(super) fn answer(&self, r: WriteResult) -> WriteAnswer {
         WriteAnswer {
@@ -162,6 +170,7 @@ impl Engine {
             .map(|p| (p.id, p.publisher))
             .collect();
         let mut imports = cat.import_records_for(ids).map_err(core_err)?;
+        let mut failed = cat.failed_stages_for(ids).map_err(core_err)?;
         let staged: HashSet<i64> = lib.staged_ids().into_iter().collect();
         rows.iter()
             .map(|row| {
@@ -183,8 +192,11 @@ impl Engine {
                     row,
                     tags,
                     &publishers,
-                    imports.remove(&row.id).unwrap_or_default(),
-                    staged.contains(&row.id),
+                    Beside {
+                        imports: imports.remove(&row.id).unwrap_or_default(),
+                        staged: staged.contains(&row.id),
+                        failed_stages: failed.remove(&row.id).unwrap_or_default(),
+                    },
                 ))
             })
             .collect()
@@ -196,9 +208,13 @@ impl Engine {
         row: &AssetSummaryRow,
         tags: Vec<AssetTag>,
         publishers: &HashMap<i64, Option<String>>,
-        imports: Vec<lodestash_core::catalog::ImportRecordRow>,
-        staged: bool,
+        beside: Beside,
     ) -> AssetSummary {
+        let Beside {
+            imports,
+            staged,
+            failed_stages,
+        } = beside;
         let item = lib.item(row.id);
         AssetSummary {
             id: row.id,
@@ -241,6 +257,7 @@ impl Engine {
             trashed: item.is_some_and(|(_, trashed)| trashed),
             in_pack: item.is_some_and(|(i, _)| i.in_pack),
             delete_blocked: self.delete_blocked(lib, row.id),
+            failed_stages,
         }
     }
 
@@ -332,6 +349,14 @@ impl Engine {
                     .browse_asset_ids(&scope, 0, upper, usize::MAX >> 1)
                     .map_err(core_err)?;
                 narrow(ids.into_iter().collect());
+            }
+            if args.failed == Some(true) {
+                narrow(
+                    cat.failed_asset_ids()
+                        .map_err(core_err)?
+                        .into_iter()
+                        .collect(),
+                );
             }
             if let Some(collection) = args.collection_id {
                 narrow(
