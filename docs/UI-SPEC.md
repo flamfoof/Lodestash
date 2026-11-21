@@ -59,12 +59,69 @@ One window, three fixed regions plus overlays:
 - **Fonts**: Cinzel / Inter / JetBrains Mono per DESIGN-GUIDELINES §3, **bundled with the app**
   (offline invariant — no runtime font fetch).
 
+*(v2, as built 2026-11-21 — v2 spec §8–§9, [ADR-0021](decisions/ADR-0021-engine-owns-the-catalog-ui-is-a-web-client.md).)*
+The frame is one CSS grid, `web/src/app/Shell.svelte`: the top bar across, then sidebar | main |
+inspector. There is no status bar (§0.5). The main pane carries the engine's config notices across
+its top and the jobs tray in its bottom-left corner (§18); the staging tray has the window's other
+corner (§16.2). The inspector's column is its 26 px edge tab when collapsed and the resizable panel
+when open (§13); below 1280 px the open panel overlays the grid instead of pushing it (ADR-0009).
+Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The fonts are files under
+`web/public/fonts/` and the CSP forbids fetching any other.
+
+### 0.0 The window, the session and the engine
+
+- **The UI is a web page the app serves to itself.** The window (Tauri 2; WebView2 on Windows) is
+  a browser of the app's own loopback server and nothing else — no Tauri command, no custom
+  scheme. The same page runs in an ordinary browser against `lodestash-desktop --serve`, which is
+  how the design gate drives it. The modes, and the start-up order:
+  [`crates/lodestash-desktop/README.md`](../crates/lodestash-desktop/README.md); the wire side:
+  [ENGINE-API §1](ENGINE-API.md#1-lifecycle-the-two-callers--the-handshake).
+- **Launch.** The window opens at once — 1440 × 900 by default, never smaller than 900 × 600, dark
+  before its first paint — on the shell's own start-up page: *Lodestash is starting*, *Updating
+  your library* (a migration, with the two schema versions), or a failure with its title, the
+  engine's sentence and its code. Three failures carry their own title: another instance holds the
+  catalog (`catalog_locked`, *Lodestash is already open* — if no window is open, an agent started
+  Lodestash in the background and it closes 30 minutes after its last request), the local server
+  could not start (`api_unavailable`), and a build with no web UI (`ui_missing`)
+  (`crates/lodestash-desktop/src/landing.rs`). Once the engine is ready the window signs in with a one-time code
+  (`/session?code=`) and lands on the Library. Its size and position are remembered; a second
+  launch focuses it.
+- **The engine screen.** Inside the UI, while the engine is not serving a library — connecting,
+  starting, migrating, failed, unreachable (the app closed or restarting), this window signed out,
+  or the window refused (wrong address or origin) — the whole window is the engine screen
+  (`web/src/app/EngineScreen.svelte`): what is happening, a spinner while it is working, **Try
+  again** where something can be done. A screen mounts only on a ready engine and unmounts when the
+  engine goes away, so a stale library is never left on screen as if it were current. A failure an
+  operation answers that looks blocking (`unavailable`, say) first asks the engine its status: if it
+  is ready, the failure was that operation's and is a toast (`web/src/app/services.svelte.ts`).
+- **One way to the data.** Every read and write is a `/v1` operation through one client
+  (`web/src/api/client.ts`); reads live in one resource cache. The change feed (`/v1/events`)
+  says which generations moved, and what is on screen re-reads — so an agent's write, the
+  background lane or a finished job appears without a **Refresh** (this replaces §0.5's banner).
+  A reconnect re-reads what is on screen, since events may have been missed. Thumbnails, previews
+  and files are `/v1/assets/{id}/…` URLs the page loads with its session cookie.
+- **Navigation is in-app.** The eleven destinations (§0.2) are the app's state, not URLs; the window
+  cannot be navigated anywhere else and opens no second window. A link that leaves the app (a
+  licence, the docs) is `open_external`, which opens the person's browser.
+- **What the desktop does for the UI** — the folder and file pickers, reveal in Explorer, open with
+  the default application, external links — are engine operations the shell carries out
+  (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`). A window-less app
+  under a test profile answers them `unavailable` (ENGINE-API §1, "Who acts on the desktop").
+- **View preferences live in the engine**, not in browser storage: the page's origin carries a port
+  that changes every launch, so browser storage would not survive a restart (§18).
+
 ### 0.1 Top bar (left → right)
 
 1. **Logo** — rotated gold diamond (18px, 2px `--ls-gold` border, inner `--ls-gold-bright` dot, faint
    glow) + `LODESTASH` in Cinzel 16px gold, letter-spaced.
 2. *(removed — the search-mode toggle. ADR-0007. The slot is kept so the §0.1.n citations in
    ALIGNMENT-AUDIT and the boards keep pointing at the controls they were written about.)*
+   *(v2, 2026-11-21 — **an open contradiction**, not a resolution: the prototype, which is the
+   visual authority (ADR-0023), draws a **Tags | AI** segmented toggle in this slot, and the app
+   builds it (`web/src/features/topbar/TopBar.svelte`, anchor `topbar.mode`). The rewrite plan's
+   "Owner decisions" (2026-11-19) keep it and say this item, item 3 and ADR-0007 are corrected in
+   P8 unless the owner says the toggle goes. Until the owner answers, items 2–3 describe ADR-0007's
+   design and not the shipped bar — [`HANDOFF.md`](HANDOFF.md) §6.)*
 3. **Search box** (max-width 460px) — **one box, no mode toggle** (ADR-0007). Typing runs the live
    substring filter over name + pack + tags (IDENTIFICATION-AND-SEARCH §5A; grows into FTS5/BM25).
    Placeholder *"Search your hoard"*; gold border + focus glow.
@@ -114,7 +171,7 @@ One vertical panel, three stacked groups:
    **Unity Assets** is a distinct destination from **Packages** (FEATURES.md §5 vs §4.1): Packages is
    the aggregate view of *already-indexed* assets; Unity Assets manages `.unitypackage` archive
    sources — browse/preview one package, surgical per-asset extraction, and **Add to Library** pinning
-   (`package.pinned`, DATA-MODEL §7). Code adds a `Screen::Unity` variant to the existing nine.
+   (`package.pinned`, DATA-MODEL §7). In the web UI it is the `unity` destination (`web/src/app/shell.ts`).
 
    Clicking **Library is the reset-to-everything affordance**: it clears library/type/status/pack/
    collection filters, the query, AI results, and the ⚑ content filters.
@@ -235,6 +292,13 @@ about what the keyboard does and the app implementing neither answer:
   could only ever add, while the card's ☆/★ tile and the context menu both toggled.
 
 ### 0.5 Status bar
+
+> **Superseded in v2 (2026-11-21) — not built.** The v2 frame has no status bar: the prototype
+> draws none, and its one job here — announcing another writer's change behind a **Refresh** — is
+> done by the change feed, which re-reads what is on screen as the catalog moves (§0.0, v2 spec
+> §9.2 rule 2). Its asset and library counts are the top bar's health meter and the sidebar's
+> facets; its vector-preview count and catalog path are not shown anywhere. The v1 text follows
+> for the record.
 
 A 24px strip under everything: asset count · vector-preview count · source count · `reload` · the
 catalog path (right). It is also where **another writer's change** surfaces
