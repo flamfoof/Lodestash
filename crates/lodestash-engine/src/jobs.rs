@@ -182,6 +182,24 @@ impl Job {
         self.changes.jobs();
     }
 
+    /// `(done, total)` as they stand.
+    pub fn counts(&self) -> (u64, u64) {
+        (
+            self.progress.done.load(Ordering::Relaxed),
+            self.progress.total.load(Ordering::Relaxed),
+        )
+    }
+
+    /// Set both counters at once, and tell the tray when they moved.
+    pub fn set_counts(&self, done: u64, total: u64) {
+        let before = self.counts();
+        self.progress.total.store(total, Ordering::Relaxed);
+        self.progress.done.store(done, Ordering::Relaxed);
+        if before != (done, total) {
+            self.changes.jobs();
+        }
+    }
+
     pub fn advance(&self) {
         self.progress.done.fetch_add(1, Ordering::Relaxed);
         self.changes.jobs();

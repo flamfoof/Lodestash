@@ -633,6 +633,11 @@ export interface IdentifyProgress {
   active: boolean;
   /** The running (or last) pass's counters; `total: 0` while it is not known. */
   done: number;
+  /**
+   * How long what is left would take at that rate, in seconds; `null` whenever the rate is
+   * unknown. Failed assets are not counted as left: nothing retries them by itself.
+   */
+  eta_seconds?: number | null;
   /** Assets the cloud tagger could not tag in that pass. */
   failed: number;
   /**
@@ -644,10 +649,22 @@ export interface IdentifyProgress {
   failed_assets?: number;
   /** The same, per library — every library, a cleared one with `0`. */
   libraries: LibraryBacklog[];
+  /**
+   * The person paused identification (`pause_identify`) in this session: no model stage
+   * starts until `resume_identify`. A restart is not paused. (Optional in the schema, as the
+   * next two are; always sent.)
+   */
+  paused?: boolean;
   /** Live assets still unidentified, in all. */
   remaining: number;
   /** The same, per stage and kind of failure. */
   stage_failures?: StageFailureCount[];
+  /**
+   * Assets appraised per minute, over recent unpaused work. `null` is **unknown**: there is
+   * no basis yet — fewer than three assets, or under ten seconds of work, in the last five
+   * minutes. Nothing is guessed.
+   */
+  throughput_per_min?: number | null;
   total: number;
 }
 
@@ -2042,6 +2059,10 @@ export interface Operations {
   identify_backlog: { input: IdentifyBacklogArgs; output: JobStatus };
   /** Whether a pass is running, its counters, and what is still unidentified per library. */
   identify_progress: { input: NoInput; output: IdentifyProgress };
+  /** Pause identification for this session: no model stage starts, a running pass stops at its next asset. Not remembered across a restart. */
+  pause_identify: { input: NoInput; output: IdentifyProgress };
+  /** Resume identification; a backlog pass the pause cut short starts again. */
+  resume_identify: { input: NoInput; output: IdentifyProgress };
   /** Mark assets confirmed — the person checked them — or clear that. */
   set_confirmed: { input: SetConfirmedArgs; output: WriteAnswer };
   /** Whether an Identify run would spend money at the cloud endpoint, and on how many assets. */
@@ -2247,6 +2268,8 @@ export const OPERATIONS = {
   delete_collection: { method: "DELETE", path: "/v1/collections/{collection_id}", audience: "ui", effect: "write", bytes: false },
   identify_backlog: { method: "POST", path: "/v1/identify/backlog", audience: "ui", effect: "job", bytes: false },
   identify_progress: { method: "GET", path: "/v1/identify/progress", audience: "ui", effect: "read", bytes: false },
+  pause_identify: { method: "POST", path: "/v1/identify/pause", audience: "ui", effect: "write", bytes: false },
+  resume_identify: { method: "POST", path: "/v1/identify/resume", audience: "ui", effect: "write", bytes: false },
   set_confirmed: { method: "POST", path: "/v1/assets/confirm", audience: "ui", effect: "write", bytes: false },
   cloud_run_estimate: { method: "GET", path: "/v1/identify/cloud-estimate", audience: "ui", effect: "read", bytes: false },
   stage_failures: { method: "GET", path: "/v1/identify/failures", audience: "ui", effect: "read", bytes: false },

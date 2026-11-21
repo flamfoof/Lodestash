@@ -331,3 +331,50 @@ async fn an_identify_job_says_how_many_assets_it_has_and_says_it_in_english() {
         assert!(row["done"].as_u64().unwrap() <= total, "{row}");
     }
 }
+
+/// Pause and resume are the person's, over HTTP (v2 P8 Task 7): each answers the progress, with
+/// `paused`; while paused, a new pass — the person's backlog or an agent's `identify_asset` —
+/// is `409`, and starts nothing; resume lifts it. Throughput and the estimate say "unknown"
+/// (`null`) until there is a basis — and no pass ran here.
+#[tokio::test]
+async fn identify_can_be_paused_and_resumed_and_a_paused_engine_starts_no_pass() {
+    let i = Ident::new().await;
+    let (_, p) = i.get("/v1/identify/progress").await;
+    assert_eq!(p["paused"], false, "{p}");
+    assert_eq!(p["throughput_per_min"], Value::Null, "{p}");
+    assert_eq!(p["eta_seconds"], Value::Null, "{p}");
+
+    let (s, p) = i.post("/v1/identify/pause", json!({})).await;
+    assert_eq!((s, &p["paused"]), (StatusCode::OK, &json!(true)), "{p}");
+    assert_eq!(p["remaining"], 4, "it answers the whole progress: {p}");
+    let before = i.f.engine.jobs().list().len();
+    let (s, e) = i.post("/v1/identify/backlog", json!({})).await;
+    assert_eq!(
+        (s, e["error"]["code"].as_str()),
+        (StatusCode::CONFLICT, Some("conflict")),
+        "{e}"
+    );
+    let (s, e) =
+        i.f.post("/v1/identify", json!({ "asset_ids": [i.id("ash.png")] }))
+            .await;
+    assert_eq!(s, StatusCode::CONFLICT, "an agent's pass while paused: {e}");
+    assert_eq!(
+        i.f.engine.jobs().list().len(),
+        before,
+        "a refused pass made a job"
+    );
+    let (_, p) = i.get("/v1/identify/progress").await;
+    assert_eq!(p["paused"], true);
+
+    let (s, p) = i.post("/v1/identify/resume", json!({})).await;
+    assert_eq!((s, &p["paused"]), (StatusCode::OK, &json!(false)), "{p}");
+    let (s, started) = i.post("/v1/identify/backlog", json!({})).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{started}");
+    let id = started["job_id"].as_str().unwrap();
+    assert!(
+        i.f.engine.jobs().get(id).unwrap().cancellable,
+        "an identify job offers Stop"
+    );
+    let done = i.f.settle(id).await;
+    assert_eq!(done["state"], "done", "{done}");
+}

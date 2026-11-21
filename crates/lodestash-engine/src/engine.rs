@@ -250,7 +250,7 @@ struct Inner {
     read: Mutex<ReadSlot>,
     jobs: JobRegistry,
     pump: Arc<AtomicBool>,
-    appraise: Arc<JobProgress>,
+    appraise: Arc<crate::throughput::IdentifyShared>,
     focus: Arc<Mutex<AppraiseFocus>>,
     events: tokio::sync::broadcast::Sender<ChangedEvent>,
     publisher: Once,
@@ -336,7 +336,7 @@ impl Engine {
         let changes = jobs.changes().clone();
         config.on_change(move |_| changes.config());
         let pump = Arc::new(AtomicBool::new(false));
-        let appraise = Arc::new(JobProgress::default());
+        let appraise = Arc::new(crate::throughput::IdentifyShared::default());
         let focus = Arc::new(Mutex::new(AppraiseFocus::default()));
         let writer = match lock {
             Ok(lock) => crate::writer::spawn(WriterSetup {
@@ -421,7 +421,7 @@ impl Engine {
                 }),
                 jobs: JobRegistry::default(),
                 pump: Arc::new(AtomicBool::new(false)),
-                appraise: Arc::new(JobProgress::default()),
+                appraise: Arc::new(crate::throughput::IdentifyShared::default()),
                 focus: Arc::new(Mutex::new(AppraiseFocus::default())),
                 events,
                 publisher: Once::new(),
@@ -580,6 +580,12 @@ impl Engine {
 
     /// The running appraise pass's counters (B11d).
     pub fn appraise_progress(&self) -> &JobProgress {
+        &self.inner.appraise
+    }
+
+    /// What identification shares besides the catalog: the pass's counters, the person's pause
+    /// and the rate meter (v2 P8 Task 7).
+    pub fn identify_shared(&self) -> &crate::throughput::IdentifyShared {
         &self.inner.appraise
     }
 

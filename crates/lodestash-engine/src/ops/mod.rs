@@ -417,12 +417,19 @@ impl Engine {
                 "asset_ids must not be empty",
             ));
         }
+        // The person paused identification; an agent's pass waits for their resume like theirs.
+        if self.identify_shared().is_paused() {
+            return Err(ApiError::new(
+                lodestash_protocol::codes::CONFLICT,
+                "Identification is paused by the person at the machine. Try again after they resume it.",
+            ));
+        }
         let job = self.jobs().create(
             "identify",
             crate::jobs::counted("Identify", asset_ids.len(), "asset"),
             origin_of(caller),
             crate::jobs::JobState::Queued,
-            false,
+            true,
         );
         let (engine, carried, origin) = (self.clone(), job.clone(), origin_of(caller));
         // The pass is bounded but long; the caller polls the job rather than wait for it.
@@ -847,6 +854,14 @@ impl Operations for Engine {
 
     fn identify_progress(&self, _: &Caller, _: NoInput) -> Result<IdentifyProgress, ApiError> {
         self.identify_progress()
+    }
+
+    fn pause_identify(&self, _: &Caller, _: NoInput) -> Result<IdentifyProgress, ApiError> {
+        self.pause_identify()
+    }
+
+    fn resume_identify(&self, _: &Caller, _: NoInput) -> Result<IdentifyProgress, ApiError> {
+        self.resume_identify()
     }
 
     fn set_confirmed(&self, _: &Caller, input: SetConfirmedArgs) -> Result<WriteAnswer, ApiError> {

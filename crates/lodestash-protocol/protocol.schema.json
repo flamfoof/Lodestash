@@ -6394,6 +6394,16 @@
             "minimum": 0,
             "type": "integer"
           },
+          "eta_seconds": {
+            "default": null,
+            "description": "How long what is left would take at that rate, in seconds; `null` whenever the rate is\nunknown. Failed assets are not counted as left: nothing retries them by itself.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "failed": {
             "description": "Assets the cloud tagger could not tag in that pass.",
             "format": "uint64",
@@ -6414,6 +6424,11 @@
             },
             "type": "array"
           },
+          "paused": {
+            "default": false,
+            "description": "The person paused identification (`pause_identify`) in this session: no model stage\nstarts until `resume_identify`. A restart is not paused. (Optional in the schema, as the\nnext two are; always sent.)",
+            "type": "boolean"
+          },
           "remaining": {
             "description": "Live assets still unidentified, in all.",
             "format": "uint",
@@ -6427,6 +6442,15 @@
               "$ref": "#/$defs/StageFailureCount"
             },
             "type": "array"
+          },
+          "throughput_per_min": {
+            "default": null,
+            "description": "Assets appraised per minute, over recent unpaused work. `null` is **unknown**: there is\nno basis yet — fewer than three assets, or under ten seconds of work, in the last five\nminutes. Nothing is guessed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "total": {
             "format": "uint64",
@@ -6447,6 +6471,310 @@
       },
       "path": "/v1/identify/progress",
       "summary": "Whether a pass is running, its counters, and what is still unidentified per library."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "pause_identify",
+      "output": {
+        "$defs": {
+          "LibraryBacklog": {
+            "description": "One library's share of the backlog.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "remaining": {
+                "description": "Live assets still unidentified.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "StageFailureCount": {
+            "description": "How many live assets have a failure of one kind in one stage.",
+            "properties": {
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stage",
+              "kind",
+              "count"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`identify_progress`.",
+        "properties": {
+          "active": {
+            "description": "An appraisal pass the person or an agent asked for is running now.",
+            "type": "boolean"
+          },
+          "done": {
+            "description": "The running (or last) pass's counters; `total: 0` while it is not known.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eta_seconds": {
+            "default": null,
+            "description": "How long what is left would take at that rate, in seconds; `null` whenever the rate is\nunknown. Failed assets are not counted as left: nothing retries them by itself.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "failed": {
+            "description": "Assets the cloud tagger could not tag in that pass.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed_assets": {
+            "default": 0,
+            "description": "Live assets an appraisal stage has failed on and will not try again by itself\n(`stage_failures` lists them; `retry_failed_stages` retries). They are still in\n`remaining`. (Optional in the schema, as the next field is, so a shape built before they\nexisted still fits; always sent.)",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "libraries": {
+            "description": "The same, per library — every library, a cleared one with `0`.",
+            "items": {
+              "$ref": "#/$defs/LibraryBacklog"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "default": false,
+            "description": "The person paused identification (`pause_identify`) in this session: no model stage\nstarts until `resume_identify`. A restart is not paused. (Optional in the schema, as the\nnext two are; always sent.)",
+            "type": "boolean"
+          },
+          "remaining": {
+            "description": "Live assets still unidentified, in all.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stage_failures": {
+            "default": [],
+            "description": "The same, per stage and kind of failure.",
+            "items": {
+              "$ref": "#/$defs/StageFailureCount"
+            },
+            "type": "array"
+          },
+          "throughput_per_min": {
+            "default": null,
+            "description": "Assets appraised per minute, over recent unpaused work. `null` is **unknown**: there is\nno basis yet — fewer than three assets, or under ten seconds of work, in the last five\nminutes. Nothing is guessed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "done",
+          "total",
+          "failed",
+          "remaining",
+          "libraries"
+        ],
+        "title": "IdentifyProgress",
+        "type": "object"
+      },
+      "path": "/v1/identify/pause",
+      "summary": "Pause identification for this session: no model stage starts, a running pass stops at its next asset. Not remembered across a restart."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "resume_identify",
+      "output": {
+        "$defs": {
+          "LibraryBacklog": {
+            "description": "One library's share of the backlog.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "remaining": {
+                "description": "Live assets still unidentified.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "StageFailureCount": {
+            "description": "How many live assets have a failure of one kind in one stage.",
+            "properties": {
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stage",
+              "kind",
+              "count"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`identify_progress`.",
+        "properties": {
+          "active": {
+            "description": "An appraisal pass the person or an agent asked for is running now.",
+            "type": "boolean"
+          },
+          "done": {
+            "description": "The running (or last) pass's counters; `total: 0` while it is not known.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eta_seconds": {
+            "default": null,
+            "description": "How long what is left would take at that rate, in seconds; `null` whenever the rate is\nunknown. Failed assets are not counted as left: nothing retries them by itself.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "failed": {
+            "description": "Assets the cloud tagger could not tag in that pass.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed_assets": {
+            "default": 0,
+            "description": "Live assets an appraisal stage has failed on and will not try again by itself\n(`stage_failures` lists them; `retry_failed_stages` retries). They are still in\n`remaining`. (Optional in the schema, as the next field is, so a shape built before they\nexisted still fits; always sent.)",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "libraries": {
+            "description": "The same, per library — every library, a cleared one with `0`.",
+            "items": {
+              "$ref": "#/$defs/LibraryBacklog"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "default": false,
+            "description": "The person paused identification (`pause_identify`) in this session: no model stage\nstarts until `resume_identify`. A restart is not paused. (Optional in the schema, as the\nnext two are; always sent.)",
+            "type": "boolean"
+          },
+          "remaining": {
+            "description": "Live assets still unidentified, in all.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stage_failures": {
+            "default": [],
+            "description": "The same, per stage and kind of failure.",
+            "items": {
+              "$ref": "#/$defs/StageFailureCount"
+            },
+            "type": "array"
+          },
+          "throughput_per_min": {
+            "default": null,
+            "description": "Assets appraised per minute, over recent unpaused work. `null` is **unknown**: there is\nno basis yet — fewer than three assets, or under ten seconds of work, in the last five\nminutes. Nothing is guessed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "done",
+          "total",
+          "failed",
+          "remaining",
+          "libraries"
+        ],
+        "title": "IdentifyProgress",
+        "type": "object"
+      },
+      "path": "/v1/identify/resume",
+      "summary": "Resume identification; a backlog pass the pause cut short starts again."
     },
     {
       "audience": "ui",

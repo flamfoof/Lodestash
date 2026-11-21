@@ -65,6 +65,20 @@ pub struct IdentifyProgress {
     /// The same, per stage and kind of failure.
     #[serde(default)]
     pub stage_failures: Vec<StageFailureCount>,
+    /// The person paused identification (`pause_identify`) in this session: no model stage
+    /// starts until `resume_identify`. A restart is not paused. (Optional in the schema, as the
+    /// next two are; always sent.)
+    #[serde(default)]
+    pub paused: bool,
+    /// Assets appraised per minute, over recent unpaused work. `null` is **unknown**: there is
+    /// no basis yet — fewer than three assets, or under ten seconds of work, in the last five
+    /// minutes. Nothing is guessed.
+    #[serde(default)]
+    pub throughput_per_min: Option<f64>,
+    /// How long what is left would take at that rate, in seconds; `null` whenever the rate is
+    /// unknown. Failed assets are not counted as left: nothing retries them by itself.
+    #[serde(default)]
+    pub eta_seconds: Option<u64>,
 }
 
 /// One appraisal stage's failure for one asset (DATA-MODEL §8.1): the stage could not do its

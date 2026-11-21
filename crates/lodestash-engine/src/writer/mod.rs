@@ -31,7 +31,7 @@ use lodestash_ingest::unitypackage::{
 use crate::appraise::{AppraisePlan, Models, Scope, Stage};
 use crate::config_store::ConfigStore;
 use crate::engine::EngineStatus;
-use crate::jobs::{JobGuard, JobProgress, JobRegistry, Outcome};
+use crate::jobs::{JobGuard, JobRegistry, Outcome};
 use crate::types::PersistBatch;
 
 mod identify;
@@ -674,6 +674,22 @@ fn backfill_package_pipelines(catalog: &Catalog) -> usize {
 }
 
 /// How a tray job ended, from what its work returned and the count the tray reports for it.
+/// Run a kick under `job` and end the job as the pass really ended: `cancelled` when its Stop
+/// reached the pass (v2 P8 Task 7) — the stages stopped at their next asset, and what they had
+/// stored stays.
+fn kick_under(
+    catalog: &mut Catalog,
+    ctx: &WriterCtx,
+    plan: &AppraisePlan,
+    job: JobGuard,
+) -> Result<WriteResult, String> {
+    let result = identify::kick(catalog, ctx, plan, job.job());
+    let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
+    let cancelled = job.job().is_cancelled();
+    job.finish(ended(&result, changed, cancelled));
+    result
+}
+
 fn ended(result: &Result<WriteResult, String>, changed: usize, cancelled: bool) -> Outcome {
     Outcome::of(
         result.as_ref().map(|_| changed).map_err(Clone::clone),
@@ -998,7 +1014,7 @@ pub(crate) struct WriterSetup {
     pub models: Models,
     /// Raised while an appraise pass runs (B11d).
     pub pump: Arc<AtomicBool>,
-    pub appraise: Arc<JobProgress>,
+    pub appraise: Arc<crate::throughput::IdentifyShared>,
     /// Where the user is looking (UI-SPEC §3). Shared rather than sent as an op: it changes on
     /// every scroll, and a browse must never queue behind a running appraise pass.
     pub focus: Arc<Mutex<AppraiseFocus>>,
@@ -1010,7 +1026,7 @@ pub(crate) struct WriterCtx {
     tx: SyncSender<WriterMsg>,
     jobs: JobRegistry,
     models: Models,
-    appraise: Arc<JobProgress>,
+    appraise: Arc<crate::throughput::IdentifyShared>,
     focus: Arc<Mutex<AppraiseFocus>>,
     cache_dir: Option<PathBuf>,
     workspace_dir: Option<PathBuf>,
@@ -2117,29 +2133,13 @@ fn run(
         // every other write; what is left stays queued for the next kick or the idle lane.
         Op::IdentifyAll => {
             // ✦ Identify all: the whole library.
-            let (_, job) = jobs.open("Identify all".into(), "appraise", false);
-            let result = identify::kick(
-                catalog,
-                ctx,
-                &AppraisePlan::kick(Scope::All, origin),
-                job.job().progress_handle(),
-            );
-            let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
-            job.finish(ended(&result, changed, false));
-            result
+            let (_, job) = jobs.open("Identify all".into(), "appraise", true);
+            kick_under(catalog, ctx, &AppraisePlan::kick(Scope::All, origin), job)
         }
 
         Op::IdentifyBacklog { job } => {
             let (_, job) = jobs.adopt(job);
-            let result = identify::kick(
-                catalog,
-                ctx,
-                &AppraisePlan::kick(Scope::All, origin),
-                job.job().progress_handle(),
-            );
-            let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
-            job.finish(ended(&result, changed, false));
-            result
+            kick_under(catalog, ctx, &AppraisePlan::kick(Scope::All, origin), job)
         }
 
         Op::IdentifyOne { asset_id } => {
@@ -2148,16 +2148,8 @@ fn run(
             catalog
                 .mark_for_identify(asset_id)
                 .map_err(|e| e.to_string())?;
-            let (_, job) = jobs.open(format!("Identify asset {asset_id}"), "appraise", false);
-            let result = identify::kick(
-                catalog,
-                ctx,
-                &AppraisePlan::kick(Scope::All, origin),
-                job.job().progress_handle(),
-            );
-            let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
-            job.finish(ended(&result, changed, false));
-            result
+            let (_, job) = jobs.open(format!("Identify asset {asset_id}"), "appraise", true);
+            kick_under(catalog, ctx, &AppraisePlan::kick(Scope::All, origin), job)
         }
 
         Op::IdentifyIds { asset_ids, job } => {
@@ -2171,7 +2163,7 @@ fn run(
                 None => jobs.open(
                     crate::jobs::counted("Identify", asset_ids.len(), "asset"),
                     "appraise",
-                    false,
+                    true,
                 ),
             };
             if let Err(e) = asset_ids
@@ -2183,10 +2175,7 @@ fn run(
                 return Err(why.into());
             }
             let plan = AppraisePlan::kick(Scope::Assets(asset_ids), origin);
-            let result = identify::kick(catalog, ctx, &plan, job.job().progress_handle());
-            let changed = result.as_ref().map(|r| r.changed).unwrap_or(0);
-            job.finish(ended(&result, changed, false));
-            result
+            kick_under(catalog, ctx, &plan, job)
         }
 
         // Staging no longer refuses without a registered editor. It used to answer *"no active

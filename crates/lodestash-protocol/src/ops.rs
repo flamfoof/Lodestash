@@ -425,6 +425,11 @@ operations! {
          a job.";
     identify_progress: GET "/v1/identify/progress" (NoInput) -> IdentifyProgress, Ui, Read,
         "Whether a pass is running, its counters, and what is still unidentified per library.";
+    pause_identify: POST "/v1/identify/pause" (NoInput) -> IdentifyProgress, Ui, Write,
+        "Pause identification for this session: no model stage starts, a running pass stops at \
+         its next asset. Not remembered across a restart.";
+    resume_identify: POST "/v1/identify/resume" (NoInput) -> IdentifyProgress, Ui, Write,
+        "Resume identification; a backlog pass the pause cut short starts again.";
     set_confirmed: POST "/v1/assets/confirm" (SetConfirmedArgs) -> WriteAnswer, Ui, Write,
         "Mark assets confirmed — the person checked them — or clear that.";
     cloud_run_estimate: GET "/v1/identify/cloud-estimate" (NoInput) -> CloudEstimate, Ui, Read,

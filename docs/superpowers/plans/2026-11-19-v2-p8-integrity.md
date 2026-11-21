@@ -229,11 +229,11 @@ measures but does not identify. An interrupted backlog pass is started again by 
   Also in this task: **an identify job is `cancellable: true` and its cancel is real** (Stop —
   the pass ends at its next asset, the job ends `cancelled`), and the job's `total` / `done` move
   **while the pass runs**, per asset rather than per stage
-- [ ] Tests: the rate meter as a pure function of a clock; a paused engine's idle turn measures
+- [x] Tests: the rate meter as a pure function of a clock; a paused engine's idle turn measures
   and embeds nothing; a kick while paused is `409`; resume clears it; a new engine on the same
   catalog is not paused; no estimate before the basis, one after
-- [ ] Docs: `ENGINE-API.md` §2, §3; `AI-PIPELINE.md` §2.2; the P7 API plan's item struck
-- [ ] Commit `feat(api): Identify can be paused and resumed, and says how fast it is going`
+- [x] Docs: `ENGINE-API.md` §2, §3; `AI-PIPELINE.md` §2.2; the P7 API plan's item struck
+- [x] Commit `feat(api): Identify can be paused and resumed, and says how fast it is going`
 
 ## Task 8 — Duplicates: *Keep both*
 
@@ -304,6 +304,40 @@ each, the first one first.
 - [ ] Commit `docs: P8 engine half — as built`
 
 ## As built
+
+### Task 7 — Identify: pause, resume, throughput, estimate (2026-11-21)
+
+Two `Ui` writes, `pause_identify` (`POST /v1/identify/pause`) and `resume_identify`
+(`POST /v1/identify/resume`), each answering `IdentifyProgress`; `IdentifyProgress.paused`,
+`.throughput_per_min` and `.eta_seconds`, optional in the schema and always sent (the last two
+`null` = unknown).
+
+- **One control object for a pass** (`appraise::PassCtl`: the job, and the engine's shared
+  identify state — `throughput.rs` `IdentifyShared`, which replaced the bare `JobProgress` the
+  Identify screen polled). Every model stage asks `stop()` before each unit and reports
+  `unit_done` after it; a pass under a job takes **one asset per unit** (the visual stage took
+  four, the tag stage sixteen — each unit seconds of inference, computed whole). So Stop and
+  Pause land at the next asset, and the job's `done` moves per asset — the per-stage granularity
+  Task 8a left is gone. The cloud tag drain answers to it too.
+- **Stop is real:** every `identify` and `appraise` job is `cancellable: true`; a cancelled pass
+  ends `cancelled` with what it stored kept (`writer::kick_under`).
+- **409 for an agent's `identify_asset` too**, not only the person's backlog: the pause is "no
+  model stage starts", and an agent pass is one. The agent surface's shape is unchanged.
+- **The rate** counts assets leaving a job's pending set as each is stored, and, for the
+  background lane (no job), what each idle turn promoted — not both, so nothing is counted twice.
+  Pausing and resuming forget it: time paused is not time identification took. The estimate is
+  `remaining − failed_assets` at that rate; failed assets wait for the person.
+- **Resume restarts an interrupted backlog pass as a new job**, which queues behind the old one on
+  the writer if that is still stopping — rather than answering the old job, which is ending.
+- **Tests:** `throughput.rs` (the meter against a clock: no basis, a basis, stale, reset, paused);
+  `tests_pause.rs` through the real writer (a paused idle turn measures and embeds nothing, and
+  embeds once resumed; a kick while paused is refused and a restarted engine is not paused; Stop
+  raised from inside the pass leaves one of three pictures embedded and no tags, the job
+  `cancelled`; mid-pass the job already counts its two clips done; a pause cuts a backlog pass
+  short and resume finishes it); `lodestash-api/tests/identify.rs` the same over HTTP, `409` for
+  both kinds of pass.
+- **Not built:** the rate before a pass under a job has stored three assets over ten seconds —
+  that is "unknown" by design.
 
 ### Task 8a, first item — no desktop for a window-less process under an override (2026-11-20)
 
