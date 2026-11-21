@@ -1,0 +1,101 @@
+# Handoff — picking up Lodestash (v2)
+
+> Last updated: **2026-11-21**, at `rewrite/v2` 353d62b. The state of play for a new session —
+> not a design spec. Every fact below has one home elsewhere; this page points at it. The v1
+> handoff (the Tauri-command app, 2026-08) is archived whole in [`HANDOFF-V1.md`](HANDOFF-V1.md).
+
+## 1. Read first
+
+1. [`../CLAUDE.md`](../CLAUDE.md) — the rules: the docs win, divergence is written back in the
+   same change, the board is tracked, the gates run.
+2. The governing design: the
+   [v2 architecture spec](superpowers/specs/2026-11-16-v2-architecture-design.md) and its
+   decisions, [ADR-0021](decisions/ADR-0021-engine-owns-the-catalog-ui-is-a-web-client.md)
+   through [ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md).
+3. [`ARCHITECTURE.md`](ARCHITECTURE.md) — the system as built: processes, crates, threads, flows.
+4. The phase state: [the rewrite plan](superpowers/plans/2026-11-16-v2-rewrite.md) ("P5–P8 —
+   outline", "Owner decisions") and the board's V2 lane in [`KANBAN.md`](KANBAN.md). Each phase
+   plan's *As built* section is the record of what landed and what it left open.
+5. The doc that owns your area (the map is in [`../README.md`](../README.md)). Wire shapes live
+   only in [`ENGINE-API.md`](ENGINE-API.md) §2–§4; screen behaviour only in
+   [`UI-SPEC.md`](UI-SPEC.md) and [`design/FEATURES.md`](design/FEATURES.md); pixels only in the
+   prototype and its contract ([ADR-0023](decisions/ADR-0023-one-visual-authority-and-a-contract-gate.md)).
+
+## 2. What exists
+
+All of it on branch `rewrite/v2`, **not merged to `main` and never pushed** (owner decision,
+2026-11-16). Work branches off `rewrite/v2` and merges back locally.
+
+- **Two deliverables.** `lodestash-desktop` — the app: a thin Tauri 2 window onto the engine's own
+  loopback server, or the same with no window — and `lodestash-mcp`, the stdio MCP server, a thin
+  client of that server that launches the app when none answers. ARCHITECTURE §2–§3.
+- **Phases P0–P6 are done**; so is **P7 for every navigation destination** (Library, Favorites,
+  Identify, Collections, Packages, Unity Assets, Traits, Stats, Duplicates, Trash, Settings — all
+  reading and writing through `/v1`, gated on the fixture catalog); and the **P8 engine half**
+  (per-stage failure state, content stamps, pinned model downloads, the resolved delete fence —
+  [P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md)).
+- **What the UI honestly cannot do yet** is one list: [`web/src/app/gaps.ts`](../web/src/app/gaps.ts)
+  — each disabled control and why.
+
+## 3. How to run it
+
+- **The app's modes** — the window, `--serve` (prints the sign-in URL; ends when stdin closes),
+  `--background` (what the MCP server launches; exits after 30 idle minutes), and the removed
+  `--mcp` — and the `bun run` scripts:
+  [`crates/lodestash-desktop/README.md`](../crates/lodestash-desktop/README.md). The wire side of
+  the same (handshake, session, who acts on the desktop): [`ENGINE-API.md`](ENGINE-API.md) §1.
+- **Never on your real library.** The `LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`,
+  `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`, `LODESTASH_WEB_DIST` and `LODESTASH_MODELS_DIR`
+  overrides and what each changes: the desktop README's "Not your real library". Two more that
+  are not the app's own: `LODESTASH_NO_PREVIEW_DRAIN=1` switches off the background lane and the
+  source watch (`crates/lodestash-engine/src/writer/mod.rs:1310`; the fixture catalog sets it), and
+  `LODESTASH_APP` names the binary `lodestash-mcp` launches
+  ([`crates/lodestash-mcp/README.md`](../crates/lodestash-mcp/README.md), which also has the host
+  registration commands).
+- **A fixture catalog** — the prototype's 19 assets — for looking at the app or driving it:
+  `cargo run -p lodestash-engine --bin fixture-catalog -- <empty dir>` prints the environment to run
+  `--serve` with (`crates/lodestash-engine/fixture/fixture-catalog.rs`).
+- **The AI parts** need an ONNX Runtime 1.22.x the person installs by hand — this build downloads
+  none ([`AI-MODELS-BY-GPU.md`](AI-MODELS-BY-GPU.md)). The traps around it are still
+  [`HANDOFF-V1.md`](HANDOFF-V1.md) §4.
+
+## 4. The gates
+
+Green before a phase or a slice is called done (spec §1 item 7; CLAUDE.md):
+
+| Gate | Command |
+|---|---|
+| Rust | `cargo test --workspace`; `cargo clippy --workspace --tests -- -D warnings` |
+| Web | `bun run web:check` (svelte-check, styles, imports, icons, generated API types); `bun run web:test` |
+| Design | `bun run design:tokens`; `bun run design:check` |
+| Contract gate | `bun run web:gate -- --gallery` (specimens); `node web/e2e/gate.mjs --app` (the app on a fixture catalog) |
+| Docs and board | `node scripts/check-docs.mjs` (0 dead); `node scripts/check-board.mjs` (0 stale) |
+
+A run writes `test-reports/MM-DD-HH-MM.csv`; a check over 5 s without a declared budget is a
+failure. The environment traps that cost real time — one `CARGO_TARGET_DIR` per worktree, never
+two — are in CLAUDE.md; the v1 traps that still bite (`git add -A`, `cargo fmt`, a running app
+holding the binary) are [`HANDOFF-V1.md`](HANDOFF-V1.md) §6. Before starting from a board card,
+confirm its claim against the code (CLAUDE.md rule 9).
+
+## 5. What is pending
+
+- **P7:** the Connect wizard (UI-SPEC §17) and RECENT EXPORTS in the project switcher
+  ([Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md), item 5); Onboarding (UI-SPEC §1);
+  the Library's Folders view, list virtualisation, the 3D orbit viewport, relink, similar and
+  compare; the collection picker and tag editor (`gaps.ts`). What the engine still owes those
+  screens: [P7 API gaps](superpowers/plans/2026-11-21-v2-p7-api-gaps.md).
+- **P8:** the SQL-backed read model, MCP streamable HTTP, the `bones` and `color_space` facets
+  ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8").
+- **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are not
+  built (spec §10.4 *As built*).
+- **Out of scope for v2** (spec §14): the Unity UPM plugin, Godot and Unreal.
+
+## 6. Open owner decisions
+
+| Question | Where it is written up |
+|---|---|
+| Where the ONNX Runtime comes from now that its download is off | P8 plan, Task 4 |
+| Whether a normal launch takes over a `--background` instance's window (today it shows `catalog_locked`) | spec §8 *As built* |
+| The top bar's Tags / AI toggle: the prototype and the app have it, UI-SPEC §0.1 and ADR-0007 say it was removed | rewrite plan, "Owner decisions" |
+| An Identify tier setting and GPU model sets | P7 API gaps plan |
+| When `rewrite/v2` merges to `main` | — |

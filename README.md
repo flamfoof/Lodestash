@@ -1,6 +1,6 @@
 # Lodestash — Local Game-Asset Identifier, Viewer & Retriever
 
-> Last reviewed: 2026-08-12 (docs map + install table reconciled against the shipped build).
+> Last reviewed: 2026-11-21 (docs map, stack table and run line reconciled with v2 on `rewrite/v2`).
 
 > **Lodestash** = *lodestone* (it guides you to the right asset) + *stash* (the asset store you draw from).
 
@@ -67,33 +67,34 @@ design decision in this spec.
 
 ## The decision: language & stack
 
-**Core application: Rust.** A single, fast, self-contained native binary — best fit for a local-first
-tool that must do real-time 3D rendering, scan/hash/index 100k+ files, and ship without a runtime.
+**Core application: Rust.** A fast, self-contained native binary — best fit for a local-first
+tool that must scan/hash/index 100k+ files and ship without a runtime. **The UI is a Svelte 5 web
+client** of the app's own loopback API, shown in a Tauri 2 window (ADR-0001, ADR-0021).
 
-**One pragmatic Python sidecar**, bundled and optional, for the *one* area where Python is clearly
-more mature: **deep Unity extraction via UnityPy** (compiled AssetBundles, `Texture2D`/`Mesh`/
-`AudioClip` blobs). The common 80% of ingestion (`.unitypackage` is just gzip+tar of raw
-FBX/PNG/WAV) needs no Python at all.
+**A Python sidecar is designed, not built**: an optional UnityPy process for the *one* area where
+Python is clearly more mature — **deep Unity extraction** (compiled AssetBundles, `Texture2D`/
+`Mesh`/`AudioClip` blobs). The common case (`.unitypackage` is just gzip+tar of raw FBX/PNG/WAV)
+needs no Python at all, and is what ships.
 
 **AI runs natively in Rust** via ONNX Runtime (`ort`) for the embedding/tagging models, Ollama over
 HTTP for local vision-LLM captions, and HTTP for the optional cloud API — so the heavy ML stack does
 **not** force a Python dependency.
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full rationale and the considered
-alternatives (Tauri+three.js, pure-Python/PySide6).
+alternatives (egui, pure-Python/PySide6).
 
 ### Stack at a glance
 
 | Concern | Choice |
 |---|---|
-| Language (core) | **Rust** (+ optional bundled Python sidecar for UnityPy) |
-| GUI | **egui / eframe** on **Glow** (OpenGL — see TECH-STACK §7) |
-| 3D viewport | **three-d** on eframe's shared GL context; glTF/GLB/OBJ direct, FBX via normalize-to-glTF on import |
-| Audio | **symphonia** (decode) + **rodio** (playback) + egui waveform |
+| Language (core) | **Rust** (a UnityPy Python sidecar is designed, not built — ARCHITECTURE §1) |
+| GUI | **Svelte 5** web client (`web/`) of the app's `/v1` API, in a **Tauri 2** window (WebView2) or a browser — ADR-0001, ADR-0021 |
+| 3D previews | CPU-rasterised multiview renders (`lodestash-ingest`); the v2 UI's orbit viewport is not rebuilt yet |
+| Audio | **rodio**/**symphonia** decode in the engine (waveforms, CLAP); playback in the web UI |
 | Images | **image** + **image_dds** (BCn/DDS) + **psd** |
 | Catalog DB | **SQLite** (WAL) — single file |
 | Full-text search | **FTS5** (BM25) |
-| Vector search | **sqlite-vec** (abstracted seam → LanceDB past ~500k vectors) |
+| Vector search | resident brute-force index per model (the `VectorIndex` seam → an ANN index past ~1M vectors); `sqlite-vec` deferred |
 | AI inference | **ONNX Runtime (`ort`)** + **Ollama** (HTTP) + cloud API (HTTP) |
 | Image/3D embeddings | **SigLIP 2** (multiview render for 3D) |
 | Audio embeddings/tags | **CLAP** + **YAMNet/PANNs** + Whisper (speech) |
@@ -101,7 +102,7 @@ alternatives (Tauri+three.js, pure-Python/PySide6).
 | Dedup | **BLAKE3** (exact) + pHash/blockhash + Chromaprint (near-dup) |
 | MCP server | **`lodestash-mcp`** — a standalone **rmcp** (Rust) stdio binary answered by the app's `/v1` API (ADR-0022) |
 | Engine API | loopback **HTTP/JSON** (127.0.0.1 + token); 1:1 with the MCP surface — see [`docs/ENGINE-API.md`](docs/ENGINE-API.md) |
-| Unity round-trip | shared **import queue**: GUI/Claude enqueue → plugin imports on Unity's main thread → acks provenance |
+| Unity round-trip | shared **import queue**: UI/Claude enqueue → plugin imports on Unity's main thread → acks provenance |
 | Engine plugins | **Unity** (UPM C# `EditorWindow`) — primary; Godot + Unreal — planned (co-equal) |
 
 ---
@@ -110,7 +111,7 @@ alternatives (Tauri+three.js, pure-Python/PySide6).
 
 ```sh
 bun run setup   # once — installs the frontend deps into web/
-bun run dev     # Vite on :5173 + the desktop app, one terminal, from this directory
+bun run dev     # the debug app; it starts the Vite dev server of web/ (:5180) itself
 ```
 
 `dev:release`, `build`, `check` and `e2e` are the other root scripts. The sequencing, and the
@@ -124,7 +125,7 @@ manual two-process form, are in
 | Doc | Contents |
 |---|---|
 | [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) | **Start here:** step-by-step guide for users (download-don't-import, run identification first, search, import) |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture, components, data flow, the language decision & alternatives |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture as built (v2): the two deliverables, crates, threads, data flow, the language decision & alternatives |
 | [`docs/INGESTION.md`](docs/INGESTION.md) | Import pipeline, Unity formats (primary), Unreal formats (planned), viewers/players, thumbnailing |
 | [`docs/AI-PIPELINE.md`](docs/AI-PIPELINE.md) | Tagging & embeddings per modality; local-vs-API abstraction |
 | [`docs/MODEL-GUIDE.md`](docs/MODEL-GUIDE.md) | **User guide:** friendly "which model should I pick?" by asset type (image / 3D / audio) and local-vs-cloud |
@@ -146,11 +147,12 @@ manual two-process form, are in
 | [`docs/KANBAN-SVELTE.md`](docs/KANBAN-SVELTE.md) | The live Svelte re-write board — lanes per status, every card code-verified |
 | [`docs/decisions/`](docs/decisions/) | **ADRs** — numbered records of pivotal cuts (egui→Tauri/Svelte, single-writer, zero-shot tagging, density default, in-pack cap scope, redo) with supersession links |
 | [`docs/reviews/2026-11-16-architecture-review.md`](docs/reviews/2026-11-16-architecture-review.md) | **v2:** the structural review behind the rewrite — root causes, bugs, what to keep |
-| [`docs/superpowers/specs/2026-11-16-v2-architecture-design.md`](docs/superpowers/specs/2026-11-16-v2-architecture-design.md) | **v2 governing design** — engine owns the catalog, one operation catalog, UI as a `/v1` web client, standalone MCP server, design-contract gate; wins over ARCHITECTURE/ENGINE-API §1/MCP-AND-ENGINES §2 until they are rewritten |
+| [`docs/superpowers/specs/2026-11-16-v2-architecture-design.md`](docs/superpowers/specs/2026-11-16-v2-architecture-design.md) | **v2 governing design** — engine owns the catalog, one operation catalog, UI as a `/v1` web client, standalone MCP server, design-contract gate; wins where ARCHITECTURE, ENGINE-API §1 or MCP-AND-ENGINES §2 disagree with it |
 | [`docs/superpowers/plans/2026-11-16-v2-rewrite.md`](docs/superpowers/plans/2026-11-16-v2-rewrite.md) | **v2 implementation plan** — phases P0–P8 on branch `rewrite/v2` |
 | [`docs/design/PROVENANCE.md`](docs/design/PROVENANCE.md) · [`DEVIATIONS.md`](docs/design/DEVIATIONS.md) | Where the one visual authority came from; the only allowed differences from it |
-| [`docs/HANDOFF.md`](docs/HANDOFF.md) | Working handoff — state of play, settled decisions, how to run the AI parts, environment traps (not a design spec) |
-| [`docs/HANDOFF-PROMPT.md`](docs/HANDOFF-PROMPT.md) | Paste-ready session-start prompt for the next agent — orientation, working agreements, invariants, traps |
+| [`docs/HANDOFF.md`](docs/HANDOFF.md) | **Start of a working session** — v2 state of play: what exists, how to run it, the gates, what is pending, open owner decisions (not a design spec) |
+| [`docs/HANDOFF-V1.md`](docs/HANDOFF-V1.md) | Archive: the v1 handoff (2026-08) — settled decisions, the verification standard, AI-runtime and environment traps; code comments cite its sections |
+| [`docs/HANDOFF-PROMPT.md`](docs/HANDOFF-PROMPT.md) | The v1 session-start prompt (2026-08) — for v2, start at `docs/HANDOFF.md` |
 
 > Working in this repo? Read [`CLAUDE.md`](CLAUDE.md) — the docs are the source of truth, and code must
 > conform to them (update the doc in the same change if it diverges). After doc-touching work, run
