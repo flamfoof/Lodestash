@@ -537,6 +537,27 @@ per-pack Extract through the pending-package flow, the batch tick/queue describe
 for packs extracted this session — the `N assets` / `N unid` counts and **Browse →**. The `N unid` pill, ◉ Stats, and Browse→ need
 catalog `package` rows — they land with the P2 Packages model.)*
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md).)*
+Built on `package_overview`: a card per publisher, a line per pack with the `N unid` pill, its
+count and its size, **◉ Stats** and **Browse →** (the Library on that pack). A pack whose archive
+is gone says *archive missing* and offers **Retarget…** on its line (§15); one never unpacked whose
+archive is there offers **Extract** (`unpack_package`, a job in the tray). **◉ Stats** opens §15's
+modal: the four tiles, CONTENTS, the pack's folders (`package_tree`, collapsible), and the **Add to
+Library** (`pinned`) and **Keep cached** switches. Not built: the tick boxes and the **▶ Extract
+selected (N)** queue, TAGS IN THIS PACK and HEAVIEST IN PACK in the modal, and the licence /
+exported meta line.
+
+**Unity Assets** (v2 web UI, 2026-11-21 — same plan): a card per pack added to the library
+(`pinned`) — mark, name, publisher, what it mostly holds, its archive's path, `N assets · size` —
+with **Open →** (the Library on that pack) and **↻ Sync** (disabled with its reason: no operation
+re-reads one pack). **＋ Add Unity packages…** is `pick_folder` → `discover_packages` (a job in the
+tray) → `discovered_packages`, listed with a tick per pack — one already in the catalog unticked,
+saying so — and **Add** is `import_packages`. Under the cards, ASSET STORE CACHE: the caches found
+that are not a library yet (**Use as a library** → `add_source`), **↻ Sync cache**
+(`sync_unity_cache`) and each cache library's state with **Check again**
+(`refresh_source_health`). Not built: the in-screen pack browser (folder tree, surgical
+extraction) — **Open →** goes to the Library instead.
+
 ---
 
 ## 5. Duplicates
@@ -554,7 +575,8 @@ cycle the right pane (`2 of 3 ›`) — always one comparison against the keeper
 stare.
 
 Actions (footer): **Keep both** (dismisses group) · **Merge tags** (union of tags onto keeper,
-arcane) · **Move duplicate to Trash** (danger outline; respects confirm-before-Trash §11.6).
+arcane) · **Remove duplicate** (danger outline; [ADR-0027](decisions/ADR-0027-remove-and-delete.md)'s
+Remove — catalog-only, to the Trash; respects confirm-before-Trash §11.6).
 Empty state: ⧉ *"No duplicates left to review."* + *"Lodestash flags byte-identical and
 near-identical assets across packs. Nothing is ever deleted for you."*
 
@@ -562,10 +584,10 @@ near-identical assets across packs. Nothing is ever deleted for you."*
 Built as the prototype draws it — **one card per group, stacked**, every member side by side with
 the keeper marked — on `duplicate_groups` (byte-identical groups first, then near-identical ones
 that are not the same members again). **Merge tags** writes each tag the keeper lacks
-(`tag_assets`) and says "nothing to merge" when there is none; **Move duplicate to Trash** is
+(`tag_assets`) and says "nothing to merge" when there is none; **Remove duplicate** is
 `trash_assets` on the members that are not the keeper, through confirm-before-Trash, with Undo;
-**Keep both** is disabled with its reason in words until the engine has
-`dismiss_duplicate_group`, and then switches on by itself. A line above the groups says
+**Keep both** is `dismiss_duplicate_group` with the members drawn (a group that
+changed since is refused, and said), undoable (2026-11-21). A line above the groups says
 `n / N groups reviewed` once something was decided. **Not built: the queue layout above** — the
 280 px group list with `↑ ↓`, the header's progress bar, the §13 compare pane with its
 differ-is-gold stat table, and the `2 of 3 ›` cycle for larger groups. Pixels follow the
@@ -728,6 +750,23 @@ tags → categories tree, rules between") and the §4 workflow (tab stubbed unti
 - **Search integration**: categories appear as a facet group in the sidebar once a taxonomy is
   active (`asset_category` pre-filter, IDENTIFICATION-AND-SEARCH §5A); `apply_mapping` is the
   agent-plane equivalent (MCP surface).
+
+---
+
+*(v2 web UI, 2026-11-21 — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md).)*
+Built: the two tabs as a control at the head's end. **Traits** as §9.1 on `list_traits`,
+`upsert_trait`, `update_trait`, `demote_trait` — NEW TRAIT (normalised name; a name that is
+already a trait is refused under the field before anything is sent, because `upsert_trait` would
+take it as an update), the cards (teach toggle, find tagged → the Library searched to the name,
+✎ style's six colours and eight glyphs, ✕ asks first), PROMOTE EXISTING TAGS (the person's own,
+or the identifier's used at least twice). **Mapping** on the taxonomy, category and rule
+operations: the switcher (`● active`, `v<version>`, make active, + New taxonomy, delete after
+asking), RAW TAGS with the category an enabled exact-tag rule sends each to (or `unmapped`), the
+category tree (top level or under the chosen one, rename in place, delete after asking), the
+chosen category's rules (add with match type, pattern and priority; delete), and **Apply**.
+Not built: drag a tag onto a category, aliases, a rule's enable toggle and editable priority,
+`embedding_knn`'s example picker, Preview's dry run, Import starter pack, the sidebar's category
+facet and the inspector's CATEGORY row.
 
 ---
 
@@ -916,6 +955,21 @@ toggle (binds `skip_onboarding`, same flag as §1).
 with a **Copy** button for the session token (the manual-paste flow of ENGINE-API §1), or
 "Not listening" when the server couldn't start. The project/bridge status row and the two toggles
 arrive with project registration (ENGINE-API §5).
+
+*(v2 web UI, 2026-11-21 — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md).)* Built as one
+column: WATCHED SOURCES (rows on `list_sources`; the watch switch; exclusions listed, added and
+removed; Rescan; Relink… on an unavailable source — the folder dialog, then `relink_preview`'s
+count before `relink_source`; + Add source → the folder dialog → `add_source`), IDENTIFY PROFILE
+(the device, each model with Download — refused, and said, on a profile with no models folder —
+and Remove models…, auto-identify), ON-SCREEN QUALITY, FILE-SIZE LABELS (four MB fields, Reset
+defaults), CLOUD TAGGING (cloud tagging on/off; **Allow image bytes to leave this machine**, off
+by default — ADR-0020; the endpoint, model, write-only key and per-run cap with the presets;
+where the endpoint is, said before **Test**), STORAGE (§11.6: the preview cache and Clear, auto-purge,
+keep every extracted pack, the workspace's reclaimable size and Reclaim…, each cached pack),
+ENGINE BRIDGE (`bridge_status`, **Confirm before Remove**, the first-run screen, agents may receive
+bytes), AGENT REQUESTS (§11.6b's waiting jobs with Approve / Deny), RECENT IMPORTS AND EXPORTS
+with ↩ Undo (asks first). Not built: the GPU tiers, the size track, the MCP per-tool allow-list,
+the preview-cache cap slider.
 
 ---
 
@@ -1135,8 +1189,9 @@ The GUI face of ENGINE-API §5–6 / MCP-AND-ENGINES §3.
 *(v2 web UI, 2026-11-19 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
 Built: EXPORT TARGETS (dot, name, the editor's release — "Unity 6" for a `6000.0.x` editor — the
 project's path, ✓ on the active one; a row is `set_active_project`), the footnote, Escape back to
-the chip. Not drawn, because nothing answers them yet: the `N staged` / `N imported` counts and
-RECENT EXPORTS (`recent_imports`, `undo_import` — P7 API slice 6c). **+ Connect Unity project…** is
+the chip, and each row's gold `N staged` badge and dim `N imported` count (`list_projects`'
+`staged` / `imported`, 2026-11-20). Not drawn yet: RECENT EXPORTS (`recent_imports`,
+`undo_import` exist — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md) item 5). **+ Connect Unity project…** is
 there and disabled with its reason until the wizard (§17) is rebuilt.
 
 ### 16.2 Staging tray (fixed bottom-right, 300px, gold border + glow)
@@ -1201,9 +1256,10 @@ Without a project the head names none, the destination row is absent, and Import
 with the reason; Export still works. **clear** empties the tray (`clear_stage`); a card's or a
 row's **✓ staged** takes that asset out (`unstage_assets`). **⤓ Export to folder…** asks the app for
 the folder dialog (`pick_folder`) and then copies with the linked files, as a job in the jobs tray
-(§18). **Import all** is disabled with its reason: `import_staged` / `import_to_project` answer
-untyped JSON, and that answer is where "already in the project" and the pipeline warning arrive
-(ENGINE-API §5.4). With nothing
+(§18). **Import all** is `import_staged` (an Import from a card or the inspector is
+`import_to_project`), typed since 2026-11-20: a job the jobs tray follows, or "already in
+<project> — nothing copied" when the dup-guard finds every asset there, and the render-pipeline
+advisory (ENGINE-API §5.4) as a warning toast beside either. With nothing
 staged the tray is its tab, and the tab opens the empty state above (plan Task D.1; contract state
 `staging+empty`). Not built: the conflict and running states (they belong to the import run and
 need §5.4's dup-guard answer).
@@ -1257,8 +1313,9 @@ unreadable settings file was set aside (`config_recovered`, dismissed with ✕ �
 
 **View preferences** (§19) are local state first: a change is drawn at once and written to the
 engine after a 400 ms pause, one write at a time, each naming only the fields that changed; no
-answer is copied back over a newer choice. Assets-per-page has no field in `UiPrefs` and stays in
-browser storage (it lasts one launch).
+answer is copied back over a newer choice. Assets-per-page is one of them (`UiPrefs.page_size`,
+2026-11-20): it lasts across launches like the rest. A new profile pages by 100 — the engine's
+default — where §2 says 50; the engine's stored value is what the pager shows.
 
 ---
 
@@ -1292,9 +1349,9 @@ browser storage (it lasts one launch).
 | Collections | `list_collections`, `create_collection`, `rename_collection`, `delete_collection`, `collection_add` / `collection_remove`; a card's **Browse →** is `query_assets` with `collection_id` |
 | Trash | `query_assets` with `trash` (each row's `delete_blocked`), `restore_assets`, `delete_asset_files` |
 | Favorites | `query_assets` with `favorites`, `set_favorite` |
-| Duplicates | `duplicate_groups` (`exact` \| `near`); *Move duplicate to Trash* is `trash_assets`, *Merge tags* is `tag_assets` per tag onto the keeper |
+| Duplicates | `duplicate_groups` (`exact` \| `near`); *Remove duplicate* is `trash_assets`, *Merge tags* is `tag_assets` per tag onto the keeper |
 | Stats overview / Tag Graph | `library_stats` / `tag_graph` |
-| View preferences (inspector width, layout, grid size, sort) | `get_ui_prefs`, `update_ui_prefs` |
+| View preferences (inspector width, layout, grid size, sort, page size) | `get_ui_prefs`, `update_ui_prefs` |
 | A link that leaves the app (licence, docs) | `open_external` |
 
 ---

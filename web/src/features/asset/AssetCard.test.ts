@@ -109,3 +109,12 @@ describe("AssetCard", () => {
     expect(card(6).classList.contains("selected")).toBe(false);
   });
 });
+
+describe("a card whose appraisal failed", () => {
+  it("carries an amber ! naming the stages, and no mark otherwise", () => {
+    render([{ ...ASSETS[0], failed_stages: ["visual_embed"] }, ASSETS[1]] as AssetSummary[]);
+    const mark = card(ASSETS[0].id).querySelector("[data-failed]")!;
+    expect(mark.getAttribute("aria-label")).toBe("Appraisal failed: Visual search — see the inspector");
+    expect(card(ASSETS[1].id).querySelector("[data-failed]")).toBeNull();
+  });
+});

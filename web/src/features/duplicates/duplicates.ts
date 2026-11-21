@@ -7,7 +7,7 @@ import { statLine } from "../asset/present";
 /** A member's mono line: `pack · stats`. */
 export const memberMeta = (asset: AssetSummary): string => [asset.package?.name, statLine(asset)].filter(Boolean).join(" · ");
 
-/** The members that are not the keeper: what *Move duplicate to Trash* removes. */
+/** The members that are not the keeper: what *Remove duplicate* removes. */
 export const duplicatesOf = <A extends { id: number }>(group: { keeper_id: number; assets: readonly A[] }): A[] => group.assets.filter((a) => a.id !== group.keeper_id);
 
 /**

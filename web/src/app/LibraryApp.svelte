@@ -25,6 +25,10 @@
   import DuplicatesApp from "./DuplicatesApp.svelte";
   import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
+  import PackagesApp from "./PackagesApp.svelte";
+  import SettingsApp from "./SettingsApp.svelte";
+  import TraitsApp from "./TraitsApp.svelte";
+  import UnityApp from "./UnityApp.svelte";
   import { keymap } from "./keymap.svelte";
   import ProjectMenu from "./ProjectMenu.svelte";
   import type { Services } from "./services.svelte";
@@ -335,6 +339,8 @@
         if (done) toasts.show(`✦ Identifying ${named(ids)} — it runs in the background`, { tone: "arcane" });
         return;
       }
+      case "import":
+        return importInto(ids);
       case "export":
         return exportTo(ids);
       case "trash":
@@ -365,6 +371,25 @@
         // Every other action is disabled with its reason before it can be asked for (gaps.ts).
         toasts.show(`${intent.action} is not available yet`, { tone: "muted" });
     }
+  }
+
+  /**
+   * Import into the active project (UI-SPEC §16.2, ENGINE-API §5.4): the whole tray is
+   * `import_staged`, anything else `import_to_project`. The answer says what happened — a job the
+   * tray follows, or nothing to do because every asset is already in the project — and carries
+   * the render-pipeline advisory, which is said beside it, never as a refusal.
+   */
+  async function importInto(ids: readonly number[]) {
+    const staged = tray.data?.assets ?? [];
+    const wholeTray = staged.length > 0 && staged.length === ids.length && staged.every((a) => ids.includes(a.id));
+    const done = await attempt(() => (wholeTray ? mutations.run(jobs.importStaged, {}) : mutations.run(jobs.importTo, { asset_ids: [...ids] })));
+    if (!done) return;
+    const answer = done.data;
+    const where = project?.name ?? "the project";
+    if ("imported_existing" in answer) toasts.show(`Already in ${where}: ${plural(answer.imported_existing.length, "asset")} imported before — nothing copied`, { tone: "muted" });
+    else toasts.show(`Importing ${named(ids)} → ${where} — it copies in the background`);
+    for (const advice of answer.pipeline_mismatch ?? [])
+      toasts.show(`${advice.package} is built for ${advice.package_pipeline}; ${where} uses ${advice.project_pipeline} — check its materials after the import`, { tone: "warning" });
   }
 
   /**
@@ -509,6 +534,38 @@
         query = asset.name;
         navigate("library");
         selection.moveTo(asset.id);
+      }}
+    />
+  {:else if route === "packages"}
+    <PackagesApp
+      {services}
+      onbrowse={(p) => {
+        // The Library on that pack, every other constraint cleared — the pack's own Browse →.
+        clearFilters();
+        pack = { id: p.id, name: p.name };
+        navigate("library");
+      }}
+      onunity={() => navigate("unity")}
+    />
+  {:else if route === "traits"}
+    <TraitsApp
+      {services}
+      onfind={(t) => {
+        // ⌕ find tagged: the Library searched to the trait's name.
+        clearFilters();
+        query = t.name;
+        navigate("library");
+      }}
+    />
+  {:else if route === "settings"}
+    <SettingsApp {services} />
+  {:else if route === "unity"}
+    <UnityApp
+      {services}
+      onopen={(p) => {
+        clearFilters();
+        pack = { id: p.id, name: p.name };
+        navigate("library");
       }}
     />
   {:else if route === "trash"}

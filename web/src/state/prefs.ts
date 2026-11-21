@@ -2,16 +2,11 @@
 // and the translation between the view's fields and the engine's `UiPrefs`. The store that keeps
 // them current is `prefs.svelte.ts`.
 //
-// **Assets-per-page is not in `UiPrefs`** (an API gap: the engine keeps the inspector's width, the
-// layout, the card size and the sort). Until it is, the page size is kept in browser storage —
-// which in the app lasts one launch, because the window's origin has a new port every time. It is
-// a convenience: where storage is missing, blocked or holds something else, the default applies
-// and nothing fails.
+// Assets-per-page is `UiPrefs.page_size` (P8 Task 8a): kept by the engine with the rest, so it lasts
+// across launches. The engine stores it within 1–500 and starts a new profile at 100.
 
 import type { UiPrefs, UiPrefsPatch } from "../api/generated";
 import { DEFAULT_VIEW, SORT_OPTIONS, type LibraryView } from "../features/library/view";
-
-const PER_PAGE_KEY = "lodestash.library.perPage";
 
 /** UI-SPEC §2: "50 default / 75 / 100 / Custom…". */
 export const PER_PAGE_CHOICES = [50, 75, 100] as const;
@@ -22,24 +17,6 @@ export function clampPerPage(n: unknown): number {
   const value = typeof n === "number" ? n : Number(n);
   if (!Number.isFinite(value)) return PER_PAGE.default;
   return Math.min(PER_PAGE.max, Math.max(PER_PAGE.min, Math.round(value)));
-}
-
-export function loadPerPage(storage: Pick<Storage, "getItem"> | undefined = safeStorage()): number {
-  try {
-    const raw = storage?.getItem(PER_PAGE_KEY);
-    return raw === null || raw === undefined || raw.trim() === "" ? PER_PAGE.default : clampPerPage(raw);
-  } catch {
-    return PER_PAGE.default; // a store that throws on read: as if it held nothing
-  }
-}
-
-/** Remember it. Never throws. */
-export function savePerPage(perPage: number, storage: Pick<Storage, "setItem"> | undefined = safeStorage()): void {
-  try {
-    storage?.setItem(PER_PAGE_KEY, String(clampPerPage(perPage)));
-  } catch {
-    /* private mode, a full quota, a blocked store: the page size simply lasts for this visit */
-  }
 }
 
 const oneOf = <T extends string>(value: unknown, all: readonly T[], fallback: T): T => (all.includes(value as T) ? (value as T) : fallback);
@@ -67,13 +44,4 @@ export function patchOf(change: Partial<KeptView>): UiPrefsPatch {
   if (change.size !== undefined) patch.grid_size = change.size;
   if (change.layout !== undefined) patch.layout = change.layout;
   return patch;
-}
-
-/** `localStorage`, where reading the property itself does not throw. */
-function safeStorage(): Storage | undefined {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return undefined;
-  }
 }

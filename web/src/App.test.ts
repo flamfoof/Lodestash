@@ -6,7 +6,8 @@ import { FakeEventSource, FakeFetch, settle, type Reply, type Sent } from "./api
 import App from "./App.svelte";
 import { keymap } from "./app/keymap.svelte";
 import { createServices, type Services } from "./app/services.svelte";
-import { ASSETS, LIBRARIES, PROJECT, TRAITS } from "./fixtures/library";
+import type { PackageRow } from "./api/generated";
+import { ASSETS, LIBRARIES, PACKAGE_ROWS, PROJECT, TRAITS } from "./fixtures/library";
 
 // The app on a scripted engine: the fixture's assets answered as the operations answer them.
 // What the real engine does with them is the app gate's (`web/e2e/gate.mjs --app`); this is the
@@ -37,6 +38,9 @@ let server: {
   identified: Set<number>;
   /** What `cloud_run_estimate` answers. */
   estimate: Record<string, unknown>;
+  /** `package_overview`'s rows, and what the file dialog answers (as `picked`). */
+  packs: PackageRow[];
+  pickedFile: string | null | Reply;
 };
 
 const row = (a: (typeof ASSETS)[number]) => ({ ...a, status: server.identified.has(a.id) ? "identified" : a.status, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id), trashed: server.trashed.has(a.id), delete_blocked: server.blocked.get(a.id) ?? null });
@@ -131,6 +135,32 @@ function respond(req: Sent): Reply | undefined {
     for (const id of body.asset_ids) (body.on ? server.favorites.add(id) : server.favorites.delete(id));
     return { json: { op_id: null, changed: body.asset_ids.length, gen: ++server.gen } };
   }
+  if (path === "/v1/import") {
+    const ids = (req.body as { asset_ids: number[] }).asset_ids;
+    if (ids.includes(1)) return { json: { job_id: null, imported_existing: [1] } };
+    return { status: 202, json: { job_id: "i1", kind: "import", state: "running", progress: 0, summary: "Import 1 asset", pipeline_mismatch: [{ asset_ids: ids, package: "POLYGON City", package_id: 3, package_pipeline: "built_in", project_pipeline: "urp" }] } };
+  }
+  if (path === "/v1/packages/discover") {
+    server.jobs = { active: [{ job_id: "d1", kind: "discover", label: "Look for packs in Packs", origin: "user", state: "running", done: 0, total: 2, cancellable: true }], recent: [] };
+    return { status: 202, json: { job_id: "d1", kind: "discover", state: "running", progress: 0, summary: "Look for packs in Packs" } };
+  }
+  if (path === "/v1/packages/discovered")
+    return { json: { path: "D:/Packs", packages: [{ abs_path: "D:/Packs/Trees.unitypackage", name: "Trees", publisher: "Lowpoly Co", assets: 84, size_bytes: 1024, group: "" }, { abs_path: "D:/Packs/City.unitypackage", name: "City", publisher: "Synty", assets: 12, size_bytes: 2048, group: "", duplicate_of: "POLYGON City" }] }, gen };
+  if (path === "/v1/packages/import") return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  if (path === "/v1/unity-cache/candidates") return { json: { candidates: [] }, gen };
+  if (path === "/v1/sources") return { json: { sources: [] }, gen };
+  if (path === "/v1/packages/overview") return { json: { packages: server.packs }, gen };
+  if (/^\/v1\/packages\/\d+\/tree$/.test(path)) return { json: { folders: [{ path: "Models", name: "Models", depth: 1, direct: 2, recursive: 3, has_children: true }, { path: "Models/Rocks", name: "Rocks", depth: 2, direct: 1, recursive: 1, has_children: false }] }, gen };
+  const mark = /^\/v1\/packages\/(\d+)\/(pinned|keep-cached)$/.exec(path);
+  if (mark) {
+    const body = req.body as { pinned?: boolean; keep?: boolean };
+    server.packs = server.packs.map((p) => (p.id === Number(mark[1]) ? (mark[2] === "pinned" ? { ...p, pinned: !!body.pinned } : { ...p, keep_cached: !!body.keep }) : p));
+    return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  }
+  if (path === "/v1/system/pick-file") return typeof server.pickedFile === "object" && server.pickedFile !== null ? server.pickedFile : { json: { path: server.pickedFile } };
+  if (/^\/v1\/packages\/\d+\/retarget-preview$/.test(path)) return { json: { matched: 40, total: 42 }, gen };
+  if (/^\/v1\/packages\/\d+\/retarget$/.test(path)) return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  if (path === "/v1/packages/unpack") return { status: 202, json: { job_id: "u1", kind: "unpack", state: "queued", progress: 0, summary: "Extract a pack" } };
   return { status: 404, json: { error: { code: "not_found", message: `no route for ${req.url}` } } };
 }
 
@@ -138,7 +168,7 @@ beforeEach(() => {
   FakeEventSource.reset();
   keymap.reset();
   detachKeys = keymap.attach(window); // as `main.ts` does: the keys are the app's
-  server = { favorites: new Set(), staged: new Set(), gen: 1, failWrites: null, prefs: { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 }, jobs: { active: [], recent: [] }, recovered: null, picked: null, trashed: new Set(), blocked: new Map(), deleted: new Set(), outcome: new Map(), identified: new Set(), estimate: { confirm: false, calls: 0, queued: 0, capped: false } };
+  server = { favorites: new Set(), staged: new Set(), gen: 1, failWrites: null, prefs: { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 }, jobs: { active: [], recent: [] }, recovered: null, picked: null, trashed: new Set(), blocked: new Map(), deleted: new Set(), outcome: new Map(), identified: new Set(), estimate: { confirm: false, calls: 0, queued: 0, capped: false }, packs: PACKAGE_ROWS.map((p) => ({ ...p })), pickedFile: null };
   net = new FakeFetch();
   net.respond = respond;
   services = createServices({ client: createClient({ fetch: net.fetch }), live: { EventSource: FakeEventSource } });
@@ -330,6 +360,25 @@ describe("the app", () => {
     await exportIt();
     expect(net.to("/v1/export").map((s) => s.body)).toEqual([{ asset_ids: [1], dest_path: "D:/Exports/Forest", with_dependencies: true }]);
     expect(toasts()).toEqual(["Exporting Beaver_LowPoly to D:/Exports/Forest"]);
+  });
+
+  it("Import says what the engine did: a job with its pipeline advice, or nothing because the asset is already there", async () => {
+    await ready();
+    const importIt = async (index: number) => {
+      cards()[index].querySelector<HTMLElement>(".open")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      flushSync();
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Import into MyRPG"))!.click();
+      for (let i = 0; i < 3; i++) {
+        await settle();
+        flushSync();
+      }
+    };
+    await importIt(0); // Beaver_LowPoly: already imported
+    expect(net.to("/v1/import").map((s) => s.body)).toEqual([{ asset_ids: [1] }]);
+    expect(toasts()).toEqual(["Already in MyRPG: 1 asset imported before — nothing copied"]);
+    services.toasts.clear();
+    await importIt(1);
+    expect(toasts()).toEqual(["Importing Rock_Mossy_03 → MyRPG — it copies in the background", "POLYGON City is built for built_in; MyRPG uses urp — check its materials after the import"]);
   });
 
   describe("Trash (UI-SPEC §7, ADR-0027)", () => {
@@ -530,5 +579,139 @@ describe("the app", () => {
     flushSync();
     expect(document.querySelector('[data-screen="library"]')).toBeNull();
     expect(document.querySelector("[data-engine]")?.textContent).toContain("The library file cannot be read. (catalog_unreadable)");
+  });
+});
+
+describe("Packages (UI-SPEC §4, §15)", () => {
+  const nav = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent?.includes(label))!;
+  const line = (name: string) => [...document.querySelectorAll<HTMLElement>('[data-screen="packages"] li[data-pack]')].find((l) => l.querySelector(".name")?.textContent === name)!;
+  const press = (el: ParentNode, label: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label)!.click();
+  const flush = async () => {
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+  };
+  async function openPackages() {
+    await ready();
+    nav("Packages").click();
+    flushSync();
+    await flush();
+  }
+
+  it("groups package_overview by publisher, and Browse → opens the Library on that pack", async () => {
+    await openPackages();
+    expect([...document.querySelectorAll('[data-screen="packages"] section[aria-label]')].map((s) => s.getAttribute("aria-label"))).toEqual(["Synty", "Human3", "Asset Store", "Humble"]);
+    expect(line("POLYGON City").textContent).toContain("2 unid");
+    press(line("Forest Pack"), "Browse Forest Pack");
+    await flush();
+    expect(document.querySelector('[data-screen="library"]')).not.toBeNull();
+    expect(net.to("/v1/library/assets").some((s) => s.url.includes("package_id=1"))).toBe(true);
+  });
+
+  it("◉ Stats shows the pack's figures and folders; its switches write the pack's two marks", async () => {
+    await openPackages();
+    press(line("Forest Pack"), "Stats of Forest Pack");
+    await flush();
+    const modal = document.querySelector<HTMLElement>('[data-pack-stats="1"]')!;
+    expect(modal.textContent).toContain("CONTENTS");
+    expect([...modal.querySelectorAll("[data-folder]")].map((f) => f.getAttribute("data-folder"))).toEqual(["Models", "Models/Rocks"]);
+    modal.querySelector<HTMLButtonElement>('[aria-labelledby="pack-pin-1"]')!.click();
+    await flush();
+    expect(net.to("/v1/packages/1/pinned").map((s) => s.body)).toEqual([{ pinned: true }]);
+    expect(modal.querySelector('[aria-labelledby="pack-pin-1"]')!.getAttribute("aria-checked")).toBe("true");
+    modal.querySelector<HTMLButtonElement>('[aria-labelledby="pack-keep-1"]')!.click();
+    await flush();
+    expect(net.to("/v1/packages/1/keep-cached").map((s) => s.body)).toEqual([{ keep: true }]);
+  });
+
+  it("Retarget… asks for the archive, shows the GUID count, and moves nothing until the person says yes", async () => {
+    server.packs[0] = { ...server.packs[0], archive_present: false };
+    await openPackages();
+    // Cancelled: nothing is counted.
+    press(line("Forest Pack"), "Retarget Forest Pack");
+    await flush();
+    expect(net.to("/v1/packages/1/retarget-preview")).toEqual([]);
+    // Refused by the app (no window): said, and nothing else happens.
+    server.pickedFile = { status: 503, json: { error: { code: "unavailable", message: "This app has no window to show that on." } } };
+    press(line("Forest Pack"), "Retarget Forest Pack");
+    await flush();
+    expect(toasts()).toContain("This app has no window to show that on.");
+    services.toasts.clear();
+    // Chosen: the count first, the move only on yes.
+    server.pickedFile = "D:/Moved/Forest Pack.unitypackage";
+    press(line("Forest Pack"), "Retarget Forest Pack");
+    await flush();
+    const question = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].find((d) => d.textContent?.includes("Point the pack at this archive?"));
+    expect(question()!.textContent).toContain("◆ 40 of 42 entries matched by GUID — 2 would not resolve");
+    press(question()!, "Cancel");
+    await flush();
+    expect(net.to("/v1/packages/1/retarget")).toEqual([]);
+    press(line("Forest Pack"), "Retarget Forest Pack");
+    await flush();
+    press(question()!, "Retarget");
+    await flush();
+    expect(net.to("/v1/packages/1/retarget").map((s) => s.body)).toEqual([{ path: "D:/Moved/Forest Pack.unitypackage" }]);
+    expect(toasts()).toContain("Forest Pack now points at D:/Moved/Forest Pack.unitypackage");
+  });
+
+  it("a pack never unpacked whose archive is there offers Extract, a job", async () => {
+    server.packs[1] = { ...server.packs[1], extracted: false };
+    await openPackages();
+    press(line("Medieval Props"), "Extract Medieval Props");
+    await flush();
+    expect(net.to("/v1/packages/unpack").map((s) => s.body)).toEqual([{ package_id: 2 }]);
+    expect(line("Forest Pack").querySelector('button[aria-label^="Extract"]')).toBeNull();
+  });
+});
+
+describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
+  const nav = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent?.includes(label))!;
+  const flush = async () => {
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+  };
+
+  it("Add Unity packages… asks for a folder, looks in it as a job, lists what it found once the job is done, and adds what is ticked", async () => {
+    server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true } : p));
+    await ready();
+    nav("Unity Assets").click();
+    flushSync();
+    await flush();
+    expect([...document.querySelectorAll('[data-screen="unity"] article')].map((a) => a.getAttribute("aria-label"))).toEqual(["Forest Pack"]);
+    server.picked = "D:/Packs";
+    document.querySelector<HTMLButtonElement>('[data-anchor="unity.add"]')!.click();
+    await flush();
+    expect(net.to("/v1/packages/discover").map((s) => s.body)).toEqual([{ path: "D:/Packs" }]);
+    expect(document.querySelector("[data-import-packs]")).toBeNull(); // not before the search is done
+    server.jobs = { active: [], recent: [{ job_id: "d1", kind: "discover", label: "Look for packs in Packs", origin: "user", state: "done", done: 2, total: 2, cancellable: false, changed: 2 }] };
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 5, config_gen: 0, origins: ["user"] });
+    await flush();
+    const dialog = document.querySelector<HTMLElement>("[data-import-packs]")!;
+    expect(dialog.textContent).toContain('Already in the library as "POLYGON City"');
+    const boxes = [...dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(boxes.map((b) => b.checked)).toEqual([true, false]); // the one already in the catalog is left unticked
+    [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Add 1 package")!.click();
+    await flush();
+    expect(net.to("/v1/packages/import").map((s) => s.body)).toEqual([{ path: "D:/Packs", packs: [{ abs_path: "D:/Packs/Trees.unitypackage" }] }]);
+    expect(toasts()).toContain("Added 1 package — each is its own library");
+    expect(document.querySelector("[data-import-packs]")).toBeNull();
+  });
+
+  it("a cancelled folder dialog starts nothing; a refused one says why", async () => {
+    await ready();
+    nav("Unity Assets").click();
+    flushSync();
+    await flush();
+    document.querySelector<HTMLButtonElement>('[data-anchor="unity.add"]')?.click();
+    await flush();
+    expect(net.to("/v1/packages/discover")).toEqual([]);
+    server.picked = { status: 503, json: { error: { code: "unavailable", message: "This app has no window to show that on." } } };
+    [...document.querySelectorAll<HTMLButtonElement>('[data-screen="unity"] button')].find((b) => b.textContent?.includes("Add Unity packages"))!.click();
+    await flush();
+    expect(toasts()).toContain("This app has no window to show that on.");
+    expect(net.to("/v1/packages/discover")).toEqual([]);
   });
 });

@@ -441,6 +441,114 @@ const stats = {
   "stats.insight.action": { proto: statsRow(3, 1, { nth: 2 }, " > span"), compare: ["type"] },
 };
 
+// ---- the last screens (plan P7 Screens B) ----
+
+// Packages, as the prototype opens it: a card per publisher (a raised head — ▤, the name, how many
+// assets — over a line per pack: name, the amber `N unid` pill when there are any, the count,
+// ◉ Stats, Browse →). The first card carries the positions; the second proves the rhythm; the
+// first pill is POLYGON City's, in the third card.
+const PACKAGES = '[data-screen-label="Packages"]';
+const PACKAGES_LINE = "Everything you own, by publisher → pack. Browse a pack to see just its contents.";
+const inPackages = (text, up = 0) => ({ text, within: PACKAGES, ...(up ? { up } : {}) });
+const packages = {
+  ...head(PACKAGES, "Packages", PACKAGES_LINE),
+  "packages.list": { proto: { css: `${PACKAGES} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "packages.group": { proto: inPackages("Synty", 3), compare: ["box", "pos", "fill", "edge"] },
+  "packages.group.head": { proto: inPackages("Synty", 2), compare: ["box", "pos", "fill", "space"] },
+  "packages.group.mark": { proto: { ...inPackages("Synty", 2), child: 0 }, compare: ["pos", "color"] },
+  "packages.group.name": { proto: inPackages("Synty"), compare: ["type", "color"] },
+  "packages.group.count": { proto: { ...inPackages("Synty", 2), child: 2 }, compare: ["type", "color"] },
+  "packages.group.second": { proto: inPackages("Human3", 3), compare: ["box", "pos"] },
+  "packages.pack": { proto: inPackages("Forest Pack", 2), compare: ["box", "pos", "space"] },
+  "packages.pack.name": { proto: inPackages("Forest Pack"), compare: ["type", "color"] },
+  "packages.pack.count": { proto: { ...inPackages("Forest Pack", 2), child: 1 }, compare: ["type", "color"] },
+  "packages.pack.stats": { proto: inPackages("◉ Stats"), compare: ["pos", ...control] },
+  "packages.pack.browse": { proto: inPackages("Browse →"), compare: ["pos", ...control] },
+  "packages.unid": { proto: inPackages("unid"), compare: ["box", "type", "color", "edge", "space"] },
+};
+
+// Unity Assets, as the prototype opens it: the head with its one call to action, then a card per
+// .unitypackage that is its own library (mark, name, publisher, kind pill, archive path, figures,
+// ↻ Sync, Open →). The first card carries the positions; the second proves the grid.
+const UNITY = '[data-screen-label="Unity Assets"]';
+const UNITY_LINE = ".unitypackage archives, indexed in place — nothing is unpacked until you preview or pull a file. Each package is its own library.";
+const inUnity = (text, up = 0) => ({ text, within: UNITY, ...(up ? { up } : {}) });
+const unity = {
+  ...head(UNITY, "Unity Assets", UNITY_LINE, 2),
+  "unity.add": { proto: inUnity("Add Unity packages…"), compare: ["pos", ...control] },
+  "unity.grid": { proto: { css: `${UNITY} > div:nth-child(2) > div` }, compare: ["pos", "space"] },
+  "unity.card": { proto: inUnity("POLYGON - City Pack", 4), compare: ["box", "pos", "fill", "edge", "space"] },
+  "unity.card.second": { proto: inUnity("GDC Game Audio Bundle", 4), compare: ["box", "pos"] },
+  "unity.card.mark": { proto: { ...inUnity("POLYGON - City Pack", 3), child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "unity.card.name": { proto: inUnity("POLYGON - City Pack"), compare: ["type", "color"] },
+  "unity.card.meta": { proto: inUnity("Synty Studios · v1.14"), compare: ["type", "color"] },
+  "unity.card.kind": { proto: inUnity("3D Models", 1), compare: ["type", "color", "edge", "space"] },
+  "unity.card.path": { proto: inUnity("Asset Store-5.x/Synty Studios/POLYGON City Pack.unitypackage"), compare: ["type", "color"] },
+  "unity.card.stats": { proto: inUnity("1240 assets · 412.0 MB"), compare: ["type", "color"] },
+  "unity.sync": { proto: inUnity("↻ Sync"), compare: ["pos", ...control] },
+  "unity.open": { proto: inUnity("Open →"), compare: ["pos", ...control] },
+};
+
+// Traits, as the prototype opens it: NEW TRAIT (name, applies-to pills, ⚙ advanced, + Add trait),
+// the three trait cards (hero-prop and loopable teaching, trim-sheet paused), and PROMOTE EXISTING
+// TAGS. The first card carries the positions; the second proves the grid.
+const TRAITS = '[data-screen-label="Trait library"]';
+const TRAITS_LINE = "Your own tagging vocabulary. Traits marked ✦ teaching are fed to the identifier — future scans tag with your words, not just its own.";
+const inTraits = (text, up = 0) => ({ text, within: TRAITS, ...(up ? { up } : {}) });
+const traits = {
+  ...head(TRAITS, "Trait Library", TRAITS_LINE),
+  "traits.body": { proto: { css: `${TRAITS} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "traits.new": { proto: inTraits("NEW TRAIT", 1), compare: ["box", "pos", "fill", "edge", "space"] },
+  "traits.new.heading": { proto: inTraits("NEW TRAIT"), compare: ["type", "color"] },
+  "traits.name": { proto: { placeholder: "trait name — e.g. hero-prop" }, compare: ["pos", ...control] },
+  "traits.scope.label": { proto: inTraits("applies to"), compare: ["type", "color"] },
+  "traits.scope.on": { proto: inTraits("any", 1), compare: ["pos", ...control] },
+  "traits.scope": { proto: inTraits("model", 1), compare: control },
+  "traits.advanced": { proto: inTraits("⚙ advanced"), compare: ["pos", ...control] },
+  "traits.add": { proto: inTraits("+ Add trait"), compare: ["pos", ...control] },
+  "traits.grid": { proto: { css: `${TRAITS} > div:nth-child(2) > div:nth-child(2)` }, compare: ["pos", "space"] },
+  "trait": { proto: inTraits("hero-prop", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "trait.second": { proto: inTraits("loopable", 3), compare: ["box", "pos"] },
+  "trait.chip": { proto: inTraits("hero-prop", 1), compare: ["pos", ...control] },
+  "trait.scope": { proto: inTraits("models only"), compare: ["type", "color"] },
+  "trait.count": { proto: inTraits("0 tagged"), compare: ["type", "color"] },
+  "trait.usage": { proto: inTraits("Set-dressing props important enough for close-ups — higher poly budget is fine."), compare: ["type", "color"] },
+  "trait.teach": { proto: inTraits("✦ teaching identifier", 1), compare: ["pos", ...control] },
+  "trait.paused": { proto: inTraits("⏸ paused", 1), compare: control },
+  "trait.find": { proto: inTraits("⌕ find tagged"), compare: ["pos", ...control] },
+  "trait.style": { proto: inTraits("✎ style"), compare: ["pos", ...control] },
+  "trait.delete": { proto: inTraits("✕"), compare: ["pos", "type", "color"] },
+  "traits.promote": { proto: inTraits("✦ PROMOTE EXISTING TAGS", 1), compare: ["box", "pos", "fill", "edge", "space"] },
+  "traits.promote.heading": { proto: inTraits("✦ PROMOTE EXISTING TAGS"), compare: ["type", "color"] },
+  "traits.promote.line": { proto: inTraits("Tags already on your assets — your manual ones and the identifier's frequent picks. Promote one to make it a first-class trait with a color, icon, and usage note."), compare: ["type", "color"] },
+  "traits.promote.tag": { proto: inTraits("rock · 3", 1), compare: ["pos", ...control] },
+};
+
+// Settings, at the top of its scroll: the head, the 760 px column, WATCHED SOURCES with its rows
+// (dot, name, path, meta, the exclusions chip, the watch switch), and where the next card starts.
+// The first row carries the positions; its chip is the cache's ("1 excluded"), so the chip's look
+// is measured on the second row's ("exclusions").
+const SETTINGS = '[data-screen-label="Settings"]';
+const SETTINGS_LINE = "Sources, the identify profile matched to your hardware, storage caps, and the live engine bridge.";
+const inSettings = (text, up = 0) => ({ text, within: SETTINGS, ...(up ? { up } : {}) });
+const firstSource = (up, extra = {}) => ({ ...inSettings("Unity Asset Store cache", up), ...extra });
+const settings = {
+  ...head(SETTINGS, "Settings", SETTINGS_LINE),
+  "settings.body": { proto: { css: `${SETTINGS} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "settings.card": { proto: inSettings("WATCHED SOURCES", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "settings.card.heading": { proto: inSettings("WATCHED SOURCES"), compare: ["pos", "type", "color"] },
+  "settings.add": { proto: inSettings("+ Add source"), compare: ["pos", ...control] },
+  "settings.source": { proto: firstSource(4), compare: ["box", "pos", "fill", "edge"] },
+  "settings.source.main": { proto: firstSource(3), compare: ["space"] },
+  "settings.source.dot": { proto: firstSource(3, { child: 0 }), compare: ["box", "pos"] },
+  "settings.source.name": { proto: inSettings("Unity Asset Store cache"), compare: ["pos", "type", "color"] },
+  "settings.source.path": { proto: inSettings("C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x"), compare: ["type", "color"] },
+  "settings.source.meta": { proto: inSettings("3 packs · auto-detected"), compare: ["type", "color"] },
+  "settings.source.excludes": { proto: { css: `${SETTINGS} [title="Per-source blacklist"]`, nth: 1 }, compare: control },
+  "settings.source.switch": { proto: firstSource(3, { child: 4 }), compare: ["box", "pos", "fill"] },
+  "settings.card.second": { proto: inSettings("IDENTIFY PROFILE", 1), compare: ["pos"] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -464,4 +572,8 @@ export const ANCHORS = {
   identify,
   duplicates,
   stats,
+  packages,
+  unity,
+  traits,
+  settings,
 };

@@ -22,6 +22,7 @@
     size = "md",
     mono = false,
     fill = false,
+    recessed = false,
     id,
     ...rest
   }: Omit<HTMLInputAttributes, "size"> & {
@@ -31,6 +32,8 @@
     size?: "sm" | "md" | "bar" | "dense" | "head";
     mono?: boolean;
     fill?: boolean;
+    /** On a card rather than a screen's head: the field is the recess colour (Traits' NEW TRAIT). */
+    recessed?: boolean;
   } = $props();
 
   const uid = $props.id();
@@ -39,7 +42,7 @@
 
 <span class="field" class:fill>
   <label for={inputId} class:visually-hidden={hideLabel}>{label}</label>
-  <input id={inputId} class="input {size}" class:mono type="text" bind:value {...rest} />
+  <input id={inputId} class="input {size}" class:mono class:recessed type="text" bind:value {...rest} />
 </span>
 
 <style>
@@ -108,6 +111,10 @@
     border-color: var(--ls-border-strong);
     border-radius: var(--r-6);
     font-size: var(--fs-12);
+  }
+
+  .recessed {
+    background: var(--ls-bg);
   }
 
   .mono {

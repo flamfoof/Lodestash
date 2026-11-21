@@ -61,11 +61,11 @@ describe("DuplicatesScreen", () => {
     expect(labels).toEqual([
       ["Keep both", 0, false],
       ["Merge tags", 0, false],
-      ["Move duplicate to Trash", 0, false],
+      ["Remove duplicate", 0, false],
     ]);
     button(cards()[0], "Keep both").click();
     button(cards()[0], "Merge tags").click();
-    button(cards()[0], "Move duplicate to Trash").click();
+    button(cards()[0], "Remove duplicate").click();
     expect([onkeep, onmerge, ontrash].map((f) => f.mock.calls.map(([g]) => (g as { key: string }).key))).toEqual([["p1"], ["p1"], ["p1"]]);
   });
 
@@ -77,7 +77,7 @@ describe("DuplicatesScreen", () => {
     keep.click();
     expect(onkeep).not.toHaveBeenCalled();
     // The other two decisions are untouched by it.
-    expect([button(cards()[0], "Merge tags").disabled, button(cards()[0], "Move duplicate to Trash").disabled]).toEqual([false, false]);
+    expect([button(cards()[0], "Merge tags").disabled, button(cards()[0], "Remove duplicate").disabled]).toEqual([false, false]);
   });
 
   it("with nothing blocked no reason line is drawn at all", () => {
@@ -88,7 +88,7 @@ describe("DuplicatesScreen", () => {
   it("a group of three counts its duplicates, and every decision waits while one is under way", () => {
     const three = group([keeper, dupe, third]);
     render({ groups: [three], busy: [groupId(three)] });
-    expect(button(cards()[0], "Move 2 duplicates to Trash").disabled).toBe(true);
+    expect(button(cards()[0], "Remove 2 duplicates").disabled).toBe(true);
     expect([button(cards()[0], "Keep both").disabled, button(cards()[0], "Merge tags").disabled]).toEqual([true, true]);
     expect(cards()[0].getAttribute("aria-label")).toBe("Rock_Mossy_03 and 2 duplicates");
   });
@@ -119,7 +119,7 @@ describe("DuplicatesScreen", () => {
 });
 
 describe("what a decision acts on (duplicates.ts)", () => {
-  it("Move duplicate to Trash removes every member but the keeper", () => {
+  it("Remove duplicate removes every member but the keeper", () => {
     expect(duplicatesOf(group([keeper, dupe, third])).map((a) => a.name)).toEqual(["Rock_Mossy_L", "Fern_Cluster_01"]);
   });
 

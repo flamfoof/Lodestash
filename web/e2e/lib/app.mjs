@@ -40,10 +40,11 @@ const WHY = {
   device: "the engine's inference device is the CPU (models_status.device: the only one this build uses), so the chip reads \"local · CPU\" where the prototype's reads \"local · RTX 4070\" — narrower, and the search well takes the room",
   importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
   wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
-  keepBoth:
-    "the engine in this tree has no dismiss_duplicate_group, so Keep both is disabled and its reason is written under the buttons — one more line in the group's card. When the operation is in generated.ts the line goes, and this entry fails the gate until it is removed",
+  publisher:
+    "the fixture catalog's packs carry no publisher (fixture-catalog.rs registers each with none), so package_overview names every one 'Unknown publisher' and the eight are one card; the prototype groups them under four. The first card is taller, and there is no second",
+  sources: "the fixture catalog has four libraries (Synty, Human3, Asset Store, Humble), the prototype's Settings three sources: one more 52 px row and its 8 px gap, so the card is 60 px taller and the next one starts that much lower",
   inPack:
-    "the fixture catalog has no asset with a file of its own — all 19 are pack members, extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7)",
+    "the prototype's 19, which every state is measured on, are all pack members — extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7). The files of their own are a second fixture (--loose-files), where Delete is driven into the bin",
 };
 
 const CHIP = ["w", "color", "background", "borderColor"];
@@ -92,8 +93,13 @@ const REAL_DATA = {
   "quicklook+image": {
     "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats} (for an image: Channels and Color space); ${WHY.tagOrder}` },
   },
-  duplicates: {
-    "duplicates.group": { ignore: ["h"], why: WHY.keepBoth },
+  settings: {
+    "settings.card": { ignore: ["h"], why: WHY.sources },
+    "settings.card.second": { ignore: ["y"], why: WHY.sources },
+  },
+  packages: {
+    "packages.group": { ignore: ["h"], why: WHY.publisher },
+    "packages.group.second": { absent: true, why: WHY.publisher },
   },
   trash: {
     "trash.delete": { absent: true, why: WHY.inPack },
@@ -103,7 +109,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages", "unity", "traits", "settings"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -303,6 +309,8 @@ export async function runApp({ ROOT, WEB }) {
       browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
       context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
       page = await context.newPage();
+      // A step that waits on the page fails in 6 s, naming what it waited for, inside its check's budget.
+      page.setDefaultTimeout(6000);
       // Watched, not answered: the app itself must refuse to act on this machine's desktop.
       page.on("response", (r) => {
         const pathname = new URL(r.url()).pathname;
@@ -342,7 +350,7 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   /** The preferences a new profile starts with — what `fresh` puts back. */
-  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 };
+  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300, page_size: 100 };
 
   /**
    * The Library as a person finds it on opening the app: no filter, nothing selected, nothing
@@ -350,6 +358,12 @@ export async function runApp({ ROOT, WEB }) {
    * to keep, so they are put back there — emptying browser storage no longer resets them.
    */
   async function fresh() {
+    // Leave the page first: a view change it made in its last 400 ms is still to be written, and a
+    // write landing after the reset below would bring that view back. Leaving kills the timer; the
+    // pause lets a write already sent arrive before the reset.
+    await page.evaluate(() => localStorage.clear()).catch(() => {});
+    await page.goto("about:blank");
+    await new Promise((r) => setTimeout(r, 600));
     await api("PUT", "/v1/ui-prefs", DEFAULT_PREFS);
     await api("DELETE", "/v1/stage");
     // Collections the checks made: only the fixture's two are a new profile's.
@@ -359,11 +373,36 @@ export async function runApp({ ROOT, WEB }) {
     }
     const starred = (await api("GET", "/v1/library/assets?favorites=true&limit=500")).assets.map((a) => a.id);
     if (starred.length) await api("POST", "/v1/assets/favorite", { asset_ids: starred, on: false });
+    // Traits a check made, taught or restyled; mapping libraries a check made.
+    const FIXTURE_TRAITS = { "hero-prop": ["#ffd98a", "★"], loopable: ["--ls-type-sound", "∞"], "trim-sheet": ["--ls-type-image", "▦"] };
+    for (const t of (await api("GET", "/v1/traits")).traits) {
+      const style = FIXTURE_TRAITS[t.name];
+      if (!style) await api("POST", `/v1/traits/${t.id}/demote`, {});
+      else if (t.teach || t.color !== style[0] || t.icon !== style[1]) await api("PUT", `/v1/traits/${t.id}`, { teach: false, color: style[0], icon: style[1] });
+    }
+    for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate")) await api("DELETE", `/v1/taxonomies/${t.id}`);    // A source a check paused; Settings' confirm-before-Remove, which a check turns off and on.
+    for (const s of (await api("GET", "/v1/sources")).sources) if (!s.watch_enabled) await api("PUT", `/v1/sources/${s.id}/watch`, { watch: true });
+    const kept = await api("GET", "/v1/settings");
+    if (!kept.confirm_before_trash) {
+      const { api_key_configured: _read, ...write } = kept;
+      await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true });
+    }    // Duplicate groups a check kept.
+    for (const kind of ["exact", "near"]) for (const g of (await api("GET", `/v1/duplicates?kind=${kind}&dismissed=only`)).groups) await api("POST", "/v1/duplicates/restore", { kind: g.kind ?? kind, key: g.key });
+    // Packs a check pinned or kept: a new profile has neither.
+    for (const p of (await api("GET", "/v1/packages/overview")).packages) {
+      if (p.pinned) await api("PUT", `/v1/packages/${p.id}/pinned`, { pinned: false });
+      if (p.keep_cached) await api("PUT", `/v1/packages/${p.id}/keep-cached`, { keep: false });
+    }
     const removed = (await api("GET", "/v1/library/assets?trash=true&limit=500")).assets.map((a) => a.id);
     if (removed.length) await api("POST", "/v1/assets/restore", { asset_ids: removed });
-    await page.evaluate(() => localStorage.clear());
     await page.goto(`${origin}/`, { waitUntil: "load" });
-    await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 4000 });
+    try {
+      await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 6000 });
+    } catch {
+      // Say what the window shows instead of the Library's first card.
+      const seen = await page.evaluate(() => ({ screen: document.querySelector("[data-screen]")?.getAttribute("data-screen"), busy: !!document.querySelector('[aria-busy="true"]'), engine: document.querySelector("[data-engine]")?.getAttribute("data-engine"), list: !!document.querySelector('[data-anchor="list"]'), text: document.body.innerText.slice(0, 160) }));
+      throw new Error(`the Library's first card did not appear after a reload: ${JSON.stringify(seen)}`);
+    }
     await settled();
   }
 
@@ -483,7 +522,69 @@ export async function runApp({ ROOT, WEB }) {
         await page.locator(q("collection.second")).waitFor({ timeout: 4000 });
       },
     },
+    // ---- the last screens (plan P7 Screens B) ----
+    {
+      state: "packages",
+      reach: async () => {
+        await goTo("Packages");
+        await page.locator(q("packages.pack.browse")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      // As a person gets there: two packs added to the library from Packages' ◉ Stats, then the
+      // screen. A pack of models and one of sounds, as the prototype's two cards are.
+      state: "unity",
+      reach: async () => {
+        for (const name of ["Forest Pack", "RPG SFX"]) await addToLibrary(name);
+        await goTo("Unity Assets", "unity");
+        await page.locator(q("unity.card.second")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      // The prototype teaches hero-prop and loopable; the fixture's three start paused, so they are
+      // taught first by their own toggles, as a person would.
+      state: "traits",
+      reach: async () => {
+        await goTo("Traits");
+        for (const name of ["hero-prop", "loopable"]) {
+          await afterFeedOf(() => page.getByRole("button", { name: `Teach the identifier ${name}` }).click());
+          await page.locator(`[data-screen="traits"] article[aria-label="${name}"]`).getByText("✦ teaching identifier").waitFor({ timeout: 4000 });
+        }
+        await page.locator(q("traits.promote.tag")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "settings",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator(q("settings.source.switch")).waitFor({ timeout: 4000 });
+        await page.locator(q("settings.card.second")).waitFor({ timeout: 4000 });
+      },
+    },
   ];
+
+  /** Packages → ◉ Stats → Add to Library, for one pack; resolves once the feed has announced it. */
+  async function addToLibrary(name) {
+    await goTo("Packages");
+    await page.getByRole("button", { name: `Stats of ${name}` }).click();
+    const toggle = page.getByRole("dialog").getByRole("switch", { name: "Add to Library" });
+    await afterFeedOf(() => toggle.click());
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached", timeout: 4000 });
+  }
+
+  /** `afterFeed`, for the states (it is declared with the behaviours, below). */
+  async function afterFeedOf(act) {
+    const before = feed.gen;
+    await act();
+    return announced(before);
+  }
+
+  /** The feed's next catalog generation after `before` — or a failure that says the write was not announced. */
+  function announced(before) {
+    return Promise.race([feed.past(before), new Promise((_, reject) => setTimeout(() => reject(new Error(`no change event announced a catalog generation past ${before} within 6 s`)), 6000))]);
+  }
 
   /** ★ on a card, pressed; resolves once the change feed has announced it. */
   async function star(name, label = "Add to Favorites") {
@@ -496,9 +597,9 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   /** A sidebar destination, pressed. */
-  async function goTo(label) {
+  async function goTo(label, screen = label.toLowerCase()) {
     await page.locator('nav[aria-label="Main"] button', { hasText: label }).click();
-    await page.locator(`[data-screen="${label.toLowerCase()}"]`).waitFor({ timeout: 4000 });
+    await page.locator(`[data-screen="${screen}"]`).waitFor({ timeout: 4000 });
     await page.mouse.move(0, 0);
   }
 
@@ -605,7 +706,7 @@ export async function runApp({ ROOT, WEB }) {
   async function afterFeed(act) {
     const before = feed.gen;
     await act();
-    return feed.past(before);
+    return announced(before);
   }
 
   const count = () => text(q("library.toolbar.count"));
@@ -720,17 +821,16 @@ export async function runApp({ ROOT, WEB }) {
     return "favourited and unfavourited from outside the page; the card followed both";
   });
 
-  await behaviour("an action the API cannot carry out is disabled, with its reason", async () => {
+  await behaviour("an action the app cannot carry out yet is disabled, with its reason", async () => {
     await card("Beaver_LowPoly").locator(".open").click({ button: "right" });
-    const item = page.getByRole("menuitem", { name: /Import into MyRPG/ });
+    const item = page.getByRole("menuitem", { name: /Find similar/ });
     await item.waitFor({ timeout: 4000 });
-    if ((await item.getAttribute("aria-disabled")) !== "true" && !(await item.isDisabled())) throw new Error("Import is offered though the window could not say what it did");
+    if ((await item.getAttribute("aria-disabled")) !== "true" && !(await item.isDisabled())) throw new Error("Find similar is offered though its panel is not rebuilt");
     const why = await item.getAttribute("title");
-    if (!why || !/not typed/.test(why)) throw new Error(`Import is disabled without its reason (title: ${why})`);
+    if (!why || !/not rebuilt/.test(why)) throw new Error(`Find similar is disabled without its reason (title: ${why})`);
     await page.keyboard.press("Escape");
-    return "Import…: disabled, says why";
+    return "Find similar: disabled, says why";
   });
-
   // ---- the frame (plan P7 Screens A, item 0) ----
 
   const trayCount = () => text(q("staging.count"));
@@ -756,17 +856,18 @@ export async function runApp({ ROOT, WEB }) {
     return "3 staged, 1 unstaged from its card, the rest cleared";
   });
 
-  await behaviour("view preferences are the engine's: sort, layout and the inspector's width survive a reload with browser storage emptied", async () => {
+  await behaviour("view preferences are the engine's: sort, layout, the inspector's width and the page size survive a reload with browser storage emptied", async () => {
     await card("Beaver_LowPoly").locator(".open").click();
     const handle = page.getByRole("separator", { name: "Inspector width" });
     await handle.focus();
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
     await page.locator(q("library.sort")).selectOption("name");
+    await page.locator("[data-pager-size]").selectOption("75");
     await page.getByRole("button", { name: "List view" }).click();
     await page.locator(q("list")).waitFor({ timeout: 4000 });
     // The write is debounced; the engine has it once it answers these values.
-    const want = { sort: "name", grid_size: "cozy", layout: "list", inspector_width: 332 };
+    const want = { sort: "name", grid_size: "cozy", layout: "list", inspector_width: 332, page_size: 75 };
     const stored = async () => JSON.stringify(await api("GET", "/v1/ui-prefs"), Object.keys(want).sort());
     for (let i = 0; i < 40 && (await stored()) !== JSON.stringify(want, Object.keys(want).sort()); i++) await page.waitForTimeout(100);
     if ((await stored()) !== JSON.stringify(want, Object.keys(want).sort())) throw new Error(`the engine stored ${await stored()}`);
@@ -778,13 +879,14 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator(q("list")).waitFor({ timeout: 4000 });
     await settled();
     if ((await page.locator(q("library.sort")).inputValue()) !== "name") throw new Error("the sort was not restored");
+    if ((await page.locator("[data-pager-size]").inputValue()) !== "75") throw new Error("the page size was not restored");
     const order = await names();
     if (order.join() !== [...order].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).join()) throw new Error(`restored as "name" but listed ${order.slice(0, 4)}…`);
     await card("Beaver_LowPoly").locator(".open").click();
     await page.locator(q("inspector")).waitFor({ timeout: 4000 });
     const width = await page.locator(q("inspector")).evaluate((el) => el.getBoundingClientRect().width);
     if (Math.abs(width - 333) > 1) throw new Error(`the inspector reopened ${width} px wide, not the 332 px (+ its hairline) it was left at`);
-    return "sort name · list · inspector 332 px, restored from the engine";
+    return "sort name · list · inspector 332 px · 75 per page, restored from the engine";
   });
 
   await behaviour("jobs: Identify on an asset starts a job, the tray shows it, and it ends there", async () => {
@@ -839,6 +941,15 @@ export async function runApp({ ROOT, WEB }) {
     await switcher.locator("[data-project]").nth(1).waitFor({ timeout: 4000 });
     const rows = await switcher.locator("[data-project]").evaluateAll((els) => els.map((el) => `${el.querySelector(".title").textContent}${el.getAttribute("aria-current") ? " ✓" : ""}`));
     if (rows.join() !== "Platformer ✓,MyRPG") throw new Error(`the switcher lists ${rows}`);
+    // Each row counts its own tray and what was imported into it, as list_projects answers.
+    const wire = (await api("GET", "/v1/projects")).projects;
+    for (const p of wire) {
+      const row = switcher.locator(`[data-project="${p.id}"]`);
+      const staged = await row.locator("[data-staged]").count() ? (await row.locator("[data-staged]").textContent()).trim() : null;
+      const imported = (await row.locator("[data-imported]").textContent()).trim();
+      if (staged !== (p.staged ? `${p.staged} staged` : null) || imported !== `${p.imported} imported`) throw new Error(`${p.name} reads ${staged ?? "no staged badge"} / ${imported}; list_projects answers ${p.staged} / ${p.imported}`);
+    }
+    if (wire.find((p) => p.name === "MyRPG")?.staged !== 1) throw new Error("list_projects does not count MyRPG's one pick");
     await page.keyboard.press("Escape");
     await switcher.waitFor({ state: "detached", timeout: 4000 });
     if (!(await chip.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to the chip");
@@ -963,7 +1074,7 @@ export async function runApp({ ROOT, WEB }) {
     await notice.waitFor({ timeout: 4000 });
     const said = (await notice.textContent()).replace(/\s+/g, " ").trim();
     const perStage = wire.stage_failures.reduce((n, c) => n + c.count, 0);
-    if (!said.startsWith(`! ${wire.failed_assets} assets could not be fully appraised`) || !said.includes(`Visual search ${perStage}`)) throw new Error(`the notice reads "${said}"; the engine says ${wire.failed_assets} assets, ${JSON.stringify(wire.stage_failures)}`);
+    if (!said.startsWith(`! ${wire.failed_assets} ${wire.failed_assets === 1 ? "asset" : "assets"} could not be fully appraised`) || !said.includes(`Visual search ${perStage}`)) throw new Error(`the notice reads "${said}"; the engine says ${wire.failed_assets} assets, ${JSON.stringify(wire.stage_failures)}`);
     // One of them, in its inspector: a line per failed stage, with the engine's reason.
     const first = (await api("GET", "/v1/identify/failures")).failures[0];
     const detail = await api("GET", `/v1/assets/${first.asset_id}/detail`);
@@ -1020,7 +1131,7 @@ export async function runApp({ ROOT, WEB }) {
 
   // ---- Duplicates (plan P7 Screens A, item 5; UI-SPEC §5) ----
 
-  await behaviour("duplicates: the group names its keeper; Merge tags answers; Move duplicate to Trash — by keyboard — asks, removes the duplicate alone, and Undo brings the group back", async () => {
+  await behaviour("duplicates: the group names its keeper; Merge tags answers; Remove duplicate — by keyboard — asks, removes the duplicate alone, and Undo brings the group back", async () => {
     await goTo("Duplicates");
     const group = page.locator('[data-screen="duplicates"] article[data-group]').first();
     await group.waitFor({ timeout: 4000 });
@@ -1030,12 +1141,8 @@ export async function runApp({ ROOT, WEB }) {
     const drawn = await group.locator("figure").evaluateAll((els) => els.map((el) => `${el.querySelector(".name").textContent}${el.querySelector(".ribbon") ? " ★" : ""}`));
     if (drawn.join() !== `${keeper} ★,${dupe}`) throw new Error(`the group draws ${drawn}; the engine's keeper is ${keeper}`);
     if ((await group.locator(".reason").textContent()).trim() !== wire.reason) throw new Error("the reason line is not the engine's");
-    // Keep both: offered only if the engine can record it; otherwise disabled, its reason in words.
-    const keep = group.getByRole("button", { name: "Keep both" });
-    if (await keep.isDisabled()) {
-      const why = await keep.getAttribute("title");
-      if (!why || !(await group.textContent()).includes(why)) throw new Error(`Keep both is disabled without its reason in words (title: ${why})`);
-    }
+    // Keep both is offered now that the engine records it.
+    if (await group.getByRole("button", { name: "Keep both" }).isDisabled()) throw new Error("Keep both is disabled though dismiss_duplicate_group exists");
     // Merge tags is answered either way: tags written to the keeper, or "nothing to merge".
     const before = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
     await group.getByRole("button", { name: "Merge tags" }).click();
@@ -1044,8 +1151,8 @@ export async function runApp({ ROOT, WEB }) {
     const said = (await merged.first().textContent()).trim();
     const after = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
     if (/^Merged/.test(said) ? after <= before : after !== before) throw new Error(`"${said}", but the keeper went from ${before} to ${after} tags`);
-    // Move duplicate to Trash, by keyboard: the question, then only the duplicate leaves.
-    await group.getByRole("button", { name: "Move duplicate to Trash" }).focus();
+    // Remove duplicate, by keyboard: the question, then only the duplicate leaves.
+    await group.getByRole("button", { name: "Remove duplicate" }).focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Remove the duplicate from the library?" });
     await dialog.waitFor({ timeout: 4000 });
@@ -1057,6 +1164,13 @@ export async function runApp({ ROOT, WEB }) {
     if (await badge("Duplicates")) throw new Error("the Duplicates row still shows a count");
     const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: `Removed ${dupe}` });
     await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await page.locator('[data-screen="duplicates"] article[data-group]').first().waitFor({ timeout: 4000 });
+    // Keep both: the group is remembered as reviewed and leaves; Undo lists it again.
+    await afterFeed(() => page.locator('[data-screen="duplicates"] article[data-group]').first().getByRole("button", { name: "Keep both" }).click());
+    await until("the kept group has left", () => document.querySelector('[data-screen="duplicates"]')?.textContent?.includes("No duplicates left to review."));
+    if ((await api("GET", "/v1/duplicates")).groups.length) throw new Error("the engine still lists the kept group");
+    const kept = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Kept both" });
+    await afterFeed(() => kept.getByRole("button", { name: "Undo" }).click());
     await page.locator('[data-screen="duplicates"] article[data-group]').first().waitFor({ timeout: 4000 });
     return `${keeper} ★ + ${dupe} · "${said.slice(0, 50)}" · removed ${dupe} (asked first) · Undo restored the group`;
   });
@@ -1167,32 +1281,79 @@ export async function runApp({ ROOT, WEB }) {
     return `removed → Trash ("${meta}") → restored with Enter → Library (19)`;
   });
 
-  await behaviour("delete: Delete file… goes through the danger modal into the temp profile's folder bin — or, for a pack member, the row and Shift+Delete say why not", async () => {
-    const all = (await api("GET", "/v1/library/assets?limit=500")).assets;
-    const loose = all.find((a) => !a.delete_blocked);
-    if (!loose) {
-      // The fixture's limit (WHY.inPack): no asset can be deleted, so the refusal is what is shown.
-      await removeFromLibrary("Cart_Wooden");
-      await goTo("Trash");
-      const row = trashRow("Cart_Wooden");
-      await row.waitFor({ timeout: 4000 });
-      if (await row.getByRole("button", { name: /Delete file/ }).count()) throw new Error("Delete file… is offered for an asset the engine says it would refuse");
-      const note = row.locator("[data-delete-blocked]");
-      const [said, why] = [(await note.textContent()).trim(), await note.getAttribute("title")];
-      if (!/no file of its own/.test(said) || !/inside a package/.test(why ?? "")) throw new Error(`the row says "${said}" (title: ${why})`);
-      // Shift+Delete on a Library selection asks for the same Delete: it says why, and opens no modal.
-      await goTo("Library");
-      await card("Beaver_LowPoly").locator(".open").click();
-      await page.keyboard.press("Shift+Delete");
-      const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Beaver_LowPoly cannot be deleted" });
-      await toast.waitFor({ timeout: 4000 });
-      if (await page.locator("[data-delete-dialog]").count()) throw new Error("the danger modal opened for a file that cannot be deleted");
-      if ((await api("GET", "/v1/library/assets?limit=500")).assets.length !== 18) throw new Error("something left the library besides the asset removed");
-      return `NOT DRIVEN INTO THE BIN — ${WHY.inPack}. Shown instead: "${said}"; Shift+Delete: "${(await toast.textContent()).trim().slice(0, 60)}…". The modal and the outcomes run on a scripted engine (App.test.ts)`;
+  await behaviour("delete: for a pack member — every one of the prototype's 19 — the Trash row and Shift+Delete say why there is no Delete file…", async () => {
+    await removeFromLibrary("Cart_Wooden");
+    await goTo("Trash");
+    const row = trashRow("Cart_Wooden");
+    await row.waitFor({ timeout: 4000 });
+    if (await row.getByRole("button", { name: /Delete file/ }).count()) throw new Error("Delete file… is offered for an asset the engine says it would refuse");
+    const note = row.locator("[data-delete-blocked]");
+    const [said, why] = [(await note.textContent()).trim(), await note.getAttribute("title")];
+    if (!/no file of its own/.test(said) || !/inside a package/.test(why ?? "")) throw new Error(`the row says "${said}" (title: ${why})`);
+    // Shift+Delete on a Library selection asks for the same Delete: it says why, and opens no modal.
+    await goTo("Library");
+    await card("Beaver_LowPoly").locator(".open").click();
+    await page.keyboard.press("Shift+Delete");
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Beaver_LowPoly cannot be deleted" });
+    await toast.waitFor({ timeout: 4000 });
+    if (await page.locator("[data-delete-dialog]").count()) throw new Error("the danger modal opened for a file that cannot be deleted");
+    if ((await api("GET", "/v1/library/assets?limit=500")).assets.length !== 18) throw new Error("something left the library besides the asset removed");
+    return `"${said}"; Shift+Delete: "${(await toast.textContent()).trim().slice(0, 60)}…"`;
+  });
+
+  /**
+   * A second app on a second fixture, built with `--loose-files` (P8 plan, Task 8a): the
+   * prototype's 19 and two assets with files of their own, in a library of their own. Kept apart
+   * so the 19 stay exactly what every contract state measures. While `fn` runs, the page, the
+   * session and the feed the helpers use are this instance's.
+   */
+  async function onLooseFixture(fn) {
+    const dir = path.join(sandbox, "loose");
+    const built = JSON.parse((await run(bin("fixture-catalog"), [dir, "--loose-files"])).trim().split("\n").at(-1));
+    if (!built.loose?.length) throw new Error("fixture-catalog --loose-files printed no loose assets");
+    const env2 = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LODESTASH_")));
+    Object.assign(env2, built.env, { LODESTASH_WEB_DIST: path.join(WEB, "dist"), RUST_LOG: "warn" });
+    for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON"]) {
+      if (!env2[key] || !inside(dir, env2[key])) throw new Error(`${key} (${env2[key]}) is not inside the loose fixture's temp directory — refusing to start the app`);
     }
+    for (const l of built.loose) if (!inside(dir, l.path)) throw new Error(`${l.name}'s file (${l.path}) is not inside the loose fixture's temp directory`);
+    const second = startApp(bin("lodestash-desktop"), env2);
+    const saved = { page, origin, cookie, feed };
+    const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    try {
+      const url = await second.url;
+      page = await ctx.newPage();
+      page.setDefaultTimeout(6000);
+      page.on("response", (r) => {
+        const pathname = new URL(r.url()).pathname;
+        if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
+      });
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("response", (r) => r.status() >= 400 && !expected.some((part) => r.url().includes(part)) && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
+      await page.goto(url, { waitUntil: "load", timeout: 20_000 });
+      origin = new URL(url).origin;
+      cookie = (await ctx.cookies(origin)).map((c) => `${c.name}=${c.value}`).join("; ");
+      feed = await listen(origin, cookie);
+      await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 8000 });
+      await settled();
+      return await fn(dir, built);
+    } finally {
+      feed?.close();
+      ({ page, origin, cookie, feed } = saved);
+      await ctx.close();
+      await Promise.race([second.stop(), new Promise((r) => setTimeout(r, 5000))]);
+      second.kill();
+    }
+  }
+
+  await behaviour("delete: Delete file… goes through the danger modal into the temp profile's folder bin (a second fixture, with files of their own)", () =>
+    onLooseFixture(async (dir) => {
+      const all = (await api("GET", "/v1/library/assets?limit=500")).assets;
+      const loose = all.find((a) => !a.delete_blocked);
+      if (!loose) throw new Error("the loose-files fixture lists no asset with a file of its own — Delete file… cannot be driven into the bin");
     // A file of its own: it may only ever be one inside the gate's temp directory.
     const file = (await api("GET", `/v1/assets/${loose.id}/detail`)).abs_path;
-    if (!file || !inside(sandbox, file)) throw new Error(`${loose.name}'s file (${file}) is not inside the gate's temp directory — refusing to delete it`);
+    if (!file || !inside(dir, file)) throw new Error(`${loose.name}'s file (${file}) is not inside the gate's temp directory — refusing to delete it`);
     await removeFromLibrary(loose.name);
     await goTo("Trash");
     const opener = trashRow(loose.name).getByRole("button", { name: `Delete file… ${loose.name}` });
@@ -1217,12 +1378,359 @@ export async function runApp({ ROOT, WEB }) {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) (e.isDirectory() ? walk(path.join(dir, e.name), out) : out.push(path.join(dir, e.name)));
       return out;
     };
-    const binned = walk(sandbox).filter((f) => path.basename(f) === path.basename(file));
-    if (binned.length !== 1) throw new Error(`expected the file once in the temp profile's folder bin, found ${binned.length}`);
+    // The folder bin keeps a deleted file under a unique prefix: `<uuid>-<name>` (engine `recycle.rs`).
+    const bin = path.join(dir, "config", "recycle-bin");
+    const binned = (fs.existsSync(bin) ? walk(bin) : []).filter((f) => path.basename(f).endsWith(`-${path.basename(file)}`));
+    if (binned.length !== 1) throw new Error(`expected the file once in the temp profile's folder bin (${path.relative(sandbox, bin)}), found ${binned.length}: ${fs.existsSync(bin) ? walk(bin).map((f) => path.basename(f)).join(", ") : "no bin"}`);
     if ((await api("GET", "/v1/library/assets?limit=500")).assets.some((a) => a.id === loose.id)) throw new Error("the deleted asset is back in the library");
     return `${loose.name}: modal (count, Recycle Bin, path) → Esc → confirmed → ${path.relative(sandbox, binned[0])}`;
+    }),
+  );
+
+  // ---- Unity Assets (plan P7 Screens B, item 2; UI-SPEC §0.2, §19) ----
+
+  const unityCard = (name) => page.locator(`[data-screen="unity"] article[aria-label="${name}"]`);
+
+  await behaviour("unity: a card per pack added to the library, as package_overview answers; Open → — by keyboard — is the Library on it; ↻ Sync says in words why it waits; Add Unity packages… asks the desktop for a folder and is refused", async () => {
+    await goTo("Unity Assets", "unity");
+    await page.getByText("No Unity packages imported yet.").waitFor({ timeout: 4000 });
+    await addToLibrary("Forest Pack");
+    await goTo("Unity Assets", "unity");
+    const wire = (await api("GET", "/v1/packages/overview")).packages.filter((p) => p.pinned);
+    await unityCard(wire[0].name).waitFor({ timeout: 4000 });
+    const drawn = await page.locator('[data-screen="unity"] article[aria-label]').evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+    if (drawn.join() !== wire.map((p) => p.name).join()) throw new Error(`the cards are ${drawn}; the pinned packs are ${wire.map((p) => p.name)}`);
+    const figures = (await unityCard(wire[0].name).locator(".figures").textContent()).trim();
+    if (!figures.startsWith(`${wire[0].count} assets · `)) throw new Error(`the card reads "${figures}"; the engine counts ${wire[0].count}`);
+    const sync = unityCard(wire[0].name).getByRole("button", { name: `Sync ${wire[0].name}` });
+    if (await sync.isEnabled()) throw new Error("↻ Sync is offered though no operation re-reads one pack");
+    const why = await sync.getAttribute("title");
+    if (!why || !(await page.locator("[data-sync-blocked]").textContent()).includes(why)) throw new Error(`↻ Sync's reason is not in words (title: ${why})`);
+    // Add Unity packages…: the folder dialog is the desktop's, refused under the gate's profile.
+    expected.push("/v1/system/pick-folder");
+    const asked = fenced.length;
+    await page.locator(q("unity.add")).click();
+    await page.locator("[data-toasts]").getByRole("alert").first().waitFor({ timeout: 4000 });
+    const made = fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join();
+    if (made !== "/v1/system/pick-folder 503") throw new Error(`Add Unity packages… asked the desktop for: ${made}`);
+    if ((await api("GET", "/v1/jobs")).active.some((j) => j.kind === "discover")) throw new Error("a search started without a folder");
+    // Open →, by keyboard: the Library on that pack.
+    await unityCard(wire[0].name).getByRole("button", { name: `Open ${wire[0].name}` }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const want = `${wire[0].count} ${wire[0].count === 1 ? "asset" : "assets"} · ${wire[0].name}`;
+    await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
+    return `empty, then ${drawn.length} card(s) ("${figures}") · ↻ Sync waits: "${why.slice(0, 50)}…" · Add → pick-folder 503 · Open (Enter) → "${want}"`;
   });
 
+  await behaviour("unity: the caches found and the cache libraries' state are the engine's; Sync cache is answered (here: no cache on this profile); Check again — by keyboard — asks the engine to look", async () => {
+    await goTo("Unity Assets", "unity");
+    const box = page.locator("[data-unity-cache]");
+    await box.waitFor({ timeout: 4000 });
+    const candidates = (await api("GET", "/v1/unity-cache/candidates")).candidates;
+    const caches = (await api("GET", "/v1/sources")).sources.filter((s) => s.kind !== "folder");
+    await until("the candidates are read", () => !document.querySelector('[data-unity-cache] [aria-label="Looking for the Asset Store cache"]'));
+    if (candidates.length === 0 && !(await box.textContent()).includes("No Asset Store cache was found")) throw new Error("no candidate, and the card does not say so");
+    const states = await box.locator("[data-cache-state]").evaluateAll((els) => els.map((el) => el.getAttribute("data-cache-state")));
+    if (states.join() !== caches.map((s) => s.state).join()) throw new Error(`the cache libraries read ${states}; the engine says ${caches.map((s) => s.state)}`);
+    // Sync cache: this profile looks nowhere for Unity's cache, and the engine says so.
+    expected.push("/v1/unity-cache/sync");
+    await box.getByRole("button", { name: "↻ Sync cache" }).click();
+    const refused = page.locator("[data-toasts] .msg", { hasText: /cache/ });
+    await refused.first().waitFor({ timeout: 4000 });
+    const said = (await refused.first().textContent()).trim();
+    let check = "";
+    if (caches.length) {
+      await box.getByRole("button", { name: "Check again" }).focus();
+      await page.keyboard.press("Enter");
+      await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Checked where each cache library is" }).waitFor({ timeout: 4000 });
+      check = ` · Check again (Enter) → ${caches.map((s) => `${s.name} ${s.state}`).join(", ")}`;
+    }
+    return `${candidates.length} candidate(s) · Sync cache → "${said.slice(0, 70)}"${check}`;
+  });
+  // ---- Traits (plan P7 Screens B, item 3; UI-SPEC §9) ----
+
+  const traitCard = (name) => page.locator(`[data-screen="traits"] article[aria-label="${name}"]`);
+
+  await behaviour("traits: add a trait by keyboard (its name normalised), a taken name refused where it was typed; teach toggles and is stored; ⌕ find tagged searches the Library; Stats' Trait library insight lands here", async () => {
+    await goTo("Traits");
+    const field = page.locator(q("traits.name"));
+    await field.fill("Gate Trait");
+    await afterFeed(() => field.press("Enter"));
+    await traitCard("gate-trait").waitFor({ timeout: 4000 });
+    const made = (await api("GET", "/v1/traits")).traits.find((t) => t.name === "gate-trait");
+    if (!made || made.scope !== "any") throw new Error(`the engine stored ${JSON.stringify(made)}`);
+    if ((await field.inputValue()) !== "") throw new Error("the field kept the name after the trait was made");
+    // A taken name: the engine's refusal, under the field, not also a toast.
+    expected.push("/v1/traits");
+    await field.fill("gate-trait");
+    await field.press("Enter");
+    const refused = page.locator("#trait-create-error");
+    await refused.waitFor({ timeout: 4000 });
+    const why = (await refused.textContent()).trim();
+    if (await page.locator("[data-toasts]").getByRole("alert").count()) throw new Error("the refused name is also a toast");
+    // Teach, by keyboard; stored.
+    await traitCard("gate-trait").getByRole("button", { name: "Teach the identifier gate-trait" }).focus();
+    await afterFeed(() => page.keyboard.press("Enter"));
+    await traitCard("gate-trait").getByText("✦ teaching identifier").waitFor({ timeout: 4000 });
+    if (!(await api("GET", "/v1/traits")).traits.find((t) => t.name === "gate-trait").teach) throw new Error("teaching was not stored");
+    // ⌕ find tagged: the Library, searched to the trait.
+    await traitCard("hero-prop").getByRole("button", { name: "Find assets tagged hero-prop" }).click();
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const searched = await page.locator(`${q("topbar.search")} input`).inputValue();
+    if (searched !== "hero-prop") throw new Error(`the Library is searched for "${searched}"`);
+    // Stats' insight about teaching traits opens this screen.
+    await goTo("Stats");
+    await page.locator('[data-screen="stats"]').getByRole("button", { name: "Trait library →" }).click();
+    await page.locator('[data-screen="traits"]').waitFor({ timeout: 4000 });
+    return `added "Gate Trait" as gate-trait · "${why.slice(0, 50)}" · taught (Enter), stored · find → "${searched}" · Stats insight → Traits`;
+  });
+
+  await behaviour("traits: ✎ style stores a colour and a glyph; ✕ asks, Escape keeps the trait, confirmed demotes it; a tag in use is promoted with one press", async () => {
+    await api("POST", "/v1/traits", { value: "gate-style" });
+    await goTo("Traits");
+    const card = traitCard("gate-style");
+    await card.waitFor({ timeout: 4000 });
+    await card.getByRole("button", { name: "Style of gate-style" }).click();
+    await afterFeed(() => card.getByRole("button", { name: "Colour green" }).click());
+    await afterFeed(() => card.getByRole("button", { name: "Icon ⚑" }).click());
+    const styled = (await api("GET", "/v1/traits")).traits.find((t) => t.name === "gate-style");
+    if (styled.color !== "#5bd897" || styled.icon !== "⚑") throw new Error(`the engine stored ${styled.color} ${styled.icon}`);
+    const remove = card.getByRole("button", { name: "Remove the trait gate-style" });
+    await remove.click();
+    const dialog = page.getByRole("dialog", { name: "Remove this trait?" });
+    await dialog.waitFor({ timeout: 4000 });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await remove.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ✕");
+    await remove.click();
+    await afterFeed(() => dialog.getByRole("button", { name: "Remove trait" }).click());
+    await until("the card is gone", () => !document.querySelector('[data-screen="traits"] article[aria-label="gate-style"]'));
+    if ((await api("GET", "/v1/traits")).traits.some((t) => t.name === "gate-style")) throw new Error("the trait is still listed");
+    // Promote: the first offer becomes a trait.
+    const offer = page.locator(q("traits.promote.tag"));
+    const label = (await offer.textContent()).trim();
+    const name = /^\+ (.+) · \d+$/.exec(label)?.[1];
+    await afterFeed(() => offer.click());
+    await traitCard(name).waitFor({ timeout: 4000 });
+    if (!(await api("GET", "/v1/traits")).traits.some((t) => t.name === name)) throw new Error(`${name} was not promoted`);
+    return `gate-style: green ⚑ stored · ✕ asked, Esc kept, confirmed demoted · promoted "${label}"`;
+  });
+
+  await behaviour("mapping: a new library, a category and an exact-tag rule — the raw tag then reads mapped; Apply is answered", async () => {
+    await goTo("Traits");
+    await page.locator("[data-traits-tabs]").getByRole("radio", { name: /Mapping/ }).or(page.locator("[data-traits-tabs]").getByRole("button", { name: /Mapping/ })).first().click();
+    const tab = page.locator("[data-mapping]");
+    await tab.waitFor({ timeout: 4000 });
+    await tab.getByRole("textbox", { name: "New mapping library" }).fill("Gate mapping");
+    // The mapping library's writes are read back by the window itself; the feed need not move.
+    await tab.getByRole("button", { name: "+ New taxonomy" }).click();
+    await tab.getByRole("textbox", { name: "New category" }).waitFor({ timeout: 4000 });
+    await tab.getByRole("textbox", { name: "New category" }).fill("Gate Nature");
+    await tab.getByRole("button", { name: "+ Top level" }).click();
+    const cat = tab.locator('[data-category="Gate Nature"]');
+    await cat.waitFor({ timeout: 4000 });
+    await cat.getByRole("button", { name: "Gate Nature", exact: true }).click();
+    const tag = await tab.locator("[data-raw-tag]").first().getAttribute("data-raw-tag");
+    await tab.getByRole("textbox", { name: "Pattern" }).fill(tag);
+    await tab.getByRole("button", { name: "+ Add rule" }).click();
+    await until(`${tag} reads mapped`, (t) => document.querySelector(`[data-raw-tag="${t}"]`)?.textContent?.includes("→ Gate Nature"), tag);
+    const wire = (await api("GET", "/v1/taxonomies")).taxonomies.find((t) => t.name === "Gate mapping");
+    const detail = await api("GET", `/v1/taxonomies/${wire.id}`);
+    if (detail.rules.length !== 1 || detail.rules[0].pattern !== tag || detail.rules[0].category_path !== "Gate Nature") throw new Error(`the engine stored ${JSON.stringify(detail.rules)}`);
+    await tab.getByRole("button", { name: "Apply Gate mapping" }).click();
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Applied "Gate mapping"' }).waitFor({ timeout: 4000 });
+    return `Gate mapping (active: ${wire.is_active}) · Gate Nature · exact_tag "${tag}" → mapped · applied`;
+  });
+  // ---- Settings (plan P7 Screens B, item 4; UI-SPEC §11) ----
+
+  const sourceRow = (name) => page.locator('[data-settings="sources"] .setting').filter({ has: page.locator(`#source-${name}`) });
+
+  await behaviour("settings: the sources are list_sources'; pausing watching is stored and undone; an exclusion is added and removed; Add source asks the desktop for a folder and is refused", async () => {
+    await goTo("Settings");
+    const wire = (await api("GET", "/v1/sources")).sources;
+    await page.locator(q("settings.source")).waitFor({ timeout: 4000 });
+    const drawn = await page.locator('[data-settings="sources"] .setting .title').allTextContents();
+    if (drawn.join() !== wire.map((s) => s.name).join()) throw new Error(`the rows are ${drawn}; list_sources answers ${wire.map((s) => s.name)}`);
+    const first = wire[0];
+    const row = sourceRow(first.id);
+    await afterFeed(() => row.getByRole("switch").click());
+    let stored = (await api("GET", "/v1/sources")).sources.find((s) => s.id === first.id);
+    if (stored.watch_enabled || stored.state !== "paused") throw new Error(`pausing stored ${stored.watch_enabled} / ${stored.state}`);
+    await afterFeed(() => row.getByRole("switch").click());
+    stored = (await api("GET", "/v1/sources")).sources.find((s) => s.id === first.id);
+    if (!stored.watch_enabled) throw new Error("watching was not resumed");
+    // Exclusions: open, add a folder, see it, remove it.
+    await row.getByRole("button", { name: `Exclusions of ${first.name}` }).click();
+    await row.getByText("Nothing is excluded").waitFor({ timeout: 4000 });
+    await row.getByRole("textbox", { name: "A folder or file to exclude" }).fill("gate-skip");
+    await row.getByRole("button", { name: "⊘ folder" }).click();
+    await row.getByRole("button", { name: "Stop excluding gate-skip" }).waitFor({ timeout: 4000 });
+    const listed = (await api("GET", `/v1/sources/${first.id}/excludes`)).excludes;
+    if (listed.map((e) => `${e.kind}:${e.value}`).join() !== "folder:gate-skip") throw new Error(`the engine lists ${JSON.stringify(listed)}`);
+    await row.getByRole("button", { name: "Stop excluding gate-skip" }).click();
+    await row.getByText("Nothing is excluded").waitFor({ timeout: 4000 });
+    // + Add source: the folder dialog, refused here.
+    expected.push("/v1/system/pick-folder");
+    const asked = fenced.length;
+    await page.locator(q("settings.add")).click();
+    await page.locator("[data-toasts]").getByRole("alert").first().waitFor({ timeout: 4000 });
+    if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-folder 503") throw new Error("Add source did not ask the desktop, or was answered");
+    return `${wire.length} sources · ${first.name} paused and resumed · gate-skip excluded and restored · Add source → pick-folder 503`;
+  });
+
+  await behaviour("settings: a model download on this profile is refused before anything is fetched, and said; Confirm before Remove is stored and the Library follows it; Test with nothing configured says so; storage and history are the engine's", async () => {
+    const status = await api("GET", "/v1/models");
+    // Never start a download that could reach the network: only a profile with no models folder is pressed.
+    if (status.models_dir !== null && status.models_dir !== undefined) throw new Error(`this profile has a models folder (${status.models_dir}) — a download could be real; not pressed`);
+    await goTo("Settings");
+    const model = status.models.find((m) => !m.installed);
+    let refusal = "every model installed — nothing to press";
+    if (model) {
+      expected.push("/v1/models/download");
+      const before = (await api("GET", "/v1/jobs")).recent.length;
+      await page.getByRole("button", { name: `Download ${model.label}` }).click();
+      const toast = page.locator("[data-toasts]").getByRole("alert").filter({ hasText: /models folder/ });
+      await toast.waitFor({ timeout: 4000 });
+      refusal = (await toast.textContent()).trim();
+      const jobs = await api("GET", "/v1/jobs");
+      if (jobs.active.some((j) => j.kind === "download") || jobs.recent.length !== before) throw new Error("a download job was started");
+    }
+    // Confirm before Remove: off — the Library removes without asking; on again — it asks.
+    const confirm = page.getByRole("switch", { name: "Confirm before Remove" });
+    const was = (await api("GET", "/v1/settings")).confirm_before_trash;
+    if (!was) throw new Error("the fixture does not confirm before Remove");
+    await confirm.click();
+    await until("the switch reads off", () => document.querySelector('[aria-labelledby="set-confirm"]')?.getAttribute("aria-checked") === "false");
+    if ((await api("GET", "/v1/settings")).confirm_before_trash !== false) throw new Error("Confirm before Remove was not stored");
+    await goTo("Library");
+    await card("Cart_Wooden").locator(".open").click();
+    await afterFeed(() => page.keyboard.press("Delete"));
+    if (await page.getByRole("dialog", { name: "Remove from the library?" }).count()) throw new Error("the Library asked though Settings says not to");
+    await goTo("Settings");
+    await page.getByRole("switch", { name: "Confirm before Remove" }).click();
+    await until("the switch reads on", () => document.querySelector('[aria-labelledby="set-confirm"]')?.getAttribute("aria-checked") === "true");
+    // Test: only with no endpoint configured — then no request is made, and the window says why.
+    // so it is pressed only where nothing is configured. Otherwise the window must say, before the
+    // press, that the endpoint is remote and that Test sends a request — and it is not pressed.
+    const settings = await api("GET", "/v1/settings");
+    let test;
+    if (settings.api_base_url) {
+      const where = (await page.locator("[data-endpoint-where]").textContent()).trim();
+      const button = (await page.locator('[data-settings="cloud"]').getByRole("button", { name: /^Test/ }).textContent()).trim();
+      if (!/remote/.test(where) || !/sends a request/.test(button)) throw new Error(`a remote endpoint is configured, and the window says "${where}" / "${button}"`);
+      test = `NOT PRESSED — the fixture names ${settings.api_base_url}; the window says "${where}" and "${button}"`;
+    } else {
+      await page.locator('[data-settings="cloud"]').getByRole("button", { name: /^Test/ }).click();
+      const said = page.locator('[data-tagger="error"]');
+      await said.waitFor({ timeout: 4000 });
+      test = `with nothing configured: "${(await said.textContent()).trim().slice(0, 50)}"`;
+    }
+    // Storage and history, as the engine answers them.
+    const storage = await api("GET", "/v1/storage");
+    const files = (await page.locator('[data-settings="storage"]').textContent()).includes(`${storage.preview_cache_files} file`);
+    if (!files) throw new Error("the preview cache's file count is not the engine's");
+    const history = (await api("GET", "/v1/history/imports")).batches.length + (await api("GET", "/v1/history/exports")).batches.length;
+    const rows = await page.locator('[data-settings="history"] .setting').count();
+    if (rows !== history) throw new Error(`history draws ${rows} runs; the engine lists ${history}`);
+    return `download refused: "${refusal.slice(0, 60)}" · confirm off → removed without asking, on again · Test ${test} · storage, ${history} run(s)`;
+  });
+  // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----
+
+  await behaviour("import: an asset already in the project is answered as such, nothing started; another starts an import the tray follows", async () => {
+    const importInto = async (name) => {
+      await card(name).locator(".open").click({ button: "right" });
+      await page.getByRole("menuitem", { name: /^Import into MyRPG/ }).click();
+    };
+    const before = (await api("GET", "/v1/jobs")).active.length;
+    await importInto("Beaver_LowPoly"); // the fixture's import record: Beaver_LowPoly is in MyRPG
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Already in MyRPG" }).waitFor({ timeout: 4000 });
+    if ((await api("GET", "/v1/jobs")).active.length !== before) throw new Error("an import was started for an asset already in the project");
+    await importInto("Fern_Cluster_01");
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Importing Fern_Cluster_01 → MyRPG" }).waitFor({ timeout: 4000 });
+    const tray = page.locator("[data-jobs]");
+    await tray.waitFor({ timeout: 4000 });
+    const jobs = await api("GET", "/v1/jobs");
+    const job = [...jobs.active, ...jobs.recent].find((j) => j.kind === "import");
+    if (!job) throw new Error("no import job is listed");
+    const said = (await tray.locator(`[data-job]`).first().textContent()).replace(/\s+/g, " ").trim();
+    // No editor is attached to drain the queue: a job still waiting is stopped, so nothing lingers.
+    if (job.cancellable && !["done", "error", "cancelled"].includes(job.state)) await api("POST", `/v1/jobs/${job.job_id}/cancel`);
+    return `Beaver_LowPoly: already in MyRPG, nothing started · Fern_Cluster_01: ${job.state} — tray "${said.slice(0, 70)}"`;
+  });
+  // ---- Packages (plan P7 Screens B, item 1; UI-SPEC §4, §15) ----
+
+  const packLine = (name) => page.locator('[data-screen="packages"] li[data-pack]').filter({ has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });
+
+  await behaviour("packages: grouped by publisher with the engine's counts; ◉ Stats shows the pack's figures and folders, Escape returns focus; Browse — by keyboard — opens the Library on that pack", async () => {
+    await goTo("Packages");
+    const wire = (await api("GET", "/v1/packages/overview")).packages;
+    await page.locator(q("packages.pack")).waitFor({ timeout: 4000 });
+    const groups = await page.locator('[data-screen="packages"] section[aria-label]').evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+    const publishers = [...new Set(wire.map((p) => p.publisher))];
+    if (groups.join() !== publishers.join()) throw new Error(`the cards are ${groups}; the engine's publishers are ${publishers}`);
+    for (const p of wire) {
+      const figures = await packLine(p.name).locator(".figure").allTextContents();
+      if (figures[0] !== String(p.count)) throw new Error(`${p.name} reads ${figures[0]} assets; the engine counts ${p.count}`);
+      if (!/\d/.test(figures[1] ?? "")) throw new Error(`${p.name} draws no size`);
+      const unid = await packLine(p.name).getByText(/\d+ unid$/).count();
+      if ((p.unidentified > 0) !== (unid === 1)) throw new Error(`${p.name}: ${p.unidentified} unidentified, pill drawn ${unid}`);
+    }
+    // ◉ Stats: the pack's tiles and its folders, as package_tree answers them.
+    const first = wire[0];
+    const opener = packLine(first.name).getByRole("button", { name: `Stats of ${first.name}` });
+    await opener.click();
+    const modal = page.locator(`[data-pack-stats="${first.id}"]`);
+    await modal.waitFor({ timeout: 4000 });
+    if (!new RegExp(`${first.count}\\s*assets`).test(await modal.textContent())) throw new Error("the modal's tiles do not count the pack's assets");
+    const tree = (await api("GET", `/v1/packages/${first.id}/tree`)).folders.filter((f) => f.depth === 1).map((f) => f.name);
+    if (tree.length) {
+      await modal.locator("[data-pack-tree]").waitFor({ timeout: 4000 });
+      const drawn = await modal.locator("[data-folder]").evaluateAll((els) => els.map((el) => el.getAttribute("data-folder")).filter((p) => !p.includes("/")));
+      if (drawn.join() !== tree.join()) throw new Error(`the tree draws ${drawn}; package_tree answers ${tree}`);
+    } else await modal.getByText("No folders").waitFor({ timeout: 4000 });
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await opener.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ◉ Stats");
+    // Browse →, by keyboard: the Library on that pack.
+    await packLine(first.name).getByRole("button", { name: `Browse ${first.name}` }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const want = `${first.count} ${first.count === 1 ? "asset" : "assets"} · ${first.name}`;
+    await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
+    return `${groups.length} publisher(s), ${wire.length} packs counted · ${first.name}: tiles, ${tree.length} top folder(s), Esc → ◉ Stats · Browse (Enter) → "${want}"`;
+  });
+
+  await behaviour("packages: Add to Library and Keep cached are written and read back; Retarget… asks the desktop for the archive and is refused, saying so", async () => {
+    await goTo("Packages");
+    const first = (await api("GET", "/v1/packages/overview")).packages[0];
+    await packLine(first.name).getByRole("button", { name: `Stats of ${first.name}` }).click();
+    const modal = page.locator(`[data-pack-stats="${first.id}"]`);
+    await modal.waitFor({ timeout: 4000 });
+    for (const [title, field] of [["Add to Library", "pinned"], ["Keep cached", "keep_cached"]]) {
+      const toggle = modal.getByRole("switch", { name: title });
+      await afterFeed(() => toggle.click());
+      await modal.locator(`[aria-labelledby="${field === "pinned" ? "pack-pin" : "pack-keep"}-${first.id}"][aria-checked="true"]`).waitFor({ timeout: 4000 });
+      const stored = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.id === first.id)[field];
+      if (stored !== true) throw new Error(`${title}: the engine stored ${stored}`);
+      await afterFeed(() => toggle.click());
+      if ((await api("GET", "/v1/packages/overview")).packages.find((p) => p.id === first.id)[field] !== false) throw new Error(`${title} did not come off`);
+    }
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached", timeout: 4000 });
+    // Retarget… is offered where the archive is gone (every pack of the fixture: no archive is written).
+    const missing = (await api("GET", "/v1/packages/overview")).packages.find((p) => !p.archive_present);
+    if (!missing) return "pinned and kept, both read back; no pack has a missing archive, so Retarget… is not offered";
+    expected.push("/v1/system/pick-file"); // 503: a window-less app under an override has no desktop
+    const asked = fenced.length;
+    await packLine(missing.name).getByRole("button", { name: `Retarget ${missing.name}` }).click();
+    const toast = page.locator("[data-toasts]").getByRole("alert");
+    await toast.waitFor({ timeout: 4000 });
+    const made = fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join();
+    if (made !== "/v1/system/pick-file 503") throw new Error(`Retarget asked the desktop for: ${made}`);
+    if (await page.getByRole("dialog", { name: "Point the pack at this archive?" }).count()) throw new Error("the retarget question opened without an archive chosen");
+    return `pinned and kept, both read back · Retarget… → pick-file 503 → "${(await toast.first().textContent()).trim().slice(0, 70)}"`;
+  });
   if (setupError) report.notRun("the page reached the desktop seam only where a check expected it, and the app refused every time", setupError);
   else {
     await report.check("the page reached the desktop seam only where a check expected it, and the app refused every time", async () => {

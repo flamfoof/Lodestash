@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button, Checkbox, Chip, IconButton, ImportedBadge, ItemCard, MiniWave, SizeTier, StatusGem, TextLink, Thumb, TraitChip, TypeMark } from "../../ui";
+  import { stageLabel } from "../identify/failures";
+  import { Button, Checkbox, Chip, FailMark, IconButton, ImportedBadge, ItemCard, MiniWave, SizeTier, StatusGem, TextLink, Thumb, TraitChip, TypeMark } from "../../ui";
   import { whyNot, type AssetActionId } from "./actions";
   import type { AssetSummary, PackageRef, ProjectRef, SizeThresholds, TraitDef } from "./model";
   import { chipOf, formatBytes, importedState, sizeTier, statLine, typeLabel, typeTone, userStatus } from "./present";
@@ -126,6 +127,7 @@
       onclick={() => onaction?.("favorite")}
       data-anchor={anchor("card.favorite")}
     />
+    {#if asset.failed_stages?.length}<FailMark label="Appraisal failed: {asset.failed_stages.map(stageLabel).join(', ')} — see the inspector" data-failed />{/if}
     <StatusGem {status} data-anchor={anchor("card.status")} />
   {/snippet}
 

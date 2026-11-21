@@ -15,12 +15,6 @@ import { OPERATIONS } from "../api/generated";
 import type { AssetActionId, Blocker } from "../features/asset/actions";
 
 export const ACTION_GAPS: Partial<Record<AssetActionId, Blocker>> = {
-  // API gap: `import_to_project` and `import_staged` answer untyped JSON. That answer is where
-  // "already in this project" and the render-pipeline warning arrive (ENGINE-API §5.4), and an
-  // import whose assets are all present answers `job_id: null` — nothing starts. Unread, that
-  // would be shown as an import under way.
-  import: () => "Import is not available yet: the app's answer to an import (already in the project, pipeline warnings) is not typed, so the window could not tell you what it did",
-
   // The operations exist (`collection_add`, `tag_assets`, `find_similar`); their own surfaces do not.
   collect: () => "The collection picker is not rebuilt yet (v2 plan P7) — use the inspector's COLLECTIONS chips",
   "edit-tags": () => "The tag editor is not rebuilt yet (v2 plan P7) — use the bulk bar, or the inspector's quick-add chips",
@@ -46,6 +40,8 @@ export const PENDING = {
   identifyPause: { op: "pause_identify", why: "Pausing a pass is not available yet: the app has no operation for it — Stop ends the pass, and nothing already appraised is lost" },
   identifyResume: { op: "resume_identify", why: "Resuming a paused pass is not available yet: the app has no operation for it" },
   duplicateKeepBoth: { op: "dismiss_duplicate_group", why: "Keep both is not available yet: the app has nowhere to record that a group was reviewed, so it would come back on the next read" },
+  // Called with `{package_id}` once it exists — that input is this side's expectation too.
+  unitySyncPack: { op: "sync_package", why: "re-reading one pack's archive is not available yet: the app has no operation for it — Sync cache re-reads the Asset Store cache libraries" },
 } as const;
 
 /** Why a pending control cannot run in this build — undefined once its operation exists. */

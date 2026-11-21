@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ProjectInfo } from "../../api/generated";
-  import { Button, Divider, OptionRow, Popover, SectionHeading, Spinner, Text } from "../../ui";
+  import { Badge, Button, Divider, OptionRow, Popover, SectionHeading, Spinner, Text } from "../../ui";
   import { editorLabel } from "./projects";
 
   /**
@@ -9,10 +9,12 @@
    * and a ✓ on the active one; choosing a row asks for that project to become the active one
    * (`set_active_project`), and the staging tray follows it.
    *
-   * It holds nothing: the rows are `projects`, and a choice is an intent. What the engine cannot
-   * answer yet is not drawn — a project's staged and imported counts, and RECENT EXPORTS with its
-   * undo; **+ Connect Unity project…** is there, disabled, saying why (plan P7 Screens A, "API
-   * gaps").
+   * Each row ends with the gold `N staged` badge (when its tray holds anything) and the dim
+   * `N imported` count (`list_projects`' `staged` / `imported`).
+   *
+   * It holds nothing: the rows are `projects`, and a choice is an intent. RECENT EXPORTS with its
+   * undo is not drawn yet; **+ Connect Unity project…** is there, disabled, saying why (plan P7
+   * Screens A, "API gaps").
    */
   let {
     open = $bindable(false),
@@ -64,7 +66,12 @@
               current={project.is_active}
               data-project={project.id}
               onclick={() => onpick?.(project)}
-            />
+            >
+              {#snippet trailing()}
+                {#if project.staged}<Badge tone="gold" label="{project.staged} staged" data-staged>{project.staged} staged</Badge>{/if}
+                {#if project.imported !== undefined}<span data-imported><Text variant="note">{project.imported} imported</Text></span>{/if}
+              {/snippet}
+            </OptionRow>
           </li>
         {/each}
       </ul>

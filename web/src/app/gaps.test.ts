@@ -28,15 +28,15 @@ describe("what the app cannot carry out yet (app/gaps.ts)", () => {
 
   it("a blocked action is unavailable, with its reason, wherever actions.ts is asked", () => {
     blockActions(ACTION_GAPS);
-    for (const id of ["import", "collect", "edit-tags", "find-similar"] as const) {
+    for (const id of ["collect", "edit-tags", "find-similar"] as const) {
       const why = whyNot(id, ctx([beaver]));
       expect(why, id).toBeTruthy();
       expect(intentFor(id, ctx([beaver])), id).toBeNull();
       const entry = menuFor(ctx([beaver])).find((e) => "id" in e && e.id === id) as { disabled?: boolean; hint?: string };
       expect([entry.disabled, entry.hint], id).toEqual([true, why]);
     }
-    // Import's reason is the engine's: its answer is where the advisories arrive, and it is not typed.
-    expect(whyNot("import", ctx([beaver]))).toContain("not typed");
+    // Import is offered: its answer is typed (ImportAnswer), so the window can say what it did.
+    expect(whyNot("import", ctx([beaver]))).toBeUndefined();
   });
 
   it("staging works both ways: a staged set is offered Unstage, a mixed one stages the rest", () => {

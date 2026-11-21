@@ -54,6 +54,14 @@ describe("ProjectSwitcher", () => {
     expect(panel()!.textContent).toContain("staging trays are per-project");
   });
 
+  it("a row counts what its tray holds (only when it holds anything) and what has been imported", () => {
+    render({ projects: [project({ staged: 3, imported: 12 }), project({ id: 2, name: "Platformer", is_active: false, staged: 0, imported: 0 })] });
+    expect(rows().map((r) => [r.querySelector("[data-staged]")?.textContent ?? null, r.querySelector("[data-imported]")?.textContent ?? null])).toEqual([
+      ["3 staged", "12 imported"],
+      [null, "0 imported"],
+    ]);
+  });
+
   it("choosing a row asks for that project", () => {
     const { onpick } = render();
     rows()[1].click();
