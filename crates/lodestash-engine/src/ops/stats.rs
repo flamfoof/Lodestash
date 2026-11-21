@@ -8,6 +8,7 @@ use lodestash_protocol::{codes, ApiError};
 
 use super::{core_err, invalid};
 use crate::read_model::DupGroup;
+use crate::writer::Op;
 use crate::Engine;
 
 /// How many packs the overview's "disk weight by pack" lists.
@@ -17,26 +18,55 @@ fn read_err(e: crate::engine::ReadError) -> ApiError {
     ApiError::new(codes::UNAVAILABLE, e.to_string())
 }
 
+/// `exact` (the default) or `near`: is it `near`?
+fn near_kind(kind: Option<&str>) -> Result<bool, ApiError> {
+    match kind {
+        None | Some("exact") => Ok(false),
+        Some("near") => Ok(true),
+        Some(other) => Err(invalid(format!("unknown kind {other:?} — exact or near"))),
+    }
+}
+
+/// Every group of that kind, kept or not.
+fn groups_of(lib: &crate::read_model::Library, near: bool) -> Vec<DupGroup> {
+    if near {
+        lib.near_duplicates()
+    } else {
+        lib.duplicates()
+    }
+}
+
 impl Engine {
     /// `duplicate_groups`.
     pub(crate) fn duplicate_groups(
         &self,
         args: DuplicatesArgs,
     ) -> Result<DuplicateGroups, ApiError> {
-        let near = match args.kind.as_deref() {
-            None | Some("exact") => false,
-            Some("near") => true,
-            Some(other) => return Err(invalid(format!("unknown kind {other:?} — exact or near"))),
+        let near = near_kind(args.kind.as_deref())?;
+        let kind = if near { "near" } else { "exact" };
+        // Groups the person kept (*Keep both*): hidden unless asked for.
+        let (hidden, kept_only) = match args.dismissed.as_deref() {
+            None | Some("hide") => (true, false),
+            Some("include") => (false, false),
+            Some("only") => (false, true),
+            Some(other) => {
+                return Err(invalid(format!(
+                    "unknown dismissed {other:?} — hide, include or only"
+                )))
+            }
         };
         let lib = self.read().map_err(read_err)?;
-        let found: Vec<DupGroup> = if near {
-            lib.near_duplicates()
-        } else {
-            lib.duplicates()
-        };
+        let found: Vec<(DupGroup, bool)> = groups_of(&lib, near)
+            .into_iter()
+            .map(|g| {
+                let kept = lib.is_dismissed(kind, &g);
+                (g, kept)
+            })
+            .filter(|(_, kept)| !(hidden && *kept) && (!kept_only || *kept))
+            .collect();
         self.with_reader(|cat| {
             let mut groups = Vec::with_capacity(found.len());
-            for g in found {
+            for (g, dismissed) in found {
                 let ids: Vec<i64> = g.items.iter().map(|i| i.asset_id).collect();
                 let what = if near {
                     "perceptual hash within 6 bits"
@@ -56,10 +86,57 @@ impl Engine {
                     keeper_id: g.keeper,
                     cross_pack: g.cross_pack,
                     assets: self.ui_summaries(&lib, cat, &ids)?,
+                    dismissed,
                 });
             }
             Ok(DuplicateGroups { groups })
         })
+    }
+
+    /// `dismiss_duplicate_group` (`on`) and `restore_duplicate_group` — *Keep both*, and its
+    /// undo (v2 P8 Task 8). The group is found as `duplicate_groups` shows it now, by kind and
+    /// key, and remembered by its member set. A group that is no longer there — or whose members
+    /// are not the ones the person was shown, when the request names them — is `409`: it changed
+    /// since it was shown, and the person decided about something else.
+    pub(crate) fn keep_duplicate_group(
+        &self,
+        args: DuplicateGroupArgs,
+        on: bool,
+    ) -> Result<WriteAnswer, ApiError> {
+        let near = near_kind(Some(args.kind.as_str()))?;
+        let lib = self.read().map_err(read_err)?;
+        let group = groups_of(&lib, near)
+            .into_iter()
+            .find(|g| g.hash == args.key)
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::CONFLICT,
+                    "That duplicate group is not there any more — it changed since it was shown.",
+                )
+            })?;
+        let members: Vec<i64> = group.items.iter().map(|i| i.asset_id).collect();
+        if let Some(shown) = &args.asset_ids {
+            use lodestash_core::catalog::duplicate_member_key as key;
+            if key(shown) != key(&members) {
+                return Err(ApiError::new(
+                    codes::CONFLICT,
+                    "That duplicate group changed since it was shown: its members are not the ones named.",
+                )
+                .with_detail(serde_json::json!({ "asset_ids": members })));
+            }
+        }
+        drop(lib);
+        self.person(
+            Op::SetDuplicateDismissed {
+                kind: if near { "near" } else { "exact" }.into(),
+                asset_ids: members,
+                on,
+            },
+            (
+                "write_failed",
+                "The duplicate group's review was not saved.",
+            ),
+        )
     }
 
     /// `library_stats`.

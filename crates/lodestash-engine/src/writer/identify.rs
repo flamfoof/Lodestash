@@ -15,7 +15,7 @@ use lodestash_core::catalog::Catalog;
 
 use super::{spawn_slice, Inflight, WriteResult, WriterCtx, WriterMsg};
 use crate::appraise::{
-    self, AppraisePlan, Appraised, Env, Offload, SharedEmbedder, Stage, TagProducers,
+    self, AppraisePlan, Appraised, Env, Offload, PassCtl, SharedEmbedder, Stage, TagProducers,
 };
 
 /// How often the idle lane takes a turn: one tick in four, each tick a second (ADR-0014).
@@ -39,7 +39,7 @@ fn appraise(
     embedder: Option<SharedEmbedder>,
     audio_embedder: Option<SharedEmbedder>,
     offload: Option<&mut dyn Offload>,
-    tally: Option<&crate::jobs::JobProgress>,
+    job: Option<&crate::jobs::Job>,
 ) -> Appraised {
     // UI-SPEC §3: what the user is looking at goes first. Refreshed here rather than by each
     // caller because every pass — the idle slice, ✦ Identify all, a per-card kick — must read the
@@ -51,7 +51,8 @@ fn appraise(
     }
     // The B11d surface the Identify screen polls: reset when a pass starts, filled by the tag
     // stages as they work.
-    let progress = ctx.appraise.as_ref();
+    let shared = ctx.appraise.as_ref();
+    let progress = &shared.progress;
     progress.done.store(0, Ordering::Relaxed);
     progress.total.store(0, Ordering::Relaxed);
     progress.failed.store(0, Ordering::Relaxed);
@@ -66,10 +67,19 @@ fn appraise(
         audio_embedder,
         progress,
         graph_due: &ctx.graph_due,
-        tally,
+        ctl: PassCtl {
+            job,
+            shared: Some(shared),
+        },
     };
     tracing::debug!(scope = ?plan.scope, stages = ?plan.stages, origin = ?plan.origin, "appraise pass");
-    appraise::run(catalog, plan, &env, offload)
+    let done = appraise::run(catalog, plan, &env, offload);
+    // The rate meter: a pass under a job has fed it asset by asset as each left the pending
+    // set; the idle lane's work lands between its turns, so it counts what it promoted.
+    if job.is_none() {
+        shared.identified(done.promoted.len());
+    }
+    done
 }
 
 /// A kick (✦ Identify all, a per-card ✦, an agent's `identify_asset`): the whole plan inline.
@@ -78,12 +88,13 @@ fn appraise(
 /// model the pass still measures, scans and tags, and the model stages leave their assets queued
 /// for a pass that has one.
 ///
-/// `tally` is the progress of the job the kick runs under: the pass counts its assets into it.
+/// `job` is the job the kick runs under: the pass counts its assets into it, and its cancel —
+/// or the person's pause — stops the pass at its next asset.
 pub(super) fn kick(
     catalog: &mut Catalog,
     ctx: &WriterCtx,
     plan: &AppraisePlan,
-    tally: &crate::jobs::JobProgress,
+    job: &crate::jobs::Job,
 ) -> Result<WriteResult, String> {
     let (embedder, audio_embedder) = (ctx.models.visual(), ctx.models.audio());
     if embedder.is_none() && audio_embedder.is_none() {
@@ -99,7 +110,7 @@ pub(super) fn kick(
         embedder,
         audio_embedder,
         None,
-        Some(tally),
+        Some(job),
     );
     // changed = the appraised backlog the pass reconciled; when nothing was promoted report 1 so
     // the frontend toasts a real kick, not a silent no-op.
@@ -176,7 +187,8 @@ impl IdleLane {
     /// One working turn: a second of backfill on this thread, and a slice of each model stage
     /// sent to its worker.
     pub(super) fn work(&mut self, catalog: &mut Catalog, ctx: &WriterCtx, pump: &AtomicBool) {
-        let identifies = self.identifies();
+        // Paused by the person: the lane measures, and identifies nothing (v2 P8 Task 7).
+        let identifies = self.identifies() && !ctx.appraise.is_paused();
         let plan = AppraisePlan::idle(identifies);
         // The pump is "an identification pass is running" (B11d); measuring alone is not one.
         pump.store(identifies, Ordering::Relaxed);

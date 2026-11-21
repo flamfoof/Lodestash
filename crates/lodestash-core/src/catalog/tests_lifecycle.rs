@@ -606,3 +606,52 @@ fn m35_adds_facets_without_touching_a_row_and_queues_a_lazy_remeasure() {
         (Some(44_100), Some(2), Some(1250))
     );
 }
+
+/// M36 adds the duplicate-dismissal table and changes no row: a catalog at M35 keeps its assets,
+/// is backed up first, has no dismissal, and can record one.
+#[test]
+fn m36_adds_duplicate_dismissals_after_a_backup_and_keeps_every_row() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    {
+        let conn = Connection::open(&db).expect("open");
+        configure_connection(&conn).expect("pragmas");
+        let mut c = Catalog {
+            conn,
+            db_path: Some(db.clone()),
+            appraise_focus: AppraiseFocus::default(),
+        };
+        c.apply_migrations_up_to(35).expect("to M35");
+        c.seed_media_types().expect("media types");
+        let src = c
+            .upsert_import_source("Lib", "C:/lib", "folder")
+            .expect("library");
+        let rec = |name: &str| CrawlRecord {
+            workspace_rel: None,
+            content_hash: Some("same".into()),
+            rel_path: name.into(),
+            name: name.into(),
+            media_type: "image".into(),
+            size_bytes: 9,
+            mtime: 1,
+        };
+        c.record_crawl(src, None, &[rec("a.png"), rec("b.png")])
+            .expect("crawl");
+    }
+
+    let c = Catalog::open(&db).expect("migrates");
+    assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
+    assert_eq!(backups(&db), vec![35], "backed up before the step");
+    let ids: Vec<i64> = {
+        let mut stmt = c.conn.prepare("SELECT id FROM asset").expect("ids");
+        stmt.query_map([], |r| r.get(0))
+            .expect("ids")
+            .map(|r| r.expect("id"))
+            .collect()
+    };
+    assert_eq!(ids.len(), 2, "every row is kept");
+    assert!(c.duplicate_dismissals().expect("dismissals").is_empty());
+    c.set_duplicate_dismissed("exact", &ids, true)
+        .expect("a dismissal can be recorded");
+    assert_eq!(c.duplicate_dismissals().expect("dismissals").len(), 1);
+}

@@ -7,13 +7,26 @@ export function passProgress(p: Pick<IdentifyProgress, "active" | "done" | "tota
   return p.active && p.total > 0 ? { done: Math.min(p.done, p.total), total: p.total } : null;
 }
 
-/** "3 / 12 appraised", or what is known when the engine reports no total. */
-export function progressLabel(p: Pick<IdentifyProgress, "active" | "done" | "total" | "failed">): string {
+/**
+ * "3 / 12 appraised · 14/min · about 2 min left", or what is known when the engine reports no
+ * total. The rate and the time left are the engine's (`throughput_per_min`, `eta_seconds`); while
+ * it has no basis for them they are said to be unknown — nothing is guessed.
+ */
+export function progressLabel(p: Pick<IdentifyProgress, "active" | "done" | "total" | "failed"> & Partial<Pick<IdentifyProgress, "throughput_per_min" | "eta_seconds">>): string {
   const failed = p.failed > 0 ? ` · ${p.failed} could not be tagged` : "";
-  if (p.total > 0) return `${Math.min(p.done, p.total)} / ${p.total} appraised${failed}`;
-  return `${p.active ? "appraising…" : "idle"}${failed}`;
+  const counted = p.total > 0 ? `${Math.min(p.done, p.total)} / ${p.total} appraised` : p.active ? "appraising…" : "idle";
+  if (!p.active || !("throughput_per_min" in p)) return `${counted}${failed}`;
+  const rate = p.throughput_per_min == null ? "rate unknown" : `${Math.round(p.throughput_per_min)}/min`;
+  const left = p.eta_seconds == null ? "time left unknown" : `about ${timeLeft(p.eta_seconds)} left`;
+  return `${counted} · ${rate} · ${left}${failed}`;
 }
 
+/** "40 s", "3 min", "1 h 5 min". */
+export function timeLeft(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+  const min = Math.round(seconds / 60);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
 /** The libraries that still hold backlog, most first, each with its share of the largest. */
 export function backlogLines(libraries: readonly LibraryBacklog[]): (LibraryBacklog & { share: number })[] {
   const holding = libraries.filter((l) => l.remaining > 0).sort((a, b) => b.remaining - a.remaining || a.name.localeCompare(b.name));

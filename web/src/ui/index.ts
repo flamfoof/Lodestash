@@ -26,6 +26,7 @@ export { default as ImportedBadge } from "./ImportedBadge.svelte";
 export { default as Input } from "./Input.svelte";
 export { default as GroupCard } from "./GroupCard.svelte";
 export { default as GroupLine } from "./GroupLine.svelte";
+export { default as FailMark } from "./FailMark.svelte";
 export { default as FormCard } from "./FormCard.svelte";
 export { default as InsetRow } from "./InsetRow.svelte";
 export { default as PillButton } from "./PillButton.svelte";

@@ -76,8 +76,8 @@ pub use sources::{
     SourceRow, SourceWatchArgs,
 };
 pub use stats::{
-    DependencyEdge, DuplicateGroup, DuplicateGroups, DuplicatesArgs, LibraryStats, PackStat,
-    TagGraph, TagLink, TagNode, TypeStat,
+    DependencyEdge, DuplicateGroup, DuplicateGroupArgs, DuplicateGroups, DuplicatesArgs,
+    LibraryStats, PackStat, TagGraph, TagLink, TagNode, TypeStat,
 };
 pub use system::{
     ApiPreset, ApiPresets, CacheCleared, DownloadModelArgs, ModelRow, ModelsStatus, Reclaimed,

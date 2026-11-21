@@ -10,7 +10,7 @@ use lodestash_core::catalog::{Catalog, StageKey, TeachRow};
 use super::cloud::drain_api_tags;
 use super::embed::still_current;
 use super::fault::{note, StageFault};
-use super::plan::{Budget, Env, Scope};
+use super::plan::{Budget, Env, PassCtl, Scope};
 use super::resolve::resolve_job_path;
 use crate::config::AppConfig;
 
@@ -96,6 +96,7 @@ pub(super) fn tag_stage(cat: &mut Catalog, scope: &Scope, env: &Env<'_>, budget:
             env.cache_dir,
             env.progress,
             scope,
+            &env.ctl,
         ),
         None => drain_tags(
             cat,
@@ -106,6 +107,7 @@ pub(super) fn tag_stage(cat: &mut Catalog, scope: &Scope, env: &Env<'_>, budget:
             env.cache_dir,
             env.progress,
             budget.tagged,
+            &env.ctl,
         ),
     }
 }
@@ -431,9 +433,12 @@ pub fn drain_tags(
     progress: &crate::jobs::JobProgress,
     // `0` = no cap.
     max_assets: u32,
+    ctl: &PassCtl<'_>,
 ) {
     use std::sync::atomic::Ordering;
-    const BATCH: usize = 16;
+    // A slice is computed whole before it is stored, so its size is how soon Stop and Pause
+    // take effect: a pass under a job takes one asset at a time (v2 P8 Task 7).
+    let batch = if ctl.job.is_some() { 1 } else { 16 };
 
     if let Ok(total) = cat.count_needing_tags() {
         progress.total.store(total as u64, Ordering::Relaxed);
@@ -446,15 +451,15 @@ pub fn drain_tags(
         zero_shot: zero_shot.map(|z| (z.producer_id().to_string(), z.model_id().to_string())),
     };
     loop {
-        if progress.is_cancelled() {
+        if progress.is_cancelled() || ctl.stop() {
             break;
         }
         // Budget guard (AI-PIPELINE §5.1): stop after `max_assets` assets and leave the rest
         // queued. `0` = uncapped.
         let room = if max_assets == 0 {
-            BATCH
+            batch
         } else {
-            BATCH.min((max_assets as usize).saturating_sub(tagged_assets))
+            batch.min((max_assets as usize).saturating_sub(tagged_assets))
         };
         if room == 0 {
             break;
@@ -484,6 +489,7 @@ pub fn drain_tags(
         progress
             .done
             .fetch_add(done.len() as u64, Ordering::Relaxed);
+        ctl.unit_done(cat, scope);
         if n < room {
             break;
         }

@@ -131,12 +131,12 @@ pub(super) fn store_vector_preview(
             tracing::debug!(%e, "preview staleness check failed; regenerating");
         }
     }
-    let meshes = mesh::load_preview_cached(path, cache_dir, budget)
-        .map_err(|e| StageFault::unreadable(format!("the model could not be loaded: {e}")))?;
+    let meshes =
+        mesh::load_preview_cached(path, cache_dir, budget).map_err(super::embed::model_fault)?;
     let views =
         render3d::render_views_on(&meshes, PREVIEW_RENDER_PX, render3d::DEFAULT_VIEWS, [0; 4]);
     if views.is_empty() {
-        return Err(StageFault::failed("the model has no geometry to draw"));
+        return Err(StageFault::nothing_to_draw());
     }
     let traced: Vec<vectorize::ViewBands> = views
         .iter()

@@ -19,6 +19,14 @@ use crate::{Engine, Origin};
 /// The label of the whole-backlog job — also how a second request finds the one already there.
 const WHOLE_BACKLOG: &str = "Identify the backlog";
 
+/// A new pass refused because the person paused identification (v2 P8 Task 7).
+fn paused_refusal() -> ApiError {
+    ApiError::new(
+        codes::CONFLICT,
+        "Identification is paused. Resume it to start a pass.",
+    )
+}
+
 fn read_err(e: crate::engine::ReadError) -> ApiError {
     ApiError::new(codes::UNAVAILABLE, e.to_string())
 }
@@ -157,7 +165,17 @@ impl Engine {
         &self,
         args: IdentifyBacklogArgs,
     ) -> Result<JobStatus, ApiError> {
-        let (label, asset_ids) = match args.library_id {
+        if self.identify_shared().is_paused() {
+            return Err(paused_refusal());
+        }
+        self.start_backlog(args.library_id, false)
+    }
+
+    /// Start a backlog pass as a job. `fresh`: always a new job — resume's restart, which may
+    /// arrive while the pass the pause cut short is still winding down, and queues behind it on
+    /// the writer.
+    fn start_backlog(&self, library_id: Option<i64>, fresh: bool) -> Result<JobStatus, ApiError> {
+        let (label, asset_ids) = match library_id {
             None => (WHOLE_BACKLOG.to_string(), None),
             Some(id) => {
                 let lib = self.read().map_err(read_err)?;
@@ -175,17 +193,17 @@ impl Engine {
             }
         };
         // One job per piece of work: asking again while it waits or runs answers that job.
-        if let Some(running) = self
-            .jobs()
-            .list()
-            .into_iter()
-            .find(|j| j.kind == "identify" && j.label == label && !j.state().is_terminal())
-        {
+        if let Some(running) = self.jobs().list().into_iter().find(|j| {
+            !fresh && j.kind == "identify" && j.label == label && !j.state().is_terminal()
+        }) {
             return job_status(&running);
         }
+        // Cancellable: its Stop ends the pass at the next asset (v2 P8 Task 7).
         let job = self
             .jobs()
-            .create("identify", label, Origin::User, JobState::Queued, false);
+            .create("identify", label, Origin::User, JobState::Queued, true);
+        crate::throughput::lock(&self.identify_shared().backlog).running =
+            Some((job.clone(), library_id));
         let (engine, carried) = (self.clone(), job.clone());
         // The pass is bounded but long; the caller polls the job rather than wait for it.
         std::thread::spawn(move || {
@@ -205,6 +223,44 @@ impl Engine {
         job_status(&job)
     }
 
+    /// `pause_identify` — the person's pause, for this session (v2 P8 Task 7). No model stage
+    /// starts while it holds; a running pass stops at its next asset; the idle lane measures and
+    /// identifies nothing. A backlog pass it cuts short is remembered for `resume_identify`.
+    /// Pausing twice is pausing once.
+    pub(crate) fn pause_identify(&self) -> Result<IdentifyProgress, ApiError> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let shared = self.identify_shared();
+        if !shared.paused.swap(true, Relaxed) {
+            // Time spent paused is not time identification took: the next rate needs a new basis.
+            crate::throughput::lock(&shared.meter).reset();
+            let mut backlog = crate::throughput::lock(&shared.backlog);
+            if let Some((job, library)) = &backlog.running {
+                if !job.state().is_terminal() {
+                    backlog.interrupted = Some(*library);
+                }
+            }
+            drop(backlog);
+            self.jobs().progressed();
+        }
+        self.identify_progress()
+    }
+
+    /// `resume_identify` — lift the pause; a backlog pass it cut short starts again. Resuming
+    /// what is not paused changes nothing.
+    pub(crate) fn resume_identify(&self) -> Result<IdentifyProgress, ApiError> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let shared = self.identify_shared();
+        if shared.paused.swap(false, Relaxed) {
+            crate::throughput::lock(&shared.meter).reset();
+            let interrupted = crate::throughput::lock(&shared.backlog).interrupted.take();
+            if let Some(library) = interrupted {
+                self.start_backlog(library, true)?;
+            }
+            self.jobs().progressed();
+        }
+        self.identify_progress()
+    }
+
     /// `identify_progress`.
     pub(crate) fn identify_progress(&self) -> Result<IdentifyProgress, ApiError> {
         use std::sync::atomic::Ordering::Relaxed;
@@ -219,16 +275,31 @@ impl Engine {
                 name: s.name,
             })
             .collect();
-        let p = self.appraise_progress();
+        let shared = self.identify_shared();
+        let p = &shared.progress;
         let (failed_assets, stage_failures) = self.with_reader(failure_counts)?;
+        // Assets a stage has stopped on — failed, or with nothing to draw — are not work to do.
+        let stopped = self
+            .with_reader(|cat| cat.stopped_asset_count().map_err(core_err))?
+            .max(0) as usize;
+        let remaining = backlog(&lib, None, 1).1;
+        let throughput_per_min =
+            crate::throughput::lock(&shared.meter).per_minute(std::time::Instant::now());
         Ok(IdentifyProgress {
+            paused: shared.is_paused(),
+            throughput_per_min,
+            // What a pass will take up: failed assets wait for the person, not for the rate.
+            eta_seconds: crate::throughput::eta_seconds(
+                remaining.saturating_sub(stopped),
+                throughput_per_min,
+            ),
             failed_assets,
             stage_failures,
             active: self.pump_active(),
             done: p.done.load(Relaxed),
             total: p.total.load(Relaxed),
             failed: p.failed.load(Relaxed),
-            remaining: backlog(&lib, None, 1).1,
+            remaining,
             libraries,
         })
     }

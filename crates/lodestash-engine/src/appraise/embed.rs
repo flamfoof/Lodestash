@@ -6,7 +6,7 @@ use std::time::Instant;
 use lodestash_core::catalog::{Catalog, StageKey};
 
 use super::fault::{note, StageFault};
-use super::plan::{past, Scope};
+use super::plan::{past, PassCtl, Scope};
 use super::resolve::{resolve_job_image, resolve_job_path};
 
 /// Encode one 3D model by rendering it from a few orbit views and mean-pooling the per-view
@@ -29,14 +29,14 @@ pub fn embed_model_multiview(
         ),
         None => lodestash_ingest::mesh::load_any(path, &std::collections::BTreeMap::new()),
     }
-    .map_err(|e| StageFault::unreadable(format!("the model could not be loaded: {e}")))?;
+    .map_err(model_fault)?;
     let views = lodestash_ingest::render3d::render_views(
         &meshes,
         RENDER_SIZE,
         lodestash_ingest::render3d::DEFAULT_VIEWS,
     );
     if views.is_empty() {
-        return Err(StageFault::failed("the model has no geometry to draw"));
+        return Err(StageFault::nothing_to_draw());
     }
     // Mean-pool then L2-normalise: the standard multiview aggregation, and it keeps the result
     // in the same unit-sphere space as the single-image and text vectors.
@@ -54,6 +54,16 @@ pub fn embed_model_multiview(
         *a /= norm;
     }
     Ok(acc)
+}
+
+/// Why a model could not be loaded to draw: nothing to draw (no mesh — an animation clip), or
+/// a file that could not be read.
+pub(super) fn model_fault(e: String) -> StageFault {
+    if lodestash_ingest::mesh::is_no_meshes(&e) {
+        StageFault::nothing_to_draw()
+    } else {
+        StageFault::unreadable(format!("the model could not be loaded: {e}"))
+    }
 }
 
 /// The embedder answered a vector that says nothing.
@@ -265,15 +275,25 @@ pub fn drain_image_embeddings(
     workspace_dir: Option<&std::path::Path>,
     cache_dir: Option<&std::path::Path>,
     deadline: Option<Instant>,
+    ctl: &PassCtl<'_>,
 ) {
     // **Slice size follows the budget.** One unit is a four-view render plus four SigLIP passes
     // (~17 s here), so a fixed batch of 64 overshoots a 20 s budget by minutes no matter where the
     // deadline is tested — a batch is atomic once started. Measured 2026-09-03: an `identify` kick
     // on 64 images finished its own tagging in 481 ms and then spent **>3 minutes** in here.
-    // A pass with no deadline drains to empty and keeps the big batch.
-    let batch = if deadline.is_some() { 4 } else { 64 };
+    // A pass with no deadline drains to empty and keeps the big batch. A pass under a job takes
+    // one at a time: a slice is computed whole, so its size is how long a Stop or a Pause waits
+    // (v2 P8 Task 7) — and the units are sequential either way, so nothing is lost by it.
+    let batch = if ctl.job.is_some() {
+        1
+    } else if deadline.is_some() {
+        4
+    } else {
+        64
+    };
     loop {
-        if past(deadline) {
+        // Stop and Pause take effect here, between slices.
+        if past(deadline) || ctl.stop() {
             break;
         }
         let (jobs, albedo) = visual_embed_batch(cat, batch, scope);
@@ -285,6 +305,7 @@ pub fn drain_image_embeddings(
         if store_embeddings(cat, emb.model_id(), &done) < done.len() {
             break; // a write failed — it logged, and the queue is durable
         }
+        ctl.unit_done(cat, scope);
         if past(deadline) {
             tracing::debug!("visual embed pass hit its time budget");
             break;

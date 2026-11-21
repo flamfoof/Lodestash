@@ -40,8 +40,6 @@ const WHY = {
   device: "the engine's inference device is the CPU (models_status.device: the only one this build uses), so the chip reads \"local · CPU\" where the prototype's reads \"local · RTX 4070\" — narrower, and the search well takes the room",
   importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
   wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
-  keepBoth:
-    "the engine in this tree has no dismiss_duplicate_group, so Keep both is disabled and its reason is written under the buttons — one more line in the group's card. When the operation is in generated.ts the line goes, and this entry fails the gate until it is removed",
   publisher:
     "the fixture catalog's packs carry no publisher (fixture-catalog.rs registers each with none), so package_overview names every one 'Unknown publisher' and the eight are one card; the prototype groups them under four. The first card is taller, and there is no second",
   sources: "the fixture catalog has four libraries (Synty, Human3, Asset Store, Humble), the prototype's Settings three sources: one more 52 px row and its 8 px gap, so the card is 60 px taller and the next one starts that much lower",
@@ -94,9 +92,6 @@ const REAL_DATA = {
   },
   "quicklook+image": {
     "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats} (for an image: Channels and Color space); ${WHY.tagOrder}` },
-  },
-  duplicates: {
-    "duplicates.group": { ignore: ["h"], why: WHY.keepBoth },
   },
   settings: {
     "settings.card": { ignore: ["h"], why: WHY.sources },
@@ -363,6 +358,12 @@ export async function runApp({ ROOT, WEB }) {
    * to keep, so they are put back there — emptying browser storage no longer resets them.
    */
   async function fresh() {
+    // Leave the page first: a view change it made in its last 400 ms is still to be written, and a
+    // write landing after the reset below would bring that view back. Leaving kills the timer; the
+    // pause lets a write already sent arrive before the reset.
+    await page.evaluate(() => localStorage.clear()).catch(() => {});
+    await page.goto("about:blank");
+    await new Promise((r) => setTimeout(r, 600));
     await api("PUT", "/v1/ui-prefs", DEFAULT_PREFS);
     await api("DELETE", "/v1/stage");
     // Collections the checks made: only the fixture's two are a new profile's.
@@ -385,16 +386,23 @@ export async function runApp({ ROOT, WEB }) {
     if (!kept.confirm_before_trash) {
       const { api_key_configured: _read, ...write } = kept;
       await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true });
-    }    // Packs a check pinned or kept: a new profile has neither.
+    }    // Duplicate groups a check kept.
+    for (const kind of ["exact", "near"]) for (const g of (await api("GET", `/v1/duplicates?kind=${kind}&dismissed=only`)).groups) await api("POST", "/v1/duplicates/restore", { kind: g.kind ?? kind, key: g.key });
+    // Packs a check pinned or kept: a new profile has neither.
     for (const p of (await api("GET", "/v1/packages/overview")).packages) {
       if (p.pinned) await api("PUT", `/v1/packages/${p.id}/pinned`, { pinned: false });
       if (p.keep_cached) await api("PUT", `/v1/packages/${p.id}/keep-cached`, { keep: false });
     }
     const removed = (await api("GET", "/v1/library/assets?trash=true&limit=500")).assets.map((a) => a.id);
     if (removed.length) await api("POST", "/v1/assets/restore", { asset_ids: removed });
-    await page.evaluate(() => localStorage.clear());
     await page.goto(`${origin}/`, { waitUntil: "load" });
-    await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 4000 });
+    try {
+      await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 6000 });
+    } catch {
+      // Say what the window shows instead of the Library's first card.
+      const seen = await page.evaluate(() => ({ screen: document.querySelector("[data-screen]")?.getAttribute("data-screen"), busy: !!document.querySelector('[aria-busy="true"]'), engine: document.querySelector("[data-engine]")?.getAttribute("data-engine"), list: !!document.querySelector('[data-anchor="list"]'), text: document.body.innerText.slice(0, 160) }));
+      throw new Error(`the Library's first card did not appear after a reload: ${JSON.stringify(seen)}`);
+    }
     await settled();
   }
 
@@ -1066,7 +1074,7 @@ export async function runApp({ ROOT, WEB }) {
     await notice.waitFor({ timeout: 4000 });
     const said = (await notice.textContent()).replace(/\s+/g, " ").trim();
     const perStage = wire.stage_failures.reduce((n, c) => n + c.count, 0);
-    if (!said.startsWith(`! ${wire.failed_assets} assets could not be fully appraised`) || !said.includes(`Visual search ${perStage}`)) throw new Error(`the notice reads "${said}"; the engine says ${wire.failed_assets} assets, ${JSON.stringify(wire.stage_failures)}`);
+    if (!said.startsWith(`! ${wire.failed_assets} ${wire.failed_assets === 1 ? "asset" : "assets"} could not be fully appraised`) || !said.includes(`Visual search ${perStage}`)) throw new Error(`the notice reads "${said}"; the engine says ${wire.failed_assets} assets, ${JSON.stringify(wire.stage_failures)}`);
     // One of them, in its inspector: a line per failed stage, with the engine's reason.
     const first = (await api("GET", "/v1/identify/failures")).failures[0];
     const detail = await api("GET", `/v1/assets/${first.asset_id}/detail`);
@@ -1133,12 +1141,8 @@ export async function runApp({ ROOT, WEB }) {
     const drawn = await group.locator("figure").evaluateAll((els) => els.map((el) => `${el.querySelector(".name").textContent}${el.querySelector(".ribbon") ? " ★" : ""}`));
     if (drawn.join() !== `${keeper} ★,${dupe}`) throw new Error(`the group draws ${drawn}; the engine's keeper is ${keeper}`);
     if ((await group.locator(".reason").textContent()).trim() !== wire.reason) throw new Error("the reason line is not the engine's");
-    // Keep both: offered only if the engine can record it; otherwise disabled, its reason in words.
-    const keep = group.getByRole("button", { name: "Keep both" });
-    if (await keep.isDisabled()) {
-      const why = await keep.getAttribute("title");
-      if (!why || !(await group.textContent()).includes(why)) throw new Error(`Keep both is disabled without its reason in words (title: ${why})`);
-    }
+    // Keep both is offered now that the engine records it.
+    if (await group.getByRole("button", { name: "Keep both" }).isDisabled()) throw new Error("Keep both is disabled though dismiss_duplicate_group exists");
     // Merge tags is answered either way: tags written to the keeper, or "nothing to merge".
     const before = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
     await group.getByRole("button", { name: "Merge tags" }).click();
@@ -1160,6 +1164,13 @@ export async function runApp({ ROOT, WEB }) {
     if (await badge("Duplicates")) throw new Error("the Duplicates row still shows a count");
     const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: `Removed ${dupe}` });
     await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await page.locator('[data-screen="duplicates"] article[data-group]').first().waitFor({ timeout: 4000 });
+    // Keep both: the group is remembered as reviewed and leaves; Undo lists it again.
+    await afterFeed(() => page.locator('[data-screen="duplicates"] article[data-group]').first().getByRole("button", { name: "Keep both" }).click());
+    await until("the kept group has left", () => document.querySelector('[data-screen="duplicates"]')?.textContent?.includes("No duplicates left to review."));
+    if ((await api("GET", "/v1/duplicates")).groups.length) throw new Error("the engine still lists the kept group");
+    const kept = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Kept both" });
+    await afterFeed(() => kept.getByRole("button", { name: "Undo" }).click());
     await page.locator('[data-screen="duplicates"] article[data-group]').first().waitFor({ timeout: 4000 });
     return `${keeper} ★ + ${dupe} · "${said.slice(0, 50)}" · removed ${dupe} (asked first) · Undo restored the group`;
   });

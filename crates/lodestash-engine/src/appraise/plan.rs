@@ -20,7 +20,8 @@ use super::{
 };
 use crate::changes::Origin;
 use crate::config::AppConfig;
-use crate::jobs::JobProgress;
+use crate::jobs::{Job, JobProgress};
+use crate::throughput::IdentifyShared;
 
 /// One step of appraisal. A plan runs the ones it names, always in [`Stage::ORDER`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -239,28 +240,65 @@ pub struct Env<'a> {
     /// Raised by a pass that harvested dependencies without reconciling the library's graph —
     /// a scoped pass, or one whose time ran out — and lowered by the pass that does.
     pub graph_due: &'a AtomicBool,
-    /// The job this pass runs under, when it has one: its counters are the pass's — `total` the
-    /// assets in scope with identification work when it starts, `done` how many of those have
-    /// none left, brought up to date after every stage. (`progress` above is the Identify
-    /// screen's, filled by the tag stages; a job used to report `total: 0` for its whole life.)
-    pub tally: Option<&'a JobProgress>,
+    /// What can stop this pass between two assets, and the job that counts them.
+    pub ctl: PassCtl<'a>,
 }
 
-/// Bring the pass's job counters up to date: `done` is what has left the pending set since the
-/// pass began. A count that cannot be read leaves the counters as they were.
-fn tally(cat: &Catalog, scope: &Scope, env: &Env<'_>, begin: bool) {
-    use std::sync::atomic::Ordering::Relaxed;
-    let Some(job) = env.tally else { return };
-    let Ok(pending) = cat.identify_pending_within(scope) else {
-        return;
+/// What a pass answers to while it runs (v2 P8 Task 7): the person's **pause**, its own job's
+/// **cancel** (Stop), and that job's counters.
+///
+/// Every model stage asks [`Self::stop`] before each unit of work — an asset, or one small batch
+/// of them — and reports [`Self::unit_done`] after it, so Stop and Pause take effect at the next
+/// asset and the job's `done` moves as the pass does. (A job used to report `total: 0` for its
+/// whole life, and its cancel was a flag nothing read.)
+#[derive(Clone, Copy, Default)]
+pub struct PassCtl<'a> {
+    /// The job this pass runs under, when it has one: its cancel is Stop; its `total` is the
+    /// assets in scope with identification work when the pass began, `done` how many of those
+    /// have none left.
+    pub job: Option<&'a Job>,
+    /// The identification state the engine shares: the person's pause, and the rate meter the
+    /// job's progress feeds.
+    pub shared: Option<&'a IdentifyShared>,
+}
+
+impl PassCtl<'_> {
+    /// Nothing can stop it and nothing counts it: a stage driven directly.
+    pub const NONE: PassCtl<'static> = PassCtl {
+        job: None,
+        shared: None,
     };
-    let pending = pending.max(0) as u64;
-    if begin {
-        job.total.store(pending, Relaxed);
-        job.done.store(0, Relaxed);
-    } else {
-        let total = job.total.load(Relaxed);
-        job.done.store(total.saturating_sub(pending), Relaxed);
+
+    pub fn is_paused(&self) -> bool {
+        self.shared.is_some_and(IdentifyShared::is_paused)
+    }
+
+    /// Should the pass stop before its next asset? Paused, or its job was cancelled.
+    pub fn stop(&self) -> bool {
+        self.is_paused() || self.job.is_some_and(Job::is_cancelled)
+    }
+
+    /// The pass begins: the job's `total` is what there is to do.
+    fn begin(&self, cat: &Catalog, scope: &Scope) {
+        let Some(job) = self.job else { return };
+        if let Ok(pending) = cat.identify_pending_within(scope) {
+            job.set_counts(0, pending.max(0) as u64);
+        }
+    }
+
+    /// A unit of work was stored: bring the job's `done` up to date — what has left the pending
+    /// set since the pass began — and tell the meter how many that was. A count that cannot be
+    /// read leaves it as it was.
+    pub fn unit_done(&self, cat: &Catalog, scope: &Scope) {
+        let Some(job) = self.job else { return };
+        if let Ok(pending) = cat.identify_pending_within(scope) {
+            let (before, total) = job.counts();
+            let done = total.saturating_sub(pending.max(0) as u64);
+            job.set_counts(done, total);
+            if let Some(shared) = self.shared {
+                shared.identified(done.saturating_sub(before) as usize);
+            }
+        }
     }
 }
 
@@ -302,8 +340,13 @@ pub fn run(
         TimeBudget::Pass(d) => Some(Instant::now() + d),
         _ => None,
     };
-    tally(cat, scope, env, true);
+    env.ctl.begin(cat, scope);
     for stage in plan.stages.in_order() {
+        // Paused, or stopped: no model stage starts. The backfills are not identification and
+        // carry on; promotion still reconciles what is already there.
+        if stage.is_inference() && env.ctl.stop() {
+            continue;
+        }
         let deadline = match plan.budget.time {
             TimeBudget::Unbounded => None,
             TimeBudget::PerStage(d) => Some(Instant::now() + d),
@@ -318,7 +361,7 @@ pub fn run(
         }
         run_stage(cat, plan, env, stage, deadline, &mut out);
         if stage.is_inference() {
-            tally(cat, scope, env, false);
+            env.ctl.unit_done(cat, scope);
         }
     }
     out
@@ -348,13 +391,13 @@ fn run_stage(
             }
             Stage::AudioEmbed => {
                 if let Some(emb) = &env.audio_embedder {
-                    audio::drain_audio_embeddings(cat, emb.as_ref(), scope, ws, deadline);
+                    audio::drain_audio_embeddings(cat, emb.as_ref(), scope, ws, deadline, &env.ctl);
                 }
             }
             Stage::AudioTags => audio::tag_stage(cat, scope, env, plan.budget, deadline),
             Stage::VisualEmbed => {
                 if let Some(emb) = &env.embedder {
-                    drain_image_embeddings(cat, emb.as_ref(), scope, ws, cache, deadline);
+                    drain_image_embeddings(cat, emb.as_ref(), scope, ws, cache, deadline, &env.ctl);
                 }
             }
             Stage::Tags => tag::tag_stage(cat, scope, env, plan.budget),

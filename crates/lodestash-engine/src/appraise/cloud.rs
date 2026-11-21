@@ -3,7 +3,7 @@
 use lodestash_core::catalog::{Catalog, StageKey};
 
 use super::fault::{note, StageFault};
-use super::plan::Scope;
+use super::plan::{PassCtl, Scope};
 use super::resolve::resolve_job_path;
 use super::tag::{tag_preview_with, write_groups, zeroshot_tags};
 
@@ -31,6 +31,8 @@ pub fn drain_api_tags(
     // instead of the ids asked about — the same defect already fixed once on the local path, and
     // far more expensive here because every wrong asset is a paid API call.
     scope: &Scope,
+    // Stop and Pause, asked before each asset (v2 P8 Task 7).
+    ctl: &PassCtl<'_>,
 ) {
     use lodestash_ai::openai::ApiError;
     use lodestash_ai::tagger::{TagInput, Tagger};
@@ -63,7 +65,7 @@ pub fn drain_api_tags(
     // local fallback exists we use it for the remainder; if not, we've already stopped (see below).
     let mut api_dead = false;
     loop {
-        if progress.is_cancelled() {
+        if progress.is_cancelled() || ctl.stop() {
             return;
         }
         let jobs = match cat.assets_needing_tags_within(BATCH, scope) {
@@ -77,9 +79,11 @@ pub fn drain_api_tags(
             break;
         }
         for job in jobs {
-            if progress.is_cancelled() {
+            if progress.is_cancelled() || ctl.stop() {
                 return;
             }
+            // A unit of the last asset is stored (or recorded failed): count it.
+            ctl.unit_done(cat, scope);
             // Budget cap reached — stop and leave the remaining assets queued for the next run.
             if max_assets != 0 && tagged >= max_assets {
                 tracing::info!(

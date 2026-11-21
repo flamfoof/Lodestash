@@ -425,6 +425,11 @@ operations! {
          a job.";
     identify_progress: GET "/v1/identify/progress" (NoInput) -> IdentifyProgress, Ui, Read,
         "Whether a pass is running, its counters, and what is still unidentified per library.";
+    pause_identify: POST "/v1/identify/pause" (NoInput) -> IdentifyProgress, Ui, Write,
+        "Pause identification for this session: no model stage starts, a running pass stops at \
+         its next asset. Not remembered across a restart.";
+    resume_identify: POST "/v1/identify/resume" (NoInput) -> IdentifyProgress, Ui, Write,
+        "Resume identification; a backlog pass the pause cut short starts again.";
     set_confirmed: POST "/v1/assets/confirm" (SetConfirmedArgs) -> WriteAnswer, Ui, Write,
         "Mark assets confirmed — the person checked them — or clear that.";
     cloud_run_estimate: GET "/v1/identify/cloud-estimate" (NoInput) -> CloudEstimate, Ui, Read,
@@ -438,6 +443,11 @@ operations! {
     duplicate_groups: GET "/v1/duplicates" (DuplicatesArgs) -> DuplicateGroups, Ui, Read,
         "Groups of duplicate assets for review — byte-identical, or the same picture in different \
          bytes — each with the member to keep.";
+    dismiss_duplicate_group: POST "/v1/duplicates/dismiss" (DuplicateGroupArgs) -> WriteAnswer, Ui, Write,
+        "Keep both: remember that the person reviewed this duplicate group, so it is no longer \
+         listed. A copy joining the group, or a member leaving, makes it a new group. Undoable.";
+    restore_duplicate_group: POST "/v1/duplicates/restore" (DuplicateGroupArgs) -> WriteAnswer, Ui, Write,
+        "Un-keep a duplicate group: it is listed for review again.";
     library_stats: GET "/v1/library/stats" (NoInput) -> LibraryStats, Ui, Read,
         "The Stats overview: totals, size by type, disk weight by pack, the heaviest assets.";
     tag_graph: GET "/v1/library/tag-graph" (NoInput) -> TagGraph, Ui, Read,

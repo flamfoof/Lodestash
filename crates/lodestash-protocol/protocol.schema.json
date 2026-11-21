@@ -2285,6 +2285,13 @@
               "null"
             ]
           },
+          "failed": {
+            "description": "Only assets an appraisal stage failed on (`AssetSummary.failed_stages` not empty).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "favorites": {
             "description": "Favourites only.",
             "type": [
@@ -2467,6 +2474,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "failed_stages": {
+                "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "favorite": {
                 "type": "boolean"
@@ -3214,6 +3228,13 @@
               "null"
             ]
           },
+          "failed_stages": {
+            "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "favorite": {
             "type": "boolean"
           },
@@ -3432,6 +3453,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "failed_stages": {
+                "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "favorite": {
                 "type": "boolean"
@@ -6394,6 +6422,16 @@
             "minimum": 0,
             "type": "integer"
           },
+          "eta_seconds": {
+            "default": null,
+            "description": "How long what is left would take at that rate, in seconds; `null` whenever the rate is\nunknown. Failed assets are not counted as left: nothing retries them by itself.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "failed": {
             "description": "Assets the cloud tagger could not tag in that pass.",
             "format": "uint64",
@@ -6414,6 +6452,11 @@
             },
             "type": "array"
           },
+          "paused": {
+            "default": false,
+            "description": "The person paused identification (`pause_identify`) in this session: no model stage\nstarts until `resume_identify`. A restart is not paused. (Optional in the schema, as the\nnext two are; always sent.)",
+            "type": "boolean"
+          },
           "remaining": {
             "description": "Live assets still unidentified, in all.",
             "format": "uint",
@@ -6427,6 +6470,15 @@
               "$ref": "#/$defs/StageFailureCount"
             },
             "type": "array"
+          },
+          "throughput_per_min": {
+            "default": null,
+            "description": "Assets appraised per minute, over recent unpaused work. `null` is **unknown**: there is\nno basis yet — fewer than three assets, or under ten seconds of work, in the last five\nminutes. Nothing is guessed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "total": {
             "format": "uint64",
@@ -6447,6 +6499,310 @@
       },
       "path": "/v1/identify/progress",
       "summary": "Whether a pass is running, its counters, and what is still unidentified per library."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "pause_identify",
+      "output": {
+        "$defs": {
+          "LibraryBacklog": {
+            "description": "One library's share of the backlog.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "remaining": {
+                "description": "Live assets still unidentified.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "StageFailureCount": {
+            "description": "How many live assets have a failure of one kind in one stage.",
+            "properties": {
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stage",
+              "kind",
+              "count"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`identify_progress`.",
+        "properties": {
+          "active": {
+            "description": "An appraisal pass the person or an agent asked for is running now.",
+            "type": "boolean"
+          },
+          "done": {
+            "description": "The running (or last) pass's counters; `total: 0` while it is not known.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eta_seconds": {
+            "default": null,
+            "description": "How long what is left would take at that rate, in seconds; `null` whenever the rate is\nunknown. Failed assets are not counted as left: nothing retries them by itself.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "failed": {
+            "description": "Assets the cloud tagger could not tag in that pass.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed_assets": {
+            "default": 0,
+            "description": "Live assets an appraisal stage has failed on and will not try again by itself\n(`stage_failures` lists them; `retry_failed_stages` retries). They are still in\n`remaining`. (Optional in the schema, as the next field is, so a shape built before they\nexisted still fits; always sent.)",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "libraries": {
+            "description": "The same, per library — every library, a cleared one with `0`.",
+            "items": {
+              "$ref": "#/$defs/LibraryBacklog"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "default": false,
+            "description": "The person paused identification (`pause_identify`) in this session: no model stage\nstarts until `resume_identify`. A restart is not paused. (Optional in the schema, as the\nnext two are; always sent.)",
+            "type": "boolean"
+          },
+          "remaining": {
+            "description": "Live assets still unidentified, in all.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stage_failures": {
+            "default": [],
+            "description": "The same, per stage and kind of failure.",
+            "items": {
+              "$ref": "#/$defs/StageFailureCount"
+            },
+            "type": "array"
+          },
+          "throughput_per_min": {
+            "default": null,
+            "description": "Assets appraised per minute, over recent unpaused work. `null` is **unknown**: there is\nno basis yet — fewer than three assets, or under ten seconds of work, in the last five\nminutes. Nothing is guessed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "done",
+          "total",
+          "failed",
+          "remaining",
+          "libraries"
+        ],
+        "title": "IdentifyProgress",
+        "type": "object"
+      },
+      "path": "/v1/identify/pause",
+      "summary": "Pause identification for this session: no model stage starts, a running pass stops at its next asset. Not remembered across a restart."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "resume_identify",
+      "output": {
+        "$defs": {
+          "LibraryBacklog": {
+            "description": "One library's share of the backlog.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "remaining": {
+                "description": "Live assets still unidentified.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "remaining"
+            ],
+            "type": "object"
+          },
+          "StageFailureCount": {
+            "description": "How many live assets have a failure of one kind in one stage.",
+            "properties": {
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "stage",
+              "kind",
+              "count"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`identify_progress`.",
+        "properties": {
+          "active": {
+            "description": "An appraisal pass the person or an agent asked for is running now.",
+            "type": "boolean"
+          },
+          "done": {
+            "description": "The running (or last) pass's counters; `total: 0` while it is not known.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "eta_seconds": {
+            "default": null,
+            "description": "How long what is left would take at that rate, in seconds; `null` whenever the rate is\nunknown. Failed assets are not counted as left: nothing retries them by itself.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "failed": {
+            "description": "Assets the cloud tagger could not tag in that pass.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failed_assets": {
+            "default": 0,
+            "description": "Live assets an appraisal stage has failed on and will not try again by itself\n(`stage_failures` lists them; `retry_failed_stages` retries). They are still in\n`remaining`. (Optional in the schema, as the next field is, so a shape built before they\nexisted still fits; always sent.)",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "libraries": {
+            "description": "The same, per library — every library, a cleared one with `0`.",
+            "items": {
+              "$ref": "#/$defs/LibraryBacklog"
+            },
+            "type": "array"
+          },
+          "paused": {
+            "default": false,
+            "description": "The person paused identification (`pause_identify`) in this session: no model stage\nstarts until `resume_identify`. A restart is not paused. (Optional in the schema, as the\nnext two are; always sent.)",
+            "type": "boolean"
+          },
+          "remaining": {
+            "description": "Live assets still unidentified, in all.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "stage_failures": {
+            "default": [],
+            "description": "The same, per stage and kind of failure.",
+            "items": {
+              "$ref": "#/$defs/StageFailureCount"
+            },
+            "type": "array"
+          },
+          "throughput_per_min": {
+            "default": null,
+            "description": "Assets appraised per minute, over recent unpaused work. `null` is **unknown**: there is\nno basis yet — fewer than three assets, or under ten seconds of work, in the last five\nminutes. Nothing is guessed.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "total": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "done",
+          "total",
+          "failed",
+          "remaining",
+          "libraries"
+        ],
+        "title": "IdentifyProgress",
+        "type": "object"
+      },
+      "path": "/v1/identify/resume",
+      "summary": "Resume identification; a backlog pass the pause cut short starts again."
     },
     {
       "audience": "ui",
@@ -6790,6 +7146,13 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "`duplicate_groups`.",
         "properties": {
+          "dismissed": {
+            "description": "Groups the person kept (*Keep both*): `hide` (default) | `include` | `only`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "description": "`exact` (default: the same bytes) | `near` (the same picture in different bytes).",
             "type": [
@@ -6867,6 +7230,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "failed_stages": {
+                "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "favorite": {
                 "type": "boolean"
@@ -7033,6 +7403,11 @@
                 "description": "The members come from different packs.",
                 "type": "boolean"
               },
+              "dismissed": {
+                "default": false,
+                "description": "The person kept this group (*Keep both*) — listed only when asked for. (Optional in the\nschema; always sent.)",
+                "type": "boolean"
+              },
               "keeper_id": {
                 "description": "The member to keep: the highest status, then the earliest indexed. It is `assets[0]`.",
                 "format": "int64",
@@ -7136,6 +7511,150 @@
     {
       "audience": "ui",
       "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`dismiss_duplicate_group` / `restore_duplicate_group` — one group, as `duplicate_groups`\nshowed it.",
+        "properties": {
+          "asset_ids": {
+            "description": "The members the person was shown. When given, they must be exactly the group's members\nnow, or the request is `409` — the group changed since it was shown.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "The group's `key` as `duplicate_groups` answered it.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "exact | near.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "key"
+        ],
+        "title": "DuplicateGroupArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "dismiss_duplicate_group",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/duplicates/dismiss",
+      "summary": "Keep both: remember that the person reviewed this duplicate group, so it is no longer listed. A copy joining the group, or a member leaving, makes it a new group. Undoable."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`dismiss_duplicate_group` / `restore_duplicate_group` — one group, as `duplicate_groups`\nshowed it.",
+        "properties": {
+          "asset_ids": {
+            "description": "The members the person was shown. When given, they must be exactly the group's members\nnow, or the request is `409` — the group changed since it was shown.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "key": {
+            "description": "The group's `key` as `duplicate_groups` answered it.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "exact | near.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "key"
+        ],
+        "title": "DuplicateGroupArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "restore_duplicate_group",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/duplicates/restore",
+      "summary": "Un-keep a duplicate group: it is listed for review again."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
       "effect": "read",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -7209,6 +7728,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "failed_stages": {
+                "description": "The appraisal stages that failed on this asset and will not try again by themselves\n(`stage_failures` says why; `retry_failed_stages` retries) — what a card marks. Absent\nwhen none has. A model with nothing to draw is not a failure and is not listed.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "favorite": {
                 "type": "boolean"

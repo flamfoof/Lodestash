@@ -586,8 +586,8 @@ the keeper marked — on `duplicate_groups` (byte-identical groups first, then n
 that are not the same members again). **Merge tags** writes each tag the keeper lacks
 (`tag_assets`) and says "nothing to merge" when there is none; **Remove duplicate** is
 `trash_assets` on the members that are not the keeper, through confirm-before-Trash, with Undo;
-**Keep both** is disabled with its reason in words until the engine has
-`dismiss_duplicate_group`, and then switches on by itself. A line above the groups says
+**Keep both** is `dismiss_duplicate_group` with the members drawn (a group that
+changed since is refused, and said), undoable (2026-11-21). A line above the groups says
 `n / N groups reviewed` once something was decided. **Not built: the queue layout above** — the
 280 px group list with `↑ ↓`, the header's progress bar, the §13 compare pane with its
 differ-is-gold stat table, and the `2 of 3 ›` cycle for larger groups. Pixels follow the

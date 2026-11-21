@@ -7,7 +7,8 @@
   import { duplicatesOf, groupId, tagsToMerge } from "../features/duplicates/duplicates";
   import DuplicatesScreen from "../screens/DuplicatesScreen.svelte";
   import { ConfirmDialog } from "../ui";
-  import { PENDING, pendingReason } from "./gaps";
+  import { opMutation } from "../data/mutations";
+  import { pendingReason } from "./gaps";
   import type { Services } from "./services.svelte";
 
   /**
@@ -97,17 +98,22 @@
       });
     });
 
+  const dismiss = opMutation(client, "dismiss_duplicate_group", ["catalog"]);
+
+  /**
+   * Keep both: the engine remembers the group was reviewed (`dismiss_duplicate_group`), named by
+   * the members drawn — a copy that joined since is a `409`, said, and the group stays. Undoable.
+   */
   const keep = (group: Group) =>
     decide(group, async () => {
-      await client.callByName(PENDING.duplicateKeepBoth.op, { kind: group.kind, key: group.key }, { signal: new AbortController().signal }).catch((e: unknown) => {
-        services.report(e as ApiError);
-        throw e;
-      });
+      const done = await mutations.run(dismiss, { kind: group.kind, key: group.key, asset_ids: group.assets.map((a) => a.id) });
       reviewed++;
-      await cache.invalidate(["catalog"]);
-      toasts.show(`Kept both — ${keeperName(group)} and its duplicate stay`, { tone: "muted" });
-    });
-</script>
+      const opId = done.opId;
+      toasts.show(`Kept both — ${keeperName(group)} and its duplicate stay`, {
+        tone: "muted",
+        action: opId === null ? undefined : { label: "Undo", run: () => void mutations.undo(opId).then(() => (reviewed = Math.max(0, reviewed - 1)), (e: unknown) => { if (!(e instanceof ApiError)) throw e; }) },
+      });
+    });</script>
 
 <DuplicatesScreen
   groups={groups.data ?? []}

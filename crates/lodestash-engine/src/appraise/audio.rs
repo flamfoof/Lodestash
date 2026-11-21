@@ -10,7 +10,7 @@ use lodestash_core::catalog::{Catalog, StageKey, VisualEmbedJob};
 
 use super::embed::{real_vector, store_embeddings, ComputedEmbedding};
 use super::fault::StageFault;
-use super::plan::{past, Budget, Env, Scope};
+use super::plan::{past, Budget, Env, PassCtl, Scope};
 use super::resolve::resolve_job_path;
 use super::tag::{store_tags, ComputedTags, TagProducers};
 
@@ -111,6 +111,7 @@ pub fn drain_audio_embeddings(
     scope: &Scope,
     workspace_dir: Option<&std::path::Path>,
     deadline: Option<Instant>,
+    ctl: &PassCtl<'_>,
 ) {
     const BATCH: usize = 32;
     let mut total = 0usize;
@@ -122,10 +123,14 @@ pub fn drain_audio_embeddings(
                 tracing::debug!(embedded = total, "audio embed pass hit its time budget");
                 break 'queue;
             }
+            if ctl.stop() {
+                break 'queue; // Stop or Pause: the rest stays queued
+            }
             let done = compute_audio_embeddings(vec![job], emb, workspace_dir);
             if store_embeddings(cat, emb.model_id(), &done) < done.len() {
                 break 'queue; // a write failed — it logged, and the queue is durable
             }
+            ctl.unit_done(cat, scope);
             total += 1;
         }
         if n < BATCH {
@@ -200,6 +205,7 @@ pub fn drain_audio_tags(
     // `0` = no cap.
     max_assets: u32,
     deadline: Option<Instant>,
+    ctl: &PassCtl<'_>,
 ) {
     use std::sync::atomic::Ordering;
     const BATCH: usize = 32;
@@ -209,7 +215,10 @@ pub fn drain_audio_tags(
         let jobs = audio_tag_batch(cat, BATCH, scope);
         let n = jobs.len();
         for job in jobs {
-            if progress.is_cancelled() || (max_assets != 0 && tagged >= max_assets as usize) {
+            if progress.is_cancelled()
+                || ctl.stop()
+                || (max_assets != 0 && tagged >= max_assets as usize)
+            {
                 return;
             }
             if past(deadline) {
@@ -223,6 +232,7 @@ pub fn drain_audio_tags(
                 return;
             }
             progress.done.fetch_add(1, Ordering::Relaxed);
+            ctl.unit_done(cat, scope);
             tagged += 1;
         }
         if n < BATCH {
@@ -257,6 +267,7 @@ pub(super) fn tag_stage(
         env.progress,
         budget.audio_tagged,
         deadline,
+        &env.ctl,
     );
 }
 

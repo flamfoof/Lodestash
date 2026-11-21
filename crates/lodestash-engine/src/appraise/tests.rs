@@ -135,6 +135,7 @@ fn a_fallback_is_credited_to_the_fallback_not_the_failed_endpoint() {
         Some(cache.path()),
         &progress,
         &Scope::All,
+        &PassCtl::NONE,
     );
     let rows = cat.asset_tag_rows(id).expect("rows");
     assert!(!rows.is_empty(), "the fallback wrote nothing");
@@ -181,6 +182,7 @@ fn a_remote_pass_without_consent_makes_no_attempt_at_all() {
             Some(cache.path()),
             &progress,
             &Scope::All,
+            &PassCtl::NONE,
         );
         progress.failed.load(std::sync::atomic::Ordering::Relaxed)
     };

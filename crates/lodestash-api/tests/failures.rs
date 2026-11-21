@@ -221,3 +221,63 @@ async fn the_person_retries_what_they_name_and_nothing_else() {
         "{detail}"
     );
 }
+
+/// A card can show that an asset failed without a detail read: `AssetSummary.failed_stages`
+/// names the stages (absent when none), and `query_assets` with `failed: true` lists only such
+/// assets. A retry clears both.
+#[tokio::test]
+async fn a_card_marks_its_failed_stages_and_the_library_filters_by_them() {
+    let lib = Lib::unplugged().await;
+    let page = |v: &Value| -> Vec<(String, Option<Value>)> {
+        v["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                (
+                    a["name"].as_str().unwrap().to_string(),
+                    a.get("failed_stages").cloned(),
+                )
+            })
+            .collect()
+    };
+    let (_, before) = lib.get("/v1/library/assets").await;
+    assert!(
+        page(&before).iter().all(|(_, f)| f.is_none()),
+        "nothing has failed: the field is absent: {before}"
+    );
+    let (_, none) = lib.get("/v1/library/assets?failed=true").await;
+    assert_eq!(none["total"], 0, "{none}");
+
+    lib.identify().await;
+    // Only slate's failures are kept; wall's are retried away.
+    let (s, _) = lib
+        .post(
+            "/v1/identify/retry-failed",
+            json!({ "asset_ids": [lib.id("wall.png")] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+
+    let (s, failed) = lib.get("/v1/library/assets?failed=true").await;
+    assert_eq!(s, StatusCode::OK, "{failed}");
+    let rows = page(&failed);
+    assert_eq!(rows.len(), 1, "{failed}");
+    assert_eq!(rows[0].0, "slate.png");
+    let marked = rows[0].1.clone().expect("the card is marked");
+    assert!(
+        marked.as_array().unwrap().contains(&json!("metrics")),
+        "{marked}"
+    );
+    let (_, all) = lib.get("/v1/library/assets").await;
+    let wall = page(&all)
+        .into_iter()
+        .find(|(n, _)| n == "wall.png")
+        .unwrap();
+    assert_eq!(wall.1, None, "a retried asset is not marked");
+
+    lib.post("/v1/identify/retry-failed", json!({ "all": true }))
+        .await;
+    let (_, after) = lib.get("/v1/library/assets?failed=true").await;
+    assert_eq!(after["total"], 0, "{after}");
+}

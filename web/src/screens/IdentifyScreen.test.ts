@@ -153,6 +153,9 @@ describe("what Identify says (identify.ts)", () => {
     expect([passProgress(IDLE), passProgress({ active: true, done: 0, total: 0 })]).toEqual([null, null]);
     expect(progressLabel({ ...RUNNING, failed: 1 })).toBe("2 / 5 appraised · 1 could not be tagged");
     expect([progressLabel({ ...IDLE, active: true }), progressLabel(IDLE)]).toEqual(["appraising…", "idle"]);
+    // The engine's rate and time left; unknown until it has a basis — never guessed.
+    expect(progressLabel({ ...RUNNING, throughput_per_min: null, eta_seconds: null })).toBe("2 / 5 appraised · rate unknown · time left unknown");
+    expect(progressLabel({ ...RUNNING, throughput_per_min: 14.4, eta_seconds: 130 })).toBe("2 / 5 appraised · 14/min · about 2 min left");
     expect([identifyAllLabel(5, false), identifyAllLabel(5, true)]).toEqual(["✦ Identify all (5)", "✦ Appraising…"]);
   });
 

@@ -87,7 +87,18 @@ pub(crate) struct Agents {
     models_dir: Mutex<Option<std::path::PathBuf>>,
     /// The loopback port the API adapter bound; `0` while none has.
     bridge_port: std::sync::atomic::AtomicU32,
+    /// Candidate archives' manifests, read off the request thread (`retarget_preview`).
+    manifests: bridge::ManifestReads,
+    /// How long `retarget_preview` waits for one; a test shortens it.
+    manifest_wait: Mutex<std::time::Duration>,
+    /// Told of every path a scan's crawl asks about — a test's view of the walk.
+    #[cfg(test)]
+    pub(crate) scan_visit: Mutex<Option<Arc<ScanVisitFn>>>,
 }
+
+/// A test's view of a scan's walk: every path the crawl asks about.
+#[cfg(test)]
+pub(crate) type ScanVisitFn = dyn Fn(&std::path::Path) + Send + Sync;
 
 /// What only a desktop shell can do for the person at the machine (v2 spec §6 "System
 /// operations"): the shell attaches it ([`Engine::set_desktop`]); an engine without one answers
@@ -129,6 +140,10 @@ impl Agents {
             unity_roots: Mutex::new(None),
             models_dir: Mutex::new(None),
             bridge_port: std::sync::atomic::AtomicU32::new(0),
+            manifests: Default::default(),
+            manifest_wait: Mutex::new(bridge::MANIFEST_WAIT),
+            #[cfg(test)]
+            scan_visit: Mutex::new(None),
         }
     }
 }
@@ -417,12 +432,19 @@ impl Engine {
                 "asset_ids must not be empty",
             ));
         }
+        // The person paused identification; an agent's pass waits for their resume like theirs.
+        if self.identify_shared().is_paused() {
+            return Err(ApiError::new(
+                lodestash_protocol::codes::CONFLICT,
+                "Identification is paused by the person at the machine. Try again after they resume it.",
+            ));
+        }
         let job = self.jobs().create(
             "identify",
             crate::jobs::counted("Identify", asset_ids.len(), "asset"),
             origin_of(caller),
             crate::jobs::JobState::Queued,
-            false,
+            true,
         );
         let (engine, carried, origin) = (self.clone(), job.clone(), origin_of(caller));
         // The pass is bounded but long; the caller polls the job rather than wait for it.
@@ -849,6 +871,14 @@ impl Operations for Engine {
         self.identify_progress()
     }
 
+    fn pause_identify(&self, _: &Caller, _: NoInput) -> Result<IdentifyProgress, ApiError> {
+        self.pause_identify()
+    }
+
+    fn resume_identify(&self, _: &Caller, _: NoInput) -> Result<IdentifyProgress, ApiError> {
+        self.resume_identify()
+    }
+
     fn set_confirmed(&self, _: &Caller, input: SetConfirmedArgs) -> Result<WriteAnswer, ApiError> {
         self.confirm(input)
     }
@@ -881,6 +911,22 @@ impl Operations for Engine {
         input: DuplicatesArgs,
     ) -> Result<DuplicateGroups, ApiError> {
         self.duplicate_groups(input)
+    }
+
+    fn dismiss_duplicate_group(
+        &self,
+        _: &Caller,
+        input: DuplicateGroupArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.keep_duplicate_group(input, true)
+    }
+
+    fn restore_duplicate_group(
+        &self,
+        _: &Caller,
+        input: DuplicateGroupArgs,
+    ) -> Result<WriteAnswer, ApiError> {
+        self.keep_duplicate_group(input, false)
     }
 
     fn library_stats(&self, _: &Caller, _: NoInput) -> Result<LibraryStats, ApiError> {

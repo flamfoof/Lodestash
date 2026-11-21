@@ -394,3 +394,48 @@ fn a_model_that_cannot_be_drawn_is_tried_once_not_once_per_pass() {
         .expect("previews")
         .contains(&good.asset_id));
 }
+
+/// A model with nothing to draw — an animation clip's skeleton with no mesh, an empty model —
+/// is not a failure (M37): it is measured (no triangles), the drawing stages record
+/// `nothing_to_draw` once, and no count, card marker or failed filter carries it.
+#[test]
+fn a_model_with_nothing_to_draw_is_recorded_but_not_a_failure() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, cfg) = start(dir.path(), Models::fixed(Some(stub_siglip()), None));
+    // Points and no faces: it parses, and there is nothing to draw.
+    std::fs::write(
+        lib(dir.path()).join("walk.obj"),
+        "v 0 0 0\nv 1 0 0\nv 1 1 0\n",
+    )
+    .expect("obj");
+    scan(&engine, dir.path(), &[("walk.obj", "model_3d", 1)]);
+
+    identify_all(&engine);
+    identify_all(&engine);
+    for _ in 0..2 {
+        idle(&engine);
+    }
+
+    let id = asset(&cfg, "walk.obj").asset_id;
+    let all = failures(&cfg, id);
+    // It used to fail to load ("no triangle meshes in file") and be recorded `unreadable` by
+    // metrics, preview and visual embed alike — three failures for a file that is fine.
+    let stages: Vec<&str> = all.iter().map(|f| f.stage.as_str()).collect();
+    assert_eq!(stages, ["preview", "visual_embed"], "{all:?}");
+    assert_eq!(
+        asset(&cfg, "walk.obj").metrics.tri_count,
+        None,
+        "measured: no triangles"
+    );
+    for f in &all {
+        assert_eq!(
+            (f.kind.as_str(), f.attempts),
+            ("nothing_to_draw", 1),
+            "{all:?}"
+        );
+    }
+    let r = reader(&cfg);
+    assert_eq!(r.failed_asset_count().expect("count"), 0);
+    assert!(r.failed_asset_ids().expect("ids").is_empty());
+    assert!(r.failed_stages_for(&[id]).expect("marker").is_empty());
+}
