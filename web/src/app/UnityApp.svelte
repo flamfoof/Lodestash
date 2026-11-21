@@ -8,7 +8,6 @@
   import { plural } from "../features/packages/packages";
   import { cacheSources } from "../features/unity/unity";
   import UnityScreen from "../screens/UnityScreen.svelte";
-  import { PENDING, pendingReason } from "./gaps";
   import type { Services } from "./services.svelte";
 
   /**
@@ -30,6 +29,7 @@
     addSource: opMutation(client, "add_source", ["jobs", "catalog"]),
     syncCache: opMutation(client, "sync_unity_cache", ["jobs", "catalog"]),
     refresh: opMutation(client, "refresh_source_health", catalog),
+    syncPack: opMutation(client, "sync_package", ["jobs", "catalog"]),
   };
 
   const overview = useResource(cache, () => opResource(client, "package_overview", {}, catalog));
@@ -123,10 +123,10 @@
     }
   }
 
+  /** ↻ Sync on a card: `sync_package`, a job that re-reads that pack's archive; the tray follows it. */
   async function syncPack(pack: PackageRow) {
-    // Disabled until the operation exists (gaps.ts); then called by name.
-    const done = await attempt(() => client.callByName(PENDING.unitySyncPack.op, { package_id: pack.id }, { signal: signal() }));
-    if (done) toasts.show(`Re-reading ${pack.name}`);
+    const done = await attempt(() => mutations.run(writes.syncPack, { package_id: pack.id }));
+    if (done) toasts.show(`Re-reading ${pack.name} — the tray shows how far it got`);
   }
 </script>
 
@@ -136,7 +136,6 @@
   failure={overview.data === undefined ? (overview.error?.message ?? null) : null}
   candidates={candidates.data?.candidates ?? (candidates.error ? [] : null)}
   caches={cacheSources(sources.data?.sources ?? [])}
-  syncBlocked={pendingReason("unitySyncPack")}
   busy={{ ...busy, adding: busy.adding || looking !== null }}
   {discovered}
   onadd={() => void add()}

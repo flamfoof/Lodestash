@@ -41,7 +41,9 @@ const WHY = {
   importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
   wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
   publisher:
-    "the fixture catalog's packs carry no publisher (fixture-catalog.rs registers each with none), so package_overview names every one 'Unknown publisher' and the eight are one card; the prototype groups them under four. The first card is taller, and there is no second",
+    "the fixture's eight packs group under its four libraries' names as publishers (Asset Store, Human3, Humble, Synty — package_overview orders by publisher), not as the prototype's four publishers hold them: the first card holds a different number of packs, so it is another height and the second starts elsewhere",
+  packOrder:
+    "package_overview orders packs by publisher, then name (catalog package_overview): RPG SFX (publisher Asset Store) is the first card and Forest Pack (Synty) the second — the prototype's first card is a model pack, so the first kind pill is the sound colour here; the card's other parts, and the second card, match",
   sources: "the fixture catalog has four libraries (Synty, Human3, Asset Store, Humble), the prototype's Settings three sources: one more 52 px row and its 8 px gap, so the card is 60 px taller and the next one starts that much lower",
   candidates:
     "API gap: no operation finds candidate Unity project folders or reads their ProjectVersion.txt, so step 1 lists none and says why (gaps.ts CONNECT_CANDIDATES_GAP) — the panel is shorter, and being centred, everything in it sits lower",
@@ -101,7 +103,10 @@ const REAL_DATA = {
   },
   packages: {
     "packages.group": { ignore: ["h"], why: WHY.publisher },
-    "packages.group.second": { absent: true, why: WHY.publisher },
+    "packages.group.second": { ignore: ["y"], why: WHY.publisher },
+  },
+  unity: {
+    "unity.card.kind": { ignore: ["color", "borderColor"], why: WHY.packOrder },
   },
   connect: {
     connect: { ignore: ["h", "y"], why: WHY.candidates },
@@ -1488,7 +1493,7 @@ export async function runApp({ ROOT, WEB }) {
 
   const unityCard = (name) => page.locator(`[data-screen="unity"] article[aria-label="${name}"]`);
 
-  await behaviour("unity: a card per pack added to the library, as package_overview answers; Open → — by keyboard — is the Library on it; ↻ Sync says in words why it waits; Add Unity packages… asks the desktop for a folder and is refused", async () => {
+  await behaviour("unity: a card per pack added to the library, as package_overview answers; Open → — by keyboard — is the Library on it; ↻ Sync starts sync_package's job and says so; Add Unity packages… asks the desktop for a folder and is refused", async () => {
     await goTo("Unity Assets", "unity");
     await page.getByText("No Unity packages imported yet.").waitFor({ timeout: 4000 });
     await addToLibrary("Forest Pack");
@@ -1499,10 +1504,14 @@ export async function runApp({ ROOT, WEB }) {
     if (drawn.join() !== wire.map((p) => p.name).join()) throw new Error(`the cards are ${drawn}; the pinned packs are ${wire.map((p) => p.name)}`);
     const figures = (await unityCard(wire[0].name).locator(".figures").textContent()).trim();
     if (!figures.startsWith(`${wire[0].count} assets · `)) throw new Error(`the card reads "${figures}"; the engine counts ${wire[0].count}`);
+    // ↻ Sync: `sync_package`, a job re-reading that pack's archive — started, said, and in list_jobs.
     const sync = unityCard(wire[0].name).getByRole("button", { name: `Sync ${wire[0].name}` });
-    if (await sync.isEnabled()) throw new Error("↻ Sync is offered though no operation re-reads one pack");
-    const why = await sync.getAttribute("title");
-    if (!why || !(await page.locator("[data-sync-blocked]").textContent()).includes(why)) throw new Error(`↻ Sync's reason is not in words (title: ${why})`);
+    if (!(await sync.isEnabled())) throw new Error("↻ Sync is disabled though sync_package exists");
+    const jobsBefore = (await api("GET", "/v1/jobs")).recent.length + (await api("GET", "/v1/jobs")).active.length;
+    await sync.click();
+    const why = (await page.locator("[data-toasts]").getByText(`Re-reading ${wire[0].name}`).first().textContent()).trim();
+    const jobsNow = await api("GET", "/v1/jobs");
+    if (jobsNow.recent.length + jobsNow.active.length <= jobsBefore) throw new Error("↻ Sync started no job");
     // Add Unity packages…: the folder dialog is the desktop's, refused under the gate's profile.
     expected.push("/v1/system/pick-folder");
     const asked = fenced.length;
@@ -1517,7 +1526,7 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
     const want = `${wire[0].count} ${wire[0].count === 1 ? "asset" : "assets"} · ${wire[0].name}`;
     await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
-    return `empty, then ${drawn.length} card(s) ("${figures}") · ↻ Sync waits: "${why.slice(0, 50)}…" · Add → pick-folder 503 · Open (Enter) → "${want}"`;
+    return `empty, then ${drawn.length} card(s) ("${figures}") · ↻ Sync: "${why.slice(0, 50)}…" · Add → pick-folder 503 · Open (Enter) → "${want}"`;
   });
 
   await behaviour("unity: the caches found and the cache libraries' state are the engine's; Sync cache is answered (here: no cache on this profile); Check again — by keyboard — asks the engine to look", async () => {

@@ -361,7 +361,10 @@ The browse-everything grid. Composition top→bottom:
    search (arcane select-state), TRIANGLES buckets `≤1k · 1k–3k · 3k–6k · 6k+` (violet, models
    only), FILE SIZE tiers S/M/L/XL with live ranges from §11.4 (tier-colored). Multi-select within
    and across groups (AND across groups, OR within). Active filter count shows as a gold badge on
-   the ⚑ button; "Clear all" resets.
+   the ⚑ button; "Clear all" resets. A fourth group, **APPRAISAL** (2026-11-21, not in the
+   prototype — DEVIATIONS), holds one toggle, **! stage failed**: only the assets an appraisal
+   stage failed on (`query_assets` `failed`, the cards' amber "!", ADR-0028); on, it is amber and
+   the active-filter bar lists it as `! stage failed`.
 4. **Bulk bar** (when ≥1 card is check-picked): `N selected` + tag-name input + **+ Add tag** /
    **− Remove tag** (skips Unidentified) + **⟡ Stage all** + ✕ Clear. Bulk tag edits are undoable.
 5. **The grid / list** (virtualized):
@@ -1193,9 +1196,12 @@ The GUI face of ENGINE-API §5–6 / MCP-AND-ENGINES §3.
 Built: EXPORT TARGETS (dot, name, the editor's release — "Unity 6" for a `6000.0.x` editor — the
 project's path, ✓ on the active one; a row is `set_active_project`), the footnote, Escape back to
 the chip, and each row's gold `N staged` badge and dim `N imported` count (`list_projects`'
-`staged` / `imported`, 2026-11-20). Not drawn yet: RECENT EXPORTS (`recent_imports`,
-`undo_import` exist — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md) item 5). **+ Connect Unity project…** is
-there and disabled with its reason until the wizard (§17) is rebuilt.
+`staged` / `imported`, 2026-11-20). Since 2026-11-21 (plan
+[P7 Screens C](superpowers/plans/2026-11-21-v2-p7-screens-c.md)): RECENT EXPORTS · <active
+project> — its last four runs from `recent_imports` (which has no project filter: the newest 50 are
+read and the active project's kept), each `✓ N files → dest`, how long ago, and **↩ undo**, which
+closes the switcher and asks (a danger modal) before `undo_import`; the toast says what was removed,
+left alone or could not go. **+ Connect Unity project…** opens the wizard (§17).
 
 ### 16.2 Staging tray (fixed bottom-right, 300px, gold border + glow)
 **⚖ Resolution:** staging is **per-project** — one staging collection per registered project
@@ -1259,7 +1265,10 @@ Without a project the head names none, the destination row is absent, and Import
 with the reason; Export still works. **clear** empties the tray (`clear_stage`); a card's or a
 row's **✓ staged** takes that asset out (`unstage_assets`). **⤓ Export to folder…** asks the app for
 the folder dialog (`pick_folder`) and then copies with the linked files, as a job in the jobs tray
-(§18). **Import all** is `import_staged` (an Import from a card or the inspector is
+(§18); once the job is done its result is a toast (2026-11-21): the files written, and — apart,
+because their fixes differ — how many picks were still inside a pack (extract it first) and how
+many could not be reached (`ExportResult` `in_pack` / `unreachable`), amber when anything was
+skipped. **Import all** is `import_staged` (an Import from a card or the inspector is
 `import_to_project`), typed since 2026-11-20: a job the jobs tray follows, or "already in
 <project> — nothing copied" when the dup-guard finds every asset there, and the render-pipeline
 advisory (ENGINE-API §5.4) as a warning toast beside either. With nothing
@@ -1288,6 +1297,19 @@ Modal, 540px, two steps (`step 1/2 · pick folder` → `step 2/2 · confirm`):
    (`Assets/Imported · Assets/ThirdParty · Assets/Art/External`) + editable field; **← Back** ·
    **Connect project →** (gold). Connecting registers the project (DATA-MODEL §9), assigns its
    accent dot, creates its empty staging collection, and makes it active.
+
+*(v2 web UI, 2026-11-21 — plan [P7 Screens C](superpowers/plans/2026-11-21-v2-p7-screens-c.md);
+contract states `connect` and `connect+confirm`.)* Built as above, from the switcher's **+ Connect
+Unity project…**, with these differences (DEVIATIONS): step 1 lists **no candidates** — no
+operation finds nearby project folders or reads their `ProjectVersion.txt` — and says so, so
+**⌕ Browse elsewhere…** (`pick_folder`) is the way in. Step 2 says the folder back ("Folder chosen —
+…" when nothing was read from it); Editor and Render pipeline read "reported when the editor
+connects" until the plugin registers; Bridge reads "imports wait for the Lodestash Unity plugin"
+(Level 1 of §16.3 is not built). The destination field must name a folder under `Assets/` (refused
+under the field otherwise). **Connect project →** is `register_project {project_path}` (it makes the
+project active and gives it its tray), then `update_project {dest_subfolder, color}` — the dot is
+the next of amber · red · coral · lime, and a project already connected keeps its own. A folder
+already connected says so. Escape closes it and focus returns to the chip.
 
 ---
 

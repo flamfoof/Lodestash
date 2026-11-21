@@ -28,7 +28,6 @@
     packages={empty ? [] : UNITY_ROWS}
     candidates={[]}
     {caches}
-    syncBlocked="re-reading one pack's archive is not available yet"
     {discovered}
     onadd={() => (discovered = { folder: "D:/Packs", found })}
     onopen={(pack) => (said = `Open · ${pack.name}`)}

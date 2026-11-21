@@ -45,8 +45,6 @@ export const PENDING = {
   identifyPause: { op: "pause_identify", why: "Pausing a pass is not available yet: the app has no operation for it — Stop ends the pass, and nothing already appraised is lost" },
   identifyResume: { op: "resume_identify", why: "Resuming a paused pass is not available yet: the app has no operation for it" },
   duplicateKeepBoth: { op: "dismiss_duplicate_group", why: "Keep both is not available yet: the app has nowhere to record that a group was reviewed, so it would come back on the next read" },
-  // Called with `{package_id}` once it exists — that input is this side's expectation too.
-  unitySyncPack: { op: "sync_package", why: "re-reading one pack's archive is not available yet: the app has no operation for it — Sync cache re-reads the Asset Store cache libraries" },
 } as const;
 
 /** Why a pending control cannot run in this build — undefined once its operation exists. */
