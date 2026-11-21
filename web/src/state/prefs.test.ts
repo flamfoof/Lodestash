@@ -1,18 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UiPrefs, UiPrefsPatch } from "../api/generated";
 import { DEFAULT_VIEW } from "../features/library/view";
-import { clampPerPage, loadPerPage, patchOf, savePerPage, viewOf } from "./prefs";
+import { clampPerPage, patchOf, viewOf } from "./prefs";
 import { PREFS_WRITE_DELAY_MS, ViewPrefs } from "./prefs.svelte";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-const STORED: UiPrefs = { sort: "size_desc", grid_size: "large", layout: "list", inspector_width: 412 };
-
-const store = () => {
-  const kept = new Map<string, string>();
-  return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
-};
+const STORED: UiPrefs = { sort: "size_desc", grid_size: "large", layout: "list", inspector_width: 412, page_size: 75 };
 
 /** An engine whose answers the test settles: every save is held until `settle` / `fail`. */
 function engine(stored: UiPrefs = STORED) {
@@ -48,19 +43,19 @@ const settle = async (save: { settle: () => void }) => {
 describe("the view preferences, kept by the engine", () => {
   it("adopts what is stored, once it has been read", async () => {
     const e = engine();
-    const prefs = new ViewPrefs(e.transport, { storage: store() });
+    const prefs = new ViewPrefs(e.transport);
     expect([prefs.view, prefs.inspectorWidth, prefs.hydrated]).toEqual([DEFAULT_VIEW, 300, false]);
     const reading = prefs.hydrate();
     await e.answerLoad();
     await reading;
     expect(prefs.view).toEqual({ sort: "size_desc", size: "large", layout: "list", favoritesOnly: false });
-    expect([prefs.inspectorWidth, prefs.hydrated]).toEqual([412, true]);
+    expect([prefs.inspectorWidth, prefs.perPage, prefs.hydrated]).toEqual([412, 75, true]);
     expect(e.saves).toEqual([]); // reading is not a change
   });
 
   it("a change is drawn at once and written after a pause — a burst is one write with the last values", async () => {
     const e = engine();
-    const prefs = new ViewPrefs(e.transport, { storage: store() });
+    const prefs = new ViewPrefs(e.transport);
     for (const width of [316, 332, 348]) prefs.setInspectorWidth(width);
     prefs.setView({ sort: "name" });
     prefs.setView({ sort: "tris" });
@@ -73,7 +68,7 @@ describe("the view preferences, kept by the engine", () => {
 
   it("a write names only what changed, and ★ is never written — it is a view switch", async () => {
     const e = engine();
-    const prefs = new ViewPrefs(e.transport, { storage: store() });
+    const prefs = new ViewPrefs(e.transport);
     prefs.setView({ favoritesOnly: true });
     await vi.advanceTimersByTimeAsync(PREFS_WRITE_DELAY_MS);
     expect(prefs.view.favoritesOnly).toBe(true);
@@ -85,7 +80,7 @@ describe("the view preferences, kept by the engine", () => {
 
   it("last write wins: writes go out one at a time, in order, and no answer undoes a newer choice", async () => {
     const e = engine();
-    const prefs = new ViewPrefs(e.transport, { storage: store() });
+    const prefs = new ViewPrefs(e.transport);
     prefs.setView({ sort: "name" });
     await vi.advanceTimersByTimeAsync(PREFS_WRITE_DELAY_MS);
     // The first write is still on its way when the person chooses again.
@@ -101,7 +96,7 @@ describe("the view preferences, kept by the engine", () => {
 
   it("what the person changed before the stored values arrived is kept; the rest is adopted", async () => {
     const e = engine();
-    const prefs = new ViewPrefs(e.transport, { storage: store() });
+    const prefs = new ViewPrefs(e.transport);
     const reading = prefs.hydrate();
     prefs.setView({ sort: "name" });
     await e.answerLoad();
@@ -113,7 +108,7 @@ describe("the view preferences, kept by the engine", () => {
   it("a write that fails keeps the choice, is said once, and goes again with the next change", async () => {
     const e = engine();
     const failed = vi.fn();
-    const prefs = new ViewPrefs(e.transport, { storage: store(), failed });
+    const prefs = new ViewPrefs(e.transport, { failed });
     prefs.setInspectorWidth(360);
     await vi.advanceTimersByTimeAsync(PREFS_WRITE_DELAY_MS);
     e.saves[0].fail();
@@ -134,7 +129,7 @@ describe("the view preferences, kept by the engine", () => {
 
   it("stored values that cannot be read leave the defaults, and the next screen asks again", async () => {
     const e = engine();
-    const prefs = new ViewPrefs(e.transport, { storage: store() });
+    const prefs = new ViewPrefs(e.transport);
     const first = prefs.hydrate();
     await e.failLoad();
     await first;
@@ -147,13 +142,26 @@ describe("the view preferences, kept by the engine", () => {
 
   it("flush writes what is pending now; a width is always one the frame accepts", async () => {
     const e = engine();
-    const prefs = new ViewPrefs(e.transport, { storage: store() });
+    const prefs = new ViewPrefs(e.transport);
     prefs.setInspectorWidth(9000);
     expect(prefs.inspectorWidth).toBe(520);
     const flushed = prefs.flush();
     expect(e.saves.map((s) => s.patch)).toEqual([{ inspector_width: 520 }]);
     await settle(e.saves[0]);
     await flushed;
+  });
+
+  it("the page size is the engine's too: a change is written, clamped, and a late read does not undo it", async () => {
+    const e = engine();
+    const prefs = new ViewPrefs(e.transport);
+    const reading = prefs.hydrate();
+    prefs.setPerPage(100000);
+    expect(prefs.perPage).toBe(500);
+    await e.answerLoad(); // stored 75 arrives after the change
+    await reading;
+    expect(prefs.perPage).toBe(500);
+    await vi.advanceTimersByTimeAsync(PREFS_WRITE_DELAY_MS);
+    expect(e.saves.map((s) => s.patch)).toEqual([{ page_size: 500 }]);
   });
 });
 
@@ -167,28 +175,7 @@ describe("the pure parts", () => {
     expect(patchOf({})).toEqual({});
   });
 
-  it("assets-per-page (no field in UiPrefs) is kept in browser storage, clamped to what the engine pages by", () => {
-    const s = store();
-    expect(loadPerPage(s)).toBe(50);
-    savePerPage(75, s);
-    expect(loadPerPage(s)).toBe(75);
+  it("assets-per-page is clamped to what the engine pages by", () => {
     expect([clampPerPage(8), clampPerPage(0), clampPerPage(9999), clampPerPage("75"), clampPerPage("many"), clampPerPage(12.6)]).toEqual([8, 1, 500, 75, 50, 13]);
-    const prefs = new ViewPrefs({ load: () => new Promise(() => {}), save: () => Promise.resolve() }, { storage: s });
-    expect(prefs.perPage).toBe(75);
-    prefs.setPerPage(100000);
-    expect([prefs.perPage, loadPerPage(s)]).toEqual([500, 500]);
-  });
-
-  it("a store that throws is as good as none", () => {
-    const broken = {
-      getItem: () => {
-        throw new Error("blocked");
-      },
-      setItem: () => {
-        throw new Error("full");
-      },
-    };
-    expect(loadPerPage(broken)).toBe(50);
-    expect(() => savePerPage(75, broken)).not.toThrow();
   });
 });

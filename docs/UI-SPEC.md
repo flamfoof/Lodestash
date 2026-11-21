@@ -1146,8 +1146,9 @@ The GUI face of ENGINE-API §5–6 / MCP-AND-ENGINES §3.
 *(v2 web UI, 2026-11-19 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
 Built: EXPORT TARGETS (dot, name, the editor's release — "Unity 6" for a `6000.0.x` editor — the
 project's path, ✓ on the active one; a row is `set_active_project`), the footnote, Escape back to
-the chip. Not drawn, because nothing answers them yet: the `N staged` / `N imported` counts and
-RECENT EXPORTS (`recent_imports`, `undo_import` — P7 API slice 6c). **+ Connect Unity project…** is
+the chip, and each row's gold `N staged` badge and dim `N imported` count (`list_projects`'
+`staged` / `imported`, 2026-11-20). Not drawn yet: RECENT EXPORTS (`recent_imports`,
+`undo_import` exist — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md) item 5). **+ Connect Unity project…** is
 there and disabled with its reason until the wizard (§17) is rebuilt.
 
 ### 16.2 Staging tray (fixed bottom-right, 300px, gold border + glow)
@@ -1212,9 +1213,10 @@ Without a project the head names none, the destination row is absent, and Import
 with the reason; Export still works. **clear** empties the tray (`clear_stage`); a card's or a
 row's **✓ staged** takes that asset out (`unstage_assets`). **⤓ Export to folder…** asks the app for
 the folder dialog (`pick_folder`) and then copies with the linked files, as a job in the jobs tray
-(§18). **Import all** is disabled with its reason: `import_staged` / `import_to_project` answer
-untyped JSON, and that answer is where "already in the project" and the pipeline warning arrive
-(ENGINE-API §5.4). With nothing
+(§18). **Import all** is `import_staged` (an Import from a card or the inspector is
+`import_to_project`), typed since 2026-11-20: a job the jobs tray follows, or "already in
+<project> — nothing copied" when the dup-guard finds every asset there, and the render-pipeline
+advisory (ENGINE-API §5.4) as a warning toast beside either. With nothing
 staged the tray is its tab, and the tab opens the empty state above (plan Task D.1; contract state
 `staging+empty`). Not built: the conflict and running states (they belong to the import run and
 need §5.4's dup-guard answer).
@@ -1268,8 +1270,9 @@ unreadable settings file was set aside (`config_recovered`, dismissed with ✕ �
 
 **View preferences** (§19) are local state first: a change is drawn at once and written to the
 engine after a 400 ms pause, one write at a time, each naming only the fields that changed; no
-answer is copied back over a newer choice. Assets-per-page has no field in `UiPrefs` and stays in
-browser storage (it lasts one launch).
+answer is copied back over a newer choice. Assets-per-page is one of them (`UiPrefs.page_size`,
+2026-11-20): it lasts across launches like the rest. A new profile pages by 100 — the engine's
+default — where §2 says 50; the engine's stored value is what the pager shows.
 
 ---
 
@@ -1305,7 +1308,7 @@ browser storage (it lasts one launch).
 | Favorites | `query_assets` with `favorites`, `set_favorite` |
 | Duplicates | `duplicate_groups` (`exact` \| `near`); *Remove duplicate* is `trash_assets`, *Merge tags* is `tag_assets` per tag onto the keeper |
 | Stats overview / Tag Graph | `library_stats` / `tag_graph` |
-| View preferences (inspector width, layout, grid size, sort) | `get_ui_prefs`, `update_ui_prefs` |
+| View preferences (inspector width, layout, grid size, sort, page size) | `get_ui_prefs`, `update_ui_prefs` |
 | A link that leaves the app (licence, docs) | `open_external` |
 
 ---

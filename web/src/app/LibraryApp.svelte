@@ -336,6 +336,8 @@
         if (done) toasts.show(`✦ Identifying ${named(ids)} — it runs in the background`, { tone: "arcane" });
         return;
       }
+      case "import":
+        return importInto(ids);
       case "export":
         return exportTo(ids);
       case "trash":
@@ -366,6 +368,25 @@
         // Every other action is disabled with its reason before it can be asked for (gaps.ts).
         toasts.show(`${intent.action} is not available yet`, { tone: "muted" });
     }
+  }
+
+  /**
+   * Import into the active project (UI-SPEC §16.2, ENGINE-API §5.4): the whole tray is
+   * `import_staged`, anything else `import_to_project`. The answer says what happened — a job the
+   * tray follows, or nothing to do because every asset is already in the project — and carries
+   * the render-pipeline advisory, which is said beside it, never as a refusal.
+   */
+  async function importInto(ids: readonly number[]) {
+    const staged = tray.data?.assets ?? [];
+    const wholeTray = staged.length > 0 && staged.length === ids.length && staged.every((a) => ids.includes(a.id));
+    const done = await attempt(() => (wholeTray ? mutations.run(jobs.importStaged, {}) : mutations.run(jobs.importTo, { asset_ids: [...ids] })));
+    if (!done) return;
+    const answer = done.data;
+    const where = project?.name ?? "the project";
+    if ("imported_existing" in answer) toasts.show(`Already in ${where}: ${plural(answer.imported_existing.length, "asset")} imported before — nothing copied`, { tone: "muted" });
+    else toasts.show(`Importing ${named(ids)} → ${where} — it copies in the background`);
+    for (const advice of answer.pipeline_mismatch ?? [])
+      toasts.show(`${advice.package} is built for ${advice.package_pipeline}; ${where} uses ${advice.project_pipeline} — check its materials after the import`, { tone: "warning" });
   }
 
   /**

@@ -45,7 +45,7 @@ const WHY = {
   publisher:
     "the fixture catalog's packs carry no publisher (fixture-catalog.rs registers each with none), so package_overview names every one 'Unknown publisher' and the eight are one card; the prototype groups them under four. The first card is taller, and there is no second",
   inPack:
-    "the fixture catalog has no asset with a file of its own — all 19 are pack members, extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7)",
+    "the prototype's 19, which every state is measured on, are all pack members — extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7). The files of their own are a second fixture (--loose-files), where Delete is driven into the bin",
 };
 
 const CHIP = ["w", "color", "background", "borderColor"];
@@ -348,7 +348,7 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   /** The preferences a new profile starts with — what `fresh` puts back. */
-  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 };
+  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300, page_size: 100 };
 
   /**
    * The Library as a person finds it on opening the app: no filter, nothing selected, nothing
@@ -739,17 +739,16 @@ export async function runApp({ ROOT, WEB }) {
     return "favourited and unfavourited from outside the page; the card followed both";
   });
 
-  await behaviour("an action the API cannot carry out is disabled, with its reason", async () => {
+  await behaviour("an action the app cannot carry out yet is disabled, with its reason", async () => {
     await card("Beaver_LowPoly").locator(".open").click({ button: "right" });
-    const item = page.getByRole("menuitem", { name: /Import into MyRPG/ });
+    const item = page.getByRole("menuitem", { name: /Find similar/ });
     await item.waitFor({ timeout: 4000 });
-    if ((await item.getAttribute("aria-disabled")) !== "true" && !(await item.isDisabled())) throw new Error("Import is offered though the window could not say what it did");
+    if ((await item.getAttribute("aria-disabled")) !== "true" && !(await item.isDisabled())) throw new Error("Find similar is offered though its panel is not rebuilt");
     const why = await item.getAttribute("title");
-    if (!why || !/not typed/.test(why)) throw new Error(`Import is disabled without its reason (title: ${why})`);
+    if (!why || !/not rebuilt/.test(why)) throw new Error(`Find similar is disabled without its reason (title: ${why})`);
     await page.keyboard.press("Escape");
-    return "Import…: disabled, says why";
+    return "Find similar: disabled, says why";
   });
-
   // ---- the frame (plan P7 Screens A, item 0) ----
 
   const trayCount = () => text(q("staging.count"));
@@ -775,17 +774,18 @@ export async function runApp({ ROOT, WEB }) {
     return "3 staged, 1 unstaged from its card, the rest cleared";
   });
 
-  await behaviour("view preferences are the engine's: sort, layout and the inspector's width survive a reload with browser storage emptied", async () => {
+  await behaviour("view preferences are the engine's: sort, layout, the inspector's width and the page size survive a reload with browser storage emptied", async () => {
     await card("Beaver_LowPoly").locator(".open").click();
     const handle = page.getByRole("separator", { name: "Inspector width" });
     await handle.focus();
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
     await page.locator(q("library.sort")).selectOption("name");
+    await page.locator("[data-pager-size]").selectOption("75");
     await page.getByRole("button", { name: "List view" }).click();
     await page.locator(q("list")).waitFor({ timeout: 4000 });
     // The write is debounced; the engine has it once it answers these values.
-    const want = { sort: "name", grid_size: "cozy", layout: "list", inspector_width: 332 };
+    const want = { sort: "name", grid_size: "cozy", layout: "list", inspector_width: 332, page_size: 75 };
     const stored = async () => JSON.stringify(await api("GET", "/v1/ui-prefs"), Object.keys(want).sort());
     for (let i = 0; i < 40 && (await stored()) !== JSON.stringify(want, Object.keys(want).sort()); i++) await page.waitForTimeout(100);
     if ((await stored()) !== JSON.stringify(want, Object.keys(want).sort())) throw new Error(`the engine stored ${await stored()}`);
@@ -797,13 +797,14 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator(q("list")).waitFor({ timeout: 4000 });
     await settled();
     if ((await page.locator(q("library.sort")).inputValue()) !== "name") throw new Error("the sort was not restored");
+    if ((await page.locator("[data-pager-size]").inputValue()) !== "75") throw new Error("the page size was not restored");
     const order = await names();
     if (order.join() !== [...order].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).join()) throw new Error(`restored as "name" but listed ${order.slice(0, 4)}…`);
     await card("Beaver_LowPoly").locator(".open").click();
     await page.locator(q("inspector")).waitFor({ timeout: 4000 });
     const width = await page.locator(q("inspector")).evaluate((el) => el.getBoundingClientRect().width);
     if (Math.abs(width - 333) > 1) throw new Error(`the inspector reopened ${width} px wide, not the 332 px (+ its hairline) it was left at`);
-    return "sort name · list · inspector 332 px, restored from the engine";
+    return "sort name · list · inspector 332 px · 75 per page, restored from the engine";
   });
 
   await behaviour("jobs: Identify on an asset starts a job, the tray shows it, and it ends there", async () => {
@@ -858,6 +859,15 @@ export async function runApp({ ROOT, WEB }) {
     await switcher.locator("[data-project]").nth(1).waitFor({ timeout: 4000 });
     const rows = await switcher.locator("[data-project]").evaluateAll((els) => els.map((el) => `${el.querySelector(".title").textContent}${el.getAttribute("aria-current") ? " ✓" : ""}`));
     if (rows.join() !== "Platformer ✓,MyRPG") throw new Error(`the switcher lists ${rows}`);
+    // Each row counts its own tray and what was imported into it, as list_projects answers.
+    const wire = (await api("GET", "/v1/projects")).projects;
+    for (const p of wire) {
+      const row = switcher.locator(`[data-project="${p.id}"]`);
+      const staged = await row.locator("[data-staged]").count() ? (await row.locator("[data-staged]").textContent()).trim() : null;
+      const imported = (await row.locator("[data-imported]").textContent()).trim();
+      if (staged !== (p.staged ? `${p.staged} staged` : null) || imported !== `${p.imported} imported`) throw new Error(`${p.name} reads ${staged ?? "no staged badge"} / ${imported}; list_projects answers ${p.staged} / ${p.imported}`);
+    }
+    if (wire.find((p) => p.name === "MyRPG")?.staged !== 1) throw new Error("list_projects does not count MyRPG's one pick");
     await page.keyboard.press("Escape");
     await switcher.waitFor({ state: "detached", timeout: 4000 });
     if (!(await chip.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to the chip");
@@ -1186,32 +1196,78 @@ export async function runApp({ ROOT, WEB }) {
     return `removed → Trash ("${meta}") → restored with Enter → Library (19)`;
   });
 
-  await behaviour("delete: Delete file… goes through the danger modal into the temp profile's folder bin — or, for a pack member, the row and Shift+Delete say why not", async () => {
-    const all = (await api("GET", "/v1/library/assets?limit=500")).assets;
-    const loose = all.find((a) => !a.delete_blocked);
-    if (!loose) {
-      // The fixture's limit (WHY.inPack): no asset can be deleted, so the refusal is what is shown.
-      await removeFromLibrary("Cart_Wooden");
-      await goTo("Trash");
-      const row = trashRow("Cart_Wooden");
-      await row.waitFor({ timeout: 4000 });
-      if (await row.getByRole("button", { name: /Delete file/ }).count()) throw new Error("Delete file… is offered for an asset the engine says it would refuse");
-      const note = row.locator("[data-delete-blocked]");
-      const [said, why] = [(await note.textContent()).trim(), await note.getAttribute("title")];
-      if (!/no file of its own/.test(said) || !/inside a package/.test(why ?? "")) throw new Error(`the row says "${said}" (title: ${why})`);
-      // Shift+Delete on a Library selection asks for the same Delete: it says why, and opens no modal.
-      await goTo("Library");
-      await card("Beaver_LowPoly").locator(".open").click();
-      await page.keyboard.press("Shift+Delete");
-      const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Beaver_LowPoly cannot be deleted" });
-      await toast.waitFor({ timeout: 4000 });
-      if (await page.locator("[data-delete-dialog]").count()) throw new Error("the danger modal opened for a file that cannot be deleted");
-      if ((await api("GET", "/v1/library/assets?limit=500")).assets.length !== 18) throw new Error("something left the library besides the asset removed");
-      return `NOT DRIVEN INTO THE BIN — ${WHY.inPack}. Shown instead: "${said}"; Shift+Delete: "${(await toast.textContent()).trim().slice(0, 60)}…". The modal and the outcomes run on a scripted engine (App.test.ts)`;
+  await behaviour("delete: for a pack member — every one of the prototype's 19 — the Trash row and Shift+Delete say why there is no Delete file…", async () => {
+    await removeFromLibrary("Cart_Wooden");
+    await goTo("Trash");
+    const row = trashRow("Cart_Wooden");
+    await row.waitFor({ timeout: 4000 });
+    if (await row.getByRole("button", { name: /Delete file/ }).count()) throw new Error("Delete file… is offered for an asset the engine says it would refuse");
+    const note = row.locator("[data-delete-blocked]");
+    const [said, why] = [(await note.textContent()).trim(), await note.getAttribute("title")];
+    if (!/no file of its own/.test(said) || !/inside a package/.test(why ?? "")) throw new Error(`the row says "${said}" (title: ${why})`);
+    // Shift+Delete on a Library selection asks for the same Delete: it says why, and opens no modal.
+    await goTo("Library");
+    await card("Beaver_LowPoly").locator(".open").click();
+    await page.keyboard.press("Shift+Delete");
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Beaver_LowPoly cannot be deleted" });
+    await toast.waitFor({ timeout: 4000 });
+    if (await page.locator("[data-delete-dialog]").count()) throw new Error("the danger modal opened for a file that cannot be deleted");
+    if ((await api("GET", "/v1/library/assets?limit=500")).assets.length !== 18) throw new Error("something left the library besides the asset removed");
+    return `"${said}"; Shift+Delete: "${(await toast.textContent()).trim().slice(0, 60)}…"`;
+  });
+
+  /**
+   * A second app on a second fixture, built with `--loose-files` (P8 plan, Task 8a): the
+   * prototype's 19 and two assets with files of their own, in a library of their own. Kept apart
+   * so the 19 stay exactly what every contract state measures. While `fn` runs, the page, the
+   * session and the feed the helpers use are this instance's.
+   */
+  async function onLooseFixture(fn) {
+    const dir = path.join(sandbox, "loose");
+    const built = JSON.parse((await run(bin("fixture-catalog"), [dir, "--loose-files"])).trim().split("\n").at(-1));
+    if (!built.loose?.length) throw new Error("fixture-catalog --loose-files printed no loose assets");
+    const env2 = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LODESTASH_")));
+    Object.assign(env2, built.env, { LODESTASH_WEB_DIST: path.join(WEB, "dist"), RUST_LOG: "warn" });
+    for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON"]) {
+      if (!env2[key] || !inside(dir, env2[key])) throw new Error(`${key} (${env2[key]}) is not inside the loose fixture's temp directory — refusing to start the app`);
     }
+    for (const l of built.loose) if (!inside(dir, l.path)) throw new Error(`${l.name}'s file (${l.path}) is not inside the loose fixture's temp directory`);
+    const second = startApp(bin("lodestash-desktop"), env2);
+    const saved = { page, origin, cookie, feed };
+    const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    try {
+      const url = await second.url;
+      page = await ctx.newPage();
+      page.on("response", (r) => {
+        const pathname = new URL(r.url()).pathname;
+        if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
+      });
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("response", (r) => r.status() >= 400 && !expected.some((part) => r.url().includes(part)) && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
+      await page.goto(url, { waitUntil: "load", timeout: 20_000 });
+      origin = new URL(url).origin;
+      cookie = (await ctx.cookies(origin)).map((c) => `${c.name}=${c.value}`).join("; ");
+      feed = await listen(origin, cookie);
+      await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 8000 });
+      await settled();
+      return await fn(dir, built);
+    } finally {
+      feed?.close();
+      ({ page, origin, cookie, feed } = saved);
+      await ctx.close();
+      await Promise.race([second.stop(), new Promise((r) => setTimeout(r, 5000))]);
+      second.kill();
+    }
+  }
+
+  await behaviour("delete: Delete file… goes through the danger modal into the temp profile's folder bin (a second fixture, with files of their own)", () =>
+    onLooseFixture(async (dir) => {
+      const all = (await api("GET", "/v1/library/assets?limit=500")).assets;
+      const loose = all.find((a) => !a.delete_blocked);
+      if (!loose) throw new Error("the loose-files fixture lists no asset with a file of its own — Delete file… cannot be driven into the bin");
     // A file of its own: it may only ever be one inside the gate's temp directory.
     const file = (await api("GET", `/v1/assets/${loose.id}/detail`)).abs_path;
-    if (!file || !inside(sandbox, file)) throw new Error(`${loose.name}'s file (${file}) is not inside the gate's temp directory — refusing to delete it`);
+    if (!file || !inside(dir, file)) throw new Error(`${loose.name}'s file (${file}) is not inside the gate's temp directory — refusing to delete it`);
     await removeFromLibrary(loose.name);
     await goTo("Trash");
     const opener = trashRow(loose.name).getByRole("button", { name: `Delete file… ${loose.name}` });
@@ -1236,12 +1292,38 @@ export async function runApp({ ROOT, WEB }) {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) (e.isDirectory() ? walk(path.join(dir, e.name), out) : out.push(path.join(dir, e.name)));
       return out;
     };
-    const binned = walk(sandbox).filter((f) => path.basename(f) === path.basename(file));
-    if (binned.length !== 1) throw new Error(`expected the file once in the temp profile's folder bin, found ${binned.length}`);
+    // The folder bin keeps a deleted file under a unique prefix: `<uuid>-<name>` (engine `recycle.rs`).
+    const bin = path.join(dir, "config", "recycle-bin");
+    const binned = (fs.existsSync(bin) ? walk(bin) : []).filter((f) => path.basename(f).endsWith(`-${path.basename(file)}`));
+    if (binned.length !== 1) throw new Error(`expected the file once in the temp profile's folder bin (${path.relative(sandbox, bin)}), found ${binned.length}: ${fs.existsSync(bin) ? walk(bin).map((f) => path.basename(f)).join(", ") : "no bin"}`);
     if ((await api("GET", "/v1/library/assets?limit=500")).assets.some((a) => a.id === loose.id)) throw new Error("the deleted asset is back in the library");
     return `${loose.name}: modal (count, Recycle Bin, path) → Esc → confirmed → ${path.relative(sandbox, binned[0])}`;
-  });
+    }),
+  );
 
+  // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----
+
+  await behaviour("import: an asset already in the project is answered as such, nothing started; another starts an import the tray follows", async () => {
+    const importInto = async (name) => {
+      await card(name).locator(".open").click({ button: "right" });
+      await page.getByRole("menuitem", { name: /^Import into MyRPG/ }).click();
+    };
+    const before = (await api("GET", "/v1/jobs")).active.length;
+    await importInto("Beaver_LowPoly"); // the fixture's import record: Beaver_LowPoly is in MyRPG
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Already in MyRPG" }).waitFor({ timeout: 4000 });
+    if ((await api("GET", "/v1/jobs")).active.length !== before) throw new Error("an import was started for an asset already in the project");
+    await importInto("Fern_Cluster_01");
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Importing Fern_Cluster_01 → MyRPG" }).waitFor({ timeout: 4000 });
+    const tray = page.locator("[data-jobs]");
+    await tray.waitFor({ timeout: 4000 });
+    const jobs = await api("GET", "/v1/jobs");
+    const job = [...jobs.active, ...jobs.recent].find((j) => j.kind === "import");
+    if (!job) throw new Error("no import job is listed");
+    const said = (await tray.locator(`[data-job]`).first().textContent()).replace(/\s+/g, " ").trim();
+    // No editor is attached to drain the queue: a job still waiting is stopped, so nothing lingers.
+    if (job.cancellable && !["done", "error", "cancelled"].includes(job.state)) await api("POST", `/v1/jobs/${job.job_id}/cancel`);
+    return `Beaver_LowPoly: already in MyRPG, nothing started · Fern_Cluster_01: ${job.state} — tray "${said.slice(0, 70)}"`;
+  });
   // ---- Packages (plan P7 Screens B, item 1; UI-SPEC §4, §15) ----
 
   const packLine = (name) => page.locator('[data-screen="packages"] li[data-pack]').filter({ has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });

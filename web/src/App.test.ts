@@ -135,6 +135,11 @@ function respond(req: Sent): Reply | undefined {
     for (const id of body.asset_ids) (body.on ? server.favorites.add(id) : server.favorites.delete(id));
     return { json: { op_id: null, changed: body.asset_ids.length, gen: ++server.gen } };
   }
+  if (path === "/v1/import") {
+    const ids = (req.body as { asset_ids: number[] }).asset_ids;
+    if (ids.includes(1)) return { json: { job_id: null, imported_existing: [1] } };
+    return { status: 202, json: { job_id: "i1", kind: "import", state: "running", progress: 0, summary: "Import 1 asset", pipeline_mismatch: [{ asset_ids: ids, package: "POLYGON City", package_id: 3, package_pipeline: "built_in", project_pipeline: "urp" }] } };
+  }
   if (path === "/v1/packages/overview") return { json: { packages: server.packs }, gen };
   if (/^\/v1\/packages\/\d+\/tree$/.test(path)) return { json: { folders: [{ path: "Models", name: "Models", depth: 1, direct: 2, recursive: 3, has_children: true }, { path: "Models/Rocks", name: "Rocks", depth: 2, direct: 1, recursive: 1, has_children: false }] }, gen };
   const mark = /^\/v1\/packages\/(\d+)\/(pinned|keep-cached)$/.exec(path);
@@ -346,6 +351,25 @@ describe("the app", () => {
     await exportIt();
     expect(net.to("/v1/export").map((s) => s.body)).toEqual([{ asset_ids: [1], dest_path: "D:/Exports/Forest", with_dependencies: true }]);
     expect(toasts()).toEqual(["Exporting Beaver_LowPoly to D:/Exports/Forest"]);
+  });
+
+  it("Import says what the engine did: a job with its pipeline advice, or nothing because the asset is already there", async () => {
+    await ready();
+    const importIt = async (index: number) => {
+      cards()[index].querySelector<HTMLElement>(".open")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      flushSync();
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Import into MyRPG"))!.click();
+      for (let i = 0; i < 3; i++) {
+        await settle();
+        flushSync();
+      }
+    };
+    await importIt(0); // Beaver_LowPoly: already imported
+    expect(net.to("/v1/import").map((s) => s.body)).toEqual([{ asset_ids: [1] }]);
+    expect(toasts()).toEqual(["Already in MyRPG: 1 asset imported before — nothing copied"]);
+    services.toasts.clear();
+    await importIt(1);
+    expect(toasts()).toEqual(["Importing Rock_Mossy_03 → MyRPG — it copies in the background", "POLYGON City is built for built_in; MyRPG uses urp — check its materials after the import"]);
   });
 
   describe("Trash (UI-SPEC §7, ADR-0027)", () => {

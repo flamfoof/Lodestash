@@ -1,5 +1,5 @@
 // The window's view preferences (UI-SPEC §19 "View preferences"; plan P7 Screens A, item 0): the
-// Library's sort, card size and layout, and the inspector's width — kept by the engine
+// Library's sort, card size and layout, the inspector's width and the page size — kept by the engine
 // (`get_ui_prefs` / `update_ui_prefs`), because the window's origin has a new port on every launch
 // and browser storage is per origin.
 //
@@ -19,7 +19,7 @@
 import type { UiPrefs, UiPrefsPatch } from "../api/generated";
 import { clampInspectorWidth, INSPECTOR_WIDTH } from "../app/inspectorWidth";
 import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
-import { clampPerPage, loadPerPage, patchOf, savePerPage, viewOf, type KeptView } from "./prefs";
+import { clampPerPage, patchOf, PER_PAGE, viewOf, type KeptView } from "./prefs";
 
 /** How long a change waits for the next one before it is written. */
 export const PREFS_WRITE_DELAY_MS = 400;
@@ -33,14 +33,12 @@ export interface PrefsOptions {
   delayMs?: number;
   /** Told once when writes start failing, and not again until one succeeds. */
   failed?: (error: unknown) => void;
-  /** Where assets-per-page is kept (it has no field in `UiPrefs`). */
-  storage?: Pick<Storage, "getItem" | "setItem">;
 }
 
 export class ViewPrefs {
   view = $state.raw<LibraryView>(DEFAULT_VIEW);
   inspectorWidth = $state<number>(INSPECTOR_WIDTH.default);
-  perPage = $state(50);
+  perPage = $state<number>(PER_PAGE.default);
   /** The stored values have been read (or could not be): a screen may draw without a flash of defaults. */
   hydrated = $state(false);
   #hydrating: Promise<void> | null = null;
@@ -59,7 +57,6 @@ export class ViewPrefs {
   constructor(transport: PrefsTransport, options: PrefsOptions = {}) {
     this.#transport = transport;
     this.#options = options;
-    this.perPage = loadPerPage(options.storage);
   }
 
   /** Read what the engine has kept and adopt it, field by field, where the person has not chosen yet. */
@@ -86,6 +83,7 @@ export class ViewPrefs {
     if (!this.#touched.has("layout")) view.layout = kept.layout;
     this.view = view;
     if (!this.#touched.has("inspector_width")) this.inspectorWidth = clampInspectorWidth(stored.inspector_width);
+    if (!this.#touched.has("page_size") && stored.page_size !== undefined) this.perPage = clampPerPage(stored.page_size);
     return true;
   }
 
@@ -103,7 +101,7 @@ export class ViewPrefs {
 
   setPerPage(perPage: number): void {
     this.perPage = clampPerPage(perPage);
-    savePerPage(this.perPage, this.#options.storage);
+    this.#queue({ page_size: this.perPage });
   }
 
   /** Write what is pending now, and resolve when every write has settled (the page is closing; tests). */
