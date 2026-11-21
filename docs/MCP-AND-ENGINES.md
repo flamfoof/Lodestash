@@ -132,7 +132,7 @@ against the `claude-api` skill before implementing.
 | `add_tag` / `retag` | `id`, `tags[]` | updated asset *(mutating — confirm)*; written as `ai:legacy-agent` |
 | `write_tags` | `request_id`, `assets[]` (revision, producer, mode, tags, description) | job `awaiting_approval` → receipt; same contract as `POST /v1/tags/batch` ([ENGINE-API §8.3](ENGINE-API.md#83-attributed-result-writes)) |
 | `list_collections` | — | collections (id, name, count) |
-| `apply_mapping` | `id`/`scope`, `taxonomy_id` | resulting category assignments |
+| `apply_mapping` | `taxonomy_id` | what the run did: assets assigned, pinned assignments kept, assets unmatched, rules run / skipped ([ENGINE-API §2](ENGINE-API.md)) |
 | `identify_asset` | `id`(s), `tiers?` | runs/refreshes identification (tiers 0–4, [`IDENTIFICATION-AND-SEARCH.md`](IDENTIFICATION-AND-SEARCH.md) §3) for the asset(s) → `job_id` *(long-running)* |
 | `suggest_tags` | `id` | proposed facet tags + confidences for review — read-only; nothing is written until accepted via `add_tag` |
 | `list_packages` | filters (`publisher`, `category`), `cursor` | downloaded Asset Store packages (publisher, category, name, version, asset count) |

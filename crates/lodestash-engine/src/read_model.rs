@@ -463,6 +463,23 @@ pub struct PackageRow {
     pub archive_present: bool,
     /// The pack has been unpacked to the workspace at some point (DATA-MODEL §7).
     pub extracted: bool,
+    /// What the pack states about itself (DATA-MODEL §7): its version and licence.
+    pub version: Option<String>,
+    pub license: Option<String>,
+    pub license_url: Option<String>,
+}
+
+/// [`Library::pack_details`].
+#[derive(Debug, Default)]
+pub struct PackDetails {
+    /// `(tag, assets carrying it)`, most used first.
+    pub tags: Vec<(String, usize)>,
+    /// Asset ids, largest first.
+    pub heaviest: Vec<i64>,
+    /// Live assets imported into the active project.
+    pub imported_to_active: usize,
+    /// Live assets imported into any project.
+    pub imported_anywhere: usize,
 }
 
 /// The Stats overview (UI-SPEC §8.1).
@@ -1379,9 +1396,50 @@ impl Library {
                     archive_present: Path::new(&p.package_path).is_file(),
                     package_path: p.package_path,
                     extracted: p.unpacked_at.is_some(),
+                    version: p.version,
+                    license: p.license,
+                    license_url: p.license_url,
                 }
             })
             .collect()
+    }
+
+    /// One pack's TAGS IN THIS PACK (the `tags` most used, most used first, then by name),
+    /// HEAVIEST IN PACK (the `heaviest` largest live assets' ids, largest first) and its imports —
+    /// UI-SPEC §15, derived from the rows in memory like every other per-pack figure.
+    pub fn pack_details(&self, pack: &str, tags: usize, heaviest: usize) -> PackDetails {
+        let rows: Vec<&Row> = self
+            .live()
+            .filter(|r| r.item.package.as_deref() == Some(pack))
+            .collect();
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for r in &rows {
+            for t in &r.item.traits {
+                *counts.entry(t.as_str()).or_default() += 1;
+            }
+        }
+        let mut top: Vec<(String, usize)> = counts
+            .into_iter()
+            .map(|(t, n)| (t.to_string(), n))
+            .collect();
+        top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        top.truncate(tags);
+        let mut big = rows;
+        big.sort_by(|a, b| {
+            b.item
+                .size_bytes
+                .cmp(&a.item.size_bytes)
+                .then_with(|| a.item.asset_id.cmp(&b.item.asset_id))
+        });
+        PackDetails {
+            imported_to_active: big.iter().filter(|r| r.item.in_project).count(),
+            imported_anywhere: big
+                .iter()
+                .filter(|r| r.item.in_project || r.item.in_other_projects > 0)
+                .count(),
+            tags: top,
+            heaviest: big.iter().take(heaviest).map(|r| r.item.asset_id).collect(),
+        }
     }
 
     /// The Stats overview, derived from the rows in memory (UI-SPEC §8.1).

@@ -545,18 +545,21 @@ archive is there offers **Extract** (`unpack_package`, a job in the tray). **◉
 modal: the four tiles, CONTENTS, the pack's folders (`package_tree`, collapsible), and the **Add to
 Library** (`pinned`) and **Keep cached** switches. Not built: the tick boxes and the **▶ Extract
 selected (N)** queue, TAGS IN THIS PACK and HEAVIEST IN PACK in the modal, and the licence /
-exported meta line.
+exported meta line — the engine answers all three since 2026-11-21 (`package_details`; `license`
+and `version` on the `package_overview` row), the screen does not draw them yet.
 
 **Unity Assets** (v2 web UI, 2026-11-21 — same plan): a card per pack added to the library
 (`pinned`) — mark, name, publisher, what it mostly holds, its archive's path, `N assets · size` —
-with **Open →** (the Library on that pack) and **↻ Sync** (disabled with its reason: no operation
-re-reads one pack). **＋ Add Unity packages…** is `pick_folder` → `discover_packages` (a job in the
+with **Open →** (the Library on that pack) and **↻ Sync** (`sync_package {package_id}`, a job: the
+pack's archive re-read — read only — its new entries minted, nothing removed; ENGINE-API §2). **＋ Add Unity packages…** is `pick_folder` → `discover_packages` (a job in the
 tray) → `discovered_packages`, listed with a tick per pack — one already in the catalog unticked,
 saying so — and **Add** is `import_packages`. Under the cards, ASSET STORE CACHE: the caches found
 that are not a library yet (**Use as a library** → `add_source`), **↻ Sync cache**
 (`sync_unity_cache`) and each cache library's state with **Check again**
 (`refresh_source_health`). Not built: the in-screen pack browser (folder tree, surgical
-extraction) — **Open →** goes to the Library instead.
+extraction) — **Open →** goes to the Library instead. The engine has its operations since
+2026-11-21: `package_entries` (a pack's entries by folder) and `extract_package_entries` (chosen
+entries into the workspace, as a job; the archive only read).
 
 ---
 

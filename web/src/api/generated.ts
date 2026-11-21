@@ -613,6 +613,13 @@ export interface ExportResult {
   written: number;
 }
 
+/** `extract_package_entries` — pull chosen entries of one pack into the workspace. */
+export interface ExtractEntriesArgs {
+  /** `PackEntry.guid`s of this pack, 1–1000. */
+  guids: string[];
+  package_id: number;
+}
+
 /** What became of one file a Delete named. */
 export interface FileOutcome {
   asset_id: number;
@@ -995,6 +1002,29 @@ export interface ListLibrariesArgs {
   limit?: number | null;
 }
 
+/** `apply_mapping`'s answer: a write's answer, and what the run did (UI-SPEC §9.2). */
+export interface MappingApplied {
+  /** Assets a rule assigned a category to in this run. */
+  assigned: number;
+  /** Assets assigned a category by a rule — the same number as `assigned`. */
+  changed: number;
+  /** The catalog generation the run committed at. */
+  gen: number;
+  /** Mapping runs are not undoable: always `null`. */
+  op_id?: number | null;
+  /** Assets whose pinned (manual) assignment the run left alone. */
+  pinned_kept: number;
+  /** Enabled rules the run evaluated. */
+  rules_applied: number;
+  /**
+   * Enabled rules skipped because this build does not evaluate their match type yet
+   * (`regex`, `embedding_knn`).
+   */
+  rules_skipped: number;
+  /** Live assets that no rule matched: no category in this taxonomy afterwards. */
+  unassigned: number;
+}
+
 /** `apply_mapping` ↔ `POST /v1/mapping/apply`. */
 export interface MappingArgs {
   /** Taxonomy to run the deterministic mapping engine over. */
@@ -1059,6 +1089,38 @@ export interface PackDirNode {
   recursive: number;
 }
 
+/** `package_entries` — one folder of a pack's archive, or all of it. */
+export interface PackEntries {
+  /** Entries in pathname order. */
+  entries: PackEntry[];
+  package_id: number;
+  /** Entries matching the request before `limit` cut them. */
+  total: number;
+}
+
+/** `package_entries`. */
+export interface PackEntriesArgs {
+  /** Only entries at or under this pack-relative folder (`Assets/Forest/Trees`); absent: all. */
+  folder?: string | null;
+  /** At most this many (default 500, at most 5000). */
+  limit?: number | null;
+  package_id: number;
+}
+
+/** One entry of a pack's archive (its manifest locator), as `package_entries` lists it. */
+export interface PackEntry {
+  /** The catalog's asset for it, when it is one Lodestash classifies. */
+  asset_id?: number | null;
+  /** Its bytes are in the workspace (extracted at some point). */
+  extracted: boolean;
+  /** The entry's Unity GUID — what `extract_package_entries` takes. */
+  guid: string;
+  /** `Assets/…`-relative; `null` for an entry the manifest did not name. */
+  pathname?: string | null;
+  /** The payload's size in the archive; `null` when the manifest did not say. */
+  size_bytes?: number | null;
+}
+
 /** One pack's share of the disk. */
 export interface PackStat {
   bytes: number;
@@ -1071,9 +1133,36 @@ export interface PackStat {
   package_id?: number | null;
 }
 
+/** One tag in a pack, with how many of the pack's live assets carry it. */
+export interface PackTag {
+  count: number;
+  tag: string;
+}
+
 /** One pack by id — `package_tree`. */
 export interface PackageArgs {
   package_id: number;
+}
+
+/**
+ * `package_details` — what §15's modal shows beyond the pack's row: TAGS IN THIS PACK, HEAVIEST
+ * IN PACK and where its assets were imported.
+ */
+export interface PackageDetails {
+  /** The active project's name; `null` with none active. */
+  active_project?: string | null;
+  /** Its three largest live assets, largest first. */
+  heaviest: AssetSummary[];
+  /** The pack's live assets imported into any registered project. */
+  imported_anywhere: number;
+  /** The pack's live assets imported into the active project. */
+  imported_to_active: number;
+  package_id: number;
+  /**
+   * The pack's twelve most used tags, most used first (then by name). Empty: nothing in it is
+   * tagged yet.
+   */
+  tags: PackTag[];
 }
 
 /** `set_package_keep_cached`. */
@@ -1114,6 +1203,13 @@ export interface PackageRow {
   id: number;
   /** Its extracted bytes are kept in the workspace. */
   keep_cached: boolean;
+  /**
+   * Its licence, as the pack states it or as its origin implies (the Asset Store EULA);
+   * absent when unknown.
+   */
+  license?: string | null;
+  /** Where that licence is published; absent when unknown. */
+  license_url?: string | null;
   name: string;
   /** Where its `.unitypackage` is. */
   package_path: string;
@@ -1122,6 +1218,8 @@ export interface PackageRow {
   publisher: string;
   triangles: number;
   unidentified: number;
+  /** The version the pack states about itself (its `package.json`); absent when it states none. */
+  version?: string | null;
 }
 
 /** `package_tree` — the pack's folders, in tree order. */
@@ -1486,6 +1584,11 @@ export interface SourceList {
 export interface SourceRow {
   /** Live assets. */
   asset_count: number;
+  /**
+   * How many folders and assets its scans skip (`list_source_excludes`' length). Optional in
+   * the schema; always sent.
+   */
+  excludes?: number;
   id: number;
   /** How it was added: folder | the cache kinds. */
   kind: string;
@@ -1978,8 +2081,8 @@ export interface Operations {
   write_tags: { input: TagBatchRequest; output: unknown };
   /** List the user's collections (and the active project's staging tray, flagged is_staging), each with its live member count and its first few members. */
   list_collections: { input: NoInput; output: CollectionList };
-  /** Run the deterministic mapping engine over one taxonomy, writing category assignments. Mutating. */
-  apply_mapping: { input: MappingArgs; output: unknown };
+  /** Run the deterministic mapping engine over one taxonomy, writing category assignments. Mutating. Answers how many assets were assigned, how many pinned assignments were kept, how many assets no rule matched, and how many rules ran or were skipped. */
+  apply_mapping: { input: MappingArgs; output: MappingApplied };
   /** Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status. */
   identify_asset: { input: IdentifyArgs; output: JobStatus };
   /** Asset Store packages in the library (publisher, category, asset count). */
@@ -2142,6 +2245,14 @@ export interface Operations {
   package_overview: { input: NoInput; output: PackageOverview };
   /** The folders inside one pack. */
   package_tree: { input: PackageArgs; output: PackageTree };
+  /** One pack's most used tags, its heaviest assets and where its assets were imported. */
+  package_details: { input: PackageArgs; output: PackageDetails };
+  /** Re-read one pack's archive, as a job: record its entries, mint what is new. Reads the archive only; nothing is removed. */
+  sync_package: { input: PackageArgs; output: JobStatus };
+  /** The entries recorded for one pack's archive, by folder. */
+  package_entries: { input: PackEntriesArgs; output: PackEntries };
+  /** Pull chosen entries of one pack into the workspace, as a job. The archive is only read. */
+  extract_package_entries: { input: ExtractEntriesArgs; output: JobStatus };
   /** Add a pack to the library as its own entry, or take it out. */
   set_package_pinned: { input: PackagePinnedArgs; output: WriteAnswer };
   /** Keep a pack's extracted bytes in the workspace, or let them be reclaimed. */
@@ -2332,6 +2443,10 @@ export const OPERATIONS = {
   sync_unity_cache: { method: "POST", path: "/v1/unity-cache/sync", audience: "ui", effect: "job", bytes: false },
   package_overview: { method: "GET", path: "/v1/packages/overview", audience: "ui", effect: "read", bytes: false },
   package_tree: { method: "GET", path: "/v1/packages/{package_id}/tree", audience: "ui", effect: "read", bytes: false },
+  package_details: { method: "GET", path: "/v1/packages/{package_id}/details", audience: "ui", effect: "read", bytes: false },
+  sync_package: { method: "POST", path: "/v1/packages/{package_id}/sync", audience: "ui", effect: "job", bytes: false },
+  package_entries: { method: "GET", path: "/v1/packages/{package_id}/entries", audience: "ui", effect: "read", bytes: false },
+  extract_package_entries: { method: "POST", path: "/v1/packages/{package_id}/extract", audience: "ui", effect: "job", bytes: false },
   set_package_pinned: { method: "PUT", path: "/v1/packages/{package_id}/pinned", audience: "ui", effect: "write", bytes: false },
   set_package_keep_cached: { method: "PUT", path: "/v1/packages/{package_id}/keep-cached", audience: "ui", effect: "write", bytes: false },
   discover_packages: { method: "POST", path: "/v1/packages/discover", audience: "ui", effect: "job", bytes: false },

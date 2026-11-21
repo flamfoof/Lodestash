@@ -70,7 +70,8 @@ pub use settings::{
 };
 pub use sources::{
     AddSourceArgs, CacheCandidate, CacheCandidates, DiscoverArgs, DiscoveredPackage,
-    DiscoveredPackages, ImportPackagesArgs, ImportSelection, PackDirNode, PackageArgs,
+    DiscoveredPackages, ExtractEntriesArgs, ImportPackagesArgs, ImportSelection, PackDirNode,
+    PackEntries, PackEntriesArgs, PackEntry, PackSynced, PackTag, PackageArgs, PackageDetails,
     PackageKeepArgs, PackageOverview, PackagePinnedArgs, PackageRow, PackageTree, PickFileArgs,
     PickedFile, SourceArgs, SourceExcludeArgs, SourceExcludeRow, SourceExcludes, SourceList,
     SourceRow, SourceWatchArgs,
@@ -84,6 +85,6 @@ pub use system::{
     StorageUsage, TaggerTest, WorkspacePack,
 };
 pub use tags::{
-    AddTagArgs, IdentifyArgs, MappingArgs, TagBatchAsset, TagBatchRequest, TagCount, TagIn,
-    TagList, TagsArgs,
+    AddTagArgs, IdentifyArgs, MappingApplied, MappingArgs, TagBatchAsset, TagBatchRequest,
+    TagCount, TagIn, TagList, TagsArgs,
 };

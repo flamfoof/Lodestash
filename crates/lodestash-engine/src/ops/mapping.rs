@@ -172,6 +172,36 @@ impl Engine {
     // -----------------------------------------------------------------------------------------
     // The mapping library
 
+    /// `apply_mapping` — the run, and what it did (UI-SPEC §9.2's toast).
+    pub(crate) fn apply_mapping_counted(
+        &self,
+        caller: &lodestash_protocol::Caller,
+        taxonomy_id: i64,
+    ) -> Result<MappingApplied, ApiError> {
+        let r = self.write_as(
+            caller,
+            Op::ApplyMapping { taxonomy_id },
+            ("write_failed", "The mapping run failed."),
+        )?;
+        let count = |key: &str| {
+            r.report
+                .as_ref()
+                .and_then(|v| v.get(key))
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0) as usize
+        };
+        Ok(MappingApplied {
+            op_id: r.op_id,
+            changed: r.changed,
+            gen: self.catalog_generation(),
+            assigned: r.changed,
+            pinned_kept: count("pinned_kept"),
+            unassigned: count("unassigned"),
+            rules_applied: count("rules_applied"),
+            rules_skipped: count("rules_skipped"),
+        })
+    }
+
     /// `list_taxonomies`.
     pub(crate) fn taxonomies(&self) -> Result<TaxonomyList, ApiError> {
         let mut rows: Vec<TaxonomyRow> = self

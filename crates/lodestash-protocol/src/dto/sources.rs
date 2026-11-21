@@ -27,6 +27,10 @@ pub struct SourceRow {
     pub last_seen_at: Option<i64>,
     /// Unix seconds of the last completed scan; `null` when never rescanned.
     pub last_scanned_at: Option<i64>,
+    /// How many folders and assets its scans skip (`list_source_excludes`' length). Optional in
+    /// the schema; always sent.
+    #[serde(default)]
+    pub excludes: usize,
 }
 
 /// `list_sources`.
@@ -121,6 +125,16 @@ pub struct PackageRow {
     pub archive_present: bool,
     /// It has been unpacked to the workspace at some point.
     pub extracted: bool,
+    /// The version the pack states about itself (its `package.json`); absent when it states none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Its licence, as the pack states it or as its origin implies (the Asset Store EULA);
+    /// absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license: Option<String>,
+    /// Where that licence is published; absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub license_url: Option<String>,
 }
 
 /// `package_overview`.
@@ -133,6 +147,86 @@ pub struct PackageOverview {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PackageArgs {
     pub package_id: i64,
+}
+
+/// One tag in a pack, with how many of the pack's live assets carry it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackTag {
+    pub tag: String,
+    pub count: usize,
+}
+
+/// `package_details` — what §15's modal shows beyond the pack's row: TAGS IN THIS PACK, HEAVIEST
+/// IN PACK and where its assets were imported.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackageDetails {
+    pub package_id: i64,
+    /// The pack's twelve most used tags, most used first (then by name). Empty: nothing in it is
+    /// tagged yet.
+    pub tags: Vec<PackTag>,
+    /// Its three largest live assets, largest first.
+    pub heaviest: Vec<super::AssetSummary>,
+    /// The active project's name; `null` with none active.
+    pub active_project: Option<String>,
+    /// The pack's live assets imported into the active project.
+    pub imported_to_active: usize,
+    /// The pack's live assets imported into any registered project.
+    pub imported_anywhere: usize,
+}
+
+/// `sync_package`'s job result: what re-reading the pack's archive found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackSynced {
+    /// Entries the archive holds now (every one recorded).
+    pub entries: usize,
+    /// In-pack assets that were new and are in the catalog now.
+    pub added: usize,
+    /// Entries recorded before that the archive no longer has. Nothing is removed for them: their
+    /// assets stay as they are, and the catalog keeps whatever was extracted.
+    pub gone: usize,
+}
+
+/// One entry of a pack's archive (its manifest locator), as `package_entries` lists it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackEntry {
+    /// The entry's Unity GUID — what `extract_package_entries` takes.
+    pub guid: String,
+    /// `Assets/…`-relative; `null` for an entry the manifest did not name.
+    pub pathname: Option<String>,
+    /// The payload's size in the archive; `null` when the manifest did not say.
+    pub size_bytes: Option<i64>,
+    /// The catalog's asset for it, when it is one Lodestash classifies.
+    pub asset_id: Option<i64>,
+    /// Its bytes are in the workspace (extracted at some point).
+    pub extracted: bool,
+}
+
+/// `package_entries` — one folder of a pack's archive, or all of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackEntries {
+    pub package_id: i64,
+    /// Entries in pathname order.
+    pub entries: Vec<PackEntry>,
+    /// Entries matching the request before `limit` cut them.
+    pub total: usize,
+}
+
+/// `package_entries`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackEntriesArgs {
+    pub package_id: i64,
+    /// Only entries at or under this pack-relative folder (`Assets/Forest/Trees`); absent: all.
+    pub folder: Option<String>,
+    /// At most this many (default 500, at most 5000).
+    pub limit: Option<usize>,
+}
+
+/// `extract_package_entries` — pull chosen entries of one pack into the workspace.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ExtractEntriesArgs {
+    pub package_id: i64,
+    /// `PackEntry.guid`s of this pack, 1–1000.
+    pub guids: Vec<String>,
 }
 
 /// One folder inside a pack.

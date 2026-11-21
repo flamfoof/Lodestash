@@ -463,9 +463,26 @@ impl Engine {
     /// `unpack_package` — one job that ends with the unpack's real outcome, not when the writer
     /// accepts it (v2 plan Task 3.1).
     fn unpack(&self, caller: &Caller, package_id: i64) -> Result<JobStatus, ApiError> {
+        self.unpack_entries(
+            caller,
+            package_id,
+            None,
+            format!("Unpack package {package_id}"),
+        )
+    }
+
+    /// [`Self::unpack`] of the whole pack (`guids: None`) or of chosen entries
+    /// (`extract_package_entries`).
+    pub(crate) fn unpack_entries(
+        &self,
+        caller: &Caller,
+        package_id: i64,
+        guids: Option<Vec<String>>,
+        label: String,
+    ) -> Result<JobStatus, ApiError> {
         let job = self.jobs().create(
             "unpack",
-            format!("Unpack package {package_id}"),
+            label,
             origin_of(caller),
             crate::jobs::JobState::Queued,
             true,
@@ -476,6 +493,7 @@ impl Engine {
             let op = Op::ExtractPackage {
                 package_id,
                 job: Some(carried.clone()),
+                guids,
             };
             if let Err(e) = engine.writer().run_as(op, origin) {
                 carried.fail(e.to_string());
@@ -551,15 +569,12 @@ impl Operations for Engine {
         self.collections()
     }
 
-    fn apply_mapping(&self, caller: &Caller, input: MappingArgs) -> Result<Value, ApiError> {
-        let r = self.write_as(
-            caller,
-            Op::ApplyMapping {
-                taxonomy_id: input.taxonomy_id,
-            },
-            ("write_failed", "The mapping run failed."),
-        )?;
-        Ok(json!({ "changed": r.changed }))
+    fn apply_mapping(
+        &self,
+        caller: &Caller,
+        input: MappingArgs,
+    ) -> Result<MappingApplied, ApiError> {
+        self.apply_mapping_counted(caller, input.taxonomy_id)
     }
 
     fn identify_asset(&self, caller: &Caller, input: IdentifyArgs) -> Result<JobStatus, ApiError> {
@@ -1001,6 +1016,26 @@ impl Operations for Engine {
 
     fn package_tree(&self, _: &Caller, input: PackageArgs) -> Result<PackageTree, ApiError> {
         self.package_tree(input.package_id)
+    }
+
+    fn package_details(&self, _: &Caller, input: PackageArgs) -> Result<PackageDetails, ApiError> {
+        self.package_details(input.package_id)
+    }
+
+    fn sync_package(&self, _: &Caller, input: PackageArgs) -> Result<JobStatus, ApiError> {
+        self.sync_package(input.package_id)
+    }
+
+    fn package_entries(&self, _: &Caller, input: PackEntriesArgs) -> Result<PackEntries, ApiError> {
+        self.package_entries(input)
+    }
+
+    fn extract_package_entries(
+        &self,
+        caller: &Caller,
+        input: ExtractEntriesArgs,
+    ) -> Result<JobStatus, ApiError> {
+        self.extract_entries(caller, input)
     }
 
     fn set_package_pinned(

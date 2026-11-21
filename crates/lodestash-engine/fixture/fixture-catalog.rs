@@ -12,7 +12,11 @@
 //! libraries, statuses, tags, sizes and metrics as `web/src/fixtures/library.ts`, which the
 //! fixture gallery renders — so the app on real data can be measured against the same contract.
 //! Also its two collections, three traits, the active project `MyRPG` with three imports, and one
-//! exact-duplicate pair.
+//! exact-duplicate pair. Each pack's publisher is its library's name (the four the prototype's
+//! Packages screen groups by); each has a real `.unitypackage` in its library folder — its assets'
+//! bytes under their GUIDs and a `package.json` stating `1.<n>.0` — with its locators recorded and
+//! the pack marked unpacked, so it reads as present and **↻ Sync** / Extract have an archive to
+//! read. The config saves **no cloud endpoint**, so Settings' **Test** never leaves the machine.
 //!
 //! **`--loose-files`** adds a fifth library, `Loose files`, holding two assets that are files of
 //! their own in a library folder (`Pebble_Loose.png`, `Chime_Loose.wav`) — the 19 are all inside
@@ -35,7 +39,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use lodestash_core::catalog::{AssetMetrics, Catalog, CrawlRecord, ImportSpec, TagAssignment};
+use lodestash_core::catalog::{
+    AssetMetrics, Catalog, CrawlRecord, ImportSpec, PackageEntryRecord, TagAssignment,
+};
 use lodestash_engine::EngineConfig;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -597,6 +603,18 @@ fn add_loose_files(cat: &mut Catalog, root: &Path) -> Result<Vec<(i64, String, P
     Ok(out)
 }
 
+/// The Unity GUID of the asset (or archive entry) called `name`: 32 hex digits, as Unity writes
+/// them and as an archive's folders must be named to be read — derived from the name, so it is
+/// the same in every build of the fixture.
+fn guid(name: &str) -> String {
+    blake3::hash(format!("fixture-guid-{name}").as_bytes()).to_hex()[..32].to_string()
+}
+
+/// The version pack `i` states about itself: `1.<i>.0`.
+fn pack_version(i: usize) -> String {
+    format!("1.{i}.0")
+}
+
 /// The engine's layout under `root` — exactly what `lodestash-desktop --serve` derives from the
 /// environment [`env_for`] prints (`EngineConfig::os_default` with a private config): the catalog's
 /// own workspace beside it, the config's own recycle folder, no OS credential store.
@@ -630,10 +648,13 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
     }
     io(root, std::fs::create_dir_all(root))?;
     // Nothing identifies, watches or re-scans: the catalog stays exactly what is written here.
+    // No cloud endpoint either: the default names a remote preset, and with none saved **Test**
+    // answers without anything leaving the machine.
     cfg.open_config()
         .update(|c| {
             c.auto_identify = false;
             c.watch_sources = false;
+            c.api_base_url = String::new();
         })
         .map_err(|e| format!("config: {e}"))?;
 
@@ -651,20 +672,28 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
         )?);
     }
     let mut packs = Vec::new();
-    for (name, lib, license) in PACKS {
-        // A pack is its archive's path; the fixture's packs are already extracted, so no archive
-        // is written.
+    for (i, (name, lib, license)) in PACKS.iter().enumerate() {
+        // A pack is its archive's path (written below, once its assets are known). Its publisher
+        // is its library's name, as the prototype's Packages screen groups them.
         let archive = lib_root(*lib).join(format!("{name}.unitypackage"));
         let id = core(
             "pack",
-            cat.upsert_package(sources[*lib], &archive.to_string_lossy(), name, None, None),
+            cat.upsert_package(
+                sources[*lib],
+                &archive.to_string_lossy(),
+                name,
+                Some(LIBRARIES[*lib].0),
+                None,
+            ),
         )?;
         core(
             "licence",
-            cat.set_package_metadata(id, None, Some(license), None, None),
+            cat.set_package_metadata(id, Some(&pack_version(i)), Some(license), None, None),
         )?;
         packs.push(id);
     }
+    // Each pack's archive entries: `(guid, Assets/-relative pathname, bytes)`.
+    let mut archived: Vec<Vec<(String, String, Vec<u8>)>> = vec![Vec::new(); PACKS.len()];
 
     let rows = rows();
     let mut ids: HashMap<String, i64> = HashMap::new();
@@ -685,7 +714,12 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
             ("audio", _) => wav(row.metrics.duration_ms.unwrap_or(0) as f64 / 1000.0),
             _ => format!("fixture stand-in for {}\n", row.name).into_bytes(),
         };
-        io(&file, std::fs::write(&file, bytes))?;
+        io(&file, std::fs::write(&file, &bytes))?;
+        archived[row.pack].push((
+            guid(row.name),
+            format!("Assets/{pack_name}/{}.{}", row.name, row.ext),
+            bytes,
+        ));
         let hash = if DUPLICATE.contains(&row.name) {
             "fixture-duplicate-rock".to_string()
         } else {
@@ -763,7 +797,6 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
 
     // Links: every asset gets a GUID and its edges in one call — which also clears its
     // dependency-scan flag, so the stand-in bytes are never parsed.
-    let guid = |name: &str| format!("fixture-guid-{name}");
     for row in &rows {
         core(
             "guid",
@@ -782,6 +815,47 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
         core(
             "links",
             cat.record_dependencies(ids[row.name], Some(&guid(row.name)), "uses_texture", &refs),
+        )?;
+    }
+
+    // The packs' archives: the same bytes under the same GUIDs, with a `package.json` stating the
+    // version, so a pack reads as present, Sync re-reads something real, and an entry can be
+    // pulled from it. Its locators are recorded as an import would; the packs count as unpacked —
+    // their assets are already files in the workspace, as the prototype's packs are.
+    for (i, (name, lib, _)) in PACKS.iter().enumerate() {
+        let archive = lib_root(*lib).join(format!("{name}.unitypackage"));
+        let manifest = format!(
+            r#"{{"name":"com.fixture.{}","version":"{}"}}"#,
+            name.to_lowercase().replace(' ', "-"),
+            pack_version(i)
+        );
+        let manifest_path = format!("Assets/{name}/package.json");
+        let manifest_guid = guid(&format!("{name}-package.json"));
+        let mut files: Vec<(&str, &str, &[u8])> = archived[i]
+            .iter()
+            .map(|(g, p, b)| (g.as_str(), p.as_str(), b.as_slice()))
+            .collect();
+        files.push((&manifest_guid, &manifest_path, manifest.as_bytes()));
+        io(
+            &archive,
+            lodestash_ingest::unitypackage::write_package(&archive, &files),
+        )?;
+        let entries: Vec<PackageEntryRecord> = io(
+            &archive,
+            lodestash_ingest::unitypackage::read_manifest(&archive),
+        )?
+        .into_iter()
+        .map(|e| PackageEntryRecord {
+            guid: e.guid,
+            pathname: e.pathname,
+            tar_offset: e.asset_offset.map(|o| o as i64),
+            size_bytes: e.asset_size.map(|s| s as i64),
+        })
+        .collect();
+        core("entries", cat.record_package_entries(packs[i], &entries))?;
+        core(
+            "unpacked",
+            cat.mark_package_unpacked(packs[i], archived[i].len()),
         )?;
     }
 
@@ -980,6 +1054,84 @@ mod tests {
         assert!(cart
             .iter()
             .any(|l| l.asset_id == Some(built.ids["bark_oak_albedo"])));
+    }
+
+    /// The packs group under their libraries' names as publishers, each has a real archive that
+    /// Sync can re-read without adding or losing anything, and no cloud endpoint is saved — so
+    /// the app gate can press **Test** knowing nothing leaves the machine.
+    #[test]
+    fn the_packs_have_publishers_and_archives_and_no_endpoint_is_saved() {
+        use lodestash_engine::protocol::{dto, Caller, Operations};
+        let dir = tempfile::tempdir().expect("tmp");
+        let built = build(dir.path()).expect("build");
+        assert_eq!(
+            built.cfg.open_config().read(|c| c.api_base_url.clone()),
+            "",
+            "Test has nowhere to send"
+        );
+        let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        let overview = engine
+            .package_overview(&Caller::Ui, dto::NoInput {})
+            .expect("overview");
+        let mut publishers: Vec<&str> = overview
+            .packages
+            .iter()
+            .map(|p| p.publisher.as_str())
+            .collect();
+        publishers.dedup();
+        publishers.sort();
+        publishers.dedup();
+        assert_eq!(publishers, ["Asset Store", "Human3", "Humble", "Synty"]);
+        for p in &overview.packages {
+            assert!(p.archive_present, "{}: its archive is written", p.name);
+            assert!(p.extracted, "{}: its assets are files already", p.name);
+            assert!(p.version.as_deref().is_some_and(|v| v.starts_with("1.")));
+        }
+        assert_eq!(
+            overview.packages.iter().map(|p| p.count).sum::<usize>(),
+            19,
+            "the archives add no assets"
+        );
+
+        // Sync re-reads one: its entries are the archive's, and nothing is added or lost.
+        let forest = overview
+            .packages
+            .iter()
+            .find(|p| p.name == "Forest Pack")
+            .expect("forest");
+        let archive = std::path::PathBuf::from(&forest.package_path);
+        let before = std::fs::read(&archive).expect("archive");
+        let job = engine
+            .sync_package(
+                &Caller::Ui,
+                dto::PackageArgs {
+                    package_id: forest.id,
+                },
+            )
+            .expect("sync");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let done = loop {
+            let j = engine.jobs().get(&job.job_id).expect("job").to_wire();
+            if j["state"] != "running" && j["state"] != "queued" {
+                break j;
+            }
+            assert!(std::time::Instant::now() < deadline, "sync did not end");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(done["state"], "done", "{done}");
+        assert_eq!(done["result"]["added"], 0, "{done}");
+        assert_eq!(done["result"]["gone"], 0, "{done}");
+        assert_eq!(
+            done["result"]["entries"].as_u64(),
+            Some(forest.count as u64 + 1),
+            "its assets and its package.json"
+        );
+        assert_eq!(std::fs::read(&archive).expect("archive"), before);
+        assert_eq!(engine.read().expect("read").status().total_assets, 19);
     }
 
     /// `--loose-files`: two assets with files of their own, so Delete can be driven end to end
