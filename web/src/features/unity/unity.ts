@@ -5,7 +5,7 @@
 import type { DiscoveredPackage, EntriesImported, PackageRow, PackEntry, PackEntryDependencies, PackSynced, SourceRow } from "../../api/generated";
 import type { IconName, TypeTone } from "../../ui";
 import { MEDIA_TYPES, type MediaType } from "../asset/model";
-import { formatBytes, typeLabel, typeTone } from "../asset/present";
+import { colorSpaceLabel, formatBytes, typeLabel, typeTone } from "../asset/present";
 import { plural } from "../packages/packages";
 
 export interface Kind {
@@ -78,8 +78,44 @@ export function entryKind(entry: Pick<PackEntry, "media_type">): EntryKind | nul
   return { tone: typeTone(media as MediaType), label: typeLabel(media as MediaType) };
 }
 
-/** What `package_entry_preview` draws before extraction: an image or texture entry. Everything else says it has no preview yet. */
-export const previewable = (entry: Pick<PackEntry, "media_type">): boolean => entry.media_type === "image" || entry.media_type === "texture";
+/** An entry's file extension, lower case ("" for none). */
+const extOf = (entry: Pick<PackEntry, "pathname">): string => {
+  const name = (entry.pathname ?? "").slice((entry.pathname ?? "").lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+};
+
+/** The model formats `package_entry_preview` draws out of the archive (`mesh::untrusted_model_ext`). */
+const DRAWN_MODELS = new Set(["fbx", "obj", "glb"]);
+
+/** A model entry `package_entry_preview` draws before extraction: an FBX, OBJ or GLB. */
+export const drawnModel = (entry: Pick<PackEntry, "media_type" | "pathname">): boolean => entry.media_type === "model_3d" && DRAWN_MODELS.has(extOf(entry));
+
+/**
+ * What `package_entry_preview` draws before extraction: an image or texture entry (not a PSD), and
+ * a model in a format it reads from the archive. Everything else says why it has no preview.
+ */
+export const previewable = (entry: Pick<PackEntry, "media_type" | "pathname">): boolean =>
+  ((entry.media_type === "image" || entry.media_type === "texture") && extOf(entry) !== "psd") || drawnModel(entry);
+
+/**
+ * Why the pack browser draws no picture of an entry before it is extracted — the engine's own
+ * reasons (`package_entry_preview`'s refusal): a prefab is assembled by Unity from other entries,
+ * a script is code, a model in another format is drawn once extracted. Null for what is drawn
+ * (a picture, a model it reads, a sound's waveform).
+ */
+export function noPreviewReason(entry: Pick<PackEntry, "media_type" | "pathname">): string | null {
+  if (previewable(entry) || entry.media_type === "audio") return null;
+  const ext = extOf(entry);
+  if (ext === "prefab") return "No preview before extraction — a prefab is assembled by Unity from other entries, so it has no picture of its own.";
+  if (["cs", "js", "boo", "shader", "hlsl", "cginc", "compute", "asmdef", "dll"].includes(ext)) return "No preview — a script or shader is code; it has no picture.";
+  if (entry.media_type === "model_3d") return `No preview before extraction for a .${ext} model — FBX, OBJ and GLB are drawn from the archive; extract it and the Library draws it.`;
+  if (ext === "psd") return "No preview before extraction for a .psd — extract it and the Library draws it.";
+  return "No preview before extraction for this kind of file — extract it to see it.";
+}
+
+/** A picture entry's import colour space in the stat block's words ("sRGB", "linear"); null when not known. */
+export const entryColorSpace = (entry: Pick<PackEntry, "color_space">): string | null => (entry.color_space ? colorSpaceLabel(entry.color_space) : null);
 
 /** An answer read for one entry of the browser: whose it is, the answer once it came, or why it did not. */
 export interface EntryRead<T> {

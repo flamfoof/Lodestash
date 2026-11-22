@@ -2193,7 +2193,7 @@ export async function runApp({ ROOT, WEB }) {
 
   const MARK = { model_3d: "Model", texture: "Texture", audio: "Sound", image: "Image", sprite: "Sprite", material: "Material", font: "Font" };
 
-  await behaviour("unity: Stone Cliffs, never extracted — the rail counts package_entries' folders, each entry carries its type's mark; a picture is drawn from the archive before extraction and a model says it has none; Extract this file is a real first extraction: the entry reads extracted and the library counts a 20th asset", async () => {
+  await behaviour("unity: Stone Cliffs, never extracted — the rail counts package_entries' folders, each entry carries its type's mark; a picture (with its archived .meta's colour space) and a model are drawn from the archive before extraction, a script says why it has none; Extract this file is a real first extraction: the entry reads extracted and the library counts a 20th asset", async () => {
     const sealed = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.name === "Stone Cliffs");
     if (!sealed) throw new Error("the fixture has no Stone Cliffs pack");
     if (sealed.count !== 0 || sealed.extracted) throw new Error(`Stone Cliffs is not sealed: ${sealed.count} asset(s), extracted ${sealed.extracted}`);
@@ -2229,9 +2229,23 @@ export async function runApp({ ROOT, WEB }) {
       return !!img && img.complete && img.naturalWidth > 0;
     }, shown);
     const size = await page.locator(shown).evaluate((img) => `${img.naturalWidth}×${img.naturalHeight}`);
-    // A model: no preview before extraction, said.
+    // Its import colour space, off its asset.meta in the archive (PackEntry.color_space), in its line.
+    if (picture.color_space !== "srgb") throw new Error(`package_entries says ${base(picture)}'s colour space is ${picture.color_space}, not srgb`);
+    await browser.locator(`[data-entry-preview="${picture.guid}"]`).getByText(" · sRGB · in the archive only").waitFor({ timeout: 4000 });
+    // A model: drawn from the archive too (package_entry_preview renders it), before extraction.
     await browser.locator(`[data-entry="${model.guid}"]`).getByRole("button", { name: base(model), exact: true }).click();
-    await browser.locator(`[data-entry-preview="${model.guid}"]`).getByText("No preview before extraction").waitFor({ timeout: 4000 });
+    const modelShown = `[data-entry-preview="${model.guid}"] img`;
+    await until(`${base(model)} is drawn from the archive`, (s) => {
+      const img = document.querySelector(s);
+      return !!img && img.complete && img.naturalWidth > 0;
+    }, modelShown);
+    const modelSize = await page.locator(modelShown).evaluate((img) => `${img.naturalWidth}×${img.naturalHeight}`);
+    // A script: no picture, and why.
+    const script = wire.entries.find((e) => e.pathname?.endsWith(".cs"));
+    if (!script) throw new Error("Stone Cliffs has no script entry");
+    await browser.locator(`[data-entry="${script.guid}"]`).getByRole("button", { name: base(script), exact: true }).click();
+    await browser.locator(`[data-entry-preview="${script.guid}"]`).getByText("a script or shader is code").waitFor({ timeout: 4000 });
+    if (await browser.locator(`[data-entry="${model.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("drawing the model extracted it");
     // Extract this file, on the picture: a job; the entry then reads extracted and is an asset.
     await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
     await browser.locator(`[data-entry-preview="${picture.guid}"]`).getByRole("button", { name: "▶ Extract this file" }).click();
@@ -2240,7 +2254,7 @@ export async function runApp({ ROOT, WEB }) {
     const after = (await api("GET", `/v1/packages/${sealed.id}/entries`)).entries.find((e) => e.guid === picture.guid);
     if (!after.extracted || after.asset_id == null) throw new Error(`after the extraction package_entries says ${JSON.stringify(after)}`);
     if ((await assets()) !== 20) throw new Error(`the library holds ${await assets()} assets after the first extraction, not 20`);
-    return `rail ${rail.length} rows as counted · ${wire.entries.length} entries marked · ${base(picture)} drawn ${size} before extraction · ${base(model)}: no preview, said · extracted → asset ${after.asset_id}, 20 in the library`;
+    return `rail ${rail.length} rows as counted · ${wire.entries.length} entries marked · ${base(picture)} drawn ${size} before extraction · sRGB said · ${base(model)} drawn ${modelSize} before extraction · ${base(script)}: no picture, the reason said · extracted → asset ${after.asset_id}, 20 in the library`;
   });
 
   await behaviour("unity: Stone Cliffs' preview pane — a sound is drawn as its waveform from the archive before extraction; ⇢ Add to project counts what the extracted picture needs, and adds it to the active project as a job whose typed result is said", async () => {

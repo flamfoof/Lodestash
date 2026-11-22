@@ -1004,11 +1004,13 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     flushSync();
     expect(preview()!.querySelector("img")).toBeNull();
     expect(preview()!.textContent).toContain("could not draw this picture");
-    // A model: no preview before extraction — said, and Extract this file offered.
+    // A model (FBX): drawn from the archive too, by the same operation.
     name("Fern_Cluster_01.fbx").click();
     flushSync();
-    expect(preview()!.querySelector("img")).toBeNull();
-    expect(preview()!.textContent).toContain("No preview before extraction");
+    expect(preview()!.querySelector("img")!.getAttribute("src")).toBe(OPERATIONS.package_entry_preview.path.replace("{package_id}", "1").replace("{guid}", "g2"));
+    preview()!.querySelector("img")!.dispatchEvent(new Event("error"));
+    flushSync();
+    expect(preview()!.textContent).toContain("could not draw this model");
     // Paging: the engine cut the page at 3; Next asks from its next_offset, Prev goes back.
     const pager = () => browser.querySelector<HTMLElement>("[data-entry-pager]")!;
     const step = (label: string) => [...pager().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(label))!;
@@ -1020,6 +1022,11 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     expect([...browser.querySelectorAll("[data-entry]")].map((e) => e.getAttribute("data-entry"))).toEqual(["g3", "g5"]);
     expect(pager().textContent).toContain("4–5 of 5");
     expect(step("Next").disabled).toBe(true);
+    // A script: no picture, and the reason why.
+    name("RockSpawner.cs").click();
+    flushSync();
+    expect(preview()!.querySelector("img")).toBeNull();
+    expect(preview()!.textContent).toContain("a script or shader is code");
     step("Prev").click();
     await flush();
     expect([...browser.querySelectorAll("[data-entry]")].map((e) => e.getAttribute("data-entry"))).toEqual(["g1", "g2", "g4"]);

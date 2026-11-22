@@ -3,7 +3,7 @@
   import { Button, Checkbox, EmptyState, SectionHeading, Spinner, Text, TextLink, Thumb, TreeRow, TypeMark, Waveform } from "../../ui";
   import { formatBytes } from "../asset/present";
   import { plural, visibleFolders } from "../packages/packages";
-  import { audible, dependencyCount, entryGroups, entryKind, entryPlace, entryThird, kindOf, packLine, pageLine, previewable, previousOffset, type EntryRead } from "./unity";
+  import { audible, dependencyCount, drawnModel, entryColorSpace, entryGroups, entryKind, entryPlace, entryThird, kindOf, noPreviewReason, packLine, pageLine, previewable, previousOffset, type EntryRead } from "./unity";
 
   /**
    * The pack browser behind a Unity card's **Open →** (UI-SPEC §0.2, "browse/preview one package,
@@ -18,8 +18,10 @@
    *   (`extract_package_entries`, a job; the archive is only read) — ticks carry across folders
    *   and pages;
    * - the entry picked by its name: its picture before extraction where the engine draws one
-   *   (`package_entry_preview`, image and texture entries), a sound's waveform
-   *   (`package_entry_waveform`), else a line saying there is none yet; **▶ Extract this file**;
+   *   (`package_entry_preview`: image and texture entries, and an FBX / OBJ / GLB model drawn as a
+   *   still), a sound's waveform (`package_entry_waveform`), else a line saying why there is none
+   *   (a prefab, a script — `noPreviewReason`); a picture's import colour space in its line
+   *   (`PackEntry.color_space`); **▶ Extract this file**;
    *   and **⇢ Add to project** with the count of what it needs from the archive
    *   (`package_entry_dependencies`) — disabled, saying why, while no project is active.
    *
@@ -141,10 +143,10 @@
 
   /** What the panel says where there is no picture (or no waveform yet). */
   function noPicture(entry: PackEntry): string {
-    if (previewable(entry)) return previewFailed ? "The app could not draw this picture from the archive." : "Drawing it from the archive…";
+    if (previewable(entry)) return previewFailed ? `The app could not draw this ${drawnModel(entry) ? "model" : "picture"} from the archive.` : "Drawing it from the archive…";
     if (audible(entry)) return sound?.error ? "The app could not draw this sound from the archive." : "Drawing its waveform from the archive…";
-    if (entry.extracted) return "No preview here — it is extracted: Browse in Library shows it.";
-    return "No preview before extraction for this kind of file yet — extract it and the Library shows it.";
+    if (entry.extracted && entry.media_type) return "No preview here — it is extracted: Browse in Library shows it.";
+    return noPreviewReason(entry) ?? "No preview before extraction for this kind of file — extract it to see it.";
   }
 </script>
 
@@ -239,7 +241,7 @@
         </Thumb>
         <SectionHeading text={place.name} />
         <Text variant="code">{place.folder}</Text>
-        <Text variant="note">{[mark?.label ?? "not catalogued", current.size_bytes == null ? null : formatBytes(current.size_bytes), third || null, current.extracted ? "extracted" : "in the archive only"].filter(Boolean).join(" · ")}</Text>
+        <Text variant="note">{[mark?.label ?? "not catalogued", current.size_bytes == null ? null : formatBytes(current.size_bytes), third || null, entryColorSpace(current), current.extracted ? "extracted" : "in the archive only"].filter(Boolean).join(" · ")}</Text>
         {#if !current.extracted}
           <Button variant="success-line" size="sm" disabled={busy} onclick={() => extract([current.guid])}>▶ Extract this file</Button>
         {/if}

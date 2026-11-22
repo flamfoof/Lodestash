@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PACKAGE_ROWS, UNITY_ROWS } from "../../fixtures/library";
-import { addedLine, audible, cacheSources, dependencyCount, entryGroups, entryKind, entryThird, foundRows, kindOf, packLine, pageLine, previewable, previousOffset, stateLine, syncLine, unityCards } from "./unity";
+import { addedLine, audible, cacheSources, dependencyCount, drawnModel, entryColorSpace, entryGroups, entryKind, entryThird, foundRows, kindOf, noPreviewReason, packLine, pageLine, previewable, previousOffset, stateLine, syncLine, unityCards } from "./unity";
 
 describe("the Unity Assets view model", () => {
   it("a card per pinned pack, in the engine's order, with its figures", () => {
@@ -36,12 +36,26 @@ describe("the Unity Assets view model", () => {
     ]);
   });
 
-  it("an entry is marked by its media type, and only image and texture entries are drawn before extraction", () => {
+  it("an entry is marked by its media type; pictures and FBX / OBJ / GLB models are drawn before extraction", () => {
     expect(entryKind({ media_type: "model_3d" })).toEqual({ tone: "model", label: "Model" });
     expect(entryKind({ media_type: "audio" })).toEqual({ tone: "sound", label: "Sound" });
     expect([entryKind({ media_type: null }), entryKind({}), entryKind({ media_type: "prefab" })]).toEqual([null, null, null]);
-    expect(["image", "texture", "model_3d", "audio", null].map((m) => previewable({ media_type: m }))).toEqual([true, true, false, false, false]);
+    const drawn = (media_type: string | null, pathname: string) => previewable({ media_type, pathname });
+    expect([drawn("image", "a/A.png"), drawn("texture", "a/T.tga"), drawn("texture", "a/L.psd"), drawn("audio", "a/H.wav"), drawn(null, "a/R.cs")]).toEqual([true, true, false, false, false]);
+    expect([drawn("model_3d", "a/M.FBX"), drawn("model_3d", "a/M.obj"), drawn("model_3d", "a/M.glb"), drawn("model_3d", "a/M.gltf"), drawn("model_3d", "a/M.blend")]).toEqual([true, true, true, false, false]);
+    expect(drawnModel({ media_type: "model_3d", pathname: "Assets/Rock.fbx" })).toBe(true);
+    expect(drawnModel({ media_type: "texture", pathname: "Assets/Rock.fbx" })).toBe(false);
     expect(entryGroups([{ guid: "t", pathname: "Assets/T.png", extracted: false, media_type: "texture" }])[0].items[0].kind).toEqual({ tone: "texture", label: "Texture" });
+  });
+
+  it("an entry with no picture says why; a picture's colour space is said in the stat block's words", () => {
+    const why = (media_type: string | null, pathname: string) => noPreviewReason({ media_type, pathname });
+    expect(why(null, "Assets/Barrel.prefab")).toMatch(/prefab is assembled by Unity/);
+    expect(why(null, "Assets/Spawner.cs")).toMatch(/script or shader is code/);
+    expect(why("model_3d", "Assets/Rock.blend")).toMatch(/\.blend model — FBX, OBJ and GLB/);
+    expect(why(null, "Assets/readme.txt")).toMatch(/No preview before extraction/);
+    expect([why("model_3d", "Assets/Rock.fbx"), why("texture", "Assets/T.png"), why("audio", "Assets/H.wav")]).toEqual([null, null, null]);
+    expect([entryColorSpace({ color_space: "srgb" }), entryColorSpace({ color_space: "linear" }), entryColorSpace({ color_space: null }), entryColorSpace({})]).toEqual(["sRGB", "linear", null, null]);
   });
 
   it("a page says where it is, and Prev never steps before the first", () => {
