@@ -111,6 +111,49 @@ fn a_reader_cannot_write_and_never_migrates() {
     );
 }
 
+/// A panic inside `consistent` must not leave the read transaction open (review-fixes-1 #1): the
+/// engine's reader sits behind a poison-recovering mutex, and a transaction left open makes every
+/// later `consistent` join it — reading a frozen snapshot for the life of the process.
+#[test]
+fn a_panic_inside_a_consistent_read_ends_its_transaction() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    let writer = Catalog::open(&db).expect("writer open");
+    writer.seed_media_types().expect("seed");
+    let reader = Catalog::open_reader(&db).expect("reader");
+    let label = |r: &CatalogReader| -> String {
+        r.conn()
+            .query_row(
+                "SELECT label FROM media_type WHERE code = 'audio'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("label")
+    };
+
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        reader.consistent(|r| {
+            let _ = label(r);
+            panic!("a fold panicked mid-read");
+        })
+    }));
+    assert!(unwound.is_err(), "the closure was meant to panic");
+    assert!(
+        reader.conn().is_autocommit(),
+        "the panic left the read transaction open"
+    );
+
+    writer
+        .conn
+        .execute(
+            "UPDATE media_type SET label = 'Sound' WHERE code = 'audio'",
+            [],
+        )
+        .expect("write");
+    let seen = reader.consistent(label).expect("read");
+    assert_eq!(seen, "Sound", "the next read joined a stale snapshot");
+}
+
 /// Every queue an appraise pass drains must respect the scope the caller named.
 ///
 /// This bug was found four separate times, one queue at a time, and each discovery cost a
