@@ -134,20 +134,7 @@ impl Catalog {
         color: Option<&str>,
         dest_subfolder: Option<&str>,
     ) -> Result<bool> {
-        if let Some(dest) = dest_subfolder.filter(|d| !d.is_empty()) {
-            if !crate::types::is_plain_relative_path(dest) {
-                return Err(CoreError::Invalid(format!(
-                    "dest_subfolder {dest:?} is not a plain relative path under Assets/"
-                )));
-            }
-        }
-        if let Some(color) = color.filter(|c| !c.is_empty()) {
-            if color.len() > 64 || color.contains(['<', '>', ';', '"', '\'']) {
-                return Err(CoreError::Invalid(format!(
-                    "color {color:?} is not a colour"
-                )));
-            }
-        }
+        check_project_prefs(color, dest_subfolder)?;
         let known: bool = self
             .conn
             .query_row(
@@ -183,6 +170,28 @@ impl Catalog {
         }
         Ok(changed > 0)
     }
+}
+
+/// A project's colour and destination subfolder, as [`Catalog::set_project_prefs`] and
+/// [`Catalog::register_project_with`] accept them: a subfolder is a plain relative path (it is
+/// joined under `Assets/`), a colour is short and cannot break out of a CSS value. Empty is fine
+/// (it clears).
+pub fn check_project_prefs(color: Option<&str>, dest_subfolder: Option<&str>) -> Result<()> {
+    if let Some(dest) = dest_subfolder.filter(|d| !d.is_empty()) {
+        if !crate::types::is_plain_relative_path(dest) {
+            return Err(CoreError::Invalid(format!(
+                "dest_subfolder {dest:?} is not a plain relative path under Assets/"
+            )));
+        }
+    }
+    if let Some(color) = color.filter(|c| !c.is_empty()) {
+        if color.len() > 64 || color.contains(['<', '>', ';', '"', '\'']) {
+            return Err(CoreError::Invalid(format!(
+                "color {color:?} is not a colour"
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

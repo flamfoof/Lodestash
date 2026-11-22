@@ -15,6 +15,64 @@ pub struct RegisterProjectArgs {
     pub unity_version: Option<String>,
     /// Render pipeline: "built_in" | "urp" | "hdrp".
     pub pipeline: Option<String>,
+    /// Where under `Assets/` its imports land — a plain relative path, e.g. "Imported". Absent
+    /// leaves what is stored; `""` clears it. Written in the same transaction as the
+    /// registration, so a project is never left half set up.
+    #[serde(default)]
+    pub dest_subfolder: Option<String>,
+    /// The person's colour for it (a CSS colour). Absent leaves what is stored; `""` clears it.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+/// `register_project`'s answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectRegistered {
+    pub project_id: i64,
+    /// Always `true`: registering makes the project the active one.
+    pub is_active: bool,
+}
+
+/// `project_candidates` — folders on this machine that look like Unity projects, for the Connect
+/// wizard's first step (UI-SPEC §17).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectCandidates {
+    /// Most likely first: Unity Hub's recent projects (newest first), then folders beside the
+    /// registered projects, then folders at or just under a library's root. Only folders with a
+    /// `ProjectSettings/`; registered projects are left out. At most 30.
+    pub candidates: Vec<ProjectFolder>,
+    /// `false` when this engine did not look — it is not the person's own profile (a
+    /// `LODESTASH_*` override), so the owner's Unity Hub data and folders are not read.
+    pub searched: bool,
+}
+
+/// What a folder's own files say about the Unity project in it — `project_candidates`' rows and
+/// `inspect_project_folder`'s answer. Read only; nothing is written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectFolder {
+    /// The folder's last part — what `register_project` would name it.
+    pub name: String,
+    /// The folder, absolute.
+    pub path: String,
+    /// It has a `ProjectSettings/` folder — a Unity project.
+    pub unity: bool,
+    /// `m_EditorVersion` from `ProjectSettings/ProjectVersion.txt`, e.g. "6000.0.23f1"; `null` when
+    /// the file is missing or names none.
+    pub unity_version: Option<String>,
+    /// built_in | urp | hdrp, from the render-pipeline package `Packages/manifest.json` lists
+    /// (`built_in` when it lists neither); `null` when there is no readable manifest. A package
+    /// installed is not proof it is the active pipeline — the editor's own report wins.
+    pub pipeline: Option<String>,
+    /// Where it was found: unity_hub | beside_project | library | chosen (an
+    /// `inspect_project_folder` answer).
+    pub found_by: String,
+}
+
+/// `inspect_project_folder` — a folder the person chose (⌕ Browse).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectFolderArgs {
+    /// An absolute folder path (what `pick_folder` answers).
+    pub path: String,
 }
 
 /// `import_to_project` ↔ `POST /v1/import` (ENGINE-API §5.2). `project_id` omitted ⇒ the active

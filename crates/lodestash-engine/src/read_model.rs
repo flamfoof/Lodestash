@@ -835,7 +835,8 @@ impl Library {
         limit: usize,
     ) -> Result<Vec<lodestash_core::catalog::ImportBatch>, String> {
         let cat = self.catalog.as_ref().ok_or("no catalog open")?;
-        cat.recent_import_batches(limit).map_err(|e| e.to_string())
+        cat.recent_import_batches(limit, None)
+            .map_err(|e| e.to_string())
     }
 
     /// What relinking this source to that folder would reach (UI-SPEC §11.1).

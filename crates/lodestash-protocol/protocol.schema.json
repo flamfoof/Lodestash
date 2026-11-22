@@ -1207,6 +1207,22 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "`register_project` ↔ `POST /v1/projects/register` (ENGINE-API §5.1).\n\nThe plugin also sends `can_execute_main_thread`; it is read and ignored, as v1 does, until the\nimport-queue drain uses it — so it is not offered to agents as an argument.",
         "properties": {
+          "color": {
+            "default": null,
+            "description": "The person's colour for it (a CSS colour). Absent leaves what is stored; `\"\"` clears it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dest_subfolder": {
+            "default": null,
+            "description": "Where under `Assets/` its imports land — a plain relative path, e.g. \"Imported\". Absent\nleaves what is stored; `\"\"` clears it. Written in the same transaction as the\nregistration, so a project is never left half set up.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "pipeline": {
             "description": "Render pipeline: \"built_in\" | \"urp\" | \"hdrp\".",
             "type": [
@@ -1236,10 +1252,26 @@
       "name": "register_project",
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "AnyValue"
+        "description": "`register_project`'s answer.",
+        "properties": {
+          "is_active": {
+            "description": "Always `true`: registering makes the project the active one.",
+            "type": "boolean"
+          },
+          "project_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "is_active"
+        ],
+        "title": "ProjectRegistered",
+        "type": "object"
       },
       "path": "/v1/projects/register",
-      "summary": "Register the open Unity editor as the active import target. Idempotent per project path; returns { project_id, is_active }."
+      "summary": "Register the open Unity editor as the active import target. Idempotent per project path; optionally sets the import destination under Assets/ and the project's colour in the same write. Returns { project_id, is_active }."
     },
     {
       "audience": "agent",
@@ -5541,6 +5573,156 @@
       },
       "path": "/v1/system/pick-folder",
       "summary": "The native folder dialog, on the person's screen."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "project_candidates",
+      "output": {
+        "$defs": {
+          "ProjectFolder": {
+            "description": "What a folder's own files say about the Unity project in it — `project_candidates`' rows and\n`inspect_project_folder`'s answer. Read only; nothing is written.",
+            "properties": {
+              "found_by": {
+                "description": "Where it was found: unity_hub | beside_project | library | chosen (an\n`inspect_project_folder` answer).",
+                "type": "string"
+              },
+              "name": {
+                "description": "The folder's last part — what `register_project` would name it.",
+                "type": "string"
+              },
+              "path": {
+                "description": "The folder, absolute.",
+                "type": "string"
+              },
+              "pipeline": {
+                "description": "built_in | urp | hdrp, from the render-pipeline package `Packages/manifest.json` lists\n(`built_in` when it lists neither); `null` when there is no readable manifest. A package\ninstalled is not proof it is the active pipeline — the editor's own report wins.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "unity": {
+                "description": "It has a `ProjectSettings/` folder — a Unity project.",
+                "type": "boolean"
+              },
+              "unity_version": {
+                "description": "`m_EditorVersion` from `ProjectSettings/ProjectVersion.txt`, e.g. \"6000.0.23f1\"; `null` when\nthe file is missing or names none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "path",
+              "unity",
+              "found_by"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`project_candidates` — folders on this machine that look like Unity projects, for the Connect\nwizard's first step (UI-SPEC §17).",
+        "properties": {
+          "candidates": {
+            "description": "Most likely first: Unity Hub's recent projects (newest first), then folders beside the\nregistered projects, then folders at or just under a library's root. Only folders with a\n`ProjectSettings/`; registered projects are left out. At most 30.",
+            "items": {
+              "$ref": "#/$defs/ProjectFolder"
+            },
+            "type": "array"
+          },
+          "searched": {
+            "description": "`false` when this engine did not look — it is not the person's own profile (a\n`LODESTASH_*` override), so the owner's Unity Hub data and folders are not read.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "candidates",
+          "searched"
+        ],
+        "title": "ProjectCandidates",
+        "type": "object"
+      },
+      "path": "/v1/projects/candidates",
+      "summary": "Folders on this machine that look like Unity projects (Unity Hub's recent list, beside the registered projects, in a library), each with its editor version and pipeline."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`inspect_project_folder` — a folder the person chose (⌕ Browse).",
+        "properties": {
+          "path": {
+            "description": "An absolute folder path (what `pick_folder` answers).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "ProjectFolderArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "inspect_project_folder",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What a folder's own files say about the Unity project in it — `project_candidates`' rows and\n`inspect_project_folder`'s answer. Read only; nothing is written.",
+        "properties": {
+          "found_by": {
+            "description": "Where it was found: unity_hub | beside_project | library | chosen (an\n`inspect_project_folder` answer).",
+            "type": "string"
+          },
+          "name": {
+            "description": "The folder's last part — what `register_project` would name it.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The folder, absolute.",
+            "type": "string"
+          },
+          "pipeline": {
+            "description": "built_in | urp | hdrp, from the render-pipeline package `Packages/manifest.json` lists\n(`built_in` when it lists neither); `null` when there is no readable manifest. A package\ninstalled is not proof it is the active pipeline — the editor's own report wins.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unity": {
+            "description": "It has a `ProjectSettings/` folder — a Unity project.",
+            "type": "boolean"
+          },
+          "unity_version": {
+            "description": "`m_EditorVersion` from `ProjectSettings/ProjectVersion.txt`, e.g. \"6000.0.23f1\"; `null` when\nthe file is missing or names none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "unity",
+          "found_by"
+        ],
+        "title": "ProjectFolder",
+        "type": "object"
+      },
+      "path": "/v1/projects/inspect",
+      "summary": "What a chosen folder's own files say: a Unity project or not, its editor version and render pipeline."
     },
     {
       "audience": "ui",
@@ -12106,7 +12288,7 @@
       "effect": "read",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "`recent_imports` / `recent_exports` input.",
+        "description": "`recent_imports` input: [`BatchesArgs`] and a project to keep to.",
         "properties": {
           "limit": {
             "description": "How many runs, newest first (default 4, maximum 50).",
@@ -12116,9 +12298,17 @@
               "integer",
               "null"
             ]
+          },
+          "project_id": {
+            "description": "Only this project's runs (the limit then counts them alone); omit for every project's.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
-        "title": "BatchesArgs",
+        "title": "ImportBatchesArgs",
         "type": "object"
       },
       "method": "GET",
@@ -12180,7 +12370,7 @@
         "type": "object"
       },
       "path": "/v1/history/imports",
-      "summary": "The recent import runs into projects, newest first."
+      "summary": "The recent import runs into projects, newest first; one project's when project_id is given."
     },
     {
       "audience": "ui",

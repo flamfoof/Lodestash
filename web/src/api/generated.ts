@@ -730,6 +730,14 @@ export interface ImportBatches {
   batches: ImportBatch[];
 }
 
+/** `recent_imports` input: [`BatchesArgs`] and a project to keep to. */
+export interface ImportBatchesArgs {
+  /** How many runs, newest first (default 4, maximum 50). */
+  limit?: number | null;
+  /** Only this project's runs (the limit then counts them alone); omit for every project's. */
+  project_id?: number | null;
+}
+
 /** `import_packages`. */
 export interface ImportPackagesArgs {
   packs: ImportSelection[];
@@ -1273,6 +1281,59 @@ export interface ProjectArgs {
   project_id: number;
 }
 
+/**
+ * `project_candidates` — folders on this machine that look like Unity projects, for the Connect
+ * wizard's first step (UI-SPEC §17).
+ */
+export interface ProjectCandidates {
+  /**
+   * Most likely first: Unity Hub's recent projects (newest first), then folders beside the
+   * registered projects, then folders at or just under a library's root. Only folders with a
+   * `ProjectSettings/`; registered projects are left out. At most 30.
+   */
+  candidates: ProjectFolder[];
+  /**
+   * `false` when this engine did not look — it is not the person's own profile (a
+   * `LODESTASH_*` override), so the owner's Unity Hub data and folders are not read.
+   */
+  searched: boolean;
+}
+
+/**
+ * What a folder's own files say about the Unity project in it — `project_candidates`' rows and
+ * `inspect_project_folder`'s answer. Read only; nothing is written.
+ */
+export interface ProjectFolder {
+  /**
+   * Where it was found: unity_hub | beside_project | library | chosen (an
+   * `inspect_project_folder` answer).
+   */
+  found_by: string;
+  /** The folder's last part — what `register_project` would name it. */
+  name: string;
+  /** The folder, absolute. */
+  path: string;
+  /**
+   * built_in | urp | hdrp, from the render-pipeline package `Packages/manifest.json` lists
+   * (`built_in` when it lists neither); `null` when there is no readable manifest. A package
+   * installed is not proof it is the active pipeline — the editor's own report wins.
+   */
+  pipeline?: string | null;
+  /** It has a `ProjectSettings/` folder — a Unity project. */
+  unity: boolean;
+  /**
+   * `m_EditorVersion` from `ProjectSettings/ProjectVersion.txt`, e.g. "6000.0.23f1"; `null` when
+   * the file is missing or names none.
+   */
+  unity_version?: string | null;
+}
+
+/** `inspect_project_folder` — a folder the person chose (⌕ Browse). */
+export interface ProjectFolderArgs {
+  /** An absolute folder path (what `pick_folder` answers). */
+  path: string;
+}
+
 /** One registered editor, as `list_projects` answers it. */
 export interface ProjectInfo {
   /** The person's colour for it; `null` until set. */
@@ -1317,6 +1378,13 @@ export interface ProjectRef {
   id: number;
   is_active: boolean;
   name: string;
+}
+
+/** `register_project`'s answer. */
+export interface ProjectRegistered {
+  /** Always `true`: registering makes the project the active one. */
+  is_active: boolean;
+  project_id: number;
 }
 
 /** `query_assets` — the Library grid's query. */
@@ -1369,6 +1437,14 @@ export interface Reclaimed {
  * import-queue drain uses it — so it is not offered to agents as an argument.
  */
 export interface RegisterProjectArgs {
+  /** The person's colour for it (a CSS colour). Absent leaves what is stored; `""` clears it. */
+  color?: string | null;
+  /**
+   * Where under `Assets/` its imports land — a plain relative path, e.g. "Imported". Absent
+   * leaves what is stored; `""` clears it. Written in the same transaction as the
+   * registration, so a project is never left half set up.
+   */
+  dest_subfolder?: string | null;
   /** Render pipeline: "built_in" | "urp" | "hdrp". */
   pipeline?: string | null;
   /** Absolute path to the Unity project root. */
@@ -2091,8 +2167,8 @@ export interface Operations {
   unpack_package: { input: UnpackArgs; output: JobStatus };
   /** Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status. */
   export_asset: { input: ExportArgs; output: ExportJob };
-  /** Register the open Unity editor as the active import target. Idempotent per project path; returns { project_id, is_active }. */
-  register_project: { input: RegisterProjectArgs; output: unknown };
+  /** Register the open Unity editor as the active import target. Idempotent per project path; optionally sets the import destination under Assets/ and the project's colour in the same write. Returns { project_id, is_active }. */
+  register_project: { input: RegisterProjectArgs; output: ProjectRegistered };
   /** Registered Unity editors (path, version, pipeline) and which is active. */
   list_projects: { input: NoInput; output: ProjectList };
   /** Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), reports assets already imported, or errors if no editor is registered. */
@@ -2173,6 +2249,10 @@ export interface Operations {
   open_asset: { input: AssetArgs; output: Done };
   /** The native folder dialog, on the person's screen. */
   pick_folder: { input: PickFolderArgs; output: PickedFolder };
+  /** Folders on this machine that look like Unity projects (Unity Hub's recent list, beside the registered projects, in a library), each with its editor version and pipeline. */
+  project_candidates: { input: NoInput; output: ProjectCandidates };
+  /** What a chosen folder's own files say: a Unity project or not, its editor version and render pipeline. */
+  inspect_project_folder: { input: ProjectFolderArgs; output: ProjectFolder };
   /** The jobs tray: every job that has not finished and the most recent that have. */
   list_jobs: { input: NoInput; output: Jobs };
   /** Make a registered project the active one; the staging tray follows it. */
@@ -2321,8 +2401,8 @@ export interface Operations {
   retarget_preview: { input: RetargetArgs; output: MatchCount };
   /** Point a pack at the .unitypackage it moved to. */
   retarget_package: { input: RetargetArgs; output: WriteAnswer };
-  /** The recent import runs into projects, newest first. */
-  recent_imports: { input: BatchesArgs; output: ImportBatches };
+  /** The recent import runs into projects, newest first; one project's when project_id is given. */
+  recent_imports: { input: ImportBatchesArgs; output: ImportBatches };
   /** Undo an import run: remove the files it copied into the project and its records. */
   undo_import: { input: BatchArgs; output: UndoneBatch };
   /** The recent exports to a folder, newest first. */
@@ -2407,6 +2487,8 @@ export const OPERATIONS = {
   reveal_asset: { method: "POST", path: "/v1/assets/{id}/reveal", audience: "ui", effect: "read", bytes: false },
   open_asset: { method: "POST", path: "/v1/assets/{id}/open", audience: "ui", effect: "read", bytes: false },
   pick_folder: { method: "POST", path: "/v1/system/pick-folder", audience: "ui", effect: "read", bytes: false },
+  project_candidates: { method: "GET", path: "/v1/projects/candidates", audience: "ui", effect: "read", bytes: false },
+  inspect_project_folder: { method: "GET", path: "/v1/projects/inspect", audience: "ui", effect: "read", bytes: false },
   list_jobs: { method: "GET", path: "/v1/jobs", audience: "ui", effect: "read", bytes: false },
   set_active_project: { method: "POST", path: "/v1/projects/{project_id}/activate", audience: "ui", effect: "write", bytes: false },
   stage_assets: { method: "POST", path: "/v1/stage/add", audience: "ui", effect: "write", bytes: false },

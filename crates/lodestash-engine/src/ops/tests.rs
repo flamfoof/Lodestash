@@ -669,11 +669,13 @@ fn an_import_parks_queues_leases_and_dup_guards() {
                 project_path: "C:/dev/Game".into(),
                 unity_version: Some("6000.0.23f1".into()),
                 pipeline: Some("urp".into()),
+                dest_subfolder: None,
+                color: None,
             },
         )
         .unwrap();
-    let pid = registered["project_id"].as_i64().unwrap();
-    assert_eq!(registered["is_active"], true);
+    let pid = registered.project_id;
+    assert!(registered.is_active);
 
     let parked = wire(engine.import_to_project(&AGENT, mk(None)).unwrap());
     assert_eq!(parked["state"], "awaiting_approval");
@@ -755,11 +757,12 @@ fn an_import_that_was_answered_is_in_the_queue_when_the_plugin_polls() {
                 project_path: "C:/dev/Game".into(),
                 unity_version: None,
                 pipeline: None,
+                dest_subfolder: None,
+                color: None,
             },
         )
-        .unwrap()["project_id"]
-        .as_i64()
-        .unwrap();
+        .unwrap()
+        .project_id;
     let request = || ImportRequest {
         asset_ids: vec![asset],
         project_id: Some(pid),

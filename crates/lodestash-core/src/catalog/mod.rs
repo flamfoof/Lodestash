@@ -3890,6 +3890,22 @@ impl Catalog {
         unity_version: Option<&str>,
         pipeline: Option<&str>,
     ) -> Result<i64> {
+        self.register_project_with(project_path, unity_version, pipeline, None, None)
+    }
+
+    /// [`Self::register_project`] that also sets the project's colour and destination subfolder
+    /// (M33) in the same transaction — the Connect wizard's one write (UI-SPEC §17). As in
+    /// [`Self::set_project_prefs`], `None` leaves a field, `""` clears it, and a bad value is
+    /// refused before anything is written.
+    pub fn register_project_with(
+        &self,
+        project_path: &str,
+        unity_version: Option<&str>,
+        pipeline: Option<&str>,
+        color: Option<&str>,
+        dest_subfolder: Option<&str>,
+    ) -> Result<i64> {
+        library_ui::check_project_prefs(color, dest_subfolder)?;
         let name = project_path
             .trim_end_matches(['/', '\\'])
             .rsplit(['/', '\\'])
@@ -3957,6 +3973,21 @@ impl Catalog {
                 params![uuid::Uuid::new_v4().to_string(), id],
             )
             .map_err(|e| CoreError::Catalog(format!("staging tray: {e}")))?;
+        }
+        let set = |v: Option<&str>| v.map(|s| (!s.is_empty()).then(|| s.to_string()));
+        if let Some(color) = set(color) {
+            tx.execute(
+                "UPDATE project SET color = ?2 WHERE id = ?1",
+                params![id, color],
+            )
+            .map_err(|e| CoreError::Catalog(format!("project color: {e}")))?;
+        }
+        if let Some(dest) = set(dest_subfolder) {
+            tx.execute(
+                "UPDATE project SET dest_subfolder = ?2 WHERE id = ?1",
+                params![id, dest],
+            )
+            .map_err(|e| CoreError::Catalog(format!("project dest_subfolder: {e}")))?;
         }
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("project commit: {e}")))?;
@@ -4192,8 +4223,13 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("export forget: {e}")))
     }
 
-    /// The most recent import runs into a registered project, newest first (UI-SPEC §16.1).
-    pub fn recent_import_batches(&self, limit: usize) -> Result<Vec<ImportBatch>> {
+    /// The most recent import runs into a registered project, newest first (UI-SPEC §16.1) —
+    /// into one project when `project_id` names it, so the limit counts that project's runs only.
+    pub fn recent_import_batches(
+        &self,
+        limit: usize,
+        project_id: Option<i64>,
+    ) -> Result<Vec<ImportBatch>> {
         let mut stmt = self
             .conn
             .prepare(
@@ -4203,13 +4239,14 @@ impl Catalog {
                    FROM import_record ir
                    JOIN project p ON p.id = ir.project_id
                   WHERE ir.batch_id IS NOT NULL
+                    AND (?2 IS NULL OR ir.project_id = ?2)
                   GROUP BY ir.batch_id
                   ORDER BY MAX(ir.imported_at) DESC
                   LIMIT ?1",
             )
             .map_err(|e| CoreError::Catalog(format!("import batches prep: {e}")))?;
         let rows = stmt
-            .query_map(params![limit as i64], |r| {
+            .query_map(params![limit as i64, project_id], |r| {
                 Ok(ImportBatch {
                     batch_id: r.get(0)?,
                     project_id: r.get(1)?,
@@ -6888,6 +6925,7 @@ mod tests_tagbatch;
 pub use browse::{AssetScope, LibraryRow, TagState};
 pub use dismissals::duplicate_member_key;
 pub use failures::{FailureKind, StageFailure, StageKey};
+pub use library_ui::check_project_prefs;
 pub use library_ui::ImportRecordRow;
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
 pub use moves::{Reconciled, SUPERSEDED_DIR};

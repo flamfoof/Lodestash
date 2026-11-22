@@ -40,7 +40,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use lodestash_core::catalog::{
-    AssetMetrics, Catalog, CrawlRecord, ImportSpec, PackageEntryRecord, TagAssignment,
+    AssetMetrics, Catalog, CrawlRecord, FailureKind, ImportSpec, PackageEntryRecord, StageKey,
+    TagAssignment,
 };
 use lodestash_engine::EngineConfig;
 
@@ -466,6 +467,10 @@ const DUPLICATE: [&str; 2] = ["Rock_Mossy_03", "Rock_Mossy_L"];
 const PROJECT: &str = "MyRPG";
 const PROJECT_DEST: &str = "Imported";
 const PROJECT_COLOR: &str = "var(--ls-success)";
+/// The asset whose visual embedding is recorded as failed, so the failed-assets filter
+/// (`query_assets` `failed`) always has one to find — never zero by luck (plan P7 API gaps 2).
+const FAILED: &str = "SM_Asset_0117";
+const FAILED_REASON: &str = "fixture: the embedding model answered an error";
 
 /// `hsl(h, s%, 24%)` as RGB — the gallery's placeholder tint.
 fn tint(hue: f32, sat: f32) -> [u8; 3] {
@@ -865,6 +870,16 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
         Vec::new()
     };
 
+    core(
+        "stage failure",
+        cat.record_stage_failure(
+            ids[FAILED],
+            StageKey::VisualEmbed,
+            FailureKind::Failed,
+            FAILED_REASON,
+        ),
+    )?;
+
     core("statuses", cat.promote_statuses())?;
     for row in rows.iter().filter(|r| r.status == Confirmed) {
         core("confirm", cat.set_confirmed(ids[row.name], true))?;
@@ -894,19 +909,18 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
     let project_dir = root.join("projects").join(PROJECT);
     let assets_dir = project_dir.join("Assets");
     io(&assets_dir, std::fs::create_dir_all(&assets_dir))?;
+    // One write, as the Connect wizard's `register_project` makes it.
     let project = core(
         "project",
-        cat.register_project(
+        cat.register_project_with(
             &project_dir.to_string_lossy(),
             Some("6000.0.23f1"),
             Some("urp"),
+            Some(PROJECT_COLOR),
+            Some(PROJECT_DEST),
         ),
     )?;
     core("active project", cat.set_active_project(project))?;
-    core(
-        "project prefs",
-        cat.set_project_prefs(project, Some(PROJECT_COLOR), Some(PROJECT_DEST)),
-    )?;
     let specs: Vec<ImportSpec> = rows
         .iter()
         .filter(|r| r.imported)
@@ -1186,6 +1200,53 @@ mod tests {
             .asset_detail(&Caller::Ui, dto::AssetArgs { id: beaver })
             .expect("detail");
         assert!(packed.summary.delete_blocked.is_some());
+    }
+
+    /// The failed-assets filter always has one to find, and the project was set up in one write
+    /// with its colour and destination; its import run is found by project.
+    #[test]
+    fn one_asset_has_a_failed_stage_and_the_project_is_set_up() {
+        use lodestash_engine::protocol::{dto, Caller, Operations};
+        let dir = tempfile::tempdir().expect("tmp");
+        let built = build(dir.path()).expect("build");
+        let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        let failed = engine
+            .query_assets(
+                &Caller::Ui,
+                dto::QueryAssetsArgs {
+                    failed: Some(true),
+                    ..Default::default()
+                },
+            )
+            .expect("query");
+        let names: Vec<&str> = failed.assets.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, [FAILED]);
+
+        let projects = engine
+            .list_projects(&Caller::Ui, dto::NoInput {})
+            .expect("projects");
+        let p = &projects.projects[0];
+        assert_eq!(p.color.as_deref(), Some(PROJECT_COLOR));
+        assert_eq!(p.dest_subfolder.as_deref(), Some(PROJECT_DEST));
+        let runs = |project_id| {
+            engine
+                .recent_imports(
+                    &Caller::Ui,
+                    dto::ImportBatchesArgs {
+                        limit: Some(50),
+                        project_id: Some(project_id),
+                    },
+                )
+                .expect("runs")
+                .batches
+                .len()
+        };
+        assert_eq!(runs(p.id), 1);
+        assert_eq!(runs(p.id + 1000), 0);
     }
 
     /// It never writes into a folder that already has a catalog.

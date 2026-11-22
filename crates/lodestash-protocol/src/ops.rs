@@ -100,6 +100,9 @@ json_answers!(
     MappingApplied,
     PackageDetails,
     PackEntries,
+    ProjectRegistered,
+    ProjectCandidates,
+    ProjectFolder,
 );
 
 /// Who an operation is for.
@@ -296,9 +299,10 @@ operations! {
     export_asset: POST "/v1/export" (ExportArgs) -> ExportJob, Agent, Gated,
         "Copy assets to a folder outside the library. Returns a job that stays in state \
          'awaiting_approval' until the desktop app's owner approves it — poll get_job_status.";
-    register_project: POST "/v1/projects/register" (RegisterProjectArgs) -> Value, Agent, Write,
+    register_project: POST "/v1/projects/register" (RegisterProjectArgs) -> ProjectRegistered, Agent, Write,
         "Register the open Unity editor as the active import target. Idempotent per project path; \
-         returns { project_id, is_active }.";
+         optionally sets the import destination under Assets/ and the project's colour in the same \
+         write. Returns { project_id, is_active }.";
     list_projects: GET "/v1/projects" (NoInput) -> ProjectList, Agent, Read,
         "Registered Unity editors (path, version, pipeline) and which is active.";
     import_to_project: POST "/v1/import" (ImportRequest) -> ImportAnswer, Agent, Gated,
@@ -399,6 +403,12 @@ operations! {
         "Open the asset's file with its default application.";
     pick_folder: POST "/v1/system/pick-folder" (PickFolderArgs) -> PickedFolder, Ui, Read,
         "The native folder dialog, on the person's screen.";
+    project_candidates: GET "/v1/projects/candidates" (NoInput) -> ProjectCandidates, Ui, Read,
+        "Folders on this machine that look like Unity projects (Unity Hub's recent list, beside \
+         the registered projects, in a library), each with its editor version and pipeline.";
+    inspect_project_folder: GET "/v1/projects/inspect" (ProjectFolderArgs) -> ProjectFolder, Ui, Read,
+        "What a chosen folder's own files say: a Unity project or not, its editor version and \
+         render pipeline.";
 
     list_jobs: GET "/v1/jobs" (NoInput) -> Jobs, Ui, Read,
         "The jobs tray: every job that has not finished and the most recent that have.";
@@ -562,8 +572,8 @@ operations! {
         "How many of a pack's entries another archive has, before retargeting to it.";
     retarget_package: POST "/v1/packages/{package_id}/retarget" (RetargetArgs) -> WriteAnswer, Ui, Write,
         "Point a pack at the .unitypackage it moved to.";
-    recent_imports: GET "/v1/history/imports" (BatchesArgs) -> ImportBatches, Ui, Read,
-        "The recent import runs into projects, newest first.";
+    recent_imports: GET "/v1/history/imports" (ImportBatchesArgs) -> ImportBatches, Ui, Read,
+        "The recent import runs into projects, newest first; one project's when project_id is given.";
     undo_import: POST "/v1/history/imports/undo" (BatchArgs) -> UndoneBatch, Ui, Write,
         "Undo an import run: remove the files it copied into the project and its records.";
     recent_exports: GET "/v1/history/exports" (BatchesArgs) -> ExportBatches, Ui, Read,

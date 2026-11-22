@@ -269,12 +269,11 @@ impl AppSide {
                 project_path: project_path.into(),
                 unity_version: unity_version.map(str::to_string),
                 pipeline: pipeline.map(str::to_string),
+                dest_subfolder: None,
+                color: None,
             },
         )?;
-        Ok((
-            body["project_id"].as_i64().unwrap(),
-            body["is_active"].as_bool().unwrap(),
-        ))
+        Ok((body.project_id, body.is_active))
     }
 
     pub fn approve_job(&self, job_id: &str) {

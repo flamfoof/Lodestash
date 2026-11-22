@@ -20,6 +20,7 @@
 
 mod bridge;
 mod collections;
+mod connect;
 mod discovery;
 mod export;
 mod files;
@@ -36,6 +37,8 @@ mod system;
 mod tags;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_connect;
 
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, RwLock};
@@ -83,6 +86,9 @@ pub(crate) struct Agents {
     discovered: Mutex<std::collections::HashMap<String, packages::Discovery>>,
     /// Where to look for a Unity Asset Store cache instead of where Unity keeps it.
     unity_roots: Mutex<Option<Vec<std::path::PathBuf>>>,
+    /// Where to read Unity Hub's projects instead of the person's (`connect.rs`); set, it also
+    /// lets an engine that is not the person's profile look for project folders.
+    unity_hub: Mutex<Option<Option<std::path::PathBuf>>>,
     /// Where this engine keeps its AI models instead of where its profile says (`system.rs`).
     models_dir: Mutex<Option<std::path::PathBuf>>,
     /// The loopback port the API adapter bound; `0` while none has.
@@ -138,6 +144,7 @@ impl Agents {
             desktop: RwLock::new(None),
             discovered: Mutex::default(),
             unity_roots: Mutex::new(None),
+            unity_hub: Mutex::new(None),
             models_dir: Mutex::new(None),
             bridge_port: std::sync::atomic::AtomicU32::new(0),
             manifests: Default::default(),
@@ -598,9 +605,12 @@ impl Operations for Engine {
         &self,
         caller: &Caller,
         input: RegisterProjectArgs,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<ProjectRegistered, ApiError> {
         let (project_id, is_active) = self.register(caller, &input)?;
-        Ok(json!({ "project_id": project_id, "is_active": is_active }))
+        Ok(ProjectRegistered {
+            project_id,
+            is_active,
+        })
     }
 
     fn list_projects(&self, _: &Caller, _: NoInput) -> Result<ProjectList, ApiError> {
@@ -810,6 +820,18 @@ impl Operations for Engine {
 
     fn pick_folder(&self, _: &Caller, input: PickFolderArgs) -> Result<PickedFolder, ApiError> {
         self.folder_dialog(input.title)
+    }
+
+    fn project_candidates(&self, _: &Caller, _: NoInput) -> Result<ProjectCandidates, ApiError> {
+        self.find_project_folders()
+    }
+
+    fn inspect_project_folder(
+        &self,
+        _: &Caller,
+        input: ProjectFolderArgs,
+    ) -> Result<ProjectFolder, ApiError> {
+        self.read_project_folder(input)
     }
 
     // The frame's operations (v2 P7 API plan slice 1, `frame.rs`).
@@ -1208,8 +1230,12 @@ impl Operations for Engine {
         self.retarget_package(input)
     }
 
-    fn recent_imports(&self, _: &Caller, input: BatchesArgs) -> Result<ImportBatches, ApiError> {
-        self.recent_imports(input.limit)
+    fn recent_imports(
+        &self,
+        _: &Caller,
+        input: ImportBatchesArgs,
+    ) -> Result<ImportBatches, ApiError> {
+        self.import_runs(input.limit, input.project_id)
     }
 
     fn undo_import(&self, _: &Caller, input: BatchArgs) -> Result<UndoneBatch, ApiError> {
