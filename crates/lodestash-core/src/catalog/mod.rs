@@ -553,9 +553,74 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (40, MIGRATION_40_ENTRY_COLOR_SPACE),
 ];
 
+/// The data steps written in Rust, by version: each runs after its version's SQL, inside the same
+/// transaction (so after the backup, and rolled back with the step). For a step that must agree
+/// with a Rust rule exactly — SQL's `lower()` is ASCII only.
+const DATA_STEPS: &[(u32, DataStep)] = &[(38, m38_exact_tag_namespaces)];
+
+/// A migration's data step in Rust ([`DATA_STEPS`]).
+type DataStep = fn(&Connection) -> Result<()>;
+
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
 pub const SCHEMA_VERSION: u32 = 40;
+
+/// Columns a catalog at or past a version must have, as `(version, table, column, definition)`,
+/// the definition exactly as that version's step declares it. `user_version` alone cannot prove a
+/// step ran: the `exact_tag` step was briefly numbered 39 before it became M38, so a catalog that
+/// reached v39 under that build never ran this build's M39. A writing open adds what is missing
+/// ([`Catalog::repair_missing_columns`]); a reader refuses ([`CoreError::SchemaIncomplete`]).
+/// Only a step that adds nullable columns belongs here — re-adding one changes no row.
+const EXPECTED_COLUMNS: &[(u32, &str, &str, &str)] = &[
+    (39, "asset", "bone_count", "INTEGER"),
+    (
+        39,
+        "asset",
+        "color_space",
+        "TEXT CHECK (color_space IN ('srgb', 'linear'))",
+    ),
+    (
+        40,
+        "package_entry",
+        "color_space",
+        "TEXT CHECK (color_space IN ('srgb', 'linear'))",
+    ),
+    // Not nullable, but defaulted: re-adding it reads every pack as behind, which is what a
+    // catalog that never ran M40 is — the background lane catches it up.
+    (
+        40,
+        "package",
+        "entry_meta_version",
+        "INTEGER NOT NULL DEFAULT 0",
+    ),
+];
+
+/// The [`EXPECTED_COLUMNS`] entries the catalog on `conn` should have, by its version, and lacks.
+fn missing_columns(
+    conn: &Connection,
+) -> Result<Vec<&'static (u32, &'static str, &'static str, &'static str)>> {
+    let version: u32 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|e| CoreError::Catalog(format!("user_version query: {e}")))?;
+    let mut missing = Vec::new();
+    for expected in EXPECTED_COLUMNS {
+        let &(since, table, column, _) = expected;
+        if since > version {
+            continue;
+        }
+        let present: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+                params![table, column],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("schema check {table}.{column}: {e}")))?;
+        if !present {
+            missing.push(expected);
+        }
+    }
+    Ok(missing)
+}
 
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
@@ -765,7 +830,38 @@ impl Catalog {
     }
 
     fn apply_migrations(&mut self) -> Result<()> {
-        self.apply_migrations_up_to(u32::MAX)
+        self.apply_migrations_up_to(u32::MAX)?;
+        self.repair_missing_columns()
+    }
+
+    /// Add any [`EXPECTED_COLUMNS`] entry a catalog at or past its version lacks (DATA-MODEL §13
+    /// "Lifecycle"). The version says the step ran; the columns say whether it was **this**
+    /// build's step — a catalog that reached v39 under the build that numbered the `exact_tag`
+    /// step 39 skipped both M38 and the bones-and-colour-space M39. Each fix only adds a nullable
+    /// column, so no row changes and nothing needs a backup; a catalog that needs none takes no
+    /// write lock. Under the write lock the check runs again, as a migration step's does.
+    fn repair_missing_columns(&mut self) -> Result<()> {
+        if missing_columns(&self.conn)?.is_empty() {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| CoreError::Catalog(format!("schema repair begin: {e}")))?;
+        for &(version, table, column, definition) in missing_columns(&tx)? {
+            tracing::warn!(
+                version,
+                table,
+                column,
+                "the catalog's version says this column exists and it does not — adding it"
+            );
+            tx.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} {definition};"
+            ))
+            .map_err(|e| CoreError::Catalog(format!("schema repair {table}.{column}: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("schema repair commit: {e}")))
     }
 
     /// Run pending migrations up to and including `max_version` (tests use this to
@@ -798,6 +894,9 @@ impl Catalog {
             info!(version, "applying schema migration");
             tx.execute_batch(sql)
                 .map_err(|e| CoreError::Catalog(format!("migration {version} failed: {e}")))?;
+            for &(_, step) in DATA_STEPS.iter().filter(|(v, _)| *v == version) {
+                step(&tx)?;
+            }
             // PRAGMA user_version cannot be parameterised — format is safe (u32 literal).
             tx.execute_batch(&format!("PRAGMA user_version = {version};"))
                 .map_err(|e| CoreError::Catalog(format!("set user_version: {e}")))?;
@@ -2634,32 +2733,81 @@ CREATE INDEX IF NOT EXISTS idx_file_pkgentry
 ///
 /// `apply_mapping` compares an `exact_tag` pattern with `tag.norm_name`, which carries its
 /// namespace (`free:rock`, [`normalize_tag`]); the Mapping tab used to write the bare value
-/// (`rock`), and such a rule never matched anything. Every bare `exact_tag` pattern gets the
-/// namespace [`Catalog::add_rule`] now gives one at write time: the namespace of the tag stored
-/// under that value — the most used when several namespaces carry it, then by name — or `free`
-/// when none does; the value is normalised as `normalize_tag` does (lower case, `_`/`.` as
-/// spaces, runs of spaces as one). A pattern that normalises to nothing is left as it was. Only
-/// `mapping_rule.pattern` changes; no assignment is touched (the next Apply uses the new form).
-const MIGRATION_38_EXACT_TAG_NAMESPACES: &str = "
-CREATE TEMP TABLE m38_bare AS
-SELECT id,
-       trim(replace(replace(replace(replace(replace(
-         lower(replace(replace(trim(pattern), '_', ' '), '.', ' ')),
-         '  ', ' '), '  ', ' '), '  ', ' '), '  ', ' '), '  ', ' ')) AS v
-  FROM mapping_rule
- WHERE match_type = 'exact_tag' AND instr(pattern, ':') = 0;
-UPDATE mapping_rule
-   SET pattern = COALESCE(
-         (SELECT substr(t.norm_name, 1, instr(t.norm_name, ':') - 1) FROM tag t
-           WHERE substr(t.norm_name, instr(t.norm_name, ':') + 1) = b.v
-           ORDER BY (SELECT COUNT(*) FROM asset_tag at WHERE at.tag_id = t.id) DESC,
-                    t.norm_name ASC
-           LIMIT 1),
-         'free') || ':' || b.v
-  FROM m38_bare b
- WHERE mapping_rule.id = b.id AND b.v <> '';
-DROP TABLE m38_bare;
-";
+/// (`rock`), and such a rule never matched anything. Every `exact_tag` pattern is rewritten to
+/// the form [`Catalog::add_rule`] now stores — [`exact_tag_pattern_in`], the same function, so the
+/// migration and a rule written today cannot disagree: a namespaced pattern has both halves
+/// normalised (`Material:Metal_Plate` → `material:metal plate`), and a bare one gets the
+/// namespace of the tag stored under its value — the most used when several namespaces carry it,
+/// then by name — or `free` when none does. A pattern that normalises to nothing is left as it
+/// was. Only `mapping_rule.pattern` changes; no assignment is touched (the next Apply uses the new
+/// form).
+///
+/// The step is Rust ([`m38_exact_tag_namespaces`], in [`DATA_STEPS`]), run inside the step's
+/// transaction after the backup. It was SQL until review-fixes-1, and that SQL lowered ASCII
+/// only, kept tabs and newlines, and skipped namespaced patterns; it had only ever run on test
+/// catalogs, so the step was corrected in place rather than followed by another.
+const MIGRATION_38_EXACT_TAG_NAMESPACES: &str = "";
+
+/// M38's data step: every `exact_tag` pattern as [`exact_tag_pattern_in`] writes it.
+fn m38_exact_tag_namespaces(conn: &Connection) -> Result<()> {
+    let rules: Vec<(i64, String)> = {
+        let mut stmt = conn
+            .prepare("SELECT id, pattern FROM mapping_rule WHERE match_type = 'exact_tag'")
+            .map_err(|e| CoreError::Catalog(format!("M38 rules: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| CoreError::Catalog(format!("M38 rules: {e}")))?;
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(|e| CoreError::Catalog(format!("M38 rules: {e}")))?
+    };
+    for (id, pattern) in rules {
+        let stored = match exact_tag_pattern_in(conn, &pattern) {
+            Ok(stored) => stored,
+            // Names no tag once normalised: left as it was, as before.
+            Err(CoreError::Invalid(_)) => continue,
+            Err(e) => return Err(e),
+        };
+        if stored != pattern {
+            conn.execute(
+                "UPDATE mapping_rule SET pattern = ?1 WHERE id = ?2",
+                params![stored, id],
+            )
+            .map_err(|e| CoreError::Catalog(format!("M38 rule {id}: {e}")))?;
+        }
+    }
+    Ok(())
+}
+
+/// [`Catalog::exact_tag_pattern`] on any connection — the one definition `add_rule` and M38 share.
+fn exact_tag_pattern_in(conn: &Connection, pattern: &str) -> Result<String> {
+    let refuse = || CoreError::Invalid(format!("the exact_tag pattern {pattern:?} names no tag"));
+    if let Some((ns, value)) = pattern.split_once(':') {
+        if ns.trim().is_empty() {
+            return Err(refuse());
+        }
+        return normalize_tag(ns, value)
+            .map(|(norm, _)| norm)
+            .ok_or_else(refuse);
+    }
+    let (free, _) = normalize_tag("free", pattern).ok_or_else(refuse)?;
+    let value = &free["free:".len()..];
+    let ns: Option<String> = conn
+        .query_row(
+            "SELECT substr(t.norm_name, 1, instr(t.norm_name, ':') - 1) FROM tag t
+              WHERE substr(t.norm_name, instr(t.norm_name, ':') + 1) = ?1
+              ORDER BY (SELECT COUNT(*) FROM asset_tag at WHERE at.tag_id = t.id) DESC,
+                       t.norm_name ASC
+              LIMIT 1",
+            params![value],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| CoreError::Catalog(format!("exact_tag namespace: {e}")))?;
+    Ok(match ns {
+        Some(ns) if !ns.is_empty() => format!("{ns}:{value}"),
+        _ => free,
+    })
+}
 
 /// M37 — "nothing to draw" is not a failure (v2 P8; DATA-MODEL §8.1).
 ///
@@ -5086,38 +5234,11 @@ impl Catalog {
     ///   when several namespaces carry it (`alias` is the rule that matches every namespace), then
     ///   by name — and `free` when no tag carries it yet: `rock` → `free:rock`.
     ///
-    /// M38 rewrites bare patterns stored before this the same way. A pattern with nothing left
-    /// once normalised is refused (`Invalid`).
+    /// M38 rewrites patterns stored before this with the same function
+    /// ([`exact_tag_pattern_in`]). A pattern with nothing left once normalised is refused
+    /// (`Invalid`).
     pub fn exact_tag_pattern(&self, pattern: &str) -> Result<String> {
-        let refuse =
-            || CoreError::Invalid(format!("the exact_tag pattern {pattern:?} names no tag"));
-        if let Some((ns, value)) = pattern.split_once(':') {
-            if ns.trim().is_empty() {
-                return Err(refuse());
-            }
-            return normalize_tag(ns, value)
-                .map(|(norm, _)| norm)
-                .ok_or_else(refuse);
-        }
-        let (free, _) = normalize_tag("free", pattern).ok_or_else(refuse)?;
-        let value = &free["free:".len()..];
-        let ns: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT substr(t.norm_name, 1, instr(t.norm_name, ':') - 1) FROM tag t
-                  WHERE substr(t.norm_name, instr(t.norm_name, ':') + 1) = ?1
-                  ORDER BY (SELECT COUNT(*) FROM asset_tag at WHERE at.tag_id = t.id) DESC,
-                           t.norm_name ASC
-                  LIMIT 1",
-                params![value],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| CoreError::Catalog(format!("exact_tag namespace: {e}")))?;
-        Ok(match ns {
-            Some(ns) if !ns.is_empty() => format!("{ns}:{value}"),
-            _ => free,
-        })
+        exact_tag_pattern_in(&self.conn, pattern)
     }
 
     /// A manual category assignment — pinned, so `apply_mapping` never clobbers it (DATA-MODEL §4

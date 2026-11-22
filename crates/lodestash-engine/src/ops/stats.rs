@@ -128,8 +128,13 @@ impl Engine {
         on: bool,
     ) -> Result<WriteAnswer, ApiError> {
         let near = near_kind(Some(args.kind.as_str()))?;
+        // The hashes and the members are two queries; one read transaction keeps a write from
+        // landing between them.
         let group = self
-            .with_library_reader(|cat| groups_in(cat, near))?
+            .with_library_reader(|cat| {
+                cat.consistent(|cat| groups_in(cat, near))
+                    .map_err(core_err)?
+            })?
             .into_iter()
             .find(|g| g.hash == args.key)
             .ok_or_else(|| {

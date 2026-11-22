@@ -863,7 +863,7 @@ tags → categories tree, rules between") and the §4 workflow (tab stubbed unti
   unmatched, and apart the rules this build skips — `regex`, `embedding_knn`). An `exact_tag`
   rule's pattern is the tag as the catalog stores it, `<namespace>:<value>` (`free:rock`); the
   rule form adds the namespace of the tag in use by that name (`free` when none is); the engine
-  stores any bare pattern that way too, and M38 rewrote the bare rules an earlier build wrote
+  stores any bare pattern that way too, and M38 rewrote the rules an earlier build wrote
   (ENGINE-API §2 `add_rule`). Conflicts resolve by priority then confidence; **pinned (manual)
   assignments always survive re-runs** and show a small lock glyph wherever they render.
 - **Manual assignment** happens in the asset **inspector** (§13): a CATEGORY row under TRAITS —
@@ -1030,7 +1030,9 @@ server is doing — `● listening · 127.0.0.1:<port>`, `◌ starting`, `✕ st
 `— unavailable` with why (no `lodestash-mcp` beside the app; a profile that shares the person's
 config or handshake), `○ offline` (`mcp_server_status`; announced on the change feed). The
 **access token** is the app's: minted on first need, **kept until ↻ Regenerate** (in the OS
-credential store on the person's own profile on Windows; elsewhere held for the run), passed to
+credential store on the person's own profile on Windows; elsewhere held for the run — and when
+the store will not take a regenerated token, the new one is held for the run and the old one is
+cleared from the store, never left there to be loaded again on the next start), passed to
 the child in its environment only, and never in a settings read, the status or a log. The card
 shows it as dots until **Show** (**Hide**, **⧉ Copy**) — `reveal_mcp_token`, the person's session
 only, never cached — and **↻ Regenerate** asks first, since every configured host is refused

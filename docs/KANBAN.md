@@ -768,6 +768,16 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [ ] **V2-R5** Review fixes 1 — six findings of an independent review of `rewrite/v2`, each with
+  a test that failed first *(2026-11-22, branch `v2/review-fixes-1`,
+  [plan](superpowers/plans/2026-11-23-v2-review-fixes-1.md); awaiting merge)*. A panic inside a
+  consistent read no longer leaves the reader's transaction open (`ReadTxn`), and a duplicate group
+  whose members vanished is no group (`dup_group` → `Option`); Keep both reads its group in one
+  transaction; a catalog at v39 that never ran this build's M39 gets its columns back on open
+  (`repair_missing_columns`, `SchemaIncomplete` for a reader); M38 rewrites `exact_tag` rules
+  with `add_rule`'s own function (`exact_tag_pattern_in`, `DATA_STEPS`); a regenerate the
+  credential store refuses still clears the revoked token; an agent gets `not_found` for a
+  Removed asset's bytes (`byte_row`). Gates: see the plan.
 - [ ] **V2-R1** Data-integrity and concurrency review of engine / core / ingest — 13 findings,
   branch `fix/integrity-review` off `rewrite/v2`, each fix with a test that failed before it
   *(2026-11-17/18; awaiting merge)*. Destructive paths fail closed (workspace reclaim on the

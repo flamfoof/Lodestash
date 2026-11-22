@@ -287,6 +287,48 @@ async fn an_agent_needs_byte_release_and_the_person_does_not() {
     assert_eq!((a.status, a.body.as_slice()), (StatusCode::OK, PNG));
 }
 
+/// A Removed asset is no longer listed (ADR-0027), so its bytes are not an agent's to read even
+/// with bytes released (review-fixes-1 #6): every byte route answers `not_found`, as for an id
+/// that never existed. The person's Trash still draws it — thumbnail and viewer.
+#[tokio::test]
+async fn a_removed_asset_is_not_found_by_an_agent_and_still_drawn_for_the_person() {
+    let (f, ids) = library();
+    let cookie = sign_in(&f).await;
+    let (png, mat, fbx) = (ids["dot.png"], ids["ball.mat"], ids["rock.fbx"]);
+    rusqlite::Connection::open(&f.cfg.catalog)
+        .unwrap()
+        .execute(
+            "UPDATE asset SET deleted_at = 1 WHERE id IN (?1, ?2, ?3)",
+            [png, mat, fbx],
+        )
+        .unwrap();
+    f.release_bytes(true);
+    let routes = [
+        format!("/v1/assets/{png}/file"),
+        format!("/v1/assets/{png}/thumb"),
+        format!("/v1/assets/{png}/preview"),
+        format!("/v1/assets/{mat}/mesh"),
+        format!("/v1/assets/{fbx}/thumb"),
+        format!("/v1/assets/{fbx}/slottex/0"),
+    ];
+    for uri in &routes {
+        let a = get(&f, uri, None, &[]).await;
+        assert_eq!(a.status, StatusCode::NOT_FOUND, "{uri}: served to an agent");
+    }
+    for uri in [
+        format!("/v1/assets/{png}/thumb"),
+        format!("/v1/assets/{mat}/mesh"),
+        format!("/v1/assets/{fbx}/thumb"),
+    ] {
+        let p = get(&f, &uri, Some(&cookie), &[]).await;
+        assert_eq!(
+            p.status,
+            StatusCode::OK,
+            "{uri}: the person's Trash lost it"
+        );
+    }
+}
+
 /// An in-pack asset's bytes come out of its `.unitypackage` — verified against the archive, with a
 /// range — and nothing is extracted: no workspace file, the catalog still says the asset is in its
 /// pack.

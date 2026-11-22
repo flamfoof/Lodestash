@@ -612,17 +612,23 @@ pub fn status_rank(s: AssetStatus) -> u8 {
     }
 }
 
-/// One group from its members: keeper first, its size, whether the members span packs.
-pub fn dup_group(hash: String, mut members: Vec<DupMember>) -> DupGroup {
+/// One group from its members: keeper first, its size, whether the members span packs. `None`
+/// when fewer than two members are left — a group whose rows went between the read of its hashes
+/// and the read of its members is no group, and must not be drawn (or panic) as one.
+pub fn dup_group(hash: String, mut members: Vec<DupMember>) -> Option<DupGroup> {
+    if members.len() < 2 {
+        return None;
+    }
     members.sort_by_key(|m| (std::cmp::Reverse(status_rank(m.status)), m.id));
-    let first_pack = members[0].package.as_deref();
-    DupGroup {
-        size_bytes: members[0].size_bytes,
-        keeper: members[0].id,
+    let keeper = &members[0];
+    let first_pack = keeper.package.as_deref();
+    Some(DupGroup {
+        size_bytes: keeper.size_bytes,
+        keeper: keeper.id,
         cross_pack: members.iter().any(|m| m.package.as_deref() != first_pack),
         ids: members.iter().map(|m| m.id).collect(),
         hash,
-    }
+    })
 }
 
 /// Biggest reclaimable bytes first; the hash breaks ties (groups never share one).
@@ -721,7 +727,7 @@ pub fn exact_groups(cat: &CatalogReader) -> Result<Vec<DupGroup>, CoreError> {
     let mut members = dup_members(cat, &all)?;
     let mut groups: Vec<DupGroup> = by_hash
         .into_iter()
-        .map(|(hash, ids)| {
+        .filter_map(|(hash, ids)| {
             let m = ids.iter().filter_map(|id| members.remove(id)).collect();
             dup_group(hash, m)
         })
@@ -749,7 +755,7 @@ pub fn near_groups(cat: &CatalogReader) -> Result<Vec<DupGroup>, CoreError> {
     let mut members = dup_members(cat, &all)?;
     let mut groups: Vec<DupGroup> = comps
         .into_iter()
-        .map(|g| {
+        .filter_map(|g| {
             let hash = hex8(&rows[g[0]].1);
             let m = g
                 .iter()
@@ -1066,7 +1072,8 @@ mod tests {
                 member(1, AssetStatus::Discovered, 10, None),
                 member(5, AssetStatus::Confirmed, 10, None),
             ],
-        );
+        )
+        .expect("four members are a group");
         assert_eq!(g.keeper, 3);
         assert_eq!(g.ids, [3, 5, 9, 1], "keeper first, then by status and id");
         assert!(!g.cross_pack);
@@ -1080,7 +1087,8 @@ mod tests {
                 member(1, AssetStatus::Indexed, 10, Some("A")),
                 member(2, AssetStatus::Indexed, 10, Some("B")),
             ],
-        );
+        )
+        .expect("a group");
         assert!(g.cross_pack);
         let loose_and_packed = dup_group(
             "h".into(),
@@ -1088,8 +1096,20 @@ mod tests {
                 member(1, AssetStatus::Indexed, 10, None),
                 member(2, AssetStatus::Indexed, 10, Some("A")),
             ],
-        );
+        )
+        .expect("a group");
         assert!(loose_and_packed.cross_pack);
+    }
+
+    /// The members are read after the hashes; a row gone in between must not panic the fold
+    /// (review-fixes-1 #1) nor leave a "group" of one.
+    #[test]
+    fn a_group_with_fewer_than_two_members_left_is_no_group() {
+        assert_eq!(dup_group("h".into(), vec![]), None);
+        assert_eq!(
+            dup_group("h".into(), vec![member(1, AssetStatus::Indexed, 10, None)]),
+            None
+        );
     }
 
     #[test]

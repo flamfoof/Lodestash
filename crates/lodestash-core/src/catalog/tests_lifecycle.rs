@@ -874,6 +874,132 @@ fn m40_adds_an_entrys_color_space_and_queues_packs_read_before_it() {
         .is_err());
 }
 
+/// The renumber hazard (review-fixes-1 #3): a build briefly numbered the `exact_tag` step 39, so
+/// a catalog it opened sits at v39 with that step run and neither M38 nor this build's M39 — no
+/// `bone_count`, no `color_space`. A reader refuses it with what to do; the writing open adds the
+/// two columns as M39 declares them, keeps every row, and the catalog then reads and writes them.
+#[test]
+fn a_catalog_at_v39_without_m39s_columns_is_repaired_on_open() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    // What the old build left: M1–M37, then its "39" — the exact_tag step, which rewrites
+    // mapping-rule patterns only (there are none here) and adds no column.
+    file_catalog_at(&db, 37);
+    Connection::open(&db)
+        .expect("raw")
+        .execute_batch("PRAGMA user_version = 39;")
+        .expect("its version");
+    let columns = |path: &Path| -> Vec<(String, String)> {
+        let conn = Connection::open(path).expect("raw");
+        let mut stmt = conn
+            .prepare(
+                "SELECT name, type FROM pragma_table_info('asset')
+                  WHERE name IN ('bone_count', 'color_space') ORDER BY name",
+            )
+            .expect("prep");
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .expect("cols")
+            .map(|r| r.expect("col"))
+            .collect()
+    };
+    assert!(
+        columns(&db).is_empty(),
+        "the fixture already has the columns"
+    );
+
+    // Behind this build (M40 came after), so a reader refuses it as old; the version-40 test
+    // below checks a reader's refusal of a current catalog that lacks columns.
+    let err = Catalog::open_reader(&db)
+        .err()
+        .expect("a reader must refuse it");
+    assert!(
+        matches!(err, CoreError::SchemaTooOld { found: 39, .. }),
+        "{err}"
+    );
+
+    let c = Catalog::open(&db).expect("the writing open repairs it");
+    assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
+    assert_eq!(
+        columns(&db),
+        [
+            ("bone_count".to_string(), "INTEGER".to_string()),
+            ("color_space".to_string(), "TEXT".to_string())
+        ]
+    );
+    let fresh = dir.path().join("fresh.db");
+    drop(Catalog::open(&fresh).expect("fresh"));
+    assert_eq!(
+        columns(&db),
+        columns(&fresh),
+        "repaired as M39 declares them"
+    );
+    assert_eq!(
+        c.source_roots().expect("sources"),
+        ["C:/lib"],
+        "every row is kept"
+    );
+    let table_sql: String = c
+        .conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'asset'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("asset sql");
+    assert!(
+        table_sql.contains("CHECK (color_space IN ('srgb', 'linear'))"),
+        "the CHECK came back with the column: {table_sql}"
+    );
+    // Opening again finds nothing to repair.
+    drop(c);
+    drop(Catalog::open(&db).expect("reopen"));
+    assert_eq!(
+        backups(&db),
+        vec![39],
+        "the step to M40 took its backup; the repair took none"
+    );
+    Catalog::open_reader(&db).expect("a repaired catalog reads");
+}
+
+/// The same guard for M40's columns: a catalog whose version says 40 without them is refused by
+/// a reader, naming both, and repaired by the writing open — every pack then reads as behind on
+/// its entries' `.meta`s, which is what it is.
+#[test]
+fn a_catalog_at_v40_without_m40s_columns_is_repaired_on_open() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    file_catalog_at(&db, 39);
+    {
+        let conn = Connection::open(&db).expect("raw");
+        conn.execute_batch(
+            "INSERT INTO package (uuid, source_id, name, package_path)
+             VALUES ('u', (SELECT id FROM import_source LIMIT 1), 'P', 'C:/p.unitypackage');
+             INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes)
+             VALUES ((SELECT id FROM package), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Assets/T.png', 512, 9);
+             PRAGMA user_version = 40;",
+        )
+        .expect("v40 without M40");
+    }
+    let err = Catalog::open_reader(&db)
+        .err()
+        .expect("a reader must refuse a catalog missing columns");
+    assert!(
+        matches!(err, CoreError::SchemaIncomplete { version: 40, .. }),
+        "{err}"
+    );
+    assert!(
+        err.to_string()
+            .contains("package_entry.color_space, package.entry_meta_version"),
+        "the refusal names what is missing: {err}"
+    );
+    let c = Catalog::open(&db).expect("the writing open repairs it");
+    assert_eq!(c.list_package_entries(1).expect("entries")[0].color_space, None);
+    assert_eq!(c.packages_behind_entry_meta(10).expect("queue").len(), 1);
+    drop(c);
+    Catalog::open_reader(&db).expect("a repaired catalog reads");
+}
+
+
 /// M36 adds the duplicate-dismissal table and changes no row: a catalog at M35 keeps its assets,
 /// is backed up first, has no dismissal, and can record one.
 #[test]

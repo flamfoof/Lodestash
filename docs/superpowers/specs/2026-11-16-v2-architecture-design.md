@@ -195,7 +195,7 @@ served as current, and a failed count is not zero. `Engine::read`, `Engine::relo
 
 `EngineError { kind, message, detail }` with `kind ∈ {not_found, invalid, conflict, denied,
 unavailable, busy, too_large, internal}`. Core grows typed kinds (`CoreError::Conflict`,
-`::RevisionConflict`, `::Invalid`, `::NotFound`, `::SchemaTooNew`/`::SchemaTooOld`, `::Db`) and
+`::RevisionConflict`, `::Invalid`, `::NotFound`, `::SchemaTooNew`/`::SchemaTooOld`/`::SchemaIncomplete`, `::Db`) and
 `CoreError::kind()` (`not_found | invalid | conflict | unavailable | internal`), so mapping never
 parses strings.
 HTTP mapping: 404/422/409/403/503/429/413/500, body `{error:{code,message,detail}}`

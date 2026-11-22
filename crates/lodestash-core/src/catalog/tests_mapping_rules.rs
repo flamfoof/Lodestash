@@ -172,3 +172,67 @@ fn m38_gives_bare_exact_tag_rules_their_namespace() {
         assert_eq!(c.categories_of(*id, tax).expect("cats").len(), 1);
     }
 }
+
+/// M38 stores exactly what `add_rule` would (review-fixes-1 #4): a namespaced pattern written
+/// unnormalised, a value with tabs and newlines in it, and one in non-ASCII capitals all come out
+/// as `exact_tag_pattern` writes them — the SQL step this replaced lowered ASCII only, kept tabs,
+/// and skipped any pattern with a `:` — and then match the tags they name.
+#[test]
+fn m38_stores_each_exact_tag_pattern_as_add_rule_would() {
+    let (mut c, ids) = tagged(&[
+        ("plate.png", &[("material", "metal plate")]),
+        ("iron.png", &[("free", "rusty old iron")]),
+        ("eclat.png", &[("free", "Éclat Doré")]),
+    ]);
+    let tax = c.create_taxonomy("Default", true).expect("tax");
+    let cat = c.add_category(tax, None, "Stuff", "Stuff").expect("cat");
+    let old = [
+        " Material:Metal_Plate ",
+        "Rusty\tOld\nIron",
+        "ÉCLAT  DORÉ",
+        "mood:\t_",
+    ];
+    for pattern in old {
+        c.conn
+            .execute(
+                "INSERT INTO mapping_rule (taxonomy_id, category_id, match_type, pattern, priority)
+                 VALUES (?1, ?2, 'exact_tag', ?3, 100)",
+                params![tax, cat, pattern],
+            )
+            .expect("an old rule");
+    }
+    assert_eq!(
+        c.apply_mapping_counted(tax).expect("apply").assigned,
+        0,
+        "before: none of them matches"
+    );
+
+    c.conn
+        .execute_batch("PRAGMA user_version = 37;")
+        .expect("rewind");
+    c.apply_migrations_up_to(38).expect("M38");
+
+    let want: Vec<String> = old[..3]
+        .iter()
+        .map(|p| c.exact_tag_pattern(p).expect("add_rule's form"))
+        .collect();
+    assert_eq!(
+        want,
+        [
+            "material:metal plate",
+            "free:rusty old iron",
+            "free:éclat doré"
+        ]
+    );
+    let mut got = patterns(&c, tax);
+    assert_eq!(
+        got.pop().as_deref(),
+        Some("mood:\t_"),
+        "names no tag: left as it was"
+    );
+    assert_eq!(got, want);
+    assert_eq!(c.apply_mapping_counted(tax).expect("apply").assigned, 3);
+    for id in &ids {
+        assert_eq!(c.categories_of(*id, tax).expect("cats").len(), 1);
+    }
+}

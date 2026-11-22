@@ -206,7 +206,8 @@ embedded `resource`.
 - **A missing preview is a readable answer, never no content.** *v2 (P4):* `get_asset_preview` is
   the app's preview route — the image block when there is a preview; otherwise an `isError` result
   carrying the route's code (`not_found` when nothing could be rendered, `bytes_not_released` while
-  asset bytes are withheld). It no longer adds a `resource_link` or a metadata block of its own:
+  asset bytes are withheld; `not_found` too for a Removed asset, whose bytes no agent route serves —
+  ENGINE-API §2's byte-route note). It no longer adds a `resource_link` or a metadata block of its own:
   `get_asset` carries `file_url` and `file_resource_uri` (`asset://{id}/file`) for the bytes and the
   metadata to reason from. *(The v1 tool returned what it had — image, link and a JSON block naming
   the asset; before that it answered `Err` with no content at all.)* The route's `not_found` says

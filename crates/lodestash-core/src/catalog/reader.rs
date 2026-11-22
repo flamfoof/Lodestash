@@ -224,6 +224,11 @@ impl CatalogReader {
     /// page's keys and the summaries drawn for them cannot straddle a write. A call inside one
     /// already open joins it. `Err` only when the transaction could not begin; `f`'s own outcome
     /// is its return value.
+    ///
+    /// A guard ends the transaction, so a panic inside `f` ends it too. The engine keeps this
+    /// connection behind a mutex that recovers from poisoning; a transaction left open there would
+    /// make every later call join a stale snapshot — reads frozen, the WAL unable to checkpoint
+    /// past it.
     pub fn consistent<T>(&self, f: impl FnOnce(&Self) -> T) -> Result<T> {
         let conn = &self.0.conn;
         if !conn.is_autocommit() {
@@ -231,10 +236,20 @@ impl CatalogReader {
         }
         conn.execute_batch("BEGIN DEFERRED")
             .map_err(|e| CoreError::Catalog(format!("read transaction: {e}")))?;
-        let out = f(self);
-        // A read transaction has nothing to keep; ending it releases the snapshot it held.
-        let _ = conn.execute_batch("COMMIT");
-        Ok(out)
+        let _txn = ReadTxn(conn);
+        Ok(f(self))
+    }
+}
+
+/// Ends the read transaction [`CatalogReader::consistent`] began, however `f` left it — returned
+/// or unwound. A read transaction has nothing to keep; ending it releases the snapshot it held.
+struct ReadTxn<'c>(&'c Connection);
+
+impl Drop for ReadTxn<'_> {
+    fn drop(&mut self) {
+        if !self.0.is_autocommit() {
+            let _ = self.0.execute_batch("ROLLBACK");
+        }
     }
 }
 
@@ -276,6 +291,17 @@ impl Catalog {
             return Err(CoreError::SchemaTooOld {
                 found,
                 supported: SCHEMA_VERSION,
+            });
+        }
+        let missing = missing_columns(&catalog.conn)?;
+        if !missing.is_empty() {
+            return Err(CoreError::SchemaIncomplete {
+                version: found,
+                missing: missing
+                    .iter()
+                    .map(|(_, table, column, _)| format!("{table}.{column}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
             });
         }
         Ok(CatalogReader(catalog))

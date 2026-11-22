@@ -10,6 +10,10 @@
 //! imports, a shared pack name), before and after writes — and the snapshot was deleted. What
 //! is here asks the same questions of SQL alone and requires the recorded answer.
 //!
+//! Only `synthetic-1..4.json` are still snapshot-proven (less their three package questions,
+//! re-blessed for the pack-id fix); `fixture.json` was re-recorded after the snapshot was
+//! deleted, so it guards against regressions only.
+//!
 //! AI mode is not asked: it would load the machine's installed models.
 
 use std::path::Path;

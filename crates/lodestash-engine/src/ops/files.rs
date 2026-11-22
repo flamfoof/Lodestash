@@ -372,6 +372,26 @@ impl Engine {
         })
     }
 
+    /// [`Self::library_row`] as a byte route serves it to `caller`. A Removed asset (the Trash) is
+    /// no longer listed (ADR-0027), so to an agent it is not there at all — `None`, answered
+    /// `not_found` like an id that never existed. The person's own Trash still draws it.
+    fn byte_row<T>(
+        &self,
+        caller: &Caller,
+        id: i64,
+        look: impl FnOnce(&CatalogReader, &crate::read_sql::Row, &Path) -> Result<T, ApiError>,
+    ) -> Result<Option<(crate::read_sql::Row, T)>, ApiError> {
+        let person = super::is_person(caller);
+        Ok(self
+            .library_row(id, |cat, row, ws| {
+                if row.facts.trashed && !person {
+                    return Ok(None);
+                }
+                look(cat, row, ws).map(Some)
+            })?
+            .and_then(|(row, found)| found.map(|f| (row, f))))
+    }
+
     /// `asset_thumb`: the grid's picture of one asset, generated into the cache on first request.
     /// A model's is its stored traced-contour preview (SVG) — a raster model thumbnail costs a
     /// full mesh parse, and a grid page would ask for a hundred; a sound's is its waveform PNG.
@@ -380,7 +400,7 @@ impl Engine {
             return Err(bytes_not_released());
         }
         let quality = self.config_store().read(|c| c.preview_quality);
-        let found = self.library_row(id, |cat, row, ws| {
+        let found = self.byte_row(caller, id, |cat, row, ws| {
             let job = crate::read_sql::thumb_job(cat, row, Some(ws)).map_err(core_err)?;
             Ok((
                 job,
@@ -414,7 +434,7 @@ impl Engine {
         if !self.bytes_released_to(caller) {
             return Err(bytes_not_released());
         }
-        let found = self.library_row(id, |cat, row, ws| {
+        let found = self.byte_row(caller, id, |cat, row, ws| {
             crate::read_sql::thumb_job(cat, row, Some(ws)).map_err(core_err)
         })?;
         let Some((row, job)) = found else {
@@ -453,7 +473,7 @@ impl Engine {
         if !self.bytes_released_to(caller) {
             return Err(bytes_not_released());
         }
-        let found = self.library_row(id, |cat, _, ws| {
+        let found = self.byte_row(caller, id, |cat, _, ws| {
             Ok(cat
                 .model_slot_texture_paths(id, Some(ws))
                 .unwrap_or_default())
