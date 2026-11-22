@@ -100,6 +100,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "identify_backlog",
             "identify_progress",
             "ignore_link",
+            "import_package_entries",
             "import_packages",
             "inspect_project_folder",
             "library_counts",
@@ -114,7 +115,9 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "open_external",
             "package_details",
             "package_entries",
+            "package_entry_dependencies",
             "package_entry_preview",
+            "package_entry_waveform",
             "package_overview",
             "package_tree",
             "pause_identify",
@@ -202,6 +205,7 @@ fn effects_name_the_approval_gate_and_the_jobs() {
             "extract_package_entries",
             "identify_asset",
             "identify_backlog",
+            "import_package_entries",
             "rescan_source",
             "sync_package",
             "sync_unity_cache",
@@ -242,13 +246,17 @@ fn the_byte_answers_are_the_asset_byte_routes() {
 }
 
 /// A typed job result is said only by an operation that starts a job — and `sync_package`'s is
-/// `PackSynced`, so the web's types carry `{entries, added, gone}`.
+/// `PackSynced`, so the web's types carry `{entries, added, gone}`; `import_package_entries`' is
+/// `EntriesImported`.
 #[test]
 fn only_a_job_says_a_typed_result() {
     assert_eq!(
         names(|o| o.result_schema.is_some()),
-        BTreeSet::from(["sync_package"])
+        BTreeSet::from(["import_package_entries", "sync_package"])
     );
+    let add = find_op("import_package_entries").unwrap();
+    let schema = serde_json::to_value((add.result_schema.unwrap())()).unwrap();
+    assert_eq!(schema["title"], "EntriesImported");
     for op in OPERATIONS.iter().filter(|o| o.result_schema.is_some()) {
         assert_eq!(op.effect, Effect::Job, "{}", op.name);
     }

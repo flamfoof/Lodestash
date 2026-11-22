@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DiscoveredPackage, PackageRow, PackEntry } from "../api/generated";
+  import type { DiscoveredPackage, PackageRow, PackDirNode, PackEntry } from "../api/generated";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
   import { LIBRARIES, UNITY_ROWS, shellData } from "../fixtures/library";
@@ -21,13 +21,24 @@
   ];
   let discovered = $state<{ folder: string; found: DiscoveredPackage[] } | null>(null);
   let said = $state<string | null>(null);
-  /** Open →: the pack browser over a made-up archive listing. */
+  /** Open →: the pack browser over a made-up archive listing; a folder narrows it as the engine would. */
   let open = $state<PackageRow | null>(null);
+  let folder = $state<string | null>(null);
   const entries: PackEntry[] = [
-    { guid: "0a1b", pathname: "Assets/PolygonCity/Models/Buildings/SM_Bld_Tavern_01.fbx", size_bytes: 2_411_724, extracted: true, asset_id: 5 },
-    { guid: "0a1c", pathname: "Assets/PolygonCity/Models/Buildings/SM_Bld_Shop_02.fbx", size_bytes: 1_843_200, extracted: false },
-    { guid: "0a1d", pathname: "Assets/PolygonCity/Textures/PolygonCity_Texture_01.png", size_bytes: 4_194_304, extracted: false },
+    { guid: "0a1b", pathname: "Assets/PolygonCity/Models/Buildings/SM_Bld_Tavern_01.fbx", size_bytes: 2_411_724, extracted: true, asset_id: 5, media_type: "model_3d" },
+    { guid: "0a1c", pathname: "Assets/PolygonCity/Models/Buildings/SM_Bld_Shop_02.fbx", size_bytes: 1_843_200, extracted: false, media_type: "model_3d" },
+    { guid: "0a1e", pathname: "Assets/PolygonCity/Scripts/DoorOpener.cs", size_bytes: 2_048, extracted: false, media_type: null },
+    { guid: "0a1d", pathname: "Assets/PolygonCity/Textures/PolygonCity_Texture_01.png", size_bytes: 4_194_304, extracted: false, media_type: "texture" },
   ];
+  const folders: PackDirNode[] = [
+    { path: "Assets", name: "Assets", depth: 1, direct: 0, recursive: 4, has_children: true },
+    { path: "Assets/PolygonCity", name: "PolygonCity", depth: 2, direct: 0, recursive: 4, has_children: true },
+    { path: "Assets/PolygonCity/Models", name: "Models", depth: 3, direct: 0, recursive: 2, has_children: true },
+    { path: "Assets/PolygonCity/Models/Buildings", name: "Buildings", depth: 4, direct: 2, recursive: 2, has_children: false },
+    { path: "Assets/PolygonCity/Scripts", name: "Scripts", depth: 3, direct: 1, recursive: 1, has_children: false },
+    { path: "Assets/PolygonCity/Textures", name: "Textures", depth: 3, direct: 1, recursive: 1, has_children: false },
+  ];
+  const listed = $derived(folder === null ? entries : entries.filter((e) => e.pathname?.startsWith(`${folder}/`)));
 </script>
 
 <Shell data={shell}>
@@ -37,8 +48,15 @@
     {caches}
     {discovered}
     onadd={() => (discovered = { folder: "D:/Packs", found })}
-    browsing={open ? { pack: open, entries: { package_id: open.id, total: entries.length, entries }, error: null, busy: false } : null}
-    onopen={(pack) => (open = pack)}
+    browsing={open
+      ? { pack: open, tree: { total: entries.length, folders }, entries: { package_id: open.id, total: listed.length, entries: listed, next_offset: null }, folder, offset: 0, error: null, busy: false }
+      : null}
+    previewOf={() => null}
+    onfolder={(f) => (folder = f)}
+    onopen={(pack) => {
+      open = pack;
+      folder = null;
+    }}
     onclosepack={() => (open = null)}
     onlibrary={(pack) => (said = `Browse in Library · ${pack.name}`)}
     onextract={(_pack, guids) => (said = `Extract · ${guids.length} entries`)}

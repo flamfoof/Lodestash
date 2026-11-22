@@ -537,6 +537,33 @@ export interface DuplicatesArgs {
   kind?: string | null;
 }
 
+/** `import_package_entries`' job result: what was extracted and handed to the import. */
+export interface EntriesImported {
+  /** Assets the project already has (the import's dup-guard). */
+  already_imported: number;
+  /** As `PackEntryDependencies.complete`. */
+  complete: boolean;
+  /** Entries asked for, with those their references reached. */
+  entries: number;
+  /** Of them, extracted into the workspace by this job (the rest already were). */
+  extracted: number;
+  /** The import's job (kind `import`); `null` when the project already had everything. */
+  import_job_id?: string | null;
+  /**
+   * Entries the import cannot carry — nothing Lodestash catalogues (a prefab, a script, an
+   * animator), by pathname (by GUID when the manifest named none).
+   */
+  not_importable: string[];
+  /** As `PackEntryDependencies.outside`, over every entry asked for. */
+  outside: number;
+  project_id: number;
+  /**
+   * Assets the import took: new to the project. The import's own job waits for the Unity
+   * plugin to ack them.
+   */
+  queued: number;
+}
+
 /** `export_asset` ↔ `POST /v1/export`. */
 export interface ExportArgs {
   /** Assets to copy out. */
@@ -634,6 +661,16 @@ export interface GetAssetsArgs {
   asset_ids: number[];
   /** When given, assets outside this library are reported unavailable. */
   source_id?: number | null;
+}
+
+/** One asset node of the tag graph (UI-SPEC §8.2): drawn in its type's colour, joined to its tags. */
+export interface GraphAsset {
+  id: number;
+  /** DATA-MODEL §2's `media_type`. */
+  media_type: string;
+  name: string;
+  /** `TagNode.id`s it carries — at most 24, the most used tags first. */
+  tags: number[];
 }
 
 /** `recent_ops` — what undo and redo would reach, newest first. */
@@ -736,6 +773,22 @@ export interface ImportBatchesArgs {
   limit?: number | null;
   /** Only this project's runs (the limit then counts them alone); omit for every project's. */
   project_id?: number | null;
+}
+
+/** `import_package_entries` — ⇢ Add to project from the pack browser. */
+export interface ImportEntriesArgs {
+  /** Subfolder under `Assets/` to import into (default: the project's own). */
+  dest_subfolder?: string | null;
+  /** `PackEntry.guid`s of this pack, 1–1000. */
+  guids: string[];
+  package_id: number;
+  /** Target project id; omit for the active one. */
+  project_id?: number | null;
+  /**
+   * Bring each entry's dependency closure within the pack — its material, the material's
+   * textures (default true).
+   */
+  with_dependencies?: boolean;
 }
 
 /** `import_packages`. */
@@ -845,6 +898,12 @@ export interface JobRow {
   error?: string | null;
   /** When it ended, Unix seconds; `null` while it runs. */
   finished_at?: number | null;
+  /**
+   * When it ended, Unix **milliseconds** — `finished_at` to the millisecond, so two jobs that
+   * end in one second are told apart; `null` while it runs. Optional in the schema; always
+   * sent.
+   */
+  finished_at_ms?: number | null;
   /** The job's id — what `get_job_status` and `cancel_job` take. */
   job_id: string;
   /** import | extract | unpack | identify | appraise | download | export | write_tags | … */
@@ -853,6 +912,11 @@ export interface JobRow {
   label: string;
   /** Who asked: user | agent | background. */
   origin: string;
+  /**
+   * When it was registered (asked for), Unix milliseconds. Optional in the schema; always
+   * sent.
+   */
+  started_at_ms?: number | null;
   /**
    * awaiting_approval | queued | running | done | error | cancelled — `get_job_status`'s
    * spelling.
@@ -1132,10 +1196,16 @@ export interface PackEntriesArgs {
 export interface PackEntry {
   /** The catalog's asset for it, when it is one Lodestash classifies. */
   asset_id?: number | null;
+  /**
+   * A sound's length in milliseconds, as its asset records it once appraised; `null` when not
+   * known. Optional in the schema; always sent.
+   */
+  duration_ms?: number | null;
   /** Its bytes are in the workspace (extracted at some point). */
   extracted: boolean;
   /** The entry's Unity GUID — what `extract_package_entries` takes. */
   guid: string;
+  height_px?: number | null;
   /**
    * What it is (`model_3d` | `texture` | `audio` | `image` | `sprite` | `material` | `font`):
    * its asset's type when it has one, else what its pathname's extension says, as a scan
@@ -1147,10 +1217,50 @@ export interface PackEntry {
   pathname?: string | null;
   /** The payload's size in the archive; `null` when the manifest did not say. */
   size_bytes?: number | null;
+  /**
+   * An image's width and height in pixels, as its asset records them once appraised; `null`
+   * when not known (no asset, not appraised yet, not a picture). Nothing is read from the
+   * archive for it. Optional in the schema; always sent.
+   */
+  width_px?: number | null;
 }
 
 /** One entry of one pack — `package_entry_preview`. */
 export interface PackEntryArgs {
+  /** A `PackEntry.guid` of that pack. */
+  guid: string;
+  package_id: number;
+}
+
+/**
+ * `package_entry_dependencies` — what one entry of a pack's archive needs from the same archive,
+ * read off the archive's own Unity metadata.
+ */
+export interface PackEntryDependencies {
+  /**
+   * Every reference on the way was read. `false`: a bound of the walk was reached, or an
+   * entry's text could not be read within it — `entries` is what was found.
+   */
+  complete: boolean;
+  /**
+   * The pack's entries it references, directly or through one another, in pathname order —
+   * itself not among them.
+   */
+  entries: PackEntry[];
+  /** The entry asked about. */
+  guid: string;
+  /**
+   * GUIDs referenced that are not entries of this pack (a shader, a script, another pack's
+   * asset): counted, not followed.
+   */
+  outside: number;
+  package_id: number;
+}
+
+/** `package_entry_waveform` — a sound entry's waveform, before extraction. */
+export interface PackEntryWaveformArgs {
+  /** Peaks to return (default 200, 16–2000). */
+  bars?: number | null;
   /** A `PackEntry.guid` of that pack. */
   guid: string;
   package_id: number;
@@ -1896,6 +2006,12 @@ export interface TagCount {
 export interface TagGraph {
   /** Live assets carrying at least one tag. */
   asset_count: number;
+  /**
+   * The asset nodes: tagged live assets, each with its type and the tags it carries — at most
+   * 400 of them, those carrying the most tags first (then by id); `asset_count` says how many
+   * there are in all. Optional in the schema; always sent.
+   */
+  assets?: GraphAsset[];
   dependency_edges: DependencyEdge[];
   /** Resolved dependency links between live assets. */
   link_count: number;
@@ -2373,6 +2489,12 @@ export interface Operations {
   package_entries: { input: PackEntriesArgs; output: PackEntries };
   /** A PNG thumbnail of one image entry of a pack's archive, read before it is extracted. The archive is only read, and only within fixed bounds. */
   package_entry_preview: { input: PackEntryArgs; output: Blob };
+  /** A sound entry's waveform peaks, read before it is extracted. The archive is only read, and only within fixed bounds. */
+  package_entry_waveform: { input: PackEntryWaveformArgs; output: Waveform };
+  /** The entries of the same pack one entry references, directly or through one another, read off the archive's own Unity metadata within fixed bounds. */
+  package_entry_dependencies: { input: PackEntryArgs; output: PackEntryDependencies };
+  /** Add to project: extract chosen entries of one pack — with their dependency closure within it — and import them into the active project, as a job. The archive is only read. */
+  import_package_entries: { input: ImportEntriesArgs; output: JobStatus; result: EntriesImported };
   /** Pull chosen entries of one pack into the workspace, as a job. The archive is only read. */
   extract_package_entries: { input: ExtractEntriesArgs; output: JobStatus };
   /** Add a pack to the library as its own entry, or take it out. */
@@ -2573,6 +2695,9 @@ export const OPERATIONS = {
   sync_package: { method: "POST", path: "/v1/packages/{package_id}/sync", audience: "ui", effect: "job", bytes: false },
   package_entries: { method: "GET", path: "/v1/packages/{package_id}/entries", audience: "ui", effect: "read", bytes: false },
   package_entry_preview: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/preview", audience: "ui", effect: "read", bytes: true },
+  package_entry_waveform: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/waveform", audience: "ui", effect: "read", bytes: false },
+  package_entry_dependencies: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/dependencies", audience: "ui", effect: "read", bytes: false },
+  import_package_entries: { method: "POST", path: "/v1/packages/{package_id}/entries/import", audience: "ui", effect: "job", bytes: false },
   extract_package_entries: { method: "POST", path: "/v1/packages/{package_id}/extract", audience: "ui", effect: "job", bytes: false },
   set_package_pinned: { method: "PUT", path: "/v1/packages/{package_id}/pinned", audience: "ui", effect: "write", bytes: false },
   set_package_keep_cached: { method: "PUT", path: "/v1/packages/{package_id}/keep-cached", audience: "ui", effect: "write", bytes: false },

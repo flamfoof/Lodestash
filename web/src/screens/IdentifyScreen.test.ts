@@ -2,7 +2,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IdentifyProgress } from "../api/generated";
 import { OPERATIONS } from "../api/generated";
-import { hasOperation, PENDING, pendingReason } from "../app/gaps";
+import { hasOperation } from "../app/gaps";
 import { keymap } from "../app/keymap.svelte";
 import { resetOverlays, setAppRoot } from "../app/overlay";
 import type { AssetSummary } from "../features/asset/model";
@@ -176,11 +176,8 @@ describe("what Identify says (identify.ts)", () => {
 });
 
 describe("a control that waits for an engine operation (gaps.ts)", () => {
-  it("is disabled with its reason exactly while the generated catalog lacks the operation", () => {
+  it("asks the generated catalog, and pause, resume and Keep both no longer wait: their operations are in it", () => {
     expect([hasOperation("identify_backlog"), hasOperation("no_such_operation"), hasOperation("toString")]).toEqual([true, false, false]);
-    for (const key of Object.keys(PENDING) as (keyof typeof PENDING)[]) {
-      const present = Object.hasOwn(OPERATIONS, PENDING[key].op);
-      expect(pendingReason(key), key).toBe(present ? undefined : PENDING[key].why);
-    }
+    for (const op of ["pause_identify", "resume_identify", "dismiss_duplicate_group"]) expect(Object.hasOwn(OPERATIONS, op), op).toBe(true);
   });
 });

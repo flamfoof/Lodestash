@@ -2,9 +2,10 @@
 // library, as cards; and what a discovery found, as the import dialog lists it. Pure — the
 // gallery's fixture and the engine's answers go through the same functions.
 
-import type { DiscoveredPackage, PackageRow, PackEntry, SourceRow } from "../../api/generated";
+import type { DiscoveredPackage, PackageRow, PackEntry, PackSynced, SourceRow } from "../../api/generated";
 import type { IconName, TypeTone } from "../../ui";
-import { formatBytes } from "../asset/present";
+import { MEDIA_TYPES, type MediaType } from "../asset/model";
+import { formatBytes, typeLabel, typeTone } from "../asset/present";
 import { plural } from "../packages/packages";
 
 export interface Kind {
@@ -52,20 +53,6 @@ export function unityCards(rows: readonly PackageRow[]): UnityCard[] {
     .map((pack) => ({ pack, title: pack.name, sub: packLine(pack), path: pack.package_path, figures: `${pack.count} assets · ${formatBytes(pack.bytes)}`, kind: kindOf(pack) }));
 }
 
-/** `sync_package`'s job result (ENGINE-API §2). The wire types it as untyped JSON (an API gap), so it is read here. */
-export interface PackSynced {
-  entries: number;
-  added: number;
-  gone: number;
-}
-
-/** The result of a `sync_package` job, checked; null when it is not that shape. */
-export function asPackSynced(result: unknown): PackSynced | null {
-  if (!result || typeof result !== "object") return null;
-  const r = result as Record<string, unknown>;
-  return [r.entries, r.added, r.gone].every((n) => typeof n === "number") ? { entries: r.entries as number, added: r.added as number, gone: r.gone as number } : null;
-}
-
 /**
  * What a ↻ Sync found, as its toast says it: the entries the archive holds now, how many of them
  * are new assets, and — apart, since nothing is removed — how many entries the archive no longer
@@ -78,10 +65,40 @@ export function syncLine(name: string, r: PackSynced): { line: string; changed: 
   return { line: `Synced ${name}: ${parts.join(" · ")}${gone}`, changed: r.added > 0 || r.gone > 0 };
 }
 
+/** An entry's type mark: its media type's tone and word; null for what Lodestash does not catalogue. */
+export interface EntryKind {
+  tone: TypeTone;
+  label: string;
+}
+
+/** `PackEntry.media_type` as a mark (the prototype's coloured glyph); null for a script, a prefab, a `package.json`, or a type this build does not know. */
+export function entryKind(entry: Pick<PackEntry, "media_type">): EntryKind | null {
+  const media = entry.media_type;
+  if (!media || !(MEDIA_TYPES as readonly string[]).includes(media)) return null;
+  return { tone: typeTone(media as MediaType), label: typeLabel(media as MediaType) };
+}
+
+/** What `package_entry_preview` draws before extraction: an image or texture entry. Everything else says it has no preview yet. */
+export const previewable = (entry: Pick<PackEntry, "media_type">): boolean => entry.media_type === "image" || entry.media_type === "texture";
+
+export interface EntryItem {
+  entry: PackEntry;
+  name: string;
+  size: string;
+  kind: EntryKind | null;
+}
+
 export interface EntryGroup {
   /** The folder, `Assets/…`-relative (`(unnamed)` for entries the manifest did not name). */
   folder: string;
-  items: { entry: PackEntry; name: string; size: string }[];
+  items: EntryItem[];
+}
+
+/** An entry's file name and folder, from its pathname (its GUID when the manifest named none). */
+export function entryPlace(entry: Pick<PackEntry, "guid" | "pathname">): { folder: string; name: string } {
+  const path = entry.pathname ?? "";
+  const cut = path.lastIndexOf("/");
+  return { folder: !path ? "(unnamed)" : cut < 0 ? "Assets" : path.slice(0, cut), name: !path ? entry.guid : path.slice(cut + 1) };
 }
 
 /**
@@ -91,17 +108,28 @@ export interface EntryGroup {
 export function entryGroups(entries: readonly PackEntry[]): EntryGroup[] {
   const groups: EntryGroup[] = [];
   for (const entry of entries) {
-    const path = entry.pathname ?? "";
-    const cut = path.lastIndexOf("/");
-    const folder = !path ? "(unnamed)" : cut < 0 ? "Assets" : path.slice(0, cut);
-    const name = !path ? entry.guid : path.slice(cut + 1);
+    const { folder, name } = entryPlace(entry);
     const size = entry.size_bytes == null ? "" : formatBytes(entry.size_bytes);
+    const item = { entry, name, size, kind: entryKind(entry) };
     const last = groups.at(-1);
-    if (last && last.folder === folder) last.items.push({ entry, name, size });
-    else groups.push({ folder, items: [{ entry, name, size }] });
+    if (last && last.folder === folder) last.items.push(item);
+    else groups.push({ folder, items: [item] });
   }
   return groups;
 }
+
+/** How many entries a page of the browser asks for — the engine's own default (`package_entries`). */
+export const ENTRY_PAGE = 500;
+
+/** Where a page is in the folder's entries: "1–500 of 1,204"; "3 entries" when one page holds them all. */
+export function pageLine(offset: number, shown: number, total: number): string {
+  const n = (v: number) => v.toLocaleString("en-US");
+  if (offset === 0 && shown >= total) return `${n(total)} ${total === 1 ? "entry" : "entries"}`;
+  return shown === 0 ? `none of ${n(total)}` : `${n(offset + 1)}–${n(offset + shown)} of ${n(total)}`;
+}
+
+/** The step back from `offset`: a page earlier, never before the first. */
+export const previousOffset = (offset: number, page = ENTRY_PAGE): number => Math.max(0, offset - page);
 
 /** Libraries that are an Asset Store cache — the ones this screen reports the health of. */
 export const cacheSources = (sources: readonly SourceRow[]): SourceRow[] => sources.filter((s) => s.kind !== "folder");

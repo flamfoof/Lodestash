@@ -119,6 +119,7 @@ reads! {
     fn source_roots(&self) -> Result<Vec<String>>;
     fn package_source_id(&self, package_id: i64) -> Result<Option<i64>>;
     fn list_packages(&self) -> Result<Vec<PackageListing>>;
+    fn list_package_entries(&self, package_id: i64) -> Result<Vec<PackageEntryRecord>>;
     fn package_entry_rows(
         &self,
         package_id: i64,
@@ -183,6 +184,7 @@ reads! {
     fn related_assets(&self, asset_id: i64) -> Result<Vec<RelatedAsset>>;
     fn tag_graph(&self) -> Result<TagGraph>;
     fn asset_edges(&self) -> Result<Vec<AssetEdge>>;
+    fn tag_graph_assets(&self, limit: usize, per_asset: usize) -> Result<Vec<TagGraphAsset>>;
     fn effective_license(&self, asset_id: i64) -> Result<Option<(String, Option<String>)>>;
     fn in_pack_location(&self, asset_id: i64) -> Result<Option<(String, String)>>;
     fn model_albedo_texture(&self, asset_id: i64) -> Result<Option<i64>>;

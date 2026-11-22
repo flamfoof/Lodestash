@@ -284,3 +284,11 @@ recorded-answer tests and six `read_sql` fold tests came in); `cargo clippy --wo
 `bun run web:check` 0 errors (no web change); `node web/e2e/gate.mjs --app` 470 checks, 0
 failed (a first run timed out once on "Identify on an asset starts a job … ends there", a 12 s
 wait for the tray's done state; the rerun passed); `check-docs` 0 dead, `check-board` 0 stale.
+
+*Merged with `rewrite/v2` 70d8be7* (Screens E, the SigLIP-path fix, P7 API gaps 4): nothing it
+added read the snapshot — its new reads are catalog queries on the operations' reader. Its one
+change to a recorded answer, the Tag Graph's asset nodes, is recorded as a question of its own
+(`tag_graph assets`), so the rest of the graph is still held to the snapshot's recording;
+the new field's values are held by API gaps 4's own test
+(`the_tag_graph_places_each_asset_with_its_type_and_its_tags`). On the merged tree: 847
+passed, 0 failed; the app gate 473 checks, 0 failed (the Identify-job check included).

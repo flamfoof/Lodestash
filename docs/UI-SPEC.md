@@ -630,12 +630,26 @@ in the screen: the pack's head (**← Libraries**, its mark, name, line and path
 in place`, **↻ Sync**, **Browse in Library →**), then its archive's entries (`package_entries`)
 under their folders, a tick per entry, `extracted` on those already in the workspace, and **▶
 Extract selected (N)** — `extract_package_entries`, a job; the archive is only read and the pack is
-not marked unpacked. A pack whose entries were never recorded says **↻ Sync** records them. Not
-built (DEVIATIONS: the prototype's browse view): a collapsible folder tree, the preview pane and
-**⇢ Add to project** from it. Since P7 API gaps 3 the engine answers what they need in part —
-`package_entries`' `folders` (entry counts per folder), `next_offset` paging and each entry's
-`media_type`, and `package_entry_preview` for an **image** entry before extraction (a model,
-sound or prefab entry still has none); the browser uses none of it yet.
+not marked unpacked. A pack whose entries were never recorded says **↻ Sync** records them.
+*(2026-11-22, plan [P7 Screens E](superpowers/plans/2026-11-22-v2-p7-screens-e.md), on P7 API gaps
+3.)* A rail of the archive's folders (`package_entries`' `folders`, each with its entry count,
+collapsible) under **All entries**; a folder narrows the list to `package_entries {folder}`. The
+list is a page at a time — **← Prev · `1–500 of N` · Next →**, Next asking from the engine's
+`next_offset` — and each entry carries its type's mark (`media_type`; none for a script, prefab or
+`package.json`). Ticks hold across folders and pages. An entry's name shows it in a preview pane:
+an image or texture entry is drawn from the archive before extraction (`package_entry_preview`),
+anything else says there is no preview before extraction yet, and **▶ Extract this file** pulls
+that one entry. Leaving the screen before a ↻ Sync ends does not lose its toast: the app, not
+the screen, follows the job. Not built (DEVIATIONS, `unity`): a preview of a model, sound, prefab
+or script inside the archive and **⇢ Add to project** from the pane. *(Engine, 2026-11-22, plan
+[P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md).)* The engine now answers a
+sound entry's waveform before extraction (`package_entry_waveform`), an entry's dependencies within
+the pack — the count beside ⇢ Add to project — (`package_entry_dependencies`), ⇢ Add to project
+itself, which extracts the entry with that closure and imports it as any import is
+(`import_package_entries`), and an entry's recorded size and length (`PackEntry.width_px`,
+`height_px`, `duration_ms`); the pane does not draw them yet. A model, prefab or script still has
+no preview before extraction, and a prefab, a script or an animator is not imported itself — the
+assets it uses are.
 
 ---
 
@@ -746,8 +760,8 @@ rebuilt yet); a heaviest asset opens the Library searched to its name, with it s
 insight goes where it says. Insights drawn: the backlog, duplicate groups, the heaviest pack's
 share, the traits teaching the identifier. **Not drawn:** "heaviest model's share of total tris"
 (`library_stats` does not answer which model has the most triangles) and a heaviest asset's
-description (its summary carries none). **The header has no Overview / Tag Graph toggle yet:**
-§8.2 is not built, and the toggle arrives with it.
+description (its summary carries none). The header's **▦ Overview · ◉ Tag Graph** toggle arrived
+with §8.2 (plan P7 Screens E).
 
 ### 8.2 Tag Graph
 Full-bleed force-directed canvas of the identified library: **gold tag nodes** (radius ∝ usage,
@@ -757,6 +771,18 @@ dependency links (model → texture, from `asset_relationship`). Interactions: s
 highlights + labels, **click a tag → Library filtered to that tag; click an asset → its inspector**.
 Legend bottom-left; header shows `tags · links · assets` counts. Amber footnote when Unidentified
 exist: *"? N Unidentified assets have no tags yet — they're not in the graph."*
+
+*(v2 web UI, 2026-11-22 — plan [P7 Screens E](superpowers/plans/2026-11-22-v2-p7-screens-e.md).)*
+Built on `tag_graph`, read while the view is shown: the gold tag nodes (the prototype's radius,
+glow and label), an edge per pair of tags on one asset (`links`), scroll and the widget zoom
+0.4×–3×, a node dragged is held while the rest settles, a tag pressed opens the **Library filtered
+to that tag**; the head's line is `N tags · N links · N assets`, the footnote `unidentified`. At
+most the 160 most used tags are drawn. Keyboard: the canvas is one tab stop (a listbox naming
+every tag); arrow keys walk the tags, Enter searches the one walked to, + − 0 zoom. **Not drawn**
+(DEVIATIONS, `stats`): the asset nodes, their asset↔tag edges and the dashed dependency links.
+Since [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md) `tag_graph` answers them —
+`assets`, each with its `media_type` and the tags it carries, at most 400 — so drawing them is a
+web slice.
 
 ---
 

@@ -5779,6 +5779,15 @@
                   "null"
                 ]
               },
+              "finished_at_ms": {
+                "default": null,
+                "description": "When it ended, Unix **milliseconds** — `finished_at` to the millisecond, so two jobs that\nend in one second are told apart; `null` while it runs. Optional in the schema; always\nsent.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "job_id": {
                 "description": "The job's id — what `get_job_status` and `cancel_job` take.",
                 "type": "string"
@@ -5794,6 +5803,15 @@
               "origin": {
                 "description": "Who asked: user | agent | background.",
                 "type": "string"
+              },
+              "started_at_ms": {
+                "default": null,
+                "description": "When it was registered (asked for), Unix milliseconds. Optional in the schema; always\nsent.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "state": {
                 "description": "awaiting_approval | queued | running | done | error | cancelled — `get_job_status`'s\nspelling.",
@@ -8376,6 +8394,37 @@
             ],
             "type": "object"
           },
+          "GraphAsset": {
+            "description": "One asset node of the tag graph (UI-SPEC §8.2): drawn in its type's colour, joined to its tags.",
+            "properties": {
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "media_type": {
+                "description": "DATA-MODEL §2's `media_type`.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "tags": {
+                "description": "`TagNode.id`s it carries — at most 24, the most used tags first.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "media_type",
+              "tags"
+            ],
+            "type": "object"
+          },
           "TagLink": {
             "description": "Two tags that appear together: `weight` assets carry both. Each pair appears once (`a < b`).",
             "properties": {
@@ -8434,6 +8483,14 @@
             "description": "Live assets carrying at least one tag.",
             "format": "int64",
             "type": "integer"
+          },
+          "assets": {
+            "default": [],
+            "description": "The asset nodes: tagged live assets, each with its type and the tags it carries — at most\n400 of them, those carrying the most tags first (then by id); `asset_count` says how many\nthere are in all. Optional in the schema; always sent.",
+            "items": {
+              "$ref": "#/$defs/GraphAsset"
+            },
+            "type": "array"
           },
           "dependency_edges": {
             "items": {
@@ -9960,6 +10017,15 @@
                   "null"
                 ]
               },
+              "duration_ms": {
+                "default": null,
+                "description": "A sound's length in milliseconds, as its asset records it once appraised; `null` when not\nknown. Optional in the schema; always sent.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "extracted": {
                 "description": "Its bytes are in the workspace (extracted at some point).",
                 "type": "boolean"
@@ -9967,6 +10033,14 @@
               "guid": {
                 "description": "The entry's Unity GUID — what `extract_package_entries` takes.",
                 "type": "string"
+              },
+              "height_px": {
+                "default": null,
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "media_type": {
                 "default": null,
@@ -9985,6 +10059,15 @@
               },
               "size_bytes": {
                 "description": "The payload's size in the archive; `null` when the manifest did not say.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "width_px": {
+                "default": null,
+                "description": "An image's width and height in pixels, as its asset records them once appraised; `null`\nwhen not known (no asset, not appraised yet, not a picture). Nothing is read from the\narchive for it. Optional in the schema; always sent.",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -10097,6 +10180,385 @@
       },
       "path": "/v1/packages/{package_id}/entries/{guid}/preview",
       "summary": "A PNG thumbnail of one image entry of a pack's archive, read before it is extracted. The archive is only read, and only within fixed bounds."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`package_entry_waveform` — a sound entry's waveform, before extraction.",
+        "properties": {
+          "bars": {
+            "default": null,
+            "description": "Peaks to return (default 200, 16–2000).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "guid": {
+            "description": "A `PackEntry.guid` of that pack.",
+            "type": "string"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "guid"
+        ],
+        "title": "PackEntryWaveformArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "package_entry_waveform",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A sound's waveform: normalised peaks, loudest 1.",
+        "properties": {
+          "duration_s": {
+            "format": "double",
+            "type": "number"
+          },
+          "peaks": {
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "peaks",
+          "duration_s"
+        ],
+        "title": "Waveform",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/entries/{guid}/waveform",
+      "summary": "A sound entry's waveform peaks, read before it is extracted. The archive is only read, and only within fixed bounds."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One entry of one pack — `package_entry_preview`.",
+        "properties": {
+          "guid": {
+            "description": "A `PackEntry.guid` of that pack.",
+            "type": "string"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "guid"
+        ],
+        "title": "PackEntryArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "package_entry_dependencies",
+      "output": {
+        "$defs": {
+          "PackEntry": {
+            "description": "One entry of a pack's archive (its manifest locator), as `package_entries` lists it.",
+            "properties": {
+              "asset_id": {
+                "description": "The catalog's asset for it, when it is one Lodestash classifies.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "duration_ms": {
+                "default": null,
+                "description": "A sound's length in milliseconds, as its asset records it once appraised; `null` when not\nknown. Optional in the schema; always sent.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "extracted": {
+                "description": "Its bytes are in the workspace (extracted at some point).",
+                "type": "boolean"
+              },
+              "guid": {
+                "description": "The entry's Unity GUID — what `extract_package_entries` takes.",
+                "type": "string"
+              },
+              "height_px": {
+                "default": null,
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "media_type": {
+                "default": null,
+                "description": "What it is (`model_3d` | `texture` | `audio` | `image` | `sprite` | `material` | `font`):\nits asset's type when it has one, else what its pathname's extension says, as a scan\nclassifies a file. `null`: nothing Lodestash catalogues (a script, a prefab, a\n`package.json`). Optional in the schema; always sent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pathname": {
+                "description": "`Assets/…`-relative; `null` for an entry the manifest did not name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size_bytes": {
+                "description": "The payload's size in the archive; `null` when the manifest did not say.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "width_px": {
+                "default": null,
+                "description": "An image's width and height in pixels, as its asset records them once appraised; `null`\nwhen not known (no asset, not appraised yet, not a picture). Nothing is read from the\narchive for it. Optional in the schema; always sent.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "guid",
+              "extracted"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`package_entry_dependencies` — what one entry of a pack's archive needs from the same archive,\nread off the archive's own Unity metadata.",
+        "properties": {
+          "complete": {
+            "description": "Every reference on the way was read. `false`: a bound of the walk was reached, or an\nentry's text could not be read within it — `entries` is what was found.",
+            "type": "boolean"
+          },
+          "entries": {
+            "description": "The pack's entries it references, directly or through one another, in pathname order —\nitself not among them.",
+            "items": {
+              "$ref": "#/$defs/PackEntry"
+            },
+            "type": "array"
+          },
+          "guid": {
+            "description": "The entry asked about.",
+            "type": "string"
+          },
+          "outside": {
+            "description": "GUIDs referenced that are not entries of this pack (a shader, a script, another pack's\nasset): counted, not followed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "guid",
+          "entries",
+          "outside",
+          "complete"
+        ],
+        "title": "PackEntryDependencies",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/entries/{guid}/dependencies",
+      "summary": "The entries of the same pack one entry references, directly or through one another, read off the archive's own Unity metadata within fixed bounds."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`import_package_entries` — ⇢ Add to project from the pack browser.",
+        "properties": {
+          "dest_subfolder": {
+            "default": null,
+            "description": "Subfolder under `Assets/` to import into (default: the project's own).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "guids": {
+            "description": "`PackEntry.guid`s of this pack, 1–1000.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "project_id": {
+            "default": null,
+            "description": "Target project id; omit for the active one.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "with_dependencies": {
+            "default": true,
+            "description": "Bring each entry's dependency closure within the pack — its material, the material's\ntextures (default true).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "package_id",
+          "guids"
+        ],
+        "title": "ImportEntriesArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "import_package_entries",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+        "properties": {
+          "detail": {
+            "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+          },
+          "error": {
+            "description": "Why it failed — a string exactly when `state` is `error`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "progress": {
+            "description": "0–1; `0` while the amount of work is not known.",
+            "format": "float",
+            "type": "number"
+          },
+          "result": {
+            "description": "What the job produced, once `done`; `null` before."
+          },
+          "state": {
+            "description": "awaiting_approval | queued | running | done | error | cancelled.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the job is.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "kind",
+          "state",
+          "summary",
+          "progress"
+        ],
+        "title": "JobStatus",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/entries/import",
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`import_package_entries`' job result: what was extracted and handed to the import.",
+        "properties": {
+          "already_imported": {
+            "description": "Assets the project already has (the import's dup-guard).",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "complete": {
+            "description": "As `PackEntryDependencies.complete`.",
+            "type": "boolean"
+          },
+          "entries": {
+            "description": "Entries asked for, with those their references reached.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "extracted": {
+            "description": "Of them, extracted into the workspace by this job (the rest already were).",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "import_job_id": {
+            "description": "The import's job (kind `import`); `null` when the project already had everything.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_importable": {
+            "description": "Entries the import cannot carry — nothing Lodestash catalogues (a prefab, a script, an\nanimator), by pathname (by GUID when the manifest named none).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "outside": {
+            "description": "As `PackEntryDependencies.outside`, over every entry asked for.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "project_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "queued": {
+            "description": "Assets the import took: new to the project. The import's own job waits for the Unity\nplugin to ack them.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "entries",
+          "extracted",
+          "queued",
+          "already_imported",
+          "not_importable",
+          "outside",
+          "complete"
+        ],
+        "title": "EntriesImported",
+        "type": "object"
+      },
+      "summary": "Add to project: extract chosen entries of one pack — with their dependency closure within it — and import them into the active project, as a job. The archive is only read."
     },
     {
       "audience": "ui",

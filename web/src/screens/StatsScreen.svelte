@@ -1,7 +1,12 @@
 <script lang="ts">
+  import type { TagGraph as TagGraphAnswer } from "../api/generated";
   import type { AssetSummary } from "../features/asset/model";
   import type { Insight, Overview, PackRow } from "../features/stats/stats";
-  import { BarRow, Button, EmptyState, InsetRow, ScreenHead, SectionCard, SizeTier, Spinner, Stat, Text } from "../ui";
+  import TagGraph from "../features/stats/TagGraph.svelte";
+  import { graphLine } from "../features/stats/tagGraph";
+  import { BarRow, Button, EmptyState, InsetRow, ScreenHead, SectionCard, SegmentedControl, SizeTier, Spinner, Stat, Text } from "../ui";
+
+  type StatsView = "overview" | "graph";
 
   /**
    * Stats — the Overview (UI-SPEC §8.1): the shape of the library. Four tiles (how much, how
@@ -12,8 +17,9 @@
    * everything that can be pressed is an intent — a pack opens the Library on that pack, a
    * heaviest asset opens it there, an insight goes where it says.
    *
-   * The Tag Graph (§8.2) is a second view of this screen and is not built yet; until it is, the
-   * head has no view toggle — a stop that opens nothing is worse than no stop.
+   * The head's toggle switches to the Tag Graph (§8.2, `features/stats/TagGraph`): `tag_graph`'s
+   * tags on a force-directed canvas, the head then saying `tags · links · assets`; a tag pressed is
+   * `ontag`.
    */
   let {
     overview,
@@ -23,6 +29,12 @@
     onasset,
     oninsight,
     onretry,
+    view = "overview",
+    graph = null,
+    graphFailure = null,
+    onview,
+    ontag,
+    onretrygraph,
   }: {
     /** Undefined while `library_stats` has not answered. */
     overview: Overview | undefined;
@@ -34,7 +46,21 @@
     onasset?: (asset: AssetSummary) => void;
     oninsight?: (key: Insight["key"]) => void;
     onretry?: () => void;
+    /** Which of the two views is shown. */
+    view?: StatsView;
+    /** `tag_graph`'s answer; null while it is being read (or the Overview is shown). */
+    graph?: TagGraphAnswer | null;
+    graphFailure?: string | null;
+    onview?: (view: StatsView) => void;
+    /** A tag in the graph was pressed: the Library filtered to it. */
+    ontag?: (value: string) => void;
+    onretrygraph?: () => void;
   } = $props();
+
+  const VIEWS = [
+    { value: "overview" as const, label: "▦ Overview" },
+    { value: "graph" as const, label: "◉ Tag Graph" },
+  ];
 
   const first = (i: number, name: string) => (i === 0 ? name : undefined);
 </script>
@@ -42,11 +68,21 @@
 <section class="screen" data-screen="stats" aria-label="Stats" aria-busy={loading}>
   <ScreenHead
     title="Stats"
-    subtitle="The shape of your hoard — where the disk weight and poly budget live."
+    subtitle={view === "graph" ? "Every tag in your hoard — node size = usage, links = tags on the same asset." : "The shape of your hoard — where the disk weight and poly budget live."}
     data-anchor="screen.head"
     titleAttrs={{ "data-anchor": "screen.title" }}
     subtitleAttrs={{ "data-anchor": "screen.subtitle" }}
-  />
+  >
+    {#snippet end()}
+      {#if view === "graph" && graph}<Text variant="count" data-graph-line>{graphLine(graph)}</Text>{/if}
+      <SegmentedControl label="Stats view" options={VIEWS} value={view} onchange={(v) => onview?.(v)} data-stats-view />
+    {/snippet}
+  </ScreenHead>
+  {#if view === "graph"}
+    <div class="graph" data-stats-graph>
+      <TagGraph {graph} failure={graphFailure} onretry={onretrygraph} {ontag} />
+    </div>
+  {:else}
   <div class="body" data-anchor="stats.body">
     {#if failure}
       <EmptyState icon="nav-stats" title="The stats could not be read" line={failure}>
@@ -150,6 +186,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 </section>
 
 <style>
@@ -169,6 +206,13 @@
     min-height: 0;
     overflow-y: auto;
     padding: var(--space-16);
+  }
+
+  .graph {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
   }
 
   .waiting {

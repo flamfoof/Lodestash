@@ -34,4 +34,9 @@ export const media = {
   slotTexture: (id: number, slot: number) => path("asset_slot_texture", { id: natural("an asset id", id), slot: natural("a slot", slot) }),
   /** The source file's bytes (`asset_file`) — what `file_url` is. */
   file: asset("asset_file"),
+  /**
+   * A `.unitypackage` entry's picture before it is extracted (`package_entry_preview`): a 512 px
+   * PNG of an image or texture entry; anything else is refused (404).
+   */
+  entryPreview: (packageId: number, guid: string) => path("package_entry_preview", { package_id: natural("a package id", packageId), guid: encodeURIComponent(guid) }),
 } as const;

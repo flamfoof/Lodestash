@@ -55,9 +55,16 @@ export function headline(active: readonly JobRow[]): string {
  * The finished jobs the tray still shows: those that ended after the window opened (or after the
  * last **dismiss**), newest first — a job from an earlier session is history, not news. Jobs with
  * no end time are left out: an ended job the engine cannot date cannot be called new.
+ *
+ * The engine dates an end in **whole** seconds (`finished_at`), the window its own moments in
+ * fractions: a job that ends in the same second the window opened is dated before that moment.
+ * So the comparison is to the whole second, and what a dismiss put away is left out by id
+ * (`dismissed`) — not by a time that cannot tell two jobs of one second apart. (Found when the
+ * gate's Identify pass started ending within its first second: the tray dropped it.)
  */
-export function unseen(jobs: Pick<Jobs, "recent">, sinceSeconds: number): JobRow[] {
-  return jobs.recent.filter((j) => typeof j.finished_at === "number" && j.finished_at >= sinceSeconds);
+export function unseen(jobs: Pick<Jobs, "recent">, sinceSeconds: number, dismissed: ReadonlySet<string> = new Set()): JobRow[] {
+  const since = Math.floor(sinceSeconds);
+  return jobs.recent.filter((j) => typeof j.finished_at === "number" && j.finished_at >= since && !dismissed.has(j.job_id));
 }
 
 /**

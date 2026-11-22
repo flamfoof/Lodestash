@@ -12,7 +12,7 @@
 //! panic fails that command with `internal` and the thread keeps serving (review U9).
 //!
 //! **Reads do not come here.** The read model holds its own read-only connection
-//! ([`crate::read_model`]; WAL makes a reader and a writer concurrent), so browsing never waits
+//! ([`crate::read_sql`]; WAL makes a reader and a writer concurrent), so browsing never waits
 //! behind a write.
 
 use std::collections::VecDeque;
@@ -3260,7 +3260,7 @@ fn really_under_a_root(path: &Path, roots: &[PathBuf]) -> bool {
 }
 
 /// The file `asset_id` names **now**, composed the way the read model composes the paths it
-/// hands out (`read_model::Library::reload`) — so the two are equal whenever nothing has moved.
+/// hands out (`read_sql::rows`) — so the two are equal whenever nothing has moved.
 /// `None`: no such asset, or one with no file of its own (in a pack, or extracted with no
 /// workspace to resolve against).
 fn current_path(

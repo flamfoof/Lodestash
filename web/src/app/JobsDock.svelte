@@ -23,10 +23,17 @@
 
   const jobs = useResource(cache, () => reads.jobs());
   let since = $state(Date.now() / 1000);
+  /** What the last dismiss put away, by id: the engine's whole-second dates cannot tell (`unseen`). */
+  let dismissed = $state<ReadonlySet<string>>(new Set());
   let stopping = $state<string[]>([]);
 
   const active = $derived(jobs.data?.active ?? []);
-  const finished = $derived(jobs.data ? unseen(jobs.data, since) : []);
+  const finished = $derived(jobs.data ? unseen(jobs.data, since, dismissed) : []);
+
+  function dismiss() {
+    dismissed = new Set(finished.map((j) => j.job_id));
+    since = Date.now() / 1000;
+  }
 
   async function stop(job: JobRow) {
     stopping = [...stopping, job.job_id];
@@ -42,4 +49,4 @@
   }
 </script>
 
-<JobsTray {active} {finished} {stopping} onstop={stop} ondismiss={() => (since = Date.now() / 1000)} />
+<JobsTray {active} {finished} {stopping} onstop={stop} ondismiss={dismiss} />

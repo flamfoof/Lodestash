@@ -54,6 +54,7 @@
   "after writes · reveal/open": "c89b19c0f7bd7737ca94b13e49f1ee23ef660ea4ddf469d81e8494cc97b41115",
   "after writes · staging_tray": "3b5c8cfa59719725647d84c1f54fdd010d1c058daf1804dc08a44f9a4fec68eb",
   "after writes · tag_graph": "46d6ea2e9a9796c731bf0e59071a8e39e04e42916c6a7f0d26be7d9b5fb81654",
+  "after writes · tag_graph assets": "bcae227ab3b3f38dda1b1d209b9ddcc3a8ae254553f86871fa38104dfee531c2",
   "as built · Delete's targets": "949930e5074de19bb3be591fc52a63e418908f45da9d6979ca52f3f988286276",
   "as built · asset_detail": "55e86f8325bb3831583ee2a7e5e8e8ebe3107489bb17b054a3f929357480f7b3",
   "as built · byte routes": "8ea0b30c5830461e4ba266c4d882628c796d7f38826a11b149a37b76fa94fad3",
@@ -108,5 +109,6 @@
   "as built · rescan": "6a8670e83d22fac49b8797dcc2614e1f3e41a5fd53851e8613704734256eeed6",
   "as built · reveal/open": "c89b19c0f7bd7737ca94b13e49f1ee23ef660ea4ddf469d81e8494cc97b41115",
   "as built · staging_tray": "3b5c8cfa59719725647d84c1f54fdd010d1c058daf1804dc08a44f9a4fec68eb",
-  "as built · tag_graph": "f0353737f074e28367655d101ed05c91cd8fc61cfed5d788c96560f53e11bdaa"
+  "as built · tag_graph": "f0353737f074e28367655d101ed05c91cd8fc61cfed5d788c96560f53e11bdaa",
+  "as built · tag_graph assets": "7fd523216678afea35c252564edd711855a4b3c600e1066d0666d864eb4457b0"
 }

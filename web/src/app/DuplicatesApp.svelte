@@ -8,16 +8,14 @@
   import DuplicatesScreen from "../screens/DuplicatesScreen.svelte";
   import { ConfirmDialog } from "../ui";
   import { opMutation } from "../data/mutations";
-  import { pendingReason } from "./gaps";
   import type { Services } from "./services.svelte";
 
   /**
    * Duplicates on the engine (UI-SPEC §5, §19): `duplicate_groups`, byte-identical groups first
    * and then near-identical ones, as one queue. *Remove duplicate* is `trash_assets` on the
    * members that are not the keeper (through "ask before removing", with Undo); *Merge tags* is
-   * `tag_assets` once per tag the keeper lacks. *Keep both* waits for the engine: it is disabled
-   * with its reason until `dismiss_duplicate_group` is in the generated catalog (`gaps.ts`), and
-   * is then called by that name with the group's kind and key.
+   * `tag_assets` once per tag the keeper lacks; *Keep both* is `dismiss_duplicate_group` with the
+   * group's kind, key and the members drawn, undoable.
    */
   let { services }: { services: Services } = $props();
 
@@ -121,7 +119,6 @@
   loading={groups.data === undefined && groups.error === null}
   failure={groups.data === undefined ? (groups.error?.message ?? null) : null}
   {busy}
-  keepBoth={{ blocked: pendingReason("duplicateKeepBoth") }}
   onkeep={(g) => void keep(g)}
   onmerge={(g) => void merge(g)}
   ontrash={(g) => {

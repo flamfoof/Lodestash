@@ -1,47 +1,89 @@
 <script lang="ts">
-  import type { PackageRow, PackEntries } from "../../api/generated";
-  import { Button, Checkbox, EmptyState, SectionHeading, Spinner, Text, TypeMark } from "../../ui";
-  import { plural } from "../packages/packages";
-  import { entryGroups, kindOf, packLine } from "./unity";
+  import type { PackageRow, PackDirNode, PackEntries, PackEntry } from "../../api/generated";
+  import { Button, Checkbox, EmptyState, SectionHeading, Spinner, Text, TextLink, Thumb, TreeRow, TypeMark } from "../../ui";
+  import { plural, visibleFolders } from "../packages/packages";
+  import { entryGroups, entryKind, entryPlace, kindOf, packLine, pageLine, previewable, previousOffset } from "./unity";
 
   /**
    * The pack browser behind a Unity card's **Open →** (UI-SPEC §0.2, "browse/preview one package,
    * surgical per-asset extraction"): the pack's head — **← Libraries**, its mark, name, line and
-   * archive path, **↻ Sync** and **Browse in Library →** — over its archive's entries
-   * (`package_entries`) under their folders, a tick per entry, and **Extract selected (N)**, which
-   * pulls only those into the workspace (`extract_package_entries`, a job; the archive is only
-   * read). An entry whose bytes are already in the workspace says so.
+   * archive path, **↻ Sync** and **Browse in Library →** — over three panes:
+   * - a rail of the archive's folders (`package_entries`' `folders`, counting entries), with
+   *   **All entries** on top; a folder narrows the list to what is at or under it;
+   * - the entries of that folder (`package_entries`, a page at a time — `offset` / `next_offset`),
+   *   under their folders, each with a tick, its type's mark (`media_type`), whether its bytes are
+   *   already in the workspace, and its size; **Extract selected (N)** pulls the ticked ones
+   *   (`extract_package_entries`, a job; the archive is only read) — ticks carry across folders
+   *   and pages;
+   * - the entry picked by its name: its picture before extraction where the engine draws one
+   *   (`package_entry_preview`, image and texture entries), else a line saying there is none yet.
    *
-   * It holds which entries are ticked; the list is the engine's and every press an intent.
+   * It holds the ticks, which folders are collapsed and which entry is shown; the lists are the
+   * engine's and every press an intent.
    */
   let {
     pack,
+    tree = null,
     entries = null,
+    folder = null,
+    offset = 0,
     error = null,
     busy = false,
+    previewOf,
     onback,
     onsync,
     onlibrary,
     onextract,
     onretry,
+    onfolder,
+    onpage,
   }: {
     pack: PackageRow;
-    /** `package_entries`' answer; null while being read. */
+    /** The whole archive's folders and entry count (`package_entries`, first page, no folder); null while being read. */
+    tree?: { total: number; folders: readonly PackDirNode[] } | null;
+    /** The page shown: `package_entries` of `folder` from `offset`; null while being read. */
     entries?: PackEntries | null;
+    /** The folder the list is narrowed to; null is every entry. */
+    folder?: string | null;
+    offset?: number;
     error?: string | null;
     /** An extraction is being asked for: Extract waits. */
     busy?: boolean;
+    /** Where an entry's picture is before extraction; null when the engine draws none for it. */
+    previewOf?: (entry: PackEntry) => string | null;
     onback?: () => void;
     onsync?: (pack: PackageRow) => void;
     onlibrary?: (pack: PackageRow) => void;
     onextract?: (pack: PackageRow, guids: string[]) => void;
     onretry?: () => void;
+    onfolder?: (folder: string | null) => void;
+    onpage?: (offset: number) => void;
   } = $props();
 
   let ticked = $state<Set<string>>(new Set());
+  let collapsed = $state<Set<string>>(new Set());
+  let shownEntry = $state<PackEntry | null>(null);
+  /** The picture asked for could not be drawn (refused, or not a picture after all). */
+  let previewFailed = $state(false);
+
   const groups = $derived(entries ? entryGroups(entries.entries) : []);
   const kind = $derived(kindOf(pack));
+  const folders = $derived(tree ? visibleFolders(tree.folders, collapsed) : []);
   const extracted = $derived(entries ? entries.entries.filter((e) => e.extracted).length : 0);
+  const paged = $derived(!!entries && (offset > 0 || entries.next_offset != null));
+  const whole = $derived(!!entries && folder === null && !paged);
+  /** The bar: the archive's size, and how much of what is listed is in the workspace already. */
+  const barLine = $derived(
+    [
+      tree ? `${plural(tree.total, "entry", "entries")} in the archive` : null,
+      !entries || entries.entries.length === 0 ? null : whole ? `${extracted} surgically extracted` : `${extracted} of the ${entries.entries.length} listed surgically extracted`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
+  // The entry shown, as the latest read of the page has it (a sync or an extraction changes it).
+  const current = $derived(shownEntry ? (entries?.entries.find((e) => e.guid === shownEntry!.guid) ?? shownEntry) : null);
+  const picture = $derived(current && previewable(current) ? (previewOf?.(current) ?? null) : null);
 
   function tick(guid: string, on: boolean) {
     const next = new Set(ticked);
@@ -50,10 +92,30 @@
     ticked = next;
   }
 
-  function extract() {
-    const guids = [...ticked];
-    ticked = new Set();
+  function toggle(path: string) {
+    const next = new Set(collapsed);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    collapsed = next;
+  }
+
+  function show(entry: PackEntry) {
+    shownEntry = shownEntry?.guid === entry.guid ? null : entry;
+    previewFailed = false;
+  }
+
+  function extract(guids: string[]) {
+    const left = new Set(ticked);
+    for (const g of guids) left.delete(g);
+    ticked = left;
     onextract?.(pack, guids);
+  }
+
+  /** What the panel says where there is no picture. */
+  function noPicture(entry: PackEntry): string {
+    if (previewable(entry)) return previewFailed ? "The app could not draw this picture from the archive." : "Drawing it from the archive…";
+    if (entry.extracted) return "No preview here — it is extracted: Browse in Library shows it.";
+    return "No preview before extraction for this kind of file yet — extract it and the Library shows it.";
   }
 </script>
 
@@ -73,35 +135,82 @@
   </header>
 
   <div class="bar">
-    <Text variant="label">
-      {#if entries}{plural(entries.total, "entry", "entries")} in the archive · {extracted} surgically extracted{#if entries.total > entries.entries.length} · the first {entries.entries.length} listed{/if}{/if}
-    </Text>
-    <Button variant="success" size="sm" disabled={busy || ticked.size === 0} onclick={extract} data-extract-selected>▶ Extract selected ({ticked.size})</Button>
+    <Text variant="label">{barLine}</Text>
+    <Button variant="success" size="sm" disabled={busy || ticked.size === 0} onclick={() => extract([...ticked])} data-extract-selected>▶ Extract selected ({ticked.size})</Button>
   </div>
 
-  <div class="list">
-    {#if error}
-      <EmptyState icon="unitypackage" title="The pack's entries could not be read" line={error}>
-        {#snippet action()}{#if onretry}<Button onclick={onretry}>Try again</Button>{/if}{/snippet}
-      </EmptyState>
-    {:else if entries === null}
-      <div class="waiting"><Spinner label="Reading the pack's entries" size="24" /></div>
-    {:else if entries.entries.length === 0}
-      <EmptyState icon="unitypackage" title="No entries recorded for this pack yet." line="↻ Sync reads its archive and records what it holds — read only; nothing in it is changed." />
-    {:else}
-      {#each groups as group (group.folder)}
-        <div class="group" data-entry-folder={group.folder}>
-          <Text variant="code">{group.folder}</Text>
-          {#each group.items as item (item.entry.guid)}
-            <div class="entry" data-entry={item.entry.guid}>
-              <Checkbox label={item.name} checked={ticked.has(item.entry.guid)} onchange={(on) => tick(item.entry.guid, on)} />
-              <span class="fill"></span>
-              {#if item.entry.extracted}<Text variant="note">extracted</Text>{/if}
-              <Text variant="count">{item.size}</Text>
-            </div>
-          {/each}
-        </div>
-      {/each}
+  <div class="panes">
+    <nav class="rail" aria-label="Folders in {pack.name}" data-entry-tree>
+      <SectionHeading text="FOLDERS" />
+      {#if tree === null}
+        {#if !error}<Spinner label="Reading the pack's folders" size="16" />{/if}
+      {:else}
+        <TreeRow label="All entries" icon="unitypackage" count={tree.total} current={folder === null} onclick={() => onfolder?.(null)} data-folder="" />
+        {#each folders as f (f.path)}
+          <TreeRow
+            label={f.name}
+            level={f.depth}
+            icon={folder === f.path ? "folder-open" : "folder"}
+            count={f.recursive}
+            current={folder === f.path}
+            expanded={f.has_children ? !collapsed.has(f.path) : undefined}
+            ontoggle={() => toggle(f.path)}
+            onclick={() => onfolder?.(f.path)}
+            data-folder={f.path}
+          />
+        {/each}
+      {/if}
+    </nav>
+
+    <div class="list">
+      {#if error}
+        <EmptyState icon="unitypackage" title="The pack's entries could not be read" line={error}>
+          {#snippet action()}{#if onretry}<Button onclick={onretry}>Try again</Button>{/if}{/snippet}
+        </EmptyState>
+      {:else if entries === null}
+        <div class="waiting"><Spinner label="Reading the pack's entries" size="24" /></div>
+      {:else if entries.entries.length === 0}
+        <EmptyState icon="unitypackage" title="No entries recorded for this pack yet." line="↻ Sync reads its archive and records what it holds — read only; nothing in it is changed." />
+      {:else}
+        {#each groups as group (group.folder)}
+          <div class="group" data-entry-folder={group.folder}>
+            <Text variant="code">{group.folder}</Text>
+            {#each group.items as item (item.entry.guid)}
+              <div class="entry" data-entry={item.entry.guid} data-media={item.entry.media_type ?? ""}>
+                <Checkbox label="Pick {item.name}" hideLabel checked={ticked.has(item.entry.guid)} onchange={(on) => tick(item.entry.guid, on)} />
+                {#if item.kind}<TypeMark tone={item.kind.tone} label={item.kind.label} />{:else}<span class="unmarked" aria-hidden="true"></span>{/if}
+                <TextLink tone={current?.guid === item.entry.guid ? "inherit" : "muted"} aria-pressed={current?.guid === item.entry.guid} onclick={() => show(item.entry)}>{item.name}</TextLink>
+                <span class="fill"></span>
+                {#if item.entry.extracted}<Text variant="note">extracted</Text>{/if}
+                <Text variant="count">{item.size}</Text>
+              </div>
+            {/each}
+          </div>
+        {/each}
+        {#if paged}
+          <div class="pager" data-entry-pager>
+            <Button variant="secondary" size="sm" disabled={offset === 0} onclick={() => onpage?.(previousOffset(offset))}>← Prev</Button>
+            <Text variant="count">{pageLine(offset, entries.entries.length, entries.total)}</Text>
+            <Button variant="secondary" size="sm" disabled={entries.next_offset == null} onclick={() => entries?.next_offset != null && onpage?.(entries.next_offset)}>Next →</Button>
+          </div>
+        {/if}
+      {/if}
+    </div>
+
+    {#if current}
+      {@const place = entryPlace(current)}
+      {@const mark = entryKind(current)}
+      <aside class="preview" aria-label="Preview of {place.name}" data-entry-preview={current.guid}>
+        <Thumb size="preview" src={picture && !previewFailed ? picture : null} tone={mark?.tone} onerrorcapture={() => (previewFailed = true)} data-entry-picture={picture && !previewFailed ? "" : undefined}>
+          {#if !picture || previewFailed}<Text variant="hint">{noPicture(current)}</Text>{/if}
+        </Thumb>
+        <SectionHeading text={place.name} />
+        <Text variant="code">{place.folder}</Text>
+        <Text variant="note">{[mark?.label ?? "not catalogued", current.size_bytes == null ? null : entryGroups([current])[0].items[0].size, current.extracted ? "extracted" : "in the archive only"].filter(Boolean).join(" · ")}</Text>
+        {#if !current.extracted}
+          <Button variant="success-line" size="sm" disabled={busy} onclick={() => extract([current.guid])}>▶ Extract this file</Button>
+        {/if}
+      </aside>
     {/if}
   </div>
 </section>
@@ -143,10 +252,28 @@
     gap: var(--space-12);
   }
 
+  .panes {
+    display: flex;
+    flex: 1;
+    gap: var(--space-16);
+    min-height: 0;
+  }
+
+  .rail {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-2);
+    width: var(--pack-rail-w);
+    overflow-y: auto;
+  }
+
   .list {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: var(--space-10);
+    min-width: 0;
     overflow-y: auto;
   }
 
@@ -163,8 +290,29 @@
     padding-left: var(--space-12);
   }
 
+  .unmarked {
+    flex: none;
+    width: var(--space-8);
+  }
+
   .fill {
     flex: 1;
+  }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-12);
+  }
+
+  .preview {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-8);
+    width: var(--pack-preview-w);
+    overflow-y: auto;
   }
 
   .waiting {

@@ -205,6 +205,92 @@ pub struct PackEntry {
     /// `package.json`). Optional in the schema; always sent.
     #[serde(default)]
     pub media_type: Option<String>,
+    /// An image's width and height in pixels, as its asset records them once appraised; `null`
+    /// when not known (no asset, not appraised yet, not a picture). Nothing is read from the
+    /// archive for it. Optional in the schema; always sent.
+    #[serde(default)]
+    pub width_px: Option<i64>,
+    #[serde(default)]
+    pub height_px: Option<i64>,
+    /// A sound's length in milliseconds, as its asset records it once appraised; `null` when not
+    /// known. Optional in the schema; always sent.
+    #[serde(default)]
+    pub duration_ms: Option<i64>,
+}
+
+/// `package_entry_dependencies` — what one entry of a pack's archive needs from the same archive,
+/// read off the archive's own Unity metadata.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackEntryDependencies {
+    pub package_id: i64,
+    /// The entry asked about.
+    pub guid: String,
+    /// The pack's entries it references, directly or through one another, in pathname order —
+    /// itself not among them.
+    pub entries: Vec<PackEntry>,
+    /// GUIDs referenced that are not entries of this pack (a shader, a script, another pack's
+    /// asset): counted, not followed.
+    pub outside: usize,
+    /// Every reference on the way was read. `false`: a bound of the walk was reached, or an
+    /// entry's text could not be read within it — `entries` is what was found.
+    pub complete: bool,
+}
+
+/// `import_package_entries` — ⇢ Add to project from the pack browser.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImportEntriesArgs {
+    pub package_id: i64,
+    /// `PackEntry.guid`s of this pack, 1–1000.
+    pub guids: Vec<String>,
+    /// Bring each entry's dependency closure within the pack — its material, the material's
+    /// textures (default true).
+    #[serde(default = "yes")]
+    pub with_dependencies: bool,
+    /// Target project id; omit for the active one.
+    #[serde(default)]
+    pub project_id: Option<i64>,
+    /// Subfolder under `Assets/` to import into (default: the project's own).
+    #[serde(default)]
+    pub dest_subfolder: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// `import_package_entries`' job result: what was extracted and handed to the import.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct EntriesImported {
+    pub project_id: i64,
+    /// Entries asked for, with those their references reached.
+    pub entries: usize,
+    /// Of them, extracted into the workspace by this job (the rest already were).
+    pub extracted: usize,
+    /// Assets the import took: new to the project. The import's own job waits for the Unity
+    /// plugin to ack them.
+    pub queued: usize,
+    /// Assets the project already has (the import's dup-guard).
+    pub already_imported: usize,
+    /// The import's job (kind `import`); `null` when the project already had everything.
+    pub import_job_id: Option<String>,
+    /// Entries the import cannot carry — nothing Lodestash catalogues (a prefab, a script, an
+    /// animator), by pathname (by GUID when the manifest named none).
+    pub not_importable: Vec<String>,
+    /// As `PackEntryDependencies.outside`, over every entry asked for.
+    pub outside: usize,
+    /// As `PackEntryDependencies.complete`.
+    pub complete: bool,
+}
+
+/// `package_entry_waveform` — a sound entry's waveform, before extraction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackEntryWaveformArgs {
+    pub package_id: i64,
+    /// A `PackEntry.guid` of that pack.
+    pub guid: String,
+    /// Peaks to return (default 200, 16–2000).
+    #[serde(default)]
+    pub bars: Option<usize>,
 }
 
 /// `package_entries` — one page of one folder of a pack's archive, or of all of it.

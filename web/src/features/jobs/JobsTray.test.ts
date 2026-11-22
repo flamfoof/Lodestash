@@ -61,6 +61,12 @@ describe("what a job says (jobs.ts)", () => {
     const recent = [job({ job_id: "new", state: "done", finished_at: 200 }), job({ job_id: "old", state: "done", finished_at: 50 }), job({ job_id: "undated", state: "done", finished_at: null })];
     expect(unseen({ recent }, 100).map((j) => j.job_id)).toEqual(["new"]);
   });
+
+  it("the engine's whole seconds: a job that ended in the second the window opened is news; one a dismiss put away is not", () => {
+    const recent = [job({ job_id: "same-second", state: "done", finished_at: 100 }), job({ job_id: "put-away", state: "done", finished_at: 100 })];
+    expect(unseen({ recent }, 100.7).map((j) => j.job_id)).toEqual(["same-second", "put-away"]);
+    expect(unseen({ recent }, 100.7, new Set(["put-away"])).map((j) => j.job_id)).toEqual(["same-second"]);
+  });
 });
 
 describe("JobsTray", () => {

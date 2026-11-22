@@ -143,24 +143,68 @@ pub fn catalog_db_path() -> Option<PathBuf> {
 pub const SIGLIP_MODEL_ID: &str = "siglip2-base-patch16-256";
 
 /// Locate the SigLIP towers + tokenizer: `SIGLIP_{VISION,TEXT,TOKENIZER}` env override (dev),
-/// else `<data>/Lodestash/models/siglip/{vision.onnx,text.onnx,tokenizer.json}` where the model
-/// manager downloads them. `None` unless all three are present.
+/// else `{vision.onnx,text.onnx,tokenizer.json}` in [`crate::models::siglip_dir`], where the model
+/// manager downloads them. `None` unless all three are present — and `None` on an overridden
+/// profile that names no models folder, which has no models (`models::models_root_from`).
 pub fn siglip_model_paths() -> Option<(PathBuf, PathBuf, PathBuf)> {
-    if let (Ok(v), Ok(t), Ok(k)) = (
-        std::env::var("SIGLIP_VISION"),
-        std::env::var("SIGLIP_TEXT"),
-        std::env::var("SIGLIP_TOKENIZER"),
+    siglip_model_paths_from(|name| std::env::var_os(name), crate::models::siglip_dir())
+}
+
+fn siglip_model_paths_from(
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+    dir: Option<PathBuf>,
+) -> Option<(PathBuf, PathBuf, PathBuf)> {
+    if let (Some(v), Some(t), Some(k)) = (
+        var("SIGLIP_VISION"),
+        var("SIGLIP_TEXT"),
+        var("SIGLIP_TOKENIZER"),
     ) {
         return Some((PathBuf::from(v), PathBuf::from(t), PathBuf::from(k)));
     }
-    let dir = dirs::data_dir()?
-        .join("Lodestash")
-        .join("models")
-        .join("siglip");
+    let dir = dir?;
     let (v, t, k) = (
         dir.join("vision.onnx"),
         dir.join("text.onnx"),
         dir.join("tokenizer.json"),
     );
     (v.exists() && t.exists() && k.exists()).then_some((v, t, k))
+}
+
+#[cfg(test)]
+mod siglip_paths_tests {
+    use super::*;
+
+    /// Regression (2026-11-22): this lookup read `<data>/Lodestash/models/siglip` directly, so a
+    /// process on an overridden profile — every app-gate run — loaded the owner's installed model.
+    /// It now asks the models folder, which an overridden profile does not have.
+    #[test]
+    fn an_overridden_profile_finds_no_siglip_model() {
+        let profile =
+            |name: &str| (name == "LODESTASH_CATALOG").then(|| std::ffi::OsString::from("x.db"));
+        let root = crate::models::models_root_from(profile, Some(PathBuf::from("data")));
+        assert_eq!(root, None);
+        assert_eq!(
+            siglip_model_paths_from(|_| None, root.map(|r| r.join("siglip"))),
+            None
+        );
+    }
+
+    #[test]
+    fn finds_the_three_files_in_the_folder_it_is_given_or_the_env_triple() {
+        let dir = tempfile::tempdir().expect("tmp");
+        assert_eq!(
+            siglip_model_paths_from(|_| None, Some(dir.path().into())),
+            None
+        );
+        for f in ["vision.onnx", "text.onnx", "tokenizer.json"] {
+            std::fs::write(dir.path().join(f), b"").expect("write");
+        }
+        let found = siglip_model_paths_from(|_| None, Some(dir.path().into())).expect("found");
+        assert_eq!(found.0, dir.path().join("vision.onnx"));
+        let env = |name: &str| Some(std::ffi::OsString::from(format!("/{name}")));
+        assert_eq!(
+            siglip_model_paths_from(env, None).map(|p| p.2),
+            Some(PathBuf::from("/SIGLIP_TOKENIZER"))
+        );
+    }
 }

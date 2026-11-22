@@ -97,6 +97,8 @@ impl Engine {
                         error: None,
                         changed: None,
                         finished_at: None,
+                        finished_at_ms: None,
+                        started_at_ms: Some(j.started_ms),
                         detail: j.detail,
                     }
                 })
@@ -116,6 +118,8 @@ impl Engine {
                     error: j.error,
                     changed: Some(j.changed),
                     finished_at: Some(j.at_unix),
+                    finished_at_ms: Some(j.at_ms),
+                    started_at_ms: Some(j.started_ms),
                     detail: None,
                 })
                 .collect(),

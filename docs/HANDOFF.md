@@ -1,6 +1,6 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-22**, on `v2/p8-read-model-2` (off `rewrite/v2` 2cc15f6). The state
+> Last updated: **2026-11-22**, on `v2/p8-read-model-2` (`rewrite/v2` 70d8be7 merged). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -80,17 +80,21 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
-- **P7:** the Connect wizard (UI-SPEC §17) and RECENT EXPORTS in the project switcher
-  ([Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md), item 5); Onboarding (UI-SPEC §1);
-  the Library's Folders view, list virtualisation, the 3D orbit viewport, relink, similar and
-  compare; the collection picker and tag editor (`gaps.ts`). What the engine still owes those
-  screens: [P7 API gaps](superpowers/plans/2026-11-21-v2-p7-api-gaps.md) and
-  [P7 API gaps 2](superpowers/plans/2026-11-21-v2-p7-api-gaps-2.md) (the Connect wizard's reads,
-  `register_project` in one write, `recent_imports` by project — built; the web does not use them
-  yet) and [P7 API gaps 3](superpowers/plans/2026-11-22-v2-p7-api-gaps-3.md) (Screens D's gaps:
-  `exact_tag` rules namespaced and migrated by M38, a typed sync result, the pack browser's media
-  types, folders, paging and entry preview, a never-extracted fixture pack — built, branch
-  `v2/p7-api-gaps-3`; the web does not use them yet).
+- **P7:** Onboarding (UI-SPEC §1); the Library's Folders view, list virtualisation, the 3D orbit
+  viewport, relink, similar and compare; the collection picker and tag editor (`gaps.ts`); UI-SPEC
+  §5's Duplicates queue (a design to draw in the prototype first). The Connect wizard and RECENT
+  EXPORTS are built ([Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md), on
+  [P7 API gaps 2](superpowers/plans/2026-11-21-v2-p7-api-gaps-2.md)); the pack browser's folders,
+  paging, type marks and picture preview, the typed sync result and Stats' Tag Graph are
+  [Screens E](superpowers/plans/2026-11-22-v2-p7-screens-e.md), on
+  [P7 API gaps 3](superpowers/plans/2026-11-22-v2-p7-api-gaps-3.md) (branch `v2/p7-screens-e`).
+  What the engine still owes the screens: [P7 API gaps](superpowers/plans/2026-11-21-v2-p7-api-gaps.md)
+  and each Screens plan's *API gaps*. Screens E's are closed engine-side — the SigLIP lookup under a
+  profile override by `rewrite/v2` 494027b, the rest by
+  [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md) (branch `v2/p7-api-gaps-4`:
+  ⇢ Add to project with an entry's dependencies, a sound entry's waveform, entry sizes and lengths,
+  the Tag Graph's asset nodes, job times to the millisecond); its *What the web can use now* is the
+  next web slice's list.
 - **P8:** MCP streamable HTTP, the `bones` and `color_space` facets
   ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8"). The read
   model is SQL and the snapshot is gone (branch `v2/p8-read-model-2`, not merged); its plan's

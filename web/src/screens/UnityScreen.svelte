@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CacheCandidate, DiscoveredPackage, PackageRow, PackEntries, SourceRow } from "../api/generated";
+  import type { CacheCandidate, DiscoveredPackage, PackageRow, PackDirNode, PackEntries, PackEntry, SourceRow } from "../api/generated";
   import { plural } from "../features/packages/packages";
   import ImportPacks from "../features/unity/ImportPacks.svelte";
   import PackBrowser from "../features/unity/PackBrowser.svelte";
@@ -36,6 +36,9 @@
     onlibrary,
     onextract,
     onretryentries,
+    onfolder,
+    onpage,
+    previewOf,
     onsync,
     onsynccache,
     onusecache,
@@ -56,7 +59,7 @@
     /** What a discovery found, for the dialog; null while there is nothing to choose from. */
     discovered?: { folder: string; found: readonly DiscoveredPackage[] } | null;
     /** The pack open in the browser (**Open →**) with its entries; null shows the cards. */
-    browsing?: { pack: PackageRow; entries: PackEntries | null; error: string | null; busy: boolean } | null;
+    browsing?: { pack: PackageRow; tree: { total: number; folders: readonly PackDirNode[] } | null; entries: PackEntries | null; folder: string | null; offset: number; error: string | null; busy: boolean } | null;
     onadd?: () => void;
     /** **Open →**: the pack's browser. */
     onopen?: (pack: PackageRow) => void;
@@ -65,6 +68,12 @@
     onlibrary?: (pack: PackageRow) => void;
     onextract?: (pack: PackageRow, guids: string[]) => void;
     onretryentries?: () => void;
+    /** The browser's rail: narrow the list to a folder (null: every entry). */
+    onfolder?: (folder: string | null) => void;
+    /** The browser's page step: `package_entries` from this offset. */
+    onpage?: (offset: number) => void;
+    /** Where an entry's picture is before extraction (`package_entry_preview`); null where there is none. */
+    previewOf?: (entry: PackEntry) => string | null;
     onsync?: (pack: PackageRow) => void;
     onsynccache?: () => void;
     onusecache?: (candidate: CacheCandidate) => void;
@@ -93,7 +102,11 @@
     {#if browsing}
       <PackBrowser
         pack={browsing.pack}
+        tree={browsing.tree}
         entries={browsing.entries}
+        folder={browsing.folder}
+        offset={browsing.offset}
+        {previewOf}
         error={browsing.error}
         busy={browsing.busy}
         onback={() => onclosepack?.()}
@@ -101,6 +114,8 @@
         onlibrary={(pack) => onlibrary?.(pack)}
         onextract={(pack, guids) => onextract?.(pack, guids)}
         onretry={() => onretryentries?.()}
+        onfolder={(f) => onfolder?.(f)}
+        onpage={(o) => onpage?.(o)}
       />
     {:else}
     {#if failure}

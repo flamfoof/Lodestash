@@ -457,7 +457,16 @@ fn record(
         }
     }
     put("library_stats", answer(engine.library_stats()));
-    put("tag_graph", answer(engine.tag_graph()));
+    // The graph's asset nodes (API gaps 4) arrived after the snapshot's answers were recorded:
+    // they are recorded on their own, so the rest of the graph is still held to the snapshot's.
+    let mut graph = answer(engine.tag_graph());
+    let assets = graph
+        .get_mut("ok")
+        .and_then(Value::as_object_mut)
+        .and_then(|g| g.remove("assets"))
+        .unwrap_or(Value::Null);
+    put("tag_graph", graph);
+    put("tag_graph assets", assets);
     put("list_sources", answer(engine.sources()));
     let rescans: Vec<Value> = engine
         .source_infos()

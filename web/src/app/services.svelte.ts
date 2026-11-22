@@ -15,6 +15,7 @@ import { asStatus, type StatusReport } from "../api/events";
 import { connectLive, type LiveOptions } from "../data/live";
 import { Mutations, opUndo } from "../data/mutations";
 import { QueryCache } from "../data/query.svelte";
+import { JobFollows } from "../state/jobFollows.svelte";
 import { ViewPrefs } from "../state/prefs.svelte";
 import { Toasts } from "../state/toasts.svelte";
 
@@ -69,6 +70,8 @@ export interface Services {
   cache: QueryCache;
   mutations: Mutations;
   toasts: Toasts;
+  /** Jobs whose end a screen asked to have said — kept here so it is said after that screen is gone. */
+  follows: JobFollows;
   engine: EngineState;
   /** The window's view preferences, kept by the engine (`state/prefs.svelte.ts`). */
   prefs: ViewPrefs;
@@ -162,6 +165,7 @@ export function createServices(options: ServiceOptions = {}): Services {
     cache,
     mutations,
     toasts,
+    follows: new JobFollows(),
     engine,
     prefs,
     probe,

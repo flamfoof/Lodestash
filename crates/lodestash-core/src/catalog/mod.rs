@@ -3142,6 +3142,10 @@ pub struct PackageEntryRow {
     pub extracted: bool,
     /// That asset's `media_type.code`; `None` with no asset.
     pub media_type: Option<String>,
+    /// That asset's recorded pixel size and length, once appraisal measured them.
+    pub width_px: Option<i64>,
+    pub height_px: Option<i64>,
+    pub duration_ms: Option<i64>,
 }
 
 /// `package_entry` rows of pack `?1` at or under folder `?2` (`?3` is its `LIKE` prefix): the
@@ -3208,9 +3212,11 @@ impl Catalog {
                  SELECT e.guid, e.pathname, e.size_bytes, e.asset_id,
                         EXISTS(SELECT 1 FROM asset_file af
                                 WHERE af.asset_id = e.asset_id AND af.workspace_rel IS NOT NULL),
-                        (SELECT mt.code FROM asset a JOIN media_type mt ON mt.id = a.media_type_id
-                          WHERE a.id = e.asset_id)
-                   FROM e ORDER BY e.pathname, e.guid"
+                        mt.code, a.width_px, a.height_px, a.duration_ms
+                   FROM e
+                   LEFT JOIN asset a       ON a.id = e.asset_id
+                   LEFT JOIN media_type mt ON mt.id = a.media_type_id
+                  ORDER BY e.pathname, e.guid"
             ))
             .map_err(|e| CoreError::Catalog(format!("pkg entry rows prep: {e}")))?;
         let rows = stmt
@@ -3230,6 +3236,9 @@ impl Catalog {
                         asset_id: r.get(3)?,
                         extracted: r.get(4)?,
                         media_type: r.get(5)?,
+                        width_px: r.get(6)?,
+                        height_px: r.get(7)?,
+                        duration_ms: r.get(8)?,
                     })
                 },
             )
@@ -6889,6 +6898,16 @@ pub struct TagGraph {
     pub edges: Vec<TagGraphEdge>,
     pub asset_count: i64,
     pub link_count: i64,
+}
+
+/// One asset node of the Stats Tag Graph (UI-SPEC §8.2): a tagged live asset, its type and the
+/// tags it carries ([`Catalog::tag_graph_assets`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TagGraphAsset {
+    pub id: i64,
+    pub name: String,
+    pub media_type: String,
+    pub tags: Vec<i64>,
 }
 
 /// One resolved asset→asset edge (DATA-MODEL §10) — the rows behind the ⚑ Filters LINKS

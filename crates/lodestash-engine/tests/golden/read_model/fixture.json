@@ -71,6 +71,7 @@
   "after a trash · reveal/open": "30f2c696c0babb7d179b4cfa583babc30abbb3e116e3e73618250638d3f16167",
   "after a trash · staging_tray": "f614a63cbcea5f1220eeb4141cdda7a2c089a8b1a5a28c0ec5d048e7acb878ff",
   "after a trash · tag_graph": "f6a61cc3943d0a707db824639e744d97d29363d6c40fd744bb22f7359d20b32f",
+  "after a trash · tag_graph assets": "3abd113b7a784c6c0884f445150c4f4fb068f6ce9cbeb0c32b79df7cc9c692d3",
   "as built · Delete's targets": "088357b72f186271777a9e1b0faf086ad09bbed53698af6b9d29d6fa5e288841",
   "as built · asset_detail": "c87257bb05645590ba009ea28733bf62565a0470c7cb706a66567c0a618c8dcd",
   "as built · byte routes": "bfe94e6facd61596452dbd7729b6c424235e0d0e885c47c73a8cde920c4f7a90",
@@ -142,5 +143,6 @@
   "as built · rescan": "70439e756c8b0798a90d68e7d21a87512952b9c2eb279df3379c2fb97542cb60",
   "as built · reveal/open": "30f2c696c0babb7d179b4cfa583babc30abbb3e116e3e73618250638d3f16167",
   "as built · staging_tray": "f614a63cbcea5f1220eeb4141cdda7a2c089a8b1a5a28c0ec5d048e7acb878ff",
-  "as built · tag_graph": "9269839cc0fa847eb7e8537d5fd27f11b7325838ee3f4b3a1362517279926215"
+  "as built · tag_graph": "9269839cc0fa847eb7e8537d5fd27f11b7325838ee3f4b3a1362517279926215",
+  "as built · tag_graph assets": "ad3f368f74a5cb151bfef8f06c4d7d79f7a033d61191ffb3a3b92641c147927a"
 }
