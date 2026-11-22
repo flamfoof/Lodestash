@@ -145,6 +145,8 @@ info.
   keep. Carrying it would be a `package_entry` column filled when a pack is read, and a back-fill
   for packs already read — each a re-read of the archive, the cost review B3 was about. Most of an
   Asset Store library is in packs, so on such a library most pictures show no Color space row.
+  *Built since* by [pack previews](2026-11-23-v2-p7-pack-previews.md) (M40): that column, filled
+  when a pack is read, caught up once per older pack in the idle lane.
 - **A filter or sort on either facet**: none is specified (UI-SPEC's ⚑ popover has TRIANGLES and
   FILE SIZE; the query parser's §6 grammar lists `bones` but the parser is not wired to
   `query_assets`). The columns are typed so one can be added in SQL.

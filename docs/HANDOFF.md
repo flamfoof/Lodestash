@@ -1,6 +1,7 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-22**, on `v2/p8-mcp-allowed` (off `rewrite/v2` 2a46f38). The state
+> Last updated: **2026-11-23**, on `v2/p7-pack-previews` (off `rewrite/v2` 82e71a7, merged with
+> dd91ebb). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -96,9 +97,14 @@ confirm its claim against the code (CLAUDE.md rule 9).
   ⇢ Add to project with an entry's dependencies, a sound entry's waveform, entry sizes and lengths,
   the Tag Graph's asset nodes, job times to the millisecond), all of it drawn by
   [Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md) (branch `v2/p7-screens-f`). What the
-  engine still owes the pack browser and the Tag Graph is Screens F's *API gaps* (previews of a
-  model, prefab or script inside the archive; a sound entry's audio; sizes of entries no appraisal
-  has measured).
+  engine still owes the pack browser and the Tag Graph is Screens F's *API gaps* (a prefab's
+  hierarchy or a script's code inside the archive; a sound entry's audio; sizes of entries no
+  appraisal has measured). A **model** entry (FBX, OBJ, GLB) is drawn from the archive before
+  extraction, a prefab or script says why it has no picture, and a picture entry carries its
+  archived `.meta`'s colour space (M40) — branch `v2/p7-pack-previews`,
+  [its plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md), which also fixes five review
+  findings in the pack code (extraction header check, Sync's gone locators, per-entry minting, a
+  cancelled walk, heavy-work slots).
 - **P8:** MCP streamable HTTP is built end to end — the transport (`lodestash-mcp --http`,
   [its plan](superpowers/plans/2026-11-22-v2-p8-mcp-http.md)) and the app's side, Settings → MCP's
   switch, port and token running it as the app's child (branch `v2/p8-mcp-settings`,
@@ -108,7 +114,9 @@ confirm its claim against the code (CLAUDE.md rule 9).
   and `color_space` facets are measured, stored (M39), served in `AssetStats` and drawn in the stat
   block (branch `v2/p8-bones-colorspace`,
   [its plan](superpowers/plans/2026-11-22-v2-p8-bones-colorspace.md)); a catalog measured before M39 catches up
-  in the idle lane, models and pictures only. Packages'
+  in the idle lane, models and pictures only; an extracted or in-pack picture's colour space is
+  its pack entry's (M40, above). Packages'
+
   figures are keyed by pack id (same merge). The read
   model is SQL and the snapshot is gone (merged into `rewrite/v2` at 8b2833f); its plan's
   step 8 — a stored name key (a migration after M39) — is not built, and a page costs its size only if its total

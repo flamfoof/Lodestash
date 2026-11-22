@@ -486,9 +486,9 @@ enum MetaRead {
     Head(Option<crate::metrics::ColorSpace>),
 }
 
-/// Read an `asset.meta` as [`read_small_entry`] reads it — never more than [`SMALL_ENTRY_CAP`]
-/// + 1 bytes, whatever the archive declares — and, when it is too large or not UTF-8 to keep,
-/// still say its colour space from what was read.
+/// Read an `asset.meta` as [`read_small_entry`] reads it — never more than one byte past
+/// [`SMALL_ENTRY_CAP`], whatever the archive declares — and, when it is too large or not UTF-8
+/// to keep, still say its colour space from what was read.
 fn read_meta_entry<R: Read>(entry: &mut tar::Entry<'_, R>, guid: &str) -> io::Result<MetaRead> {
     let mut bytes = Vec::new();
     entry

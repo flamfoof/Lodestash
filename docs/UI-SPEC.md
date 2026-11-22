@@ -654,8 +654,13 @@ import; the app follows it, and once it is done a toast says what was queued for
 what the project already had, what was extracted, and — as a warning — what the import cannot carry
 (`not_importable`, by name: a prefab, a script, an animator — the assets it uses are imported); the
 import's own job (`import_job_id`) is followed to its end too. While no project is active the
-button is disabled and the reason is written under it. Not built (DEVIATIONS, `unity`): a preview
-of a model, prefab or script inside the archive — the engine draws none before extraction.
+button is disabled and the reason is written under it. *(2026-11-23, plan
+[P7 pack previews](superpowers/plans/2026-11-23-v2-p7-pack-previews.md).)* A model entry (FBX, OBJ,
+GLB) is drawn from the archive before extraction too — the same `package_entry_preview`, a still
+rendered as an extracted model's thumbnail is; a prefab, a script or shader, or a model in another
+format says why it has no picture; a picture's line carries its import colour space ("sRGB" /
+"linear") from its `asset.meta` in the archive (`PackEntry.color_space`). Not built (DEVIATIONS,
+`unity`): an orbitable model, a prefab's hierarchy and a script's code inside the archive.
 
 ---
 

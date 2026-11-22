@@ -768,6 +768,19 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [ ] **V2-P7-PP** Pack previews — a model entry drawn from the archive, and each pack entry's
+  colour space *(2026-11-23, branch `v2/p7-pack-previews`,
+  [plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md); awaiting merge)*.
+  `package_entry_preview` draws an FBX / OBJ / GLB entry before extraction
+  (`mesh::load_untrusted`, `thumb::generate_model_from_untrusted_bytes`; 64 MiB declared, 512 MiB
+  per `ufbx` allocator, 1M triangles, no other file opened, a heavy-work slot); a prefab or script
+  says why it has none (`entry_drawn`). M40 keeps each picture entry's `.meta` colour space
+  (`package_entry.color_space`, `package.entry_meta_version`), caught up for older packs by the idle
+  lane (`IdleLane::catch_up_entry_meta`), served as `PackEntry.color_space` and as an extracted or
+  in-pack asset's `stats.color_space`. With five review findings on the pack code: the extraction
+  checks each payload's tar header (`header_confirms`), a Sync clears gone locators
+  (`clear_entry_locators`), minting is guarded per entry, a cancelled walk is never cached, the
+  pack browser's archive reads take a heavy-work slot, `referenced_guids` dedupes with a set.
 - [ ] **V2-R5** Review fixes 1 — six findings of an independent review of `rewrite/v2`, each with
   a test that failed first *(2026-11-22, branch `v2/review-fixes-1`,
   [plan](superpowers/plans/2026-11-23-v2-review-fixes-1.md); awaiting merge)*. A panic inside a

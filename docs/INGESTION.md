@@ -159,7 +159,8 @@ to a single entry; reaching any entry means decompressing from the start. Lodest
 - **Hostile or unusual archives** (v2 plan Task 1.7): members named `./<guid>/…` (packed with
   `tar -C dir .`) read exactly like `<guid>/…`; a `pathname` or `asset.meta` over **64 KiB** is
   skipped with a warning instead of read into memory (the payload beside it still indexes, under
-  its GUID); and a GUID becomes a file name only when it is 32 hex digits — a folder or catalogued
+  its GUID; of such an `asset.meta` only the first 64 KiB are scanned, for a picture's colour
+  space — the import settings come before a sprite sheet's list); and a GUID becomes a file name only when it is 32 hex digits — a folder or catalogued
   locator named `..` or `../x` is skipped, never joined onto a workspace path.
 - **Nothing an archive declares sizes a read** (2026-11-17). Every read is limited by the reader
   itself (`read_capped`: at most *cap + 1* bytes are ever taken), never by a declared size — the
@@ -181,8 +182,13 @@ to a single entry; reaching any entry means decompressing from the start. Lodest
   `PRN`, `AUX`, `COM1`–`9`, `LPT1`–`9`, with or without an extension) is placed under its GUID:
   written as named it opens the device, loses the bytes and fails the extraction. Trailing dots
   and spaces are dropped from a workspace file name for the same reason.
+- **Each picture entry's colour space is kept with the manifest** (M40): the `asset.meta` the
+  browse pass already reads is scanned for its import setting (`metrics::meta_color_space`, the
+  rules of §3 step 6) and recorded on the entry; a pack recorded before M40 is re-read once by the
+  background lane ([`DATA-MODEL.md`](DATA-MODEL.md) §7 "An entry's colour space").
 - **Surgical pull** = one gzip skip-scan (decompress-and-discard to a payload's offset, copy just that
-  payload, ignore the rest — `extract_at_offsets`). This is the workhorse for **preview**, **identify**
+  payload, ignore the rest — `extract_at_offsets`; the 512-byte tar header before each payload must
+  name `<guid>/asset` with the catalogued size, or the pull is refused as source-changed). This is the workhorse for **preview**, **identify**
   and single-file **Add to project**: the pack is never fully unpacked. **Identify pulls one payload**
   and identifies off it, then drops it — no workspace copy, no *persistent* identify cache. Images
   decode straight from the in-memory bytes; metrics/audio/tags/3D use path-based extractors, so the
@@ -360,7 +366,9 @@ placeholder thumbnail.
 Step 6's colour space is **Unity's import setting, not a property of the pixels**: the metrics
 stage reads `sRGBTexture` (or a normal map's `textureType`, or an older `.meta`'s `linearTexture`)
 from the `.meta` beside a picture, bounded to its first 64 KiB, and never writes it; with no `.meta`
-— an extracted or in-pack asset, a folder that is not a Unity project — it is unknown. Bone count
+beside it — a folder that is not a Unity project — it is unknown, and an extracted or in-pack
+asset is served its pack entry's value, read off the archive's `asset.meta` (M40).
+ Bone count
 is the bones a model's skins bind (FBX clusters, glTF `skins[*].joints`). Both since M39;
 [`DATA-MODEL.md`](DATA-MODEL.md) §14 owns the rules.
 

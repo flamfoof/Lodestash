@@ -993,12 +993,14 @@ fn a_catalog_at_v40_without_m40s_columns_is_repaired_on_open() {
         "the refusal names what is missing: {err}"
     );
     let c = Catalog::open(&db).expect("the writing open repairs it");
-    assert_eq!(c.list_package_entries(1).expect("entries")[0].color_space, None);
+    assert_eq!(
+        c.list_package_entries(1).expect("entries")[0].color_space,
+        None
+    );
     assert_eq!(c.packages_behind_entry_meta(10).expect("queue").len(), 1);
     drop(c);
     Catalog::open_reader(&db).expect("a repaired catalog reads");
 }
-
 
 /// M36 adds the duplicate-dismissal table and changes no row: a catalog at M35 keeps its assets,
 /// is backed up first, has no dismissal, and can record one.
