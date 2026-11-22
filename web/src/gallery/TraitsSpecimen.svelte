@@ -40,7 +40,7 @@
       { id: 2, label: "Foliage", path: "Environment/Foliage" },
       { id: 3, label: "Props", path: "Props" },
     ],
-    rules: [{ id: 1, category_id: 2, category_path: "Environment/Foliage", enabled: true, match_type: "exact_tag", pattern: "moss", priority: 100 }],
+    rules: [{ id: 1, category_id: 2, category_path: "Environment/Foliage", enabled: true, match_type: "exact_tag", pattern: "free:moss", priority: 100 }],
   };
   let said = $state<string | null>(null);
   const set = (id: number, patch: Partial<TraitDef>) => (traits = traits.map((t) => (t.id === id ? { ...t, ...patch } : t)));

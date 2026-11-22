@@ -90,12 +90,28 @@ export interface RawTagRow {
   mappedTo: string | null;
 }
 
+/**
+ * The pattern an `exact_tag` rule is written with. The engine matches it against the tag's stored
+ * name, which carries its namespace (`free:rock` — `normalize_tag`), so a bare value typed or
+ * dropped here would never match: it gets the namespace of the tag in use by that name (`free`
+ * when none is). Another match type, or a pattern that names its namespace, is sent as typed.
+ */
+export function rulePattern(matchType: string, pattern: string, known: readonly Pick<TraitDef, "name" | "namespace">[]): string {
+  const typed = pattern.trim();
+  if (matchType !== "exact_tag" || typed.includes(":")) return typed;
+  const ns = known.find((t) => t.name.toLowerCase() === typed.toLowerCase())?.namespace || "free";
+  return `${ns}:${typed}`;
+}
+
 /** RAW TAGS: every tag in use, most used first, with where the taxonomy's exact-tag rules send it. */
 export function rawTags(traits: readonly TraitDef[], tags: readonly TraitDef[], rules: readonly RuleRow[]): RawTagRow[] {
   const exact = new Map(rules.filter((r) => r.match_type === "exact_tag" && r.enabled).sort((a, b) => a.priority - b.priority).reverse().map((r) => [r.pattern.toLowerCase(), r.category_path]));
+  // A rule names the tag as the engine stores it (`free:rock`); one written bare (`rock`) by an
+  // older build never matched, so it does not count as mapping it.
+  const mapped = (t: TraitDef) => exact.get(`${(t.namespace || "free").toLowerCase()}:${t.name.toLowerCase()}`) ?? null;
   return [...traits.map((t) => ({ t, isTrait: true })), ...tags.map((t) => ({ t, isTrait: false }))]
     .sort((a, b) => b.t.count - a.t.count || a.t.name.localeCompare(b.t.name))
-    .map(({ t, isTrait }) => ({ name: t.name, count: t.count, isTrait, mappedTo: exact.get(t.name.toLowerCase()) ?? null }));
+    .map(({ t, isTrait }) => ({ name: t.name, count: t.count, isTrait, mappedTo: mapped(t) }));
 }
 
 export interface CategoryNode {

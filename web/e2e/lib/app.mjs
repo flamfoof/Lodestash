@@ -1493,7 +1493,7 @@ export async function runApp({ ROOT, WEB }) {
 
   const unityCard = (name) => page.locator(`[data-screen="unity"] article[aria-label="${name}"]`);
 
-  await behaviour("unity: a card per pack added to the library, as package_overview answers; Open → — by keyboard — is the Library on it; ↻ Sync starts sync_package's job and says so; Add Unity packages… asks the desktop for a folder and is refused", async () => {
+  await behaviour("unity: a card per pack added to the library, as package_overview answers, publisher · version; ↻ Sync starts sync_package's job, says so, and says its result; Open → — by keyboard — is the pack browser on package_entries, Extract selected a job, and Browse in Library → the Library on it; Add Unity packages… asks the desktop for a folder and is refused", async () => {
     await goTo("Unity Assets", "unity");
     await page.getByText("No Unity packages imported yet.").waitFor({ timeout: 4000 });
     await addToLibrary("Forest Pack");
@@ -1504,6 +1504,10 @@ export async function runApp({ ROOT, WEB }) {
     if (drawn.join() !== wire.map((p) => p.name).join()) throw new Error(`the cards are ${drawn}; the pinned packs are ${wire.map((p) => p.name)}`);
     const figures = (await unityCard(wire[0].name).locator(".figures").textContent()).trim();
     if (!figures.startsWith(`${wire[0].count} assets · `)) throw new Error(`the card reads "${figures}"; the engine counts ${wire[0].count}`);
+    // The line under the name: publisher · v<version>, as package_overview answers them.
+    const meta = (await unityCard(wire[0].name).locator(q("unity.card.meta")).textContent()).trim();
+    const wantMeta = wire[0].version ? `${wire[0].publisher} · v${wire[0].version.replace(/^v/i, "")}` : wire[0].publisher;
+    if (meta !== wantMeta) throw new Error(`the card's line reads "${meta}"; the engine answers ${JSON.stringify({ publisher: wire[0].publisher, version: wire[0].version })}`);
     // ↻ Sync: `sync_package`, a job re-reading that pack's archive — started, said, and in list_jobs.
     const sync = unityCard(wire[0].name).getByRole("button", { name: `Sync ${wire[0].name}` });
     if (!(await sync.isEnabled())) throw new Error("↻ Sync is disabled though sync_package exists");
@@ -1512,6 +1516,13 @@ export async function runApp({ ROOT, WEB }) {
     const why = (await page.locator("[data-toasts]").getByText(`Re-reading ${wire[0].name}`).first().textContent()).trim();
     const jobsNow = await api("GET", "/v1/jobs");
     if (jobsNow.recent.length + jobsNow.active.length <= jobsBefore) throw new Error("↻ Sync started no job");
+    // When the job is done, its {entries, added, gone} is the second toast — the job's own result.
+    const synced = page.locator("[data-toasts]").getByText(`Synced ${wire[0].name}:`).first();
+    await synced.waitFor({ timeout: 4000 });
+    const job = [...(await api("GET", "/v1/jobs")).recent].find((j) => j.kind === "sync" && j.state === "done");
+    const result = job ? (await api("GET", `/v1/jobs/${job.job_id}`)).result : null;
+    const said = (await synced.textContent()).trim();
+    if (!result || !said.includes(`${result.entries} ${result.entries === 1 ? "entry" : "entries"}`)) throw new Error(`the toast says "${said}"; the job's result is ${JSON.stringify(result)}`);
     // Add Unity packages…: the folder dialog is the desktop's, refused under the gate's profile.
     expected.push("/v1/system/pick-folder");
     const asked = fenced.length;
@@ -1520,13 +1531,30 @@ export async function runApp({ ROOT, WEB }) {
     const made = fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join();
     if (made !== "/v1/system/pick-folder 503") throw new Error(`Add Unity packages… asked the desktop for: ${made}`);
     if ((await api("GET", "/v1/jobs")).active.some((j) => j.kind === "discover")) throw new Error("a search started without a folder");
-    // Open →, by keyboard: the Library on that pack.
+    // Open →, by keyboard: the pack's browser — package_entries under their folders.
     await unityCard(wire[0].name).getByRole("button", { name: `Open ${wire[0].name}` }).focus();
     await page.keyboard.press("Enter");
+    const browser = page.locator(`[data-pack-browser="${wire[0].id}"]`);
+    await browser.waitFor({ timeout: 4000 });
+    const listed = await api("GET", `/v1/packages/${wire[0].id}/entries`);
+    if (listed.entries.length === 0) throw new Error(`package_entries lists nothing for ${wire[0].name} (the fixture records its archive's entries)`);
+    await browser.locator("[data-entry]").first().waitFor({ timeout: 4000 });
+    const rows = await browser.locator("[data-entry]").evaluateAll((els) => els.map((el) => el.getAttribute("data-entry")));
+    if (rows.join() !== listed.entries.map((e) => e.guid).join()) throw new Error(`the browser lists ${rows}; package_entries answers ${listed.entries.map((e) => e.guid)}`);
+    // Extract selected: the one ticked entry, a job (the archive is only read; the workspace is the temp profile's).
+    const pick = listed.entries[0];
+    await browser.locator(`[data-entry="${pick.guid}"] input`).check();
+    const extracts = (await api("GET", "/v1/jobs")).recent.length + (await api("GET", "/v1/jobs")).active.length;
+    await browser.locator("[data-extract-selected]").click();
+    await page.locator("[data-toasts]").getByText(`Extracting 1 file from ${wire[0].name}`).first().waitFor({ timeout: 4000 });
+    const after = await api("GET", "/v1/jobs");
+    if (after.recent.length + after.active.length <= extracts) throw new Error("Extract selected started no job");
+    // Browse in Library →: the Library on that pack.
+    await browser.getByRole("button", { name: "Browse in Library →" }).click();
     await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
     const want = `${wire[0].count} ${wire[0].count === 1 ? "asset" : "assets"} · ${wire[0].name}`;
     await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
-    return `empty, then ${drawn.length} card(s) ("${figures}") · ↻ Sync: "${why.slice(0, 50)}…" · Add → pick-folder 503 · Open (Enter) → "${want}"`;
+    return `empty, then ${drawn.length} card(s) ("${meta}", "${figures}") · ↻ Sync: "${why.slice(0, 50)}…" → "${said}" · Add → pick-folder 503 · Open (Enter) → ${rows.length} entries, 1 extracted as a job · Browse in Library → "${want}"`;
   });
 
   await behaviour("unity: the caches found and the cache libraries' state are the engine's; Sync cache is answered (here: no cache on this profile); Check again — by keyboard — asks the engine to look", async () => {
@@ -1643,10 +1671,16 @@ export async function runApp({ ROOT, WEB }) {
     await until(`${tag} reads mapped`, (t) => document.querySelector(`[data-raw-tag="${t}"]`)?.textContent?.includes("→ Gate Nature"), tag);
     const wire = (await api("GET", "/v1/taxonomies")).taxonomies.find((t) => t.name === "Gate mapping");
     const detail = await api("GET", `/v1/taxonomies/${wire.id}`);
-    if (detail.rules.length !== 1 || detail.rules[0].pattern !== tag || detail.rules[0].category_path !== "Gate Nature") throw new Error(`the engine stored ${JSON.stringify(detail.rules)}`);
+    // An exact-tag rule names the tag as the engine stores it: `<namespace>:<value>`.
+    if (detail.rules.length !== 1 || !detail.rules[0].pattern.endsWith(`:${tag}`) ||detail.rules[0].category_path !== "Gate Nature") throw new Error(`the engine stored ${JSON.stringify(detail.rules)}`);
     await tab.getByRole("button", { name: "Apply Gate mapping" }).click();
-    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Applied "Gate mapping"' }).waitFor({ timeout: 4000 });
-    return `Gate mapping (active: ${wire.is_active}) · Gate Nature · exact_tag "${tag}" → mapped · applied`;
+    const applied = page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Applied "Gate mapping"' }).first();
+    await applied.waitFor({ timeout: 4000 });
+    // The counts are apply_mapping's typed answer: one rule ran and assigned the assets carrying the tag.
+    const tagged = (await api("GET", `/v1/library/assets?tags=${encodeURIComponent(tag)}&limit=500`)).total;
+    const appliedText = (await applied.textContent()).trim();
+    if (!appliedText.includes(`(1 rule) — assigned ${tagged} ${tagged === 1 ? "asset" : "assets"}`)) throw new Error(`Apply says "${appliedText}"; ${tagged} asset(s) carry "${tag}"`);
+    return `Gate mapping (active: ${wire.is_active}) · Gate Nature · exact_tag "${tag}" → mapped · "${appliedText}"`;
   });
   // ---- Settings (plan P7 Screens B, item 4; UI-SPEC §11) ----
 
@@ -1674,8 +1708,13 @@ export async function runApp({ ROOT, WEB }) {
     await row.getByRole("button", { name: "Stop excluding gate-skip" }).waitFor({ timeout: 4000 });
     const listed = (await api("GET", `/v1/sources/${first.id}/excludes`)).excludes;
     if (listed.map((e) => `${e.kind}:${e.value}`).join() !== "folder:gate-skip") throw new Error(`the engine lists ${JSON.stringify(listed)}`);
+    // The chip counts it, as list_sources' `excludes` does.
+    const counted = (await api("GET", "/v1/sources")).sources.find((s) => s.id === first.id).excludes;
+    if (counted !== 1) throw new Error(`list_sources counts ${counted} exclusion(s) for ${first.name}`);
+    await row.getByRole("button", { name: `Exclusions of ${first.name}` }).getByText("1 excluded").waitFor({ timeout: 4000 });
     await row.getByRole("button", { name: "Stop excluding gate-skip" }).click();
     await row.getByText("Nothing is excluded").waitFor({ timeout: 4000 });
+    await row.getByRole("button", { name: `Exclusions of ${first.name}` }).getByText("exclusions").waitFor({ timeout: 4000 });
     // + Add source: the folder dialog, refused here.
     expected.push("/v1/system/pick-folder");
     const asked = fenced.length;
@@ -1795,6 +1834,20 @@ export async function runApp({ ROOT, WEB }) {
       const drawn = await modal.locator("[data-folder]").evaluateAll((els) => els.map((el) => el.getAttribute("data-folder")).filter((p) => !p.includes("/")));
       if (drawn.join() !== tree.join()) throw new Error(`the tree draws ${drawn}; package_tree answers ${tree}`);
     } else await modal.getByText("No folders").waitFor({ timeout: 4000 });
+    // §15's extras are package_details': the tags (tag · count, in its order), the three heaviest, the meta line.
+    const details = await api("GET", `/v1/packages/${first.id}/details`);
+    if (details.tags.length) {
+      await modal.locator("[data-pack-tags]").waitFor({ timeout: 4000 });
+      const chips = (await modal.locator("[data-pack-tag]").allTextContents()).map((t) => t.trim());
+      const want = details.tags.map((t) => `${t.tag} · ${t.count}`);
+      if (chips.join() !== want.join()) throw new Error(`TAGS IN THIS PACK draws ${chips}; package_details answers ${want}`);
+    } else await modal.getByText("no tags yet").waitFor({ timeout: 4000 });
+    await modal.locator("[data-pack-heaviest]").waitFor({ timeout: 4000 });
+    const heavy = await modal.locator("[data-pack-heaviest] .title").allTextContents();
+    if (heavy.join() !== details.heaviest.map((a) => a.name).join()) throw new Error(`HEAVIEST IN PACK draws ${heavy}; package_details answers ${details.heaviest.map((a) => a.name)}`);
+    const metaText = await modal.locator(".desc").first().textContent();
+    const exported = details.active_project ? `${details.imported_to_active} exported to ${details.active_project}` : `${details.imported_anywhere} exported`;
+    if (!metaText.includes(exported) || (first.license && !metaText.includes(first.license))) throw new Error(`the meta line reads "${metaText}"; want the licence (${first.license}) and "${exported}"`);
     await page.keyboard.press("Escape");
     await modal.waitFor({ state: "detached", timeout: 4000 });
     if (!(await opener.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ◉ Stats");
@@ -1804,7 +1857,7 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
     const want = `${first.count} ${first.count === 1 ? "asset" : "assets"} · ${first.name}`;
     await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
-    return `${groups.length} publisher(s), ${wire.length} packs counted · ${first.name}: tiles, ${tree.length} top folder(s), Esc → ◉ Stats · Browse (Enter) → "${want}"`;
+    return `${groups.length} publisher(s), ${wire.length} packs counted · ${first.name}: tiles, ${tree.length} top folder(s), ${details.tags.length} tag(s), heaviest ${heavy.length}, "${metaText.trim()}", Esc → ◉ Stats · Browse (Enter) → "${want}"`;
   });
 
   await behaviour("packages: Add to Library and Keep cached are written and read back; Retarget… asks the desktop for the archive and is refused, saying so", async () => {

@@ -1,15 +1,17 @@
 <script lang="ts">
-  import type { CacheCandidate, DiscoveredPackage, PackageRow, SourceRow } from "../api/generated";
+  import type { CacheCandidate, DiscoveredPackage, PackageRow, PackEntries, SourceRow } from "../api/generated";
   import { plural } from "../features/packages/packages";
   import ImportPacks from "../features/unity/ImportPacks.svelte";
+  import PackBrowser from "../features/unity/PackBrowser.svelte";
   import { stateLine, unityCards } from "../features/unity/unity";
   import { Button, EmptyState, ScreenHead, SectionCard, SettingRow, SourceCard, Spinner, Text } from "../ui";
 
   /**
    * Unity Assets (UI-SPEC §0.2, §19): `.unitypackage` archives that are each their own library,
    * indexed where they are. A card per pack added to the library (`pinned`) — its mark, name,
-   * publisher, what it mostly holds, where its archive is, how many assets and bytes — with
-   * **↻ Sync** and **Open →** (the Library on that pack). **＋ Add Unity packages…** looks in a
+   * publisher · version, what it mostly holds, where its archive is, how many assets and bytes —
+   * with **↻ Sync** and **Open →** (the pack's browser in this screen, `PackBrowser`: its entries
+   * and surgical extraction, with **Browse in Library →**). **＋ Add Unity packages…** looks in a
    * folder for archives and lists what it found (`ImportPacks`).
    *
    * Under the cards: the Asset Store caches on this machine that are not a library yet (each can
@@ -27,8 +29,13 @@
     syncBlocked,
     busy = { adding: false, syncing: false, checking: false, importing: false },
     discovered = null,
+    browsing = null,
     onadd,
     onopen,
+    onclosepack,
+    onlibrary,
+    onextract,
+    onretryentries,
     onsync,
     onsynccache,
     onusecache,
@@ -48,8 +55,16 @@
     busy?: { adding: boolean; syncing: boolean; checking: boolean; importing: boolean };
     /** What a discovery found, for the dialog; null while there is nothing to choose from. */
     discovered?: { folder: string; found: readonly DiscoveredPackage[] } | null;
+    /** The pack open in the browser (**Open →**) with its entries; null shows the cards. */
+    browsing?: { pack: PackageRow; entries: PackEntries | null; error: string | null; busy: boolean } | null;
     onadd?: () => void;
+    /** **Open →**: the pack's browser. */
     onopen?: (pack: PackageRow) => void;
+    onclosepack?: () => void;
+    /** The browser's **Browse in Library →**. */
+    onlibrary?: (pack: PackageRow) => void;
+    onextract?: (pack: PackageRow, guids: string[]) => void;
+    onretryentries?: () => void;
     onsync?: (pack: PackageRow) => void;
     onsynccache?: () => void;
     onusecache?: (candidate: CacheCandidate) => void;
@@ -75,6 +90,19 @@
     {/snippet}
   </ScreenHead>
   <div class="body">
+    {#if browsing}
+      <PackBrowser
+        pack={browsing.pack}
+        entries={browsing.entries}
+        error={browsing.error}
+        busy={browsing.busy}
+        onback={() => onclosepack?.()}
+        onsync={(pack) => onsync?.(pack)}
+        onlibrary={(pack) => onlibrary?.(pack)}
+        onextract={(pack, guids) => onextract?.(pack, guids)}
+        onretry={() => onretryentries?.()}
+      />
+    {:else}
     {#if failure}
       <EmptyState icon="unitypackage" title="The packages could not be listed" line={failure}>
         {#snippet action()}{#if onretry}<Button onclick={onretry}>Try again</Button>{/if}{/snippet}
@@ -139,6 +167,7 @@
         {/if}
       </div>
     </SectionCard>
+    {/if}
   </div>
 </section>
 

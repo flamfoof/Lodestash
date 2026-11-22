@@ -5,7 +5,7 @@
   import { useResource } from "../data/query.svelte";
   import { opResource } from "../data/resources";
   import MappingTab from "../features/traits/MappingTab.svelte";
-  import { appliedLine, rawTags, type Scope } from "../features/traits/traits";
+  import { appliedLine, rawTags, rulePattern, type Scope } from "../features/traits/traits";
   import TraitsScreen, { type TraitsTab } from "../screens/TraitsScreen.svelte";
   import type { Services } from "./services.svelte";
 
@@ -148,7 +148,9 @@
 
   async function addRule(rule: { category_id: number; match_type: string; pattern: string; priority: number | null }): Promise<boolean> {
     if (shownId === null) return false;
-    const done = await mappingWrite("rule", () => mutations.run(writes.addRule, { taxonomy_id: shownId, ...rule }, NAMED));
+    const known = [...(library.data?.traits ?? []), ...(library.data?.tags ?? [])];
+    const pattern = rulePattern(rule.match_type, rule.pattern, known);
+    const done = await mappingWrite("rule", () => mutations.run(writes.addRule, { taxonomy_id: shownId, ...rule, pattern }, NAMED));
     return done !== null;
   }
 

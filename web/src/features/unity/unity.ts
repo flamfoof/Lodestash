@@ -2,7 +2,7 @@
 // library, as cards; and what a discovery found, as the import dialog lists it. Pure — the
 // gallery's fixture and the engine's answers go through the same functions.
 
-import type { DiscoveredPackage, PackageRow, SourceRow } from "../../api/generated";
+import type { DiscoveredPackage, PackageRow, PackEntry, SourceRow } from "../../api/generated";
 import type { IconName, TypeTone } from "../../ui";
 import { formatBytes } from "../asset/present";
 import { plural } from "../packages/packages";
@@ -76,6 +76,31 @@ export function syncLine(name: string, r: PackSynced): { line: string; changed: 
   const parts = [`${n(r.entries)} ${r.entries === 1 ? "entry" : "entries"}`, r.added ? `${n(r.added)} new` : "nothing new"];
   const gone = r.gone ? ` · ${n(r.gone)} no longer in the archive — kept, nothing removed` : "";
   return { line: `Synced ${name}: ${parts.join(" · ")}${gone}`, changed: r.added > 0 || r.gone > 0 };
+}
+
+export interface EntryGroup {
+  /** The folder, `Assets/…`-relative (`(unnamed)` for entries the manifest did not name). */
+  folder: string;
+  items: { entry: PackEntry; name: string; size: string }[];
+}
+
+/**
+ * The pack browser's list (UI-SPEC §0.2): `package_entries`' rows under their folders, in the
+ * engine's pathname order — a folder heading where the folder changes.
+ */
+export function entryGroups(entries: readonly PackEntry[]): EntryGroup[] {
+  const groups: EntryGroup[] = [];
+  for (const entry of entries) {
+    const path = entry.pathname ?? "";
+    const cut = path.lastIndexOf("/");
+    const folder = !path ? "(unnamed)" : cut < 0 ? "Assets" : path.slice(0, cut);
+    const name = !path ? entry.guid : path.slice(cut + 1);
+    const size = entry.size_bytes == null ? "" : formatBytes(entry.size_bytes);
+    const last = groups.at(-1);
+    if (last && last.folder === folder) last.items.push({ entry, name, size });
+    else groups.push({ folder, items: [{ entry, name, size }] });
+  }
+  return groups;
 }
 
 /** Libraries that are an Asset Store cache — the ones this screen reports the health of. */

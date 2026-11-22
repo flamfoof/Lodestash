@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PACKAGE_ROWS, UNITY_ROWS } from "../../fixtures/library";
-import { asPackSynced, cacheSources, foundRows, kindOf, packLine, stateLine, syncLine, unityCards } from "./unity";
+import { asPackSynced, cacheSources, entryGroups, foundRows, kindOf, packLine, stateLine, syncLine, unityCards } from "./unity";
 
 describe("the Unity Assets view model", () => {
   it("a card per pinned pack, in the engine's order, with its figures", () => {
@@ -23,6 +23,20 @@ describe("the Unity Assets view model", () => {
     expect(asPackSynced(null)).toBeNull();
     expect(syncLine("Forest Pack", { entries: 3, added: 0, gone: 0 })).toEqual({ line: "Synced Forest Pack: 3 entries · nothing new", changed: false });
     expect(syncLine("F", { entries: 1204, added: 2, gone: 1 })).toEqual({ line: "Synced F: 1,204 entries · 2 new · 1 no longer in the archive — kept, nothing removed", changed: true });
+  });
+
+  it("the pack browser lists entries under their folders, in the engine's order", () => {
+    const groups = entryGroups([
+      { guid: "a", pathname: "Assets/Forest/Trees/Oak.fbx", size_bytes: 2048, extracted: true },
+      { guid: "b", pathname: "Assets/Forest/Trees/Pine.fbx", size_bytes: null, extracted: false },
+      { guid: "c", pathname: "Assets/Readme.txt", size_bytes: 10, extracted: false },
+      { guid: "d", pathname: null, extracted: false },
+    ]);
+    expect(groups.map((g) => [g.folder, g.items.map((i) => [i.name, i.size])])).toEqual([
+      ["Assets/Forest/Trees", [["Oak.fbx", "2 KB"], ["Pine.fbx", ""]]],
+      ["Assets", [["Readme.txt", "0 KB"]]],
+      ["(unnamed)", [["d", ""]]],
+    ]);
   });
 
   it("a pack is what most of it is; the discovery's category names it when there is one", () => {

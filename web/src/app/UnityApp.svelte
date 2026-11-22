@@ -18,6 +18,8 @@
    * the tray follows), and once that job is done lists what it found (`discovered_packages`) for
    * the person to tick; **Add** is `import_packages`. **Use as a library** is `add_source` (a job),
    * **↻ Sync cache** `sync_unity_cache` (a job), **Check again** `refresh_source_health`.
+   * **Open →** opens the pack's browser here: `package_entries`, and **Extract selected** is
+   * `extract_package_entries` (a job); its **Browse in Library →** is `onopen`.
    */
   let { services, onopen }: { services: Services; onopen: (pack: PackageRow) => void } = $props();
 
@@ -31,9 +33,16 @@
     syncCache: opMutation(client, "sync_unity_cache", ["jobs", "catalog"]),
     refresh: opMutation(client, "refresh_source_health", catalog),
     syncPack: opMutation(client, "sync_package", ["jobs", "catalog"]),
+    extractEntries: opMutation(client, "extract_package_entries", ["jobs", "catalog"]),
   };
 
+  /** The pack open in the browser (**Open →**), and its entries (`package_entries`, re-read on a catalog change: a sync records them). */
+  let openId = $state<number | null>(null);
+  const entries = useResource(cache, () => (openId === null ? null : opResource(client, "package_entries", { package_id: openId }, catalog)));
+  let extracting = $state(false);
+
   const overview = useResource(cache, () => opResource(client, "package_overview", {}, catalog));
+  const browsingPack = $derived(openId === null ? null : (overview.data?.packages.find((p) => p.id === openId) ?? null));
   const candidates = useResource(cache, () => opResource(client, "unity_cache_candidates", {}, ["catalog", "config"]));
   const sources = useResource(cache, () => opResource(client, "list_sources", {}, catalog));
   const jobs = useResource(cache, () => frameResources(client).jobs());
@@ -151,6 +160,18 @@
     }
   });
 
+  /** Extract selected: only those entries into the workspace — a job in the same queue as a whole-pack unpack. */
+  async function extractEntries(pack: PackageRow, guids: string[]) {
+    if (guids.length === 0) return;
+    extracting = true;
+    try {
+      if (await attempt(() => mutations.run(writes.extractEntries, { package_id: pack.id, guids })))
+        toasts.show(`Extracting ${guids.length === 1 ? "1 file" : `${guids.length} files`} from ${pack.name} — the archive is only read; the tray follows it`);
+    } finally {
+      extracting = false;
+    }
+  }
+
   async function saySynced(job_id: string, name: string) {
     const answer = await attempt(() => client.call("get_job_status", { job_id }, { signal: signal() }));
     const result = answer ? asPackSynced(answer.data.result) : null;
@@ -169,7 +190,14 @@
   busy={{ ...busy, adding: busy.adding || looking !== null }}
   {discovered}
   onadd={() => void add()}
-  onopen={(pack) => onopen(pack)}
+  browsing={browsingPack
+    ? { pack: browsingPack, entries: entries.data ?? null, error: entries.data === undefined ? (entries.error?.message ?? null) : null, busy: extracting }
+    : null}
+  onopen={(pack) => (openId = pack.id)}
+  onclosepack={() => (openId = null)}
+  onlibrary={(pack) => onopen(pack)}
+  onextract={(pack, guids) => void extractEntries(pack, guids)}
+  onretryentries={() => void entries.refetch()}
   onsync={(pack) => void syncPack(pack)}
   onsynccache={() => void syncCache()}
   onusecache={(c) => void useCache(c)}

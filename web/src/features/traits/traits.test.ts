@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RuleRow, TraitDef } from "../../api/generated";
-import { appliedLine, categoryTree, normalizeName, promoteRows, rawTags, scopeLabel, traitTint } from "./traits";
+import { appliedLine, categoryTree, normalizeName, promoteRows, rawTags, rulePattern, scopeLabel, traitTint } from "./traits";
 
 const tag = (name: string, count: number, extra: Partial<TraitDef> = {}): TraitDef => ({ id: count, name, namespace: "free", scope: "any", usage: "", count, ...extra });
 const rule = (pattern: string, category_path: string, priority = 100, extra: Partial<RuleRow> = {}): RuleRow => ({ id: priority, category_id: 1, category_path, enabled: true, match_type: "exact_tag", pattern, priority, ...extra });
@@ -42,12 +42,23 @@ describe("the Traits view model", () => {
   });
 
   it("maps a raw tag by the first enabled exact-tag rule to run, and says the rest are unmapped", () => {
-    const rows = rawTags([tag("hero-prop", 0)], [tag("moss", 2), tag("rock", 3)], [rule("moss", "Nature/Moss", 200), rule("MOSS", "Nature", 50), rule("rock", "Stone", 10, { enabled: false })]);
+    const rows = rawTags([tag("hero-prop", 0)], [tag("moss", 2), tag("rock", 3), tag("gold", 1)], [rule("free:moss", "Nature/Moss", 200), rule("FREE:MOSS", "Nature", 50), rule("free:rock", "Stone", 10, { enabled: false }), rule("gold", "Shiny", 1)]);
     expect(rows.map((r) => [r.name, r.mappedTo, r.isTrait])).toEqual([
       ["rock", null, false],
       ["moss", "Nature", false],
+      ["gold", null, false], // a bare pattern never matched in the engine: not counted as mapping it
       ["hero-prop", null, true],
     ]);
+  });
+
+  it("an exact-tag rule is written with the tag's namespace, as the engine stores the tag", () => {
+    const known = [tag("rock", 3), tag("metal", 1, { namespace: "material" })];
+    expect(rulePattern("exact_tag", " rock ", known)).toBe("free:rock");
+    expect(rulePattern("exact_tag", "metal", known)).toBe("material:metal");
+    expect(rulePattern("exact_tag", "unknown", known)).toBe("free:unknown");
+    expect(rulePattern("exact_tag", "mood:dark", known)).toBe("mood:dark");
+    expect(rulePattern("alias", "rock", known)).toBe("rock");
+    expect(rulePattern("glob_path", "Assets/*", known)).toBe("Assets/*");
   });
 
   it("draws the category tree in path order with depths and rule counts", () => {

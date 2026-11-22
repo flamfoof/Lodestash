@@ -161,6 +161,20 @@ function respond(req: Sent): Reply | undefined {
     server.jobs = { active: [{ job_id: "s1", kind: "sync", label: "Sync a pack", origin: "user", state: "running", done: 0, total: 0, cancellable: true }], recent: [] };
     return { status: 202, json: { job_id: "s1", kind: "sync", state: "running", progress: 0, summary: "Sync a pack" } };
   }
+  if (/^\/v1\/packages\/\d+\/entries$/.test(path))
+    return {
+      json: {
+        package_id: 1,
+        total: 3,
+        entries: [
+          { guid: "g1", pathname: "Assets/Forest/Beaver_LowPoly.fbx", size_bytes: 4300000, extracted: true, asset_id: 1 },
+          { guid: "g2", pathname: "Assets/Forest/Fern_Cluster_01.fbx", size_bytes: 940000, extracted: false, asset_id: 7 },
+          { guid: "g3", pathname: "Assets/Forest/Rocks/Rock_Mossy_03.fbx", size_bytes: 1900000, extracted: false, asset_id: 2 },
+        ],
+      },
+      gen,
+    };
+  if (/^\/v1\/packages\/\d+\/extract$/.test(path)) return { status: 202, json: { job_id: "e1", kind: "unpack", state: "queued", progress: 0, summary: "Extract 1 entry" } };
   if (path === "/v1/jobs/s1") return { json: { job_id: "s1", kind: "sync", state: "done", progress: 1, summary: "Sync a pack", result: { entries: 3, added: 1, gone: 1 } } };
   if (/^\/v1\/packages\/\d+\/tree$/.test(path)) return { json: { folders: [{ path: "Models", name: "Models", depth: 1, direct: 2, recursive: 3, has_children: true }, { path: "Models/Rocks", name: "Rocks", depth: 2, direct: 1, recursive: 1, has_children: false }] }, gen };
   const mark = /^\/v1\/packages\/(\d+)\/(pinned|keep-cached)$/.exec(path);
@@ -789,6 +803,32 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     await flush();
     expect(net.to("/v1/jobs/s1")).toHaveLength(1);
     expect(toasts()).toContain("Synced Forest Pack: 3 entries · 1 new · 1 no longer in the archive — kept, nothing removed");
+  });
+
+  it("Open → is the pack's browser: its entries by folder; Extract selected pulls only the ticked ones; Browse in Library → leaves for the Library", async () => {
+    server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true } : p));
+    await ready();
+    nav("Unity Assets").click();
+    flushSync();
+    await flush();
+    document.querySelector<HTMLButtonElement>('button[aria-label="Open Forest Pack"]')!.click();
+    await flush();
+    const browser = document.querySelector<HTMLElement>('[data-pack-browser="1"]')!;
+    expect(net.to("/v1/packages/1/entries")).toHaveLength(1);
+    expect([...browser.querySelectorAll("[data-entry-folder]")].map((g) => g.getAttribute("data-entry-folder"))).toEqual(["Assets/Forest", "Assets/Forest/Rocks"]);
+    expect(browser.textContent).toContain("3 entries in the archive · 1 surgically extracted");
+    const extract = browser.querySelector<HTMLButtonElement>("[data-extract-selected]")!;
+    expect(extract.disabled).toBe(true);
+    browser.querySelector<HTMLInputElement>('[data-entry="g2"] input')!.click();
+    flushSync();
+    expect(extract.textContent).toContain("(1)");
+    extract.click();
+    await flush();
+    expect(net.to("/v1/packages/1/extract").map((s) => s.body)).toEqual([{ guids: ["g2"] }]);
+    expect(toasts()).toContain("Extracting 1 file from Forest Pack — the archive is only read; the tray follows it");
+    [...browser.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Browse in Library"))!.click();
+    await flush();
+    expect(document.querySelector('[data-screen="library"]')).not.toBeNull();
   });
 
   it("a cancelled folder dialog starts nothing; a refused one says why", async () => {

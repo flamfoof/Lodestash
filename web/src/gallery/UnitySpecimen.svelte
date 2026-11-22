@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { DiscoveredPackage } from "../api/generated";
+  import type { DiscoveredPackage, PackageRow, PackEntry } from "../api/generated";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
   import { LIBRARIES, UNITY_ROWS, shellData } from "../fixtures/library";
@@ -21,6 +21,13 @@
   ];
   let discovered = $state<{ folder: string; found: DiscoveredPackage[] } | null>(null);
   let said = $state<string | null>(null);
+  /** Open →: the pack browser over a made-up archive listing. */
+  let open = $state<PackageRow | null>(null);
+  const entries: PackEntry[] = [
+    { guid: "0a1b", pathname: "Assets/PolygonCity/Models/Buildings/SM_Bld_Tavern_01.fbx", size_bytes: 2_411_724, extracted: true, asset_id: 5 },
+    { guid: "0a1c", pathname: "Assets/PolygonCity/Models/Buildings/SM_Bld_Shop_02.fbx", size_bytes: 1_843_200, extracted: false },
+    { guid: "0a1d", pathname: "Assets/PolygonCity/Textures/PolygonCity_Texture_01.png", size_bytes: 4_194_304, extracted: false },
+  ];
 </script>
 
 <Shell data={shell}>
@@ -30,7 +37,11 @@
     {caches}
     {discovered}
     onadd={() => (discovered = { folder: "D:/Packs", found })}
-    onopen={(pack) => (said = `Open · ${pack.name}`)}
+    browsing={open ? { pack: open, entries: { package_id: open.id, total: entries.length, entries }, error: null, busy: false } : null}
+    onopen={(pack) => (open = pack)}
+    onclosepack={() => (open = null)}
+    onlibrary={(pack) => (said = `Browse in Library · ${pack.name}`)}
+    onextract={(_pack, guids) => (said = `Extract · ${guids.length} entries`)}
     onsynccache={() => (said = "Sync cache")}
     oncheck={() => (said = "Check again")}
     onimport={(_folder, packs) => {

@@ -610,23 +610,29 @@ count and its size, **◉ Stats** and **Browse →** (the Library on that pack).
 is gone says *archive missing* and offers **Retarget…** on its line (§15); one never unpacked whose
 archive is there offers **Extract** (`unpack_package`, a job in the tray). **◉ Stats** opens §15's
 modal: the four tiles, CONTENTS, the pack's folders (`package_tree`, collapsible), and the **Add to
-Library** (`pinned`) and **Keep cached** switches. Not built: the tick boxes and the **▶ Extract
-selected (N)** queue, TAGS IN THIS PACK and HEAVIEST IN PACK in the modal, and the licence /
-exported meta line — the engine answers all three since 2026-11-21 (`package_details`; `license`
-and `version` on the `package_overview` row), the screen does not draw them yet.
+Library** (`pinned`) and **Keep cached** switches; since 2026-11-22 ([P7 Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md))
+also its meta line (`publisher · licence · N exported to <project>`), TAGS IN THIS PACK and
+HEAVIEST IN PACK, from `package_details`. Not built: the tick boxes and the **▶ Extract
+selected (N)** queue.
 
 **Unity Assets** (v2 web UI, 2026-11-21 — same plan): a card per pack added to the library
-(`pinned`) — mark, name, publisher, what it mostly holds, its archive's path, `N assets · size` —
-with **Open →** (the Library on that pack) and **↻ Sync** (`sync_package {package_id}`, a job: the
-pack's archive re-read — read only — its new entries minted, nothing removed; ENGINE-API §2). **＋ Add Unity packages…** is `pick_folder` → `discover_packages` (a job in the
+(`pinned`) — mark, name, `publisher · v<version>` (the publisher alone when the pack states no
+version), what it mostly holds, its archive's path, `N assets · size` — with **Open →** (the pack
+browser, below) and **↻ Sync** (`sync_package {package_id}`, a job: the pack's archive re-read —
+read only — its new entries minted, nothing removed; ENGINE-API §2; when the job is done a toast
+says `N entries · N new`, and apart how many entries the archive no longer has — kept). **＋ Add Unity packages…** is `pick_folder` → `discover_packages` (a job in the
 tray) → `discovered_packages`, listed with a tick per pack — one already in the catalog unticked,
 saying so — and **Add** is `import_packages`. Under the cards, ASSET STORE CACHE: the caches found
 that are not a library yet (**Use as a library** → `add_source`), **↻ Sync cache**
 (`sync_unity_cache`) and each cache library's state with **Check again**
-(`refresh_source_health`). Not built: the in-screen pack browser (folder tree, surgical
-extraction) — **Open →** goes to the Library instead. The engine has its operations since
-2026-11-21: `package_entries` (a pack's entries by folder) and `extract_package_entries` (chosen
-entries into the workspace, as a job; the archive only read).
+(`refresh_source_health`). **The pack browser** (2026-11-22, plan P7 Screens D), behind **Open →**,
+in the screen: the pack's head (**← Libraries**, its mark, name, line and path, `N assets · indexed
+in place`, **↻ Sync**, **Browse in Library →**), then its archive's entries (`package_entries`)
+under their folders, a tick per entry, `extracted` on those already in the workspace, and **▶
+Extract selected (N)** — `extract_package_entries`, a job; the archive is only read and the pack is
+not marked unpacked. A pack whose entries were never recorded says **↻ Sync** records them. Not
+built (DEVIATIONS: the prototype's browse view): a collapsible folder tree, the preview pane and
+**⇢ Add to project** from it — an entry's bytes have no preview operation before extraction.
 
 ---
 
@@ -813,7 +819,10 @@ tags → categories tree, rules between") and the §4 workflow (tab stubbed unti
 - **Footer bar — apply pipeline**: **Preview** runs a dry-run (*"would assign 1,204 assets · 37
   conflicts · 12 pinned overrides untouched"*) with a diff list (asset, old → new category, winning
   rule); **Apply** materializes `asset_category` rows (`assigned_by='rule'`), bumps
-  `taxonomy.version`, toasts. Conflicts resolve by priority then confidence; **pinned (manual)
+  `taxonomy.version`, toasts what the run did (`MappingApplied`: assigned · hand-set kept ·
+  unmatched, and apart the rules this build skips — `regex`, `embedding_knn`). An `exact_tag`
+  rule's pattern is the tag as the catalog stores it, `<namespace>:<value>` (`free:rock`); the
+  rule form adds the namespace of the tag in use by that name (`free` when none is). Conflicts resolve by priority then confidence; **pinned (manual)
   assignments always survive re-runs** and show a small lock glyph wherever they render.
 - **Manual assignment** happens in the asset **inspector** (§13): a CATEGORY row under TRAITS —
   current category chip(s) + a picker; manual picks write `assigned_by='manual', is_pinned=1`.
@@ -1230,9 +1239,10 @@ updating a pack legitimately reshuffles GUIDs, so a poor match is shown and the 
 *(Shipped: tiles, CONTENTS, HEAVIEST, footer — opened by a plain **Stats** button on the Packages
 and Unity Assets
 pack rows, for packs whose assets are in the library. Triangles show `—` when nothing in the pack
-has been measured yet (DATA-MODEL §14: unknown, not zero). Not yet: the license/exported meta line
-(needs the license harvest + `import_record` join) and TAGS, which shows the empty state above
-until P4 tagging. The spec's ◉ prefix is dropped for now: the bundled text fonts have no glyph
+has been measured yet (DATA-MODEL §14: unknown, not zero). The licence / exported meta line and
+TAGS IN THIS PACK are drawn since 2026-11-22 from `package_details` (v2 web UI, plan P7 Screens D);
+a chip opens the Library on the pack filtered to that tag, a HEAVIEST row on the pack searched to
+the asset with it selected. The spec's ◉ prefix is dropped for now: the bundled text fonts have no glyph
 for it and it renders as tofu — it returns with the icon sprite, DESIGN-GUIDELINES §5.)*
 
 > **The tofu premise was wrong** (measured 2026-08-29 — see
