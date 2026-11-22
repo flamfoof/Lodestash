@@ -556,6 +556,49 @@ const MIGRATIONS: &[(u32, &str)] = &[
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
 pub const SCHEMA_VERSION: u32 = 39;
 
+/// Columns a catalog at or past a version must have, as `(version, table, column, definition)`,
+/// the definition exactly as that version's step declares it. `user_version` alone cannot prove a
+/// step ran: the `exact_tag` step was briefly numbered 39 before it became M38, so a catalog that
+/// reached v39 under that build never ran this build's M39. A writing open adds what is missing
+/// ([`Catalog::repair_missing_columns`]); a reader refuses ([`CoreError::SchemaIncomplete`]).
+/// Only a step that adds nullable columns belongs here — re-adding one changes no row.
+const EXPECTED_COLUMNS: &[(u32, &str, &str, &str)] = &[
+    (39, "asset", "bone_count", "INTEGER"),
+    (
+        39,
+        "asset",
+        "color_space",
+        "TEXT CHECK (color_space IN ('srgb', 'linear'))",
+    ),
+];
+
+/// The [`EXPECTED_COLUMNS`] entries the catalog on `conn` should have, by its version, and lacks.
+fn missing_columns(
+    conn: &Connection,
+) -> Result<Vec<&'static (u32, &'static str, &'static str, &'static str)>> {
+    let version: u32 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|e| CoreError::Catalog(format!("user_version query: {e}")))?;
+    let mut missing = Vec::new();
+    for expected in EXPECTED_COLUMNS {
+        let &(since, table, column, _) = expected;
+        if since > version {
+            continue;
+        }
+        let present: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+                params![table, column],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("schema check {table}.{column}: {e}")))?;
+        if !present {
+            missing.push(expected);
+        }
+    }
+    Ok(missing)
+}
+
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
 
@@ -764,7 +807,38 @@ impl Catalog {
     }
 
     fn apply_migrations(&mut self) -> Result<()> {
-        self.apply_migrations_up_to(u32::MAX)
+        self.apply_migrations_up_to(u32::MAX)?;
+        self.repair_missing_columns()
+    }
+
+    /// Add any [`EXPECTED_COLUMNS`] entry a catalog at or past its version lacks (DATA-MODEL §13
+    /// "Lifecycle"). The version says the step ran; the columns say whether it was **this**
+    /// build's step — a catalog that reached v39 under the build that numbered the `exact_tag`
+    /// step 39 skipped both M38 and the bones-and-colour-space M39. Each fix only adds a nullable
+    /// column, so no row changes and nothing needs a backup; a catalog that needs none takes no
+    /// write lock. Under the write lock the check runs again, as a migration step's does.
+    fn repair_missing_columns(&mut self) -> Result<()> {
+        if missing_columns(&self.conn)?.is_empty() {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| CoreError::Catalog(format!("schema repair begin: {e}")))?;
+        for &(version, table, column, definition) in missing_columns(&tx)? {
+            tracing::warn!(
+                version,
+                table,
+                column,
+                "the catalog's version says this column exists and it does not — adding it"
+            );
+            tx.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} {definition};"
+            ))
+            .map_err(|e| CoreError::Catalog(format!("schema repair {table}.{column}: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("schema repair commit: {e}")))
     }
 
     /// Run pending migrations up to and including `max_version` (tests use this to

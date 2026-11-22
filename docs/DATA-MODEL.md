@@ -1203,8 +1203,16 @@ transaction, in order, on open.
   two processes opening one file apply every step once; the loser of the race skips the steps the
   winner applied. A failing step rolls back alone and the open fails, leaving the catalog at the
   last good version with its backup beside it.
+- `user_version` alone does not prove a step ran: the `exact_tag` step was briefly numbered 39
+  before it became M38, so a catalog that reached v39 under that build has neither M38 nor this
+  build's M39. After migrating, `open` checks the columns a version promises (`EXPECTED_COLUMNS`
+  in `catalog/mod.rs` — M39's `bone_count` and `color_space`) with `pragma_table_info` and adds
+  any that are missing exactly as the step declares them, under the write lock. Only nullable
+  columns are listed, so the repair changes no row and takes no backup; the rows it leaves behind
+  are still behind `METRICS_VERSION` and are re-measured as M39 describes.
 - `open_reader` never migrates: it refuses an older catalog (`SchemaTooOld`, "open the Lodestash
-  app once") and a newer one (`SchemaTooNew`).
+  app once"), a newer one (`SchemaTooNew`), and one whose version promises columns it lacks
+  (`SchemaIncomplete`, "open the Lodestash app once to repair it").
 
 Shipped so far:
 

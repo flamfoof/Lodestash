@@ -740,6 +740,94 @@ fn m39_adds_bones_and_color_space_and_queues_only_what_they_apply_to() {
         .is_err());
 }
 
+/// The renumber hazard (review-fixes-1 #3): a build briefly numbered the `exact_tag` step 39, so
+/// a catalog it opened sits at v39 with that step run and neither M38 nor this build's M39 — no
+/// `bone_count`, no `color_space`. A reader refuses it with what to do; the writing open adds the
+/// two columns as M39 declares them, keeps every row, and the catalog then reads and writes them.
+#[test]
+fn a_catalog_at_v39_without_m39s_columns_is_repaired_on_open() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    // What the old build left: M1–M37, then its "39" — the exact_tag step.
+    file_catalog_at(&db, 37);
+    {
+        let conn = Connection::open(&db).expect("raw");
+        conn.execute_batch(MIGRATION_38_EXACT_TAG_NAMESPACES)
+            .expect("the old build's step 39");
+        conn.execute_batch("PRAGMA user_version = 39;")
+            .expect("its version");
+    }
+    let columns = |path: &Path| -> Vec<(String, String)> {
+        let conn = Connection::open(path).expect("raw");
+        let mut stmt = conn
+            .prepare(
+                "SELECT name, type FROM pragma_table_info('asset')
+                  WHERE name IN ('bone_count', 'color_space') ORDER BY name",
+            )
+            .expect("prep");
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .expect("cols")
+            .map(|r| r.expect("col"))
+            .collect()
+    };
+    assert!(
+        columns(&db).is_empty(),
+        "the fixture already has the columns"
+    );
+
+    let err = Catalog::open_reader(&db)
+        .err()
+        .expect("a reader must refuse a catalog missing columns");
+    assert!(
+        matches!(err, CoreError::SchemaIncomplete { version: 39, .. }),
+        "{err}"
+    );
+    assert!(
+        err.to_string()
+            .contains("asset.bone_count, asset.color_space"),
+        "the refusal names what is missing: {err}"
+    );
+
+    let c = Catalog::open(&db).expect("the writing open repairs it");
+    assert_eq!(c.schema_version().expect("version"), 39);
+    assert_eq!(
+        columns(&db),
+        [
+            ("bone_count".to_string(), "INTEGER".to_string()),
+            ("color_space".to_string(), "TEXT".to_string())
+        ]
+    );
+    let fresh = dir.path().join("fresh.db");
+    drop(Catalog::open(&fresh).expect("fresh"));
+    assert_eq!(
+        columns(&db),
+        columns(&fresh),
+        "repaired as M39 declares them"
+    );
+    assert_eq!(
+        c.source_roots().expect("sources"),
+        ["C:/lib"],
+        "every row is kept"
+    );
+    let table_sql: String = c
+        .conn
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'asset'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("asset sql");
+    assert!(
+        table_sql.contains("CHECK (color_space IN ('srgb', 'linear'))"),
+        "the CHECK came back with the column: {table_sql}"
+    );
+    // Opening again finds nothing to repair.
+    drop(c);
+    drop(Catalog::open(&db).expect("reopen"));
+    assert_eq!(backups(&db), Vec::<u32>::new(), "a repair takes no backup");
+    Catalog::open_reader(&db).expect("a repaired catalog reads");
+}
+
 /// M36 adds the duplicate-dismissal table and changes no row: a catalog at M35 keeps its assets,
 /// is backed up first, has no dismissal, and can record one.
 #[test]

@@ -58,6 +58,14 @@ pub enum CoreError {
          app once to upgrade it"
     )]
     SchemaTooOld { found: u32, supported: u32 },
+
+    /// The catalog's version says a step ran whose columns are not there (a step renumbered
+    /// after a build ran it), and this connection may not repair it (a reader).
+    #[error(
+        "the catalog says schema v{version} but lacks {missing} — open the Lodestash app once to \
+         repair it"
+    )]
+    SchemaIncomplete { version: u32, missing: String },
 }
 
 /// What a caller does about an error — the part of it an adapter maps to a status code.
@@ -78,9 +86,10 @@ impl CoreError {
             Self::NotFound(_) => ErrorKind::NotFound,
             Self::Invalid(_) => ErrorKind::Invalid,
             Self::Conflict(_) | Self::RevisionConflict { .. } => ErrorKind::Conflict,
-            Self::SchemaTooNew { .. } | Self::SchemaTooOld { .. } | Self::Io(_) => {
-                ErrorKind::Unavailable
-            }
+            Self::SchemaTooNew { .. }
+            | Self::SchemaTooOld { .. }
+            | Self::SchemaIncomplete { .. }
+            | Self::Io(_) => ErrorKind::Unavailable,
             Self::Db(e) if is_busy(e) => ErrorKind::Unavailable,
             Self::Catalog(_) | Self::Db(_) | Self::Json(_) => ErrorKind::Internal,
         }

@@ -293,6 +293,17 @@ impl Catalog {
                 supported: SCHEMA_VERSION,
             });
         }
+        let missing = missing_columns(&catalog.conn)?;
+        if !missing.is_empty() {
+            return Err(CoreError::SchemaIncomplete {
+                version: found,
+                missing: missing
+                    .iter()
+                    .map(|(_, table, column, _)| format!("{table}.{column}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            });
+        }
         Ok(CatalogReader(catalog))
     }
 }
