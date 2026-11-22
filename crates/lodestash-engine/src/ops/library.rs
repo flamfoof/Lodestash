@@ -12,7 +12,7 @@ use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError};
 
 use super::{core_err, invalid, refusal};
-use crate::read_model::{GridItem, Library, LibraryQuery, LibrarySort, SortPosition};
+use crate::read_model::{GridItem, Library, LibraryQuery, LibrarySort, ListingScope, SortPosition};
 use crate::types::{ContentFilter, TriBucket};
 use crate::writer::{Op, WriteResult};
 use crate::Engine;
@@ -126,11 +126,98 @@ fn decode_cursor(cursor: &str, sig: &str) -> Result<SortPosition, ApiError> {
 
 /// The thumbnail URL a card draws, or `None` when it draws something else.
 pub(super) fn preview_url(item: &GridItem) -> Option<String> {
-    match item.media_type.as_str() {
+    preview_url_of(item.asset_id, &item.media_type, item.has_preview)
+}
+
+fn preview_url_of(id: i64, media_type: &str, has_preview: bool) -> Option<String> {
+    match media_type {
         "audio" | "font" => None,
-        "model_3d" if !item.has_preview => None,
-        _ => Some(format!("/v1/assets/{}/thumb", item.asset_id)),
+        "model_3d" if !has_preview => None,
+        _ => Some(format!("/v1/assets/{id}/thumb")),
     }
+}
+
+/// What a summary draws from the asset's library row, beyond the catalog's own summary row.
+#[derive(Debug, Clone)]
+struct Drawn {
+    media_type: String,
+    has_preview: bool,
+    favorite: bool,
+    trashed: bool,
+    in_pack: bool,
+    /// Its bytes on this machine, when it has its own (`delete_blocked`).
+    path: Option<PathBuf>,
+}
+
+/// The library rows a set of summaries is drawn from, and the staging tray's live members.
+pub(super) struct Facts {
+    rows: HashMap<i64, Drawn>,
+    staged: HashSet<i64>,
+}
+
+impl Facts {
+    /// From the snapshot (the read model's reads not yet on SQL).
+    pub(super) fn of_library(lib: &Library, ids: &[i64]) -> Facts {
+        Facts {
+            rows: ids
+                .iter()
+                .filter_map(|&id| {
+                    let (item, trashed) = lib.item(id)?;
+                    Some((
+                        id,
+                        Drawn {
+                            media_type: item.media_type.clone(),
+                            has_preview: item.has_preview,
+                            favorite: item.favorite,
+                            trashed,
+                            in_pack: item.in_pack,
+                            path: lib.asset_path(id).map(Path::to_path_buf),
+                        },
+                    ))
+                })
+                .collect(),
+            staged: lib.staged_ids().into_iter().collect(),
+        }
+    }
+
+    /// From the catalog (`read_sql`).
+    pub(super) fn of_catalog(
+        cat: &CatalogReader,
+        ids: &[i64],
+        workspace: &Path,
+    ) -> Result<Facts, ApiError> {
+        let rows = crate::read_sql::rows(cat, ids, Some(workspace)).map_err(core_err)?;
+        Ok(Facts {
+            rows: rows
+                .into_iter()
+                .map(|(id, r)| {
+                    let in_pack = r.in_pack();
+                    (
+                        id,
+                        Drawn {
+                            media_type: r.facts.media_type,
+                            has_preview: r.facts.has_preview,
+                            favorite: r.facts.favorite,
+                            trashed: r.facts.trashed,
+                            in_pack,
+                            path: r.path,
+                        },
+                    )
+                })
+                .collect(),
+            staged: cat
+                .staged_library_ids()
+                .map_err(core_err)?
+                .into_iter()
+                .collect(),
+        })
+    }
+}
+
+/// A `query_assets` request, checked: the parts both read paths take.
+struct Parsed {
+    query: LibraryQuery,
+    sig: String,
 }
 
 /// What a summary carries from outside the asset's own row.
@@ -158,7 +245,7 @@ impl Engine {
     /// Summaries for `ids` (in that order), as the UI draws them.
     pub(super) fn ui_summaries(
         &self,
-        lib: &Library,
+        facts: &Facts,
         cat: &CatalogReader,
         ids: &[i64],
     ) -> Result<Vec<AssetSummary>, ApiError> {
@@ -171,7 +258,6 @@ impl Engine {
             .collect();
         let mut imports = cat.import_records_for(ids).map_err(core_err)?;
         let mut failed = cat.failed_stages_for(ids).map_err(core_err)?;
-        let staged: HashSet<i64> = lib.staged_ids().into_iter().collect();
         rows.iter()
             .map(|row| {
                 let tags = cat
@@ -188,13 +274,13 @@ impl Engine {
                     })
                     .collect();
                 Ok(self.ui_summary(
-                    lib,
+                    facts,
                     row,
                     tags,
                     &publishers,
                     Beside {
                         imports: imports.remove(&row.id).unwrap_or_default(),
-                        staged: staged.contains(&row.id),
+                        staged: facts.staged.contains(&row.id),
                         failed_stages: failed.remove(&row.id).unwrap_or_default(),
                     },
                 ))
@@ -204,7 +290,7 @@ impl Engine {
 
     fn ui_summary(
         &self,
-        lib: &Library,
+        facts: &Facts,
         row: &AssetSummaryRow,
         tags: Vec<AssetTag>,
         publishers: &HashMap<i64, Option<String>>,
@@ -215,7 +301,7 @@ impl Engine {
             staged,
             failed_stages,
         } = beside;
-        let item = lib.item(row.id);
+        let item = facts.rows.get(&row.id);
         AssetSummary {
             id: row.id,
             uuid: row.uuid.clone(),
@@ -229,7 +315,7 @@ impl Engine {
                 publisher: publishers.get(&id).cloned().flatten(),
             }),
             tags,
-            preview_url: item.and_then(|(i, _)| preview_url(i)),
+            preview_url: item.and_then(|d| preview_url_of(row.id, &d.media_type, d.has_preview)),
             file_url: format!("/v1/assets/{}/file", row.id),
             source_id: row.source_id,
             package_id: row.package_id,
@@ -244,7 +330,7 @@ impl Engine {
                 channels: row.facts.channels,
                 pixel_format: row.facts.pixel_format.clone(),
             },
-            favorite: item.is_some_and(|(i, _)| i.favorite),
+            favorite: item.is_some_and(|d| d.favorite),
             staged,
             imported_in: imports
                 .into_iter()
@@ -254,9 +340,9 @@ impl Engine {
                     changed_since: r.changed_since,
                 })
                 .collect(),
-            trashed: item.is_some_and(|(_, trashed)| trashed),
-            in_pack: item.is_some_and(|(i, _)| i.in_pack),
-            delete_blocked: self.delete_blocked(lib, row.id),
+            trashed: item.is_some_and(|d| d.trashed),
+            in_pack: item.is_some_and(|d| d.in_pack),
+            delete_blocked: self.delete_blocked(item.and_then(|d| d.path.as_deref())),
             failed_stages,
         }
     }
@@ -264,15 +350,13 @@ impl Engine {
     /// Why Delete would refuse `id` before it looks at the disk: the asset has no file of its
     /// own — it is inside an archive, or it is a pack's extracted copy in the workspace. The
     /// writer's fence (`writer::deletable`) says the same sentence and decides.
-    fn delete_blocked(&self, lib: &Library, id: i64) -> Option<String> {
-        let own_file = lib
-            .asset_path(id)
-            .is_some_and(|p| !p.starts_with(&self.config().workspace_dir));
+    fn delete_blocked(&self, path: Option<&Path>) -> Option<String> {
+        let own_file = path.is_some_and(|p| !p.starts_with(&self.config().workspace_dir));
         (!own_file).then(|| crate::writer::IN_PACKAGE.to_string())
     }
 
-    /// `query_assets`.
-    pub(crate) fn library_query(&self, args: QueryAssetsArgs) -> Result<AssetPage, ApiError> {
+    /// A `query_assets` request, checked — what both read paths take.
+    fn parse_query(&self, args: &QueryAssetsArgs) -> Result<Parsed, ApiError> {
         let sort = match args.sort.as_deref() {
             None => LibrarySort::Default,
             Some(s) => LibrarySort::parse(s).ok_or_else(|| {
@@ -324,14 +408,65 @@ impl Engine {
             .collect(),
             ..Default::default()
         };
-        let sig = signature(&args);
+        let sig = signature(args);
         let after = args
             .cursor
             .as_deref()
             .map(|c| decode_cursor(c, &sig))
             .transpose()?;
+        let query = LibraryQuery {
+            text: args.text.clone().unwrap_or_default(),
+            ai,
+            media_types,
+            statuses: statuses(args.statuses.as_deref().unwrap_or_default())?,
+            source_ids: args.library_ids.clone().unwrap_or_default(),
+            only: None,
+            scope: ListingScope {
+                package_id: args.package_id,
+                collection_id: args.collection_id,
+                failed: args.failed == Some(true),
+            },
+            filter,
+            favorites_only: args.favorites.unwrap_or(false),
+            trashed_only: args.trash.unwrap_or(false),
+            sort,
+            after,
+            limit,
+        };
+        Ok(Parsed { query, sig })
+    }
+
+    /// `query_assets`, answered by SQL against the catalog (`read_sql`): no snapshot is read, so a
+    /// write costs the next page nothing. The page's keys and the summaries drawn for them come
+    /// from one read transaction.
+    pub(crate) fn library_query(&self, args: QueryAssetsArgs) -> Result<AssetPage, ApiError> {
+        let Parsed { query, sig } = self.parse_query(&args)?;
+        let tiers = self.config_store().read(|c| c.size_tiers.normalized());
+        let workspace = self.config().workspace_dir.clone();
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let page = crate::read_sql::query(cat, &query, &tiers).map_err(core_err)?;
+                let facts = Facts::of_catalog(cat, &page.ids, &workspace)?;
+                Ok(AssetPage {
+                    assets: self.ui_summaries(&facts, cat, &page.ids)?,
+                    total: page.total,
+                    next_cursor: page.next.map(|at| encode_cursor(&at, &sig)),
+                })
+            })
+            .map_err(core_err)?
+        })
+    }
+
+    /// `query_assets` as the snapshot answered it — kept as the oracle the SQL path is held to
+    /// (`tests_read_sql.rs`) until the snapshot itself goes.
+    #[cfg(test)]
+    pub(crate) fn library_query_snapshot(
+        &self,
+        args: QueryAssetsArgs,
+    ) -> Result<AssetPage, ApiError> {
+        let Parsed { mut query, sig } = self.parse_query(&args)?;
         // A package's or a collection's members, from the catalog.
-        let only = self.with_reader(|cat| {
+        query.only = self.with_reader(|cat| {
             let mut only: Option<HashSet<i64>> = None;
             let mut narrow = |set: HashSet<i64>| {
                 only = Some(match only.take() {
@@ -368,24 +503,11 @@ impl Engine {
             }
             Ok(only)
         })?;
-        let q = LibraryQuery {
-            text: args.text.clone().unwrap_or_default(),
-            ai,
-            media_types,
-            statuses: statuses(args.statuses.as_deref().unwrap_or_default())?,
-            source_ids: args.library_ids.clone().unwrap_or_default(),
-            only,
-            filter,
-            favorites_only: args.favorites.unwrap_or(false),
-            trashed_only: args.trash.unwrap_or(false),
-            sort,
-            after,
-            limit,
-        };
         let lib = self.read().map_err(read_err)?;
-        let page = lib.query(&q);
+        let page = lib.query(&query);
         let ids: Vec<i64> = page.items.iter().map(|i| i.asset_id).collect();
-        let assets = self.with_reader(|cat| self.ui_summaries(&lib, cat, &ids))?;
+        let assets =
+            self.with_reader(|cat| self.ui_summaries(&Facts::of_library(&lib, &ids), cat, &ids))?;
         Ok(AssetPage {
             assets,
             total: page.total,
@@ -393,21 +515,46 @@ impl Engine {
         })
     }
 
-    /// `library_counts`.
+    /// `library_counts`, answered by SQL against the catalog (`read_sql::counts`).
     pub(crate) fn counts(&self) -> Result<LibraryCounts, ApiError> {
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let c = crate::read_sql::counts(cat).map_err(core_err)?;
+                Ok(LibraryCounts {
+                    tags: tag_counts(cat)?,
+                    total: c.total,
+                    unidentified: c.unidentified,
+                    identified: c.identified,
+                    confirmed: c.confirmed,
+                    favorites: c.favorites,
+                    trashed: c.trashed,
+                    staged: cat.staged_library_ids().map_err(core_err)?.len(),
+                    in_pack: c.in_pack,
+                    duplicate_groups: c.duplicate_groups,
+                    tabs: c
+                        .tabs
+                        .into_iter()
+                        .map(|(key, count)| KeyCount { key, count })
+                        .collect(),
+                    media_types: c
+                        .media_types
+                        .into_iter()
+                        .map(|(key, count)| KeyCount { key, count })
+                        .collect(),
+                    libraries: library_counts_of(cat.source_infos().map_err(core_err)?),
+                })
+            })
+            .map_err(core_err)?
+        })
+    }
+
+    /// `library_counts` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn counts_snapshot(&self) -> Result<LibraryCounts, ApiError> {
         let lib = self.read().map_err(read_err)?;
         let s = lib.status();
-        // One entry per value, most used first: the facet filters by value (`query_assets.tags`).
-        let mut tags: Vec<KeyCount> = Vec::new();
-        for (_, value, count) in self.with_reader(|cat| cat.tag_usage(500).map_err(core_err))? {
-            let count = count.max(0) as usize;
-            match tags.iter_mut().find(|t| t.key == value) {
-                Some(seen) => seen.count = seen.count.max(count),
-                None => tags.push(KeyCount { key: value, count }),
-            }
-        }
         Ok(LibraryCounts {
-            tags,
+            tags: self.with_reader(tag_counts)?,
             total: s.total_assets,
             unidentified: s.unidentified,
             identified: s.identified,
@@ -461,7 +608,7 @@ impl Engine {
         };
         self.with_reader(|cat| {
             let summary = self
-                .ui_summaries(&lib, cat, &[id])?
+                .ui_summaries(&Facts::of_library(&lib, &[id]), cat, &[id])?
                 .into_iter()
                 .next()
                 .ok_or_else(no_such_asset)?;
@@ -542,7 +689,7 @@ impl Engine {
             }
             Ok(StagingTray {
                 project,
-                assets: self.ui_summaries(&lib, cat, &ids)?,
+                assets: self.ui_summaries(&Facts::of_library(&lib, &ids), cat, &ids)?,
                 closure: Closure {
                     files: files.len(),
                     missing,
@@ -553,25 +700,19 @@ impl Engine {
 
     /// The asset's own file, readable now: on disk, or an in-pack payload pulled into the cache.
     fn readable_file(&self, id: i64) -> Result<PathBuf, ApiError> {
-        let (path, job, cache, known) = {
-            let lib = self.read().map_err(read_err)?;
-            (
-                lib.asset_path(id).map(Path::to_path_buf),
-                lib.thumb_job(id),
-                lib.thumb_cache_dir().map(Path::to_path_buf),
-                lib.knows(id),
-            )
-        };
-        if !known {
+        let found = self.library_row(id, |cat, row, ws| {
+            crate::read_sql::thumb_job(cat, row, Some(ws)).map_err(core_err)
+        })?;
+        let Some((row, job)) = found else {
             return Err(no_such_asset());
-        }
-        if let Some(p) = path.filter(|p| p.is_file()) {
+        };
+        if let Some(p) = row.path.filter(|p| p.is_file()) {
             return Ok(p);
         }
-        job.as_ref()
-            .zip(cache.as_ref())
-            .filter(|(j, _)| j.in_pack.is_some())
-            .and_then(|(j, c)| crate::media::in_pack_scratch(j, c))
+        let cache = self.config().cache_dir.clone();
+        Some(&job)
+            .filter(|j| j.in_pack.is_some())
+            .and_then(|j| crate::media::in_pack_scratch(j, &cache))
             .ok_or_else(|| {
                 ApiError::new(
                     "not_local",
@@ -588,15 +729,14 @@ impl Engine {
                 "bars must be between 16 and 2000, not {bars}"
             )));
         }
-        let lib = self.read().map_err(read_err)?;
-        if lib.media_type(args.id) != Some(MediaType::Audio) {
-            return Err(if lib.knows(args.id) {
+        let row = self.library_row(args.id, |_, _, _| Ok(()))?;
+        if row.as_ref().and_then(|(r, _)| r.media_type()) != Some(MediaType::Audio) {
+            return Err(if row.is_some() {
                 ApiError::new(codes::INVALID, "only a sound has a waveform")
             } else {
                 no_such_asset()
             });
         }
-        drop(lib);
         let path = self.readable_file(args.id)?;
         let meta = crate::audio::load_waveform(&path, bars)
             .map_err(|why| refusal(codes::NOT_FOUND, "This sound could not be decoded.", &why))?;
@@ -904,6 +1044,34 @@ impl Engine {
             })
             .map_err(|why| ApiError::new(codes::UNAVAILABLE, why))
     }
+}
+
+/// The tag facet: one entry per value, most used first — the facet filters by value
+/// (`query_assets.tags`).
+fn tag_counts(cat: &CatalogReader) -> Result<Vec<KeyCount>, ApiError> {
+    let mut tags: Vec<KeyCount> = Vec::new();
+    for (_, value, count) in cat.tag_usage(500).map_err(core_err)? {
+        let count = count.max(0) as usize;
+        match tags.iter_mut().find(|t| t.key == value) {
+            Some(seen) => seen.count = seen.count.max(count),
+            None => tags.push(KeyCount { key: value, count }),
+        }
+    }
+    Ok(tags)
+}
+
+/// The libraries facet, by name.
+fn library_counts_of(sources: Vec<lodestash_core::catalog::SourceInfo>) -> Vec<LibraryCount> {
+    sources
+        .into_iter()
+        .map(|src| LibraryCount {
+            id: src.id,
+            name: src.name,
+            kind: src.kind,
+            state: src.state,
+            count: src.asset_count.max(0) as usize,
+        })
+        .collect()
 }
 
 fn project_ref(p: lodestash_core::catalog::ProjectRow) -> ProjectRef {

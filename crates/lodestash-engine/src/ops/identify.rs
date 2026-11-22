@@ -12,7 +12,7 @@ use lodestash_core::catalog::{CatalogReader, StageFailure, StageKey};
 
 use super::{core_err, invalid};
 use crate::jobs::{Job, JobState};
-use crate::read_model::{Library, LibraryQuery, LibrarySort};
+use crate::read_model::{LibraryQuery, LibrarySort};
 use crate::writer::Op;
 use crate::{Engine, Origin};
 
@@ -39,23 +39,26 @@ pub(crate) fn job_status(job: &Job) -> Result<JobStatus, ApiError> {
     })
 }
 
-/// The unidentified live assets of one library (or of all), and how many there are.
-fn backlog(lib: &Library, library_id: Option<i64>, limit: usize) -> (Vec<i64>, usize) {
-    let page = lib.query(&LibraryQuery {
-        text: String::new(),
-        ai: false,
-        media_types: Vec::new(),
-        statuses: vec![AssetStatus::Discovered, AssetStatus::Indexed],
-        source_ids: library_id.into_iter().collect(),
-        only: None,
-        filter: Default::default(),
-        favorites_only: false,
-        trashed_only: false,
-        sort: LibrarySort::Default,
-        after: None,
-        limit,
-    });
-    (page.items.iter().map(|i| i.asset_id).collect(), page.total)
+/// The unidentified live assets of one library (or of all), and how many there are — the
+/// Library's own query (`read_sql`), so a count polled through a pass reads no snapshot.
+fn backlog(
+    cat: &CatalogReader,
+    library_id: Option<i64>,
+    limit: usize,
+) -> Result<(Vec<i64>, usize), ApiError> {
+    let page = crate::read_sql::query(
+        cat,
+        &LibraryQuery {
+            statuses: vec![AssetStatus::Discovered, AssetStatus::Indexed],
+            source_ids: library_id.into_iter().collect(),
+            sort: LibrarySort::Default,
+            limit,
+            ..Default::default()
+        },
+        &Default::default(),
+    )
+    .map_err(core_err)?;
+    Ok((page.ids, page.total))
 }
 
 /// A recorded failure as the wire says it.
@@ -178,17 +181,21 @@ impl Engine {
         let (label, asset_ids) = match library_id {
             None => (WHOLE_BACKLOG.to_string(), None),
             Some(id) => {
-                let lib = self.read().map_err(read_err)?;
-                let name = lib
-                    .status()
-                    .sources
-                    .into_iter()
-                    .find(|s| s.id == id)
-                    .map(|s| s.name)
-                    .ok_or_else(|| {
-                        ApiError::new(codes::NOT_FOUND, format!("no library has id {id}"))
-                    })?;
-                let (ids, _) = backlog(&lib, Some(id), usize::MAX >> 1);
+                let (name, ids) = self.with_library_reader(|cat| {
+                    cat.consistent(|cat| {
+                        let name = cat
+                            .source_infos()
+                            .map_err(core_err)?
+                            .into_iter()
+                            .find(|s| s.id == id)
+                            .map(|s| s.name)
+                            .ok_or_else(|| {
+                                ApiError::new(codes::NOT_FOUND, format!("no library has id {id}"))
+                            })?;
+                        Ok((name, backlog(cat, Some(id), usize::MAX >> 1)?.0))
+                    })
+                    .map_err(core_err)?
+                })?;
                 (format!("Identify {name}"), Some(ids))
             }
         };
@@ -264,17 +271,24 @@ impl Engine {
     /// `identify_progress`.
     pub(crate) fn identify_progress(&self) -> Result<IdentifyProgress, ApiError> {
         use std::sync::atomic::Ordering::Relaxed;
-        let lib = self.read().map_err(read_err)?;
-        let libraries = lib
-            .status()
-            .sources
-            .into_iter()
-            .map(|s| LibraryBacklog {
-                remaining: backlog(&lib, Some(s.id), 1).1,
-                id: s.id,
-                name: s.name,
+        let (libraries, remaining) = self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let libraries = cat
+                    .source_infos()
+                    .map_err(core_err)?
+                    .into_iter()
+                    .map(|s| {
+                        Ok(LibraryBacklog {
+                            remaining: backlog(cat, Some(s.id), 1)?.1,
+                            id: s.id,
+                            name: s.name,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, ApiError>>()?;
+                Ok((libraries, backlog(cat, None, 1)?.1))
             })
-            .collect();
+            .map_err(core_err)?
+        })?;
         let shared = self.identify_shared();
         let p = &shared.progress;
         let (failed_assets, stage_failures) = self.with_reader(failure_counts)?;
@@ -282,7 +296,6 @@ impl Engine {
         let stopped = self
             .with_reader(|cat| cat.stopped_asset_count().map_err(core_err))?
             .max(0) as usize;
-        let remaining = backlog(&lib, None, 1).1;
         let throughput_per_min =
             crate::throughput::lock(&shared.meter).per_minute(std::time::Instant::now());
         Ok(IdentifyProgress {

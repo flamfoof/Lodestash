@@ -180,6 +180,12 @@ same reason: a failed count is not zero.
 A SQL-backed paged/faceted listing replaces the snapshot later (§13); the snapshot's tests are
 its contract.
 
+*As built (P8, 2026-11-22; [plan](../plans/2026-11-22-v2-p8-read-model.md)):* the Library's own
+reads — `query_assets`, `library_counts`, the Identify backlog counts and the byte routes — are
+answered by SQL over one definition of the library's rows, byte-for-byte as the snapshot answered
+them (held to it on the fixture catalog and randomized catalogs). The snapshot answers the rest
+until each moves; then it goes.
+
 ### 4.4 Errors
 
 `EngineError { kind, message, detail }` with `kind ∈ {not_found, invalid, conflict, denied,
@@ -626,7 +632,8 @@ phase 8 and is fixed with the plan — §4.6.)
 *As built (P8 engine half, 2026-11-21; [plan](../plans/2026-11-19-v2-p8-integrity.md)):* B6/R8
 and B9 by per-stage failure state (M34, ADR-0028), B7 by the content stamp, B14 by digest pins on
 every model file — the ONNX Runtime's download is off until its source is decided — and B15 by
-comparing resolved paths. The SQL-backed read model and MCP streamable HTTP are not built.
+comparing resolved paths. MCP streamable HTTP is not built; the SQL-backed read model is in
+progress (§4.3).
 
 ## 13. Phases
 
@@ -656,7 +663,8 @@ it is a schema and UX change of its own); a hosted inference provider.
   modules follow the areas in §4.1 so no file exceeds ~1,000 lines.
 - **Serving the UI over loopback HTTP** adds auth and request checks the Tauri IPC model did not
   need. §6 is the full list; a security review runs on P3.
-- **The snapshot read model** keeps whole-library memory and rebuild cost until P8. At today's
+- **The snapshot read model** keeps whole-library memory and rebuild cost until P8 (measured at
+  100k assets: ~0.4 s and ~97 MB per rebuild — §4.3 *As built*). At today's
   library (~8k assets) this matches current behaviour.
 - **Contract anchors located by text in the prototype** break if the canvas changes copy. The
   extractor fails loudly on a missing anchor; re-import is a deliberate step.

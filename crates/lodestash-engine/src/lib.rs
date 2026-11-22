@@ -22,6 +22,7 @@ pub mod ops;
 pub mod paths;
 pub mod persist;
 pub mod read_model;
+pub mod read_sql;
 pub mod recycle;
 pub mod sandbox;
 pub mod scan;
@@ -41,6 +42,10 @@ pub use lodestash_protocol as protocol;
 pub use tokio::sync::broadcast::error::RecvError as ChangeRecvError;
 pub use writer::{Op, WriteError, WriteResult, WriterHandle};
 
+// The fixture builder (`fixture/catalog.rs`) names this crate as the binary sees it.
+#[cfg(test)]
+extern crate self as lodestash_engine;
+
 #[cfg(test)]
 mod tests_appraise;
 #[cfg(test)]
@@ -53,5 +58,7 @@ mod tests_failures;
 mod tests_identity;
 #[cfg(test)]
 mod tests_pause;
+#[cfg(test)]
+mod tests_read_sql;
 #[cfg(test)]
 mod tests_watch;
