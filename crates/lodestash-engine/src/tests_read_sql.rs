@@ -770,6 +770,13 @@ fn record(
     phase: &str,
     out: &mut std::collections::BTreeMap<String, Value>,
 ) {
+    // While the snapshot exists, each recorded answer is first proven to be its answer.
+    counts_agree(engine, phase);
+    media_agrees(engine, ids);
+    for q in queries {
+        agree(engine, q);
+    }
+    screens_agree(engine, ids, packages, phase);
     let root = root.to_string_lossy().into_owned();
     let mut put = |k: &str, v: Value| {
         out.insert(format!("{phase} · {k}"), normalized(v, &root));
@@ -964,4 +971,14 @@ fn a_synthetic_catalog_answers_as_recorded_1() {
 #[test]
 fn a_synthetic_catalog_answers_as_recorded_2() {
     synthetic_answers(2);
+}
+
+#[test]
+fn a_synthetic_catalog_answers_as_recorded_3() {
+    synthetic_answers(3);
+}
+
+#[test]
+fn a_synthetic_catalog_answers_as_recorded_4() {
+    synthetic_answers(4);
 }

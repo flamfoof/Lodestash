@@ -112,10 +112,7 @@ impl Engine {
     /// What a crawl of `root` need not hash again (the library at that root's live loose files,
     /// by rel_path) and the exclusions that library lists — both empty when no library has that
     /// root yet.
-    pub(crate) fn known_to_rescan(
-        &self,
-        root: &Path,
-    ) -> Result<Rescan, ApiError> {
+    pub(crate) fn known_to_rescan(&self, root: &Path) -> Result<Rescan, ApiError> {
         self.with_library_reader(|cat| {
             cat.consistent(|cat| {
                 let id = cat
