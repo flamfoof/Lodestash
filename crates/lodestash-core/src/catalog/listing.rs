@@ -315,17 +315,7 @@ impl Catalog {
                FROM {ROWS}
               WHERE {IN_LIBRARY}"
         );
-        let codes: HashMap<i64, String> = {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT id, code FROM media_type")
-                .map_err(|e| CoreError::Catalog(format!("tallies codes: {e}")))?;
-            let rows = stmt
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-                .map_err(|e| CoreError::Catalog(format!("tallies codes: {e}")))?;
-            rows.collect::<std::result::Result<_, _>>()
-                .map_err(|e| CoreError::Catalog(format!("tallies codes: {e}")))?
-        };
+        let codes = self.media_codes_by_id()?;
         let mut stmt = self
             .conn
             .prepare(&sql)
@@ -454,34 +444,83 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("live count: {e}")))
     }
 
-    /// The live library's pack rows (in-pack and extracted), grouped by pack name, media type and
-    /// stored status — the Packages screen's per-pack figures.
-    pub fn library_pack_tallies(&self) -> Result<Vec<PackTally>> {
-        let sql = format!(
-            "SELECT p.name, mt.code, a.status, COUNT(*),
-                    SUM(MAX(COALESCE(af.size_bytes, 0), 0)), SUM(COALESCE(a.tri_count, 0))
-               FROM {ROWS}
-              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.id IS NOT NULL
-              GROUP BY p.name, mt.code, a.status"
-        );
+    /// `media_type.id -> code`.
+    fn media_codes_by_id(&self) -> Result<HashMap<i64, String>> {
         let mut stmt = self
             .conn
-            .prepare(&sql)
-            .map_err(|e| CoreError::Catalog(format!("pack tallies prep: {e}")))?;
+            .prepare("SELECT id, code FROM media_type")
+            .map_err(|e| CoreError::Catalog(format!("media codes: {e}")))?;
         let rows = stmt
-            .query_map([], |r| {
-                Ok(PackTally {
-                    package: r.get(0)?,
-                    media_type: r.get(1)?,
-                    status: r.get(2)?,
-                    count: r.get::<_, i64>(3)?.max(0) as usize,
-                    bytes: r.get(4)?,
-                    triangles: r.get(5)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("pack tallies query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("pack tallies row: {e}")))
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| CoreError::Catalog(format!("media codes: {e}")))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(|e| CoreError::Catalog(format!("media codes: {e}")))
+    }
+
+    /// The live library's pack rows (in-pack and extracted), grouped by pack name, media type and
+    /// stored status — the Packages screen's per-pack figures. Grouped here rather than by
+    /// `GROUP BY`, which sorts every row first (as [`Self::library_tallies`]).
+    pub fn library_pack_tallies(&self) -> Result<Vec<PackTally>> {
+        let sql = format!(
+            "SELECT p.name, a.media_type_id, a.status, af.size_bytes, a.tri_count
+               FROM {ROWS}
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.id IS NOT NULL"
+        );
+        let codes = self.media_codes_by_id()?;
+        let failed = |e: rusqlite::Error| CoreError::Catalog(format!("pack tallies: {e}"));
+        let mut stmt = self.conn.prepare(&sql).map_err(failed)?;
+        let mut rows = stmt.query([]).map_err(failed)?;
+        // pack name -> (media type id, status) -> (count, bytes, triangles)
+        type Acc = (usize, i64, i64);
+        let mut packs: HashMap<String, Vec<(i64, String, Acc)>> = HashMap::new();
+        while let Some(r) = rows.next().map_err(failed)? {
+            let name = r
+                .get_ref(0)
+                .map_err(failed)?
+                .as_str()
+                .map_err(|e| CoreError::Catalog(format!("pack tallies: {e}")))?;
+            let media: i64 = r.get(1).map_err(failed)?;
+            let status = r
+                .get_ref(2)
+                .map_err(failed)?
+                .as_str()
+                .map_err(|e| CoreError::Catalog(format!("pack tallies: {e}")))?;
+            let bytes = r
+                .get::<_, Option<i64>>(3)
+                .map_err(failed)?
+                .unwrap_or(0)
+                .max(0);
+            let tris = r.get::<_, Option<i64>>(4).map_err(failed)?.unwrap_or(0);
+            if !packs.contains_key(name) {
+                packs.insert(name.to_owned(), Vec::new());
+            }
+            let groups = packs.get_mut(name).expect("inserted above");
+            match groups
+                .iter_mut()
+                .find(|(m, s, _)| *m == media && s == status)
+            {
+                Some((_, _, acc)) => {
+                    acc.0 += 1;
+                    acc.1 += bytes;
+                    acc.2 += tris;
+                }
+                None => groups.push((media, status.to_string(), (1, bytes, tris))),
+            }
+        }
+        let mut out = Vec::new();
+        for (package, groups) in packs {
+            for (media, status, (count, bytes, triangles)) in groups {
+                out.push(PackTally {
+                    package: package.clone(),
+                    media_type: codes.get(&media).cloned().unwrap_or_default(),
+                    status,
+                    count,
+                    bytes,
+                    triangles,
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// `(asset id, rel_path, size)` of every live library row in the packs named `package` — what
@@ -552,48 +591,67 @@ impl Catalog {
     }
 
     /// The live library's rows grouped by media type and stored status — the Stats overview's
-    /// totals and per-type rows.
-    pub fn library_type_tallies(&self) -> Result<Vec<TypeTally>> {
+    /// totals and per-type rows — and how many distinct pack names they came out of. One scan,
+    /// grouped here rather than by `GROUP BY` (as [`Self::library_tallies`]).
+    pub fn library_type_tallies(&self) -> Result<(Vec<TypeTally>, usize)> {
         let sql = format!(
-            "SELECT a.media_type_id, mt.code, a.status, COUNT(*),
-                    SUM(MAX(COALESCE(af.size_bytes, 0), 0)),
-                    SUM(MAX(COALESCE(a.tri_count, 0), 0)),
-                    SUM(MAX(COALESCE(a.duration_ms, 0), 0))
+            "SELECT a.media_type_id, a.status, af.size_bytes, a.tri_count, a.duration_ms, p.name
                FROM {ROWS}
-              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL
-              GROUP BY a.media_type_id, a.status"
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL"
         );
-        let mut stmt = self
-            .conn
-            .prepare(&sql)
-            .map_err(|e| CoreError::Catalog(format!("type tallies prep: {e}")))?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok(TypeTally {
-                    media_type_id: r.get(0)?,
-                    media_type: r.get(1)?,
-                    status: r.get(2)?,
-                    count: r.get::<_, i64>(3)?.max(0) as usize,
-                    bytes: r.get(4)?,
-                    triangles: r.get(5)?,
-                    duration_ms: r.get(6)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("type tallies query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("type tallies row: {e}")))
-    }
-
-    /// How many distinct pack names the live library's rows came out of.
-    pub fn library_pack_name_count(&self) -> Result<usize> {
-        let sql = format!(
-            "SELECT COUNT(DISTINCT p.name) FROM {ROWS}
-              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.id IS NOT NULL"
-        );
-        self.conn
-            .query_row(&sql, [], |r| r.get::<_, i64>(0))
-            .map(|n| n.max(0) as usize)
-            .map_err(|e| CoreError::Catalog(format!("pack name count: {e}")))
+        let codes = self.media_codes_by_id()?;
+        let failed = |e: rusqlite::Error| CoreError::Catalog(format!("type tallies: {e}"));
+        let text =
+            |e: rusqlite::types::FromSqlError| CoreError::Catalog(format!("type tallies: {e}"));
+        let mut stmt = self.conn.prepare(&sql).map_err(failed)?;
+        let mut rows = stmt.query([]).map_err(failed)?;
+        // media type id -> status -> (count, bytes, triangles, duration)
+        type Acc = (usize, i64, i64, i64);
+        let mut groups: HashMap<i64, Vec<(String, Acc)>> = HashMap::new();
+        let mut packs: HashSet<String> = HashSet::new();
+        let positive = |v: Option<i64>| v.unwrap_or(0).max(0);
+        while let Some(r) = rows.next().map_err(failed)? {
+            let media: i64 = r.get(0).map_err(failed)?;
+            let status = r.get_ref(1).map_err(failed)?.as_str().map_err(text)?;
+            let bytes = positive(r.get(2).map_err(failed)?);
+            let tris = positive(r.get(3).map_err(failed)?);
+            let duration = positive(r.get(4).map_err(failed)?);
+            if let Some(name) = r
+                .get_ref(5)
+                .map_err(failed)?
+                .as_str_or_null()
+                .map_err(text)?
+            {
+                if !packs.contains(name) {
+                    packs.insert(name.to_owned());
+                }
+            }
+            let statuses = groups.entry(media).or_default();
+            match statuses.iter_mut().find(|(s, _)| s == status) {
+                Some((_, acc)) => {
+                    acc.0 += 1;
+                    acc.1 += bytes;
+                    acc.2 += tris;
+                    acc.3 += duration;
+                }
+                None => statuses.push((status.to_string(), (1, bytes, tris, duration))),
+            }
+        }
+        let mut out = Vec::new();
+        for (media_type_id, statuses) in groups {
+            for (status, (count, bytes, triangles, duration_ms)) in statuses {
+                out.push(TypeTally {
+                    media_type_id,
+                    media_type: codes.get(&media_type_id).cloned().unwrap_or_default(),
+                    status,
+                    count,
+                    bytes,
+                    triangles,
+                    duration_ms,
+                });
+            }
+        }
+        Ok((out, packs.len()))
     }
 
     /// The `n` largest live library rows, largest first, ties to the lower id. A missing size

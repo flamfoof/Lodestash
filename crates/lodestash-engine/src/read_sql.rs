@@ -950,10 +950,11 @@ pub struct Overview {
 /// [`Overview`], from grouped counts.
 pub fn overview(cat: &CatalogReader) -> Result<Overview, CoreError> {
     use std::collections::BTreeMap;
+    let (tallies, packs) = cat.library_type_tallies()?;
     let mut o = Overview {
         total_assets: 0,
         sources: cat.source_infos()?.len(),
-        packs: cat.library_pack_name_count()?,
+        packs,
         bytes_total: 0,
         triangles_total: 0,
         models: 0,
@@ -964,7 +965,7 @@ pub fn overview(cat: &CatalogReader) -> Result<Overview, CoreError> {
     };
     let mut by_type: BTreeMap<u8, TypeStat> = BTreeMap::new();
     let mut unknown_codes: Vec<String> = Vec::new();
-    for t in cat.library_type_tallies()? {
+    for t in tallies {
         let media = MediaType::from_code(&t.media_type);
         let status = AssetStatus::from_code(&t.status).unwrap_or(AssetStatus::Discovered);
         o.total_assets += t.count;
