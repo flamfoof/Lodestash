@@ -199,12 +199,15 @@ queue (`metrics_version` behind, flag clear) the idle plan drains after the dirt
 second. Not a blocking migration, and not on a kick. A re-measure that fails is a `metrics`
 failure like any other.
 
-**Not built — what each needs:** `bones` needs a skin read: FBX through `ufbx` (the scene is
+~~**Not built — what each needs:** `bones` needs a skin read: FBX through `ufbx` (the scene is
 parsed, but the parse-once mesh cache keeps geometry only, so the count would cost a second full
 parse or a cache format change) and glTF skins, which `three-d-asset` does not surface.
 `color_space` needs a per-format reader (PNG `sRGB`/`gAMA`/`iCCP`, JPEG ICC, DDS format suffix) —
 `image` exposes the ICC profile bytes but not what they say — and a decision on whether the file's
-tag or Unity's `sRGBTexture` import setting is the answer.
+tag or Unity's `sRGBTexture` import setting is the answer.~~ *Built 2026-11-22 (M39,
+[its plan](2026-11-22-v2-p8-bones-colorspace.md)): bones from the FBX skin's clusters and the glTF's own
+`skins` JSON, kept beside the cached geometry (`<key>.bones`); the colour space from the `.meta`'s
+import setting, never from the pixels.*
 
 - [x] Tests: each metric from a real small file; M35 on a catalog at M34 keeps every row and leaves
   the four null; an idle turn fills them for an asset indexed before; a kick does not re-measure;
@@ -338,7 +341,8 @@ and the snapshot's deletion, remain*), MCP streamable HTTP (*the transport built
 [its plan](2026-11-22-v2-p8-mcp-settings.md)*), ~~the prose rewrites
 (`ARCHITECTURE.md`, `ENGINE-API.md` §1, `UI-SPEC.md` shell sections, `HANDOFF.md`)~~ *(done
 2026-11-21, branch `v2/p8-prose`)*, the ONNX
-Runtime source (above), and two facets (`bones`, `color_space`). For the web: Keep both can send
+Runtime source (above), and ~~two facets (`bones`, `color_space`)~~ *(built 2026-11-22, M39,
+[its plan](2026-11-22-v2-p8-bones-colorspace.md))*. For the web: Keep both can send
 `asset_ids` beside `{kind, key}` to have a stale group refused; `failed_stages` and the
 `failed` filter are there for a card marker and a "failed" view; `throughput_per_min` and
 `eta_seconds` are `null` until there is a basis.
@@ -497,12 +501,9 @@ M35, as planned: `material_count`, `sample_rate_hz`, `channels`, `pixel_format` 
   already declared them as optional numbers and a string; a nullable schema type (what an
   `Option` gives by default, as the older four have) failed `web:check` against it, so these
   carry `schemars(with = …)`. They were never going to be sent as `null` either way.
-- **`bones` and `color_space`: not built.** `bones`: `ufbx` exposes the skin in the parse the
-  metrics stage already does (FBX would be free); `three-d-asset` exposes none for glTF, so the
-  facet would be right for one format and silent for the other — it needs a glTF skin reader, or
-  a decision that FBX-only is acceptable. `color_space`: a per-format reader (PNG
-  `sRGB`/`gAMA`/`iCCP`, JPEG ICC, DDS format suffix) and a decision on whether the file's own tag
-  or Unity's `sRGBTexture` import setting is the answer.
+- ~~**`bones` and `color_space`: not built.**~~ *Built 2026-11-22 (M39,
+  [its plan](2026-11-22-v2-p8-bones-colorspace.md)): glTF skins are read off the file's own JSON, so both
+  formats answer; the colour space is Unity's `sRGBTexture` import setting.*
 
 ### Task 8a — the watch-latency investigation (2026-11-21)
 

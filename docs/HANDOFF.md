@@ -103,11 +103,13 @@ confirm its claim against the code (CLAUDE.md rule 9).
   [its plan](superpowers/plans/2026-11-22-v2-p8-mcp-http.md)) and the app's side, Settings → MCP's
   switch, port and token running it as the app's child (branch `v2/p8-mcp-settings`,
   [its plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)); the card's per-tool ALLOWED
-  ACTIONS are not drawn. Left of P8 besides: the `bones` and `color_space` facets
-  ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8"). Packages'
+  ACTIONS are not drawn. The `bones` and `color_space` facets are measured, stored (M39), served
+  in `AssetStats` and drawn in the stat block (branch `v2/p8-bones-colorspace`,
+  [its plan](superpowers/plans/2026-11-22-v2-p8-bones-colorspace.md)); a catalog measured before M39 catches up
+  in the idle lane, models and pictures only. Packages'
   figures are keyed by pack id (same merge). The read
   model is SQL and the snapshot is gone (merged into `rewrite/v2` at 8b2833f); its plan's
-  step 8 — a stored name key (M39) — is not built, and a page costs its size only if its total
+  step 8 — a stored name key (a migration after M39) — is not built, and a page costs its size only if its total
   may be approximate ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md),
   *As built, steps 5–8*).
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are not

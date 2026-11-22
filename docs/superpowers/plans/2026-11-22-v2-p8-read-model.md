@@ -278,7 +278,7 @@ page would cost about the count plus one page — an estimate, not measured, of 
 still grow with the library through the count. Making it cost its page needs the count to go
 too (an approximate total past some size, or one cached per generation): a product decision —
 may "1–100 of 100,000" read "1–100 of 100,000+"? — left to the owner. The key itself is a
-migration (M39: the column; a Unicode-aware `ls_name_key` registered on the writer for the
+migration (a later one — M39 went to `bones` and `color_space`, 2026-11-22: the column; a Unicode-aware `ls_name_key` registered on the writer for the
 backfill, since SQLite's `lower()` is ASCII-only; the four `rel_path` writers kept in step —
 `record_crawl`'s two inserts and `moves.rs`'s two updates) plus moving the size tiers, the
 triangle buckets (with the snapshot's `u32` cast of a stored count) and the substring search into
