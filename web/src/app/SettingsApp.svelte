@@ -21,7 +21,8 @@
    * `update_settings`, `api_presets`, `test_tagger`. MCP: `mcp_server_status` (re-read on the feed's
    * config generation, which the server's own state changes move too), `reveal_mcp_token` — asked
    * only when the person presses Show or Copy, never cached, forgotten on Hide and on a regenerate —
-   * and `regenerate_mcp_token`. Storage: `storage_usage`, `reclaim_workspace`,
+   * and `regenerate_mcp_token`; ALLOWED ACTIONS: `list_agent_tools`, `set_agent_tool` (one switch
+   * per write, so two flipped at once both land). Storage: `storage_usage`, `reclaim_workspace`,
    * `clear_preview_cache`. The bridge: `bridge_status`. Requests: `list_jobs`' waiting rows,
    * `approve_job` / `deny_job`. History: `recent_imports` / `recent_exports` and their undo.
    */
@@ -42,6 +43,7 @@
     removeModels: opMutation(client, "remove_models", config),
     settings: opMutation(client, "update_settings", config),
     regenerate: opMutation(client, "regenerate_mcp_token", config),
+    tool: opMutation(client, "set_agent_tool", config),
     reclaim: opMutation(client, "reclaim_workspace", catalog),
     clearPreviews: opMutation(client, "clear_preview_cache", catalog),
     approve: opMutation(client, "approve_job", ["jobs"]),
@@ -59,6 +61,7 @@
   const storage = useResource(cache, () => opResource(client, "storage_usage", {}, catalog));
   const bridge = useResource(cache, () => opResource(client, "bridge_status", {}, ["config", "catalog"]));
   const mcp = useResource(cache, () => opResource(client, "mcp_server_status", {}, config));
+  const tools = useResource(cache, () => opResource(client, "list_agent_tools", {}, config));
   const jobs = useResource(cache, () => frameResources(client).jobs());
   const imports = useResource(cache, () => opResource(client, "recent_imports", {}, catalog));
   const exports = useResource(cache, () => opResource(client, "recent_exports", {}, catalog));
@@ -170,6 +173,10 @@
     if (await run("mcp", () => mutations.run(writes.regenerate, {}))) toasts.show("↻ New MCP access token — give it to every host that uses this server", { tone: "gold" });
   }
 
+  async function tool(name: string, on: boolean) {
+    if (await run(`tool:${name}`, () => mutations.run(writes.tool, { name, enabled: on }))) toasts.show(on ? `${name} is allowed again` : `${name} is switched off — an agent calling it is refused`, { tone: on ? "gold" : "muted" });
+  }
+
   async function test() {
     const answer = await run("test", () => client.call("test_tagger", {}, { signal: signal() }));
     if (answer) tagger = answer.data;
@@ -211,6 +218,7 @@
   bridge={bridge.data ?? null}
   mcp={mcp.data ?? null}
   {mcpToken}
+  mcpTools={tools.data?.tools ?? null}
   requests={(jobs.data?.active ?? []).filter((j) => j.state === "awaiting_approval")}
   imports={imports.data?.batches ?? []}
   exports={exports.data?.batches ?? []}
@@ -238,6 +246,7 @@
   onmcpcopy={(text, what) => void copy(text, what)}
   onmcpcopytoken={() => void mcpTokenNow().then((t) => (t ? copy(t, "the MCP access token") : undefined))}
   onmcpregenerate={() => void regenerate()}
+  onmcptool={(name, on) => void tool(name, on)}
 />
 
 <ConfirmDialog

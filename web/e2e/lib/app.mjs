@@ -66,6 +66,21 @@ async function mcpList(endpoint, token) {
   }
 }
 
+/** `tools/call` of `name` (no arguments) at an MCP endpoint: the HTTP status and the tool result. */
+async function mcpCall(endpoint, token, name) {
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: {} } }),
+    });
+    const body = res.status === 200 ? await res.json() : null;
+    return { status: res.status, result: body?.result ?? null };
+  } catch {
+    return { status: 0, result: null };
+  }
+}
+
 // ---- why real data differs from the prototype's ----
 
 const WHY = {
@@ -460,10 +475,11 @@ export async function runApp({ ROOT, WEB }) {
     for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate")) await api("DELETE", `/v1/taxonomies/${t.id}`);    // A source a check paused; Settings' confirm-before-Remove, which a check turns off and on.
     for (const s of (await api("GET", "/v1/sources")).sources) if (!s.watch_enabled) await api("PUT", `/v1/sources/${s.id}/watch`, { watch: true });
     const kept = await api("GET", "/v1/settings");
-    if (!kept.confirm_before_trash || kept.mcp_http_enabled) {
-      // Settings → MCP, which a state and a check switch on, goes off again: its child leaves.
+    if (!kept.confirm_before_trash || kept.mcp_http_enabled || kept.mcp_disabled_tools.length) {
+      // Settings → MCP, which a state and a check switch on, goes off again: its child leaves;
+      // every agent tool a check switched off is on again (ALLOWED ACTIONS' default).
       const { api_key_configured: _read, ...write } = kept;
-      await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true, mcp_http_enabled: false });
+      await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true, mcp_http_enabled: false, mcp_disabled_tools: [] });
     }    // Duplicate groups a check kept.
     for (const kind of ["exact", "near"]) for (const g of (await api("GET", `/v1/duplicates?kind=${kind}&dismissed=only`)).groups) await api("POST", "/v1/duplicates/restore", { kind: g.kind ?? kind, key: g.key });
     // Packs a check pinned or kept: a new profile has neither.
@@ -1985,6 +2001,29 @@ export async function runApp({ ROOT, WEB }) {
     const tools = await mcpList(endpoint, token);
     if (tools.status !== 200 || !tools.names.includes("search_assets")) throw new Error(`tools/list with the token answered ${tools.status}: ${tools.names.join(", ")}`);
     if ((await mcpList(endpoint, "not-the-token-0123456789abcdefghijkl")).status !== 401) throw new Error("another token was let in");
+    // ALLOWED ACTIONS (plan 2026-11-22-v2-p8-mcp-allowed): the person switches get_server_info
+    // off in the card; the real server refuses it (still listed) while the rest answer; on again.
+    const info = () => mcpCall(endpoint, token, "get_server_info");
+    const answered = (r) => r.status === 200 && r.result && r.result.isError !== true;
+    if (!answered(await info())) throw new Error("get_server_info was refused while switched on");
+    const toolSwitch = mcp.locator('[data-mcp-tool="get_server_info"]');
+    const flip = async (want) => {
+      await toolSwitch.click();
+      const by = Date.now() + 5000;
+      while ((await api("GET", "/v1/settings/mcp/tools")).tools.find((t) => t.name === "get_server_info").enabled !== want) {
+        if (Date.now() > by) throw new Error(`the get_server_info switch never saved ${want}`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await until(`the switch shows ${want}`, ([s, w]) => document.querySelector(s)?.getAttribute("aria-checked") === String(w), ['[data-mcp-tool="get_server_info"]', want]);
+    };
+    await flip(false);
+    if (!(await api("GET", "/v1/settings")).mcp_disabled_tools.includes("get_server_info")) throw new Error("the switch is not in the saved settings");
+    const off = await info();
+    if (off.status !== 200 || off.result?.isError !== true || !JSON.stringify(off.result).includes("tool_disabled")) throw new Error(`a switched-off tool answered: ${JSON.stringify(off)}`);
+    if (!(await mcpList(endpoint, token)).names.includes("get_server_info")) throw new Error("a switched-off tool left tools/list (the docs keep it listed)");
+    if (!answered(await mcpCall(endpoint, token, "list_tags"))) throw new Error("a neighbour of the switched-off tool was refused");
+    await flip(true);
+    if (!answered(await info())) throw new Error("get_server_info stayed refused after it was switched on");
     // ↻ Regenerate asks first; yes restarts the server on a new token, and the old one is refused.
     await mcp.getByRole("button", { name: "↻ Regenerate" }).click();
     const ask = page.getByRole("dialog", { name: "Regenerate the MCP access token?" });
@@ -2009,7 +2048,7 @@ export async function runApp({ ROOT, WEB }) {
       if (Date.now() > released) throw new Error(`port ${port} is still held after the switch went off`);
       await new Promise((r) => setTimeout(r, 100));
     }
-    return `listening on ${endpoint}: ${tools.names.length} tools with the token, 401 without · regenerated: old token 401, new 200 · off: port ${port} free`;
+    return `listening on ${endpoint}: ${tools.names.length} tools with the token, 401 without · get_server_info switched off in the card: tool_disabled, still listed, list_tags answers; on again: answers · regenerated: old token 401, new 200 · off: port ${port} free`;
   });
 
   // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----

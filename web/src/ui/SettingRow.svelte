@@ -6,6 +6,7 @@
    * on a hairline, its name in bold over a dim line saying what it does, and its control at the
    * end — a `Switch` named by this row's title (`titleId` is the title's id, for `labelledby`).
    * `lead` sits before the text (a source's state dot); `extra` between the text and the control.
+   * `code` is a title that is a name in code — an MCP tool in ALLOWED ACTIONS: mono, 11 px.
    */
   let {
     title,
@@ -13,6 +14,7 @@
     titleId,
     dot,
     mono = false,
+    code = false,
     lead,
     extra,
     control,
@@ -26,6 +28,8 @@
     dot?: string;
     /** The line is a path: mono. */
     mono?: boolean;
+    /** The title is a name in code (a tool): mono. */
+    code?: boolean;
     lead?: Snippet;
     extra?: Snippet;
     control?: Snippet;
@@ -40,7 +44,7 @@
     {#if dot}<span class="dot" style:--dot={dot} data-anchor={attrs.dot}></span>{/if}
     {@render lead?.()}
     <div class="text">
-      <div class="title" id={titleId}><span data-anchor={attrs.title}>{title}</span></div>
+      <div class="title" class:code id={titleId}><span data-anchor={attrs.title}>{title}</span></div>
       {#if line}<div class="line" class:mono><span data-anchor={attrs.line}>{line}</span></div>{/if}
     </div>
     {@render extra?.()}
@@ -72,6 +76,11 @@
     font-size: var(--fs-12);
     font-weight: var(--fw-600);
     color: var(--ls-text);
+  }
+
+  .title.code {
+    font-family: var(--ff-mono);
+    font-size: var(--fs-11);
   }
 
   .line {

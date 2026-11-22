@@ -1,8 +1,8 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { McpServerStatus } from "../../api/generated";
+import type { AgentTool, McpServerStatus } from "../../api/generated";
 import McpCard from "./McpCard.svelte";
-import { mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome } from "./settings";
+import { agentToolLine, agentToolsCount, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome } from "./settings";
 
 let app: ReturnType<typeof mount> | null = null;
 let root: HTMLElement;
@@ -106,5 +106,37 @@ describe("MCP card (UI-SPEC §11.5)", () => {
     expect(card().textContent).toContain("Choose a port from 1024 to 65535");
     card().querySelector("form")!.requestSubmit();
     expect(h.onport).not.toHaveBeenCalled();
+  });
+
+  it("ALLOWED ACTIONS: one switch per tool as the engine lists them, shown with the server off, each an intent", () => {
+    const tools: AgentTool[] = [
+      { name: "get_server_info", summary: "What this server is.", effect: "read", enabled: true },
+      { name: "export_asset", summary: "Copy assets to a folder.", effect: "gated", enabled: false },
+    ];
+    const h = { ontool: vi.fn() };
+    render({ enabled: false, status: { ...LISTENING, enabled: false, state: "off" }, tools, ...h });
+    const rows = [...card().querySelectorAll<HTMLButtonElement>("[data-mcp-tool]")];
+    expect(rows.map((r) => [r.dataset.mcpTool, r.getAttribute("aria-checked")])).toEqual([
+      ["get_server_info", "true"],
+      ["export_asset", "false"],
+    ]);
+    expect(card().textContent).toContain("ALLOWED ACTIONS");
+    expect(card().textContent).toContain("· 1 of 2 on");
+    expect(card().textContent).toContain("Copy assets to a folder. · waits for your approval");
+    rows[1].click();
+    expect(h.ontool).toHaveBeenCalledWith("export_asset", true);
+    rows[0].click();
+    expect(h.ontool).toHaveBeenCalledWith("get_server_info", false);
+  });
+
+  it("a tool whose switch is being saved cannot be flipped again; before the list is read, it says so", () => {
+    const tools: AgentTool[] = [{ name: "search_assets", summary: "Search.", effect: "read", enabled: true }];
+    render({ tools, toolsBusy: ["search_assets"] });
+    expect(card().querySelector<HTMLButtonElement>('[data-mcp-tool="search_assets"]')!.disabled).toBe(true);
+    if (app) unmount(app);
+    render({ tools: null });
+    expect(card().textContent).toContain("Reading the tools");
+    expect(agentToolLine({ summary: "Tag it.", effect: "write" })).toBe("Tag it. · changes the library");
+    expect(agentToolsCount([])).toBe("· 0 of 0 on");
   });
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
+  import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
   import { ago, endpointLocality, kbToMb, mbToKb, SIZE_DEFAULTS } from "../features/settings/settings";
@@ -35,6 +35,7 @@
     bridge = null,
     mcp = null,
     mcpToken = null,
+    mcpTools = null,
     requests = [],
     imports = [],
     exports = [],
@@ -62,6 +63,7 @@
     onmcpcopy,
     onmcpcopytoken,
     onmcpregenerate,
+    onmcptool,
   }: {
     sources?: readonly SourceRow[];
     sourcesLoading?: boolean;
@@ -79,6 +81,8 @@
     mcp?: McpServerStatus | null;
     /** The MCP access token, while the person has asked to see it. */
     mcpToken?: string | null;
+    /** ALLOWED ACTIONS: every agent tool and its switch (`list_agent_tools`). */
+    mcpTools?: AgentTool[] | null;
     /** Jobs waiting for the person's yes. */
     requests?: readonly JobRow[];
     imports?: readonly ImportBatch[];
@@ -109,6 +113,8 @@
     onmcpcopy?: (text: string, what: string) => void;
     onmcpcopytoken?: () => void;
     onmcpregenerate?: () => void;
+    /** Switch an agent tool on or off (`set_agent_tool`). */
+    onmcptool?: (name: string, on: boolean) => void;
   } = $props();
 
   type Ask = { kind: "models" } | { kind: "reclaim" } | { kind: "import"; batch: ImportBatch } | { kind: "export"; batch: ExportBatch } | { kind: "mcp-token" };
@@ -237,6 +243,9 @@
           oncopy={onmcpcopy}
           oncopytoken={onmcpcopytoken}
           onregenerate={() => (asking = { kind: "mcp-token" })}
+          tools={mcpTools}
+          toolsBusy={busy.filter((k) => k.startsWith("tool:")).map((k) => k.slice(5))}
+          ontool={onmcptool}
         />
 
         <SectionCard heading="CLOUD TAGGING" description="An OpenAI-compatible vision endpoint that tags what the local models cannot. Off unless you turn it on; each kind of content needs its own permission to leave this machine." data-settings="cloud">

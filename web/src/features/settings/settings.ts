@@ -1,7 +1,7 @@
 // The Settings screen's view model (UI-SPEC §11): a source's row, where an endpoint is, sizes in
 // the units the fields show, and when something happened. Pure.
 
-import type { McpServerStatus, Settings, SourceRow } from "../../api/generated";
+import type { AgentTool, McpServerStatus, Settings, SourceRow } from "../../api/generated";
 import { plural } from "../packages/packages";
 
 /** A source's dot: the cache's gold, a folder's violet, dimmed while paused, red while away. */
@@ -125,3 +125,17 @@ export function mcpPort(typed: string): number | null {
   const n = Number(typed.trim());
   return typed.trim() !== "" && Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : null;
 }
+
+/** What a tool does to the library, in words — said after its summary in ALLOWED ACTIONS. */
+const EFFECT_WORDS: Record<AgentTool["effect"], string> = {
+  read: "reads only",
+  write: "changes the library",
+  job: "starts a job",
+  gated: "waits for your approval",
+};
+
+/** An ALLOWED ACTIONS row's line: the tool's own description, then what it does to the library. */
+export const agentToolLine = (tool: Pick<AgentTool, "summary" | "effect">): string => `${tool.summary} · ${EFFECT_WORDS[tool.effect]}`;
+
+/** "· 25 of 27 on" — beside ALLOWED ACTIONS. */
+export const agentToolsCount = (tools: Pick<AgentTool, "enabled">[]): string => `· ${tools.filter((t) => t.enabled).length} of ${tools.length} on`;

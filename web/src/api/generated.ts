@@ -55,6 +55,28 @@ export interface AddTagArgs {
   value: string;
 }
 
+/** One row of ALLOWED ACTIONS (UI-SPEC §11.5): an agent tool and its switch. */
+export interface AgentTool {
+  effect: AgentToolEffect;
+  /** Switched on: an agent caller may call it, over any transport. */
+  enabled: boolean;
+  /** The tool's name — the MCP tool and its operation (`search_assets`). */
+  name: string;
+  /** What it does: the MCP tool description an agent reads. */
+  summary: string;
+}
+
+/**
+ * What an agent tool does when called — its operation's effect (ENGINE-API §2), so the person
+ * can tell a tool that reads from one that changes the library.
+ */
+export type AgentToolEffect = "read" | "write" | "job" | "gated";
+
+/** `list_agent_tools` / `set_agent_tool`: every agent tool, in the catalog's order. */
+export interface AgentTools {
+  tools: AgentTool[];
+}
+
 /** One endpoint preset of the CLOUD card. */
 export interface ApiPreset {
   base_url: string;
@@ -1705,6 +1727,16 @@ export interface SearchArgs {
   tags?: string[] | null;
 }
 
+/**
+ * `set_agent_tool`: switch one agent tool on or off. Both fields are required — a write that
+ * leaves one out changes nothing (ADR-0024).
+ */
+export interface SetAgentToolArgs {
+  enabled: boolean;
+  /** The tool, exactly as `list_agent_tools` names it. */
+  name: string;
+}
+
 /** `set_confirmed`. */
 export interface SetConfirmedArgs {
   asset_ids: number[];
@@ -2601,6 +2633,10 @@ export interface Operations {
   reveal_mcp_token: { input: NoInput; output: McpToken };
   /** Replace the MCP server's access token; a running server restarts on the new one, and every host configured with the old one is refused from then on. */
   regenerate_mcp_token: { input: NoInput; output: McpServerStatus };
+  /** Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over          MCP (stdio or HTTP) or REST alike. */
+  list_agent_tools: { input: NoInput; output: AgentTools };
+  /** Switch one agent tool on or off. The person's own session only; an agent is refused. A          tool switched off answers `tool_disabled` to every agent caller from the next request. */
+  set_agent_tool: { input: SetAgentToolArgs; output: AgentTools };
   /** How many of a library's files a folder has, before relinking to it. */
   relink_preview: { input: RelinkArgs; output: MatchCount };
   /** Point a library at the folder it moved to; every asset keeps its identity. */
@@ -2776,6 +2812,8 @@ export const OPERATIONS = {
   mcp_server_status: { method: "GET", path: "/v1/settings/mcp", audience: "ui", effect: "read", bytes: false },
   reveal_mcp_token: { method: "POST", path: "/v1/settings/mcp/token", audience: "ui", effect: "read", bytes: false },
   regenerate_mcp_token: { method: "POST", path: "/v1/settings/mcp/token/regenerate", audience: "ui", effect: "write", bytes: false },
+  list_agent_tools: { method: "GET", path: "/v1/settings/mcp/tools", audience: "ui", effect: "read", bytes: false },
+  set_agent_tool: { method: "PUT", path: "/v1/settings/mcp/tools/{name}", audience: "ui", effect: "write", bytes: false },
   relink_preview: { method: "GET", path: "/v1/sources/{source_id}/relink-preview", audience: "ui", effect: "read", bytes: false },
   relink_source: { method: "POST", path: "/v1/sources/{source_id}/relink", audience: "ui", effect: "write", bytes: false },
   retarget_preview: { method: "GET", path: "/v1/packages/{package_id}/retarget-preview", audience: "ui", effect: "read", bytes: false },

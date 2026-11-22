@@ -237,9 +237,9 @@ below and maps onto those.
   endpoint as the optional Streamable-HTTP mode (same loopback + token + origin rules). Follow
   `ENGINE-API.md` for the token handshake; token stays local.
 - Status line: listening / offline, with the loopback address when HTTP mode is on.
-- *Built 2026-11-22* for the HTTP mode — the switch, port, endpoint, token and status line; not the
-  Allowed actions. What it does and where it differs from the prototype: UI-SPEC §11.5 *Shipped*,
-  DEVIATIONS.md `settings+mcp`.
+- *Built 2026-11-22* for the HTTP mode — the switch, port, endpoint, token and status line — and
+  the Allowed actions, one switch per real tool. What it does and where it differs from the
+  prototype: UI-SPEC §11.5 *Shipped*, DEVIATIONS.md `settings+mcp`.
 
 #### 5.5 Storage caps
 

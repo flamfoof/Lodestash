@@ -1,7 +1,7 @@
 <script lang="ts">
-  import type { McpServerStatus } from "../../api/generated";
-  import { Button, CopyField, Input, SectionCard, SettingRow, StatePill, Switch, Text } from "../../ui";
-  import { mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome } from "./settings";
+  import type { AgentTool, McpServerStatus } from "../../api/generated";
+  import { Button, CopyField, Input, SectionCard, SectionHeading, SettingRow, StatePill, Switch, Text } from "../../ui";
+  import { agentToolLine, agentToolsCount, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome } from "./settings";
 
   /**
    * MODEL CONTEXT PROTOCOL (UI-SPEC §11.5): the app's MCP server over HTTP. The pill and the line
@@ -12,6 +12,10 @@
    * `LODESTASH_MCP_TOKEN` rather than carrying it. Nothing here registers anything: the commands are
    * for the person to run.
    *
+   * **ALLOWED ACTIONS** is one switch per agent tool, as the engine lists them (`list_agent_tools`,
+   * the operation catalog's order). It is shown whether or not the HTTP server is on: the switches
+   * decide what every agent caller may call — this server, a host's own stdio server, the REST API.
+   *
    * It holds what is typed in the port field; the token it is handed is shown only while `token` is
    * set (the screen forgets it on Hide, a regenerate and leaving the screen).
    */
@@ -20,6 +24,8 @@
     status,
     token = null,
     busy = false,
+    tools = null,
+    toolsBusy = [],
     ontoggle,
     onport,
     onreveal,
@@ -27,6 +33,7 @@
     oncopy,
     oncopytoken,
     onregenerate,
+    ontool,
   }: {
     /** The toggle as stored. */
     enabled: boolean;
@@ -34,6 +41,10 @@
     /** The access token, while the person has asked to see it. */
     token?: string | null;
     busy?: boolean;
+    /** ALLOWED ACTIONS: every agent tool and its switch; null while it is read. */
+    tools?: AgentTool[] | null;
+    /** Tools whose switch is being saved. */
+    toolsBusy?: string[];
     ontoggle?: (on: boolean) => void;
     onport?: (port: number) => void;
     onreveal?: () => void;
@@ -42,6 +53,8 @@
     oncopy?: (text: string, what: string) => void;
     oncopytoken?: () => void;
     onregenerate?: () => void;
+    /** Switch the agent tool `name` on or off. */
+    ontool?: (name: string, on: boolean) => void;
   } = $props();
 
   let typed = $state("");
@@ -57,6 +70,7 @@
   const endpoint = $derived(status?.endpoint ?? `http://127.0.0.1:${port}/mcp`);
   const wanted = $derived(mcpPort(typed));
   const hosts = $derived(mcpHostCommands(endpoint));
+  const count = $derived(tools ? agentToolsCount(tools) : "");
 
   function savePort(event: Event) {
     event.preventDefault();
@@ -101,12 +115,32 @@
       {/each}
       <Text variant="note">Each command reads the token from LODESTASH_MCP_TOKEN — set it to the copied token first. Lodestash registers nothing itself.</Text>
     {/if}
+    <div class="tools" data-mcp-tools>
+      <SectionHeading text="ALLOWED ACTIONS" size="sm" note={count} flush textAttrs={{ "data-anchor": "settings.mcp.tools.label" }} />
+      <Text variant="note">What any agent may call — through this server, a host's own stdio server or the app's API alike. A tool switched off answers that it is disabled.</Text>
+      {#if tools === null}
+        <Text variant="note">Reading the tools…</Text>
+      {:else}
+        {#each tools as tool, i (tool.name)}
+          {@const first = i === 0}
+          <SettingRow title={tool.name} line={agentToolLine(tool)} titleId="set-mcp-tool-{tool.name}" code attrs={first ? { row: "settings.mcp.tool", main: "settings.mcp.tool.main", title: "settings.mcp.tool.name", line: "settings.mcp.tool.line" } : {}}>
+            {#snippet control()}<Switch checked={tool.enabled} labelledby="set-mcp-tool-{tool.name}" disabled={toolsBusy.includes(tool.name)} onchange={(on) => ontool?.(tool.name, on)} data-mcp-tool={tool.name} data-anchor={first ? "settings.mcp.tool.switch" : undefined} />{/snippet}
+          </SettingRow>
+        {/each}
+      {/if}
+    </div>
   </div>
 </SectionCard>
 
 <style>
   /* Layout only. */
   .rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-9);
+  }
+
+  .tools {
     display: flex;
     flex-direction: column;
     gap: var(--space-9);
