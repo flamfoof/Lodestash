@@ -87,7 +87,8 @@ confirm its claim against the code (CLAUDE.md rule 9).
   [P7 API gaps 2](superpowers/plans/2026-11-21-v2-p7-api-gaps-2.md) (the Connect wizard's reads,
   `register_project` in one write, `recent_imports` by project — built; the web does not use them
   yet).
-- **P8:** the SQL-backed read model, MCP streamable HTTP, the `bones` and `color_space` facets
+- **P8:** the rest of the SQL-backed read model ([its plan](superpowers/plans/2026-11-22-v2-p8-read-model.md),
+  steps 5–8), MCP streamable HTTP, the `bones` and `color_space` facets
   ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8").
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are not
   built (spec §10.4 *As built*).

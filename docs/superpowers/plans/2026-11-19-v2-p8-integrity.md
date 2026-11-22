@@ -330,7 +330,10 @@ agent surface, its allow-list and MCP ↔ REST are unchanged); every field added
 the schema; M36 and M37 are in the ledger and backed up first; no doc claim is contradicted.
 Gaps it found are below, not fixed here.
 
-**What is left of P8:** the SQL-backed read model, MCP streamable HTTP, ~~the prose rewrites
+**What is left of P8:** the SQL-backed read model (*in progress 2026-11-22,
+[its plan](2026-11-22-v2-p8-read-model.md) — `query_assets`, `library_counts`, the Identify
+backlog counts and the byte routes are on SQL; its steps 5–8, the other screens' snapshot reads
+and the snapshot's deletion, remain*), MCP streamable HTTP, ~~the prose rewrites
 (`ARCHITECTURE.md`, `ENGINE-API.md` §1, `UI-SPEC.md` shell sections, `HANDOFF.md`)~~ *(done
 2026-11-21, branch `v2/p8-prose`)*, the ONNX
 Runtime source (above), and two facets (`bones`, `color_space`). For the web: Keep both can send
