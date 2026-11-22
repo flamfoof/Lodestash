@@ -66,9 +66,9 @@ pub use projects::{
     ProjectInfo, ProjectList, ProjectRegistered, RegisterProjectArgs, StageArgs,
 };
 pub use settings::{
-    AgentSettings, AppearanceSettings, CloudSettings, IdentifySettings, LibrarySettings,
-    McpServerState, McpServerStatus, McpToken, PreviewQuality, Settings, StorageSettings,
-    MCP_HTTP_PORT_DEFAULT,
+    AgentSettings, AgentTool, AgentToolEffect, AgentTools, AppearanceSettings, CloudSettings,
+    IdentifySettings, LibrarySettings, McpServerState, McpServerStatus, McpToken, PreviewQuality,
+    SetAgentToolArgs, Settings, StorageSettings, MCP_HTTP_PORT_DEFAULT,
 };
 pub use sources::{
     AddSourceArgs, CacheCandidate, CacheCandidates, DiscoverArgs, DiscoveredPackage,

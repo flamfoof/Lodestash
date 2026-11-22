@@ -106,6 +106,7 @@ json_answers!(
     ProjectFolder,
     McpServerStatus,
     McpToken,
+    AgentTools,
 );
 
 /// Who an operation is for.
@@ -591,6 +592,10 @@ operations! {
     regenerate_mcp_token: POST "/v1/settings/mcp/token/regenerate" (NoInput) -> McpServerStatus, Ui, Write,
         "Replace the MCP server's access token; a running server restarts on the new one, and \
          every host configured with the old one is refused from then on.";
+    list_agent_tools: GET "/v1/settings/mcp/tools" (NoInput) -> AgentTools, Ui, Read,
+        "Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over          MCP (stdio or HTTP) or REST alike.";
+    set_agent_tool: PUT "/v1/settings/mcp/tools/{name}" (SetAgentToolArgs) -> AgentTools, Ui, Write,
+        "Switch one agent tool on or off. The person's own session only; an agent is refused. A          tool switched off answers `tool_disabled` to every agent caller from the next request.";
     relink_preview: GET "/v1/sources/{source_id}/relink-preview" (RelinkArgs) -> MatchCount, Ui, Read,
         "How many of a library's files a folder has, before relinking to it.";
     relink_source: POST "/v1/sources/{source_id}/relink" (RelinkArgs) -> WriteAnswer, Ui, Write,

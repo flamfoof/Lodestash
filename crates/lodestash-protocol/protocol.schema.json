@@ -12940,6 +12940,192 @@
       "effect": "read",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_agent_tools",
+      "output": {
+        "$defs": {
+          "AgentTool": {
+            "description": "One row of ALLOWED ACTIONS (UI-SPEC §11.5): an agent tool and its switch.",
+            "properties": {
+              "effect": {
+                "$ref": "#/$defs/AgentToolEffect"
+              },
+              "enabled": {
+                "description": "Switched on: an agent caller may call it, over any transport.",
+                "type": "boolean"
+              },
+              "name": {
+                "description": "The tool's name — the MCP tool and its operation (`search_assets`).",
+                "type": "string"
+              },
+              "summary": {
+                "description": "What it does: the MCP tool description an agent reads.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "summary",
+              "effect",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          "AgentToolEffect": {
+            "description": "What an agent tool does when called — its operation's effect (ENGINE-API §2), so the person\ncan tell a tool that reads from one that changes the library.",
+            "oneOf": [
+              {
+                "const": "read",
+                "description": "Changes nothing.",
+                "type": "string"
+              },
+              {
+                "const": "write",
+                "description": "Changes the catalog before it answers.",
+                "type": "string"
+              },
+              {
+                "const": "job",
+                "description": "Starts a job.",
+                "type": "string"
+              },
+              {
+                "const": "gated",
+                "description": "Waits for the person's approval before anything happens.",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_agent_tools` / `set_agent_tool`: every agent tool, in the catalog's order.",
+        "properties": {
+          "tools": {
+            "items": {
+              "$ref": "#/$defs/AgentTool"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tools"
+        ],
+        "title": "AgentTools",
+        "type": "object"
+      },
+      "path": "/v1/settings/mcp/tools",
+      "summary": "Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over          MCP (stdio or HTTP) or REST alike."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`set_agent_tool`: switch one agent tool on or off. Both fields are required — a write that\nleaves one out changes nothing (ADR-0024).",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The tool, exactly as `list_agent_tools` names it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "enabled"
+        ],
+        "title": "SetAgentToolArgs",
+        "type": "object"
+      },
+      "method": "PUT",
+      "name": "set_agent_tool",
+      "output": {
+        "$defs": {
+          "AgentTool": {
+            "description": "One row of ALLOWED ACTIONS (UI-SPEC §11.5): an agent tool and its switch.",
+            "properties": {
+              "effect": {
+                "$ref": "#/$defs/AgentToolEffect"
+              },
+              "enabled": {
+                "description": "Switched on: an agent caller may call it, over any transport.",
+                "type": "boolean"
+              },
+              "name": {
+                "description": "The tool's name — the MCP tool and its operation (`search_assets`).",
+                "type": "string"
+              },
+              "summary": {
+                "description": "What it does: the MCP tool description an agent reads.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "summary",
+              "effect",
+              "enabled"
+            ],
+            "type": "object"
+          },
+          "AgentToolEffect": {
+            "description": "What an agent tool does when called — its operation's effect (ENGINE-API §2), so the person\ncan tell a tool that reads from one that changes the library.",
+            "oneOf": [
+              {
+                "const": "read",
+                "description": "Changes nothing.",
+                "type": "string"
+              },
+              {
+                "const": "write",
+                "description": "Changes the catalog before it answers.",
+                "type": "string"
+              },
+              {
+                "const": "job",
+                "description": "Starts a job.",
+                "type": "string"
+              },
+              {
+                "const": "gated",
+                "description": "Waits for the person's approval before anything happens.",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_agent_tools` / `set_agent_tool`: every agent tool, in the catalog's order.",
+        "properties": {
+          "tools": {
+            "items": {
+              "$ref": "#/$defs/AgentTool"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tools"
+        ],
+        "title": "AgentTools",
+        "type": "object"
+      },
+      "path": "/v1/settings/mcp/tools/{name}",
+      "summary": "Switch one agent tool on or off. The person's own session only; an agent is refused. A          tool switched off answers `tool_disabled` to every agent caller from the next request."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "A folder to judge a relink against — `relink_preview`, `relink_source`.",
         "properties": {
           "path": {

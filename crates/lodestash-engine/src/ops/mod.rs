@@ -1322,6 +1322,21 @@ impl Operations for Engine {
         Ok(self.mcp_server().regenerate())
     }
 
+    fn list_agent_tools(&self, _: &Caller, _: NoInput) -> Result<AgentTools, ApiError> {
+        Ok(self.agent_tools())
+    }
+
+    // `Ui` audience, and checked again: an agent that could switch tools on would decide its
+    // own permissions.
+    fn set_agent_tool(
+        &self,
+        caller: &Caller,
+        input: SetAgentToolArgs,
+    ) -> Result<AgentTools, ApiError> {
+        person_only(caller)?;
+        self.switch_agent_tool(input)
+    }
+
     fn relink_preview(&self, _: &Caller, input: RelinkArgs) -> Result<MatchCount, ApiError> {
         self.relink_preview(input)
     }

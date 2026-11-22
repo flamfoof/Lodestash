@@ -165,6 +165,54 @@ impl Engine {
         }
     }
 
+    /// `list_agent_tools` (UI-SPEC §11.5, ALLOWED ACTIONS): every agent tool in the catalog's
+    /// order, each with the switch the gate reads.
+    pub(crate) fn agent_tools(&self) -> AgentTools {
+        let enabled = self.config_store().read(|c| c.mcp_enabled_tools());
+        let tools = lodestash_protocol::OPERATIONS
+            .iter()
+            .filter(|op| op.audience == lodestash_protocol::Audience::Agent)
+            .map(|op| AgentTool {
+                name: op.name.to_string(),
+                summary: op.summary.to_string(),
+                effect: match op.effect {
+                    lodestash_protocol::Effect::Read => AgentToolEffect::Read,
+                    lodestash_protocol::Effect::Write => AgentToolEffect::Write,
+                    lodestash_protocol::Effect::Job => AgentToolEffect::Job,
+                    lodestash_protocol::Effect::Gated => AgentToolEffect::Gated,
+                },
+                enabled: enabled.as_ref().is_none_or(|on| on.contains(op.name)),
+            })
+            .collect();
+        AgentTools { tools }
+    }
+
+    /// `set_agent_tool`: one switch, changed inside the config store's own update, so two
+    /// switches flipped at once both land. Only a name the catalog lists as an agent tool —
+    /// exactly as written — is a switch; anything else is `not_found` and nothing is saved.
+    pub(crate) fn switch_agent_tool(&self, args: SetAgentToolArgs) -> Result<AgentTools, ApiError> {
+        let Some(name) = crate::config::agent_tool_names().find(|t| *t == args.name) else {
+            return Err(ApiError::new(
+                codes::NOT_FOUND,
+                format!("no agent tool is called {:?}", args.name),
+            ));
+        };
+        self.config_store()
+            .update(|c| {
+                c.mcp_disabled_tools.retain(|t| t != name);
+                if !args.enabled {
+                    c.mcp_disabled_tools.push(name.to_string());
+                }
+            })
+            .map_err(|e| {
+                ApiError::new(
+                    codes::UNAVAILABLE,
+                    format!("the tool switch was not saved: {e}"),
+                )
+            })?;
+        Ok(self.agent_tools())
+    }
+
     /// An absolute folder that exists, or `422`.
     fn folder(path: &str) -> Result<PathBuf, ApiError> {
         let p = PathBuf::from(path);

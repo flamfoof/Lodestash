@@ -105,6 +105,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "inspect_project_folder",
             "library_counts",
             "library_stats",
+            "list_agent_tools",
             "list_jobs",
             "list_source_excludes",
             "list_sources",
@@ -151,6 +152,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "reveal_mcp_token",
             "set_active_project",
             "set_active_taxonomy",
+            "set_agent_tool",
             "set_confirmed",
             "set_favorite",
             "set_package_keep_cached",
@@ -185,6 +187,9 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
         "mcp_server_status",
         "reveal_mcp_token",
         "regenerate_mcp_token",
+        // ALLOWED ACTIONS: an agent that could switch tools would set its own permissions.
+        "list_agent_tools",
+        "set_agent_tool",
     ] {
         assert_eq!(find_op(name).unwrap().audience, Audience::Ui, "{name}");
     }
