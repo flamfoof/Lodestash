@@ -10,7 +10,7 @@
 //! ([`Catalog::in_pack_entries_for_source`]) and extracted ones
 //! ([`Catalog::extracted_entries_for_source`]). [`ROWS`] and [`IN_LIBRARY`] are their union as one
 //! predicate; every query here is over it, so none of them can disagree about whether an asset is
-//! there. The engine's equivalence tests hold it to the snapshot's row set.
+//! there. It was proven to hold the snapshot's row set before the snapshot went.
 //!
 //! What stays in the engine: the name key (a file stem, Unicode-lowercased), the triangle buckets
 //! and size tiers, and the order. Those are Rust functions SQLite does not have; computing them in

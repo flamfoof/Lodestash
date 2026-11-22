@@ -300,7 +300,7 @@ the person's Pause before each asset.
   existing one is backed up before its first migration step and migrated inside
   `BEGIN IMMEDIATE`; a schema newer than the build is refused (DATA-MODEL §13). Start-up is a
   status, never an empty library: a read from an engine that is not `ready` is an error
-  (`Engine::read` → `ReadError::NotReady`).
+  (`Engine::with_library_reader` → `ReadError::NotReady`, `unavailable`).
 - **All writes funnel through one dedicated writer** (a thread owning the connection, fed by a
   channel; `crates/lodestash-engine/src/writer/`) — `rusqlite::Connection` is `!Sync` and SQLite
   serialises writes anyway, so there is no pool of writers
@@ -316,20 +316,21 @@ the person's Pause before each asset.
   serving; whatever it had committed still moves the catalog generation.
 - **Readers.** Read-only connections, each opened once the engine is `ready`: one behind the
   agents' operations (`Engine::with_reader`), one behind the Library's SQL reads
-  (`Engine::with_library_reader`), and one behind the snapshot — each under its own mutex.
-- **The read model** is being moved from a snapshot to SQL (P8,
-  [plan](superpowers/plans/2026-11-22-v2-p8-read-model.md)). **SQL**
-  (`lodestash_core::catalog::listing`, `lodestash_engine::read_sql`): one predicate defines the
-  library's rows, and `query_assets`, `library_counts`, the Identify backlog counts and the byte
-  routes (`asset_thumb`, `asset_mesh`, `asset_slot_texture`, `asset_waveform`) are answered by
-  queries over it — the order, the name key and the size and triangle buckets computed in Rust
-  over narrow rows, one read transaction per answer, nothing cached, so a write costs the next
-  read nothing. **The snapshot** (`read_model.rs`) still answers the other screens' reads: a
-  generation-checked cache that rebuilds whole when the catalog generation moves (~0.4 s and
-  ~97 MB at 100k assets), all or nothing — a failed rebuild is an error and is never served as
-  current. Every successful read answer carries the generation it reflects (`X-Lodestash-Gen`,
-  taken before the read). Until the snapshot's last reader moves it is also the oracle the SQL
-  answers are tested against (`tests_read_sql.rs`).
+  (`Engine::with_library_reader`) — each under its own mutex. A panic while one is held poisons
+  nothing: the next read takes the connection as it is.
+- **The read model is SQL** (P8, [plan](superpowers/plans/2026-11-22-v2-p8-read-model.md);
+  `lodestash_core::catalog::listing`, `lodestash_engine::read_sql`). One predicate defines the
+  library's rows; every screen's read — the Library's pages and counts, the byte routes, asset
+  detail, the tray, Delete's targets, collections, Packages, Duplicates, Stats, the tag graph,
+  the libraries, storage, a rescan's known sizes — is queries over it, with the parts SQLite has
+  no function for (the name key, the size and triangle buckets, the order, the duplicate groups'
+  union-find, a pack's folder tree) computed in Rust over narrow rows. One read transaction per
+  answer, nothing cached: a write costs the next read nothing, and no read waits for another.
+  A read that cannot be answered is an error, never an empty library. Every successful answer
+  carries the generation it reflects (`X-Lodestash-Gen`, taken before the read). The snapshot
+  this replaced — a copy of the whole catalog rebuilt on every generation (~0.4 s and ~97 MB at
+  100k assets) — was deleted once each read was proven to answer what it answered; those answers
+  are recorded and the reads held to them (`tests_read_sql.rs`, `tests/golden/read_model/`).
 - **Work off the writer.** A scan's walk and hashing, extraction, embedding and tagging (local
   and cloud) compute off the writer thread and hand their result to it as one command. An
   embedding or tag result is stored only if the asset's content stamp — the primary file's hash,

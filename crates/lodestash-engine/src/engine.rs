@@ -8,16 +8,15 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once};
+use std::sync::{Arc, Condvar, Mutex, Once};
 use std::time::{Duration, Instant};
 
-use lodestash_core::catalog::{AppraiseFocus, Catalog};
+use lodestash_core::catalog::AppraiseFocus;
 
 use crate::appraise::Models;
 use crate::changes::{ChangedEvent, PUBLISH_WINDOW};
 use crate::config_store::ConfigStore;
 use crate::jobs::{JobProgress, JobRegistry};
-use crate::read_model::Library;
 use crate::writer::{WriterHandle, WriterSetup};
 
 /// Every path one engine uses. The engine reads no process-wide location itself: the desktop
@@ -172,31 +171,6 @@ impl StatusCell {
     }
 }
 
-/// The read model and the catalog generation it was built at.
-struct ReadSlot {
-    model: Library,
-    built_at: Option<u64>,
-}
-
-/// A read of the snapshot, current as of the catalog generation it carries (v2 spec §4.3).
-pub struct ReadModelGuard<'a> {
-    slot: MutexGuard<'a, ReadSlot>,
-}
-
-impl ReadModelGuard<'_> {
-    /// The catalog generation this read reflects — what `X-Lodestash-Gen` will carry.
-    pub fn generation(&self) -> u64 {
-        self.slot.built_at.unwrap_or(0)
-    }
-}
-
-impl std::ops::Deref for ReadModelGuard<'_> {
-    type Target = Library;
-    fn deref(&self) -> &Library {
-        &self.slot.model
-    }
-}
-
 /// Why the library cannot be read right now (v2 spec §4.2–§4.3).
 ///
 /// A read used to answer in every state — an empty library while the engine was starting or had
@@ -208,9 +182,6 @@ pub enum ReadError {
     /// The engine is not `Ready`: still starting or migrating, or it failed. The status says
     /// which, and for a failure carries the code and what to do.
     NotReady(EngineStatus),
-    /// The catalog is open but its snapshot could not be rebuilt. Nothing stale is served, the
-    /// failed build is not stamped current, and the next read tries again.
-    Rebuild(String),
 }
 
 impl ReadError {
@@ -218,7 +189,6 @@ impl ReadError {
     pub fn code(&self) -> &'static str {
         match self {
             ReadError::NotReady(_) => lodestash_protocol::codes::UNAVAILABLE,
-            ReadError::Rebuild(_) => lodestash_protocol::codes::INTERNAL,
         }
     }
 }
@@ -235,7 +205,6 @@ impl std::fmt::Display for ReadError {
                  that finishes"
             ),
             ReadError::NotReady(_) => f.write_str("the library is still opening"),
-            ReadError::Rebuild(why) => write!(f, "the library could not be read: {why}"),
         }
     }
 }
@@ -247,7 +216,6 @@ struct Inner {
     config: Arc<ConfigStore>,
     status: Arc<StatusCell>,
     writer: WriterHandle,
-    read: Mutex<ReadSlot>,
     jobs: JobRegistry,
     pump: Arc<AtomicBool>,
     appraise: Arc<crate::throughput::IdentifyShared>,
@@ -362,12 +330,6 @@ impl Engine {
                 WriterHandle::absent(why)
             }
         };
-        let model = Library::new(
-            cfg.catalog.clone(),
-            Some(cfg.cache_dir.clone()),
-            Some(cfg.workspace_dir.clone()),
-            config.clone(),
-        );
         let (events, _) = tokio::sync::broadcast::channel(64);
         Engine {
             inner: Arc::new(Inner {
@@ -375,10 +337,6 @@ impl Engine {
                 config,
                 status,
                 writer,
-                read: Mutex::new(ReadSlot {
-                    model,
-                    built_at: None,
-                }),
                 jobs,
                 pump,
                 appraise,
@@ -407,7 +365,6 @@ impl Engine {
         };
         // Nowhere to keep a config either: defaults, held in memory.
         let config = Arc::new(ConfigStore::in_memory());
-        let model = Library::new(PathBuf::new(), None, None, config.clone());
         let (events, _) = tokio::sync::broadcast::channel(64);
         Engine {
             inner: Arc::new(Inner {
@@ -415,10 +372,6 @@ impl Engine {
                 config,
                 status,
                 writer: WriterHandle::absent(message),
-                read: Mutex::new(ReadSlot {
-                    model,
-                    built_at: None,
-                }),
                 jobs: JobRegistry::default(),
                 pump: Arc::new(AtomicBool::new(false)),
                 appraise: Arc::new(crate::throughput::IdentifyShared::default()),
@@ -509,60 +462,6 @@ impl Engine {
         &self.inner.writer
     }
 
-    /// The read model, rebuilt first if the catalog generation moved since it was built — so a
-    /// write by anyone (the user, an agent, the background lane) shows on the next read without a
-    /// refresh (v2 spec §4.3).
-    ///
-    /// An `Err` — never an empty or stale library — when the engine is not `Ready` or the
-    /// snapshot could not be rebuilt ([`ReadError`]). A rebuild that fails is **not stamped**:
-    /// the generation it was for stays unseen, so the next read tries again.
-    pub fn read(&self) -> Result<ReadModelGuard<'_>, ReadError> {
-        let mut slot = self.read_slot();
-        let status = self.status();
-        if status != EngineStatus::Ready {
-            return Err(ReadError::NotReady(status));
-        }
-        if !slot.model.is_attached() {
-            self.attach_reader(&mut slot)?;
-        }
-        // Read before the rebuild, so a write landing during it makes the next read rebuild again
-        // rather than be mistaken for already seen.
-        let generation = self.catalog_generation();
-        if slot.built_at != Some(generation) {
-            if let Err(why) = slot.model.reload() {
-                tracing::error!(%why, generation, "read model: rebuild failed; not serving it");
-                slot.built_at = None;
-                return Err(ReadError::Rebuild(why));
-            }
-            slot.built_at = Some(generation);
-        }
-        Ok(ReadModelGuard { slot })
-    }
-
-    /// Rebuild the read model on the next read, whatever the generation says — for a change the
-    /// catalog generation does not see (a settings edit that moves the size tiers).
-    pub fn reload(&self) {
-        self.read_slot().built_at = None;
-    }
-
-    /// The read slot, whatever happened to the last thread that held it.
-    ///
-    /// A panic while the slot was held poisons its mutex, and may have left the snapshot
-    /// half-built — so it is rebuilt **once**, and the poison is cleared. It used to stay set:
-    /// every later read then took this path and rebuilt the whole library again, and
-    /// [`Self::reload`], which gave up on a poisoned lock, never ran at all (review finding 10).
-    fn read_slot(&self) -> MutexGuard<'_, ReadSlot> {
-        match self.inner.read.lock() {
-            Ok(slot) => slot,
-            Err(poisoned) => {
-                let mut slot = poisoned.into_inner();
-                slot.built_at = None;
-                self.inner.read.clear_poison();
-                slot
-            }
-        }
-    }
-
     /// The catalog generation now (ADR-0016): it climbs once per committed change.
     pub fn catalog_generation(&self) -> u64 {
         self.inner.jobs.changes().catalog_generation()
@@ -594,29 +493,6 @@ impl Engine {
     pub fn set_appraise_focus(&self, focus: AppraiseFocus) {
         if let Ok(mut f) = self.inner.focus.lock() {
             *f = focus;
-        }
-    }
-
-    /// Open the read model's connection once the writer has the catalog ready. The snapshot is
-    /// built — and stamped — by the read that asked for this.
-    fn attach_reader(&self, slot: &mut ReadSlot) -> Result<(), ReadError> {
-        match Catalog::open_reader(&self.inner.cfg.catalog) {
-            Ok(reader) => {
-                slot.model.attach(reader);
-                slot.built_at = None;
-                Ok(())
-            }
-            Err(e) => {
-                // The writer has the catalog open and current, so this is a real fault — say so
-                // rather than serve an empty library.
-                tracing::error!(%e, "read model: catalog reader failed to open");
-                let failed = EngineStatus::Failed {
-                    code: "catalog_unreadable".into(),
-                    message: format!("the catalog opened for writing but not for reading: {e}"),
-                };
-                self.inner.status.set(failed.clone());
-                Err(ReadError::NotReady(failed))
-            }
         }
     }
 }

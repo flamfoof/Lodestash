@@ -72,8 +72,8 @@ impl Category {
         }
     }
 
-    /// The frontend's tab id — must match the serde snake_case name above, which is what
-    /// `GridQuery.tab` round-trips through. One literal, two callers, so a rename cannot drift.
+    /// The frontend's tab id — must match the serde snake_case name above (`library_counts`'
+    /// tabs). One literal, two callers, so a rename cannot drift.
     pub fn id(self) -> &'static str {
         match self {
             Category::All => "all",
@@ -168,7 +168,7 @@ impl TriBucket {
 /// tagging, tri counts with P1 3D metadata), so those sets are currently always empty and the
 /// predicate below degenerates to the File-size filter — which is fully backed by `size_bytes`.
 ///
-/// **This is also the wire type.** The Svelte popover posts one of these inside `GridQuery`
+/// **This is also the wire type.** `query_assets` builds one of these from its facets
 /// rather than three parallel arrays the desktop crate re-assembles: the filter and its
 /// [`Self::passes`] predicate then have exactly one definition, shared by both frontends, and a
 /// facet that means one thing in egui cannot come to mean another in the webview. `#[serde(default)]`

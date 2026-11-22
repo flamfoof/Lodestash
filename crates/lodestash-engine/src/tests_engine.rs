@@ -9,13 +9,28 @@ use lodestash_core::catalog::{Catalog, CrawlRecord};
 
 use crate::types::PersistBatch;
 use crate::writer::{Op, Probe, ProbeEnd, WriteError};
-use crate::{Engine, EngineConfig, EngineStatus, Origin, ReadError};
+use crate::{Engine, EngineConfig, EngineStatus, Origin};
 
 const SETTLE: Duration = Duration::from_secs(5);
 
 /// An engine config under `root` whose config file turns off the work a test does not want on
 /// the writer's idle ticks: auto-identify (it would load whatever models the machine has
 /// installed) and the source watch.
+/// The library's counts, as `library_counts` answers them.
+fn counts(engine: &Engine) -> lodestash_protocol::dto::LibraryCounts {
+    engine.counts().expect("counts")
+}
+
+/// What Delete and Remove act on for `ids`, as the engine resolves them.
+fn targets_of(engine: &Engine, ids: &[i64]) -> Vec<crate::writer::Target> {
+    engine.delete_targets(ids).expect("targets").0
+}
+
+/// The newest undoable op.
+fn last_op(engine: &Engine) -> i64 {
+    engine.history(Some(1)).expect("history").undo[0].op_id
+}
+
 fn quiet(root: &Path) -> EngineConfig {
     let cfg = EngineConfig::under(root);
     cfg.open_config()
@@ -63,13 +78,11 @@ fn seed(engine: &Engine, root: &Path, names: &[&str]) -> (String, Vec<i64>) {
         })
         .expect("seed");
     let mut items = engine
-        .read()
-        .expect("read")
-        .page(&crate::read_model::GridQuery {
-            page_size: 1000,
-            ..Default::default()
+        .with_library_reader(|cat| {
+            cat.listing_keys(&Default::default())
+                .map_err(crate::ops::core_err)
         })
-        .items;
+        .expect("read");
     items.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     (lib, items.into_iter().map(|i| i.asset_id).collect())
 }
@@ -90,10 +103,11 @@ fn a_fresh_install_creates_its_catalog_and_takes_writes() {
         })
         .expect("the first write lands");
     let names: Vec<String> = engine
-        .read()
-        .expect("read")
         .collections()
+        .expect("read")
+        .collections
         .into_iter()
+        .filter(|c| !c.is_staging)
         .map(|c| c.name)
         .collect();
     assert_eq!(names, ["Rocks"]);
@@ -194,7 +208,8 @@ fn a_panicking_command_answers_internal_and_the_writer_keeps_serving() {
             name: "after".into(),
         })
         .expect("the writer survived the panic");
-    assert_eq!(engine.read().expect("read").collections().len(), 1);
+    let named = engine.collections().expect("read").collections;
+    assert_eq!(named.iter().filter(|c| !c.is_staging).count(), 1);
 }
 
 /// Review findings 7, 11 and 13: a command that fails or panics **after** it has committed, with a
@@ -207,7 +222,7 @@ fn a_command_that_fails_or_panics_after_committing_is_still_seen_and_ends_its_jo
     let dir = tempfile::tempdir().expect("tmp");
     let (engine, _) = started(dir.path());
     let (_, ids) = seed(&engine, dir.path(), &["a.png", "b.png"]);
-    assert_eq!(engine.read().expect("read").status().favorites, 0);
+    assert_eq!(counts(&engine).favorites, 0);
     let jobs_before = engine.jobs().snapshot().recent.len();
 
     for (end, id) in [(ProbeEnd::Fail, ids[0]), (ProbeEnd::Panic, ids[1])] {
@@ -229,7 +244,7 @@ fn a_command_that_fails_or_panics_after_committing_is_still_seen_and_ends_its_jo
         );
     }
     assert_eq!(
-        engine.read().expect("read").status().favorites,
+        counts(&engine).favorites,
         2,
         "the read model is serving the snapshot from before the commands that failed"
     );
@@ -338,7 +353,7 @@ fn a_command_still_running_when_its_caller_stops_waiting_says_so_and_finishes() 
         .run(Op::ClearStaged)
         .expect("the next command runs once the slow one is done");
     assert_eq!(
-        engine.read().expect("read").status().favorites,
+        counts(&engine).favorites,
         1,
         "the command its caller stopped waiting for still landed"
     );
@@ -380,12 +395,8 @@ fn rows_minted_by_an_extract_request_show_even_when_the_extraction_fails() {
             }],
         })
         .expect("the pack is browsable");
-    assert_eq!(
-        engine.read().expect("read").status().in_pack,
-        0,
-        "nothing minted yet"
-    );
-    let package_id = engine.read().expect("read").packages()[0].id;
+    assert_eq!(counts(&engine).in_pack, 0, "nothing minted yet");
+    let package_id = engine.package_overview().expect("packs").packages[0].id;
 
     engine
         .writer()
@@ -406,7 +417,7 @@ fn rows_minted_by_an_extract_request_show_even_when_the_extraction_fails() {
     }
     engine.writer().run(Op::ClearStaged).expect("drained");
     assert_eq!(
-        engine.read().expect("read").status().in_pack,
+        counts(&engine).in_pack,
         1,
         "the minted in-pack row is in the catalog and not in the read model"
     );
@@ -421,8 +432,8 @@ fn an_agent_write_moves_the_read_model_without_a_reload() {
     let (engine, _) = started(dir.path());
     let (_, ids) = seed(&engine, dir.path(), &["a.png", "b.png"]);
     assert_eq!(ids.len(), 2, "the persist's own connection was seen");
-    let before = engine.read().expect("read").generation();
-    assert_eq!(engine.read().expect("read").status().favorites, 0);
+    let before = engine.catalog_generation();
+    assert_eq!(counts(&engine).favorites, 0);
 
     engine
         .writer()
@@ -434,9 +445,11 @@ fn an_agent_write_moves_the_read_model_without_a_reload() {
             Origin::Agent,
         )
         .expect("agent write");
-    let read = engine.read().expect("read");
-    assert_eq!(read.status().favorites, 1, "the agent's write is visible");
-    assert!(read.generation() > before, "at a newer generation");
+    assert_eq!(counts(&engine).favorites, 1, "the agent's write is visible");
+    assert!(
+        engine.catalog_generation() > before,
+        "at a newer generation"
+    );
 }
 
 /// Review S3: Remove from Library trashed the rows, then failed for want of an open project — so
@@ -449,7 +462,7 @@ fn remove_from_library_needs_no_open_project() {
     let (engine, cfg) = started(dir.path());
     let (lib, ids) = seed(&engine, dir.path(), &["keep.png", "drop.png"]);
     let drop_id = ids[0]; // "drop.png" sorts first
-    let targets = engine.read().expect("read").write_targets(&[drop_id]);
+    let targets = targets_of(&engine, &[drop_id]);
     assert_eq!(targets.len(), 1);
 
     let out = engine
@@ -458,7 +471,7 @@ fn remove_from_library_needs_no_open_project() {
         .expect("Remove from Library succeeds without a project");
     assert_eq!(out.changed, 1);
     assert_eq!(
-        engine.read().expect("read").status().total_assets,
+        counts(&engine).total,
         1,
         "the removed asset left the library view"
     );
@@ -507,7 +520,7 @@ fn remove_from_library_mirrors_into_the_open_projects_config() {
     let engine = Engine::start(cfg.clone());
     assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
     let (_, ids) = seed(&engine, dir.path(), &["drop.png"]);
-    let targets = engine.read().expect("read").write_targets(&ids);
+    let targets = targets_of(&engine, &ids);
     engine
         .writer()
         .run(Op::RemoveFromLibrary { targets })
@@ -577,7 +590,7 @@ fn undoing_a_trash_restores_only_what_it_changed() {
         })
         .expect("trash both");
     assert_eq!(both.changed, 1, "only b changed");
-    let op = engine.read().expect("read").recent_ops(1)[0].id;
+    let op = last_op(&engine);
     w.run(Op::RevertOp { op_id: op }).expect("undo");
 
     let reader = Catalog::open_reader(&cfg.catalog).expect("separate read");
@@ -757,10 +770,7 @@ fn removing_a_root_level_file_excludes_only_that_file() {
     engine.config_store().on_change(move |_| {
         seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     });
-    let targets = engine
-        .read()
-        .expect("read")
-        .write_targets(&[root_level, other]);
+    let targets = targets_of(&engine, &[root_level, other]);
     engine
         .writer()
         .run(Op::RemoveFromLibrary { targets })
@@ -834,9 +844,9 @@ fn undo_never_restores_a_deleted_or_removed_asset() {
         trashed: true,
     })
     .expect("trash a");
-    let trash_a = engine.read().expect("read").recent_ops(1)[0].id;
-    let targets = engine.read().expect("read").write_targets(&[a]);
-    let roots = engine.read().expect("read").roots();
+    let trash_a = last_op(&engine);
+    let targets = targets_of(&engine, &[a]);
+    let roots = engine.delete_targets(&[]).expect("roots").1;
     let out = w
         .run(Op::DeleteFromDisk {
             targets,
@@ -872,8 +882,8 @@ fn undo_never_restores_a_deleted_or_removed_asset() {
         trashed: true,
     })
     .expect("trash b and c");
-    let trash_bc = engine.read().expect("read").recent_ops(1)[0].id;
-    let targets = engine.read().expect("read").write_targets(&[b]);
+    let trash_bc = last_op(&engine);
+    let targets = targets_of(&engine, &[b]);
     w.run(Op::RemoveFromLibrary { targets })
         .expect("remove b from the library");
     w.run(Op::RevertOp { op_id: trash_bc }).expect("undo");
@@ -934,20 +944,19 @@ fn delete_from_disk_refuses_an_asset_that_moved_since_it_was_confirmed() {
         dir.path(),
         &[("rock.png", "H1"), ("tree.png", "H2")],
     );
-    let read = engine.read().expect("read");
+    let rows = engine
+        .with_library_reader(|cat| {
+            cat.listing_keys(&Default::default())
+                .map_err(crate::ops::core_err)
+        })
+        .expect("read");
     let item = |name: &str| {
-        let page = read.page(&crate::read_model::GridQuery {
-            page_size: 1000,
-            ..Default::default()
-        });
-        let found = page.items.into_iter().find(|i| i.rel_path == name);
+        let found = rows.iter().find(|k| k.rel_path == name);
         found.expect("indexed").asset_id
     };
     let (rock, tree) = (item("rock.png"), item("tree.png"));
     // What the confirmation named, and so what the command carries.
-    let confirmed = read.write_targets(&[rock, tree]);
-    let roots = read.roots();
-    drop(read);
+    let (confirmed, roots) = engine.delete_targets(&[rock, tree]).expect("targets");
     assert_eq!(confirmed[0].abs_path.as_deref(), Some(old.as_path()));
 
     // Before the writer gets to it: the file is moved, a rescan follows it, and a file the user
@@ -994,7 +1003,7 @@ fn delete_from_disk_refuses_an_asset_that_moved_since_it_was_confirmed() {
     );
 
     // Asked again against what the catalog says now, it deletes the asset's own file.
-    let again = engine.read().expect("read").write_targets(&[rock]);
+    let again = targets_of(&engine, &[rock]);
     let out = delete(again).expect("delete");
     assert_eq!((out.changed, out.refused, out.failed), (1, 0, 0));
     assert!(!new.exists() && old.exists());
@@ -1010,13 +1019,9 @@ fn a_read_from_an_engine_that_is_not_ready_says_why() {
     seed(&first, dir.path(), &["a.png"]);
 
     let second = Engine::start(cfg.clone());
-    match second.read().map(|l| l.status().total_assets) {
-        Err(ReadError::NotReady(EngineStatus::Failed { code, .. })) => {
-            assert_eq!(code, "catalog_locked")
-        }
-        other => panic!("an engine with no catalog answered a read: {other:?}"),
-    }
-    let said = second.read().map(|_| ()).unwrap_err().to_string();
+    let refused = second.counts().map(|c| c.total).unwrap_err();
+    assert_eq!(refused.code, lodestash_protocol::codes::UNAVAILABLE);
+    let said = refused.message;
     assert!(
         said.contains("catalog_locked") && said.contains("already using"),
         "the error names the failure: {said}"
@@ -1027,106 +1032,72 @@ fn a_read_from_an_engine_that_is_not_ready_says_why() {
     assert!(report["message"].as_str().is_some_and(|m| !m.is_empty()));
 
     let nowhere = Engine::failed("no_catalog_location", "nowhere to keep a catalog");
-    assert!(matches!(
-        nowhere.read().map(|_| ()),
-        Err(ReadError::NotReady(EngineStatus::Failed { .. }))
-    ));
     assert_eq!(
-        first.read().expect("the owner reads").status().total_assets,
-        1
+        nowhere.counts().map(|c| c.total).unwrap_err().code,
+        lodestash_protocol::codes::UNAVAILABLE
     );
+    assert_eq!(counts(&first).total, 1, "the owner reads");
 }
 
-/// Review finding 9: the snapshot is rebuilt from a dozen queries, and one that failed used to be
-/// logged and skipped — then the half-built result was stamped as the current generation and
-/// served. A failed rebuild is an error, is not stamped, and the next read tries again. The same
-/// goes for the tagging-queue count behind the cloud cost estimate, which read 0 on failure.
+/// Review finding 9: a read that could not be answered — the snapshot's rebuild, when there was
+/// one — used to be logged and skipped, and what was left served as the library. A read that
+/// fails is an error, and the next read after the repair answers. The same goes for the
+/// tagging-queue count behind the cloud cost estimate, which read 0 on failure.
 #[test]
-fn a_failed_rebuild_is_an_error_and_is_not_stamped_current() {
+fn a_read_that_cannot_be_answered_is_an_error_not_an_empty_library() {
     let dir = tempfile::tempdir().expect("tmp");
     let (engine, cfg) = started(dir.path());
     seed(&engine, dir.path(), &["a.png", "b.png"]);
-    assert_eq!(engine.read().expect("read").status().total_assets, 2);
+    assert_eq!(counts(&engine).total, 2);
     let raw = rusqlite::Connection::open(&cfg.catalog).expect("raw");
+    let page = || engine.library_query(Default::default()).map(|p| p.total);
 
-    // One of the snapshot's queries now fails, and the catalog moves on.
+    // The previews a page draws from are gone.
     raw.execute_batch("ALTER TABLE asset_preview RENAME TO asset_preview_gone;")
         .expect("break the previews query");
-    engine
-        .writer()
-        .run(Op::CreateCollection { name: "x".into() })
-        .expect("a write that still works");
-    match engine.read().map(|l| l.status().total_assets) {
-        Err(ReadError::Rebuild(why)) => assert!(why.contains("preview"), "{why}"),
-        other => panic!("a snapshot missing its previews was served: {other:?}"),
-    }
-    assert!(
-        engine.read().is_err(),
-        "the failed build was stamped: the second read served it"
-    );
+    assert!(page().is_err(), "a page missing its previews was served");
 
-    // Repaired, the very next read rebuilds — nothing else had to change.
+    // Repaired, the very next read answers — nothing else had to change.
     raw.execute_batch("ALTER TABLE asset_preview_gone RENAME TO asset_preview;")
         .expect("repair");
-    let read = engine.read().expect("read after the repair");
-    assert_eq!(read.status().total_assets, 2);
-    assert_eq!(read.generation(), engine.catalog_generation());
-    assert_eq!(read.count_needing_tags().expect("queue"), 2);
-    drop(read);
+    assert_eq!(page().expect("read after the repair"), 2);
+    let queue =
+        || engine.with_library_reader(|cat| cat.count_needing_tags().map_err(crate::ops::core_err));
+    assert_eq!(queue().expect("queue"), 2);
 
     // The queue count behind "this run will make N API calls": an error, never a free run.
     raw.execute_batch("ALTER TABLE asset_file RENAME TO asset_file_gone;")
         .expect("break the queue count");
     assert!(
-        engine
-            .read()
-            .expect("the snapshot is still current")
-            .count_needing_tags()
-            .is_err(),
+        queue().is_err(),
         "a queue that could not be counted read as empty"
+    );
+    assert!(
+        engine.counts().is_err(),
+        "a library that could not be counted read as empty"
     );
 }
 
-/// Review finding 10: a panic while the read lock is held poisons it. The snapshot may be
-/// half-built, so it is rebuilt — once. The poison used to stay set, so *every* later read
-/// rebuilt the whole library, and `reload()`, which gave up on a poisoned lock, did nothing.
+/// Review finding 10, as it applies now: a panic while the Library's reader is held poisons its
+/// lock, and the next read must still be answered rather than fail or panic in turn.
 #[test]
-fn a_panic_under_the_read_lock_costs_one_rebuild_not_one_per_read() {
+fn a_panic_on_the_library_reader_does_not_break_the_next_read() {
     let dir = tempfile::tempdir().expect("tmp");
     let (engine, _) = started(dir.path());
     seed(&engine, dir.path(), &["a.png", "b.png"]);
-    let built = engine.read().expect("read").rebuilds();
-    assert_eq!(
-        engine.read().expect("read").rebuilds(),
-        built,
-        "a read at the current generation rebuilds nothing"
-    );
-
     let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _held = engine.read().expect("read");
-        panic!("a reader panicked with the snapshot in hand");
+        let _ = engine.with_library_reader(|_| -> Result<(), lodestash_protocol::ApiError> {
+            panic!("a reader panicked with the connection in hand")
+        });
     }));
     assert!(unwound.is_err());
-
+    assert_eq!(counts(&engine).total, 2);
     assert_eq!(
-        engine.read().expect("read").rebuilds(),
-        built + 1,
-        "the snapshot a panic may have left half-built is rebuilt"
-    );
-    let read = engine.read().expect("read");
-    assert_eq!(
-        read.rebuilds(),
-        built + 1,
-        "every read after one panic rebuilds the whole library"
-    );
-    assert_eq!(read.status().total_assets, 2);
-    drop(read);
-
-    engine.reload();
-    assert_eq!(
-        engine.read().expect("read").rebuilds(),
-        built + 2,
-        "reload() became a no-op after a panic"
+        engine
+            .library_query(Default::default())
+            .expect("page")
+            .total,
+        2
     );
 }
 

@@ -339,7 +339,7 @@ The checker currently exits 0 with 516 citations and “23 absence claims.” Ac
 | 11 | receive_api_test | Same restoration as #10. |
 | 12 | pending_paid_run | Current UI is `pendingPaidRun`, `crates/lodestash-desktop/ui/src/lib/IdentifyScreen.svelte`. Archive old name. |
 | 13 | warm_thumbnails | Replaced by protocol demand at `crates/lodestash-desktop/src/protocol.rs`. Archive. |
-| 14 | Inspector gaps | Relink/provenance exist (`crates/lodestash-engine/src/read_model.rs:2015`, `crates/lodestash-desktop/ui/src/lib/Inspector.svelte`); numeric confidence lacks specified underbar. Narrow residual. |
+| 14 | Inspector gaps | Relink/provenance exist (`read_model.rs`, deleted in v2 P8; `crates/lodestash-desktop/ui/src/lib/Inspector.svelte`); numeric confidence lacks specified underbar. Narrow residual. |
 | 15 | variants/color | Accurate DDL-only claim (`crates/lodestash-core/src/catalog/mod.rs:1641`). Split color backlog from deferred variants. |
 | 16 | remove_tag | Missing public op is a negative statement inside a done card; internal removal exists. Explicit scoped removal belongs to R2 parity, not a checker false Done. |
 | 17 | with_intra_threads | Reverted experiment described historically; current idle duty-cycle fix is ADR-0014. Archive. |

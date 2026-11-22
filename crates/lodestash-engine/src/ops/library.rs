@@ -1,7 +1,7 @@
 //! The Library screen's operations (v2 plan P3 Task 3.6) — `Ui` audience: the router refuses a
-//! bearer caller before any of this runs. Reads come from the read model (the snapshot: its filter
-//! and sort semantics are the contract) and the operations' reader; writes go through the one
-//! writer as the person, and answer the op they recorded so undo can name it.
+//! bearer caller before any of this runs. Reads are SQL on the Library's reader (`read_sql`, one
+//! read transaction per answer); writes go through the one writer as the person, and answer the
+//! op they recorded so undo can name it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,9 +12,7 @@ use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError};
 
 use super::{core_err, invalid, refusal};
-#[cfg(test)]
-use crate::read_model::Library;
-use crate::read_model::{LibraryQuery, LibrarySort, ListingScope, SortPosition};
+use crate::read_sql::{LibraryQuery, LibrarySort, ListingScope, SortPosition};
 use crate::types::{ContentFilter, TriBucket};
 use crate::writer::{Op, WriteResult};
 use crate::Engine;
@@ -22,11 +20,6 @@ use crate::Engine;
 /// Default and largest `query_assets` page.
 pub const DEFAULT_PAGE: usize = 100;
 pub const MAX_PAGE: usize = 500;
-
-#[cfg(test)]
-fn read_err(e: crate::engine::ReadError) -> ApiError {
-    ApiError::new(codes::UNAVAILABLE, e.to_string())
-}
 
 fn no_such_asset() -> ApiError {
     refusal(
@@ -158,31 +151,6 @@ impl Facts {
     /// Where asset `id`'s bytes are on this machine, when it is a library row with its own.
     pub(super) fn path(&self, id: i64) -> Option<&Path> {
         self.rows.get(&id).and_then(|d| d.path.as_deref())
-    }
-
-    /// From the snapshot — the oracle the SQL reads are held to (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(super) fn of_library(lib: &Library, ids: &[i64]) -> Facts {
-        Facts {
-            rows: ids
-                .iter()
-                .filter_map(|&id| {
-                    let (item, trashed) = lib.item(id)?;
-                    Some((
-                        id,
-                        Drawn {
-                            media_type: item.media_type.clone(),
-                            has_preview: item.has_preview,
-                            favorite: item.favorite,
-                            trashed,
-                            in_pack: item.in_pack,
-                            path: lib.asset_path(id).map(Path::to_path_buf),
-                        },
-                    ))
-                })
-                .collect(),
-            staged: lib.staged_ids().into_iter().collect(),
-        }
     }
 
     /// From the catalog (`read_sql`).
@@ -425,7 +393,6 @@ impl Engine {
             media_types,
             statuses: statuses(args.statuses.as_deref().unwrap_or_default())?,
             source_ids: args.library_ids.clone().unwrap_or_default(),
-            only: None,
             scope: ListingScope {
                 package_id: args.package_id,
                 collection_id: args.collection_id,
@@ -462,64 +429,6 @@ impl Engine {
         })
     }
 
-    /// `query_assets` as the snapshot answered it — kept as the oracle the SQL path is held to
-    /// (`tests_read_sql.rs`) until the snapshot itself goes.
-    #[cfg(test)]
-    pub(crate) fn library_query_snapshot(
-        &self,
-        args: QueryAssetsArgs,
-    ) -> Result<AssetPage, ApiError> {
-        let Parsed { mut query, sig } = self.parse_query(&args)?;
-        // A package's or a collection's members, from the catalog.
-        query.only = self.with_reader(|cat| {
-            let mut only: Option<HashSet<i64>> = None;
-            let mut narrow = |set: HashSet<i64>| {
-                only = Some(match only.take() {
-                    Some(prev) => prev.intersection(&set).copied().collect(),
-                    None => set,
-                })
-            };
-            if let Some(package) = args.package_id {
-                let scope = lodestash_core::catalog::AssetScope {
-                    package_id: Some(package),
-                    ..Default::default()
-                };
-                let upper = cat.max_asset_id().map_err(core_err)?;
-                let ids = cat
-                    .browse_asset_ids(&scope, 0, upper, usize::MAX >> 1)
-                    .map_err(core_err)?;
-                narrow(ids.into_iter().collect());
-            }
-            if args.failed == Some(true) {
-                narrow(
-                    cat.failed_asset_ids()
-                        .map_err(core_err)?
-                        .into_iter()
-                        .collect(),
-                );
-            }
-            if let Some(collection) = args.collection_id {
-                narrow(
-                    cat.collection_members(collection)
-                        .map_err(core_err)?
-                        .into_iter()
-                        .collect(),
-                );
-            }
-            Ok(only)
-        })?;
-        let lib = self.read().map_err(read_err)?;
-        let page = lib.query(&query);
-        let ids: Vec<i64> = page.items.iter().map(|i| i.asset_id).collect();
-        let assets =
-            self.with_reader(|cat| self.ui_summaries(&Facts::of_library(&lib, &ids), cat, &ids))?;
-        Ok(AssetPage {
-            assets,
-            total: page.total,
-            next_cursor: page.next.map(|at| encode_cursor(&at, &sig)),
-        })
-    }
-
     /// `library_counts`, answered by SQL against the catalog (`read_sql::counts`).
     pub(crate) fn counts(&self) -> Result<LibraryCounts, ApiError> {
         self.with_library_reader(|cat| {
@@ -553,49 +462,6 @@ impl Engine {
         })
     }
 
-    /// `library_counts` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn counts_snapshot(&self) -> Result<LibraryCounts, ApiError> {
-        let lib = self.read().map_err(read_err)?;
-        let s = lib.status();
-        Ok(LibraryCounts {
-            tags: self.with_reader(tag_counts)?,
-            total: s.total_assets,
-            unidentified: s.unidentified,
-            identified: s.identified,
-            confirmed: s.confirmed,
-            favorites: s.favorites,
-            trashed: s.trashed,
-            staged: lib.staged_ids().len(),
-            in_pack: s.in_pack,
-            duplicate_groups: s.duplicate_groups,
-            tabs: s
-                .tab_counts
-                .into_iter()
-                .map(|t| KeyCount {
-                    key: t.id,
-                    count: t.count,
-                })
-                .collect(),
-            media_types: lib
-                .media_type_counts()
-                .into_iter()
-                .map(|(key, count)| KeyCount { key, count })
-                .collect(),
-            libraries: s
-                .sources
-                .into_iter()
-                .map(|src| LibraryCount {
-                    id: src.id,
-                    name: src.name,
-                    kind: src.kind,
-                    state: src.state,
-                    count: src.asset_count.max(0) as usize,
-                })
-                .collect(),
-        })
-    }
-
     /// `asset_detail` — a live or removed asset; a deleted one is `not_found`. Answered from the
     /// catalog in one read transaction (`read_sql`).
     pub(crate) fn ui_detail(&self, id: i64) -> Result<AssetDetail, ApiError> {
@@ -608,20 +474,6 @@ impl Engine {
             })
             .map_err(core_err)?
         })
-    }
-
-    /// `asset_detail` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn ui_detail_snapshot(&self, id: i64) -> Result<AssetDetail, ApiError> {
-        let lib = self.read().map_err(read_err)?;
-        let facts = Facts::of_library(&lib, &[id]);
-        let sources: Vec<(i64, String)> = lib
-            .status()
-            .sources
-            .into_iter()
-            .map(|s| (s.id, s.name))
-            .collect();
-        self.with_reader(|cat| self.detail_with(cat, &facts, id, &sources))
     }
 
     /// `asset_detail` from the asset's library row (`facts`) and the libraries' names.
@@ -708,15 +560,6 @@ impl Engine {
             })
             .map_err(core_err)?
         })
-    }
-
-    /// `staging_tray` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn tray_snapshot(&self) -> Result<StagingTray, ApiError> {
-        let lib = self.read().map_err(read_err)?;
-        let ids = lib.staged_ids();
-        let facts = Facts::of_library(&lib, &ids);
-        self.with_reader(|cat| self.tray_with(cat, &facts, &ids))
     }
 
     /// The tray of `ids` (its live members, in tray order).
@@ -982,8 +825,6 @@ impl Engine {
                 format!("the settings were not saved: {e}"),
             )
         })?;
-        // Size tiers and watch flags are config, which the catalog generation does not see.
-        self.reload();
         Ok(stored)
     }
 
@@ -1101,35 +942,12 @@ impl Engine {
         })
     }
 
-    /// [`Self::delete_targets`] as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn delete_targets_snapshot(
-        &self,
-        ids: &[i64],
-    ) -> Result<(Vec<crate::writer::Target>, Vec<PathBuf>), ApiError> {
-        let lib = self.read().map_err(read_err)?;
-        Ok((lib.write_targets(ids), lib.roots()))
-    }
-
     /// The file `reveal_asset` / `open_asset` act on: the library row's own, on this machine.
     pub(crate) fn shown_path(&self, id: i64) -> Result<PathBuf, ApiError> {
         let Some((row, ())) = self.library_row(id, |_, _, _| Ok(()))? else {
             return Err(no_such_asset());
         };
         row.path.filter(|p| p.is_file()).ok_or_else(not_local_file)
-    }
-
-    /// [`Self::shown_path`] as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn shown_path_snapshot(&self, id: i64) -> Result<PathBuf, ApiError> {
-        let lib = self.read().map_err(read_err)?;
-        if !lib.knows(id) {
-            return Err(no_such_asset());
-        }
-        lib.asset_path(id)
-            .map(Path::to_path_buf)
-            .filter(|p| p.is_file())
-            .ok_or_else(not_local_file)
     }
 
     /// `reveal_asset` / `open_asset` — the file on disk, through the shell's desktop.

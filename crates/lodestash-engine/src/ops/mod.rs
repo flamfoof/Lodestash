@@ -66,8 +66,8 @@ pub(crate) struct Agents {
     /// The operations' own read-only connection (as the API's was): opened on first use once the
     /// engine is `Ready`, so it never races the writer's migration.
     reader: Mutex<Option<CatalogReader>>,
-    /// The Library's own read-only connection (`read_sql`, v2 P8): the reads the snapshot used to
-    /// answer, kept off the agents' connection so a long agent read does not hold up a page.
+    /// The Library's own read-only connection (`read_sql`, v2 P8): the screens' reads, kept off
+    /// the agents' connection so a long agent read does not hold up a page.
     library_reader: Mutex<Option<CatalogReader>>,
     /// Work parked on the person's approval, by job id (ENGINE-API §2 "Server-side
     /// confirmation"). The jobs themselves are in the registry, `awaiting_approval`.

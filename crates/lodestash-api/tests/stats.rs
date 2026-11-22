@@ -75,7 +75,6 @@ impl St {
             .unwrap()
             .execute_batch(batch)
             .unwrap();
-        self.f.engine.reload();
     }
 }
 

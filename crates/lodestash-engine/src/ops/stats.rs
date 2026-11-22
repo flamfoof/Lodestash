@@ -1,4 +1,4 @@
-//! Duplicates and Stats (v2 P7 API plan, slice 4) — reads over the snapshot and the catalog.
+//! Duplicates and Stats (v2 P7 API plan, slice 4) — reads over the catalog (`read_sql`).
 //!
 //! A read that fails is an error here. The old shell's tag graph answered an *empty* graph when
 //! the catalog query failed, which reads as "this library has no tags".
@@ -14,27 +14,12 @@ use crate::Engine;
 /// How many packs the overview's "disk weight by pack" lists.
 const HEAVIEST_PACKS: usize = 12;
 
-#[cfg(test)]
-fn read_err(e: crate::engine::ReadError) -> ApiError {
-    ApiError::new(codes::UNAVAILABLE, e.to_string())
-}
-
 /// `exact` (the default) or `near`: is it `near`?
 fn near_kind(kind: Option<&str>) -> Result<bool, ApiError> {
     match kind {
         None | Some("exact") => Ok(false),
         Some("near") => Ok(true),
         Some(other) => Err(invalid(format!("unknown kind {other:?} — exact or near"))),
-    }
-}
-
-/// Every group of that kind, kept or not, as the snapshot found them — the oracle.
-#[cfg(test)]
-fn groups_of(lib: &crate::read_model::Library, near: bool) -> Vec<DupGroup> {
-    if near {
-        lib.near_duplicates()
-    } else {
-        lib.duplicates()
     }
 }
 
@@ -91,31 +76,6 @@ impl Engine {
             })
             .map_err(core_err)?
         })
-    }
-
-    /// `duplicate_groups` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn duplicate_groups_snapshot(
-        &self,
-        args: DuplicatesArgs,
-    ) -> Result<DuplicateGroups, ApiError> {
-        let near = near_kind(args.kind.as_deref())?;
-        let kind = if near { "near" } else { "exact" };
-        let (hidden, kept_only) = dismissed_mode(args.dismissed.as_deref())?;
-        let lib = self.read().map_err(read_err)?;
-        let found: Vec<(DupGroup, bool)> = groups_of(&lib, near)
-            .into_iter()
-            .map(|g| {
-                let kept = lib.is_dismissed(kind, &g);
-                (g, kept)
-            })
-            .filter(|(_, kept)| !(hidden && *kept) && (!kept_only || *kept))
-            .collect();
-        let facts: Vec<super::library::Facts> = found
-            .iter()
-            .map(|(g, _)| super::library::Facts::of_library(&lib, &g.ids))
-            .collect();
-        self.with_reader(|cat| self.groups_with(cat, near, found, |i| &facts[i]))
     }
 
     /// The groups as the screen draws them; `facts(i)` holds the rows of group `i`'s members.
@@ -210,27 +170,6 @@ impl Engine {
         })
     }
 
-    /// `library_stats` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn library_stats_snapshot(&self) -> Result<LibraryStats, ApiError> {
-        let lib = self.read().map_err(read_err)?;
-        let s = lib.stats();
-        let o = crate::read_sql::Overview {
-            total_assets: s.total_assets,
-            sources: s.sources,
-            packs: s.packs,
-            bytes_total: s.bytes_total,
-            triangles_total: s.triangles_total,
-            models: s.models,
-            unidentified: s.unidentified,
-            by_type: s.by_type,
-            heaviest: s.heaviest.iter().map(|i| i.asset_id).collect(),
-            duplicate_groups: s.duplicate_groups,
-        };
-        let facts = super::library::Facts::of_library(&lib, &o.heaviest);
-        self.with_reader(|cat| self.stats_with(cat, o, &facts))
-    }
-
     fn stats_with(
         &self,
         cat: &lodestash_core::catalog::CatalogReader,
@@ -282,13 +221,6 @@ impl Engine {
             cat.consistent(|cat| self.tag_graph_with(cat, None))
                 .map_err(core_err)?
         })
-    }
-
-    /// `tag_graph` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn tag_graph_snapshot(&self) -> Result<TagGraph, ApiError> {
-        let total = self.read().map_err(read_err)?.status().total_assets;
-        self.with_reader(|cat| self.tag_graph_with(cat, Some(total)))
     }
 
     /// The tag graph; `total` is the live library's size, counted here when not given.

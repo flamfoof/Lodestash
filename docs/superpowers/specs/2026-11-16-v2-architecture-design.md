@@ -152,7 +152,7 @@ to top-level `web/`: it is a client of `/v1`, not a Tauri frontend.
   `config_recovered`), and `App.svelte` draws a blocking notice with the code and message while
   the state is not `ready`, a dismissible line for a recovered config, and a standing line for as
   long as the config is unreadable (`config_unreadable`, §4.5). **A read from an engine
-  that is not `ready` is an error** (`Engine::read` → `ReadError::NotReady(status)`), not an empty
+  that is not `ready` is an error** (`ReadError::NotReady(status)`), not an empty
   library — so every shell read, and the `lodestash://` byte routes (`503`), say why instead of
   drawing nothing. *Since P5 (2026-11-19)* that command, the old shell and `lodestash://` are
   gone: start-up status is the shell's own page (§8), and after `ready` it is `GET /v1/status` and
@@ -180,11 +180,16 @@ same reason: a failed count is not zero.
 A SQL-backed paged/faceted listing replaces the snapshot later (§13); the snapshot's tests are
 its contract.
 
-*As built (P8, 2026-11-22; [plan](../plans/2026-11-22-v2-p8-read-model.md)):* the Library's own
-reads — `query_assets`, `library_counts`, the Identify backlog counts and the byte routes — are
-answered by SQL over one definition of the library's rows, byte-for-byte as the snapshot answered
-them (held to it on the fixture catalog and randomized catalogs). The snapshot answers the rest
-until each moves; then it goes.
+*As built (P8, 2026-11-22; [plan](../plans/2026-11-22-v2-p8-read-model.md)):* **the snapshot is
+gone.** Every read is answered by SQL over one definition of the library's rows
+(`catalog::listing`, `read_sql`), in one read transaction, with nothing cached — so a write costs
+the next read nothing and no read queues behind a rebuild. Each read was first proven to answer,
+byte for byte, what the snapshot answered (the fixture catalog and randomized catalogs, before
+and after writes); those answers are recorded and the reads held to them, which is what "the
+snapshot's tests are its contract" became. What the paragraph above guarantees still holds
+without a rebuild to fail: a read that cannot be answered is an error, never a partial library
+served as current, and a failed count is not zero. `Engine::read`, `Engine::reload`,
+`ReadModelGuard` and `ReadError::Rebuild` went with the snapshot.
 
 ### 4.4 Errors
 
@@ -663,9 +668,10 @@ it is a schema and UX change of its own); a hosted inference provider.
   modules follow the areas in §4.1 so no file exceeds ~1,000 lines.
 - **Serving the UI over loopback HTTP** adds auth and request checks the Tauri IPC model did not
   need. §6 is the full list; a security review runs on P3.
-- **The snapshot read model** keeps whole-library memory and rebuild cost until P8 (measured at
-  100k assets: ~0.4 s and ~97 MB per rebuild — §4.3 *As built*). At today's
-  library (~8k assets) this matches current behaviour.
+- **The snapshot read model** kept whole-library memory and rebuild cost until P8 (measured at
+  100k assets: ~0.4 s and ~97 MB per rebuild). *Retired in P8* (§4.3 *As built*): reads are SQL
+  with nothing held; what remains is that a whole-library page still orders every matching row
+  in Rust (the read-model plan's step 8).
 - **Contract anchors located by text in the prototype** break if the canvas changes copy. The
   extractor fails loudly on a missing anchor; re-import is a deliberate step.
 - **The app has no UI between P5 and the first P7 screen** on this branch. Acceptable on a branch;

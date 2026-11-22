@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::config::PreviewQuality;
-use crate::read_model::ThumbJob;
+use crate::read_sql::ThumbJob;
 
 /// Cap on a single byte-range response. A client asking for `bytes=0-` on a 20 GB pack must not
 /// make us allocate 20 GB.
@@ -606,7 +606,7 @@ mod tests {
             render_thumb(&job(None), dir.path(), PreviewQuality::default()),
             Err(MediaError::NotFound("file missing"))
         );
-        let locator = crate::read_model::InPackLocator {
+        let locator = crate::read_sql::InPackLocator {
             pack_path: dir
                 .path()
                 .join("no-such.unitypackage")

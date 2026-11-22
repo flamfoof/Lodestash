@@ -10,15 +10,18 @@
 //! `LODESTASH_BENCH_ASSETS` sets the size (default 100000). Everything is in a temp dir: the
 //! catalog, the config, the caches. No model is loaded, nothing is identified or watched.
 //!
-//! Memory is the heap this process holds, counted by the allocator below — so "retained" is what
-//! the snapshot keeps between reads and "peak" is the high-water mark while one was built.
+//! Memory is the heap this process holds, counted by the allocator below — "retained" is what a
+//! read leaves behind and "peak" its high-water mark. Only public operations are called, so the
+//! same file measures a build from before the snapshot went (the plan's before/after tables).
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use lodestash_engine::appraise::Models;
-use lodestash_engine::protocol::dto::{AssetArgs, NoInput, QueryAssetsArgs, SetFavoriteArgs};
+use lodestash_engine::protocol::dto::{
+    AssetArgs, DuplicatesArgs, NoInput, QueryAssetsArgs, SetFavoriteArgs,
+};
 use lodestash_engine::protocol::{Caller, Operations};
 use lodestash_engine::{Engine, EngineConfig, EngineStatus};
 
@@ -125,8 +128,12 @@ fn what_a_library_read_costs() {
         EngineStatus::Ready
     );
     let ui = Caller::Ui;
-    // The first read after start: what the snapshot holds once built (the heap it keeps).
-    let cold = measure(1, || engine.read().map(|g| g.generation()).expect("read"));
+    // The first read after start (a snapshot build, where there was one).
+    let cold = measure(1, || {
+        engine
+            .library_counts(&Caller::Ui, NoInput {})
+            .expect("counts")
+    });
     let page = |args: QueryAssetsArgs| {
         let e = engine.clone();
         move || e.query_assets(&Caller::Ui, args.clone()).expect("query")
@@ -169,15 +176,7 @@ fn what_a_library_read_costs() {
 
     println!("\n| read ({n} assets) | median | heap retained | heap peak |");
     println!("|---|---|---|---|");
-    report("first read after start (snapshot built)", cold);
-    // The snapshot itself: a read after the generation moved rebuilds it whole.
-    report(
-        "snapshot rebuild (Engine::read after reload)",
-        measure(3, || {
-            engine.reload();
-            engine.read().map(|g| g.generation()).expect("read")
-        }),
-    );
+    report("first read after start (library_counts)", cold);
     report("query_assets, first page", measure(9, page(first.clone())));
     report(
         "query_assets, third page (cursor)",
@@ -197,8 +196,52 @@ fn what_a_library_read_costs() {
         }),
     );
 
-    // What the person waits for: star one asset, then the grid and its counts read again.
+    // The screens that read the snapshot until P8 steps 5–6.
     let star = synth.asset_ids[synth.asset_ids.len() / 2];
+    let dups = |kind: &str| DuplicatesArgs {
+        kind: Some(kind.into()),
+        dismissed: Some("include".into()),
+    };
+    report(
+        "asset_detail",
+        measure(9, || {
+            engine
+                .asset_detail(&ui, AssetArgs { id: star })
+                .expect("detail")
+        }),
+    );
+    report(
+        "staging_tray",
+        measure(9, || engine.staging_tray(&ui, NoInput {}).expect("tray")),
+    );
+    report(
+        "library_stats",
+        measure(9, || engine.library_stats(&ui, NoInput {}).expect("stats")),
+    );
+    report(
+        "package_overview",
+        measure(9, || {
+            engine.package_overview(&ui, NoInput {}).expect("packages")
+        }),
+    );
+    report(
+        "duplicate_groups exact",
+        measure(9, || {
+            engine.duplicate_groups(&ui, dups("exact")).expect("dups")
+        }),
+    );
+    report(
+        "duplicate_groups near",
+        measure(3, || {
+            engine.duplicate_groups(&ui, dups("near")).expect("dups")
+        }),
+    );
+    report(
+        "tag_graph",
+        measure(9, || engine.tag_graph(&ui, NoInput {}).expect("graph")),
+    );
+
+    // What the person waits for: star one asset, then the grid and its counts read again.
     let mut on = false;
     let mut write = || {
         on = !on;
@@ -224,6 +267,29 @@ fn what_a_library_read_costs() {
         measure(3, || {
             write();
             engine.library_counts(&ui, NoInput {}).expect("counts")
+        }),
+    );
+    report(
+        "after a write: library_stats",
+        measure(3, || {
+            write();
+            engine.library_stats(&ui, NoInput {}).expect("stats")
+        }),
+    );
+    report(
+        "after a write: package_overview",
+        measure(3, || {
+            write();
+            engine.package_overview(&ui, NoInput {}).expect("packages")
+        }),
+    );
+    report(
+        "after a write: asset_detail",
+        measure(3, || {
+            write();
+            engine
+                .asset_detail(&ui, AssetArgs { id: star })
+                .expect("detail")
         }),
     );
     report(

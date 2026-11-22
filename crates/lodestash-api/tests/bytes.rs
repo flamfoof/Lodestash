@@ -55,7 +55,6 @@ fn library() -> (Fixture, std::collections::HashMap<String, i64>) {
             "k",
         )
         .unwrap();
-    f.engine.reload();
     (f, ids)
 }
 
@@ -331,7 +330,6 @@ async fn an_in_pack_asset_streams_from_its_archive_without_extraction() {
             len = payload.len(),
         ))
         .unwrap();
-    f.engine.reload();
     let cookie = sign_in(&f).await;
 
     let whole = get(&f, "/v1/assets/1/file", Some(&cookie), &[]).await;

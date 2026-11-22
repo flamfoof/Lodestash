@@ -844,7 +844,7 @@ favourite and collections; different content there is a new asset beside the kep
 pass (§6.1) like any trashed row.
 
 **The delete acts on the file that was confirmed, or on nothing.** The confirmation names paths
-the shell resolved from the read model — a snapshot, taken some time before the writer reaches
+the shell resolved from the read model — a read taken some time before the writer reaches
 the command — and a rescan in between can move an asset's row (§6). So the writer resolves each
 asset's path again in the turn that deletes (`Catalog::file_location`) and, if any differs from
 the one confirmed, refuses the **whole** command as a `conflict` (`WriteError::Conflict`) that

@@ -13,11 +13,6 @@ use super::{core_err, identify::job_status, lock};
 use crate::jobs::Outcome;
 use crate::{models, Engine};
 
-#[cfg(test)]
-fn read_err(e: crate::engine::ReadError) -> ApiError {
-    ApiError::new(codes::UNAVAILABLE, e.to_string())
-}
-
 impl Engine {
     /// Is this the person's own profile — the app's own config, under no override?
     pub(crate) fn own_profile(&self) -> bool {
@@ -166,35 +161,6 @@ impl Engine {
                     package_path: p.package_path,
                     keep_cached: p.keep_cached,
                     files: p.files,
-                })
-                .collect(),
-        })
-    }
-
-    /// `storage_usage` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn storage_usage_snapshot(&self) -> Result<StorageUsage, ApiError> {
-        let plan = crate::storage::workspace_reclaim_plan(self)
-            .map_err(|why| ApiError::new(codes::UNAVAILABLE, why))?;
-        let lib = self.read().map_err(read_err)?;
-        let (preview_cache_bytes, preview_cache_files) = lib.preview_cache_usage();
-        Ok(StorageUsage {
-            preview_cache_bytes,
-            preview_cache_files,
-            reclaimable_bytes: plan.bytes,
-            reclaimable_files: plan.files,
-            reclaimable_folders: plan.entries.len(),
-            kept_folders: plan.kept_dirs,
-            packs: lib
-                .workspace_packs()
-                .into_iter()
-                .map(|p| WorkspacePack {
-                    id: p.id,
-                    name: p.name,
-                    package_path: p.package_path,
-                    keep_cached: p.keep_cached,
-                    files: p.files,
-                    archive_present: p.archive_present,
                 })
                 .collect(),
         })

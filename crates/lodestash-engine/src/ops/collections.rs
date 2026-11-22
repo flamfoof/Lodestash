@@ -39,25 +39,6 @@ impl Engine {
         })
     }
 
-    /// `list_collections` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn collections_snapshot(&self) -> Result<CollectionList, ApiError> {
-        let lib = self
-            .read()
-            .map_err(|e| ApiError::new(codes::UNAVAILABLE, e.to_string()))?;
-        self.with_reader(|cat| {
-            self.collections_with(cat, |_, ids| {
-                Ok(ids
-                    .iter()
-                    .filter_map(|&id| {
-                        let (item, _) = lib.item(id)?;
-                        Some((id, (item.media_type.clone(), item.has_preview)))
-                    })
-                    .collect())
-            })
-        })
-    }
-
     /// The collections, each previewing its first members; `drawn` answers, for those members
     /// that are library rows, `(media type, has a stored preview)` — what their picture is.
     fn collections_with(

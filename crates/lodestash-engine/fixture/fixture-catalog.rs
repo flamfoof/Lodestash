@@ -105,9 +105,18 @@ mod tests {
     use std::time::Duration;
 
     use lodestash_engine::appraise::Models;
+    use lodestash_engine::protocol::{dto, Caller, Operations};
     use lodestash_engine::{Engine, EngineStatus};
 
     use super::*;
+
+    /// How many assets the library holds, as `library_counts` says.
+    fn total(engine: &Engine) -> usize {
+        engine
+            .library_counts(&Caller::Ui, dto::NoInput {})
+            .expect("counts")
+            .total
+    }
 
     /// The engine serves what the prototype draws, and an idle turn leaves it as built.
     #[test]
@@ -122,18 +131,19 @@ mod tests {
             EngineStatus::Ready
         );
         let check = |when: &str| {
-            let lib = engine.read().expect("read model");
-            let s = lib.status();
+            let s = engine
+                .library_counts(&Caller::Ui, dto::NoInput {})
+                .expect("counts");
             assert_eq!(
-                (s.total_assets, s.unidentified, s.identified, s.confirmed),
+                (s.total, s.unidentified, s.identified, s.confirmed),
                 (19, 5, 9, 5),
                 "{when}"
             );
             assert_eq!(s.duplicate_groups, 1, "{when}");
-            let libraries: Vec<(String, i64)> = s
-                .sources
+            let libraries: Vec<(String, usize)> = s
+                .libraries
                 .iter()
-                .map(|l| (l.name.clone(), l.asset_count))
+                .map(|l| (l.name.clone(), l.count))
                 .collect();
             assert_eq!(
                 libraries,
@@ -181,7 +191,6 @@ mod tests {
     /// the app gate can press **Test** knowing nothing leaves the machine.
     #[test]
     fn the_packs_have_publishers_and_archives_and_no_endpoint_is_saved() {
-        use lodestash_engine::protocol::{dto, Caller, Operations};
         let dir = tempfile::tempdir().expect("tmp");
         let built = build(dir.path()).expect("build");
         assert_eq!(
@@ -261,7 +270,7 @@ mod tests {
             "its assets and its package.json"
         );
         assert_eq!(std::fs::read(&archive).expect("archive"), before);
-        assert_eq!(engine.read().expect("read").status().total_assets, 19);
+        assert_eq!(total(&engine), 19);
     }
 
     /// The sealed pack: its entries are recorded and none is extracted or an asset, so a pick of
@@ -269,7 +278,6 @@ mod tests {
     /// workspace, and the archive is only read. The 19 are as built until then.
     #[test]
     fn the_sealed_packs_first_extraction_is_real() {
-        use lodestash_engine::protocol::{dto, Caller, Operations};
         let dir = tempfile::tempdir().expect("tmp");
         let built = build(dir.path()).expect("build");
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
@@ -315,7 +323,7 @@ mod tests {
             .find(|e| e.pathname.as_deref() == Some("Assets/Stone Cliffs/T_Cliff_Albedo.png"))
             .expect("the texture entry");
         assert_eq!(texture.media_type.as_deref(), Some("image"));
-        assert_eq!(engine.read().expect("read").status().total_assets, 19);
+        assert_eq!(total(&engine), 19);
 
         let archive = std::path::PathBuf::from(&sealed.package_path);
         let bytes = std::fs::read(&archive).expect("archive");
@@ -388,7 +396,6 @@ mod tests {
     /// — into the fixture's own folder bin, never the system's. The 19 are untouched by it.
     #[test]
     fn with_loose_files_delete_runs_end_to_end_into_the_fixtures_bin() {
-        use lodestash_engine::protocol::{dto, Caller, Operations};
         let dir = tempfile::tempdir().expect("tmp");
         let built = build_with(dir.path(), true).expect("build");
         assert_eq!((built.ids.len(), built.loose.len()), (19, 2));
@@ -398,9 +405,10 @@ mod tests {
             EngineStatus::Ready
         );
         {
-            let lib = engine.read().expect("read model");
-            let s = lib.status();
-            assert_eq!(s.total_assets, 21);
+            let s = engine
+                .library_counts(&Caller::Ui, dto::NoInput {})
+                .expect("counts");
+            assert_eq!(s.total, 21);
             assert_eq!(
                 s.duplicate_groups, 1,
                 "the loose files are nobody's duplicate"
@@ -442,7 +450,6 @@ mod tests {
     /// with its colour and destination; its import run is found by project.
     #[test]
     fn one_asset_has_a_failed_stage_and_the_project_is_set_up() {
-        use lodestash_engine::protocol::{dto, Caller, Operations};
         let dir = tempfile::tempdir().expect("tmp");
         let built = build(dir.path()).expect("build");
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));

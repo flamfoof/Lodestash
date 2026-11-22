@@ -21,7 +21,6 @@ pub mod models;
 pub mod ops;
 pub mod paths;
 pub mod persist;
-pub mod read_model;
 pub mod read_sql;
 pub mod recycle;
 pub mod sandbox;
@@ -34,7 +33,7 @@ pub mod writer;
 
 pub use changes::{ChangedEvent, Origin};
 pub use config_store::ConfigStore;
-pub use engine::{Engine, EngineConfig, EngineReport, EngineStatus, ReadError, ReadModelGuard};
+pub use engine::{Engine, EngineConfig, EngineReport, EngineStatus, ReadError};
 /// The operation catalog and its wire types, as the engine implements them — so a shell that
 /// calls the engine's operations names their inputs without a dependency of its own.
 pub use lodestash_protocol as protocol;

@@ -1,15 +1,16 @@
-//! The SQL read path held to the snapshot (v2 P8, `docs/superpowers/plans/2026-11-22-v2-p8-read-model.md`).
+//! The Library's reads, held to what they answered when the snapshot answered them (v2 P8,
+//! `docs/superpowers/plans/2026-11-22-v2-p8-read-model.md`).
 //!
-//! `query_assets` and `library_counts` used to be answered from the read model's snapshot; they
-//! are answered by SQL now (`read_sql`). The snapshot's answer is kept as the oracle
-//! (`Engine::library_query_snapshot`, `Engine::counts_snapshot`), and every test here asks both
-//! the same question and requires the same JSON — every page of a cursor walk, every count — on
-//! the fixture catalog and on randomized catalogs built to disagree where the two could
+//! Every Library read moved from the read model's snapshot to SQL (`read_sql`), and each move was
+//! proven by asking both the same questions and requiring the same JSON (git history: the
+//! `*_snapshot` oracles, `screens_agree`). Those answers were then recorded — the fixture catalog
+//! and four randomized ones built to disagree where two read paths could
 //! (`tests/support/synthetic.rs`: non-ASCII case, dotted names, unknown codes, missing files,
-//! lost locators, trashed favourites, kept and stale duplicate groups).
+//! lost locators, trashed favourites, kept and stale duplicate groups, near-duplicate hashes,
+//! imports, a shared pack name), before and after writes — and the snapshot was deleted. What
+//! is here asks the same questions of SQL alone and requires the recorded answer.
 //!
-//! AI mode is not asked: it would load the machine's installed models. Both paths call the same
-//! rank function (`read_sql::ranks_for`), so the mode is not where they could differ.
+//! AI mode is not asked: it would load the machine's installed models.
 
 use std::path::Path;
 use std::time::Duration;
@@ -80,38 +81,6 @@ fn synthetic_engine(root: &Path, n: usize, seed: u64) -> (Engine, synthetic::Syn
     (start(&cfg), synth)
 }
 
-/// Walk every page of `args` on both paths; they must agree page for page, cursor for cursor.
-/// Answers the number of pages walked.
-fn agree(engine: &Engine, args: &QueryAssetsArgs) -> usize {
-    let mut cursor: Option<String> = None;
-    let mut pages = 0;
-    loop {
-        let q = QueryAssetsArgs {
-            cursor: cursor.clone(),
-            ..args.clone()
-        };
-        let sql = engine.library_query(q.clone()).map(wire).map_err(wire);
-        let snap = engine.library_query_snapshot(q).map(wire).map_err(wire);
-        assert_eq!(sql, snap, "page {pages} of {args:?}");
-        pages += 1;
-        cursor = match sql {
-            Ok(v) => v["next_cursor"].as_str().map(str::to_owned),
-            Err(_) => None,
-        };
-        if cursor.is_none() || pages > 2_000 {
-            return pages;
-        }
-    }
-}
-
-fn counts_agree(engine: &Engine, when: &str) {
-    assert_eq!(
-        engine.counts().map(wire).map_err(wire),
-        engine.counts_snapshot().map(wire).map_err(wire),
-        "library_counts {when}"
-    );
-}
-
 /// What the byte routes (thumb, mesh, slot texture, file, waveform) read about one asset.
 type Media = (
     Option<std::path::PathBuf>,
@@ -124,7 +93,7 @@ type Media = (
 );
 
 fn media_of(
-    job: crate::read_model::ThumbJob,
+    job: crate::read_sql::ThumbJob,
     slots: Vec<(u32, std::path::PathBuf)>,
     svg: Option<String>,
 ) -> Media {
@@ -137,239 +106,6 @@ fn media_of(
         slots,
         svg,
     )
-}
-
-/// Every asset `ids` names — and ids that are no asset — reads the same for the byte routes
-/// from SQL as from the snapshot: known or not, its path, type, pack locator, the textures it
-/// wears, its stored preview.
-/// Answers how many of them wear a texture (a material's albedo or a model's slots), so a caller
-/// can tell the comparison reached that far.
-fn media_agrees(engine: &Engine, ids: &[i64]) -> usize {
-    let mut textured = 0;
-    let mut asked = ids.to_vec();
-    asked.extend([0, -1, i64::MAX]);
-    for &id in &asked {
-        let sql = engine
-            .library_row(id, |cat, row, ws| {
-                let job = crate::read_sql::thumb_job(cat, row, Some(ws)).expect("job");
-                let slots = cat
-                    .model_slot_texture_paths(id, Some(ws))
-                    .unwrap_or_default();
-                let svg = cat.vector_preview(id).ok().flatten().map(|(s, _)| s);
-                Ok(media_of(job, slots.into_iter().collect(), svg))
-            })
-            .expect("a row read")
-            .map(|(row, media)| (row.path.clone(), row.media_type(), media));
-        let lib = engine.read().expect("snapshot");
-        let snap = lib.knows(id).then(|| {
-            (
-                lib.asset_path(id).map(std::path::Path::to_path_buf),
-                lib.media_type(id),
-                media_of(
-                    lib.thumb_job(id).expect("a known asset has a job"),
-                    lib.slot_textures(id).into_iter().collect(),
-                    lib.preview_svg(id),
-                ),
-            )
-        });
-        assert_eq!(sql, snap, "asset {id}");
-        textured += sql
-            .as_ref()
-            .is_some_and(|(_, _, m)| m.2.is_some() || !m.3.is_empty()) as usize;
-    }
-    textured
-}
-
-fn json<T: serde::Serialize>(r: Result<T, lodestash_protocol::ApiError>) -> Result<Value, Value> {
-    r.map(wire).map_err(wire)
-}
-
-/// How far a [`screens_agree`] comparison reached, so a caller can require that it got there.
-#[derive(Debug, Default)]
-struct Reach {
-    /// Members of near-duplicate groups compared (every `dismissed` mode).
-    near_members: usize,
-    /// Members of exact-duplicate groups compared.
-    exact_members: usize,
-    /// Pack-tree folders compared.
-    folders: usize,
-    /// Packs with assets carrying tags, or imported somewhere.
-    pack_details: usize,
-    /// Assets whose detail has a file on disk.
-    on_disk: usize,
-}
-
-/// Every screen moved off the snapshot in P8 steps 5–6 answers the same from SQL as from the
-/// snapshot: asset detail, reveal/open's file, Delete's targets and roots, the tray,
-/// collections, Packages (overview, tree, details), Duplicates (both kinds, every `dismissed`
-/// mode), Stats, the tag graph, storage usage, the libraries, and a rescan's known sizes and
-/// exclusions. `ids` are asked about one by one, with ids that are no asset; `packages` too.
-fn screens_agree(engine: &Engine, ids: &[i64], packages: &[i64], when: &str) -> Reach {
-    let mut reach = Reach::default();
-    let mut asked = ids.to_vec();
-    asked.extend([0, -1, i64::MAX]);
-    for &id in &asked {
-        let sql = json(engine.ui_detail(id));
-        reach.on_disk += sql.as_ref().is_ok_and(|v| !v["abs_path"].is_null()) as usize;
-        assert_eq!(
-            sql,
-            json(engine.ui_detail_snapshot(id)),
-            "asset_detail {id} {when}"
-        );
-        assert_eq!(
-            json(engine.shown_path(id)),
-            json(engine.shown_path_snapshot(id)),
-            "reveal/open {id} {when}"
-        );
-    }
-    assert_eq!(
-        format!("{:?}", engine.delete_targets(&asked).expect("targets")),
-        format!(
-            "{:?}",
-            engine.delete_targets_snapshot(&asked).expect("targets")
-        ),
-        "Delete's targets and roots {when}"
-    );
-    assert_eq!(
-        json(engine.tray()),
-        json(engine.tray_snapshot()),
-        "staging_tray {when}"
-    );
-    assert_eq!(
-        json(engine.collections()),
-        json(engine.collections_snapshot()),
-        "list_collections {when}"
-    );
-    assert_eq!(
-        json(engine.package_overview()),
-        json(engine.package_overview_snapshot()),
-        "package_overview {when}"
-    );
-    let mut packs = packages.to_vec();
-    packs.push(9_999);
-    for &p in &packs {
-        let tree = json(engine.package_tree(p));
-        reach.folders += tree
-            .as_ref()
-            .map_or(0, |v| v["folders"].as_array().map_or(0, Vec::len));
-        assert_eq!(
-            tree,
-            json(engine.package_tree_snapshot(p)),
-            "package_tree {p} {when}"
-        );
-        let details = json(engine.package_details(p));
-        reach.pack_details += details.as_ref().is_ok_and(|v| {
-            v["tags"].as_array().is_some_and(|t| !t.is_empty())
-                || v["imported_anywhere"].as_u64().unwrap_or(0) > 0
-        }) as usize;
-        assert_eq!(
-            details,
-            json(engine.package_details_snapshot(p)),
-            "package_details {p} {when}"
-        );
-    }
-    for kind in [None, Some("exact"), Some("near"), Some("other")] {
-        for dismissed in [None, Some("include"), Some("only"), Some("bogus")] {
-            let args = DuplicatesArgs {
-                kind: kind.map(str::to_owned),
-                dismissed: dismissed.map(str::to_owned),
-            };
-            let sql = json(engine.duplicate_groups(args.clone()));
-            if dismissed == Some("include") {
-                let members = sql.as_ref().map_or(0, |v| {
-                    v["groups"].as_array().map_or(0, |gs| {
-                        gs.iter()
-                            .map(|g| g["assets"].as_array().map_or(0, Vec::len))
-                            .sum()
-                    })
-                });
-                match kind {
-                    Some("near") => reach.near_members += members,
-                    Some("exact") => reach.exact_members += members,
-                    _ => {}
-                }
-            }
-            assert_eq!(
-                sql,
-                json(engine.duplicate_groups_snapshot(args)),
-                "duplicate_groups {kind:?} {dismissed:?} {when}"
-            );
-        }
-    }
-    assert_eq!(
-        json(engine.library_stats()),
-        json(engine.library_stats_snapshot()),
-        "library_stats {when}"
-    );
-    assert_eq!(
-        json(engine.tag_graph()),
-        json(engine.tag_graph_snapshot()),
-        "tag_graph {when}"
-    );
-    assert_eq!(
-        json(engine.storage_usage()),
-        json(engine.storage_usage_snapshot()),
-        "storage_usage {when}"
-    );
-    // The libraries (`list_sources`, a library's root, Connect's and the cache candidates'
-    // known roots, the bridge's known library), and what a rescan of each would skip.
-    let sources = engine.source_infos().expect("sources");
-    let lib = engine.read().expect("snapshot");
-    let snap: Vec<String> = lib
-        .status()
-        .sources
-        .iter()
-        .map(|s| {
-            format!(
-                "{} {} {} {} {} {} {:?} {:?} {:?}",
-                s.id,
-                s.name,
-                s.root_path,
-                s.kind,
-                s.asset_count,
-                s.watch_enabled,
-                s.state,
-                s.last_seen_at,
-                s.last_scanned_at
-            )
-        })
-        .collect();
-    let sql: Vec<String> = sources
-        .iter()
-        .map(|s| {
-            format!(
-                "{} {} {} {} {} {} {:?} {:?} {:?}",
-                s.id,
-                s.name,
-                s.root_path,
-                s.kind,
-                s.asset_count,
-                s.watch_enabled,
-                s.state,
-                s.last_seen_at,
-                s.last_scanned_at
-            )
-        })
-        .collect();
-    assert_eq!(sql, snap, "the libraries {when}");
-    for s in &sources {
-        let (known, excludes) = engine
-            .known_to_rescan(Path::new(&s.root_path))
-            .expect("known");
-        // The snapshot found a library's files by its name; the SQL path by its root.
-        let mut a: Vec<_> = known.into_iter().collect();
-        let mut b: Vec<_> = lib.known_sizes(&s.name).into_iter().collect();
-        a.sort();
-        b.sort();
-        assert_eq!(a, b, "known sizes of {} {when}", s.name);
-        assert_eq!(
-            format!("{excludes:?}"),
-            format!("{:?}", lib.source_excludes(s.id)),
-            "exclusions of {} {when}",
-            s.name
-        );
-    }
-    reach
 }
 
 fn some<T: Clone>(rng: &mut Rng, pool: &[T], pct: u64) -> Option<Vec<T>> {
@@ -442,51 +178,6 @@ fn random_args(rng: &mut Rng, synth: &synthetic::Synth) -> QueryAssetsArgs {
     }
 }
 
-fn randomized(seed: u64) {
-    let dir = tempfile::tempdir().expect("tmp");
-    let (engine, synth) = synthetic_engine(dir.path(), 300, seed);
-    let mut rng = Rng::new(seed * 31 + 1);
-    counts_agree(&engine, "as built");
-    media_agrees(&engine, &synth.asset_ids);
-    let reach = screens_agree(&engine, &synth.asset_ids, &synth.packages, "as built");
-    assert!(
-        reach.near_members > 0
-            && reach.exact_members > 0
-            && reach.folders > 0
-            && reach.pack_details > 0,
-        "the comparison reached every screen's data: {reach:?}"
-    );
-    let mut pages = 0;
-    for _ in 0..60 {
-        pages += agree(&engine, &random_args(&mut rng, &synth));
-    }
-    // The whole library in one order, every page — the walk most likely to find a tie broken
-    // differently.
-    for sort in ["default", "name", "size_desc", "size_asc", "tris"] {
-        pages += agree(
-            &engine,
-            &QueryAssetsArgs {
-                sort: Some(sort.into()),
-                limit: Some(7),
-                ..Default::default()
-            },
-        );
-    }
-    assert!(
-        pages > 60,
-        "the walks reached past their first pages ({pages})"
-    );
-
-    // A write moves the generation: the snapshot rebuilds, SQL reads it as it is.
-    let ids = write_some(&engine, &synth);
-    counts_agree(&engine, "after a write");
-    media_agrees(&engine, &ids);
-    screens_agree(&engine, &synth.asset_ids, &synth.packages, "after a write");
-    for _ in 0..10 {
-        agree(&engine, &random_args(&mut rng, &synth));
-    }
-}
-
 /// Star ten assets, trash four of them, keep a duplicate group of each kind and tag the ten:
 /// the screens' own writes. Answers the ten.
 fn write_some(engine: &Engine, synth: &synthetic::Synth) -> Vec<i64> {
@@ -547,65 +238,6 @@ fn write_some(engine: &Engine, synth: &synthetic::Synth) -> Vec<i64> {
         )
         .expect("tag");
     ids
-}
-
-#[test]
-fn the_sql_reads_agree_with_the_snapshot_on_a_randomized_catalog_1() {
-    randomized(1);
-}
-
-#[test]
-fn the_sql_reads_agree_with_the_snapshot_on_a_randomized_catalog_2() {
-    randomized(2);
-}
-
-#[test]
-fn the_sql_reads_agree_with_the_snapshot_on_a_randomized_catalog_3() {
-    randomized(3);
-}
-
-#[test]
-fn the_sql_reads_agree_with_the_snapshot_on_a_randomized_catalog_4() {
-    randomized(4);
-}
-
-/// The fixture catalog the app gate runs on: the prototype's 19 assets (and the loose two).
-#[test]
-fn the_sql_reads_agree_with_the_snapshot_on_the_fixture_catalog() {
-    let dir = tempfile::tempdir().expect("tmp");
-    let built = fixture::build_with(dir.path(), true).expect("fixture");
-    let engine = start(&built.cfg);
-    counts_agree(&engine, "on the fixture");
-    let mut every: Vec<i64> = built.ids.values().copied().collect();
-    every.extend(built.loose.iter().map(|(id, _, _)| *id));
-    assert!(
-        media_agrees(&engine, &every) > 0,
-        "the fixture's materials and models wear textures"
-    );
-    let ids: Vec<i64> = built.ids.values().copied().collect();
-    let asks = fixture_asks(&engine);
-    for args in &asks {
-        agree(&engine, args);
-    }
-    let packages = package_ids(&engine);
-    let reach = screens_agree(&engine, &every, &packages, "on the fixture");
-    assert!(
-        reach.on_disk > 0 && reach.folders > 0,
-        "the fixture's loose files and pack folders were compared: {reach:?}"
-    );
-    engine
-        .trash_assets(
-            &Caller::Ui,
-            AssetIdsArgs {
-                asset_ids: ids[..2].to_vec(),
-            },
-        )
-        .expect("trash");
-    counts_agree(&engine, "after a trash");
-    for args in &asks {
-        agree(&engine, args);
-    }
-    screens_agree(&engine, &every, &packages, "after a trash");
 }
 
 fn package_ids(engine: &Engine) -> Vec<i64> {
@@ -684,10 +316,11 @@ fn fixture_asks(engine: &Engine) -> Vec<QueryAssetsArgs> {
 
 // ── Recorded answers ──────────────────────────────────────────────────────────────────────────
 //
-// What every Library read answers on the fixture catalog and on two synthetic ones, before and
-// after writes — recorded while the snapshot still answered the same (the tests above), so the
-// recording *is* the snapshot's contract, kept once the snapshot is gone. One digest per
-// question: the whole answers of the fixture alone run to most of a megabyte.
+// What every Library read answers on the fixture catalog and on four synthetic ones, before and
+// after writes — recorded while the snapshot still answered the same (each recorded question was
+// first asked of the snapshot too), so the recording *is* the snapshot's contract, kept now the
+// snapshot is gone. One digest per question: the whole answers of the fixture alone run to most
+// of a megabyte.
 //
 // A change that moves an answer fails here and names the question. If the move is intended,
 // review it and record again: `LODESTASH_BLESS=1 cargo test -p lodestash-engine --lib
@@ -745,7 +378,7 @@ fn walk(engine: &Engine, args: &QueryAssetsArgs) -> Value {
     }
 }
 
-/// What the byte routes read about one asset (`media_agrees`), spelled out.
+/// What the byte routes read about one asset, spelled out.
 fn media_answer(engine: &Engine, id: i64) -> Value {
     let found = engine
         .library_row(id, |cat, row, ws| {
@@ -770,13 +403,6 @@ fn record(
     phase: &str,
     out: &mut std::collections::BTreeMap<String, Value>,
 ) {
-    // While the snapshot exists, each recorded answer is first proven to be its answer.
-    counts_agree(engine, phase);
-    media_agrees(engine, ids);
-    for q in queries {
-        agree(engine, q);
-    }
-    screens_agree(engine, ids, packages, phase);
     let root = root.to_string_lossy().into_owned();
     let mut put = |k: &str, v: Value| {
         out.insert(format!("{phase} · {k}"), normalized(v, &root));
@@ -933,7 +559,7 @@ fn the_fixture_catalog_answers_as_recorded() {
 }
 
 /// The synthetic catalog of `seed`, asked 30 random questions and every screen, before and after
-/// the writes `randomized` makes.
+/// [`write_some`]'s writes.
 fn synthetic_answers(seed: u64) {
     let dir = tempfile::tempdir().expect("tmp");
     let (engine, synth) = synthetic_engine(dir.path(), 300, seed);

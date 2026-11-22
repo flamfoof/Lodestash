@@ -327,7 +327,6 @@ async fn a_trash_row_says_whether_its_file_can_be_deleted_and_why_not() {
              UPDATE asset SET primary_file_id = 77 WHERE id = 77;",
         )
         .unwrap();
-    c.f.engine.reload();
     let loose = c.id("a.png");
     let (s, w) = c
         .post("/v1/assets/trash", json!({ "asset_ids": [loose, 77] }))

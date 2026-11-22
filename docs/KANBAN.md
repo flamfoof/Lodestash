@@ -542,7 +542,7 @@ translation. The port removes the translation; the egui build stayed buildable a
         `build_pack_dir_tree`, `DirNode`, `seed_expanded` and `ancestors_expanded`
         (egui-era `lodestash-app/src/types.rs:122–269`, deleted in v2 Task 2.2) were written and unit-tested but **unreachable from
         the desktop crate** — they need one `pack_dir_tree` command. `content_third_col`
-        (`grid.rs:94`) already computes the list's third column.
+        (`grid.rs`, deleted with the snapshot in v2 P8) already computes the list's third column.
         ~~Two smaller conformance gaps ride along: the sidebar facet groups and the `counts`
         prop.~~ **Done 2026-08-04 — see B8d.** Still open here: the toolbar is missing the result
         label and the ★ Favorites toggle with its gold count pill.

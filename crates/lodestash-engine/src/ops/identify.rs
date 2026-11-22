@@ -12,7 +12,7 @@ use lodestash_core::catalog::{CatalogReader, StageFailure, StageKey};
 
 use super::{core_err, invalid};
 use crate::jobs::{Job, JobState};
-use crate::read_model::{LibraryQuery, LibrarySort};
+use crate::read_sql::{LibraryQuery, LibrarySort};
 use crate::writer::Op;
 use crate::{Engine, Origin};
 

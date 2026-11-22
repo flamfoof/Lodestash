@@ -713,7 +713,6 @@ async fn an_in_pack_asset_is_refused_with_its_reason() {
              UPDATE asset SET primary_file_id = 77 WHERE id = 77;",
         )
         .unwrap();
-    l.f.engine.reload();
     let (s, out) = l
         .post(
             "/v1/assets/delete-files",

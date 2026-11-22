@@ -80,11 +80,6 @@ pub(crate) fn entry_folders(paths: &[String], under: Option<&str>) -> Vec<PackDi
         .collect()
 }
 
-#[cfg(test)]
-fn read_err(e: crate::engine::ReadError) -> ApiError {
-    ApiError::new(codes::UNAVAILABLE, e.to_string())
-}
-
 /// The key a folder's discovery is kept under: its path, case and separators aside.
 fn folder_key(path: &str) -> String {
     path.trim()
@@ -176,7 +171,7 @@ fn discover(
     out
 }
 
-fn package_row(p: crate::read_model::PackageRow) -> PackageRow {
+fn package_row(p: crate::read_sql::PackageRow) -> PackageRow {
     PackageRow {
         id: p.id,
         name: p.name,
@@ -208,7 +203,7 @@ fn package_row(p: crate::read_model::PackageRow) -> PackageRow {
     }
 }
 
-fn dir_node(n: crate::read_model::PackDirNode) -> PackDirNode {
+fn dir_node(n: crate::read_sql::PackDirNode) -> PackDirNode {
     PackDirNode {
         path: n.path,
         name: n.name,
@@ -238,17 +233,6 @@ impl Engine {
         })
     }
 
-    /// `package_overview` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn package_overview_snapshot(&self) -> Result<PackageOverview, ApiError> {
-        // Asked of the catalog first: the snapshot answers "no packs" when its query fails.
-        self.with_reader(|cat| cat.list_packages().map_err(core_err))?;
-        let lib = self.read().map_err(read_err)?;
-        Ok(PackageOverview {
-            packages: lib.packages().into_iter().map(package_row).collect(),
-        })
-    }
-
     /// `package_tree`.
     pub(crate) fn package_tree(&self, id: i64) -> Result<PackageTree, ApiError> {
         let name = self.package_name(id)?;
@@ -257,16 +241,6 @@ impl Engine {
         })?;
         Ok(PackageTree {
             folders: nodes.into_iter().map(dir_node).collect(),
-        })
-    }
-
-    /// `package_tree` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn package_tree_snapshot(&self, id: i64) -> Result<PackageTree, ApiError> {
-        let name = self.package_name(id)?;
-        let lib = self.read().map_err(read_err)?;
-        Ok(PackageTree {
-            folders: lib.pack_tree(&name).into_iter().map(dir_node).collect(),
         })
     }
 
@@ -285,21 +259,11 @@ impl Engine {
         })
     }
 
-    /// `package_details` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
-    #[cfg(test)]
-    pub(crate) fn package_details_snapshot(&self, id: i64) -> Result<PackageDetails, ApiError> {
-        let name = self.package_name(id)?;
-        let lib = self.read().map_err(read_err)?;
-        let d = lib.pack_details(&name, 12, 3);
-        let facts = super::library::Facts::of_library(&lib, &d.heaviest);
-        self.with_reader(|cat| self.details_with(cat, id, d, &facts))
-    }
-
     fn details_with(
         &self,
         cat: &lodestash_core::catalog::CatalogReader,
         id: i64,
-        d: crate::read_model::PackDetails,
+        d: crate::read_sql::PackDetails,
         facts: &super::library::Facts,
     ) -> Result<PackageDetails, ApiError> {
         let active_project = cat

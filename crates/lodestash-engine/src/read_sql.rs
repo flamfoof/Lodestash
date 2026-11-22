@@ -1,13 +1,13 @@
 //! The Library's reads answered by SQL against the catalog (v2 P8,
 //! `docs/superpowers/plans/2026-11-22-v2-p8-read-model.md`).
 //!
-//! The snapshot in [`crate::read_model`] answers every Library read from a copy of the whole
-//! catalog, rebuilt whenever the catalog generation moves — about 0.4 s and 100 MB at 100k assets,
-//! paid by the first read after any write. What is here answers the same reads from the catalog
-//! itself: SQL narrows (`lodestash_core::catalog::listing`), and the parts SQLite has no function
-//! for — the name key, the triangle buckets and size tiers, the order — are the snapshot's own Rust,
-//! shared rather than re-written, so the two paths agree byte for byte
-//! (`tests_read_sql.rs` holds them to it).
+//! This is the read model. It replaced a snapshot of the whole catalog that every Library read
+//! was answered from, rebuilt whenever the catalog generation moved — about 0.4 s and 100 MB at
+//! 100k assets, paid by the first read after any write. Here SQL narrows
+//! (`lodestash_core::catalog::listing`), and the parts SQLite has no function for — the name key,
+//! the triangle buckets and size tiers, the order, the duplicate groups' union-find — are Rust
+//! over narrow rows. Each read was proven to answer what the snapshot answered before it went;
+//! those answers are recorded, and `tests_read_sql.rs` holds the reads to them.
 //!
 //! Nothing here is cached: a read costs what its query costs, and a write costs a read nothing.
 
@@ -19,11 +19,180 @@ use lodestash_core::error::CoreError;
 use lodestash_core::types::{AssetStatus, MediaType};
 
 use crate::config::SizeTiers;
-use crate::read_model::{
-    InPackLocator, LibraryQuery, LibrarySort, PackDetails, PackDirNode, PackageRow, SortPosition,
-    ThumbJob, TypeStat,
-};
-use crate::types::{Category, StatusFilter};
+use crate::types::{Category, ContentFilter, StatusFilter};
+
+// ── The read model's shapes ───────────────────────────────────────────────────────────────────
+
+/// Where one in-pack payload lives inside its `.unitypackage` — everything
+/// `thumbs::ensure_in_pack_scratch` needs to pull it without going back to the catalog.
+#[derive(Debug, Clone)]
+pub struct InPackLocator {
+    pub pack_path: String,
+    pub offset: i64,
+    pub size: i64,
+    /// The asset's own extension, so the pulled scratch file decodes as what it is rather than
+    /// as the archive it came out of.
+    pub ext: String,
+}
+
+/// What the thumbnail handler needs for one asset, read in one go.
+pub struct ThumbJob {
+    pub path: Option<PathBuf>,
+    pub media_type: String,
+    /// Only set for materials: the texture its shader ball wears.
+    pub albedo: Option<PathBuf>,
+    /// For a model: the catalog's albedo per material slot (v1 plan S08). Empty for every other
+    /// media type, and for a model the graph paints nothing of.
+    pub slot_textures: std::collections::BTreeMap<u32, PathBuf>,
+    /// `Some` when the bytes are still inside a pack — the handler decides whether pulling them
+    /// is worth it (see `protocol::in_pack_scratch`).
+    pub in_pack: Option<InPackLocator>,
+}
+
+/// The Library's sort keys (owner decision 2026-11-19: the prototype's five). Each is a total
+/// order — ties fall to the lowercased name, then the asset id — so a cursor page is stable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LibrarySort {
+    /// Relevance to the search text, best first; with no text, name order.
+    #[default]
+    Default,
+    /// Name A–Z.
+    Name,
+    /// Largest file first.
+    SizeDesc,
+    /// Smallest file first.
+    SizeAsc,
+    /// Most triangles first; assets with no triangle count last.
+    Tris,
+}
+
+impl LibrarySort {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "default" => Self::Default,
+            "name" => Self::Name,
+            "size_desc" => Self::SizeDesc,
+            "size_asc" => Self::SizeAsc,
+            "tris" => Self::Tris,
+            _ => return None,
+        })
+    }
+}
+
+/// Where a page ends: the last asset's place in the sort, `(primary, name, id)`.
+pub type SortPosition = (i64, String, i64);
+
+/// One Library query (the `query_assets` operation, v2 plan Task 3.6): the snapshot's filters,
+/// sort and a keyset page.
+#[derive(Debug, Clone, Default)]
+pub struct LibraryQuery {
+    pub text: String,
+    /// Rank by meaning (falls back to full-text when no model is loaded).
+    pub ai: bool,
+    /// Empty: every media type.
+    pub media_types: Vec<MediaType>,
+    /// Empty: every status.
+    pub statuses: Vec<AssetStatus>,
+    /// Empty: every library.
+    pub source_ids: Vec<i64>,
+    /// A pack's, a collection's or the failed assets.
+    pub scope: ListingScope,
+    /// Traits, triangle buckets and size tiers — the ⚑ popover's.
+    pub filter: ContentFilter,
+    pub favorites_only: bool,
+    /// The Trash instead of the library.
+    pub trashed_only: bool,
+    pub sort: LibrarySort,
+    /// Start after this place (the previous page's last).
+    pub after: Option<SortPosition>,
+    pub limit: usize,
+}
+
+/// What a [`LibraryQuery`] is scoped to beyond its facets. Each narrows to live assets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ListingScope {
+    pub package_id: Option<i64>,
+    pub collection_id: Option<i64>,
+    /// Only assets a stage failed on with an error.
+    pub failed: bool,
+}
+
+/// One pack on the Packages screen (UI-SPEC §4), publisher → pack.
+#[derive(Debug)]
+pub struct PackageRow {
+    pub id: i64,
+    pub name: String,
+    pub publisher: String,
+    pub category: Option<String>,
+    /// Indexed assets **actually in the catalog** for this pack, not the manifest's claim.
+    ///
+    /// `package.asset_count` is populated for 1 of 87 packs here, so trusting it would show a
+    /// library of blanks. Counting the rows we hold is the number the Browse → link will land on,
+    /// which is the only count worth printing next to it.
+    pub count: usize,
+    pub unidentified: usize,
+    pub bytes: i64,
+    /// Sum of the package's model triangle counts — the stats sheet's triangles tile.
+    pub triangles: i64,
+    /// Per-media-type breakdown, same shape as the Stats screen's `TypeStat`.
+    pub by_type: Vec<TypeStat>,
+    pub pinned: bool,
+    /// M23 — its extracted bytes are worth keeping. Separate from `pinned` (Add to Library).
+    pub keep_cached: bool,
+    /// Where its `.unitypackage` lives — what Retarget… replaces (UI-SPEC §15).
+    pub package_path: String,
+    /// Its `.unitypackage` still resolves on disk. False ⇒ nothing more can be pulled from it,
+    /// and whatever was already extracted is the only copy (UI-SPEC §15 Retarget…).
+    pub archive_present: bool,
+    /// The pack has been unpacked to the workspace at some point (DATA-MODEL §7).
+    pub extracted: bool,
+    /// What the pack states about itself (DATA-MODEL §7): its version and licence.
+    pub version: Option<String>,
+    pub license: Option<String>,
+    pub license_url: Option<String>,
+}
+
+/// [`pack_details`].
+#[derive(Debug, Default)]
+pub struct PackDetails {
+    /// `(tag, assets carrying it)`, most used first.
+    pub tags: Vec<(String, usize)>,
+    /// Asset ids, largest first.
+    pub heaviest: Vec<i64>,
+    /// Live assets imported into the active project.
+    pub imported_to_active: usize,
+    /// Live assets imported into any project.
+    pub imported_anywhere: usize,
+}
+
+/// One folder in the pack browser's left tree (PACK-DIRECTORY-NAV §5).
+#[derive(Debug, Clone)]
+pub struct PackDirNode {
+    /// Pack-relative path, `/`-separated — the value the browse `dir` is set to on click.
+    pub path: String,
+    /// Last path segment — what the row reads.
+    pub name: String,
+    /// 1-based depth; the top folders of the pack are depth 1.
+    pub depth: usize,
+    /// Assets whose parent folder is this one.
+    pub direct: usize,
+    /// Everything at or under this folder.
+    pub recursive: usize,
+    /// True when some other folder nests under this one (shows the expand chevron).
+    pub has_children: bool,
+}
+
+#[derive(Debug)]
+pub struct TypeStat {
+    /// `media_type.code`, so the frontend reuses its existing colour and icon maps.
+    pub media_type: String,
+    pub count: usize,
+    pub bytes: i64,
+    pub triangles: i64,
+    pub duration_ms: i64,
+}
+
+// ── Rows and order ─────────────────────────────────────────────────────────────────────────────
 
 /// The name a card shows for a file — its stem — and, lowercased, the key name order and the
 /// substring search use. One function for both read paths.
@@ -865,4 +1034,149 @@ pub fn known_sizes(
         .into_iter()
         .map(|(rel, size, mtime)| (rel.replace('\\', "/"), (size as u64, mtime)))
         .collect())
+}
+
+/// The folds that were the snapshot's unit-tested rules, kept as rules of their own.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn member(id: i64, status: AssetStatus, size: i64, pack: Option<&str>) -> DupMember {
+        DupMember {
+            id,
+            status,
+            size_bytes: size,
+            package: pack.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn the_keeper_is_the_most_appraised_copy_then_the_earliest() {
+        let g = dup_group(
+            "h".into(),
+            vec![
+                member(9, AssetStatus::Identified, 10, None),
+                member(3, AssetStatus::Confirmed, 10, None),
+                member(1, AssetStatus::Discovered, 10, None),
+                member(5, AssetStatus::Confirmed, 10, None),
+            ],
+        );
+        assert_eq!(g.keeper, 3);
+        assert_eq!(g.ids, [3, 5, 9, 1], "keeper first, then by status and id");
+        assert!(!g.cross_pack);
+    }
+
+    #[test]
+    fn a_group_spanning_packs_says_so() {
+        let g = dup_group(
+            "h".into(),
+            vec![
+                member(1, AssetStatus::Indexed, 10, Some("A")),
+                member(2, AssetStatus::Indexed, 10, Some("B")),
+            ],
+        );
+        assert!(g.cross_pack);
+        let loose_and_packed = dup_group(
+            "h".into(),
+            vec![
+                member(1, AssetStatus::Indexed, 10, None),
+                member(2, AssetStatus::Indexed, 10, Some("A")),
+            ],
+        );
+        assert!(loose_and_packed.cross_pack);
+    }
+
+    #[test]
+    fn groups_lead_with_the_most_reclaimable_bytes_then_the_key() {
+        let g = |hash: &str, size: i64, n: i64| DupGroup {
+            hash: hash.into(),
+            size_bytes: size,
+            keeper: 1,
+            cross_pack: false,
+            ids: (1..=n).collect(),
+        };
+        let mut groups = vec![g("a", 100, 2), g("b", 40, 6), g("c", 200, 2), g("d", 40, 6)];
+        sort_groups(&mut groups);
+        let order: Vec<&str> = groups.iter().map(|g| g.hash.as_str()).collect();
+        assert_eq!(
+            order,
+            ["b", "c", "d", "a"],
+            "200 each (ties by key), then 100"
+        );
+    }
+
+    #[test]
+    fn near_hashes_join_through_a_third_and_far_ones_do_not() {
+        let h = |bits: u64| bits.to_be_bytes();
+        // b is 4 bits from a, c is 4 bits from b (8 from a): one group through b. d is far.
+        let a = 0u64;
+        let b = 0b1111;
+        let c = 0b1111_0000_1111;
+        let d = u64::MAX;
+        let comps = near_components(&[h(a), h(d), h(b), h(c)]);
+        assert_eq!(comps, vec![vec![0, 2, 3], vec![1]]);
+        assert_eq!(hex8(&h(0xab)), "00000000000000ab");
+    }
+
+    #[test]
+    fn the_pack_tree_counts_each_folder_directly_and_recursively() {
+        let paths: Vec<PathBuf> = [
+            "Assets/Props/rock.fbx",
+            "Assets/Props/tree.fbx",
+            "Assets/Env/sky.png",
+            "readme.txt",
+        ]
+        .iter()
+        .map(|rel| PathBuf::from("PolygonCity").join(rel))
+        .collect();
+        let tree = pack_tree("PolygonCity", paths.iter().map(PathBuf::as_path));
+        let nodes: Vec<(&str, &str, usize, usize, usize, bool)> = tree
+            .iter()
+            .map(|n| {
+                (
+                    n.path.as_str(),
+                    n.name.as_str(),
+                    n.depth,
+                    n.direct,
+                    n.recursive,
+                    n.has_children,
+                )
+            })
+            .collect();
+        assert_eq!(
+            nodes,
+            [
+                ("Assets", "Assets", 1, 0, 3, true),
+                ("Assets/Env", "Env", 2, 1, 1, false),
+                ("Assets/Props", "Props", 2, 2, 2, false),
+            ],
+            "folders, their direct (recursive) counts, and whether a chevron shows"
+        );
+        assert!(
+            pack_tree("PolygonFarm", paths.iter().map(PathBuf::as_path)).is_empty(),
+            "another pack's paths are not this pack's tree"
+        );
+    }
+
+    #[test]
+    fn a_page_is_the_one_a_full_sort_would_cut_and_walks_without_repeats() {
+        let rows: Vec<(SortPosition, i64)> = (0..50)
+            .map(|i| ((i % 7, format!("n{}", i % 5), i), i))
+            .collect();
+        let mut sorted = rows.clone();
+        sorted.sort();
+        let mut seen = Vec::new();
+        let mut after: Option<SortPosition> = None;
+        loop {
+            let page = keyset_page(rows.clone(), after.as_ref(), 8);
+            assert_eq!(page.total, 50);
+            seen.extend(page.ids.iter().copied());
+            match page.next {
+                Some(at) => after = Some(at),
+                None => break,
+            }
+        }
+        let want: Vec<i64> = sorted.into_iter().map(|(_, id)| id).collect();
+        assert_eq!(seen, want, "every row once, in the sort's order");
+    }
 }

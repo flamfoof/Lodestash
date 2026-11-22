@@ -6571,8 +6571,8 @@ impl Catalog {
     ///
     /// For the one caller that must not act on an older answer: Delete from disk resolves this on
     /// the writer, in the turn that deletes, and compares it with the path its caller confirmed
-    /// (DATA-MODEL §9). The three cases are the ones the read model's path map draws
-    /// (`read_model::Library::reload`), so the two agree whenever nothing has moved.
+    /// (DATA-MODEL §9). The three cases are the ones the read model resolves a library row's
+    /// path by (`lodestash_engine::read_sql::rows`), so the two agree whenever nothing has moved.
     pub fn file_location(&self, asset_id: i64) -> Result<Option<FileLocation>> {
         self.conn
             .query_row(
