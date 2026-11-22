@@ -1,6 +1,6 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-22**, on `v2/p8-mcp-settings` (off `rewrite/v2` b8d21aa). The state
+> Last updated: **2026-11-22**, on `v2/p8-mcp-allowed` (off `rewrite/v2` 2a46f38). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -102,9 +102,11 @@ confirm its claim against the code (CLAUDE.md rule 9).
 - **P8:** MCP streamable HTTP is built end to end — the transport (`lodestash-mcp --http`,
   [its plan](superpowers/plans/2026-11-22-v2-p8-mcp-http.md)) and the app's side, Settings → MCP's
   switch, port and token running it as the app's child (branch `v2/p8-mcp-settings`,
-  [its plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)); the card's per-tool ALLOWED
-  ACTIONS are not drawn. The `bones` and `color_space` facets are measured, stored (M39), served
-  in `AssetStats` and drawn in the stat block (branch `v2/p8-bones-colorspace`,
+  [its plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)) — and the card's per-tool
+  ALLOWED ACTIONS, one switch per agent tool, refused `tool_disabled` on every transport (branch
+  `v2/p8-mcp-allowed`, [its plan](superpowers/plans/2026-11-22-v2-p8-mcp-allowed.md)). The `bones`
+  and `color_space` facets are measured, stored (M39), served in `AssetStats` and drawn in the stat
+  block (branch `v2/p8-bones-colorspace`,
   [its plan](superpowers/plans/2026-11-22-v2-p8-bones-colorspace.md)); a catalog measured before M39 catches up
   in the idle lane, models and pictures only. Packages'
   figures are keyed by pack id (same merge). The read
@@ -128,3 +130,4 @@ confirm its claim against the code (CLAUDE.md rule 9).
 | Whether a Library page may answer an approximate total past some size (what a stored name key would need to make a page cost its size) | read-model plan, *As built, steps 5–8* |
 | MCP over HTTP: ever beyond loopback; browser origins; when to claim MCP 2026-07-28 | MCP HTTP plan, *Open questions* |
 | The MCP token kept until regenerated (built) or one per start; a credential store on Linux/macOS; restarting a server that died | MCP settings plan, *Open questions* |
+| Whether a switched-off agent tool should also leave `tools/list` (built: listed, refused at the call) | MCP allowed-actions plan, *Open questions* |

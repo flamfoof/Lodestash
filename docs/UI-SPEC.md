@@ -1006,13 +1006,21 @@ forwards every tool to that REST route, and the route consults one allow-list (`
 reading the engine's config on every request), which is what keeps the gate MCP↔REST 1:1 rather
 than two lists that can drift. Persisted as `config.mcp_disabled_tools` (the names switched
 off). Side-effecting export/import stays **additionally** confirm-gated per call server-side
-(MCP-AND-ENGINES §5): the allow-list decides whether a tool exists for the agent at all; the approval
+(MCP-AND-ENGINES §5): the allow-list decides whether an agent may call a tool at all (a switched-off
+tool stays in MCP's `tools/list` and is refused at the call — MCP-AND-ENGINES §2); the approval
 modal still gates each mutation. The REST-only `…/file` byte route carries no tool name and is never
 on the allow-list — it is always reachable behind the auth token.
 
-**Shipped (interim).** The allow-list **engine** is in — both-plane gating, the config field, and
-tests (the parity test still asserts MCP↔REST 1:1). Not yet built: the per-tool toggle **UI** in this
-card; until it lands, the list is driven by editing `config.mcp_disabled_tools` directly.
+**Shipped 2026-11-22 — ALLOWED ACTIONS**
+([plan](superpowers/plans/2026-11-22-v2-p8-mcp-allowed.md)). Under the server's fields, **ALLOWED
+ACTIONS · N of M on**: one row per agent tool as the engine lists them (`list_agent_tools`, the
+catalog's order) — the tool's name in mono, its MCP description followed by what it does to the
+library (reads only · changes the library · starts a job · waits for your approval), and its
+switch. Flipping one is `set_agent_tool` (one tool per write; the person's session only), saved to
+`config.mcp_disabled_tools`, announced on the change feed and applied from the next agent call —
+stdio, HTTP or REST alike. The section is shown **whether or not the HTTP server is on**, since
+the switches govern every agent transport, stdio included. Defaults: every tool on. Where this
+differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 
 **Shipped 2026-11-22 — the server's switch, port and token**
 ([plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)). **Enable MCP server**
@@ -1106,8 +1114,8 @@ keep every extracted pack, the workspace's reclaimable size and Reclaim…, each
 ENGINE BRIDGE (`bridge_status`, **Confirm before Remove**, the first-run screen, agents may receive
 bytes), AGENT REQUESTS (§11.6b's waiting jobs with Approve / Deny), RECENT IMPORTS AND EXPORTS
 with ↩ Undo (asks first). Since 2026-11-22, MODEL CONTEXT PROTOCOL after FILE-SIZE LABELS (§11.5:
-the switch, port and token). Not built: the GPU tiers, the size track, the MCP per-tool allow-list,
-the preview-cache cap slider.
+the switch, port and token; since the same day, ALLOWED ACTIONS). Not built: the GPU tiers, the
+size track, the preview-cache cap slider.
 
 ---
 

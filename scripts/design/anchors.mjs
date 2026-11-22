@@ -568,6 +568,15 @@ const settingsMcp = {
   "settings.mcp.endpoint.value": { proto: inMcp("http://127.0.0.1:4319/mcp"), compare: ["type", "color"] },
   "settings.mcp.token.value": { proto: inMcp("lode-mcp-7f3a9c21"), compare: ["type", "color"] },
   "settings.mcp.regenerate": { proto: inMcp("↻ Regenerate"), compare: ["type", "color", "edge", "space"] },
+  // ALLOWED ACTIONS (plan 2026-11-22-v2-p8-mcp-allowed): its label and its first row — the
+  // prototype's `identify_asset`, the app's first agent tool in catalog order. Look, not words:
+  // the app has one row per real tool where the prototype has three group switches (DEVIATIONS).
+  "settings.mcp.tools.label": { proto: inMcp("ALLOWED ACTIONS"), compare: ["type", "color"] },
+  "settings.mcp.tool": { proto: inMcp("identify_asset", 3), compare: ["fill", "edge"] },
+  "settings.mcp.tool.main": { proto: inMcp("identify_asset", 3), compare: ["space"] },
+  "settings.mcp.tool.name": { proto: inMcp("identify_asset"), compare: ["type", "color"] },
+  "settings.mcp.tool.line": { proto: inMcp("Let an agent run appraisal on Unidentified files and write back status."), compare: ["type", "color"] },
+  "settings.mcp.tool.switch": { proto: { ...inMcp("identify_asset", 3), child: 1 }, compare: ["box", "fill"] },
 };
 
 // The Connect wizard (UI-SPEC §17), opened from the switcher's "+ Connect Unity project…". The

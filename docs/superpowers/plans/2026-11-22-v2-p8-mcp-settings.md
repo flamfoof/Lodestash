@@ -114,8 +114,8 @@ from the prototype are in DEVIATIONS.md (`settings+mcp`).
    is wired there; wiring Secret Service / Keychain is a dependency decision (TECH-STACK).
 3. **No automatic restart** of a child that died. A restart-with-backoff is easy to add; the
    failure is shown instead so a broken port or binary is not retried behind the person's back.
-4. **ALLOWED ACTIONS** (the per-tool allow-list's toggles, card 178) is still not drawn; the engine
-   side has been in since v1.
+4. **ALLOWED ACTIONS** (the per-tool allow-list's toggles, card 178) — built the same day,
+   [its own plan](2026-11-22-v2-p8-mcp-allowed.md).
 
 ## As built (2026-11-22)
 

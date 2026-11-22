@@ -9,6 +9,7 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod fake_app;
+pub mod http_mcp;
 pub mod raw;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -113,6 +114,45 @@ impl Mcp {
             assert_eq!(message["jsonrpc"], "2.0", "not JSON-RPC: {line}");
             if message["id"] == id {
                 return message;
+            }
+        }
+    }
+
+    /// Send one line exactly as written — for what `json!` cannot build (a repeated key) — whose
+    /// request id is `id`, then a `ping`. Every message that came back other than the ping's
+    /// reply: the request's own reply (or a parse error's), or nothing if the server dropped it —
+    /// it is given a second after the ping is answered.
+    pub fn send_raw(&mut self, line: &str, id: i64) -> Vec<Value> {
+        let stdin = self.stdin.as_mut().expect("stdin open");
+        writeln!(stdin, "{line}").unwrap();
+        stdin.flush().unwrap();
+        let ping = self.next_id + 1000;
+        self.send(json!({"jsonrpc": "2.0", "id": ping, "method": "ping"}));
+        let until = Instant::now() + STEP;
+        let mut pinged: Option<Instant> = None;
+        let mut answered = false;
+        let mut seen = Vec::new();
+        loop {
+            let deadline = pinged.map_or(until, |at| (at + Duration::from_secs(1)).min(until));
+            let left = deadline.saturating_duration_since(Instant::now());
+            let Ok(line) = self.lines.recv_timeout(left) else {
+                assert!(
+                    pinged.is_some(),
+                    "no reply to ping; stderr:\n{}",
+                    self.stderr.lock().unwrap()
+                );
+                return seen;
+            };
+            let message: Value = serde_json::from_str(&line)
+                .unwrap_or_else(|e| panic!("stdout carried a non-JSON line ({e}): {line}"));
+            if message["id"] == ping {
+                pinged = Some(Instant::now());
+            } else {
+                answered |= message["id"] == id || message["id"].is_null();
+                seen.push(message);
+            }
+            if answered && pinged.is_some() {
+                return seen;
             }
         }
     }

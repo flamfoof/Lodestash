@@ -578,6 +578,11 @@ async fn the_search_gate_and_the_handler_agree_on_which_tool_a_query_is() {
         "m%6Fde=ai&q=dog",
         "q=dog&mode=text&mode=ai",
         "mode=text&mode=%61%69",
+        // V2-P8 ALLOWED ACTIONS: every spelling of the key and value, and repeats.
+        "%6D%6F%64%65=%61%69&q=dog",
+        "mode=ai&mode=ai&q=dog",
+        "MODE=text&mode=ai&q=dog",
+        "q=dog&mode=text&q=cat&mode=ai",
     ] {
         assert_eq!(
             call(query).await,
@@ -591,6 +596,13 @@ async fn the_search_gate_and_the_handler_agree_on_which_tool_a_query_is() {
         "mode=ai&mode=text&q=dog",
         "mode=AI&q=dog",
         "q=mode%3Dai",
+        "mode=ai&mode=&q=dog",
+        "mode=%2561i&q=dog",
+        "mode=text%26mode%3Dai&q=dog",
+        "mode=ai;mode=text&q=dog",
+        "mode=a+i&q=dog",
+        "mode%5B%5D=ai&q=dog",
+        "mode=ai&mode=text&MODE=ai&q=dog",
     ] {
         assert_eq!(call(query).await, plain, "{query} is a plain search");
     }

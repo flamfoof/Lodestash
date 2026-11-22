@@ -186,6 +186,49 @@ pub struct McpToken {
     pub token: String,
 }
 
+/// What an agent tool does when called — its operation's effect (ENGINE-API §2), so the person
+/// can tell a tool that reads from one that changes the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentToolEffect {
+    /// Changes nothing.
+    Read,
+    /// Changes the catalog before it answers.
+    Write,
+    /// Starts a job.
+    Job,
+    /// Waits for the person's approval before anything happens.
+    Gated,
+}
+
+/// One row of ALLOWED ACTIONS (UI-SPEC §11.5): an agent tool and its switch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AgentTool {
+    /// The tool's name — the MCP tool and its operation (`search_assets`).
+    pub name: String,
+    /// What it does: the MCP tool description an agent reads.
+    pub summary: String,
+    pub effect: AgentToolEffect,
+    /// Switched on: an agent caller may call it, over any transport.
+    pub enabled: bool,
+}
+
+/// `list_agent_tools` / `set_agent_tool`: every agent tool, in the catalog's order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AgentTools {
+    pub tools: Vec<AgentTool>,
+}
+
+/// `set_agent_tool`: switch one agent tool on or off. Both fields are required — a write that
+/// leaves one out changes nothing (ADR-0024).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetAgentToolArgs {
+    /// The tool, exactly as `list_agent_tools` names it.
+    pub name: String,
+    pub enabled: bool,
+}
+
 /// PREVIEW CACHE and EXTRACTED PACKS (UI-SPEC §11.6).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StorageSettings {

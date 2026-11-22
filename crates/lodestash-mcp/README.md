@@ -117,7 +117,9 @@ claude mcp add lodestash -e LODESTASH_APP="C:\path\to\lodestash-desktop.exe" -- 
 ```
 
 The app's own Settings → MCP allow-list and approval gates apply to every call (ENGINE-API §8.4):
-a tool switched off there answers `tool_disabled`, and gated tools wait for approval in the app.
+a tool switched off there (ALLOWED ACTIONS) answers `tool_disabled` — it stays in `tools/list`,
+since this server lists the catalog and cannot tell a host's cached list that it changed — and
+gated tools wait for approval in the app.
 
 ## Streamable HTTP (`--http`)
 

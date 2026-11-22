@@ -1406,3 +1406,117 @@ fn the_engine_opens_one_writing_connection() {
     );
     assert!(opens[0].starts_with("writer/mod.rs:"), "{opens:?}");
 }
+
+/// ALLOWED ACTIONS (UI-SPEC §11.5): a fresh profile has every agent tool on, in the catalog's
+/// order; a switch the person flips is saved to `config.json`, announced on the change feed and
+/// read by the gate on the next call; the person switches it on again the same way.
+#[test]
+fn the_person_switches_an_agent_tool_off_and_on_and_the_config_and_feed_follow() {
+    use lodestash_protocol::dto::{AgentToolEffect, NoInput, SetAgentToolArgs};
+    use lodestash_protocol::{Caller, Operations};
+
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, cfg) = started(dir.path());
+    let listed = engine
+        .list_agent_tools(&Caller::Ui, NoInput {})
+        .expect("list");
+    let names: Vec<&str> = listed.tools.iter().map(|t| t.name.as_str()).collect();
+    let catalog: Vec<&str> = crate::config::agent_tool_names().collect();
+    assert_eq!(
+        names, catalog,
+        "one row per agent tool, in the catalog's order"
+    );
+    assert!(
+        listed.tools.iter().all(|t| t.enabled),
+        "default: every tool on"
+    );
+    let export = listed
+        .tools
+        .iter()
+        .find(|t| t.name == "export_asset")
+        .unwrap();
+    assert_eq!(export.effect, AgentToolEffect::Gated);
+    assert!(!export.summary.is_empty());
+
+    let changes = engine.jobs().changes().clone();
+    let before = changes.take_pending().config_gen;
+    let off = |name: &str, enabled: bool| SetAgentToolArgs {
+        name: name.into(),
+        enabled,
+    };
+    let answer = engine
+        .set_agent_tool(&Caller::Ui, off("export_asset", false))
+        .expect("the person switches it off");
+    assert!(
+        !answer
+            .tools
+            .iter()
+            .find(|t| t.name == "export_asset")
+            .unwrap()
+            .enabled
+    );
+    assert!(changes.take_pending().config_gen > before, "announced");
+    assert!(!engine.agent_tool_enabled("export_asset"));
+    assert!(engine.agent_tool_enabled("search_assets"));
+    assert_eq!(
+        cfg.open_config().get().mcp_disabled_tools,
+        ["export_asset"],
+        "saved"
+    );
+    // Twice off is once off.
+    engine
+        .set_agent_tool(&Caller::Ui, off("export_asset", false))
+        .unwrap();
+    assert_eq!(cfg.open_config().get().mcp_disabled_tools, ["export_asset"]);
+
+    engine
+        .set_agent_tool(&Caller::Ui, off("export_asset", true))
+        .expect("on again");
+    assert!(engine.agent_tool_enabled("export_asset"));
+    assert!(cfg.open_config().get().mcp_disabled_tools.is_empty());
+}
+
+/// Only the person flips a switch: an agent caller is refused by the engine itself (the adapter
+/// refuses it first), and nothing is saved. A name that is not an agent tool exactly as the
+/// catalog writes it — another case, a space, a UI operation — is `not_found`, also unsaved.
+#[test]
+fn an_agent_cannot_switch_a_tool_and_only_real_tool_names_are_switches() {
+    use lodestash_protocol::dto::SetAgentToolArgs;
+    use lodestash_protocol::{codes, Caller, Operations};
+
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, cfg) = started(dir.path());
+    engine
+        .config_store()
+        .update(|c| c.mcp_disabled_tools = vec!["export_asset".into()])
+        .unwrap();
+    let args = |name: &str, enabled: bool| SetAgentToolArgs {
+        name: name.into(),
+        enabled,
+    };
+    let refused = engine
+        .set_agent_tool(&Caller::Agent, args("export_asset", true))
+        .expect_err("an agent switched a tool on");
+    assert_eq!(refused.code, codes::DENIED);
+    let refused = engine
+        .set_agent_tool(&Caller::Agent, args("search_assets", false))
+        .expect_err("an agent switched a tool off");
+    assert_eq!(refused.code, codes::DENIED);
+    for name in [
+        "Export_Asset",
+        "export_asset ",
+        " export_asset",
+        "export%5Fasset",
+        "update_settings",
+        "set_agent_tool",
+        "",
+    ] {
+        let e = engine
+            .set_agent_tool(&Caller::Ui, args(name, true))
+            .expect_err(name);
+        assert_eq!(e.code, codes::NOT_FOUND, "{name:?}");
+    }
+    assert_eq!(cfg.open_config().get().mcp_disabled_tools, ["export_asset"]);
+    assert!(!engine.agent_tool_enabled("export_asset"));
+    assert!(engine.agent_tool_enabled("search_assets"));
+}

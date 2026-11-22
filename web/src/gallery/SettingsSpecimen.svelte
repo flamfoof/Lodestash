@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { McpServerStatus, Settings, SourceRow } from "../api/generated";
+  import type { AgentTool, McpServerStatus, Settings, SourceRow } from "../api/generated";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
   import { shellData } from "../fixtures/library";
@@ -10,7 +10,8 @@
    * contract state `settings` (`gallery.html#settings`), at the top of its scroll. The cards below
    * WATCHED SOURCES are drawn from made-up answers; the contract measures only where the second
    * one starts. With `mcp` (`gallery.html#settings-mcp`, contract state `settings+mcp`) the MODEL
-   * CONTEXT PROTOCOL card is switched on and listening on the prototype's port.
+   * CONTEXT PROTOCOL card is switched on and listening on the prototype's port. ALLOWED ACTIONS
+   * lists the catalog's first agent tools (with their real summaries) and one switched off.
    */
   let { mcp = false }: { mcp?: boolean } = $props();
 
@@ -24,6 +25,13 @@
   let settings = $state<Settings>({ auto_identify: true, auto_purge_preview_cache: true, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 6, preview_quality: "medium", skip_onboarding: true, watch_sources: true, api_base_url: "", api_key_configured: false, api_max_per_run: 0, api_tagging_enabled: false, remote_image_bytes: false, mcp_bytes_enabled: false, mcp_http_enabled: mcp, mcp_http_port: 4319 });
   const models = { device: "cpu", models_dir: "C:/Users/you/AppData/Roaming/Lodestash/models", models: [{ id: "siglip", label: "Image model (SigLIP)", installed: true, size_mb: 380 }, { id: "clap", label: "Sound model (CLAP)", installed: false, size_mb: 620 }] };
   const storage = { kept_folders: 12, packs: [], preview_cache_bytes: 3_221_225_472, preview_cache_files: 1904, reclaimable_bytes: 0, reclaimable_files: 0, reclaimable_folders: 0 };
+  let tools = $state<AgentTool[]>([
+    { name: "get_server_info", summary: "App, schema and API versions.", effect: "read", enabled: true },
+    { name: "search_assets", summary: "Search the asset catalog by text; returns asset summaries.", effect: "read", enabled: true },
+    { name: "add_tag", summary: "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer.", effect: "write", enabled: true },
+    { name: "identify_asset", summary: "Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status.", effect: "job", enabled: true },
+    { name: "export_asset", summary: "Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status.", effect: "gated", enabled: false },
+  ]);
   const status = $derived<McpServerStatus>({ enabled: settings.mcp_http_enabled ?? false, port: 4319, state: settings.mcp_http_enabled ? "listening" : "off", endpoint: "http://127.0.0.1:4319/mcp", error: null, token_kept: true });
 </script>
 
@@ -34,6 +42,8 @@
     {settings}
     {storage}
     mcp={status}
+    mcpTools={tools}
+    onmcptool={(name, on) => (tools = tools.map((t) => (t.name === name ? { ...t, enabled: on } : t)))}
     bridge={{ live: true, port: 51234, token_set: true, tools_enabled: 24, tools_total: 24, bytes_released: false }}
     onwatch={(s, on) => (sources = sources.map((x) => (x.id === s.id ? { ...x, watch_enabled: on, state: on ? "available" : "paused" } : x)))}
     onsettings={(patch) => (settings = { ...settings, ...patch })}
