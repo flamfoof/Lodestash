@@ -748,15 +748,13 @@ fn m39_adds_bones_and_color_space_and_queues_only_what_they_apply_to() {
 fn a_catalog_at_v39_without_m39s_columns_is_repaired_on_open() {
     let dir = tempfile::tempdir().expect("tmp");
     let db = dir.path().join("catalog.db");
-    // What the old build left: M1–M37, then its "39" — the exact_tag step.
+    // What the old build left: M1–M37, then its "39" — the exact_tag step, which rewrites
+    // mapping-rule patterns only (there are none here) and adds no column.
     file_catalog_at(&db, 37);
-    {
-        let conn = Connection::open(&db).expect("raw");
-        conn.execute_batch(MIGRATION_38_EXACT_TAG_NAMESPACES)
-            .expect("the old build's step 39");
-        conn.execute_batch("PRAGMA user_version = 39;")
-            .expect("its version");
-    }
+    Connection::open(&db)
+        .expect("raw")
+        .execute_batch("PRAGMA user_version = 39;")
+        .expect("its version");
     let columns = |path: &Path| -> Vec<(String, String)> {
         let conn = Connection::open(path).expect("raw");
         let mut stmt = conn
