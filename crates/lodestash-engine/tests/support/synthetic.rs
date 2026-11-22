@@ -4,9 +4,11 @@
 //! Built through the catalog's own writing methods where they exist — sources, crawls, packs,
 //! in-pack mints, tags, previews, collections, the staging tray, failures, kept duplicate groups —
 //! so the rows have the shapes the app writes. Then one raw pass randomises what no single method
-//! sets in bulk (status, favourite, trash, metrics, sizes, the missing flag, a deleted file, a
-//! media type this build does not know), including combinations the app would rarely produce: the
-//! point is to find where two read paths disagree, not to look like one person's library.
+//! sets in bulk (status, favourite, trash, metrics, sizes, the missing flag, a deleted file, two
+//! media types this build does not know, perceptual hashes near and far apart, imports into the
+//! active project and another, two packs of one name), including combinations the app would
+//! rarely produce: the point is to find where two read paths disagree, not to look like one
+//! person's library.
 //!
 //! Everything lives under the directory it is given. Nothing on disk is needed beyond the catalog:
 //! the library roots are paths, not folders.
@@ -151,7 +153,7 @@ fn hash(rng: &mut Rng, i: usize) -> Option<String> {
     match rng.below(20) {
         0 => None,
         // A small shared pool: exact-duplicate groups, some across packs.
-        1..=3 => Some(format!("dup-{}", rng.below(40))),
+        1..=3 => Some(format!("dup-{}", rng.below(12))),
         _ => Some(format!("h-{i}")),
     }
 }
@@ -401,16 +403,19 @@ pub fn build(catalog: &Path, n: usize, seed: u64) -> Synth {
     // The raw pass: what no single writing method sets in bulk.
     let mut conn = rusqlite::Connection::open(&catalog).expect("raw");
     let tx = conn.transaction().expect("raw tx");
+    // Two codes this build does not know: screens that fold by type merge them into one row.
     tx.execute(
-        "INSERT OR IGNORE INTO media_type (code, label) VALUES ('video', 'Video')",
+        "INSERT OR IGNORE INTO media_type (code, label) VALUES ('video', 'Video'), ('gizmo', 'G')",
         [],
     )
-    .expect("unknown media type");
-    let video: i64 = tx
-        .query_row("SELECT id FROM media_type WHERE code = 'video'", [], |r| {
+    .expect("unknown media types");
+    let code_id = |code: &str| -> i64 {
+        tx.query_row("SELECT id FROM media_type WHERE code = ?1", [code], |r| {
             r.get(0)
         })
-        .expect("video id");
+        .expect("media type id")
+    };
+    let (video, gizmo) = (code_id("video"), code_id("gizmo"));
     {
         let mut asset = tx
             .prepare(
@@ -436,7 +441,9 @@ pub fn build(catalog: &Path, n: usize, seed: u64) -> Synth {
             let status = if rng.pct(1) { "bogus" } else { status };
             let favorite = rng.pct(10) as i64;
             let deleted = rng.pct(8).then(|| 1_700_000_000 + rng.below(1000) as i64);
-            let media = rng.pct(1).then_some(video);
+            let media = rng
+                .pct(2)
+                .then_some(if id % 2 == 0 { video } else { gizmo });
             asset
                 .execute(rusqlite::params![id, status, favorite, deleted, media])
                 .expect("asset row");
@@ -550,6 +557,74 @@ pub fn build(catalog: &Path, n: usize, seed: u64) -> Synth {
             .expect("stale keep");
     }
     drop(cat);
+
+    // What the whole-library screens read besides the rows (P8 step 6): perceptual hashes for
+    // the near-duplicate review, imports for a pack's figures, and two packs of one name.
+    let mut conn = rusqlite::Connection::open(&catalog).expect("raw");
+    let tx = conn.transaction().expect("raw tx");
+    {
+        // Hashes drawn from a small pool with a few bits flipped: groups within 6 bits, pairs
+        // just outside, chains that join only through a third. One hash that does not parse.
+        let pool: Vec<u64> = (0..12).map(|_| rng.next()).collect();
+        let mut phash = tx
+            .prepare(
+                "UPDATE asset_file SET perceptual_hash = ?2
+                  WHERE id = (SELECT primary_file_id FROM asset WHERE id = ?1)",
+            )
+            .expect("phash update");
+        for &id in &asset_ids {
+            if !rng.pct(30) {
+                continue;
+            }
+            let mut h = *rng.pick(&pool);
+            for _ in 0..rng.below(9) {
+                h ^= 1 << rng.below(64);
+            }
+            phash
+                .execute(rusqlite::params![id, format!("{h:016x}")])
+                .expect("phash");
+        }
+        if let Some(&id) = asset_ids.get(1) {
+            phash
+                .execute(rusqlite::params![id, "zz00000000000000"])
+                .expect("bad phash");
+        }
+        // Imports into the active project and into another, some assets into both.
+        tx.execute(
+            "INSERT INTO project (uuid, name, project_path, is_active)
+             VALUES ('synthetic-other', 'Other', ?1, 0)",
+            rusqlite::params![dir.join("Other").to_string_lossy()],
+        )
+        .expect("another project");
+        let other = tx.last_insert_rowid();
+        let mut import = tx
+            .prepare(
+                "INSERT OR IGNORE INTO import_record (asset_id, project_id, dest_path, imported_at)
+                 VALUES (?1, ?2, 'Assets/x', 1700000000)",
+            )
+            .expect("import");
+        for &id in &asset_ids {
+            if rng.pct(10) {
+                import
+                    .execute(rusqlite::params![id, project])
+                    .expect("import active");
+            }
+            if rng.pct(8) {
+                import
+                    .execute(rusqlite::params![id, other])
+                    .expect("import other");
+            }
+        }
+    }
+    if let [first, .., last] = packages.as_slice() {
+        tx.execute(
+            "UPDATE package SET name = (SELECT name FROM package WHERE id = ?1) WHERE id = ?2",
+            rusqlite::params![first, last],
+        )
+        .expect("a shared pack name");
+    }
+    tx.commit().expect("raw commit");
+    drop(conn);
 
     let tag_values = {
         let mut v: Vec<String> = TAGS.iter().map(|(_, v)| v.to_lowercase()).collect();

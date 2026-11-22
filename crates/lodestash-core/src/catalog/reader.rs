@@ -206,6 +206,16 @@ reads! {
     fn staged_library_ids(&self) -> Result<Vec<i64>>;
     fn media_type_codes(&self) -> Result<Vec<String>>;
     fn status_codes(&self) -> Result<Vec<String>>;
+    fn library_live_count(&self) -> Result<usize>;
+    fn library_pack_tallies(&self) -> Result<Vec<PackTally>>;
+    fn library_pack_members(&self, package: &str) -> Result<Vec<(i64, String, i64)>>;
+    fn library_pack_tag_counts(&self, package: &str) -> Result<Vec<(String, usize)>>;
+    fn library_pack_imports(&self, package: &str) -> Result<(usize, usize)>;
+    fn library_type_tallies(&self) -> Result<Vec<TypeTally>>;
+    fn library_pack_name_count(&self) -> Result<usize>;
+    fn library_heaviest(&self, n: usize) -> Result<Vec<i64>>;
+    fn library_perceptual_rows(&self) -> Result<Vec<(i64, String, [u8; 8])>>;
+    fn library_loose_sizes(&self, source_id: i64) -> Result<Vec<(String, i64, i64)>>;
 }
 
 impl CatalogReader {

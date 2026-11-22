@@ -9,10 +9,11 @@ use std::path::PathBuf;
 use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError};
 
-use super::{identify::job_status, lock};
+use super::{core_err, identify::job_status, lock};
 use crate::jobs::Outcome;
 use crate::{models, Engine};
 
+#[cfg(test)]
 fn read_err(e: crate::engine::ReadError) -> ApiError {
     ApiError::new(codes::UNAVAILABLE, e.to_string())
 }
@@ -146,6 +147,35 @@ impl Engine {
     pub(crate) fn storage_usage(&self) -> Result<StorageUsage, ApiError> {
         let plan = crate::storage::workspace_reclaim_plan(self)
             .map_err(|why| ApiError::new(codes::UNAVAILABLE, why))?;
+        let packs = self.with_library_reader(|cat| cat.workspace_packs().map_err(core_err))?;
+        let (preview_cache_bytes, preview_cache_files) =
+            crate::storage::preview_cache_usage(&self.config().cache_dir);
+        Ok(StorageUsage {
+            preview_cache_bytes,
+            preview_cache_files,
+            reclaimable_bytes: plan.bytes,
+            reclaimable_files: plan.files,
+            reclaimable_folders: plan.entries.len(),
+            kept_folders: plan.kept_dirs,
+            packs: packs
+                .into_iter()
+                .map(|p| WorkspacePack {
+                    archive_present: std::path::Path::new(&p.package_path).is_file(),
+                    id: p.id,
+                    name: p.name,
+                    package_path: p.package_path,
+                    keep_cached: p.keep_cached,
+                    files: p.files,
+                })
+                .collect(),
+        })
+    }
+
+    /// `storage_usage` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn storage_usage_snapshot(&self) -> Result<StorageUsage, ApiError> {
+        let plan = crate::storage::workspace_reclaim_plan(self)
+            .map_err(|why| ApiError::new(codes::UNAVAILABLE, why))?;
         let lib = self.read().map_err(read_err)?;
         let (preview_cache_bytes, preview_cache_files) = lib.preview_cache_usage();
         Ok(StorageUsage {
@@ -184,9 +214,9 @@ impl Engine {
 
     /// `clear_preview_cache` — everything in it regenerates.
     pub(crate) fn clear_previews(&self) -> Result<CacheCleared, ApiError> {
-        let lib = self.read().map_err(read_err)?;
+        self.ready()?;
         Ok(CacheCleared {
-            removed: lib.clear_preview_cache(),
+            removed: crate::storage::clear_preview_cache(&self.config().cache_dir),
         })
     }
 

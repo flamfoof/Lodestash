@@ -16,10 +16,6 @@ use crate::jobs::JobState;
 use crate::writer::Op;
 use crate::{Engine, Origin};
 
-fn read_err(e: crate::engine::ReadError) -> ApiError {
-    ApiError::new(codes::UNAVAILABLE, e.to_string())
-}
-
 fn unprocessable(message: impl Into<String>) -> ApiError {
     ApiError::new(codes::INVALID, message)
 }
@@ -181,10 +177,7 @@ impl Engine {
     }
 
     fn known_source(&self, id: i64) -> Result<(), ApiError> {
-        self.read()
-            .map_err(read_err)?
-            .status()
-            .sources
+        self.source_infos()?
             .iter()
             .any(|s| s.id == id)
             .then_some(())

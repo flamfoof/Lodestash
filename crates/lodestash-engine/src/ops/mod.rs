@@ -350,6 +350,19 @@ impl Engine {
         f(slot.as_ref().expect("opened above"))
     }
 
+    /// `unavailable` unless the engine is `Ready` — for an operation that reads no catalog but
+    /// must not act for one that is still opening or failed to.
+    pub(crate) fn ready(&self) -> Result<(), ApiError> {
+        let status = self.status();
+        if status != EngineStatus::Ready {
+            return Err(ApiError::new(
+                codes::UNAVAILABLE,
+                ReadError::NotReady(status).to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     /// One call on the Library's reader (`read_sql`) — as [`Self::with_reader`], on a connection
     /// of its own.
     pub(crate) fn with_library_reader<T>(

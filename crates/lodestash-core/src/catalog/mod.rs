@@ -6296,19 +6296,7 @@ impl Catalog {
         let mapped = stmt
             .query_map([], |r| {
                 let hex: String = r.get(1)?;
-                let bytes: [u8; 8] = hex
-                    .as_bytes()
-                    .chunks_exact(2)
-                    .map(|c| {
-                        std::str::from_utf8(c)
-                            .ok()
-                            .and_then(|s| u8::from_str_radix(s, 16).ok())
-                            .unwrap_or(0)
-                    })
-                    .collect::<Vec<_>>()
-                    .try_into()
-                    .unwrap_or([0u8; 8]);
-                Ok((r.get(0)?, bytes))
+                Ok((r.get(0)?, parse_perceptual_hash(&hex)))
             })
             .map_err(|e| CoreError::Catalog(format!("phash query: {e}")))?;
         mapped
@@ -7056,6 +7044,22 @@ mod excludes;
 mod failures;
 mod graph;
 mod library_ui;
+/// A stored perceptual hash (16 hex digits) as its 8 bytes; a digit pair that does not parse reads
+/// as 0, and a hash of the wrong length as all zeros.
+pub(crate) fn parse_perceptual_hash(hex: &str) -> [u8; 8] {
+    hex.as_bytes()
+        .chunks_exact(2)
+        .map(|c| {
+            std::str::from_utf8(c)
+                .ok()
+                .and_then(|s| u8::from_str_radix(s, 16).ok())
+                .unwrap_or(0)
+        })
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap_or([0u8; 8])
+}
+
 mod listing;
 mod material_inputs;
 mod moves;
@@ -7091,7 +7095,7 @@ pub use dismissals::duplicate_member_key;
 pub use failures::{FailureKind, StageFailure, StageKey};
 pub use library_ui::check_project_prefs;
 pub use library_ui::ImportRecordRow;
-pub use listing::{LibraryRowFacts, LibraryTally, ListingFilter, ListingKey};
+pub use listing::{LibraryRowFacts, LibraryTally, ListingFilter, ListingKey, PackTally, TypeTally};
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
 pub use moves::{Reconciled, SUPERSEDED_DIR};
 pub use prefab::{PrefabBindingRow, PrefabFileScan, LEGACY_PREFAB_SCOPE};

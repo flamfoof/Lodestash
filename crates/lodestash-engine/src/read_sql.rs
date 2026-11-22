@@ -19,7 +19,10 @@ use lodestash_core::error::CoreError;
 use lodestash_core::types::{AssetStatus, MediaType};
 
 use crate::config::SizeTiers;
-use crate::read_model::{InPackLocator, LibraryQuery, LibrarySort, SortPosition, ThumbJob};
+use crate::read_model::{
+    InPackLocator, LibraryQuery, LibrarySort, PackDetails, PackDirNode, PackageRow, SortPosition,
+    ThumbJob, TypeStat,
+};
 use crate::types::{Category, StatusFilter};
 
 /// The name a card shows for a file — its stem — and, lowercased, the key name order and the
@@ -383,21 +386,483 @@ pub fn counts(cat: &CatalogReader) -> Result<Counts, CoreError> {
         .collect();
     c.media_types = by_code.into_iter().collect();
 
-    // Exact-duplicate groups the person has not kept: a group is remembered by its member set.
-    let dismissed: HashSet<(String, String)> = cat.duplicate_dismissals()?.into_iter().collect();
+    c.duplicate_groups = open_exact_groups(cat)?;
+    Ok(c)
+}
+
+/// The exact-duplicate groups the person has not kept — what the nav badge and Stats count. A
+/// group is remembered by its member set.
+fn open_exact_groups(cat: &CatalogReader) -> Result<usize, CoreError> {
+    let dismissed = dismissed(cat)?;
     let mut groups: HashMap<String, Vec<i64>> = HashMap::new();
     for (hash, id) in cat.library_duplicate_members()? {
         groups.entry(hash).or_default().push(id);
     }
-    c.duplicate_groups = groups
+    Ok(groups
         .values()
         .filter(|ids| ids.len() > 1)
-        .filter(|ids| {
-            !dismissed.contains(&(
-                "exact".to_string(),
-                lodestash_core::catalog::duplicate_member_key(ids),
-            ))
+        .filter(|ids| !dismissed.contains(&("exact".to_string(), member_key(ids))))
+        .count())
+}
+
+// ── Duplicates (P8 step 6) ────────────────────────────────────────────────────────────────────
+
+/// One duplicate group (UI-SPEC §5) — never auto-resolved: a review queue.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DupGroup {
+    /// The exact group's content hash, or the near group's first member's perceptual hash in
+    /// hex. It is also the group's identity.
+    pub hash: String,
+    /// The keeper's size.
+    pub size_bytes: i64,
+    /// Highest status, ties to the lowest id (earliest indexed) — always `ids[0]`.
+    pub keeper: i64,
+    /// The members come from different packs — the interesting case.
+    pub cross_pack: bool,
+    /// Members, keeper first.
+    pub ids: Vec<i64>,
+}
+
+/// What a duplicate group's keeper and figures are chosen from, per member.
+#[derive(Debug, Clone)]
+pub struct DupMember {
+    pub id: i64,
+    pub status: AssetStatus,
+    pub size_bytes: i64,
+    pub package: Option<String>,
+}
+
+/// Lifecycle order, for picking a keeper: the most-appraised copy carries the work someone
+/// already did on it (DATA-MODEL §8).
+pub fn status_rank(s: AssetStatus) -> u8 {
+    match s {
+        AssetStatus::Confirmed => 3,
+        AssetStatus::Identified => 2,
+        AssetStatus::Indexed => 1,
+        AssetStatus::Discovered => 0,
+    }
+}
+
+/// One group from its members: keeper first, its size, whether the members span packs.
+pub fn dup_group(hash: String, mut members: Vec<DupMember>) -> DupGroup {
+    members.sort_by_key(|m| (std::cmp::Reverse(status_rank(m.status)), m.id));
+    let first_pack = members[0].package.as_deref();
+    DupGroup {
+        size_bytes: members[0].size_bytes,
+        keeper: members[0].id,
+        cross_pack: members.iter().any(|m| m.package.as_deref() != first_pack),
+        ids: members.iter().map(|m| m.id).collect(),
+        hash,
+    }
+}
+
+/// Biggest reclaimable bytes first; the hash breaks ties (groups never share one).
+pub fn sort_groups(groups: &mut [DupGroup]) {
+    groups.sort_by(|a, b| {
+        let waste = |g: &DupGroup| g.size_bytes * (g.ids.len() as i64 - 1);
+        waste(b).cmp(&waste(a)).then_with(|| a.hash.cmp(&b.hash))
+    });
+}
+
+/// Near-duplicates: perceptual hashes at most this many bits apart join one group.
+pub const NEAR_HAMMING: u32 = 6;
+/// The pairwise comparison is n², so only the first this many hashed rows (in name order) are
+/// compared — the honest shape for a review screen that pages.
+pub const NEAR_CAP: usize = 4_000;
+
+/// The connected groups of `hashes` within [`NEAR_HAMMING`] bits (union-find), each a list of
+/// indices into `hashes` in input order, groups ordered by their first index. Singletons too.
+pub fn near_components(hashes: &[[u8; 8]]) -> Vec<Vec<usize>> {
+    fn root(parent: &[usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            i = parent[i];
+        }
+        i
+    }
+    let mut parent: Vec<usize> = (0..hashes.len()).collect();
+    for i in 0..hashes.len() {
+        for j in i + 1..hashes.len() {
+            let d: u32 = hashes[i]
+                .iter()
+                .zip(hashes[j].iter())
+                .map(|(x, y)| (x ^ y).count_ones())
+                .sum();
+            if d <= NEAR_HAMMING {
+                let (ri, rj) = (root(&parent, i), root(&parent, j));
+                parent[ri] = rj;
+            }
+        }
+    }
+    let mut by_root: HashMap<usize, Vec<usize>> = HashMap::new();
+    for i in 0..hashes.len() {
+        by_root.entry(root(&parent, i)).or_default().push(i);
+    }
+    let mut out: Vec<Vec<usize>> = by_root.into_values().collect();
+    out.sort_by_key(|g| g[0]);
+    out
+}
+
+/// A perceptual hash as the group key spells it.
+pub fn hex8(h: &[u8; 8]) -> String {
+    h.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The kept groups (*Keep both*, M36): `(kind, member key)`.
+pub fn dismissed(cat: &CatalogReader) -> Result<HashSet<(String, String)>, CoreError> {
+    Ok(cat.duplicate_dismissals()?.into_iter().collect())
+}
+
+fn member_key(ids: &[i64]) -> String {
+    lodestash_core::catalog::duplicate_member_key(ids)
+}
+
+/// Did the person keep this group? Remembered by its member set: a copy joining or leaving
+/// makes it another group.
+pub fn is_dismissed(dismissed: &HashSet<(String, String)>, kind: &str, g: &DupGroup) -> bool {
+    dismissed.contains(&(kind.to_string(), member_key(&g.ids)))
+}
+
+/// The members of `ids` as groups are built from them.
+fn dup_members(cat: &CatalogReader, ids: &[i64]) -> Result<HashMap<i64, DupMember>, CoreError> {
+    Ok(cat
+        .library_rows(ids)?
+        .into_iter()
+        .map(|f| {
+            (
+                f.asset_id,
+                DupMember {
+                    id: f.asset_id,
+                    status: AssetStatus::from_code(&f.status).unwrap_or(AssetStatus::Discovered),
+                    size_bytes: f.size_bytes,
+                    package: f.package,
+                },
+            )
         })
-        .count();
-    Ok(c)
+        .collect())
+}
+
+/// Exact-duplicate groups: live assets sharing a content hash (DATA-MODEL §5), kept or not.
+pub fn exact_groups(cat: &CatalogReader) -> Result<Vec<DupGroup>, CoreError> {
+    let mut by_hash: HashMap<String, Vec<i64>> = HashMap::new();
+    for (hash, id) in cat.library_duplicate_members()? {
+        by_hash.entry(hash).or_default().push(id);
+    }
+    by_hash.retain(|_, ids| ids.len() > 1);
+    let all: Vec<i64> = by_hash.values().flatten().copied().collect();
+    let mut members = dup_members(cat, &all)?;
+    let mut groups: Vec<DupGroup> = by_hash
+        .into_iter()
+        .map(|(hash, ids)| {
+            let m = ids.iter().filter_map(|id| members.remove(id)).collect();
+            dup_group(hash, m)
+        })
+        .collect();
+    sort_groups(&mut groups);
+    Ok(groups)
+}
+
+/// Near-duplicate groups (DATA-MODEL §5): the same picture in other bytes. The first
+/// [`NEAR_CAP`] hashed live rows in name order are compared.
+pub fn near_groups(cat: &CatalogReader) -> Result<Vec<DupGroup>, CoreError> {
+    let mut rows: Vec<((String, i64), [u8; 8])> = cat
+        .library_perceptual_rows()?
+        .into_iter()
+        .map(|(id, rel, h)| ((grid_name(&rel).to_lowercase(), id), h))
+        .collect();
+    rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    rows.truncate(NEAR_CAP);
+    let hashes: Vec<[u8; 8]> = rows.iter().map(|(_, h)| *h).collect();
+    let comps: Vec<Vec<usize>> = near_components(&hashes)
+        .into_iter()
+        .filter(|g| g.len() > 1)
+        .collect();
+    let all: Vec<i64> = comps.iter().flatten().map(|&i| rows[i].0 .1).collect();
+    let mut members = dup_members(cat, &all)?;
+    let mut groups: Vec<DupGroup> = comps
+        .into_iter()
+        .map(|g| {
+            let hash = hex8(&rows[g[0]].1);
+            let m = g
+                .iter()
+                .filter_map(|&i| members.remove(&rows[i].0 .1))
+                .collect();
+            dup_group(hash, m)
+        })
+        .collect();
+    sort_groups(&mut groups);
+    Ok(groups)
+}
+
+// ── Packages (P8 step 6) ──────────────────────────────────────────────────────────────────────
+
+/// Every pack, as `list_packages` orders them, with the counts of the live rows in the packs of
+/// its **name** — the Packages screen (UI-SPEC §4). Packs with no rows are kept, at 0.
+pub fn packages(cat: &CatalogReader) -> Result<Vec<PackageRow>, CoreError> {
+    let listings = cat.list_packages()?;
+    // name -> (count, unidentified, bytes, triangles), and name -> type -> (count, bytes, tris).
+    let mut counts: HashMap<String, (usize, usize, i64, i64)> = HashMap::new();
+    let mut by_type: HashMap<String, HashMap<String, (usize, i64, i64)>> = HashMap::new();
+    for t in cat.library_pack_tallies()? {
+        let e = counts.entry(t.package.clone()).or_insert((0, 0, 0, 0));
+        e.0 += t.count;
+        let status = AssetStatus::from_code(&t.status).unwrap_or(AssetStatus::Discovered);
+        if !matches!(status, AssetStatus::Identified | AssetStatus::Confirmed) {
+            e.1 += t.count;
+        }
+        e.2 += t.bytes;
+        e.3 += t.triangles;
+        let ty = by_type
+            .entry(t.package)
+            .or_default()
+            .entry(t.media_type)
+            .or_insert((0, 0, 0));
+        ty.0 += t.count;
+        ty.1 += t.bytes;
+        ty.2 += t.triangles;
+    }
+    Ok(listings
+        .into_iter()
+        .map(|p| {
+            let (count, unidentified, bytes, triangles) =
+                counts.get(&p.name).copied().unwrap_or((0, 0, 0, 0));
+            let types = type_stats(by_type.remove(&p.name).unwrap_or_default());
+            PackageRow {
+                id: p.id,
+                // The column is nullable; an unlabelled pack still has to land somewhere.
+                publisher: p.publisher.unwrap_or_else(|| "Unknown publisher".into()),
+                category: p.category,
+                count,
+                unidentified,
+                bytes,
+                triangles,
+                by_type: types,
+                pinned: p.pinned,
+                keep_cached: p.keep_cached,
+                archive_present: Path::new(&p.package_path).is_file(),
+                package_path: p.package_path,
+                extracted: p.unpacked_at.is_some(),
+                version: p.version,
+                license: p.license,
+                license_url: p.license_url,
+                name: p.name,
+            }
+        })
+        .collect())
+}
+
+/// A pack's per-type rows, most assets first, then by type code.
+pub fn type_stats(by_type: HashMap<String, (usize, i64, i64)>) -> Vec<TypeStat> {
+    let mut types: Vec<TypeStat> = by_type
+        .into_iter()
+        .map(|(media_type, (count, bytes, triangles))| TypeStat {
+            media_type,
+            count,
+            bytes,
+            triangles,
+            duration_ms: 0,
+        })
+        .collect();
+    types.sort_by(|a, b| {
+        b.count
+            .cmp(&a.count)
+            .then_with(|| a.media_type.cmp(&b.media_type))
+    });
+    types
+}
+
+/// The pack browser's left tree (PACK-DIRECTORY-NAV §5) from the browse paths of a pack's live
+/// rows (`<pack>/<rel_path>`): every folder with its `direct (recursive)` counts. The pack root
+/// is not a node, nor is a file's own name.
+pub fn pack_tree<'a>(package: &str, browse: impl Iterator<Item = &'a Path>) -> Vec<PackDirNode> {
+    use std::collections::BTreeMap;
+    let mut direct: BTreeMap<String, usize> = BTreeMap::new();
+    let mut recursive: BTreeMap<String, usize> = BTreeMap::new();
+    for path in browse {
+        let Ok(rel) = path.strip_prefix(package) else {
+            continue;
+        };
+        let rel = rel.to_string_lossy();
+        let Some(parent) = Path::new(&*rel).parent() else {
+            continue;
+        };
+        if parent.as_os_str().is_empty() {
+            continue; // a pack-root file (e.g. readme.txt) is shown by the contents list
+        }
+        // Every ancestor directory of this file — the dirs the tree can navigate to.
+        let mut acc = String::new();
+        for comp in parent.components() {
+            let std::path::Component::Normal(c) = comp else {
+                continue;
+            };
+            if !acc.is_empty() {
+                acc.push('/');
+            }
+            acc.push_str(&c.to_string_lossy());
+            *recursive.entry(acc.clone()).or_insert(0) += 1;
+        }
+        *direct
+            .entry(parent.to_string_lossy().into_owned())
+            .or_insert(0) += 1;
+    }
+    let mut paths: Vec<String> = direct.keys().chain(recursive.keys()).cloned().collect();
+    paths.sort();
+    paths.dedup();
+    paths
+        .into_iter()
+        .map(|path| {
+            let depth = path.matches('/').count() + 1;
+            let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+            let has_children = recursive.keys().any(|p| p.starts_with(&format!("{path}/")));
+            PackDirNode {
+                direct: *direct.get(&path).unwrap_or(&0),
+                recursive: *recursive.get(&path).unwrap_or(&0),
+                path,
+                name,
+                depth,
+                has_children,
+            }
+        })
+        .collect()
+}
+
+/// [`pack_tree`] for the packs named `package`, from the catalog.
+pub fn pack_tree_of(cat: &CatalogReader, package: &str) -> Result<Vec<PackDirNode>, CoreError> {
+    let browse: Vec<PathBuf> = cat
+        .library_pack_members(package)?
+        .into_iter()
+        .map(|(_, rel, _)| PathBuf::from(package).join(rel))
+        .collect();
+    Ok(pack_tree(package, browse.iter().map(PathBuf::as_path)))
+}
+
+/// One pack's TAGS IN THIS PACK (the `tags` most used, then by name), HEAVIEST IN PACK (the
+/// `heaviest` largest live assets, largest first, ties to the lower id) and its imports
+/// (UI-SPEC §15).
+pub fn pack_details(
+    cat: &CatalogReader,
+    package: &str,
+    tags: usize,
+    heaviest: usize,
+) -> Result<PackDetails, CoreError> {
+    let mut top = cat.library_pack_tag_counts(package)?;
+    top.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    top.truncate(tags);
+    let mut members = cat.library_pack_members(package)?;
+    members.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    let (imported_to_active, imported_anywhere) = cat.library_pack_imports(package)?;
+    Ok(PackDetails {
+        tags: top,
+        heaviest: members.iter().take(heaviest).map(|m| m.0).collect(),
+        imported_to_active,
+        imported_anywhere,
+    })
+}
+
+// ── Stats (P8 step 6) ─────────────────────────────────────────────────────────────────────────
+
+/// The Stats overview's figures (UI-SPEC §8.1) — `by_pack` is the catalog's `pack_weights`.
+#[derive(Debug)]
+pub struct Overview {
+    pub total_assets: usize,
+    pub sources: usize,
+    /// Distinct pack names the live rows came out of.
+    pub packs: usize,
+    pub bytes_total: i64,
+    pub triangles_total: i64,
+    pub models: usize,
+    pub unidentified: usize,
+    /// In the media types' own order; codes this build does not know last, as one row.
+    pub by_type: Vec<TypeStat>,
+    /// The five largest live assets, largest first, ties to the lower id.
+    pub heaviest: Vec<i64>,
+    pub duplicate_groups: usize,
+}
+
+/// [`Overview`], from grouped counts.
+pub fn overview(cat: &CatalogReader) -> Result<Overview, CoreError> {
+    use std::collections::BTreeMap;
+    let mut o = Overview {
+        total_assets: 0,
+        sources: cat.source_infos()?.len(),
+        packs: cat.library_pack_name_count()?,
+        bytes_total: 0,
+        triangles_total: 0,
+        models: 0,
+        unidentified: 0,
+        by_type: Vec::new(),
+        heaviest: cat.library_heaviest(5)?,
+        duplicate_groups: open_exact_groups(cat)?,
+    };
+    let mut by_type: BTreeMap<u8, TypeStat> = BTreeMap::new();
+    let mut unknown_codes: Vec<String> = Vec::new();
+    for t in cat.library_type_tallies()? {
+        let media = MediaType::from_code(&t.media_type);
+        let status = AssetStatus::from_code(&t.status).unwrap_or(AssetStatus::Discovered);
+        o.total_assets += t.count;
+        o.bytes_total += t.bytes;
+        o.triangles_total += t.triangles;
+        if media == Some(MediaType::Model3d) {
+            o.models += t.count;
+        }
+        if !matches!(status, AssetStatus::Identified | AssetStatus::Confirmed) {
+            o.unidentified += t.count;
+        }
+        if media.is_none() && !unknown_codes.contains(&t.media_type) {
+            unknown_codes.push(t.media_type.clone());
+        }
+        let e = by_type
+            .entry(crate::grid::media_key(media))
+            .or_insert_with(|| TypeStat {
+                media_type: t.media_type.clone(),
+                count: 0,
+                bytes: 0,
+                triangles: 0,
+                duration_ms: 0,
+            });
+        e.count += t.count;
+        e.bytes += t.bytes;
+        e.triangles += t.triangles;
+        e.duration_ms += t.duration_ms;
+    }
+    // Codes this build does not know share one row, named after the first such row in name
+    // order — as a pass over the library in name order meets them.
+    if unknown_codes.len() > 1 {
+        let mut first: Option<((String, i64), String)> = None;
+        for code in unknown_codes {
+            let keys = cat.listing_keys(&ListingFilter {
+                media_types: vec![code.clone()],
+                ..Default::default()
+            })?;
+            let least = keys
+                .iter()
+                .map(|k| (grid_name(&k.rel_path).to_lowercase(), k.asset_id))
+                .min();
+            if let Some(k) = least {
+                if first.as_ref().is_none_or(|(f, _)| &k < f) {
+                    first = Some((k, code));
+                }
+            }
+        }
+        let row = by_type.get_mut(&crate::grid::media_key(None));
+        if let (Some((_, code)), Some(row)) = (first, row) {
+            row.media_type = code;
+        }
+    }
+    o.by_type = by_type.into_values().collect();
+    Ok(o)
+}
+
+// ── Sources (P8 step 5) ───────────────────────────────────────────────────────────────────────
+
+/// What a rescan of the library `source_id` need not hash again: its live loose files'
+/// `(size, mtime)` by `/`-separated rel_path (`crawler::needs_rehash`, DATA-MODEL §6).
+pub fn known_sizes(
+    cat: &CatalogReader,
+    source_id: i64,
+) -> Result<HashMap<String, (u64, i64)>, CoreError> {
+    Ok(cat
+        .library_loose_sizes(source_id)?
+        .into_iter()
+        .map(|(rel, size, mtime)| (rel.replace('\\', "/"), (size as u64, mtime)))
+        .collect())
 }

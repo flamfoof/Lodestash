@@ -27,10 +27,6 @@ fn paused_refusal() -> ApiError {
     )
 }
 
-fn read_err(e: crate::engine::ReadError) -> ApiError {
-    ApiError::new(codes::UNAVAILABLE, e.to_string())
-}
-
 /// A job as its typed wire shape.
 pub(crate) fn job_status(job: &Job) -> Result<JobStatus, ApiError> {
     serde_json::from_value(job.to_wire()).map_err(|e| {
@@ -351,11 +347,16 @@ impl Engine {
             });
         }
         // An error, never a zero: a queue that cannot be counted must not read as a free run.
-        let queued = self
-            .read()
-            .map_err(read_err)?
-            .count_needing_tags()
-            .map_err(|why| ApiError::new(codes::UNAVAILABLE, why))?;
+        let queued = self.with_library_reader(|cat| {
+            cat.count_needing_tags()
+                .map(|n| n.max(0) as usize)
+                .map_err(|e| {
+                    ApiError::new(
+                        codes::UNAVAILABLE,
+                        format!("the tagging queue could not be counted: {e}"),
+                    )
+                })
+        })?;
         // One call per asset, so the cap and the queue together are the ceiling.
         let capped = cap != 0 && queued > cap;
         Ok(CloudEstimate {

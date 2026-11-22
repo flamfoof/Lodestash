@@ -112,6 +112,37 @@ pub struct LibraryTally {
     pub count: usize,
 }
 
+/// One pack's live rows of one media type and status, counted and summed: what the Packages
+/// screen folds. Keyed by the pack's **name**, as the screen has always grouped them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackTally {
+    pub package: String,
+    pub media_type: String,
+    /// `asset.status` as stored.
+    pub status: String,
+    pub count: usize,
+    /// Sizes, a negative one counted as 0.
+    pub bytes: i64,
+    /// Triangle counts as stored, a missing one counted as 0.
+    pub triangles: i64,
+}
+
+/// The live library's rows of one media type and status, counted and summed: what Stats folds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeTally {
+    pub media_type_id: i64,
+    pub media_type: String,
+    /// `asset.status` as stored.
+    pub status: String,
+    pub count: usize,
+    /// Sizes, a negative one counted as 0.
+    pub bytes: i64,
+    /// Triangle counts, a missing or negative one counted as 0.
+    pub triangles: i64,
+    /// Durations, a missing or negative one counted as 0.
+    pub duration_ms: i64,
+}
+
 fn placeholders(n: usize) -> String {
     vec!["?"; n].join(",")
 }
@@ -411,5 +442,219 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("status codes query: {e}")))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Catalog(format!("status codes row: {e}")))
+    }
+
+    /// How many live rows the library holds.
+    pub fn library_live_count(&self) -> Result<usize> {
+        let sql =
+            format!("SELECT COUNT(*) FROM {ROWS} WHERE {IN_LIBRARY} AND a.deleted_at IS NULL");
+        self.conn
+            .query_row(&sql, [], |r| r.get::<_, i64>(0))
+            .map(|n| n.max(0) as usize)
+            .map_err(|e| CoreError::Catalog(format!("live count: {e}")))
+    }
+
+    /// The live library's pack rows (in-pack and extracted), grouped by pack name, media type and
+    /// stored status — the Packages screen's per-pack figures.
+    pub fn library_pack_tallies(&self) -> Result<Vec<PackTally>> {
+        let sql = format!(
+            "SELECT p.name, mt.code, a.status, COUNT(*),
+                    SUM(MAX(COALESCE(af.size_bytes, 0), 0)), SUM(COALESCE(a.tri_count, 0))
+               FROM {ROWS}
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.id IS NOT NULL
+              GROUP BY p.name, mt.code, a.status"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("pack tallies prep: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(PackTally {
+                    package: r.get(0)?,
+                    media_type: r.get(1)?,
+                    status: r.get(2)?,
+                    count: r.get::<_, i64>(3)?.max(0) as usize,
+                    bytes: r.get(4)?,
+                    triangles: r.get(5)?,
+                })
+            })
+            .map_err(|e| CoreError::Catalog(format!("pack tallies query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("pack tallies row: {e}")))
+    }
+
+    /// `(asset id, rel_path, size)` of every live library row in the packs named `package` — what
+    /// the pack browser's tree and HEAVIEST IN PACK are drawn from. A missing size reads as 0.
+    pub fn library_pack_members(&self, package: &str) -> Result<Vec<(i64, String, i64)>> {
+        let sql = format!(
+            "SELECT a.id, af.rel_path, COALESCE(af.size_bytes, 0)
+               FROM {ROWS}
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.name = ?1"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("pack members prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![package], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(|e| CoreError::Catalog(format!("pack members query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("pack members row: {e}")))
+    }
+
+    /// Each tag value carried by the live library rows of the packs named `package`, with how
+    /// many of those assets carry it (an asset tagged one value twice counts once).
+    pub fn library_pack_tag_counts(&self, package: &str) -> Result<Vec<(String, usize)>> {
+        let sql = format!(
+            "SELECT t.name, COUNT(DISTINCT a.id)
+               FROM {ROWS}
+               JOIN asset_tag x ON x.asset_id = a.id
+               JOIN tag t       ON t.id = x.tag_id
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.name = ?1
+              GROUP BY t.name"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("pack tags prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![package], |r| {
+                Ok((r.get(0)?, r.get::<_, i64>(1)?.max(0) as usize))
+            })
+            .map_err(|e| CoreError::Catalog(format!("pack tags query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("pack tags row: {e}")))
+    }
+
+    /// Of the live library rows in the packs named `package`: how many were imported into the
+    /// active project, and how many into any project the catalog still lists.
+    pub fn library_pack_imports(&self, package: &str) -> Result<(usize, usize)> {
+        let sql = format!(
+            "SELECT
+               COALESCE(SUM(EXISTS (SELECT 1 FROM import_record ir
+                                      JOIN project pr ON pr.id = ir.project_id AND pr.is_active = 1
+                                     WHERE ir.asset_id = a.id)), 0),
+               COALESCE(SUM(EXISTS (SELECT 1 FROM import_record ir
+                                      JOIN project pr ON pr.id = ir.project_id
+                                     WHERE ir.asset_id = a.id)), 0)
+               FROM {ROWS}
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.name = ?1"
+        );
+        self.conn
+            .query_row(&sql, params![package], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?.max(0) as usize,
+                    r.get::<_, i64>(1)?.max(0) as usize,
+                ))
+            })
+            .map_err(|e| CoreError::Catalog(format!("pack imports: {e}")))
+    }
+
+    /// The live library's rows grouped by media type and stored status — the Stats overview's
+    /// totals and per-type rows.
+    pub fn library_type_tallies(&self) -> Result<Vec<TypeTally>> {
+        let sql = format!(
+            "SELECT a.media_type_id, mt.code, a.status, COUNT(*),
+                    SUM(MAX(COALESCE(af.size_bytes, 0), 0)),
+                    SUM(MAX(COALESCE(a.tri_count, 0), 0)),
+                    SUM(MAX(COALESCE(a.duration_ms, 0), 0))
+               FROM {ROWS}
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL
+              GROUP BY a.media_type_id, a.status"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("type tallies prep: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(TypeTally {
+                    media_type_id: r.get(0)?,
+                    media_type: r.get(1)?,
+                    status: r.get(2)?,
+                    count: r.get::<_, i64>(3)?.max(0) as usize,
+                    bytes: r.get(4)?,
+                    triangles: r.get(5)?,
+                    duration_ms: r.get(6)?,
+                })
+            })
+            .map_err(|e| CoreError::Catalog(format!("type tallies query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("type tallies row: {e}")))
+    }
+
+    /// How many distinct pack names the live library's rows came out of.
+    pub fn library_pack_name_count(&self) -> Result<usize> {
+        let sql = format!(
+            "SELECT COUNT(DISTINCT p.name) FROM {ROWS}
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.id IS NOT NULL"
+        );
+        self.conn
+            .query_row(&sql, [], |r| r.get::<_, i64>(0))
+            .map(|n| n.max(0) as usize)
+            .map_err(|e| CoreError::Catalog(format!("pack name count: {e}")))
+    }
+
+    /// The `n` largest live library rows, largest first, ties to the lower id. A missing size
+    /// reads as 0.
+    pub fn library_heaviest(&self, n: usize) -> Result<Vec<i64>> {
+        let sql = format!(
+            "SELECT a.id FROM {ROWS}
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL
+              ORDER BY COALESCE(af.size_bytes, 0) DESC, a.id
+              LIMIT ?1"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("heaviest prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![n as i64], |r| r.get(0))
+            .map_err(|e| CoreError::Catalog(format!("heaviest query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("heaviest row: {e}")))
+    }
+
+    /// `(asset id, rel_path, perceptual hash)` of every live library row that has one — the
+    /// near-duplicate review's input.
+    pub fn library_perceptual_rows(&self) -> Result<Vec<(i64, String, [u8; 8])>> {
+        let sql = format!(
+            "SELECT a.id, af.rel_path, af.perceptual_hash FROM {ROWS}
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND af.perceptual_hash IS NOT NULL"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("perceptual rows prep: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| {
+                let hex: String = r.get(2)?;
+                Ok((r.get(0)?, r.get(1)?, parse_perceptual_hash(&hex)))
+            })
+            .map_err(|e| CoreError::Catalog(format!("perceptual rows query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("perceptual rows row: {e}")))
+    }
+
+    /// `(rel_path, size, mtime)` of a source's live loose files in the library — what a rescan
+    /// of it need not hash again. A missing size or time reads as 0.
+    pub fn library_loose_sizes(&self, source_id: i64) -> Result<Vec<(String, i64, i64)>> {
+        let sql = format!(
+            "SELECT af.rel_path, COALESCE(af.size_bytes, 0), COALESCE(af.mtime, 0) FROM {ROWS}
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND a.package_id IS NULL
+                AND a.source_id = ?1"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("loose sizes prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![source_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .map_err(|e| CoreError::Catalog(format!("loose sizes query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("loose sizes row: {e}")))
     }
 }

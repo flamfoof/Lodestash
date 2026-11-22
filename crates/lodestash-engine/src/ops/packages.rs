@@ -80,6 +80,7 @@ pub(crate) fn entry_folders(paths: &[String], under: Option<&str>) -> Vec<PackDi
         .collect()
 }
 
+#[cfg(test)]
 fn read_err(e: crate::engine::ReadError) -> ApiError {
     ApiError::new(codes::UNAVAILABLE, e.to_string())
 }
@@ -175,8 +176,51 @@ fn discover(
     out
 }
 
+fn package_row(p: crate::read_model::PackageRow) -> PackageRow {
+    PackageRow {
+        id: p.id,
+        name: p.name,
+        publisher: p.publisher,
+        category: p.category,
+        count: p.count,
+        unidentified: p.unidentified,
+        bytes: p.bytes,
+        triangles: p.triangles,
+        by_type: p
+            .by_type
+            .into_iter()
+            .map(|t| TypeStat {
+                media_type: t.media_type,
+                count: t.count,
+                bytes: t.bytes,
+                triangles: t.triangles,
+                duration_ms: t.duration_ms,
+            })
+            .collect(),
+        pinned: p.pinned,
+        keep_cached: p.keep_cached,
+        package_path: p.package_path,
+        archive_present: p.archive_present,
+        extracted: p.extracted,
+        version: p.version,
+        license: p.license,
+        license_url: p.license_url,
+    }
+}
+
+fn dir_node(n: crate::read_model::PackDirNode) -> PackDirNode {
+    PackDirNode {
+        path: n.path,
+        name: n.name,
+        depth: n.depth,
+        direct: n.direct,
+        recursive: n.recursive,
+        has_children: n.has_children,
+    }
+}
+
 impl Engine {
-    /// The pack `id` as the read model lists it, or `404`.
+    /// The pack `id` as the catalog lists it, or `404`.
     fn package_name(&self, id: i64) -> Result<String, ApiError> {
         self.with_reader(|cat| cat.list_packages().map_err(core_err))?
             .into_iter()
@@ -185,96 +229,96 @@ impl Engine {
             .ok_or_else(|| ApiError::new(codes::NOT_FOUND, format!("no package has id {id}")))
     }
 
-    /// `package_overview`.
+    /// `package_overview`, from grouped counts (`read_sql::packages`).
     pub(crate) fn package_overview(&self) -> Result<PackageOverview, ApiError> {
+        let rows =
+            self.with_library_reader(|cat| crate::read_sql::packages(cat).map_err(core_err))?;
+        Ok(PackageOverview {
+            packages: rows.into_iter().map(package_row).collect(),
+        })
+    }
+
+    /// `package_overview` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn package_overview_snapshot(&self) -> Result<PackageOverview, ApiError> {
         // Asked of the catalog first: the snapshot answers "no packs" when its query fails.
         self.with_reader(|cat| cat.list_packages().map_err(core_err))?;
         let lib = self.read().map_err(read_err)?;
         Ok(PackageOverview {
-            packages: lib
-                .packages()
-                .into_iter()
-                .map(|p| PackageRow {
-                    id: p.id,
-                    name: p.name,
-                    publisher: p.publisher,
-                    category: p.category,
-                    count: p.count,
-                    unidentified: p.unidentified,
-                    bytes: p.bytes,
-                    triangles: p.triangles,
-                    by_type: p
-                        .by_type
-                        .into_iter()
-                        .map(|t| TypeStat {
-                            media_type: t.media_type,
-                            count: t.count,
-                            bytes: t.bytes,
-                            triangles: t.triangles,
-                            duration_ms: t.duration_ms,
-                        })
-                        .collect(),
-                    pinned: p.pinned,
-                    keep_cached: p.keep_cached,
-                    package_path: p.package_path,
-                    archive_present: p.archive_present,
-                    extracted: p.extracted,
-                    version: p.version,
-                    license: p.license,
-                    license_url: p.license_url,
-                })
-                .collect(),
+            packages: lib.packages().into_iter().map(package_row).collect(),
         })
     }
 
     /// `package_tree`.
     pub(crate) fn package_tree(&self, id: i64) -> Result<PackageTree, ApiError> {
         let name = self.package_name(id)?;
-        let lib = self.read().map_err(read_err)?;
+        let nodes = self.with_library_reader(|cat| {
+            crate::read_sql::pack_tree_of(cat, &name).map_err(core_err)
+        })?;
         Ok(PackageTree {
-            folders: lib
-                .pack_tree(&name)
-                .into_iter()
-                .map(|n| PackDirNode {
-                    path: n.path,
-                    name: n.name,
-                    depth: n.depth,
-                    direct: n.direct,
-                    recursive: n.recursive,
-                    has_children: n.has_children,
-                })
-                .collect(),
+            folders: nodes.into_iter().map(dir_node).collect(),
         })
     }
 
-    /// `package_details` — UI-SPEC §15's TAGS IN THIS PACK, HEAVIEST IN PACK and imports.
+    /// `package_tree` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn package_tree_snapshot(&self, id: i64) -> Result<PackageTree, ApiError> {
+        let name = self.package_name(id)?;
+        let lib = self.read().map_err(read_err)?;
+        Ok(PackageTree {
+            folders: lib.pack_tree(&name).into_iter().map(dir_node).collect(),
+        })
+    }
+
+    /// `package_details` — UI-SPEC §15's TAGS IN THIS PACK, HEAVIEST IN PACK and imports, from
+    /// the catalog in one read transaction.
     pub(crate) fn package_details(&self, id: i64) -> Result<PackageDetails, ApiError> {
+        let name = self.package_name(id)?;
+        let workspace = self.config().workspace_dir.clone();
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let d = crate::read_sql::pack_details(cat, &name, 12, 3).map_err(core_err)?;
+                let facts = super::library::Facts::of_catalog(cat, &d.heaviest, &workspace)?;
+                self.details_with(cat, id, d, &facts)
+            })
+            .map_err(core_err)?
+        })
+    }
+
+    /// `package_details` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn package_details_snapshot(&self, id: i64) -> Result<PackageDetails, ApiError> {
         let name = self.package_name(id)?;
         let lib = self.read().map_err(read_err)?;
         let d = lib.pack_details(&name, 12, 3);
-        self.with_reader(|cat| {
-            let active_project = cat
-                .list_projects()
-                .map_err(core_err)?
+        let facts = super::library::Facts::of_library(&lib, &d.heaviest);
+        self.with_reader(|cat| self.details_with(cat, id, d, &facts))
+    }
+
+    fn details_with(
+        &self,
+        cat: &lodestash_core::catalog::CatalogReader,
+        id: i64,
+        d: crate::read_model::PackDetails,
+        facts: &super::library::Facts,
+    ) -> Result<PackageDetails, ApiError> {
+        let active_project = cat
+            .list_projects()
+            .map_err(core_err)?
+            .into_iter()
+            .find(|p| p.is_active)
+            .map(|p| p.name);
+        Ok(PackageDetails {
+            package_id: id,
+            tags: d
+                .tags
                 .into_iter()
-                .find(|p| p.is_active)
-                .map(|p| p.name);
-            Ok(PackageDetails {
-                package_id: id,
-                tags: d
-                    .tags
-                    .into_iter()
-                    .map(|(tag, count)| PackTag { tag, count })
-                    .collect(),
-                heaviest: self.ui_summaries(
-                    &super::library::Facts::of_library(&lib, &d.heaviest),
-                    cat,
-                    &d.heaviest,
-                )?,
-                active_project,
-                imported_to_active: d.imported_to_active,
-                imported_anywhere: d.imported_anywhere,
-            })
+                .map(|(tag, count)| PackTag { tag, count })
+                .collect(),
+            heaviest: self.ui_summaries(facts, cat, &d.heaviest)?,
+            active_project,
+            imported_to_active: d.imported_to_active,
+            imported_anywhere: d.imported_anywhere,
         })
     }
 

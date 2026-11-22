@@ -12,7 +12,9 @@ use lodestash_protocol::dto::*;
 use lodestash_protocol::{codes, ApiError};
 
 use super::{core_err, invalid, refusal};
-use crate::read_model::{GridItem, Library, LibraryQuery, LibrarySort, ListingScope, SortPosition};
+#[cfg(test)]
+use crate::read_model::Library;
+use crate::read_model::{LibraryQuery, LibrarySort, ListingScope, SortPosition};
 use crate::types::{ContentFilter, TriBucket};
 use crate::writer::{Op, WriteResult};
 use crate::Engine;
@@ -21,6 +23,7 @@ use crate::Engine;
 pub const DEFAULT_PAGE: usize = 100;
 pub const MAX_PAGE: usize = 500;
 
+#[cfg(test)]
 fn read_err(e: crate::engine::ReadError) -> ApiError {
     ApiError::new(codes::UNAVAILABLE, e.to_string())
 }
@@ -125,11 +128,7 @@ fn decode_cursor(cursor: &str, sig: &str) -> Result<SortPosition, ApiError> {
 }
 
 /// The thumbnail URL a card draws, or `None` when it draws something else.
-pub(super) fn preview_url(item: &GridItem) -> Option<String> {
-    preview_url_of(item.asset_id, &item.media_type, item.has_preview)
-}
-
-fn preview_url_of(id: i64, media_type: &str, has_preview: bool) -> Option<String> {
+pub(super) fn preview_url_of(id: i64, media_type: &str, has_preview: bool) -> Option<String> {
     match media_type {
         "audio" | "font" => None,
         "model_3d" if !has_preview => None,
@@ -156,7 +155,13 @@ pub(super) struct Facts {
 }
 
 impl Facts {
-    /// From the snapshot (the read model's reads not yet on SQL).
+    /// Where asset `id`'s bytes are on this machine, when it is a library row with its own.
+    pub(super) fn path(&self, id: i64) -> Option<&Path> {
+        self.rows.get(&id).and_then(|d| d.path.as_deref())
+    }
+
+    /// From the snapshot — the oracle the SQL reads are held to (`tests_read_sql.rs`).
+    #[cfg(test)]
     pub(super) fn of_library(lib: &Library, ids: &[i64]) -> Facts {
         Facts {
             rows: ids
@@ -591,24 +596,56 @@ impl Engine {
         })
     }
 
-    /// `asset_detail` — a live or removed asset; a deleted one is `not_found`.
+    /// `asset_detail` — a live or removed asset; a deleted one is `not_found`. Answered from the
+    /// catalog in one read transaction (`read_sql`).
     pub(crate) fn ui_detail(&self, id: i64) -> Result<AssetDetail, ApiError> {
+        let workspace = self.config().workspace_dir.clone();
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let facts = Facts::of_catalog(cat, &[id], &workspace)?;
+                let sources = source_names(cat.source_infos().map_err(core_err)?);
+                self.detail_with(cat, &facts, id, &sources)
+            })
+            .map_err(core_err)?
+        })
+    }
+
+    /// `asset_detail` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn ui_detail_snapshot(&self, id: i64) -> Result<AssetDetail, ApiError> {
         let lib = self.read().map_err(read_err)?;
-        let abs_path = lib
-            .asset_path(id)
+        let facts = Facts::of_library(&lib, &[id]);
+        let sources: Vec<(i64, String)> = lib
+            .status()
+            .sources
+            .into_iter()
+            .map(|s| (s.id, s.name))
+            .collect();
+        self.with_reader(|cat| self.detail_with(cat, &facts, id, &sources))
+    }
+
+    /// `asset_detail` from the asset's library row (`facts`) and the libraries' names.
+    fn detail_with(
+        &self,
+        cat: &CatalogReader,
+        facts: &Facts,
+        id: i64,
+        sources: &[(i64, String)],
+    ) -> Result<AssetDetail, ApiError> {
+        let abs_path = facts
+            .path(id)
             .filter(|p| p.is_file())
             .map(|p| p.to_string_lossy().into_owned());
         let library_name = |source_id: i64| {
-            lib.status()
-                .sources
-                .into_iter()
-                .find(|s| s.id == source_id)
-                .map(|s| s.name)
+            sources
+                .iter()
+                .find(|(id, _)| *id == source_id)
+                .map(|(_, name)| name.clone())
                 .unwrap_or_default()
         };
-        self.with_reader(|cat| {
+        {
             let summary = self
-                .ui_summaries(&Facts::of_library(&lib, &[id]), cat, &[id])?
+                .ui_summaries(facts, cat, &[id])?
                 .into_iter()
                 .next()
                 .ok_or_else(no_such_asset)?;
@@ -657,14 +694,39 @@ impl Engine {
                     .collect(),
                 summary,
             })
+        }
+    }
+
+    /// `staging_tray`, from the catalog in one read transaction.
+    pub(crate) fn tray(&self) -> Result<StagingTray, ApiError> {
+        let workspace = self.config().workspace_dir.clone();
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let ids = cat.staged_library_ids().map_err(core_err)?;
+                let facts = Facts::of_catalog(cat, &ids, &workspace)?;
+                self.tray_with(cat, &facts, &ids)
+            })
+            .map_err(core_err)?
         })
     }
 
-    /// `staging_tray`.
-    pub(crate) fn tray(&self) -> Result<StagingTray, ApiError> {
+    /// `staging_tray` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn tray_snapshot(&self) -> Result<StagingTray, ApiError> {
         let lib = self.read().map_err(read_err)?;
         let ids = lib.staged_ids();
-        self.with_reader(|cat| {
+        let facts = Facts::of_library(&lib, &ids);
+        self.with_reader(|cat| self.tray_with(cat, &facts, &ids))
+    }
+
+    /// The tray of `ids` (its live members, in tray order).
+    fn tray_with(
+        &self,
+        cat: &CatalogReader,
+        facts: &Facts,
+        ids: &[i64],
+    ) -> Result<StagingTray, ApiError> {
+        {
             let project = cat
                 .list_projects()
                 .map_err(core_err)?
@@ -674,7 +736,7 @@ impl Engine {
             let closure = if ids.is_empty() {
                 Vec::new()
             } else {
-                cat.dependency_closure(&ids).map_err(core_err)?
+                cat.dependency_closure(ids).map_err(core_err)?
             };
             let mut files: HashSet<i64> = closure.iter().copied().collect();
             files.extend(ids.iter().copied());
@@ -689,13 +751,13 @@ impl Engine {
             }
             Ok(StagingTray {
                 project,
-                assets: self.ui_summaries(&Facts::of_library(&lib, &ids), cat, &ids)?,
+                assets: self.ui_summaries(facts, cat, ids)?,
                 closure: Closure {
                     files: files.len(),
                     missing,
                 },
             })
-        })
+        }
     }
 
     /// The asset's own file, readable now: on disk, or an in-pack payload pulled into the cache.
@@ -962,10 +1024,7 @@ impl Engine {
                 "name one confirmed path per asset, in the same order as asset_ids",
             ));
         }
-        let (targets, roots) = {
-            let lib = self.read().map_err(read_err)?;
-            (lib.write_targets(&args.asset_ids), lib.roots())
-        };
+        let (targets, roots) = self.delete_targets(&args.asset_ids)?;
         // What the confirmation showed must be where each file is now; the writer checks again in
         // the turn that deletes (DATA-MODEL §9).
         for (t, shown) in targets.iter().zip(&args.confirmed_paths) {
@@ -1007,23 +1066,76 @@ impl Engine {
         })
     }
 
+    /// What Delete acts on for `ids` (each library row's file and library), and the library
+    /// roots that bound it — read from the catalog in one transaction. An id that is no library
+    /// row is left out; the writer's fence decides about the rest in the turn that deletes.
+    pub(crate) fn delete_targets(
+        &self,
+        ids: &[i64],
+    ) -> Result<(Vec<crate::writer::Target>, Vec<PathBuf>), ApiError> {
+        let workspace = self.config().workspace_dir.clone();
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let rows = crate::read_sql::rows(cat, ids, Some(&workspace)).map_err(core_err)?;
+                let targets = ids
+                    .iter()
+                    .filter_map(|id| {
+                        let row = rows.get(id)?;
+                        Some(crate::writer::Target {
+                            asset_id: *id,
+                            abs_path: row.path.clone(),
+                            source_root: Some(PathBuf::from(&row.facts.source_root)),
+                            rel_path: row.facts.rel_path.clone(),
+                        })
+                    })
+                    .collect();
+                let roots = cat
+                    .source_infos()
+                    .map_err(core_err)?
+                    .into_iter()
+                    .map(|s| PathBuf::from(s.root_path))
+                    .collect();
+                Ok((targets, roots))
+            })
+            .map_err(core_err)?
+        })
+    }
+
+    /// [`Self::delete_targets`] as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn delete_targets_snapshot(
+        &self,
+        ids: &[i64],
+    ) -> Result<(Vec<crate::writer::Target>, Vec<PathBuf>), ApiError> {
+        let lib = self.read().map_err(read_err)?;
+        Ok((lib.write_targets(ids), lib.roots()))
+    }
+
+    /// The file `reveal_asset` / `open_asset` act on: the library row's own, on this machine.
+    pub(crate) fn shown_path(&self, id: i64) -> Result<PathBuf, ApiError> {
+        let Some((row, ())) = self.library_row(id, |_, _, _| Ok(()))? else {
+            return Err(no_such_asset());
+        };
+        row.path.filter(|p| p.is_file()).ok_or_else(not_local_file)
+    }
+
+    /// [`Self::shown_path`] as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn shown_path_snapshot(&self, id: i64) -> Result<PathBuf, ApiError> {
+        let lib = self.read().map_err(read_err)?;
+        if !lib.knows(id) {
+            return Err(no_such_asset());
+        }
+        lib.asset_path(id)
+            .map(Path::to_path_buf)
+            .filter(|p| p.is_file())
+            .ok_or_else(not_local_file)
+    }
+
     /// `reveal_asset` / `open_asset` — the file on disk, through the shell's desktop.
     pub(crate) fn show(&self, id: i64, reveal: bool) -> Result<Done, ApiError> {
         let desktop = self.desktop()?;
-        let path = {
-            let lib = self.read().map_err(read_err)?;
-            if !lib.knows(id) {
-                return Err(no_such_asset());
-            }
-            lib.asset_path(id).map(Path::to_path_buf)
-        };
-        let path = path.filter(|p| p.is_file()).ok_or_else(|| {
-            ApiError::new(
-                "not_local",
-                "the asset has no file of its own on this machine (inside a pack, or its drive \
-                 is disconnected)",
-            )
-        })?;
+        let path = self.shown_path(id)?;
         let done = if reveal {
             desktop.reveal(&path)
         } else {
@@ -1058,6 +1170,19 @@ fn tag_counts(cat: &CatalogReader) -> Result<Vec<KeyCount>, ApiError> {
         }
     }
     Ok(tags)
+}
+
+/// `(id, name)` of each library.
+fn source_names(sources: Vec<lodestash_core::catalog::SourceInfo>) -> Vec<(i64, String)> {
+    sources.into_iter().map(|s| (s.id, s.name)).collect()
+}
+
+fn not_local_file() -> ApiError {
+    ApiError::new(
+        "not_local",
+        "the asset has no file of its own on this machine (inside a pack, or its drive is \
+         disconnected)",
+    )
 }
 
 /// The libraries facet, by name.

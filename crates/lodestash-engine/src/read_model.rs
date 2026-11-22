@@ -523,23 +523,7 @@ pub struct PackStat {
     pub bytes: i64,
 }
 
-/// One exact-duplicate group (UI-SPEC §5). **Never auto-resolved** — this is a review queue.
-#[derive(Debug, Serialize)]
-pub struct DupGroup {
-    /// BLAKE3 of the shared bytes. Shown truncated; it is also the group's identity.
-    pub hash: String,
-    pub size_bytes: i64,
-    /// Members, keeper first.
-    pub items: Vec<GridItem>,
-    /// Which member is the keeper: highest status, ties broken by lowest asset id (earliest
-    /// indexed). Always index 0 after sorting — carried explicitly so the frontend does not have
-    /// to re-derive a rule that lives here.
-    pub keeper: i64,
-    /// `true` when the members come from different packs, which is the interesting case: the same
-    /// rock shipped in three Synty packs is disk you can reclaim; two copies inside one pack is
-    /// how that pack was built.
-    pub cross_pack: bool,
-}
+pub use crate::read_sql::DupGroup;
 
 /// What the ⚑ Filters popover needs to draw itself (UI-SPEC §2.3).
 ///
@@ -765,7 +749,13 @@ impl Library {
             });
         }
 
-        rows.sort_by(|a, b| a.search_key.cmp(&b.search_key));
+        // (name, id): a total order, so whatever reads the rows in order (the near-duplicate
+        // cap, the group keys) reads them the same way the SQL path does.
+        rows.sort_by(|a, b| {
+            a.search_key
+                .cmp(&b.search_key)
+                .then(a.item.asset_id.cmp(&b.item.asset_id))
+        });
         // Near-duplicate review (DATA-MODEL §5) reads the perceptual hashes once per load.
         let phashes = cat
             .perceptual_hashes()
@@ -1367,19 +1357,9 @@ impl Library {
             .map(|p| {
                 let (count, unidentified, bytes, triangles) =
                     counts.get(p.name.as_str()).copied().unwrap_or((0, 0, 0, 0));
-                let mut types: Vec<TypeStat> = by_type
-                    .remove(p.name.as_str())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|(media_type, (count, bytes, triangles))| TypeStat {
-                        media_type,
-                        count,
-                        bytes,
-                        triangles,
-                        duration_ms: 0,
-                    })
-                    .collect();
-                types.sort_by_key(|t| std::cmp::Reverse(t.count));
+                let types = crate::read_sql::type_stats(
+                    by_type.remove(p.name.as_str()).unwrap_or_default(),
+                );
                 PackageRow {
                     id: p.id,
                     name: p.name,
@@ -1524,11 +1504,7 @@ impl Library {
     /// Did the person keep this group (*Keep both*)? A group is remembered by its member set,
     /// so a copy joining it — or a member leaving — makes it another group, not kept.
     pub fn is_dismissed(&self, kind: &str, group: &DupGroup) -> bool {
-        let ids: Vec<i64> = group.items.iter().map(|i| i.asset_id).collect();
-        self.dismissed.contains(&(
-            kind.to_string(),
-            lodestash_core::catalog::duplicate_member_key(&ids),
-        ))
+        crate::read_sql::is_dismissed(&self.dismissed, kind, group)
     }
 
     /// Exact-duplicate groups the person has not kept: what the nav badge and the Stats count
@@ -1563,7 +1539,7 @@ impl Library {
             .filter(|(_, rows)| rows.len() > 1)
             .map(|(hash, rows)| dup_group(hash.to_string(), rows))
             .collect();
-        sort_groups(&mut groups);
+        crate::read_sql::sort_groups(&mut groups);
         groups
     }
 
@@ -1574,58 +1550,21 @@ impl Library {
     /// Bounded to the first `PERCEPTUAL_COMPARE_CAP` hashed rows: the pairwise comparison is n²,
     /// and the review screen already pages — a cap is the honest shape, not a silent omission.
     pub fn near_duplicates(&self) -> Vec<DupGroup> {
-        const HAMMING: u32 = 6;
-        const CAP: usize = 4_000;
         let rows: Vec<&Row> = self
             .live()
             .filter(|r| r.perceptual_hash.is_some())
-            .take(CAP)
+            .take(crate::read_sql::NEAR_CAP)
             .collect();
-        if rows.len() < 2 {
-            return Vec::new();
-        }
-        let mut parent: Vec<usize> = (0..rows.len()).collect();
-        for i in 0..rows.len() {
-            let a = rows[i].perceptual_hash.unwrap();
-            // `enumerate().skip()` rather than a range: `j` is still needed as an index into
-            // `parent` for the union-find below, so it has to survive the rewrite.
-            for (j, other) in rows.iter().enumerate().skip(i + 1) {
-                let b = other.perceptual_hash.unwrap();
-                let d = a
-                    .iter()
-                    .zip(b.iter())
-                    .map(|(x, y)| (x ^ y).count_ones())
-                    .sum::<u32>();
-                if d <= HAMMING {
-                    let (mut ri, mut rj) = (i, j);
-                    while parent[ri] != ri {
-                        ri = parent[ri];
-                    }
-                    while parent[rj] != rj {
-                        rj = parent[rj];
-                    }
-                    parent[ri] = rj;
-                }
-            }
-        }
-        let mut by_root: HashMap<usize, Vec<&Row>> = HashMap::new();
-        for (i, row) in rows.iter().enumerate() {
-            let mut r = i;
-            while parent[r] != r {
-                r = parent[r];
-            }
-            by_root.entry(r).or_default().push(row);
-        }
-        let mut groups: Vec<DupGroup> = by_root
-            .into_values()
+        let hashes: Vec<[u8; 8]> = rows.iter().filter_map(|r| r.perceptual_hash).collect();
+        let mut groups: Vec<DupGroup> = crate::read_sql::near_components(&hashes)
+            .into_iter()
             .filter(|members| members.len() > 1)
             .map(|members| {
-                let h = members[0].perceptual_hash.unwrap();
-                let hash = h.iter().map(|b| format!("{b:02x}")).collect::<String>();
-                dup_group(hash, members)
+                let hash = crate::read_sql::hex8(&hashes[members[0]]);
+                dup_group(hash, members.iter().map(|&i| rows[i]).collect())
             })
             .collect();
-        sort_groups(&mut groups);
+        crate::read_sql::sort_groups(&mut groups);
         groups
     }
 
@@ -1927,63 +1866,13 @@ impl Library {
     /// itself is not a node: the tree renders the pack's top folders, and the breadcrumb's gold
     /// pill *is* the root.
     pub fn pack_tree(&self, package: &str) -> Vec<PackDirNode> {
-        use std::collections::BTreeMap;
-        let mut direct: BTreeMap<String, usize> = BTreeMap::new();
-        let mut recursive: BTreeMap<String, usize> = BTreeMap::new();
-        for r in self
-            .rows
-            .iter()
-            .filter(|r| !r.trashed && r.item.package.as_deref() == Some(package))
-        {
-            let Ok(rel) = r.browse_path.strip_prefix(package) else {
-                continue;
-            };
-            let rel = rel.to_string_lossy();
-            // The file's own name is never a node — only the directories it lives under are.
-            let Some(parent) = Path::new(&*rel).parent() else {
-                continue;
-            };
-            if parent.as_os_str().is_empty() {
-                continue; // a pack-root file (e.g. readme.txt) is shown by the contents list
-            }
-            // Every ancestor directory of this file — the dirs the tree can navigate to.
-            let mut acc = String::new();
-            for comp in parent.components() {
-                let std::path::Component::Normal(c) = comp else {
-                    continue;
-                };
-                if !acc.is_empty() {
-                    acc.push('/');
-                }
-                acc.push_str(&c.to_string_lossy());
-                *recursive.entry(acc.clone()).or_insert(0) += 1;
-            }
-            // Direct: this file's own parent directory.
-            *direct
-                .entry(parent.to_string_lossy().into_owned())
-                .or_insert(0) += 1;
-        }
-        let mut paths: Vec<String> = direct.keys().chain(recursive.keys()).cloned().collect();
-        paths.sort();
-        paths.dedup();
-        paths
-            .into_iter()
-            .map(|path| {
-                let depth = path.matches('/').count() + 1;
-                let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-                let has_children = recursive.keys().any(|p| p.starts_with(&format!("{path}/")));
-                let direct = *direct.get(&path).unwrap_or(&0);
-                let recursive_count = *recursive.get(&path).unwrap_or(&0);
-                PackDirNode {
-                    path,
-                    name,
-                    depth,
-                    direct,
-                    recursive: recursive_count,
-                    has_children,
-                }
-            })
-            .collect()
+        crate::read_sql::pack_tree(
+            package,
+            self.rows
+                .iter()
+                .filter(|r| !r.trashed && r.item.package.as_deref() == Some(package))
+                .map(|r| r.browse_path.as_path()),
+        )
     }
 
     /// Everything the Inspector needs for one asset.
@@ -2353,37 +2242,19 @@ fn empty_tag_graph() -> lodestash_core::catalog::TagGraph {
     }
 }
 
-/// Lifecycle order, for picking a duplicate group's keeper: the most-appraised copy is the one
-/// worth keeping, because it carries the work someone already did on it (DATA-MODEL §8).
-fn status_rank(s: AssetStatus) -> u8 {
-    match s {
-        AssetStatus::Confirmed => 3,
-        AssetStatus::Identified => 2,
-        AssetStatus::Indexed => 1,
-        AssetStatus::Discovered => 0,
-    }
-}
-
-/// Build one duplicate group from its members: keeper first (highest status, ties to earliest
-/// indexed), the reclaimable bytes, and whether the members span packs (the interesting case).
-fn dup_group(hash: String, mut rows: Vec<&Row>) -> DupGroup {
-    rows.sort_by_key(|r| (std::cmp::Reverse(status_rank(r.status)), r.item.asset_id));
-    let first_pack = rows[0].item.package.as_deref();
-    DupGroup {
+/// One duplicate group from its rows, as the SQL path builds it from the same facts.
+fn dup_group(hash: String, rows: Vec<&Row>) -> DupGroup {
+    crate::read_sql::dup_group(
         hash,
-        size_bytes: rows[0].item.size_bytes,
-        keeper: rows[0].item.asset_id,
-        cross_pack: rows.iter().any(|r| r.item.package.as_deref() != first_pack),
-        items: rows.iter().map(|r| r.item.clone()).collect(),
-    }
-}
-
-/// Biggest reclaimable bytes first: a group of six 40 MB textures is the one worth opening.
-fn sort_groups(groups: &mut [DupGroup]) {
-    groups.sort_by(|a, b| {
-        let waste = |g: &DupGroup| g.size_bytes * (g.items.len() as i64 - 1);
-        waste(b).cmp(&waste(a)).then_with(|| a.hash.cmp(&b.hash))
-    });
+        rows.iter()
+            .map(|r| crate::read_sql::DupMember {
+                id: r.item.asset_id,
+                status: r.status,
+                size_bytes: r.item.size_bytes,
+                package: r.item.package.clone(),
+            })
+            .collect(),
+    )
 }
 
 /// A facet id, taken from the type's **own** serde name rather than a string written out again
@@ -3715,7 +3586,7 @@ mod tests {
         l.rows[1].content_hash = Some("beef".into());
         let g = l.duplicates();
         assert_eq!(g.len(), 1);
-        assert_eq!(g[0].items.len(), 2);
+        assert_eq!(g[0].ids.len(), 2);
     }
 
     /// The keeper is the copy carrying the most work: highest status, ties to the earliest
@@ -3736,7 +3607,7 @@ mod tests {
 
         let g = l.duplicates();
         assert_eq!(g[0].keeper, 3, "the confirmed copy keeps, not the earliest");
-        assert_eq!(g[0].items[0].asset_id, 3, "keeper leads the member list");
+        assert_eq!(g[0].ids[0], 3, "keeper leads the member list");
 
         // With no status to separate them, the earliest indexed wins.
         l.rows[2].status = AssetStatus::Indexed;

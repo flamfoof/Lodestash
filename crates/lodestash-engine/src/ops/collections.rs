@@ -23,22 +23,65 @@ impl Engine {
     /// `list_collections` — the named collections plus the active project's staging tray,
     /// flagged so a client can render it apart (ADR-0010).
     pub(crate) fn collections(&self) -> Result<CollectionList, ApiError> {
+        let workspace = self.config().workspace_dir.clone();
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                self.collections_with(cat, |cat, ids| {
+                    let rows =
+                        crate::read_sql::rows(cat, ids, Some(&workspace)).map_err(core_err)?;
+                    Ok(rows
+                        .into_iter()
+                        .map(|(id, r)| (id, (r.facts.media_type, r.facts.has_preview)))
+                        .collect())
+                })
+            })
+            .map_err(core_err)?
+        })
+    }
+
+    /// `list_collections` as the snapshot answered it — the oracle (`tests_read_sql.rs`).
+    #[cfg(test)]
+    pub(crate) fn collections_snapshot(&self) -> Result<CollectionList, ApiError> {
         let lib = self
             .read()
             .map_err(|e| ApiError::new(codes::UNAVAILABLE, e.to_string()))?;
         self.with_reader(|cat| {
+            self.collections_with(cat, |_, ids| {
+                Ok(ids
+                    .iter()
+                    .filter_map(|&id| {
+                        let (item, _) = lib.item(id)?;
+                        Some((id, (item.media_type.clone(), item.has_preview)))
+                    })
+                    .collect())
+            })
+        })
+    }
+
+    /// The collections, each previewing its first members; `drawn` answers, for those members
+    /// that are library rows, `(media type, has a stored preview)` — what their picture is.
+    fn collections_with(
+        &self,
+        cat: &lodestash_core::catalog::CatalogReader,
+        drawn: impl Fn(
+            &lodestash_core::catalog::CatalogReader,
+            &[i64],
+        ) -> Result<std::collections::HashMap<i64, (String, bool)>, ApiError>,
+    ) -> Result<CollectionList, ApiError> {
+        {
             let preview = |id: i64| -> Result<(Vec<CollectionThumb>, usize), ApiError> {
                 let members = cat.collection_members(id).map_err(core_err)?;
                 let first: Vec<i64> = members.iter().copied().take(PREVIEW).collect();
-                // The name is the asset's (as a summary gives it), not the snapshot's file stem.
+                let drawn = drawn(cat, &first)?;
+                // The name is the asset's (as a summary gives it), not the file's stem.
                 let thumbs = cat
                     .asset_summaries_with_trash(&first)
                     .map_err(core_err)?
                     .into_iter()
                     .map(|row| CollectionThumb {
-                        preview_url: lib
-                            .item(row.id)
-                            .and_then(|(item, _)| super::library::preview_url(item)),
+                        preview_url: drawn.get(&row.id).and_then(|(media, has_preview)| {
+                            super::library::preview_url_of(row.id, media, *has_preview)
+                        }),
                         id: row.id,
                         name: row.name,
                         media_type: row.media_type,
@@ -67,7 +110,7 @@ impl Engine {
                 });
             }
             Ok(CollectionList { collections })
-        })
+        }
     }
 
     /// `create_collection` — undoable; answers the collection it made.

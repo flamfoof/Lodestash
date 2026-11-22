@@ -18,9 +18,11 @@ use crate::jobs::{Job, Outcome};
 use crate::writer::{DiscoveredPack, Op};
 use crate::{Engine, Origin};
 
-fn read_err(e: crate::engine::ReadError) -> ApiError {
-    ApiError::new(codes::UNAVAILABLE, e.to_string())
-}
+/// What a rescan of a library need not hash again, and the exclusions it lists.
+type Rescan = (
+    std::collections::HashMap<String, (u64, i64)>,
+    Vec<lodestash_core::catalog::SourceExclude>,
+);
 
 fn no_such_source(id: i64) -> ApiError {
     ApiError::new(codes::NOT_FOUND, format!("no library has id {id}"))
@@ -57,10 +59,16 @@ impl Engine {
         *lock(&self.agents().unity_roots) = Some(roots);
     }
 
+    /// Every library, by name — from the catalog (`source_infos`), on the Library's reader.
+    pub(crate) fn source_infos(
+        &self,
+    ) -> Result<Vec<lodestash_core::catalog::SourceInfo>, ApiError> {
+        self.with_library_reader(|cat| cat.source_infos().map_err(core_err))
+    }
+
     /// `list_sources`.
     pub(crate) fn sources(&self) -> Result<SourceList, ApiError> {
-        let lib = self.read().map_err(read_err)?;
-        let sources = lib.status().sources;
+        let sources = self.source_infos()?;
         // One small read per source: a library has a handful of exclusions, a profile a handful
         // of libraries.
         let excludes: std::collections::HashMap<i64, usize> = self.with_reader(|cat| {
@@ -94,14 +102,38 @@ impl Engine {
 
     /// The source `id`'s root, or `404`.
     fn source_root(&self, id: i64) -> Result<(String, PathBuf), ApiError> {
-        self.read()
-            .map_err(read_err)?
-            .status()
-            .sources
+        self.source_infos()?
             .into_iter()
             .find(|s| s.id == id)
             .map(|s| (s.name, PathBuf::from(s.root_path)))
             .ok_or_else(|| no_such_source(id))
+    }
+
+    /// What a crawl of `root` need not hash again (the library at that root's live loose files,
+    /// by rel_path) and the exclusions that library lists — both empty when no library has that
+    /// root yet.
+    pub(crate) fn known_to_rescan(
+        &self,
+        root: &Path,
+    ) -> Result<Rescan, ApiError> {
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let id = cat
+                    .source_infos()
+                    .map_err(core_err)?
+                    .into_iter()
+                    .find(|s| Path::new(&s.root_path) == root)
+                    .map(|s| s.id);
+                let Some(id) = id else {
+                    return Ok(Default::default());
+                };
+                Ok((
+                    crate::read_sql::known_sizes(cat, id).map_err(core_err)?,
+                    cat.list_source_excludes(id).map_err(core_err)?,
+                ))
+            })
+            .map_err(core_err)?
+        })
     }
 
     /// Crawl `root` and record what it holds, as the job `job`: incrementally (a file the catalog
@@ -129,19 +161,7 @@ impl Engine {
         }
         // The source's own exclusions (the editor in Settings writes these to the catalog). The
         // old crawl read only the config's, so an exclusion added there never reached a rescan.
-        let (known, listed) = {
-            let lib = self.read().map_err(|e| e.to_string())?;
-            let id = lib
-                .status()
-                .sources
-                .iter()
-                .find(|s| Path::new(&s.root_path) == root)
-                .map(|s| s.id);
-            (
-                lib.known_sizes(&crate::config::stem_name(root)),
-                id.map(|id| lib.source_excludes(id)).unwrap_or_default(),
-            )
-        };
+        let (known, listed) = self.known_to_rescan(root).map_err(|e| e.message)?;
         for e in listed {
             let kind = match e.kind.as_str() {
                 "folder" => ExcludeKind::Folder,
@@ -359,10 +379,7 @@ impl Engine {
     /// many packs it holds. A look, never a crawl.
     pub(crate) fn unity_cache_candidates(&self) -> Result<CacheCandidates, ApiError> {
         let known: Vec<String> = self
-            .read()
-            .map_err(read_err)?
-            .status()
-            .sources
+            .source_infos()?
             .iter()
             .map(|s| s.root_path.to_lowercase())
             .collect();

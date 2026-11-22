@@ -179,17 +179,77 @@ pub struct ReclaimOutcome {
 /// (review finding 1): an engine with no catalog — a second Lodestash refused the lock — planned
 /// to delete every folder in a workspace it shares with the one that holds it.
 pub fn workspace_reclaim_plan(engine: &crate::Engine) -> Result<ReclaimPlan, String> {
-    // Not Ready, or a snapshot that could not be rebuilt, is an error here — never a library
-    // that happens to reference nothing.
-    let library = engine
-        .read()
-        .map_err(|e| format!("{e} — nothing in the workspace was measured"))?;
+    // Not Ready is an error here — never a library that happens to reference nothing.
+    let status = engine.status();
+    if status != crate::EngineStatus::Ready {
+        return Err(format!(
+            "{} — nothing in the workspace was measured",
+            crate::ReadError::NotReady(status)
+        ));
+    }
     let workspace = engine.config().workspace_dir.clone();
     if workspace.as_os_str().is_empty() {
         return Err("no workspace folder is configured".into());
     }
-    let referenced = library.referenced_workspace_paths()?;
+    let referenced = engine
+        .with_library_reader(|cat| {
+            cat.referenced_workspace_paths().map_err(|e| {
+                lodestash_protocol::ApiError::new(
+                    lodestash_protocol::codes::UNAVAILABLE,
+                    format!("what the library still uses could not be read: {e}"),
+                )
+            })
+        })
+        .map_err(|e| e.message)?;
     Ok(plan_reclaim(&workspace, &referenced))
+}
+
+/// Bytes and files under the preview cache (Settings' CACHE card). The workspace — where
+/// extracted assets live — is a sibling directory and never counted here.
+pub fn preview_cache_usage(root: &Path) -> (u64, usize) {
+    let mut bytes = 0u64;
+    let mut files = 0usize;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if let Ok(meta) = entry.metadata() {
+                bytes += meta.len();
+                files += 1;
+            }
+        }
+    }
+    (bytes, files)
+}
+
+/// Empty the preview cache: every loose thumb and the `mesh`/`inpack` scratch folders. All of
+/// it regenerates from the assets, so this is non-destructive; the workspace is never touched.
+/// Answers how many files and folders were removed. A preview written mid-clear tears, and the
+/// next generate overwrites it.
+pub fn clear_preview_cache(root: &Path) -> usize {
+    let mut removed = 0usize;
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == "mesh" || name == "inpack" {
+                // One unit per cache folder removed: `remove_dir_all` reports no entry count.
+                if std::fs::remove_dir_all(&path).is_ok() {
+                    removed += 1;
+                }
+                continue;
+            }
+            if path.is_file() && std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
 }
 
 /// Reclaim the workspace folders no live asset resolves through (UI-SPEC §11.4).

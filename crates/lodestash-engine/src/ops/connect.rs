@@ -76,10 +76,11 @@ impl Engine {
             });
         };
         let registered = self.with_reader(|cat| cat.list_projects().map_err(core_err))?;
-        let roots = self
-            .read()
-            .map_err(|e| ApiError::new(codes::UNAVAILABLE, e.to_string()))?
-            .roots();
+        let roots: Vec<PathBuf> = self
+            .source_infos()?
+            .into_iter()
+            .map(|s| PathBuf::from(s.root_path))
+            .collect();
 
         let mut seen: HashSet<String> = registered.iter().map(|p| key(&p.project_path)).collect();
         let mut out: Vec<ProjectFolder> = Vec::new();
