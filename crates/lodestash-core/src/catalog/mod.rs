@@ -491,9 +491,54 @@ impl AppraiseScope {
     }
 }
 
+/// Every migration, in order: `(version, SQL)`. The runner applies each above the catalog's
+/// `user_version` (DATA-MODEL §13); a gap in the numbers is harmless.
+const MIGRATIONS: &[(u32, &str)] = &[
+    (1, MIGRATION_01_BASE_SCHEMA),
+    (2, MIGRATION_02_PACKAGES),
+    (3, MIGRATION_03_PROJECTS_IMPORTS),
+    (4, MIGRATION_04_RATING_PIPELINE),
+    (5, MIGRATION_05_UI_SPEC_ALIGNMENT),
+    (6, MIGRATION_06_PACKAGE_ENTRIES),
+    (7, MIGRATION_07_PACKAGE_PINNED),
+    (8, MIGRATION_08_EMBEDDINGS),
+    (9, MIGRATION_09_ASSET_METRICS),
+    (10, MIGRATION_10_DEPENDENCY_SCAN),
+    (11, MIGRATION_11_TAGGING),
+    (12, MIGRATION_12_FAVORITES),
+    (13, MIGRATION_13_ONE_PACKAGE_PER_PATH),
+    (14, MIGRATION_14_IN_PACK_ASSETS),
+    (15, MIGRATION_15_VECTOR_PREVIEWS),
+    (16, MIGRATION_16_OP_LOG),
+    (17, MIGRATION_17_OP_LOG_REDO),
+    (18, MIGRATION_18_SOURCE_STATE),
+    (19, MIGRATION_19_EXPORT_HISTORY),
+    (20, MIGRATION_20_UNPROJECTED_STAGING),
+    (21, MIGRATION_21_STORE_PACK_LICENSE),
+    (22, MIGRATION_22_DROP_BUILTIN_EDGES),
+    (23, MIGRATION_23_KEEP_CACHED),
+    (24, MIGRATION_24_REDIRTY_SWALLOWED_TAGS),
+    (25, MIGRATION_25_FTS_OVER_A_VIEW),
+    (26, MIGRATION_26_TAG_PROVENANCE),
+    (27, MIGRATION_27_TAG_REQUEST_RECEIPTS),
+    (28, MIGRATION_28_PREFAB_EVIDENCE),
+    (29, MIGRATION_29_TEXTURE_ROLES),
+    (30, MIGRATION_30_EMBEDDING_GENERATION),
+    (31, MIGRATION_31_CATALOG_IDENTITY),
+    (32, MIGRATION_32_LOOKUP_INDEXES),
+    (33, MIGRATION_33_PROJECT_PREFS),
+    (34, MIGRATION_34_STAGE_FAILURES),
+    (35, MIGRATION_35_MORE_FACETS),
+    (36, MIGRATION_36_DUPLICATE_DISMISSALS),
+    (37, MIGRATION_37_NOTHING_TO_DRAW),
+    // 38 is another branch's (v2/p8-read-model); the runner applies whatever is above the
+    // catalog's version, in order, so the gap is harmless until it lands.
+    (39, MIGRATION_39_EXACT_TAG_NAMESPACES),
+];
+
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 37;
+pub const SCHEMA_VERSION: u32 = 39;
 
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
@@ -715,47 +760,7 @@ impl Catalog {
     /// the step while this one waited, and a step applied twice fails (`ALTER TABLE … ADD COLUMN`
     /// is not idempotent) or worse, applies its data step twice.
     fn apply_migrations_up_to(&mut self, max_version: u32) -> Result<()> {
-        let migrations: &[(u32, &str)] = &[
-            (1, MIGRATION_01_BASE_SCHEMA),
-            (2, MIGRATION_02_PACKAGES),
-            (3, MIGRATION_03_PROJECTS_IMPORTS),
-            (4, MIGRATION_04_RATING_PIPELINE),
-            (5, MIGRATION_05_UI_SPEC_ALIGNMENT),
-            (6, MIGRATION_06_PACKAGE_ENTRIES),
-            (7, MIGRATION_07_PACKAGE_PINNED),
-            (8, MIGRATION_08_EMBEDDINGS),
-            (9, MIGRATION_09_ASSET_METRICS),
-            (10, MIGRATION_10_DEPENDENCY_SCAN),
-            (11, MIGRATION_11_TAGGING),
-            (12, MIGRATION_12_FAVORITES),
-            (13, MIGRATION_13_ONE_PACKAGE_PER_PATH),
-            (14, MIGRATION_14_IN_PACK_ASSETS),
-            (15, MIGRATION_15_VECTOR_PREVIEWS),
-            (16, MIGRATION_16_OP_LOG),
-            (17, MIGRATION_17_OP_LOG_REDO),
-            (18, MIGRATION_18_SOURCE_STATE),
-            (19, MIGRATION_19_EXPORT_HISTORY),
-            (20, MIGRATION_20_UNPROJECTED_STAGING),
-            (21, MIGRATION_21_STORE_PACK_LICENSE),
-            (22, MIGRATION_22_DROP_BUILTIN_EDGES),
-            (23, MIGRATION_23_KEEP_CACHED),
-            (24, MIGRATION_24_REDIRTY_SWALLOWED_TAGS),
-            (25, MIGRATION_25_FTS_OVER_A_VIEW),
-            (26, MIGRATION_26_TAG_PROVENANCE),
-            (27, MIGRATION_27_TAG_REQUEST_RECEIPTS),
-            (28, MIGRATION_28_PREFAB_EVIDENCE),
-            (29, MIGRATION_29_TEXTURE_ROLES),
-            (30, MIGRATION_30_EMBEDDING_GENERATION),
-            (31, MIGRATION_31_CATALOG_IDENTITY),
-            (32, MIGRATION_32_LOOKUP_INDEXES),
-            (33, MIGRATION_33_PROJECT_PREFS),
-            (34, MIGRATION_34_STAGE_FAILURES),
-            (35, MIGRATION_35_MORE_FACETS),
-            (36, MIGRATION_36_DUPLICATE_DISMISSALS),
-            (37, MIGRATION_37_NOTHING_TO_DRAW),
-        ];
-
-        for &(version, sql) in migrations {
+        for &(version, sql) in MIGRATIONS {
             if version > max_version {
                 break;
             }
@@ -2605,13 +2610,38 @@ CREATE INDEX IF NOT EXISTS idx_file_pkgentry
   ON asset_file(package_entry_id) WHERE package_entry_id IS NOT NULL;
 ";
 
-/// M32 — the two per-file lookups become index searches (v2 plan Task 1.4, review P1).
+/// M39 — an `exact_tag` rule names the tag as the catalog stores it (v2 P7 API gaps 3;
+/// DATA-MODEL §4, ENGINE-API §2 `add_rule`).
 ///
-/// `record_crawl` looks every crawled path up in its source (`CRAWL_LOOKUP_SQL`). With no index
-/// led by `rel_path`, SQLite walked the source's assets by `idx_asset_source` and probed each one,
-/// so persisting a crawl was quadratic: 2,000 lookups over a 20k-asset replica took 4.5 s.
-/// `materialize_in_pack_assets` finds each extracted file's entry by `(package_id, pathname)`
-/// (`MATERIALIZE_SQL`) and walked the whole pack's manifest per file. Indexes only — no row changes.
+/// `apply_mapping` compares an `exact_tag` pattern with `tag.norm_name`, which carries its
+/// namespace (`free:rock`, [`normalize_tag`]); the Mapping tab used to write the bare value
+/// (`rock`), and such a rule never matched anything. Every bare `exact_tag` pattern gets the
+/// namespace [`Catalog::add_rule`] now gives one at write time: the namespace of the tag stored
+/// under that value — the most used when several namespaces carry it, then by name — or `free`
+/// when none does; the value is normalised as `normalize_tag` does (lower case, `_`/`.` as
+/// spaces, runs of spaces as one). A pattern that normalises to nothing is left as it was. Only
+/// `mapping_rule.pattern` changes; no assignment is touched (the next Apply uses the new form).
+const MIGRATION_39_EXACT_TAG_NAMESPACES: &str = "
+CREATE TEMP TABLE m39_bare AS
+SELECT id,
+       trim(replace(replace(replace(replace(replace(
+         lower(replace(replace(trim(pattern), '_', ' '), '.', ' ')),
+         '  ', ' '), '  ', ' '), '  ', ' '), '  ', ' '), '  ', ' ')) AS v
+  FROM mapping_rule
+ WHERE match_type = 'exact_tag' AND instr(pattern, ':') = 0;
+UPDATE mapping_rule
+   SET pattern = COALESCE(
+         (SELECT substr(t.norm_name, 1, instr(t.norm_name, ':') - 1) FROM tag t
+           WHERE substr(t.norm_name, instr(t.norm_name, ':') + 1) = b.v
+           ORDER BY (SELECT COUNT(*) FROM asset_tag at WHERE at.tag_id = t.id) DESC,
+                    t.norm_name ASC
+           LIMIT 1),
+         'free') || ':' || b.v
+  FROM m39_bare b
+ WHERE mapping_rule.id = b.id AND b.v <> '';
+DROP TABLE m39_bare;
+";
+
 /// M37 — "nothing to draw" is not a failure (v2 P8; DATA-MODEL §8.1).
 ///
 /// A model with no geometry — an animation clip, an empty file — was recorded as a `failed`
@@ -2731,6 +2761,13 @@ ALTER TABLE project ADD COLUMN dest_subfolder TEXT;
 ALTER TABLE asset ADD COLUMN file_deleted_at INTEGER;
 ";
 
+/// M32 — the two per-file lookups become index searches (v2 plan Task 1.4, review P1).
+///
+/// `record_crawl` looks every crawled path up in its source (`CRAWL_LOOKUP_SQL`). With no index
+/// led by `rel_path`, SQLite walked the source's assets by `idx_asset_source` and probed each one,
+/// so persisting a crawl was quadratic: 2,000 lookups over a 20k-asset replica took 4.5 s.
+/// `materialize_in_pack_assets` finds each extracted file's entry by `(package_id, pathname)`
+/// (`MATERIALIZE_SQL`) and walked the whole pack's manifest per file. Indexes only — no row changes.
 const MIGRATION_32_LOOKUP_INDEXES: &str = "
 CREATE INDEX IF NOT EXISTS idx_file_rel_path ON asset_file(rel_path);
 CREATE INDEX IF NOT EXISTS idx_pkgentry_path ON package_entry(package_id, pathname);
@@ -3105,34 +3142,49 @@ pub struct PackageEntryRow {
     pub asset_id: Option<i64>,
     /// That asset has a file in the workspace.
     pub extracted: bool,
+    /// That asset's `media_type.code`; `None` with no asset.
+    pub media_type: Option<String>,
+}
+
+/// `package_entry` rows of pack `?1` at or under folder `?2` (`?3` is its `LIKE` prefix): the
+/// filter [`entry_folder_filter`] binds.
+const ENTRY_FOLDER_WHERE: &str = "pe.package_id = ?1
+      AND (?2 IS NULL OR pe.pathname = ?2 OR pe.pathname LIKE ?3 ESCAPE '\\')";
+
+/// A folder filter as [`ENTRY_FOLDER_WHERE`] binds it: the folder (trimmed, no trailing `/`;
+/// `None` for all) and its escaped `LIKE` prefix.
+fn entry_folder_filter(folder: Option<&str>) -> (Option<String>, Option<String>) {
+    let folder = folder
+        .map(|f| f.trim().trim_end_matches('/').to_string())
+        .filter(|f| !f.is_empty());
+    let under = folder.as_ref().map(|f| {
+        format!(
+            "{}/%",
+            f.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
+    });
+    (folder, under)
 }
 
 impl Catalog {
     /// A pack's recorded entries at or under `folder` (an `Assets/…` pathname prefix; `None`:
-    /// all), in pathname order, at most `limit` — and how many matched before the limit.
+    /// all), in pathname order — `offset` skipped, then at most `limit` — with the count before
+    /// either cut them. Each with its live asset, that asset's media type, and whether its bytes
+    /// are in the workspace (`package_entries`, UI-SPEC §0.2).
     pub fn package_entry_rows(
         &self,
         package_id: i64,
         folder: Option<&str>,
+        offset: usize,
         limit: usize,
     ) -> Result<(Vec<PackageEntryRow>, usize)> {
-        let folder = folder
-            .map(|f| f.trim().trim_end_matches('/').to_string())
-            .filter(|f| !f.is_empty());
-        let under = folder.as_ref().map(|f| {
-            format!(
-                "{}/%",
-                f.replace('\\', "\\\\")
-                    .replace('%', "\\%")
-                    .replace('_', "\\_")
-            )
-        });
-        const WHERE: &str = "pe.package_id = ?1
-              AND (?2 IS NULL OR pe.pathname = ?2 OR pe.pathname LIKE ?3 ESCAPE '\\')";
+        let (folder, under) = entry_folder_filter(folder);
         let total: i64 = self
             .conn
             .query_row(
-                &format!("SELECT COUNT(*) FROM package_entry pe WHERE {WHERE}"),
+                &format!("SELECT COUNT(*) FROM package_entry pe WHERE {ENTRY_FOLDER_WHERE}"),
                 params![package_id, folder, under],
                 |r| r.get(0),
             )
@@ -3152,29 +3204,65 @@ impl Catalog {
                                  AND a.deleted_at IS NULL
                                LIMIT 1)) AS asset_id
                       FROM package_entry pe
-                     WHERE {WHERE}
+                     WHERE {ENTRY_FOLDER_WHERE}
                      ORDER BY pe.pathname, pe.guid
-                     LIMIT ?4)
+                     LIMIT ?4 OFFSET ?5)
                  SELECT e.guid, e.pathname, e.size_bytes, e.asset_id,
                         EXISTS(SELECT 1 FROM asset_file af
-                                WHERE af.asset_id = e.asset_id AND af.workspace_rel IS NOT NULL)
+                                WHERE af.asset_id = e.asset_id AND af.workspace_rel IS NOT NULL),
+                        (SELECT mt.code FROM asset a JOIN media_type mt ON mt.id = a.media_type_id
+                          WHERE a.id = e.asset_id)
                    FROM e ORDER BY e.pathname, e.guid"
             ))
             .map_err(|e| CoreError::Catalog(format!("pkg entry rows prep: {e}")))?;
         let rows = stmt
-            .query_map(params![package_id, folder, under, limit as i64], |r| {
-                Ok(PackageEntryRow {
-                    guid: r.get(0)?,
-                    pathname: r.get(1)?,
-                    size_bytes: r.get(2)?,
-                    asset_id: r.get(3)?,
-                    extracted: r.get(4)?,
-                })
-            })
+            .query_map(
+                params![
+                    package_id,
+                    folder,
+                    under,
+                    limit.min(i64::MAX as usize) as i64,
+                    offset.min(i64::MAX as usize) as i64
+                ],
+                |r| {
+                    Ok(PackageEntryRow {
+                        guid: r.get(0)?,
+                        pathname: r.get(1)?,
+                        size_bytes: r.get(2)?,
+                        asset_id: r.get(3)?,
+                        extracted: r.get(4)?,
+                        media_type: r.get(5)?,
+                    })
+                },
+            )
             .map_err(|e| CoreError::Catalog(format!("pkg entry rows query: {e}")))?
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Catalog(format!("pkg entry rows row: {e}")))?;
         Ok((rows, total.max(0) as usize))
+    }
+
+    /// The pathnames of a pack's recorded entries at or under `folder` (as
+    /// [`Self::package_entry_rows`] filters), unordered — what the entries' folder tree is built
+    /// from. Entries the manifest did not name are left out.
+    pub fn package_entry_pathnames(
+        &self,
+        package_id: i64,
+        folder: Option<&str>,
+    ) -> Result<Vec<String>> {
+        let (folder, under) = entry_folder_filter(folder);
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT pe.pathname FROM package_entry pe
+                  WHERE {ENTRY_FOLDER_WHERE} AND pe.pathname IS NOT NULL"
+            ))
+            .map_err(|e| CoreError::Catalog(format!("pkg entry paths prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![package_id, folder, under], |r| r.get(0))
+            .map_err(|e| CoreError::Catalog(format!("pkg entry paths query: {e}")))?
+            .collect::<std::result::Result<Vec<String>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("pkg entry paths row: {e}")))?;
+        Ok(rows)
     }
 
     /// Package-extracted assets of a source (the rows `entries_for_source` skips), with
@@ -3324,6 +3412,31 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("pkg entry query: {e}")))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Catalog(format!("pkg entry row: {e}")))
+    }
+
+    /// One recorded entry of a pack by its GUID — its locator; `None` when the pack records no
+    /// such entry.
+    pub fn package_entry_locator(
+        &self,
+        package_id: i64,
+        guid: &str,
+    ) -> Result<Option<PackageEntryRecord>> {
+        self.conn
+            .query_row(
+                "SELECT guid, pathname, tar_offset, size_bytes
+                   FROM package_entry WHERE package_id = ?1 AND guid = ?2",
+                params![package_id, guid],
+                |r| {
+                    Ok(PackageEntryRecord {
+                        guid: r.get(0)?,
+                        pathname: r.get(1)?,
+                        tar_offset: r.get(2)?,
+                        size_bytes: r.get(3)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| CoreError::Catalog(format!("pkg entry locator: {e}")))
     }
 
     /// Pin/unpin a package as a sidebar library (M7; FEATURES.md §5.5 Add to Library).
@@ -4767,6 +4880,9 @@ impl Catalog {
     }
 
     /// Add a mapping rule. `match_type` is one of [`MAPPING_MATCH_TYPES`]; `priority` lower wins.
+    ///
+    /// An `exact_tag` pattern is stored as [`Self::exact_tag_pattern`] writes it — the tag's
+    /// stored name, namespace included — because that is what `apply_mapping` compares it with.
     pub fn add_rule(
         &self,
         taxonomy_id: i64,
@@ -4775,6 +4891,11 @@ impl Catalog {
         pattern: &str,
         priority: i64,
     ) -> Result<i64> {
+        let pattern = if match_type == "exact_tag" {
+            self.exact_tag_pattern(pattern)?
+        } else {
+            pattern.to_string()
+        };
         self.conn
             .execute(
                 "INSERT INTO mapping_rule (taxonomy_id, category_id, match_type, pattern, priority)
@@ -4783,6 +4904,48 @@ impl Catalog {
             )
             .map_err(|e| CoreError::Catalog(format!("rule insert: {e}")))?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// The stored form of an `exact_tag` pattern: `<namespace>:<value>` exactly as
+    /// [`normalize_tag`] writes `tag.norm_name` (ENGINE-API §2 `add_rule`; DATA-MODEL §4).
+    ///
+    /// - `Material:Metal_Plate` → `material:metal plate` (both halves normalised).
+    /// - A bare value takes the namespace of the tag stored under that value — the most used one
+    ///   when several namespaces carry it (`alias` is the rule that matches every namespace), then
+    ///   by name — and `free` when no tag carries it yet: `rock` → `free:rock`.
+    ///
+    /// M39 rewrites bare patterns stored before this the same way. A pattern with nothing left
+    /// once normalised is refused (`Invalid`).
+    pub fn exact_tag_pattern(&self, pattern: &str) -> Result<String> {
+        let refuse =
+            || CoreError::Invalid(format!("the exact_tag pattern {pattern:?} names no tag"));
+        if let Some((ns, value)) = pattern.split_once(':') {
+            if ns.trim().is_empty() {
+                return Err(refuse());
+            }
+            return normalize_tag(ns, value)
+                .map(|(norm, _)| norm)
+                .ok_or_else(refuse);
+        }
+        let (free, _) = normalize_tag("free", pattern).ok_or_else(refuse)?;
+        let value = &free["free:".len()..];
+        let ns: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT substr(t.norm_name, 1, instr(t.norm_name, ':') - 1) FROM tag t
+                  WHERE substr(t.norm_name, instr(t.norm_name, ':') + 1) = ?1
+                  ORDER BY (SELECT COUNT(*) FROM asset_tag at WHERE at.tag_id = t.id) DESC,
+                           t.norm_name ASC
+                  LIMIT 1",
+                params![value],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| CoreError::Catalog(format!("exact_tag namespace: {e}")))?;
+        Ok(match ns {
+            Some(ns) if !ns.is_empty() => format!("{ns}:{value}"),
+            _ => free,
+        })
     }
 
     /// A manual category assignment — pinned, so `apply_mapping` never clobbers it (DATA-MODEL §4
@@ -6911,6 +7074,8 @@ mod tests_catalog;
 mod tests_failures;
 #[cfg(test)]
 mod tests_lifecycle;
+#[cfg(test)]
+mod tests_mapping_rules;
 #[cfg(test)]
 mod tests_material_inputs;
 #[cfg(test)]

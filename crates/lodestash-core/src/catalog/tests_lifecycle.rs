@@ -4,6 +4,12 @@
 
 use super::*;
 
+/// The version `n` migrations before the last — a version a catalog can actually stop at (the
+/// numbers need not be consecutive: M38 belongs to another branch).
+fn back(n: usize) -> u32 {
+    MIGRATIONS[MIGRATIONS.len() - 1 - n].0
+}
+
 /// A file catalog stopped at `version`, closed — what an older build leaves on disk.
 fn file_catalog_at(path: &Path, version: u32) {
     let conn = Connection::open(path).expect("open");
@@ -70,19 +76,15 @@ fn a_missing_catalog_is_created_at_the_current_schema_without_a_backup() {
 fn an_existing_catalog_is_backed_up_before_it_is_migrated_and_only_then() {
     let dir = tempfile::tempdir().expect("tmp");
     let db = dir.path().join("catalog.db");
-    file_catalog_at(&db, SCHEMA_VERSION - 1);
+    file_catalog_at(&db, back(1));
 
     let c = Catalog::open(&db).expect("migrate");
     assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
     assert_eq!(c.source_infos().expect("sources").len(), 1, "rows kept");
     drop(c);
-    assert_eq!(backups(&db), vec![SCHEMA_VERSION - 1]);
-    let bak = PathBuf::from(format!("{}.v{}.bak", db.display(), SCHEMA_VERSION - 1));
-    assert_eq!(
-        user_version(&bak),
-        SCHEMA_VERSION - 1,
-        "the backup is the old file"
-    );
+    assert_eq!(backups(&db), vec![back(1)]);
+    let bak = PathBuf::from(format!("{}.v{}.bak", db.display(), back(1)));
+    assert_eq!(user_version(&bak), back(1), "the backup is the old file");
     let rows: i64 = Connection::open(&bak)
         .expect("backup opens")
         .query_row("SELECT COUNT(*) FROM import_source", [], |r| r.get(0))
@@ -91,7 +93,7 @@ fn an_existing_catalog_is_backed_up_before_it_is_migrated_and_only_then() {
 
     // Opening a current catalog migrates nothing, so it backs up nothing.
     drop(Catalog::open(&db).expect("reopen"));
-    assert_eq!(backups(&db), vec![SCHEMA_VERSION - 1], "no second backup");
+    assert_eq!(backups(&db), vec![back(1)], "no second backup");
 }
 
 fn backup_path(db: &Path, version: u32) -> PathBuf {
@@ -124,7 +126,7 @@ fn set_age(path: &Path, age_secs: i64) {
 fn the_newest_two_backups_are_kept() {
     let dir = tempfile::tempdir().expect("tmp");
     let db = dir.path().join("catalog.db");
-    let order = [SCHEMA_VERSION - 1, SCHEMA_VERSION - 3, SCHEMA_VERSION - 2];
+    let order = [back(1), back(3), back(2)];
     for (i, from) in order.into_iter().enumerate() {
         remove_catalog(&db);
         file_catalog_at(&db, from);
@@ -134,7 +136,7 @@ fn the_newest_two_backups_are_kept() {
     }
     assert_eq!(
         backups(&db),
-        vec![SCHEMA_VERSION - 3, SCHEMA_VERSION - 2],
+        vec![back(3), back(2)],
         "the two most recently written are kept, whatever their versions"
     );
 }
@@ -146,7 +148,7 @@ fn the_newest_two_backups_are_kept() {
 fn the_backup_just_written_is_never_pruned() {
     let dir = tempfile::tempdir().expect("tmp");
     let db = dir.path().join("catalog.db");
-    let (older, newer, restored) = (SCHEMA_VERSION - 2, SCHEMA_VERSION - 1, SCHEMA_VERSION - 3);
+    let (older, newer, restored) = (back(2), back(1), back(3));
     for (version, age) in [(older, 7200), (newer, 3600)] {
         std::fs::write(backup_path(&db, version), b"an earlier backup").expect("backup");
         set_age(&backup_path(&db, version), age);
@@ -179,13 +181,13 @@ fn a_backup_that_cannot_be_pruned_does_not_fail_the_open() {
     // Newer than the directory, so the directory is the one pruning reaches for.
     std::fs::write(backup_path(&db, 2), b"an earlier backup").expect("backup");
     set_age(&backup_path(&db, 2), -60);
-    file_catalog_at(&db, SCHEMA_VERSION - 1);
+    file_catalog_at(&db, back(1));
 
     let c = Catalog::open(&db).expect("a failed prune must not fail the open");
     assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
     assert_eq!(
-        user_version(&backup_path(&db, SCHEMA_VERSION - 1)),
-        SCHEMA_VERSION - 1,
+        user_version(&backup_path(&db, back(1))),
+        back(1),
         "the backup was still taken"
     );
     assert!(stuck.is_dir(), "the unremovable entry is left as it was");
@@ -258,7 +260,7 @@ fn two_connections_racing_to_migrate_one_catalog_both_succeed() {
     for round in 0..12 {
         let dir = tempfile::tempdir().expect("tmp");
         let db = dir.path().join("catalog.db");
-        file_catalog_at(&db, SCHEMA_VERSION - 1);
+        file_catalog_at(&db, back(1));
         let barrier = std::sync::Barrier::new(2);
         std::thread::scope(|s| {
             let racers: Vec<_> = (0..2)
@@ -277,11 +279,11 @@ fn two_connections_racing_to_migrate_one_catalog_both_succeed() {
             }
         });
         assert_eq!(user_version(&db), SCHEMA_VERSION);
-        assert_eq!(backups(&db), vec![SCHEMA_VERSION - 1], "round {round}");
-        let bak = backup_path(&db, SCHEMA_VERSION - 1);
+        assert_eq!(backups(&db), vec![back(1)], "round {round}");
+        let bak = backup_path(&db, back(1));
         assert_eq!(
             user_version(&bak),
-            SCHEMA_VERSION - 1,
+            back(1),
             "round {round}: the backup is not the catalog as it was"
         );
         let rows: i64 = Connection::open(&bak)

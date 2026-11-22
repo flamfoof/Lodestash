@@ -2935,11 +2935,13 @@ fn sync_pack(
     let added = mint_in_pack(catalog, package_id, entries)?;
     Ok(WriteResult {
         changed: added,
-        report: Some(serde_json::json!({
-            "entries": entries.len(),
-            "added": added,
-            "gone": gone,
-        })),
+        // The operation's typed job result (`sync_package` → `PackSynced`, ENGINE-API §2).
+        report: serde_json::to_value(lodestash_protocol::dto::PackSynced {
+            entries: entries.len(),
+            added,
+            gone,
+        })
+        .ok(),
         ..Default::default()
     })
 }

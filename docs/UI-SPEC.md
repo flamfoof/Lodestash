@@ -632,7 +632,10 @@ under their folders, a tick per entry, `extracted` on those already in the works
 Extract selected (N)** — `extract_package_entries`, a job; the archive is only read and the pack is
 not marked unpacked. A pack whose entries were never recorded says **↻ Sync** records them. Not
 built (DEVIATIONS: the prototype's browse view): a collapsible folder tree, the preview pane and
-**⇢ Add to project** from it — an entry's bytes have no preview operation before extraction.
+**⇢ Add to project** from it. Since P7 API gaps 3 the engine answers what they need in part —
+`package_entries`' `folders` (entry counts per folder), `next_offset` paging and each entry's
+`media_type`, and `package_entry_preview` for an **image** entry before extraction (a model,
+sound or prefab entry still has none); the browser uses none of it yet.
 
 ---
 
@@ -822,7 +825,9 @@ tags → categories tree, rules between") and the §4 workflow (tab stubbed unti
   `taxonomy.version`, toasts what the run did (`MappingApplied`: assigned · hand-set kept ·
   unmatched, and apart the rules this build skips — `regex`, `embedding_knn`). An `exact_tag`
   rule's pattern is the tag as the catalog stores it, `<namespace>:<value>` (`free:rock`); the
-  rule form adds the namespace of the tag in use by that name (`free` when none is). Conflicts resolve by priority then confidence; **pinned (manual)
+  rule form adds the namespace of the tag in use by that name (`free` when none is); the engine
+  stores any bare pattern that way too, and M39 rewrote the bare rules an earlier build wrote
+  (ENGINE-API §2 `add_rule`). Conflicts resolve by priority then confidence; **pinned (manual)
   assignments always survive re-runs** and show a small lock glyph wherever they render.
 - **Manual assignment** happens in the asset **inspector** (§13): a CATEGORY row under TRAITS —
   current category chip(s) + a picker; manual picks write `assigned_by='manual', is_pinned=1`.

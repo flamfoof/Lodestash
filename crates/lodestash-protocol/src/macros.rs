@@ -6,6 +6,10 @@
 ///     "The summary — an Agent operation's MCP tool description.";
 /// ```
 ///
+/// A `Job` operation whose finished job carries a typed result names it after its effect —
+/// `Ui, Job => PackSynced,` — so `JobStatus.result`'s shape for that operation is in the schema
+/// export too (`OpSpec::result_schema`). The engine still sends it as JSON in `JobStatus.result`.
+///
 /// From the one list it generates [`OPERATIONS`](crate::OPERATIONS), the
 /// [`Operations`](crate::Operations) trait (one method per entry, so an implementor that misses an
 /// operation does not compile) and [`dispatch`](crate::dispatch), which runs any entry by name on a
@@ -16,10 +20,12 @@ macro_rules! operations {
     (@method POST) => { HttpMethod::Post };
     (@method PUT) => { HttpMethod::Put };
     (@method DELETE) => { HttpMethod::Delete };
+    (@result) => { None };
+    (@result $result:ty) => { Some(schema_for::<$result> as fn() -> Schema) };
 
     ($(
         $name:ident : $method:ident $path:literal ($input:ty) -> $output:ty,
-            $audience:ident, $effect:ident, $summary:literal;
+            $audience:ident, $effect:ident $(=> $result:ty)?, $summary:literal;
     )*) => {
         /// Every operation, in declaration order.
         pub static OPERATIONS: &[OpSpec] = &[$(
@@ -32,6 +38,7 @@ macro_rules! operations {
                 summary: $summary,
                 input_schema: schema_for::<$input>,
                 output_schema: schema_for::<$output>,
+                result_schema: operations!(@result $($result)?),
                 bytes: <$output as Answer>::BYTES,
                 canonical_input: canonical_input::<$input>,
             },

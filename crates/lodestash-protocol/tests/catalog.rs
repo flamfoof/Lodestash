@@ -114,6 +114,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "open_external",
             "package_details",
             "package_entries",
+            "package_entry_preview",
             "package_overview",
             "package_tree",
             "pause_identify",
@@ -220,8 +221,8 @@ fn effects_name_the_approval_gate_and_the_jobs() {
 }
 
 /// The operations whose answer is bytes are named by their output type, and they are exactly the
-/// `/v1/assets/{id}/…` byte routes ENGINE-API §2 lists — all GETs, so an adapter never has a body
-/// to stream into.
+/// `/v1/assets/{id}/…` byte routes ENGINE-API §2 lists, and the preview of a pack's archive entry
+/// — all GETs, so an adapter never has a body to stream into.
 #[test]
 fn the_byte_answers_are_the_asset_byte_routes() {
     assert_eq!(
@@ -231,12 +232,37 @@ fn the_byte_answers_are_the_asset_byte_routes() {
             "asset_mesh",
             "asset_slot_texture",
             "asset_thumb",
-            "get_asset_preview"
+            "get_asset_preview",
+            "package_entry_preview"
         ])
     );
     for op in OPERATIONS.iter().filter(|o| o.bytes) {
         assert_eq!(op.method, HttpMethod::Get, "{}", op.name);
     }
+}
+
+/// A typed job result is said only by an operation that starts a job — and `sync_package`'s is
+/// `PackSynced`, so the web's types carry `{entries, added, gone}`.
+#[test]
+fn only_a_job_says_a_typed_result() {
+    assert_eq!(
+        names(|o| o.result_schema.is_some()),
+        BTreeSet::from(["sync_package"])
+    );
+    for op in OPERATIONS.iter().filter(|o| o.result_schema.is_some()) {
+        assert_eq!(op.effect, Effect::Job, "{}", op.name);
+    }
+    let sync = find_op("sync_package").unwrap();
+    let schema = serde_json::to_value((sync.result_schema.unwrap())()).unwrap();
+    assert_eq!(schema["title"], "PackSynced");
+    let mut required: Vec<&str> = schema["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    required.sort();
+    assert_eq!(required, ["added", "entries", "gone"]);
 }
 
 /// Every `{name}` in a path is a required field of the operation's input, so binding the path can

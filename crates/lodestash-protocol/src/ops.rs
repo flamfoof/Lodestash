@@ -163,6 +163,9 @@ pub struct OpSpec {
     pub input_schema: fn() -> Schema,
     /// JSON Schema of a successful answer's body.
     pub output_schema: fn() -> Schema,
+    /// For a `Job` operation whose job ends with a typed result: the schema of `JobStatus.result`
+    /// once the job is `done` (`sync_package` → `PackSynced`). `None`: untyped or no result.
+    pub result_schema: Option<fn() -> Schema>,
     /// The answer is bytes ([`FileAnswer`]), not JSON: an HTTP adapter streams the file with its
     /// content type. From the output type ([`Answer::BYTES`]), so it cannot disagree with it.
     pub bytes: bool,
@@ -493,11 +496,14 @@ operations! {
         "The folders inside one pack.";
     package_details: GET "/v1/packages/{package_id}/details" (PackageArgs) -> PackageDetails, Ui, Read,
         "One pack's most used tags, its heaviest assets and where its assets were imported.";
-    sync_package: POST "/v1/packages/{package_id}/sync" (PackageArgs) -> JobStatus, Ui, Job,
+    sync_package: POST "/v1/packages/{package_id}/sync" (PackageArgs) -> JobStatus, Ui, Job => PackSynced,
         "Re-read one pack's archive, as a job: record its entries, mint what is new. Reads the \
          archive only; nothing is removed.";
     package_entries: GET "/v1/packages/{package_id}/entries" (PackEntriesArgs) -> PackEntries, Ui, Read,
-        "The entries recorded for one pack's archive, by folder.";
+        "The entries recorded for one pack's archive, a page at a time, with their folders.";
+    package_entry_preview: GET "/v1/packages/{package_id}/entries/{guid}/preview" (PackEntryArgs) -> FileAnswer, Ui, Read,
+        "A PNG thumbnail of one image entry of a pack's archive, read before it is extracted. \
+         The archive is only read, and only within fixed bounds.";
     extract_package_entries: POST "/v1/packages/{package_id}/extract" (ExtractEntriesArgs) -> JobStatus, Ui, Job,
         "Pull chosen entries of one pack into the workspace, as a job. The archive is only read.";
     set_package_pinned: PUT "/v1/packages/{package_id}/pinned" (PackagePinnedArgs) -> WriteAnswer, Ui, Write,

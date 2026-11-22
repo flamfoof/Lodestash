@@ -1082,27 +1082,38 @@ export interface OpenUrlArgs {
   url: string;
 }
 
-/** One folder inside a pack. */
+/**
+ * One folder inside a pack — of its assets (`package_tree`) or of its archive's entries
+ * (`package_entries`, whose paths are the manifest's `Assets/…` pathnames).
+ */
 export interface PackDirNode {
   /** 1 for the pack's top folders. */
   depth: number;
-  /** Assets directly in this folder. */
+  /** Assets (or entries) directly in this folder. */
   direct: number;
   has_children: boolean;
   /** The last segment. */
   name: string;
   /** Pack-relative, `/`-separated. */
   path: string;
-  /** Assets at or under it. */
+  /** Assets (or entries) at or under it. */
   recursive: number;
 }
 
-/** `package_entries` — one folder of a pack's archive, or all of it. */
+/** `package_entries` — one page of one folder of a pack's archive, or of all of it. */
 export interface PackEntries {
   /** Entries in pathname order. */
   entries: PackEntry[];
+  /**
+   * The folders at or under the requested one that hold matching entries, in path order —
+   * `direct` / `recursive` count **entries** here (`package_tree` counts assets). Sent on the
+   * first page (no `offset`, or `0`) only; empty on later pages, which would repeat it.
+   */
+  folders?: PackDirNode[];
+  /** The `offset` that asks for the next page; `null` on the last one. */
+  next_offset?: number | null;
   package_id: number;
-  /** Entries matching the request before `limit` cut them. */
+  /** Entries matching the request (`folder`), before `offset` and `limit` cut them. */
   total: number;
 }
 
@@ -1112,6 +1123,8 @@ export interface PackEntriesArgs {
   folder?: string | null;
   /** At most this many (default 500, at most 5000). */
   limit?: number | null;
+  /** Skip this many first (default 0) — with `next_offset`, pages through a large pack. */
+  offset?: number | null;
   package_id: number;
 }
 
@@ -1123,10 +1136,24 @@ export interface PackEntry {
   extracted: boolean;
   /** The entry's Unity GUID — what `extract_package_entries` takes. */
   guid: string;
+  /**
+   * What it is (`model_3d` | `texture` | `audio` | `image` | `sprite` | `material` | `font`):
+   * its asset's type when it has one, else what its pathname's extension says, as a scan
+   * classifies a file. `null`: nothing Lodestash catalogues (a script, a prefab, a
+   * `package.json`). Optional in the schema; always sent.
+   */
+  media_type?: string | null;
   /** `Assets/…`-relative; `null` for an entry the manifest did not name. */
   pathname?: string | null;
   /** The payload's size in the archive; `null` when the manifest did not say. */
   size_bytes?: number | null;
+}
+
+/** One entry of one pack — `package_entry_preview`. */
+export interface PackEntryArgs {
+  /** A `PackEntry.guid` of that pack. */
+  guid: string;
+  package_id: number;
 }
 
 /** One pack's share of the disk. */
@@ -1139,6 +1166,19 @@ export interface PackStat {
    * id, so two that share a name are two rows.
    */
   package_id?: number | null;
+}
+
+/** `sync_package`'s job result: what re-reading the pack's archive found. */
+export interface PackSynced {
+  /** In-pack assets that were new and are in the catalog now. */
+  added: number;
+  /** Entries the archive holds now (every one recorded). */
+  entries: number;
+  /**
+   * Entries recorded before that the archive no longer has. Nothing is removed for them: their
+   * assets stay as they are, and the catalog keeps whatever was extracted.
+   */
+  gone: number;
 }
 
 /** One tag in a pack, with how many of the pack's live assets carry it. */
@@ -2328,9 +2368,11 @@ export interface Operations {
   /** One pack's most used tags, its heaviest assets and where its assets were imported. */
   package_details: { input: PackageArgs; output: PackageDetails };
   /** Re-read one pack's archive, as a job: record its entries, mint what is new. Reads the archive only; nothing is removed. */
-  sync_package: { input: PackageArgs; output: JobStatus };
-  /** The entries recorded for one pack's archive, by folder. */
+  sync_package: { input: PackageArgs; output: JobStatus; result: PackSynced };
+  /** The entries recorded for one pack's archive, a page at a time, with their folders. */
   package_entries: { input: PackEntriesArgs; output: PackEntries };
+  /** A PNG thumbnail of one image entry of a pack's archive, read before it is extracted. The archive is only read, and only within fixed bounds. */
+  package_entry_preview: { input: PackEntryArgs; output: Blob };
   /** Pull chosen entries of one pack into the workspace, as a job. The archive is only read. */
   extract_package_entries: { input: ExtractEntriesArgs; output: JobStatus };
   /** Add a pack to the library as its own entry, or take it out. */
@@ -2414,6 +2456,8 @@ export interface Operations {
 export type OperationName = keyof Operations;
 export type OpInput<N extends OperationName> = Operations[N]["input"];
 export type OpOutput<N extends OperationName> = Operations[N]["output"];
+/** A job operation's `JobStatus.result` once done, where the catalog types it; `unknown` otherwise. */
+export type OpResult<N extends OperationName> = Operations[N] extends { result: infer R } ? R : unknown;
 
 export interface OperationSpec {
   method: "GET" | "POST" | "PUT" | "DELETE";
@@ -2528,6 +2572,7 @@ export const OPERATIONS = {
   package_details: { method: "GET", path: "/v1/packages/{package_id}/details", audience: "ui", effect: "read", bytes: false },
   sync_package: { method: "POST", path: "/v1/packages/{package_id}/sync", audience: "ui", effect: "job", bytes: false },
   package_entries: { method: "GET", path: "/v1/packages/{package_id}/entries", audience: "ui", effect: "read", bytes: false },
+  package_entry_preview: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/preview", audience: "ui", effect: "read", bytes: true },
   extract_package_entries: { method: "POST", path: "/v1/packages/{package_id}/extract", audience: "ui", effect: "job", bytes: false },
   set_package_pinned: { method: "PUT", path: "/v1/packages/{package_id}/pinned", audience: "ui", effect: "write", bytes: false },
   set_package_keep_cached: { method: "PUT", path: "/v1/packages/{package_id}/keep-cached", audience: "ui", effect: "write", bytes: false },

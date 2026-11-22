@@ -39,6 +39,8 @@ mod tags;
 mod tests;
 #[cfg(test)]
 mod tests_connect;
+#[cfg(test)]
+mod tests_entries;
 
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, RwLock};
@@ -1050,6 +1052,14 @@ impl Operations for Engine {
 
     fn package_entries(&self, _: &Caller, input: PackEntriesArgs) -> Result<PackEntries, ApiError> {
         self.package_entries(input)
+    }
+
+    fn package_entry_preview(
+        &self,
+        _: &Caller,
+        input: PackEntryArgs,
+    ) -> Result<FileAnswer, ApiError> {
+        self.package_entry_preview(input)
     }
 
     fn extract_package_entries(

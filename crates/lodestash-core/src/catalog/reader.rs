@@ -123,8 +123,15 @@ reads! {
         &self,
         package_id: i64,
         folder: Option<&str>,
+        offset: usize,
         limit: usize,
     ) -> Result<(Vec<PackageEntryRow>, usize)>;
+    fn package_entry_pathnames(&self, package_id: i64, folder: Option<&str>) -> Result<Vec<String>>;
+    fn package_entry_locator(
+        &self,
+        package_id: i64,
+        guid: &str,
+    ) -> Result<Option<PackageEntryRecord>>;
 
     // Projects, staging and collections
     fn list_projects(&self) -> Result<Vec<ProjectRow>>;
@@ -167,6 +174,7 @@ reads! {
     fn retarget_match(&self, package_id: i64, candidate_guids: &[String]) -> Result<(usize, usize)>;
     fn list_vocabulary(&self) -> Result<Vec<VocabTrait>>;
     fn list_rules(&self, taxonomy_id: i64) -> Result<Vec<MappingRuleRow>>;
+    fn exact_tag_pattern(&self, pattern: &str) -> Result<String>;
     fn list_source_excludes(&self, source_id: i64) -> Result<Vec<SourceExclude>>;
     fn list_taxonomies(&self) -> Result<Vec<TaxonomyRow>>;
     fn list_categories(&self, taxonomy_id: i64) -> Result<Vec<(i64, String, String)>>;

@@ -95,3 +95,29 @@ test("a title already taken by a different schema falls back to the operation's 
   assert.match(out, /do_it: \{ input: DoItInput; output: unknown \};/);
   assert.match(out, /export interface DoItInput \{\n  n\?: number;\n\}/);
 });
+
+test("a job's typed result is its operation's `result` and `OpResult`; others have none", () => {
+  const job = { title: "JobStatus", type: "object", properties: { job_id: { type: "string" }, result: {} }, required: ["job_id"] };
+  const doc = {
+    operations: [
+      { name: "sync_it", method: "POST", path: "/v1/sync", audience: "ui", effect: "job", output: job, result: { title: "Synced", type: "object", properties: { added: { type: "integer" } }, required: ["added"] } },
+      { name: "untitled", method: "POST", path: "/v1/other", audience: "ui", effect: "job", output: job, result: { type: "object", properties: { n: { type: "integer" } } } },
+      { name: "plain", method: "POST", path: "/v1/plain", audience: "ui", effect: "job", output: job },
+    ],
+  };
+  const out = generate(doc);
+  assert.match(out, /sync_it: \{ input: Record<string, never>; output: JobStatus; result: Synced \};/);
+  assert.match(out, /untitled: \{ input: Record<string, never>; output: JobStatus; result: UntitledResult \};/);
+  assert.match(out, /plain: \{ input: Record<string, never>; output: JobStatus \};/);
+  const usage = `import type { OpResult } from "./generated";
+const r = {} as OpResult<"sync_it">;
+const added: number = r.added;
+const none: unknown = {} as OpResult<"plain">;
+export { added, none };`;
+  assert.deepEqual(typeErrors(out, usage), []);
+  const wrong = `import type { OpResult } from "./generated";
+const r = {} as OpResult<"sync_it">;
+const x: string = r.added;
+export { x };`;
+  assert.notDeepEqual(typeErrors(out, wrong), []);
+});

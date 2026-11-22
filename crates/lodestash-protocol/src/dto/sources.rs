@@ -199,16 +199,30 @@ pub struct PackEntry {
     pub asset_id: Option<i64>,
     /// Its bytes are in the workspace (extracted at some point).
     pub extracted: bool,
+    /// What it is (`model_3d` | `texture` | `audio` | `image` | `sprite` | `material` | `font`):
+    /// its asset's type when it has one, else what its pathname's extension says, as a scan
+    /// classifies a file. `null`: nothing Lodestash catalogues (a script, a prefab, a
+    /// `package.json`). Optional in the schema; always sent.
+    #[serde(default)]
+    pub media_type: Option<String>,
 }
 
-/// `package_entries` — one folder of a pack's archive, or all of it.
+/// `package_entries` — one page of one folder of a pack's archive, or of all of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PackEntries {
     pub package_id: i64,
     /// Entries in pathname order.
     pub entries: Vec<PackEntry>,
-    /// Entries matching the request before `limit` cut them.
+    /// Entries matching the request (`folder`), before `offset` and `limit` cut them.
     pub total: usize,
+    /// The `offset` that asks for the next page; `null` on the last one.
+    #[serde(default)]
+    pub next_offset: Option<usize>,
+    /// The folders at or under the requested one that hold matching entries, in path order —
+    /// `direct` / `recursive` count **entries** here (`package_tree` counts assets). Sent on the
+    /// first page (no `offset`, or `0`) only; empty on later pages, which would repeat it.
+    #[serde(default)]
+    pub folders: Vec<PackDirNode>,
 }
 
 /// `package_entries`.
@@ -219,6 +233,17 @@ pub struct PackEntriesArgs {
     pub folder: Option<String>,
     /// At most this many (default 500, at most 5000).
     pub limit: Option<usize>,
+    /// Skip this many first (default 0) — with `next_offset`, pages through a large pack.
+    #[serde(default)]
+    pub offset: Option<usize>,
+}
+
+/// One entry of one pack — `package_entry_preview`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackEntryArgs {
+    pub package_id: i64,
+    /// A `PackEntry.guid` of that pack.
+    pub guid: String,
 }
 
 /// `extract_package_entries` — pull chosen entries of one pack into the workspace.
@@ -229,7 +254,8 @@ pub struct ExtractEntriesArgs {
     pub guids: Vec<String>,
 }
 
-/// One folder inside a pack.
+/// One folder inside a pack — of its assets (`package_tree`) or of its archive's entries
+/// (`package_entries`, whose paths are the manifest's `Assets/…` pathnames).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PackDirNode {
     /// Pack-relative, `/`-separated.
@@ -238,9 +264,9 @@ pub struct PackDirNode {
     pub name: String,
     /// 1 for the pack's top folders.
     pub depth: usize,
-    /// Assets directly in this folder.
+    /// Assets (or entries) directly in this folder.
     pub direct: usize,
-    /// Assets at or under it.
+    /// Assets (or entries) at or under it.
     pub recursive: usize,
     pub has_children: bool,
 }
