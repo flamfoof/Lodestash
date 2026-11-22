@@ -838,6 +838,7 @@ fn an_agents_unpack_is_one_job_that_ends_with_the_unpacks_outcome() {
                     pathname: Some("Assets/Gone/Rock.png".into()),
                     tar_offset: Some(512),
                     size_bytes: Some(16),
+                    color_space: None,
                 }],
             }],
         })
@@ -989,6 +990,7 @@ fn a_retarget_preview_does_not_hold_the_request_while_the_archive_is_read() {
                     pathname: Some(path.into()),
                     tar_offset: None,
                     size_bytes: None,
+                    color_space: None,
                 }
             }),
         )

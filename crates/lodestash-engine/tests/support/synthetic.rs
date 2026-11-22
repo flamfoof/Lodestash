@@ -276,6 +276,7 @@ pub fn build(catalog: &Path, n: usize, seed: u64) -> Synth {
                 pathname: Some(format!("Assets/{rel_path}")),
                 tar_offset: Some(rng.below(1 << 30) as i64),
                 size_bytes: Some(rng.below(10_000_000) as i64),
+                color_space: None,
             });
             classified.insert(
                 guid,

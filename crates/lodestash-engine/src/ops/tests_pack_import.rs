@@ -163,6 +163,7 @@ fn barrel(root: &Path) -> Barrel {
             guid: e.guid,
             pathname: e.pathname,
             tar_offset: e.asset_offset.map(|o| o as i64),
+            color_space: None,
         })
         .collect();
     let mut package_id = 0;
@@ -587,6 +588,7 @@ fn an_entry_says_its_assets_recorded_size_and_length() {
             pathname: Some(path.into()),
             tar_offset: None,
             size_bytes: Some(10),
+            color_space: None,
         };
         c.record_package_entries(
             package_id,
@@ -797,6 +799,7 @@ fn manifest(archive: &Path) -> Vec<PackageEntryRecord> {
             pathname: e.pathname,
             tar_offset: e.asset_offset.map(|o| o as i64),
             size_bytes: e.asset_size.map(|s| s as i64),
+            color_space: e.meta.color_space.map(|c| c.code().to_string()),
         })
         .collect()
 }

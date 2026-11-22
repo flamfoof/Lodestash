@@ -10119,6 +10119,14 @@
                   "null"
                 ]
               },
+              "color_space": {
+                "default": null,
+                "description": "How Unity samples a picture entry — `srgb` | `linear` — as its own `asset.meta` in the\narchive says (read with the manifest, M40), else as its asset records it; `null` when not\nknown or not a picture. Optional in the schema; always sent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "duration_ms": {
                 "default": null,
                 "description": "A sound's length in milliseconds, as its asset records it once appraised; `null` when not\nknown. Optional in the schema; always sent.",
@@ -10281,7 +10289,7 @@
         "type": "object"
       },
       "path": "/v1/packages/{package_id}/entries/{guid}/preview",
-      "summary": "A PNG thumbnail of one image entry of a pack's archive, read before it is extracted. The archive is only read, and only within fixed bounds."
+      "summary": "A PNG thumbnail of one picture or model (FBX, OBJ, GLB) entry of a pack's archive, read before it is extracted. The archive is only read, and only within fixed bounds."
     },
     {
       "audience": "ui",
@@ -10381,6 +10389,14 @@
                 "format": "int64",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "color_space": {
+                "default": null,
+                "description": "How Unity samples a picture entry — `srgb` | `linear` — as its own `asset.meta` in the\narchive says (read with the manifest, M40), else as its asset records it; `null` when not\nknown or not a picture. Optional in the schema; always sent.",
+                "type": [
+                  "string",
                   "null"
                 ]
               },

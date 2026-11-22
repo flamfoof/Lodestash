@@ -506,8 +506,8 @@ operations! {
     package_entries: GET "/v1/packages/{package_id}/entries" (PackEntriesArgs) -> PackEntries, Ui, Read,
         "The entries recorded for one pack's archive, a page at a time, with their folders.";
     package_entry_preview: GET "/v1/packages/{package_id}/entries/{guid}/preview" (PackEntryArgs) -> FileAnswer, Ui, Read,
-        "A PNG thumbnail of one image entry of a pack's archive, read before it is extracted. \
-         The archive is only read, and only within fixed bounds.";
+        "A PNG thumbnail of one picture or model (FBX, OBJ, GLB) entry of a pack's archive, read \
+         before it is extracted. The archive is only read, and only within fixed bounds.";
     package_entry_waveform: GET "/v1/packages/{package_id}/entries/{guid}/waveform" (PackEntryWaveformArgs) -> Waveform, Ui, Read,
         "A sound entry's waveform peaks, read before it is extracted. The archive is only read, \
          and only within fixed bounds.";

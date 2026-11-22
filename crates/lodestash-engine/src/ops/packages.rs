@@ -31,6 +31,52 @@ const ENTRIES_PAGE_MAX: usize = 5000;
 pub(super) const ENTRY_PREVIEW_MAX_BYTES: u64 = 32 * 1024 * 1024;
 /// The preview's longest side, in pixels.
 const ENTRY_PREVIEW_PX: u32 = 512;
+/// The largest model entry `package_entry_preview` reads (64 MiB, `mesh::load_untrusted`'s own
+/// bound) — checked against the size the archive declares before the archive is opened.
+pub(super) const ENTRY_MODEL_MAX_BYTES: u64 = lodestash_ingest::mesh::UNTRUSTED_MODEL_MAX_BYTES;
+
+/// What `package_entry_preview` draws of an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Drawn {
+    /// An image or texture (not a PSD): decoded, bounded.
+    Picture,
+    /// An FBX, OBJ or GLB: parsed from memory, bounded, rendered as a model's thumbnail is.
+    Model,
+}
+
+/// Whether `package_entry_preview` draws the entry at `pathname` before it is extracted — and if
+/// not, why not, in words the pack browser can show (a prefab, a script, a model format read
+/// only from disk).
+pub(crate) fn entry_drawn(pathname: &str) -> Result<Drawn, String> {
+    use lodestash_core::types::MediaType;
+    let path = Path::new(pathname);
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    match lodestash_ingest::detect::by_extension(path) {
+        Some(MediaType::Image | MediaType::Texture) if ext != "psd" => Ok(Drawn::Picture),
+        Some(MediaType::Model3d) if lodestash_ingest::mesh::untrusted_model_ext(&ext) => {
+            Ok(Drawn::Model)
+        }
+        Some(MediaType::Model3d) => Err(format!(
+            "a .{ext} model is drawn once it is extracted — FBX, OBJ and GLB are drawn from the \
+             archive"
+        )),
+        _ => Err(match ext.as_str() {
+            "prefab" => "a prefab has no picture of its own before it is extracted — Unity \
+                         assembles it from other entries"
+                .to_string(),
+            "cs" | "js" | "boo" | "shader" | "hlsl" | "cginc" | "compute" | "asmdef" | "dll" => {
+                "a script or shader is code — it has no picture".to_string()
+            }
+            "psd" => "a .psd is drawn once it is extracted".to_string(),
+            _ => "it has no preview before it is extracted — only a picture or a model (FBX, OBJ, \
+                  GLB) is drawn from the archive"
+                .to_string(),
+        }),
+    }
+}
 
 /// One recorded entry as the pack browser lists it: its media type is its asset's, else what a
 /// scan would make of its name; its size and length are its asset's, once appraised.
@@ -50,6 +96,7 @@ pub(crate) fn pack_entry(r: lodestash_core::catalog::PackageEntryRow) -> PackEnt
         width_px: r.width_px,
         height_px: r.height_px,
         duration_ms: r.duration_ms,
+        color_space: r.color_space,
     }
 }
 
@@ -144,6 +191,7 @@ fn discover(
                         pathname: e.pathname.clone(),
                         tar_offset: e.asset_offset.map(|o| o as i64),
                         size_bytes: e.asset_size.map(|s| s as i64),
+                        color_space: e.meta.color_space.map(|c| c.code().to_string()),
                     })
                     .collect()
             })
@@ -356,6 +404,7 @@ impl Engine {
                         pathname: e.pathname.clone(),
                         tar_offset: e.asset_offset.map(|o| o as i64),
                         size_bytes: e.asset_size.map(|s| s as i64),
+                        color_space: e.meta.color_space.map(|c| c.code().to_string()),
                     })
                     .collect(),
                 Ok(_) => {
@@ -425,12 +474,16 @@ impl Engine {
         })
     }
 
-    /// `package_entry_preview` — a PNG thumbnail of one image entry, read out of the archive
-    /// before anything is extracted (UI-SPEC §0.2's browse view). Read only, and bounded by this
-    /// build, never by what the archive declares: an entry over [`ENTRY_PREVIEW_MAX_BYTES`] is
+    /// `package_entry_preview` — a PNG thumbnail of one picture or model entry, read out of the
+    /// archive before anything is extracted (UI-SPEC §0.2's browse view). Read only, and bounded
+    /// by this build, never by what the archive declares: an entry over its kind's bound
+    /// ([`ENTRY_PREVIEW_MAX_BYTES`] for a picture, [`ENTRY_MODEL_MAX_BYTES`] for a model) is
     /// refused before the archive is opened, the payload read is verified against its own tar
-    /// header (`read_entry_payload`), and the decode refuses an image over 8192 px a side
-    /// before allocating it. Nothing is written but the thumbnail, in the preview cache.
+    /// header (`read_entry_payload`), a picture's decode refuses one over 8192 px a side before
+    /// allocating it, and a model's parse is `mesh::load_untrusted`'s (memory, triangle and
+    /// no-other-file bounds) — drawn the way an extracted model's thumbnail is. The work takes a
+    /// heavy-work slot. Nothing is written but the thumbnail, in the preview cache. Anything else
+    /// — a prefab, a script — is `404` with the reason it has no picture ([`no_entry_preview`]).
     pub(crate) fn package_entry_preview(
         &self,
         args: PackEntryArgs,
@@ -462,36 +515,36 @@ impl Engine {
         let ext = Path::new(&pathname)
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase());
-        let is_picture = matches!(
-            lodestash_ingest::detect::by_extension(Path::new(&pathname)),
-            Some(
-                lodestash_core::types::MediaType::Image | lodestash_core::types::MediaType::Texture
-            )
-        ) && ext.as_deref() != Some("psd");
-        if !is_picture {
-            return Err(ApiError::new(
-                codes::NOT_FOUND,
-                format!("{pathname:?} has no preview before it is extracted — only an image does"),
-            ));
-        }
+        let drawn = entry_drawn(&pathname)
+            .map_err(|why| ApiError::new(codes::NOT_FOUND, format!("{pathname:?}: {why}")))?;
         let (Some(offset), Some(size)) = (entry.tar_offset, entry.size_bytes) else {
             return Err(ApiError::new(
                 codes::CONFLICT,
-                format!("{name}'s record of {pathname:?} has no locator — Sync the pack first"),
+                format!(
+                    "{name}'s record of {pathname:?} has no locator — it is not in the archive \
+                     its last Sync read; Sync the pack"
+                ),
             ));
         };
         let (offset, size) = (offset.max(0) as u64, size.max(0) as u64);
-        if size > ENTRY_PREVIEW_MAX_BYTES {
+        let bound = match drawn {
+            Drawn::Picture => ENTRY_PREVIEW_MAX_BYTES,
+            Drawn::Model => ENTRY_MODEL_MAX_BYTES,
+        };
+        if size > bound {
             return Err(ApiError::new(
                 codes::TOO_LARGE,
                 format!(
-                    "{pathname:?} is {size} bytes; an entry is previewed up to {ENTRY_PREVIEW_MAX_BYTES}"
+                    "{pathname:?} is {size} bytes; an entry like it is previewed up to {bound}"
                 ),
             ));
         }
         let archive = PathBuf::from(&pkg.package_path);
         // The archive's own length and time are in the key: a replaced archive is read again.
         let key = super::entries::entry_cache_key(&pkg, &entry.guid, offset, size)?;
+        if drawn == Drawn::Model {
+            return self.entry_model_preview(archive, entry.guid, offset, size, &key, pathname);
+        }
         let dest = self
             .config()
             .cache_dir
@@ -525,6 +578,70 @@ impl Engine {
                     )
                 })?;
                 Ok(())
+            })?;
+        }
+        Ok(FileAnswer {
+            path: dest,
+            content_type: "image/png".into(),
+        })
+    }
+
+    /// [`Self::package_entry_preview`] of a model entry: its payload read and verified, parsed from
+    /// memory within `mesh::load_untrusted`'s bounds, drawn as an extracted model's thumbnail is
+    /// (`thumb::generate_model_from_untrusted_bytes`: the hero view, the proxy budget of the
+    /// person's preview quality), cached under the entry's key and that budget. Under a heavy-work
+    /// slot. A model with nothing to draw is `422`; one past the triangle bound `413`.
+    fn entry_model_preview(
+        &self,
+        archive: PathBuf,
+        guid: String,
+        offset: u64,
+        size: u64,
+        key: &str,
+        pathname: String,
+    ) -> Result<FileAnswer, ApiError> {
+        use lodestash_ingest::unitypackage::read_entry_payload;
+        let budget = self
+            .config_store()
+            .read(|c| c.preview_quality)
+            .proxy_budget();
+        let dest = self.config().cache_dir.join(format!(
+            "entry_{key}_{ENTRY_PREVIEW_PX}_{}.png",
+            budget.tag()
+        ));
+        if !dest.is_file() {
+            let out = dest.clone();
+            self.heavy(move || {
+                let bytes = read_entry_payload(&archive, &guid, offset, size)
+                    .map_err(super::entries::payload_err)?;
+                let ext = Path::new(&pathname)
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                lodestash_ingest::thumb::generate_model_from_untrusted_bytes(
+                    &bytes,
+                    &ext,
+                    &out,
+                    ENTRY_PREVIEW_PX,
+                    budget,
+                )
+                .map(|_| ())
+                .map_err(|why| {
+                    let code = if lodestash_ingest::mesh::is_too_many_tris(&why) {
+                        codes::TOO_LARGE
+                    } else {
+                        codes::INVALID
+                    };
+                    let why = if lodestash_ingest::mesh::is_no_meshes(&why) {
+                        "it holds no triangle mesh to draw".to_string()
+                    } else {
+                        why
+                    };
+                    ApiError::new(
+                        code,
+                        format!("{pathname:?} could not be drawn as a model: {why}"),
+                    )
+                })
             })?;
         }
         Ok(FileAnswer {

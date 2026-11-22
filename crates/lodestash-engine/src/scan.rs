@@ -141,6 +141,7 @@ pub fn resolve_pending_package(source_idx: usize, file: &CrawledFile) -> Option<
             pathname: e.pathname.clone(),
             tar_offset: e.asset_offset.map(|o| o as i64),
             size_bytes: e.asset_size.map(|s| s as i64),
+            color_space: e.meta.color_space.map(|c| c.code().to_string()),
         })
         .collect();
     Some(PendingPackage {
@@ -285,6 +286,7 @@ mod tests {
             pathname: pathname.map(str::to_owned),
             tar_offset: Some(0),
             size_bytes: Some(1),
+            color_space: None,
         }
     }
 

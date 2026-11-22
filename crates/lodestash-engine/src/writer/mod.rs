@@ -547,6 +547,12 @@ pub(crate) enum WriterMsg {
         producers: crate::appraise::TagProducers,
         done: Vec<crate::appraise::ComputedTags>,
     },
+    /// The idle lane re-read a pack's archive for its entries' `asset.meta`s (M40's catch-up):
+    /// each entry's `(guid, tar_offset, color_space)`, or why the archive could not be read.
+    EntryMetaRead {
+        package_id: i64,
+        read: Result<Vec<identify::EntryMeta>, String>,
+    },
 }
 
 /// A `.unitypackage` a crawl surfaced, with its browse-time manifest locators
@@ -1072,6 +1078,8 @@ pub(crate) struct WriterCtx {
     /// A dependency harvest has not been followed by the library's graph reconcile yet
     /// ([`crate::appraise::drain_dependencies`]).
     graph_due: AtomicBool,
+    /// The engine is stopping: a long off-writer read (an archive re-read) gives up.
+    stop: Arc<AtomicBool>,
 }
 
 /// How a command on the writer thread refuses. Most say why in words ([`WriteError::Failed`],
@@ -1270,6 +1278,7 @@ fn writer_main(
         workspace_dir: setup.workspace_dir.clone(),
         config: setup.config.clone(),
         graph_due: AtomicBool::new(false),
+        stop: stop.clone(),
     };
     let pump = setup.pump;
     let jobs = &ctx.jobs;
@@ -1473,6 +1482,15 @@ fn writer_main(
                 lane.landed(stage);
                 // By what was written, not by the count returned: a store that panicked after
                 // its first rows returns nothing, and those rows are still in the catalog.
+                mark_committed(&changes, &catalog, before, Origin::Background);
+            }
+            Ok(WriterMsg::EntryMetaRead { package_id, read }) => {
+                // A pack's archive re-read for its entries' `.meta`s (M40's catch-up): the
+                // values land on the entries the read confirms; the pack is stamped done.
+                let before = Stamp::of(&catalog);
+                guarded("entry meta store", || {
+                    lane.entry_meta_landed(&mut catalog, package_id, read)
+                });
                 mark_committed(&changes, &catalog, before, Origin::Background);
             }
             Ok(WriterMsg::TagsDone {
@@ -2415,6 +2433,10 @@ fn run(
                                                 pathname: e.pathname.clone(),
                                                 tar_offset: e.asset_offset.map(|o| o as i64),
                                                 size_bytes: e.asset_size.map(|s| s as i64),
+                                                color_space: e
+                                                    .meta
+                                                    .color_space
+                                                    .map(|c| c.code().to_string()),
                                             })
                                             .collect::<Vec<_>>()
                                     });
@@ -3475,6 +3497,7 @@ mod tests {
             pathname: Some(p.to_string()),
             tar_offset: Some(0),
             size_bytes: Some(16),
+            color_space: None,
         };
         c.record_package_entries(
             by_entries,
@@ -3542,6 +3565,7 @@ mod tests {
             pathname: Some(p.to_string()),
             tar_offset: Some(0),
             size_bytes: Some(16),
+            color_space: None,
         };
 
         // A store-cache pack (it has a publisher) shipping a URP variant and a Built-in one.
@@ -4277,6 +4301,7 @@ mod tests {
             workspace_dir: None,
             config: Arc::new(ConfigStore::in_memory()),
             graph_due: AtomicBool::new(false),
+            stop: Arc::default(),
         };
 
         assert!(
@@ -4361,6 +4386,7 @@ mod tests {
             workspace_dir: None,
             config: Arc::new(ConfigStore::in_memory()),
             graph_due: AtomicBool::new(false),
+            stop: Arc::default(),
         };
         let mut lane = identify::IdleLane::new(&ctx);
         let pump = AtomicBool::new(false);

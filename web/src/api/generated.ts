@@ -1253,6 +1253,12 @@ export interface PackEntry {
   /** The catalog's asset for it, when it is one Lodestash classifies. */
   asset_id?: number | null;
   /**
+   * How Unity samples a picture entry — `srgb` | `linear` — as its own `asset.meta` in the
+   * archive says (read with the manifest, M40), else as its asset records it; `null` when not
+   * known or not a picture. Optional in the schema; always sent.
+   */
+  color_space?: string | null;
+  /**
    * A sound's length in milliseconds, as its asset records it once appraised; `null` when not
    * known. Optional in the schema; always sent.
    */
@@ -2564,7 +2570,7 @@ export interface Operations {
   sync_package: { input: PackageArgs; output: JobStatus; result: PackSynced };
   /** The entries recorded for one pack's archive, a page at a time, with their folders. */
   package_entries: { input: PackEntriesArgs; output: PackEntries };
-  /** A PNG thumbnail of one image entry of a pack's archive, read before it is extracted. The archive is only read, and only within fixed bounds. */
+  /** A PNG thumbnail of one picture or model (FBX, OBJ, GLB) entry of a pack's archive, read before it is extracted. The archive is only read, and only within fixed bounds. */
   package_entry_preview: { input: PackEntryArgs; output: Blob };
   /** A sound entry's waveform peaks, read before it is extracted. The archive is only read, and only within fixed bounds. */
   package_entry_waveform: { input: PackEntryWaveformArgs; output: Waveform };

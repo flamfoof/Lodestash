@@ -625,6 +625,37 @@ CREATE INDEX idx_file_pkgentry ON asset_file(package_entry_id) WHERE package_ent
   "keep extracted" cache). Un-materializing (unpin/evict) clears `workspace_rel` and deletes the cached
   file — the `asset` row, its embedding and its tags **stay in `catalog.db`**, so re-opening the
   library is a pure DB read.
+- **The extraction is verified, and a Sync forgets what is gone.** Each payload's own tar header
+  (`<guid>/asset`, its size) must confirm the catalogued locator before a byte is placed — a pack
+  re-exported in place shifts every offset, and the extraction fails as source-changed rather than
+  place another entry's bytes. An entry a Sync no longer finds keeps its row (nothing is removed)
+  but loses `tar_offset`/`size_bytes`, so nothing is extracted or previewed through it. Minting is
+  guarded **per entry** — an entry an unlinked extracted row already stands for (same pathname or
+  GUID) is not minted again — so a selective extraction leaves the rest of the pack mintable.
+
+### An entry's colour space (M40)
+
+A picture entry's `asset.meta` inside the archive carries its import colour space (§14
+`color_space`). The manifest read already holds every `asset.meta` (64 KiB each at most; a larger
+one is still scanned for this over its first 64 KiB), so it is **kept when the pack is read**:
+
+```sql
+ALTER TABLE package_entry ADD COLUMN color_space TEXT CHECK (color_space IN ('srgb', 'linear'));
+ALTER TABLE package ADD COLUMN entry_meta_version INTEGER NOT NULL DEFAULT 0;
+```
+
+- `package_entry.color_space` is what the entry's own `.meta` says (`NULL`: unknown, or not a
+  picture). It is served as `PackEntry.color_space`, and an extracted or in-pack asset's
+  `stats.color_space` falls back to it — its file has no `.meta` beside it (ENGINE-API §3).
+- `package.entry_meta_version` says which build's reading of the pack's `.meta`s its entries carry
+  (`ENTRY_META_VERSION`, `1` = the colour space). Recording entries stamps it. A pack recorded
+  before M40 is `0`, and **the background lane catches it up**: a pack with no picture entry is
+  stamped without a read; otherwise its archive is re-read **once, off the writer, one archive at a
+  time** — the same bounded manifest read a Sync makes, never during an extraction, given up when
+  the engine stops — and the values land only on entries still recorded at the offset they were
+  read at. A pack whose archive is missing or unreadable stays behind and is tried again the next
+  start. The version is the bookmark, so the catch-up resumes after a restart. Archives and
+  `.meta`s are only read.
 
 ---
 
@@ -1218,6 +1249,7 @@ Shipped so far:
 | **M33** | The Library's operations (v2 plan P3 Task 3.6): `project.color` and `project.dest_subfolder` (the person's colour for a project and where its imports land under `Assets/`; NULL until set — `update_project`), and `asset.file_deleted_at` (ADR-0027: the file was deleted to the recycle bin; the row is kept out of the library and out of the Trash, and a scan finding the same content at its path clears it — §9 "Delete, as built"). Columns only; no row changes. Backed up before migrating, as every step since M32 |
 | **M35** | Four more measured facets (v2 P8 Task 6; §14): `asset.material_count`, `sample_rate_hz`, `channels` (INTEGER), `pixel_format` (TEXT) — typed columns, so they can be filtered and sorted in SQL — and `asset.metrics_version` (`0` on every existing row: measured before these existed). **Columns only; no row is changed and nothing is re-queued.** Assets measured earlier are measured again lazily by the background lane's re-measure queue (`Catalog::assets_needing_remeasure_within`), never by a pass someone is waiting on, and never by pulling a payload out of its package. Backed up before migrating |
 | **M39** | Two more measured facets ([bones & colour space plan](superpowers/plans/2026-11-22-v2-p8-bones-colorspace.md); §14): `asset.bone_count` (INTEGER) and `asset.color_space` (TEXT, `CHECK` `srgb` \| `linear`). **Columns only; no row is changed and nothing is re-queued.** `METRICS_VERSION` becomes `2`, so every asset measured earlier is behind; the background lane's re-measure queue reads the **models and pictures** among them again (a sound has nothing new and is not listed), a batch at a time, never by a pass someone is waiting on, never out of a package. Backed up before migrating |
+| **M40** | A pack entry's import colour space ([pack previews plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md); §7 "An entry's colour space", §14): `package_entry.color_space` (TEXT, `CHECK` `srgb` \| `linear`) — what the entry's `asset.meta` in the archive says, kept when the manifest is read — and `package.entry_meta_version` (INTEGER, default `0`). **Columns only; no row changes.** Every pack recorded before is `0`, and the background lane re-reads its archive once (one at a time, off the writer; a pack with no picture entry is stamped without a read). Backed up before migrating |
 | **M38** | `exact_tag` patterns carry their namespace (v2 P7 API gaps 3; §4; ENGINE-API §2 `add_rule`). An `exact_tag` rule is compared with `tag.norm_name` (`free:rock`), and the Mapping tab used to store the bare value (`rock`), which never matched. **Data step only:** every `exact_tag` pattern with no `:` is normalised as a tag value is (lower case, `_`/`.` as spaces, runs of spaces as one) and given the namespace of the tag stored under that value — the most used when several namespaces carry it, then by name — or `free` when none does; the form `Catalog::add_rule` now writes. A pattern that normalises to nothing is left as it was; no other column and no assignment changes (the next Apply uses the new form). Backed up before migrating |
 | **M37** | "Nothing to draw" is not a failure (v2 P8; §8.1): `asset_stage_failure.kind` gains `nothing_to_draw`. SQLite cannot widen a `CHECK`, so the table is rebuilt — same columns, key and index. **Data step:** the preview and visual-embed rows a model with no mesh produced — `failed` "the model has no geometry to draw", or `unreadable` "the model could not be loaded: no triangle meshes in file" — become `nothing_to_draw`; the metrics row for that load error is dropped (the asset is measured again: no triangles). Every other row is kept as it was. Backed up before migrating |
 | **M36** | Duplicate groups the person kept (v2 P8 Task 8; §5 "Keep both"): `duplicate_dismissal(kind, member_key, dismissed_at)`, primary key `(kind, member_key)` — `member_key` is the group's asset ids, sorted. A new table; no row changes. Backed up before migrating |
@@ -1355,9 +1387,10 @@ Rules:
   `textureType: 1` (a normal map) is linear — Unity offers no switch for it; otherwise
   `sRGBTexture: 1` / `0`, and in a `.meta` older than that setting (Unity ≤ 5.4) `linearTexture:
   1` is linear, `0` sRGB. `NULL` — unknown — with no `.meta`, another importer, or no setting. The
-  `.meta` is read, never written. **Only a file of its own has one:** an extracted or in-pack
-  asset has no `.meta` beside it (its `asset.meta` is inside the archive), so its colour space is
-  unknown. A `.meta` edited on its own does not re-measure the picture; it is read again when the
+  `.meta` is read, never written. **An extracted or in-pack asset** has no `.meta` beside it — its
+  `asset.meta` is inside the archive — so its column stays `NULL` and its stats say its pack
+  entry's value instead, read off the archive with the manifest (M40, §7 "An entry's colour
+  space"). A `.meta` edited on its own does not re-measure the picture; it is read again when the
   picture's bytes change.
 - **`metrics_version` says which facets an asset was measured for.** `set_measured` stamps the
   build's `METRICS_VERSION`. An asset behind it, with its flag clear, is in the **re-measure

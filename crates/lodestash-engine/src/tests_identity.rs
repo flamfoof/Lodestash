@@ -528,6 +528,7 @@ fn trashed_and_in_pack_rows_are_never_moved_absorbed_or_displaced() {
             pathname: Some("Assets/kept.png".into()),
             tar_offset: Some(512),
             size_bytes: Some(12),
+            color_space: None,
         };
         w.record_package_entries(pkg, std::slice::from_ref(&entry))
             .expect("entries");

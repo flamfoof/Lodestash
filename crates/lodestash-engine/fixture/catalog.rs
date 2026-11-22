@@ -566,6 +566,37 @@ pub const SEALED_ENTRIES: &[(&str, Option<&str>)] = &[
     ("CliffSpawner.cs", None),
 ];
 
+/// `SM_Cliff_01.fbx` in the sealed pack: a small ASCII FBX 7.4 wedge (six corners, two
+/// triangles and three quads) — a real model the pack browser draws before extraction.
+const SEALED_CLIFF_FBX: &str = "; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+\tFBXHeaderVersion: 1003
+\tFBXVersion: 7400
+}
+Objects:  {
+\tGeometry: 100, \"Geometry::Cliff\", \"Mesh\" {
+\t\tVertices: *18 {
+\t\t\ta: 0,0,0,2,0,0,0,0,1,0,1.5,0,2,1.2,0,0,1.5,1
+\t\t}
+\t\tPolygonVertexIndex: *18 {
+\t\t\ta: 0,1,-3,3,5,-5,0,3,4,-2,0,2,5,-4,1,4,5,-3
+\t\t}
+\t\tGeometryVersion: 124
+\t}
+\tModel: 200, \"Model::SM_Cliff_01\", \"Mesh\" {
+\t\tVersion: 232
+\t}
+}
+Connections:  {
+\tC: \"OO\",200,0
+\tC: \"OO\",100,200
+}
+";
+
+/// `T_Cliff_Albedo.png`'s `asset.meta` in the sealed pack: an albedo, imported sRGB.
+const SEALED_ALBEDO_META: &str =
+    "fileFormatVersion: 2\nTextureImporter:\n  sRGBTexture: 1\n  textureType: 0\n";
+
 /// Write [`SEALED_PACK`]'s archive and record its pack and entries — nothing minted, nothing
 /// extracted, not marked unpacked.
 fn add_sealed_pack(cat: &mut Catalog, source: i64, lib_dir: &Path) -> Result<i64, String> {
@@ -591,14 +622,18 @@ fn add_sealed_pack(cat: &mut Catalog, source: i64, lib_dir: &Path) -> Result<i64
             None,
         ),
     )?;
-    let mut files: Vec<(String, String, Vec<u8>)> = Vec::new();
+    let mut files: Vec<(String, String, Vec<u8>, Option<String>)> = Vec::new();
     for (file, media) in SEALED_ENTRIES {
         let bytes = match media {
             Some("image") => png(tint(30.0, 20.0))?,
             Some("audio") => wav(0.5),
+            // A real model, so the pack browser draws it from the archive before extraction.
+            Some("model_3d") => SEALED_CLIFF_FBX.as_bytes().to_vec(),
             _ => format!("fixture stand-in for {file}\n").into_bytes(),
         };
-        files.push((guid(file), format!("Assets/{name}/{file}"), bytes));
+        // The picture's Unity import settings travel in the archive as its `asset.meta`.
+        let meta = (*media == Some("image")).then(|| SEALED_ALBEDO_META.to_string());
+        files.push((guid(file), format!("Assets/{name}/{file}"), bytes, meta));
     }
     let manifest = format!(
         r#"{{"name":"com.fixture.stone-cliffs","version":"{}"}}"#,
@@ -608,14 +643,15 @@ fn add_sealed_pack(cat: &mut Catalog, source: i64, lib_dir: &Path) -> Result<i64
         guid(&format!("{name}-package.json")),
         format!("Assets/{name}/package.json"),
         manifest.into_bytes(),
+        None,
     ));
-    let refs: Vec<(&str, &str, &[u8])> = files
+    let refs: Vec<(&str, &str, &[u8], Option<&str>)> = files
         .iter()
-        .map(|(g, p, b)| (g.as_str(), p.as_str(), b.as_slice()))
+        .map(|(g, p, b, m)| (g.as_str(), p.as_str(), b.as_slice(), m.as_deref()))
         .collect();
     io(
         &archive,
-        lodestash_ingest::unitypackage::write_package(&archive, &refs),
+        lodestash_ingest::unitypackage::write_package_with_meta(&archive, &refs),
     )?;
     let entries: Vec<PackageEntryRecord> = io(
         &archive,
@@ -627,6 +663,7 @@ fn add_sealed_pack(cat: &mut Catalog, source: i64, lib_dir: &Path) -> Result<i64
         pathname: e.pathname,
         tar_offset: e.asset_offset.map(|o| o as i64),
         size_bytes: e.asset_size.map(|s| s as i64),
+        color_space: e.meta.color_space.map(|c| c.code().to_string()),
     })
     .collect();
     core("sealed entries", cat.record_package_entries(id, &entries))?;
@@ -942,6 +979,7 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
             pathname: e.pathname,
             tar_offset: e.asset_offset.map(|o| o as i64),
             size_bytes: e.asset_size.map(|s| s as i64),
+            color_space: e.meta.color_space.map(|c| c.code().to_string()),
         })
         .collect();
         core("entries", cat.record_package_entries(packs[i], &entries))?;

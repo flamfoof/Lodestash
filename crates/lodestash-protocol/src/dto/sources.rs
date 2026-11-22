@@ -216,6 +216,11 @@ pub struct PackEntry {
     /// known. Optional in the schema; always sent.
     #[serde(default)]
     pub duration_ms: Option<i64>,
+    /// How Unity samples a picture entry — `srgb` | `linear` — as its own `asset.meta` in the
+    /// archive says (read with the manifest, M40), else as its asset records it; `null` when not
+    /// known or not a picture. Optional in the schema; always sent.
+    #[serde(default)]
+    pub color_space: Option<String>,
 }
 
 /// `package_entry_dependencies` — what one entry of a pack's archive needs from the same archive,

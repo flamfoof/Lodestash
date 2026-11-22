@@ -357,6 +357,7 @@ fn populated(dir: &Path) -> (Catalog, i64, i64) {
             pathname: Some(format!("Assets/dir{}/in{i}.png", i % 20)),
             tar_offset: Some(512 * (i as i64 + 1)),
             size_bytes: Some(10),
+            color_space: None,
         })
         .collect();
     c.record_package_entries(pkg, &entries).expect("entries");
@@ -472,16 +473,14 @@ fn migrating_a_v31_catalog_to_v32_keeps_its_rows() {
     let pkg = c
         .upsert_package(src, "C:/lib/p.unitypackage", "p", None, None)
         .expect("package");
-    c.record_package_entries(
-        pkg,
-        &[PackageEntryRecord {
-            guid: "0123456789abcdef0123456789abcdef".into(),
-            pathname: Some("Assets/x.png".into()),
-            tar_offset: Some(512),
-            size_bytes: Some(10),
-        }],
-    )
-    .expect("entries");
+    // As a v31 build wrote it (today's `record_package_entries` writes M40's columns).
+    c.conn
+        .execute(
+            "INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes)
+             VALUES (?1, '0123456789abcdef0123456789abcdef', 'Assets/x.png', 512, 10)",
+            [pkg],
+        )
+        .expect("entries");
 
     const TABLES: [&str; 4] = ["import_source", "asset", "asset_file", "package_entry"];
     let counts = |c: &Catalog| -> Vec<i64> {
@@ -737,6 +736,141 @@ fn m39_adds_bones_and_color_space_and_queues_only_what_they_apply_to() {
             "UPDATE asset SET color_space = 'sRGB' WHERE id = ?1",
             [ids[3]]
         )
+        .is_err());
+}
+
+/// M40 adds a pack entry's colour space and the pack's `.meta`-reading version, and changes no
+/// row: a catalog at M39 is backed up first, keeps every entry with its colour space unknown, and
+/// lists for the idle lane's catch-up only the pack that has entries. A re-read's values land only
+/// on the entries recorded at the offset it read them at, and stamp the pack; a fresh record is
+/// stamped as it is written. An in-pack picture's stats say its entry's colour space; only the two
+/// codes are one.
+#[test]
+fn m40_adds_an_entrys_color_space_and_queues_packs_read_before_it() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    let (albedo, normal) = ("a".repeat(32), "b".repeat(32));
+    {
+        let conn = Connection::open(&db).expect("open");
+        configure_connection(&conn).expect("pragmas");
+        let mut c = Catalog {
+            conn,
+            db_path: Some(db.clone()),
+            appraise_focus: AppraiseFocus::default(),
+        };
+        c.apply_migrations_up_to(39).expect("to M39");
+        c.seed_media_types().expect("media types");
+        let src = c
+            .upsert_import_source("Packs", "C:/packs", "folder")
+            .expect("library");
+        for name in ["Tiles", "Empty"] {
+            c.upsert_package(
+                src,
+                &format!("C:/packs/{name}.unitypackage"),
+                name,
+                None,
+                None,
+            )
+            .expect("pack");
+        }
+        // Recorded as M39's build wrote them: no colour space column yet.
+        c.conn
+            .execute_batch(&format!(
+                "INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes)
+                 VALUES (1, '{albedo}', 'Assets/T/Albedo.png', 1536, 70),
+                        (1, '{normal}', 'Assets/T/Normal.png', 3072, 70);"
+            ))
+            .expect("entries at M39");
+    }
+
+    let mut c = Catalog::open(&db).expect("migrates");
+    assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
+    assert_eq!(backups(&db), vec![39], "backed up before the step");
+    let entries = c.list_package_entries(1).expect("entries");
+    assert_eq!(entries.len(), 2, "every entry is kept");
+    assert!(entries.iter().all(|e| e.color_space.is_none()));
+    assert_eq!(
+        c.packages_behind_entry_meta(10).expect("queue"),
+        vec![(1, "C:/packs/Tiles.unitypackage".to_string())],
+        "the pack with entries; not the empty one"
+    );
+
+    // An in-pack asset for the albedo: its stats will say its entry's colour space.
+    let class = |name: &str| InPackClass {
+        name: name.into(),
+        media_type: "texture".into(),
+    };
+    c.mint_in_pack_assets(1, &HashMap::from([(albedo.clone(), class("Albedo"))]))
+        .expect("mint");
+    let id: i64 = c
+        .conn
+        .query_row(
+            "SELECT id FROM asset WHERE unity_guid = ?1",
+            [&albedo],
+            |r| r.get(0),
+        )
+        .expect("asset");
+
+    // The re-read: the albedo at its recorded offset; the normal map read at an offset the
+    // catalog does not record (the archive changed since) is not painted.
+    let n = c
+        .set_entry_color_spaces(
+            1,
+            &[
+                (albedo.clone(), Some(1536), Some("srgb".into())),
+                (normal.clone(), Some(9999), Some("linear".into())),
+            ],
+        )
+        .expect("stored");
+    assert_eq!(n, 1);
+    assert!(
+        c.packages_behind_entry_meta(10).expect("queue").is_empty(),
+        "stamped"
+    );
+    let spaces: HashMap<String, Option<String>> = c
+        .list_package_entries(1)
+        .expect("entries")
+        .into_iter()
+        .map(|e| (e.guid, e.color_space))
+        .collect();
+    assert_eq!(spaces[&albedo].as_deref(), Some("srgb"));
+    assert_eq!(spaces[&normal], None, "not at the offset it was read at");
+    let row = c.asset_summaries(&[id]).expect("summary").remove(0);
+    assert_eq!(
+        row.facts.color_space.as_deref(),
+        Some("srgb"),
+        "an in-pack picture's colour space is its entry's"
+    );
+    let (rows, _) = c.package_entry_rows(1, None, 0, 10).expect("rows");
+    assert_eq!(rows[0].color_space.as_deref(), Some("srgb"));
+
+    // A fresh record carries its values and stamps the pack.
+    c.conn
+        .execute("UPDATE package SET entry_meta_version = 0", [])
+        .expect("behind again");
+    c.record_package_entries(
+        1,
+        &[PackageEntryRecord {
+            guid: normal.clone(),
+            pathname: Some("Assets/T/Normal.png".into()),
+            tar_offset: Some(3072),
+            size_bytes: Some(70),
+            color_space: Some("linear".into()),
+        }],
+    )
+    .expect("recorded");
+    assert!(c.packages_behind_entry_meta(10).expect("queue").is_empty());
+    assert_eq!(
+        c.package_entry_locator(1, &normal)
+            .expect("locator")
+            .expect("entry")
+            .color_space
+            .as_deref(),
+        Some("linear")
+    );
+    assert!(c
+        .conn
+        .execute("UPDATE package_entry SET color_space = 'sRGB'", [])
         .is_err());
 }
 

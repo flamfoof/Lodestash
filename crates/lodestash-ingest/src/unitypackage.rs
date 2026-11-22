@@ -25,6 +25,12 @@ pub struct UnityMeta {
     /// (INGESTION.md §3).
     pub importer: Option<String>,
     pub labels: Vec<String>,
+    /// How Unity samples the entry when it is a picture — the importer's `sRGBTexture` (or its
+    /// older `linearTexture`, or a normal map's type), read by [`crate::metrics::meta_color_space`]
+    /// from the same text (DATA-MODEL §14). `None` for every other importer, and when it does not
+    /// say. Read from the first [`SMALL_ENTRY_CAP`] bytes even when the `.meta` is larger — a big
+    /// sprite sheet's list comes after the import settings.
+    pub color_space: Option<crate::metrics::ColorSpace>,
 }
 
 /// Top-level `.meta` keys that are never an importer type.
@@ -39,7 +45,11 @@ const META_ADMIN_KEYS: &[&str] = &[
 /// Parse a Unity `.meta` YAML document. Malformed YAML yields an empty `UnityMeta` rather than
 /// failing the whole package — one bad sidecar shouldn't abort ingest of everything else.
 pub fn parse_meta(yaml: &str) -> UnityMeta {
-    let mut meta = UnityMeta::default();
+    let mut meta = UnityMeta {
+        // A line scan, not the YAML parse: a `.meta` the parse refuses can still say this.
+        color_space: crate::metrics::meta_color_space(yaml),
+        ..Default::default()
+    };
     let Ok(serde_yaml::Value::Mapping(map)) = serde_yaml::from_str(yaml) else {
         return meta;
     };
@@ -467,6 +477,49 @@ fn read_small_entry<R: Read>(
     }
 }
 
+/// What [`read_meta_entry`] could read of an `asset.meta`.
+enum MetaRead {
+    /// The whole text: within [`SMALL_ENTRY_CAP`], and UTF-8.
+    Whole(String),
+    /// Larger than the cap, or not UTF-8: only the colour space, off its first
+    /// [`SMALL_ENTRY_CAP`] bytes (lossily decoded) — the import settings come first.
+    Head(Option<crate::metrics::ColorSpace>),
+}
+
+/// Read an `asset.meta` as [`read_small_entry`] reads it — never more than [`SMALL_ENTRY_CAP`]
+/// + 1 bytes, whatever the archive declares — and, when it is too large or not UTF-8 to keep,
+/// still say its colour space from what was read.
+fn read_meta_entry<R: Read>(entry: &mut tar::Entry<'_, R>, guid: &str) -> io::Result<MetaRead> {
+    let mut bytes = Vec::new();
+    entry
+        .by_ref()
+        .take(SMALL_ENTRY_CAP + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > SMALL_ENTRY_CAP {
+        tracing::warn!(
+            guid,
+            member = "asset.meta",
+            "skipping an oversized package entry"
+        );
+        bytes.truncate(SMALL_ENTRY_CAP as usize);
+    } else {
+        match String::from_utf8(bytes) {
+            Ok(text) => return Ok(MetaRead::Whole(text)),
+            Err(e) => {
+                tracing::warn!(
+                    guid,
+                    member = "asset.meta",
+                    "skipping a package entry that is not UTF-8"
+                );
+                bytes = e.into_bytes();
+            }
+        }
+    }
+    Ok(MetaRead::Head(crate::metrics::meta_color_space(
+        &String::from_utf8_lossy(&bytes),
+    )))
+}
+
 /// Browse pass: enumerate every GUID folder's `pathname`/`asset.meta`/`asset` size/`preview.png`
 /// presence without ever buffering an `asset` payload's bytes. Returned in GUID order.
 pub fn read_manifest(path: &Path) -> io::Result<Vec<PackageEntry>> {
@@ -533,11 +586,10 @@ fn read_manifest_capped(
                     rec.pathname = Some(parse_pathname(&s));
                 }
             }
-            "asset.meta" => {
-                if let Some(s) = read_small_entry(entry, &guid, &part)? {
-                    rec.meta = parse_meta(&s);
-                }
-            }
+            "asset.meta" => match read_meta_entry(entry, &guid)? {
+                MetaRead::Whole(s) => rec.meta = parse_meta(&s),
+                MetaRead::Head(space) => rec.meta.color_space = space,
+            },
             "asset" => {
                 // The entry's own extent, which is what a later pull reads and what
                 // `read_entry_payload` checks against the header (a PAX override is refused).
@@ -2287,6 +2339,62 @@ See our website."
                 .map(str::len),
             Some(64 * 1024)
         );
+    }
+
+    /// The manifest read keeps each picture entry's import colour space off its `asset.meta`
+    /// (M40, DATA-MODEL §14): `sRGBTexture` 1 / 0, a normal map linear, another importer none —
+    /// and a `.meta` too large to keep (a sprite sheet's list) still says it from its first 64 KiB,
+    /// read no further.
+    #[test]
+    fn the_manifest_keeps_each_pictures_color_space() {
+        const G2: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        const G3: &str = "cccccccccccccccccccccccccccccccc";
+        const G4: &str = "dddddddddddddddddddddddddddddddd";
+        let dir = tempfile::tempdir().unwrap();
+        let srgb = "fileFormatVersion: 2\nTextureImporter:\n  sRGBTexture: 1\n";
+        let normal = "fileFormatVersion: 2\nTextureImporter:\n  sRGBTexture: 1\n  textureType: 1\n";
+        let model = "fileFormatVersion: 2\nModelImporter:\n  sRGBTexture: 0\n";
+        let sheet = format!(
+            "fileFormatVersion: 2\nTextureImporter:\n  sRGBTexture: 0\n  spriteSheet:\n{}",
+            "    - name: s\n".repeat(64 * 1024 / 12 + 1)
+        );
+        assert!(sheet.len() > 64 * 1024);
+        let pkg = raw_package(
+            dir.path(),
+            &[
+                (&format!("{GUID}/asset"), b"a"),
+                (&format!("{GUID}/asset.meta"), srgb.as_bytes()),
+                (&format!("{G2}/asset"), b"b"),
+                (&format!("{G2}/asset.meta"), normal.as_bytes()),
+                (&format!("{G3}/asset"), b"c"),
+                (&format!("{G3}/asset.meta"), model.as_bytes()),
+                (&format!("{G4}/asset"), b"d"),
+                (&format!("{G4}/asset.meta"), sheet.as_bytes()),
+            ],
+        );
+        let spaces: Vec<_> = read_manifest(&pkg)
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.guid, e.meta.color_space))
+            .collect();
+        use crate::metrics::ColorSpace::{Linear, Srgb};
+        assert_eq!(
+            spaces,
+            vec![
+                (GUID.to_string(), Some(Srgb)),
+                (G2.to_string(), Some(Linear)),
+                (G3.to_string(), None),
+                (G4.to_string(), Some(Linear)),
+            ]
+        );
+        // The large one kept only its colour space: nothing else of it was parsed.
+        let big = read_manifest(&pkg)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.guid == G4)
+            .unwrap();
+        assert_eq!(big.meta.importer, None);
+        assert_eq!(parse_meta(srgb).color_space, Some(Srgb));
     }
 
     /// A GUID becomes a file name in the workspace, so a folder or locator that is not a GUID —

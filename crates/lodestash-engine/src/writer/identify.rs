@@ -6,12 +6,14 @@
 //! slice of each model stage's queue, hands the compute to a worker thread, and stores the result
 //! when it comes back as a [`WriterMsg`] (ADR-0013).
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use lodestash_ai::clap_tags::AudioZeroShot;
 use lodestash_ai::image_tags::ImageZeroShot;
 use lodestash_core::catalog::Catalog;
+use lodestash_core::types::MediaType;
 
 use super::{spawn_slice, Inflight, WriteResult, WriterCtx, WriterMsg};
 use crate::appraise::{
@@ -141,8 +143,22 @@ pub(super) struct IdleLane {
     /// Up while a slice of that stage is out with a worker; lowered when its result lands here,
     /// or by the slice itself if it never will ([`Inflight`]).
     in_flight: [Arc<AtomicBool>; 4],
+    /// Up while an archive is being re-read for its entries' `.meta`s (M40's catch-up) — one at
+    /// a time.
+    entry_meta: Arc<AtomicBool>,
+    /// Packs whose archive could not be re-read this session (missing, unreadable): not tried
+    /// again until the next start, and never stamped, so a later start does.
+    entry_meta_skip: HashSet<i64>,
     tick: u32,
 }
+
+/// One entry as an archive re-read says it: `(guid, tar_offset, color_space)`.
+pub(crate) type EntryMeta = (String, Option<i64>, Option<String>);
+
+/// How many packs behind on their entries' `.meta`s one idle turn looks at. A pack without a
+/// picture entry is stamped on the spot (nothing in its `.meta`s is kept); the first with one
+/// is re-read, off the writer — one archive in flight at a time.
+const ENTRY_META_SCAN: usize = 64;
 
 impl IdleLane {
     pub(super) fn new(ctx: &WriterCtx) -> Self {
@@ -156,6 +172,8 @@ impl IdleLane {
             audio_embedder,
             audio_zero_shot: Arc::default(),
             in_flight: Default::default(),
+            entry_meta: Arc::default(),
+            entry_meta_skip: HashSet::new(),
             tick: 0,
         }
     }
@@ -205,6 +223,103 @@ impl IdleLane {
             None,
         );
         pump.store(false, Ordering::Relaxed);
+        self.catch_up_entry_meta(catalog, ctx);
+    }
+
+    /// M40's catch-up: a pack whose entries were recorded before this build kept each picture
+    /// entry's `.meta` colour space is re-read — **one archive at a time, off the writer**, the
+    /// same bounded manifest read a Sync makes (64 KiB per `.meta`, the entry-count bound), its
+    /// cancel the engine's stop. Never during an extraction (one inflate at a time is enough), and
+    /// never blocking: this turn only lists, stamps and spawns. A pack with no picture entry has
+    /// nothing to learn and is stamped without a read; one whose archive is not there is left for
+    /// a later start. Incremental and resumable: `package.entry_meta_version` is the bookmark.
+    fn catch_up_entry_meta(&mut self, catalog: &mut Catalog, ctx: &WriterCtx) {
+        // One read in flight at a time, and none during an extraction; stamping costs nothing.
+        let mut reading = self.entry_meta.load(Ordering::Relaxed) || ctx.jobs.has_active_extract();
+        let Ok(behind) = catalog.packages_behind_entry_meta(ENTRY_META_SCAN) else {
+            return;
+        };
+        for (package_id, path) in behind {
+            if self.entry_meta_skip.contains(&package_id) {
+                continue;
+            }
+            let pictures = catalog
+                .package_entry_pathnames(package_id, None)
+                .unwrap_or_default()
+                .iter()
+                .any(|p| {
+                    matches!(
+                        lodestash_ingest::detect::by_extension(std::path::Path::new(p)),
+                        Some(MediaType::Image | MediaType::Texture | MediaType::Sprite)
+                    )
+                });
+            if !pictures {
+                let _ = catalog.stamp_entry_meta(package_id);
+                continue;
+            }
+            if reading {
+                continue;
+            }
+            let archive = std::path::PathBuf::from(&path);
+            if !archive.is_file() {
+                self.entry_meta_skip.insert(package_id);
+                continue;
+            }
+            let stop = ctx.stop.clone();
+            spawn_slice(
+                Inflight::raise(&self.entry_meta),
+                ctx.tx.clone(),
+                move || {
+                    let read = lodestash_ingest::unitypackage::read_manifest_with_progress(
+                        &archive,
+                        &|_, _| !stop.load(Ordering::Relaxed),
+                    );
+                    if stop.load(Ordering::Relaxed) {
+                        return None; // stopping: the pack stays behind, and is read next start
+                    }
+                    let read = read
+                        .map(|entries| {
+                            entries
+                                .into_iter()
+                                .map(|e| {
+                                    (
+                                        e.guid,
+                                        e.asset_offset.map(|o| o as i64),
+                                        e.meta.color_space.map(|c| c.code().to_string()),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .map_err(|e| e.to_string());
+                    Some(WriterMsg::EntryMetaRead { package_id, read })
+                },
+            );
+            reading = true;
+        }
+    }
+
+    /// An archive re-read for its entries' `.meta`s came back: its colour spaces are stored on
+    /// the entries it confirms and the pack is stamped; a read that failed leaves the pack behind
+    /// and skipped for this session.
+    pub(super) fn entry_meta_landed(
+        &mut self,
+        catalog: &mut Catalog,
+        package_id: i64,
+        read: Result<Vec<EntryMeta>, String>,
+    ) {
+        self.entry_meta.store(false, Ordering::Relaxed);
+        match read {
+            Ok(entries) => match catalog.set_entry_color_spaces(package_id, &entries) {
+                Ok(n) => {
+                    tracing::info!(package_id, entries = n, "pack entries' colour spaces read")
+                }
+                Err(e) => tracing::warn!(package_id, %e, "pack entries' colour spaces not stored"),
+            },
+            Err(why) => {
+                tracing::warn!(package_id, %why, "a pack's archive could not be re-read for its .meta files");
+                self.entry_meta_skip.insert(package_id);
+            }
+        }
     }
 
     /// A slice of `stage` came back and was stored (or its store failed): the stage may send

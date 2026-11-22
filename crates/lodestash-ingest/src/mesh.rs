@@ -451,6 +451,17 @@ fn load_gltf_with(
     textured: bool,
 ) -> Result<(Vec<(u32, MeshData)>, ModelCounts), String> {
     let mut raw = three_d_asset::io::load(&[path]).map_err(|e| e.to_string())?;
+    gltf_from_raw(&mut raw, path, textured)
+}
+
+/// [`load_gltf_with`] on assets already in memory: `path` names the `.gltf` / `.glb` among them,
+/// and whatever it references must be there too — nothing is read from disk here.
+#[allow(clippy::type_complexity)]
+fn gltf_from_raw(
+    raw: &mut three_d_asset::io::RawAssets,
+    path: &Path,
+    textured: bool,
+) -> Result<(Vec<(u32, MeshData)>, ModelCounts), String> {
     let bones = raw.get(path).map(gltf_joint_count).unwrap_or(0);
     let model: three_d_asset::Model = raw.deserialize(path).map_err(|e| e.to_string())?;
 
@@ -600,6 +611,147 @@ pub fn load_any_counted(
         // ufbx covers FBX and OBJ (and is tolerant of a few other odds and ends).
         load_meshes_counted(path, tex_files)
     }
+}
+
+/// The largest model file [`load_untrusted`] parses (64 MiB) — this build's bound, checked by the
+/// caller against the archive's declared size before the archive is opened, and here against the
+/// bytes actually read.
+pub const UNTRUSTED_MODEL_MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// The most memory `ufbx` may allocate for one untrusted parse — for its scratch and for the scene
+/// it returns, each.
+pub const UNTRUSTED_MODEL_MAX_ALLOC: usize = 512 * 1024 * 1024;
+/// The most triangles an untrusted model may hold. Counted off the parsed scene **before** its
+/// triangles are flattened — the flattening is what multiplies the memory.
+pub const UNTRUSTED_MODEL_MAX_TRIS: usize = 1_000_000;
+
+/// Formats [`load_untrusted`] reads: FBX and OBJ through `ufbx`, GLB through `three-d-asset`.
+/// Not a `.gltf`: its buffers are other files, or data URIs the in-memory read does not decode —
+/// a `.gltf` is drawn once extracted, as every model is.
+pub fn untrusted_model_ext(ext: &str) -> bool {
+    matches!(ext.to_ascii_lowercase().as_str(), "fbx" | "obj" | "glb")
+}
+
+/// Load a model **from bytes nobody vouches for** — an archive entry previewed before extraction
+/// (ENGINE-API §2 `package_entry_preview`) — as untextured world-space meshes, the geometry a
+/// thumbnail renders.
+///
+/// Bounded by this build, never by what the file declares: the bytes are at most
+/// [`UNTRUSTED_MODEL_MAX_BYTES`]; `ufbx` parses them from memory under
+/// [`UNTRUSTED_MODEL_MAX_ALLOC`] per allocator, reading **no other file** (no `.mtl`, no `.fbm`
+/// folder, no texture: a path inside a hostile FBX is not followed onto this machine), skipping
+/// animation and embedded media; a GLB is read from these bytes alone — a buffer or image it names
+/// by URI is not there, and the parse fails rather than read it; past [`UNTRUSTED_MODEL_MAX_TRIS`]
+/// triangles it is refused. A parser panic is an error, not a crash.
+pub fn load_untrusted(bytes: &[u8], ext: &str) -> Result<Vec<MeshData>, String> {
+    load_untrusted_within(
+        bytes,
+        ext,
+        UNTRUSTED_MODEL_MAX_BYTES,
+        UNTRUSTED_MODEL_MAX_TRIS,
+    )
+}
+
+/// [`load_untrusted`] with its byte and triangle bounds as arguments, so a test reaches them
+/// without a 64 MiB file or a million triangles.
+fn load_untrusted_within(
+    bytes: &[u8],
+    ext: &str,
+    max_bytes: u64,
+    max_tris: usize,
+) -> Result<Vec<MeshData>, String> {
+    if bytes.len() as u64 > max_bytes {
+        return Err(format!(
+            "{} bytes is past the {max_bytes}-byte bound on a model read from an archive",
+            bytes.len()
+        ));
+    }
+    let ext = ext.to_ascii_lowercase();
+    let parse = || match ext.as_str() {
+        "fbx" | "obj" => untrusted_ufbx(bytes, &ext, max_tris),
+        "glb" => {
+            let name = PathBuf::from("entry.glb");
+            let mut raw = three_d_asset::io::RawAssets::new();
+            raw.insert(&name, bytes.to_vec());
+            let (meshes, _) = gltf_from_raw(&mut raw, &name, false)?;
+            let meshes: Vec<MeshData> = meshes.into_iter().map(|(_, m)| m).collect();
+            let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
+            if tris > max_tris {
+                return Err(too_many_tris(tris, max_tris));
+            }
+            Ok(meshes)
+        }
+        other => Err(format!("a .{other} model is not read from an archive")),
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(parse))
+        .unwrap_or_else(|_| Err("the model's parser failed on these bytes".into()))
+}
+
+/// The refusal [`load_untrusted`] gives a model past its triangle bound; callers tell it apart
+/// with [`is_too_many_tris`].
+fn too_many_tris(tris: usize, max: usize) -> String {
+    format!("{tris} triangles is past the {max}-triangle bound on a model read from an archive")
+}
+
+/// Is this [`load_untrusted`] error its triangle bound?
+pub fn is_too_many_tris(err: &str) -> bool {
+    err.contains("-triangle bound on a model read from an archive")
+}
+
+/// [`load_untrusted`]'s FBX / OBJ half: `ufbx` from memory, limited, and nothing else opened.
+fn untrusted_ufbx(bytes: &[u8], ext: &str, max_tris: usize) -> Result<Vec<MeshData>, String> {
+    let limited = || ufbx::AllocatorOpts {
+        memory_limit: UNTRUSTED_MODEL_MAX_ALLOC,
+        ..Default::default()
+    };
+    let opts = ufbx::LoadOpts {
+        temp_allocator: limited(),
+        result_allocator: limited(),
+        generate_missing_normals: true,
+        load_external_files: false,
+        ignore_animation: true,
+        ignore_embedded: true,
+        file_format: if ext == "obj" {
+            ufbx::FileFormat::Obj
+        } else {
+            ufbx::FileFormat::Fbx
+        },
+        ..Default::default()
+    };
+    let scene = ufbx::load_memory(bytes, opts).map_err(|e| e.description.to_string())?;
+    let tris: usize = scene
+        .nodes
+        .iter()
+        .filter_map(|n| n.mesh.as_ref())
+        .map(|m| m.num_triangles)
+        .sum();
+    if tris > max_tris {
+        return Err(too_many_tris(tris, max_tris));
+    }
+    let mut out = Vec::new();
+    for node in &scene.nodes {
+        let Some(mesh) = &node.mesh else { continue };
+        if mesh.faces.is_empty() {
+            continue;
+        }
+        let Some((positions, normals, uvs)) = corners(node, mesh, mesh.faces.iter().copied())
+        else {
+            continue;
+        };
+        let indices = (0..positions.len() as u32).collect();
+        out.push(MeshData {
+            name: node.element.name.to_string(),
+            positions,
+            normals,
+            uvs,
+            indices,
+            base_color: material_base_color(node.materials.first().map(|m| &**m)),
+            albedo: None,
+        });
+    }
+    if out.is_empty() {
+        return Err(NO_MESHES.into());
+    }
+    Ok(out)
 }
 
 /// Where the parse-once cache keeps a model's [`ModelCounts`]: beside its geometry, same key —
@@ -1285,6 +1437,95 @@ mod gltf_tests {
         assert_eq!(gltf_joint_count(&lying), 0);
         assert_eq!(gltf_joint_count(b"glTF"), 0);
         assert_eq!(gltf_joint_count(b"{not json"), 0);
+    }
+
+    /// A GLB of one triangle, its buffer `buffer` (`{"byteLength":36}` for the binary chunk).
+    fn triangle_glb(buffer: &str) -> Vec<u8> {
+        let bin = &triangle_bin()[..36];
+        let mut json = skinned_gltf(buffer, "").into_bytes();
+        while json.len() % 4 != 0 {
+            json.push(b' ');
+        }
+        let mut glb = Vec::new();
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&((12 + 8 + json.len() + 8 + bin.len()) as u32).to_le_bytes());
+        glb.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"JSON");
+        glb.extend_from_slice(&json);
+        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"BIN\0");
+        glb.extend_from_slice(bin);
+        glb
+    }
+
+    /// One triangle, ASCII FBX 7.4 — what an archive's `.fbx` entry may hold.
+    const TRIANGLE_FBX: &str = "; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+\tFBXHeaderVersion: 1003
+\tFBXVersion: 7400
+}
+Objects:  {
+\tGeometry: 100, \"Geometry::Tri\", \"Mesh\" {
+\t\tVertices: *9 {
+\t\t\ta: 0,0,0,1,0,0,0,1,0
+\t\t}
+\t\tPolygonVertexIndex: *3 {
+\t\t\ta: 0,1,-3
+\t\t}
+\t\tGeometryVersion: 124
+\t}
+\tModel: 200, \"Model::Tri\", \"Mesh\" {
+\t\tVersion: 232
+\t}
+}
+Connections:  {
+\tC: \"OO\",200,0
+\tC: \"OO\",100,200
+}
+";
+
+    /// A model previewed out of an archive (ENGINE-API §2 `package_entry_preview`) is read from
+    /// its bytes alone, within this build's bounds: FBX, OBJ and GLB load; a `.gltf`, a GLB that
+    /// names its buffer as another file, and bytes that are not a model are refused, not crashed
+    /// on; past the byte or triangle bound it is refused before the triangles are flattened.
+    #[test]
+    fn an_untrusted_model_is_read_from_its_bytes_within_bounds() {
+        let tri = |r: Result<Vec<MeshData>, String>| {
+            let meshes = r.expect("loads");
+            meshes.iter().map(|m| m.indices.len() / 3).sum::<usize>()
+        };
+        assert_eq!(tri(load_untrusted(TRIANGLE_FBX.as_bytes(), "FBX")), 1);
+        let obj = b"v 0 0 0\nv 1 0 0\nv 1 1 0\nmtllib elsewhere.mtl\nusemtl m\nf 1 2 3\n";
+        assert_eq!(tri(load_untrusted(obj, "obj")), 1);
+        let glb = triangle_glb(r#"{"byteLength":36}"#);
+        assert_eq!(tri(load_untrusted(&glb, "glb")), 1);
+        assert!(untrusted_model_ext("GLB") && !untrusted_model_ext("gltf"));
+
+        // Nothing but these bytes: a buffer named as another file is not read.
+        let elsewhere = triangle_glb(r#"{"byteLength":36,"uri":"Cargo.toml"}"#);
+        assert!(load_untrusted(&elsewhere, "glb").is_err());
+        assert!(load_untrusted(glb.as_slice(), "gltf").is_err());
+        for junk in [
+            &b"Kaydara FBX Binary  \0 and nothing more"[..],
+            b"glTF\x02\0\0\0",
+            b"",
+        ] {
+            assert!(load_untrusted(junk, "fbx").is_err());
+            assert!(load_untrusted(junk, "glb").is_err());
+        }
+
+        // The bounds, said so a caller can tell them apart.
+        let over = load_untrusted_within(obj, "obj", 8, 10)
+            .err()
+            .expect("refused");
+        assert!(over.contains("-byte bound"), "{over}");
+        for (bytes, ext) in [(obj.as_slice(), "obj"), (glb.as_slice(), "glb")] {
+            let e = load_untrusted_within(bytes, ext, 1 << 20, 0)
+                .err()
+                .expect("refused");
+            assert!(is_too_many_tris(&e), "{ext}: {e}");
+        }
     }
 }
 

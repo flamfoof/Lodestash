@@ -262,6 +262,7 @@ fn an_in_pack_model_is_not_pulled_again_on_every_idle_turn() {
             pathname: e.pathname.clone(),
             tar_offset: e.asset_offset.map(|o| o as i64),
             size_bytes: e.asset_size.map(|s| s as i64),
+            color_space: e.meta.color_space.map(|c| c.code().to_string()),
         })
         .collect();
     engine

@@ -116,7 +116,7 @@ pub(super) struct Closure {
 }
 
 /// An archive read's refusal, as `package_entry_preview` says it.
-fn payload_err(e: PayloadError) -> ApiError {
+pub(super) fn payload_err(e: PayloadError) -> ApiError {
     let code = match e {
         PayloadError::TooLarge { .. } => codes::TOO_LARGE,
         PayloadError::Io(_) => codes::UNAVAILABLE,

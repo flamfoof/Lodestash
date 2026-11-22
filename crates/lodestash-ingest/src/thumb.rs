@@ -150,6 +150,49 @@ pub fn generate_from_untrusted_bytes(
     Ok(dest.to_path_buf())
 }
 
+/// A thumbnail of a **model** held in memory whose bytes nobody vouches for — an archive entry
+/// previewed before extraction — drawn the way an extracted model's thumbnail is
+/// ([`render_model_thumb`]): collision hulls dropped, decimated to `proxy`, one 3/4 hero view on a
+/// transparent background, fit into `side`, written to `dest` atomically. The parse is
+/// [`crate::mesh::load_untrusted`]'s, with its bounds. An existing `dest` is answered as it is.
+///
+/// Errors are the loader's words (`mesh::is_no_meshes`, `mesh::is_too_many_tris` tell the
+/// kinds apart) or the write's.
+pub fn generate_model_from_untrusted_bytes(
+    bytes: &[u8],
+    ext: &str,
+    dest: &Path,
+    side: u32,
+    proxy: crate::decimate::Budget,
+) -> Result<PathBuf, String> {
+    if dest.exists() {
+        return Ok(dest.to_path_buf());
+    }
+    let mut meshes = crate::mesh::load_untrusted(bytes, ext)?;
+    if meshes
+        .iter()
+        .any(|m| !crate::mesh::is_collision_hull(&m.name))
+    {
+        meshes.retain(|m| !crate::mesh::is_collision_hull(&m.name));
+    }
+    let proxy = crate::decimate::decimate_meshes(&meshes, proxy);
+    let img = crate::render3d::render_views_on(
+        &proxy,
+        side.max(1),
+        &crate::render3d::DEFAULT_VIEWS[..1],
+        [0, 0, 0, 0],
+    )
+    .into_iter()
+    .next()
+    .ok_or_else(|| crate::mesh::NO_MESHES.to_string())?;
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let thumb = resize_fit(&DynamicImage::ImageRgba8(img), side, side);
+    save_atomic(&thumb, dest).map_err(|e| e.to_string())?;
+    Ok(dest.to_path_buf())
+}
+
 /// The widest or tallest image [`generate_from_untrusted_bytes`] decodes.
 pub const ENTRY_PREVIEW_MAX_SIDE: u32 = 8192;
 /// The most memory its decode may allocate (an 8192² RGBA image is 256 MiB).
@@ -502,6 +545,33 @@ mod tests {
             mtime1, mtime2,
             "existing thumbnail should not be regenerated"
         );
+    }
+
+    /// A model entry's bytes, drawn as an extracted model's thumbnail is: one hero view on a
+    /// transparent background, fit into the side asked for; an existing picture is answered as it
+    /// is; bytes with nothing to draw say so, and write nothing.
+    #[test]
+    fn a_model_held_in_memory_is_drawn_as_a_thumbnail() {
+        let dir = tempfile::tempdir().unwrap();
+        let obj = b"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3\nf 1 3 4\n";
+        let dest = dir.path().join("cache").join("entry.png");
+        let budget = crate::decimate::PREVIEW_BUDGET;
+        let out = generate_model_from_untrusted_bytes(obj, "obj", &dest, 128, budget).unwrap();
+        assert_eq!(out, dest);
+        let img = image::open(&dest).unwrap().to_rgba8();
+        assert!(img.width() <= 128 && img.height() <= 128);
+        let alpha: Vec<u8> = img.pixels().map(|p| p.0[3]).collect();
+        assert!(alpha.contains(&0), "the background is transparent");
+        assert!(alpha.iter().any(|&a| a > 0), "the model is drawn");
+        let stamp = fs::metadata(&dest).unwrap().modified().unwrap();
+        generate_model_from_untrusted_bytes(b"not a model", "obj", &dest, 128, budget).unwrap();
+        assert_eq!(fs::metadata(&dest).unwrap().modified().unwrap(), stamp);
+
+        let empty = dir.path().join("empty.png");
+        let why = generate_model_from_untrusted_bytes(b"v 0 0 0\n", "obj", &empty, 128, budget)
+            .unwrap_err();
+        assert!(crate::mesh::is_no_meshes(&why), "{why}");
+        assert!(!empty.exists());
     }
 
     /// A textured model preview paints the slot's texture, keys apart from the untextured render so

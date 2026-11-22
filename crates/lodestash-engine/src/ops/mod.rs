@@ -44,6 +44,8 @@ mod tests_connect;
 mod tests_entries;
 #[cfg(test)]
 mod tests_pack_import;
+#[cfg(test)]
+mod tests_pack_previews;
 
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, RwLock};
