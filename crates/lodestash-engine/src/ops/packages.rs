@@ -207,7 +207,11 @@ impl Engine {
                     .into_iter()
                     .map(|(tag, count)| PackTag { tag, count })
                     .collect(),
-                heaviest: self.ui_summaries(&lib, cat, &d.heaviest)?,
+                heaviest: self.ui_summaries(
+                    &super::library::Facts::of_library(&lib, &d.heaviest),
+                    cat,
+                    &d.heaviest,
+                )?,
                 active_project,
                 imported_to_active: d.imported_to_active,
                 imported_anywhere: d.imported_anywhere,
