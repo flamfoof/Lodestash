@@ -221,7 +221,10 @@ answer was then recorded — one BLAKE3 per question in `crates/lodestash-engine
 of the snapshot too. (3) The snapshot was deleted; the same reads are held to the recording
 (`LODESTASH_BLESS=1` re-records; a moved answer is written out whole and named). The same 19
 mutations against the recording alone: 17 fail it — the shared-code two now included — and the
-two that cannot are the equal rewrite and the absent tie. The folds that were the snapshot's
+two that cannot are the equal rewrite and the absent tie. **Which recordings still prove
+snapshot equivalence:** `synthetic-1..4.json` — less their three package questions, re-blessed
+for the pack-id fix (ce12901) after the snapshot was gone; `fixture.json` was re-recorded after
+the snapshot was deleted (bones & colour space, bb576d9), so it is regression-only (review-fixes-1). The folds that were the snapshot's
 unit-tested rules (keeper, cross-pack, reclaimable order, near union-find, pack tree, keyset
 paging) are unit tests of `read_sql` now.
 
