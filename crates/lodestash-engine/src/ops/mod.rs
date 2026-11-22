@@ -185,6 +185,18 @@ fn typed<T: serde::de::DeserializeOwned>(body: Value) -> Result<T, ApiError> {
     })
 }
 
+/// The person's own session, or `denied` — for what must never reach an agent even if an adapter
+/// let it through (the MCP server's token).
+fn person_only(caller: &Caller) -> Result<(), ApiError> {
+    match caller {
+        Caller::Ui => Ok(()),
+        _ => Err(ApiError::new(
+            codes::DENIED,
+            "only the person at the app may do this",
+        )),
+    }
+}
+
 pub(crate) fn invalid(message: impl Into<String>) -> ApiError {
     ApiError::new("invalid_argument", message)
 }
@@ -1286,6 +1298,28 @@ impl Operations for Engine {
 
     fn bridge_status(&self, _: &Caller, _: NoInput) -> Result<BridgeStatus, ApiError> {
         Ok(self.bridge_status())
+    }
+
+    fn mcp_server_status(&self, _: &Caller, _: NoInput) -> Result<McpServerStatus, ApiError> {
+        Ok(self.mcp_server().status())
+    }
+
+    // `Ui` audience: the adapter refuses an agent before it gets here. Checked again, because a
+    // token in an agent's hands is a second door it could open for itself.
+    fn reveal_mcp_token(&self, caller: &Caller, _: NoInput) -> Result<McpToken, ApiError> {
+        person_only(caller)?;
+        Ok(McpToken {
+            token: self.mcp_server().token(),
+        })
+    }
+
+    fn regenerate_mcp_token(
+        &self,
+        caller: &Caller,
+        _: NoInput,
+    ) -> Result<McpServerStatus, ApiError> {
+        person_only(caller)?;
+        Ok(self.mcp_server().regenerate())
     }
 
     fn relink_preview(&self, _: &Caller, input: RelinkArgs) -> Result<MatchCount, ApiError> {

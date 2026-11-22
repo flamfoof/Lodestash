@@ -43,6 +43,7 @@ use lodestash_protocol::dto::{
 };
 
 use crate::config::{AppConfig, PreviewQuality, SizeTiers};
+use crate::secrets::{OsCredential, SecretStore};
 
 /// Why an update did not land. The in-memory config is unchanged when one is returned — except
 /// by [`ConfigError::Reloaded`], which says the store has just taken the file's config instead.
@@ -94,15 +95,6 @@ impl std::error::Error for ConfigError {}
 
 type Observer = Arc<dyn Fn(&AppConfig) + Send + Sync>;
 
-/// Where the cloud API key rests outside the config file. The app's own config uses the OS
-/// credential store ([`OsKeychain`]); a test hands in its own.
-trait SecretStore: Send + Sync {
-    fn load(&self) -> Option<String>;
-    /// Store the key; `true` only when it was written.
-    fn store(&self, key: &str) -> bool;
-    fn clear(&self);
-}
-
 /// The config as last committed, and where its API key lives.
 struct Current {
     config: AppConfig,
@@ -150,7 +142,7 @@ impl ConfigStore {
     /// the store blocked ([`Self::unreadable`]). Nothing is written until the first
     /// [`Self::update`].
     pub fn open(path: impl Into<PathBuf>, keychain: bool) -> Self {
-        let secrets = keychain.then(|| Box::new(OsKeychain) as Box<dyn SecretStore>);
+        let secrets = keychain.then(|| Box::new(OsCredential::API_KEY) as Box<dyn SecretStore>);
         Self::open_with(path.into(), secrets, None)
     }
 
@@ -164,7 +156,7 @@ impl ConfigStore {
         keychain: bool,
         reason: impl Into<String>,
     ) -> Self {
-        let secrets = keychain.then(|| Box::new(OsKeychain) as Box<dyn SecretStore>);
+        let secrets = keychain.then(|| Box::new(OsCredential::API_KEY) as Box<dyn SecretStore>);
         Self::open_with(path.into(), secrets, Some(reason.into()))
     }
 
@@ -693,6 +685,8 @@ pub fn settings_of(c: &AppConfig) -> Settings {
         agents: AgentSettings {
             mcp_disabled_tools: c.mcp_disabled_tools.clone(),
             mcp_bytes_enabled: c.mcp_bytes_enabled,
+            mcp_http_enabled: c.mcp_http_enabled,
+            mcp_http_port: Some(c.mcp_http_port),
         },
         storage: StorageSettings {
             cache_extracted: c.cache_extracted,
@@ -762,76 +756,21 @@ pub fn apply_cloud(s: CloudSettings, c: &mut AppConfig) {
     c.remote_image_bytes = s.remote_image_bytes;
 }
 
+/// `mcp_http_port` absent keeps the stored port; the engine refuses a port outside 1024–65535
+/// before it gets here (`Engine::save_settings`).
 pub fn apply_agents(s: AgentSettings, c: &mut AppConfig) {
     c.mcp_disabled_tools = s.mcp_disabled_tools;
     c.mcp_bytes_enabled = s.mcp_bytes_enabled;
+    c.mcp_http_enabled = s.mcp_http_enabled;
+    if let Some(port) = s.mcp_http_port {
+        c.mcp_http_port = port;
+    }
 }
 
 pub fn apply_storage(s: StorageSettings, c: &mut AppConfig) {
     c.cache_extracted = s.cache_extracted;
     c.preview_cache_cap_gb = s.preview_cache_cap_gb;
     c.auto_purge_preview_cache = s.auto_purge_preview_cache;
-}
-
-/// The OS credential store as a [`SecretStore`] (AI-PIPELINE §5.1): Windows Credential Manager via
-/// `keyring`. Everywhere else nothing is stored and the caller keeps the plaintext-config
-/// fallback. Every call is failure-tolerant — a locked or absent keychain never breaks a load or a
-/// save.
-struct OsKeychain;
-
-impl SecretStore for OsKeychain {
-    fn load(&self) -> Option<String> {
-        secret::load_api_key()
-    }
-
-    fn store(&self, key: &str) -> bool {
-        secret::store_api_key(key)
-    }
-
-    fn clear(&self) {
-        secret::clear_api_key();
-    }
-}
-
-mod secret {
-    #[cfg(windows)]
-    const SERVICE: &str = "Lodestash";
-    #[cfg(windows)]
-    const USER: &str = "api_key";
-
-    #[cfg(windows)]
-    fn entry() -> Option<keyring::Entry> {
-        keyring::Entry::new(SERVICE, USER).ok()
-    }
-
-    /// Store the key; returns `true` only if it was actually written to the OS store.
-    #[cfg(windows)]
-    pub fn store_api_key(key: &str) -> bool {
-        entry().is_some_and(|e| e.set_password(key).is_ok())
-    }
-
-    #[cfg(windows)]
-    pub fn load_api_key() -> Option<String> {
-        entry().and_then(|e| e.get_password().ok())
-    }
-
-    #[cfg(windows)]
-    pub fn clear_api_key() {
-        if let Some(e) = entry() {
-            let _ = e.delete_credential();
-        }
-    }
-
-    #[cfg(not(windows))]
-    pub fn store_api_key(_key: &str) -> bool {
-        false // no OS store wired for this platform → plaintext-config fallback
-    }
-    #[cfg(not(windows))]
-    pub fn load_api_key() -> Option<String> {
-        None
-    }
-    #[cfg(not(windows))]
-    pub fn clear_api_key() {}
 }
 
 #[cfg(test)]

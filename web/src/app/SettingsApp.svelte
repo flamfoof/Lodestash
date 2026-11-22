@@ -18,7 +18,10 @@
    * relink — `pick_folder`, then `relink_preview`'s count shown before `relink_source` moves
    * anything. Models: `models_status`, `download_model` (a job; refused by a profile with no models
    * folder, and the refusal is what is said), `remove_models`. Settings: `get_settings` /
-   * `update_settings`, `api_presets`, `test_tagger`. Storage: `storage_usage`, `reclaim_workspace`,
+   * `update_settings`, `api_presets`, `test_tagger`. MCP: `mcp_server_status` (re-read on the feed's
+   * config generation, which the server's own state changes move too), `reveal_mcp_token` — asked
+   * only when the person presses Show or Copy, never cached, forgotten on Hide and on a regenerate —
+   * and `regenerate_mcp_token`. Storage: `storage_usage`, `reclaim_workspace`,
    * `clear_preview_cache`. The bridge: `bridge_status`. Requests: `list_jobs`' waiting rows,
    * `approve_job` / `deny_job`. History: `recent_imports` / `recent_exports` and their undo.
    */
@@ -38,6 +41,7 @@
     download: opMutation(client, "download_model", ["jobs", "config"]),
     removeModels: opMutation(client, "remove_models", config),
     settings: opMutation(client, "update_settings", config),
+    regenerate: opMutation(client, "regenerate_mcp_token", config),
     reclaim: opMutation(client, "reclaim_workspace", catalog),
     clearPreviews: opMutation(client, "clear_preview_cache", catalog),
     approve: opMutation(client, "approve_job", ["jobs"]),
@@ -54,6 +58,7 @@
   const presets = useResource(cache, () => opResource(client, "api_presets", {}, config));
   const storage = useResource(cache, () => opResource(client, "storage_usage", {}, catalog));
   const bridge = useResource(cache, () => opResource(client, "bridge_status", {}, ["config", "catalog"]));
+  const mcp = useResource(cache, () => opResource(client, "mcp_server_status", {}, config));
   const jobs = useResource(cache, () => frameResources(client).jobs());
   const imports = useResource(cache, () => opResource(client, "recent_imports", {}, catalog));
   const exports = useResource(cache, () => opResource(client, "recent_exports", {}, catalog));
@@ -61,6 +66,8 @@
   let busy = $state<string[]>([]);
   let sourceBusy = $state<number[]>([]);
   let tagger = $state<TaggerTest | null>(null);
+  /** The MCP access token while the person has asked to see it; never in the resource cache. */
+  let mcpToken = $state<string | null>(null);
   /** A relink awaiting the person's yes: the folder chosen and what it accounts for. */
   let relinking = $state<{ source: SourceRow; path: string; match: MatchCount } | null>(null);
 
@@ -143,6 +150,26 @@
     if (await run("settings", () => mutations.run(writes.settings, settingsWrite(current, patch)))) toasts.show("Settings saved", { tone: "muted" });
   }
 
+  /** The MCP access token, asked of the app now (the person's session only). */
+  async function mcpTokenNow(): Promise<string | null> {
+    const answer = await run("mcp", () => client.call("reveal_mcp_token", {}, { signal: signal() }));
+    return answer?.data.token ?? null;
+  }
+
+  async function copy(text: string, what: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toasts.show(`Copied ${what}`, { tone: "muted" });
+    } catch {
+      toasts.show("The clipboard is not available to this window", { tone: "warning" });
+    }
+  }
+
+  async function regenerate() {
+    mcpToken = null;
+    if (await run("mcp", () => mutations.run(writes.regenerate, {}))) toasts.show("↻ New MCP access token — give it to every host that uses this server", { tone: "gold" });
+  }
+
   async function test() {
     const answer = await run("test", () => client.call("test_tagger", {}, { signal: signal() }));
     if (answer) tagger = answer.data;
@@ -182,6 +209,8 @@
   storage={storage.data ?? null}
   storageFailure={storage.data === undefined ? (storage.error?.message ?? null) : null}
   bridge={bridge.data ?? null}
+  mcp={mcp.data ?? null}
+  {mcpToken}
   requests={(jobs.data?.active ?? []).filter((j) => j.state === "awaiting_approval")}
   imports={imports.data?.batches ?? []}
   exports={exports.data?.batches ?? []}
@@ -204,6 +233,11 @@
   ondeny={(j) => void decide(j, false)}
   onundoimport={(b) => void undo("import", b)}
   onundoexport={(b) => void undo("export", b)}
+  onmcpreveal={() => void mcpTokenNow().then((t) => (mcpToken = t))}
+  onmcphide={() => (mcpToken = null)}
+  onmcpcopy={(text, what) => void copy(text, what)}
+  onmcpcopytoken={() => void mcpTokenNow().then((t) => (t ? copy(t, "the MCP access token") : undefined))}
+  onmcpregenerate={() => void regenerate()}
 />
 
 <ConfirmDialog

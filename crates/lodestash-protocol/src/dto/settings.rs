@@ -130,6 +130,60 @@ pub struct AgentSettings {
     /// May an agent plane receive asset bytes (previews, originals), not only metadata and links?
     #[serde(default)]
     pub mcp_bytes_enabled: bool,
+    /// **Enable MCP server** (UI-SPEC §11.5): the app runs `lodestash-mcp --http <port>` as its
+    /// child. Absent on a write is off.
+    #[serde(default)]
+    pub mcp_http_enabled: bool,
+    /// The MCP server's loopback port — stable, so a host's configured URL keeps working (default
+    /// 4319; 1024–65535). Always present on a read. On a write, absent (or `null`) keeps the
+    /// stored port. The access token is never here: see `reveal_mcp_token`.
+    #[serde(default)]
+    pub mcp_http_port: Option<u16>,
+}
+
+/// The default port of the MCP server's Streamable HTTP transport (MCP-AND-ENGINES §2).
+pub const MCP_HTTP_PORT_DEFAULT: u16 = 4319;
+
+/// What the app's MCP server child is doing — `mcp_server_status` (UI-SPEC §11.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum McpServerState {
+    /// Switched off, or stopped.
+    Off,
+    /// Started; it has not said it is listening yet.
+    Starting,
+    /// Listening on `endpoint`.
+    Listening,
+    /// It could not start, or it stopped by itself; `error` says why. Switching it off and on, a
+    /// new port or a new token tries again — nothing restarts it on its own.
+    Failed,
+    /// This app cannot run it: no `lodestash-mcp` binary beside it, or a profile that is not the
+    /// person's own (`error` says which).
+    Unavailable,
+}
+
+/// `mcp_server_status`: the MCP card's status line. The access token is never in it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct McpServerStatus {
+    /// The toggle, as stored.
+    pub enabled: bool,
+    /// The port it serves (or would serve) on.
+    pub port: u16,
+    pub state: McpServerState,
+    /// `http://127.0.0.1:<port>/mcp` — what a host is configured with.
+    pub endpoint: String,
+    /// Why it is `failed` or `unavailable`.
+    pub error: Option<String>,
+    /// The access token is kept in the OS credential store and stays until ↻ Regenerate. `false`:
+    /// it is held in memory for this run only (a profile that is not the person's own, or no
+    /// credential store on this OS) and the next start makes a new one.
+    pub token_kept: bool,
+}
+
+/// `reveal_mcp_token`: the MCP server's access token, for the person to copy into a host.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct McpToken {
+    pub token: String,
 }
 
 /// PREVIEW CACHE and EXTRACTED PACKS (UI-SPEC §11.6).

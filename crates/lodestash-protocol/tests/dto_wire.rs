@@ -149,6 +149,8 @@ fn the_old_shells_settings_object_round_trips_flat() {
         "api_base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "api_model": "gemini-flash", "api_key": "sk-typed", "api_key_configured": false,
         "api_max_per_run": 500, "remote_image_bytes": true, "mcp_bytes_enabled": true,
+        // Added since (P8 MCP settings); the old shell never sent them.
+        "mcp_http_enabled": false,
     });
     round_trips::<lodestash_protocol::dto::Settings>(written.clone());
 
@@ -184,6 +186,7 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
         "api_model": "gemini-flash", "api_key": "sk-typed", "clear_api_key": true,
         "api_key_configured": true, "api_max_per_run": 40,
         "remote_image_bytes": true, "mcp_bytes_enabled": true,
+        "mcp_http_enabled": true, "mcp_http_port": 4320,
     });
     let fields = full.as_object().unwrap();
     let parsed: Settings = serde_json::from_value(full.clone()).unwrap();
@@ -210,11 +213,13 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
             "api_key",
             "api_base_url",
             "api_max_per_run",
-            // Absent is "no": nothing is removed, enabled or released.
+            "mcp_http_port",
+            // Absent is "no": nothing is removed, enabled, started or released.
             "clear_api_key",
             "api_tagging_enabled",
             "remote_image_bytes",
             "mcp_bytes_enabled",
+            "mcp_http_enabled",
             // Absent is "none configured": that tagger does not run.
             "api_model",
             "tagger_model",
@@ -240,6 +245,8 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
     assert!(!s.cloud.api_tagging_enabled);
     assert!(!s.cloud.remote_image_bytes);
     assert!(!s.agents.mcp_bytes_enabled);
+    assert!(!s.agents.mcp_http_enabled, "absent never starts a server");
+    assert_eq!(s.agents.mcp_http_port, None, "unchanged");
     assert_eq!(s.cloud.api_model, None);
     assert_eq!(s.identify.tagger_model, None);
     assert_eq!(s.identify.tagger_vision_model, None);

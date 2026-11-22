@@ -92,6 +92,8 @@ pub fn run() {
         if matches!(event, tauri::RunEvent::Exit) {
             #[cfg(debug_assertions)]
             crate::devserver::shutdown();
+            // Settings → MCP's server stops with the app.
+            boot::leave();
             // A clean exit takes `engine.json` with it (ENGINE-API §1) — only this process's
             // own file: one another instance wrote stays.
             lodestash_api::remove_handshake();

@@ -81,6 +81,8 @@ function page() {
   if (location.hash === "#traits-mapping") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping" } });
   // contract state `settings`: the top of its scroll
   if (location.hash === "#settings") return mount(SettingsSpecimen, { target: target! });
+  // contract state `settings+mcp`: MODEL CONTEXT PROTOCOL switched on and listening
+  if (location.hash === "#settings-mcp") return mount(SettingsSpecimen, { target: target!, props: { mcp: true } });
   // contract states `connect` and `connect+confirm`: the wizard's two steps; and step 1 with no candidates
   if (location.hash === "#connect") return mount(ConnectSpecimen, { target: target! });
   if (location.hash === "#connect-confirm") return mount(ConnectSpecimen, { target: target!, props: { step: "confirm" } });

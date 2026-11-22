@@ -18,6 +18,7 @@
 // would mean a dialog, a browser or a file manager opened on this machine: that fails the gate.
 
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -28,6 +29,42 @@ import { loadPlaywright } from "../../../scripts/design/lib/prototype.mjs";
 import { createReport } from "./report.mjs";
 
 const EXE = process.platform === "win32" ? ".exe" : "";
+
+/** A loopback port nothing listens on now. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+/** Whether nothing holds `port` on loopback. */
+function portFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
+  });
+}
+
+/** `tools/list` at an MCP endpoint with `token`: the status, and the tool names when answered. */
+async function mcpList(endpoint, token) {
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const body = res.status === 200 ? await res.json() : null;
+    return { status: res.status, names: (body?.result?.tools ?? []).map((t) => t.name) };
+  } catch {
+    return { status: 0, names: [] };
+  }
+}
 
 // ---- why real data differs from the prototype's ----
 
@@ -291,7 +328,8 @@ export async function runApp({ ROOT, WEB }) {
     90_000,
   );
   // A cold Rust build of the app is minutes; a warm one is seconds. Either is the build, not a hang.
-  await need("build lodestash-desktop and fixture-catalog", () => run("cargo", ["build", "--quiet", "-p", "lodestash-desktop", "-p", "lodestash-engine", "--bins"], { cwd: ROOT }).then(() => ""), 40 * 60_000);
+  // `lodestash-mcp` too: Settings → MCP runs it from beside the app (boot.rs `mcp_launch`).
+  await need("build lodestash-desktop, lodestash-mcp and fixture-catalog", () => run("cargo", ["build", "--quiet", "-p", "lodestash-desktop", "-p", "lodestash-engine", "-p", "lodestash-mcp", "--bins"], { cwd: ROOT }).then(() => ""), 40 * 60_000);
 
   const target = process.env.CARGO_TARGET_DIR ? path.resolve(ROOT, process.env.CARGO_TARGET_DIR) : path.join(ROOT, "target");
   const bin = (name) => path.join(target, "debug", name + EXE);
@@ -422,9 +460,10 @@ export async function runApp({ ROOT, WEB }) {
     for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate")) await api("DELETE", `/v1/taxonomies/${t.id}`);    // A source a check paused; Settings' confirm-before-Remove, which a check turns off and on.
     for (const s of (await api("GET", "/v1/sources")).sources) if (!s.watch_enabled) await api("PUT", `/v1/sources/${s.id}/watch`, { watch: true });
     const kept = await api("GET", "/v1/settings");
-    if (!kept.confirm_before_trash) {
+    if (!kept.confirm_before_trash || kept.mcp_http_enabled) {
+      // Settings → MCP, which a state and a check switch on, goes off again: its child leaves.
       const { api_key_configured: _read, ...write } = kept;
-      await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true });
+      await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true, mcp_http_enabled: false });
     }    // Duplicate groups a check kept.
     for (const kind of ["exact", "near"]) for (const g of (await api("GET", `/v1/duplicates?kind=${kind}&dismissed=only`)).groups) await api("POST", "/v1/duplicates/restore", { kind: g.kind ?? kind, key: g.key });
     // Packs a check pinned or kept: a new profile has neither.
@@ -599,6 +638,19 @@ export async function runApp({ ROOT, WEB }) {
         await goTo("Settings");
         await page.locator(q("settings.source.switch")).waitFor({ timeout: 4000 });
         await page.locator(q("settings.card.second")).waitFor({ timeout: 4000 });
+      },
+    },
+    // MODEL CONTEXT PROTOCOL switched on: the real lodestash-mcp, listening — on a free loopback
+    // port, never 4319, which may be the owner's own server.
+    {
+      state: "settings+mcp",
+      reach: async () => {
+        const port = await freePort();
+        const { api_key_configured: _read, ...write } = await api("GET", "/v1/settings");
+        await api("PUT", "/v1/settings", { ...write, mcp_http_enabled: true, mcp_http_port: port });
+        await goTo("Settings");
+        await page.locator('[data-mcp-state="listening"]').waitFor({ timeout: 10_000 });
+        await page.mouse.move(0, 0);
       },
     },
     // ---- the Connect wizard (plan P7 Screens C) — step 1; step 2 starts at the folder dialog,
@@ -1910,6 +1962,56 @@ export async function runApp({ ROOT, WEB }) {
     if (rows !== history) throw new Error(`history draws ${rows} runs; the engine lists ${history}`);
     return `download refused: "${refusal.slice(0, 60)}" · confirm off → removed without asking, on again · Test ${test} · storage, ${history} run(s)`;
   });
+  // ---- Settings → MCP (UI-SPEC §11.5; plan 2026-11-22-v2-p8-mcp-settings) ----
+
+  await behaviour("settings: Enable MCP server runs the real lodestash-mcp on loopback — the token Show reveals lets a client list the tools and no other token does; ↻ Regenerate asks first and locks the old token out; off releases the port", async () => {
+    const port = await freePort();
+    await goTo("Settings");
+    const mcp = page.locator('[data-settings="mcp"]');
+    await mcp.getByLabel("Port (1024–65535)").fill(String(port));
+    await mcp.getByRole("button", { name: "Save port" }).click();
+    await until(`the card says port ${port}`, (p) => document.querySelector('[data-settings="mcp"]')?.textContent?.includes(`on port ${p}`), port);
+    await mcp.getByRole("switch", { name: "Enable MCP server" }).click();
+    await page.locator('[data-mcp-state="listening"]').waitFor({ timeout: 10_000 });
+    const shown = async () => {
+      await mcp.getByRole("button", { name: "Show" }).click();
+      await until("the token is shown", (s) => document.querySelector(s)?.textContent?.startsWith("lode-mcp-"), q("settings.mcp.token.value"));
+      const token = (await page.locator(q("settings.mcp.token.value")).textContent()).trim();
+      await mcp.getByRole("button", { name: "Hide" }).click();
+      return token;
+    };
+    const token = await shown();
+    const endpoint = `http://127.0.0.1:${port}/mcp`;
+    const tools = await mcpList(endpoint, token);
+    if (tools.status !== 200 || !tools.names.includes("search_assets")) throw new Error(`tools/list with the token answered ${tools.status}: ${tools.names.join(", ")}`);
+    if ((await mcpList(endpoint, "not-the-token-0123456789abcdefghijkl")).status !== 401) throw new Error("another token was let in");
+    // ↻ Regenerate asks first; yes restarts the server on a new token, and the old one is refused.
+    await mcp.getByRole("button", { name: "↻ Regenerate" }).click();
+    const ask = page.getByRole("dialog", { name: "Regenerate the MCP access token?" });
+    await ask.waitFor({ timeout: 4000 });
+    await ask.getByRole("button", { name: "Regenerate", exact: true }).click();
+    await page.locator('[data-mcp-state="listening"]').waitFor({ timeout: 10_000 });
+    const fresh = await shown();
+    if (fresh === token) throw new Error("Regenerate kept the token");
+    const deadline = Date.now() + 10_000;
+    while ((await mcpList(endpoint, fresh)).status !== 200) {
+      if (Date.now() > deadline) throw new Error("the restarted server never let the new token in");
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if ((await mcpList(endpoint, token)).status !== 401) throw new Error("the old token still works");
+    // The token is never in the settings, the status, or the page once hidden.
+    const leaked = [JSON.stringify(await api("GET", "/v1/settings")), JSON.stringify(await api("GET", "/v1/settings/mcp")), await page.content()].some((t) => t.includes(fresh));
+    if (leaked) throw new Error("the token is in a read or on the page after Hide");
+    await mcp.getByRole("switch", { name: "Enable MCP server" }).click();
+    await page.locator('[data-mcp-state="off"]').waitFor({ timeout: 10_000 });
+    const released = Date.now() + 5000;
+    while (!(await portFree(port))) {
+      if (Date.now() > released) throw new Error(`port ${port} is still held after the switch went off`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return `listening on ${endpoint}: ${tools.names.length} tools with the token, 401 without · regenerated: old token 401, new 200 · off: port ${port} free`;
+  });
+
   // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----
 
   await behaviour("import: an asset already in the project is answered as such, nothing started; another starts an import the tray follows", async () => {

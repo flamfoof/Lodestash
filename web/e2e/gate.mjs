@@ -101,6 +101,8 @@ const PAGES = [
   screen("unity", "#unity", "unity"),
   screen("traits", "#traits", "traits"),
   screen("settings", "#settings", "settings"),
+  // Settings → MCP switched on (plan 2026-11-22-v2-p8-mcp-settings).
+  screen("settings-mcp", "#settings-mcp", "settings+mcp"),
   // The Connect wizard (plan P7 Screens C), each step the whole of its state.
   screen("connect", "#connect", "connect"),
   screen("connect-confirm", "#connect-confirm", "connect+confirm"),

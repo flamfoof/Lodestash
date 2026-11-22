@@ -2,10 +2,10 @@
 //! (v2 spec §8) — and which profile this process is.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
-use lodestash_engine::{Engine, EngineConfig};
+use lodestash_engine::{Engine, EngineConfig, McpLaunch};
 
 /// The code of an engine that had nowhere to keep a catalog.
 pub const NO_LOCATION: &str = "no_catalog_location";
@@ -63,10 +63,84 @@ pub fn serve(
     engine: &Engine,
     window: Option<tauri::WebviewWindow>,
 ) -> std::io::Result<(Arc<lodestash_api::ServerState>, u16)> {
-    attach_desktop(engine, window, &Profile::from_env());
+    let profile = Profile::from_env();
+    attach_desktop(engine, window, &profile);
     let state = Arc::new(lodestash_api::ServerState::new(engine.clone()));
     let handshake = lodestash_api::serve(state.clone())?;
+    // Settings → MCP's server forwards to this server, so it is attached once this one listens.
+    let exe = std::env::current_exe().ok();
+    match mcp_launch(&profile, lodestash_api::handshake_file(), exe.as_deref()) {
+        Ok(launch) => {
+            engine.attach_mcp_server(launch);
+            let _ = MCP_OWNER.set(engine.clone());
+        }
+        Err(why) => {
+            tracing::info!(%why, "the MCP server cannot run from this process");
+            engine.refuse_mcp_server(why);
+        }
+    }
     Ok((state, handshake.port))
+}
+
+/// The engine whose MCP server child this process runs, for [`leave`].
+static MCP_OWNER: OnceLock<Engine> = OnceLock::new();
+
+/// On the way out: stop the MCP server child and wait for it. (A process that dies without this
+/// takes the child with it anyway — the child leaves when its stdin pipe closes.)
+pub fn leave() {
+    if let Some(engine) = MCP_OWNER.get() {
+        engine.stop_mcp_server();
+    }
+}
+
+/// The binary's file name on this platform.
+const MCP_BIN: &str = if cfg!(windows) {
+    "lodestash-mcp.exe"
+} else {
+    "lodestash-mcp"
+};
+
+/// How this process runs Settings → MCP's server (UI-SPEC §11.5), or why it may not.
+///
+/// - **Only where everything it would use is this profile's**: the person's own app, or a profile
+///   whose config *and* handshake file are both overridden (a fixture run, a test). Under a partial
+///   override — another catalog on the person's config, say — the config, the port and the
+///   handshake would be the person's, and a child started from here would answer on their port for
+///   another library; it is refused.
+/// - **The binary is `lodestash-mcp` beside this one** — the same place `lodestash-mcp` looks for
+///   the app. Nothing else is searched.
+/// - **The child forwards to this app and no other**: `LODESTASH_ENGINE_JSON` names the handshake
+///   this process wrote, and `LODESTASH_APP` this binary, should it ever need to start one.
+pub fn mcp_launch(
+    profile: &Profile,
+    handshake: Option<PathBuf>,
+    exe: Option<&Path>,
+) -> Result<McpLaunch, String> {
+    if !profile.own && !profile.private {
+        return Err(
+            "this Lodestash runs under a LODESTASH_* override that shares the person's config or \
+             handshake, so it does not run the MCP server"
+                .into(),
+        );
+    }
+    let handshake = handshake.ok_or("this system gives the app no place for its handshake file")?;
+    let exe = exe.ok_or("this process cannot tell where its own binary is")?;
+    let dir = exe.parent().ok_or("this process's binary has no folder")?;
+    let program = dir.join(MCP_BIN);
+    if !program.is_file() {
+        return Err(format!(
+            "{MCP_BIN} is not installed beside the app (in {})",
+            dir.display()
+        ));
+    }
+    Ok(McpLaunch {
+        program,
+        args: Vec::new(),
+        env: vec![
+            ("LODESTASH_ENGINE_JSON".into(), handshake.into_os_string()),
+            ("LODESTASH_APP".into(), exe.as_os_str().to_owned()),
+        ],
+    })
 }
 
 /// Which of the person's things this process may use.
@@ -82,6 +156,9 @@ pub struct Profile {
     pub webview_dir: Option<PathBuf>,
     /// No override names another catalog, config or handshake: this is the person's app.
     pub own: bool,
+    /// Both the config and the handshake file are overridden: whatever this process keeps or
+    /// publishes is its own, never the person's (`mcp_launch`).
+    pub private: bool,
 }
 
 impl Profile {
@@ -106,7 +183,13 @@ impl Profile {
         let webview_dir = set("LODESTASH_CACHE_DIR")
             .or_else(|| set("LODESTASH_CONFIG_DIR"))
             .map(|dir| PathBuf::from(dir).join("webview"));
-        Self { webview_dir, own }
+        let private =
+            set("LODESTASH_CONFIG_DIR").is_some() && set("LODESTASH_ENGINE_JSON").is_some();
+        Self {
+            webview_dir,
+            own,
+            private,
+        }
     }
 }
 
@@ -170,6 +253,60 @@ mod tests {
                 .unwrap_err()
                 .code,
         );
+    }
+
+    /// Settings → MCP's server runs from the person's own app, or from a profile whose config and
+    /// handshake are both its own — never from one that shares either with the person; and only
+    /// with `lodestash-mcp` beside the binary, pointed at this process's handshake.
+    #[test]
+    fn the_mcp_server_runs_only_where_its_config_and_handshake_are_this_profiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join(if cfg!(windows) {
+            "lodestash-desktop.exe"
+        } else {
+            "lodestash-desktop"
+        });
+        let hs = Some(dir.path().join("engine.json"));
+        let missing = mcp_launch(&profile(&[]), hs.clone(), Some(&exe)).unwrap_err();
+        assert!(missing.contains("not installed beside"), "{missing}");
+
+        std::fs::write(dir.path().join(MCP_BIN), b"").unwrap();
+        let launch = mcp_launch(&profile(&[]), hs.clone(), Some(&exe)).expect("own profile");
+        assert_eq!(launch.program, dir.path().join(MCP_BIN));
+        assert!(launch.args.is_empty());
+        let env: std::collections::HashMap<_, _> = launch.env.into_iter().collect();
+        assert_eq!(
+            env.get(&OsString::from("LODESTASH_ENGINE_JSON")),
+            Some(&hs.clone().unwrap().into_os_string())
+        );
+        assert_eq!(
+            env.get(&OsString::from("LODESTASH_APP")),
+            Some(&exe.as_os_str().to_owned())
+        );
+        assert!(
+            !env.contains_key(&OsString::from("LODESTASH_MCP_TOKEN")),
+            "the token is the engine's to add"
+        );
+
+        let private = profile(&[
+            ("LODESTASH_CONFIG_DIR", "cfg"),
+            ("LODESTASH_ENGINE_JSON", "e.json"),
+            ("LODESTASH_CATALOG", "c.db"),
+        ]);
+        assert!(mcp_launch(&private, hs.clone(), Some(&exe)).is_ok());
+        for shared in [
+            &[("LODESTASH_CATALOG", "c.db")][..],
+            &[("LODESTASH_CONFIG_DIR", "cfg")],
+            &[("LODESTASH_ENGINE_JSON", "e.json")],
+            &[("LODESTASH_CACHE_DIR", "cache")],
+        ] {
+            let p = profile(shared);
+            assert!(
+                mcp_launch(&p, hs.clone(), Some(&exe)).is_err(),
+                "{shared:?}"
+            );
+        }
+        assert!(mcp_launch(&profile(&[]), None, Some(&exe)).is_err());
     }
 
     #[test]

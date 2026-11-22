@@ -1111,6 +1111,33 @@ export interface MatchCount {
   total: number;
 }
 
+/** What the app's MCP server child is doing — `mcp_server_status` (UI-SPEC §11.5). */
+export type McpServerState = "off" | "starting" | "listening" | "failed" | "unavailable";
+
+/** `mcp_server_status`: the MCP card's status line. The access token is never in it. */
+export interface McpServerStatus {
+  /** The toggle, as stored. */
+  enabled: boolean;
+  /** `http://127.0.0.1:<port>/mcp` — what a host is configured with. */
+  endpoint: string;
+  /** Why it is `failed` or `unavailable`. */
+  error?: string | null;
+  /** The port it serves (or would serve) on. */
+  port: number;
+  state: McpServerState;
+  /**
+   * The access token is kept in the OS credential store and stays until ↻ Regenerate. `false`:
+   * it is held in memory for this run only (a profile that is not the person's own, or no
+   * credential store on this OS) and the next start makes a new one.
+   */
+  token_kept: boolean;
+}
+
+/** `reveal_mcp_token`: the MCP server's access token, for the person to copy into a host. */
+export interface McpToken {
+  token: string;
+}
+
 /** One downloadable AI component. */
 export interface ModelRow {
   /** siglip | clap | ort — what `download_model` takes. */
@@ -1738,6 +1765,17 @@ export interface Settings {
   mcp_bytes_enabled?: boolean;
   /** Agent tools switched off — the disabled half of the allow-list. Empty = every tool live. */
   mcp_disabled_tools: string[];
+  /**
+   * **Enable MCP server** (UI-SPEC §11.5): the app runs `lodestash-mcp --http <port>` as its
+   * child. Absent on a write is off.
+   */
+  mcp_http_enabled?: boolean;
+  /**
+   * The MCP server's loopback port — stable, so a host's configured URL keeps working (default
+   * 4319; 1024–65535). Always present on a read. On a write, absent (or `null`) keeps the
+   * stored port. The access token is never here: see `reveal_mcp_token`.
+   */
+  mcp_http_port?: number | null;
   preview_cache_cap_gb: number;
   preview_quality: PreviewQuality;
   /**
@@ -2557,6 +2595,12 @@ export interface Operations {
   deny_job: { input: JobArgs; output: JobStatus };
   /** What agents and the Unity plugin can reach: the port, the tool switches, byte release. */
   bridge_status: { input: NoInput; output: BridgeStatus };
+  /** The app's MCP server over HTTP: switched on or not, its port and endpoint, whether it is listening or why not. Never the access token. */
+  mcp_server_status: { input: NoInput; output: McpServerStatus };
+  /** The MCP server's access token, for the person to copy into an MCP host. The person's own session only; an agent is refused. */
+  reveal_mcp_token: { input: NoInput; output: McpToken };
+  /** Replace the MCP server's access token; a running server restarts on the new one, and every host configured with the old one is refused from then on. */
+  regenerate_mcp_token: { input: NoInput; output: McpServerStatus };
   /** How many of a library's files a folder has, before relinking to it. */
   relink_preview: { input: RelinkArgs; output: MatchCount };
   /** Point a library at the folder it moved to; every asset keeps its identity. */
@@ -2729,6 +2773,9 @@ export const OPERATIONS = {
   approve_job: { method: "POST", path: "/v1/jobs/{job_id}/approve", audience: "ui", effect: "write", bytes: false },
   deny_job: { method: "POST", path: "/v1/jobs/{job_id}/deny", audience: "ui", effect: "write", bytes: false },
   bridge_status: { method: "GET", path: "/v1/bridge", audience: "ui", effect: "read", bytes: false },
+  mcp_server_status: { method: "GET", path: "/v1/settings/mcp", audience: "ui", effect: "read", bytes: false },
+  reveal_mcp_token: { method: "POST", path: "/v1/settings/mcp/token", audience: "ui", effect: "read", bytes: false },
+  regenerate_mcp_token: { method: "POST", path: "/v1/settings/mcp/token/regenerate", audience: "ui", effect: "write", bytes: false },
   relink_preview: { method: "GET", path: "/v1/sources/{source_id}/relink-preview", audience: "ui", effect: "read", bytes: false },
   relink_source: { method: "POST", path: "/v1/sources/{source_id}/relink", audience: "ui", effect: "write", bytes: false },
   retarget_preview: { method: "GET", path: "/v1/packages/{package_id}/retarget-preview", audience: "ui", effect: "read", bytes: false },

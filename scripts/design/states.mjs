@@ -4,7 +4,7 @@
 //
 // The app gate (spec §10.4) drives the real app into the same named states by its own steps.
 
-import { clickCss, clickText } from "./lib/prototype.mjs";
+import { clickCss, clickText, settle } from "./lib/prototype.mjs";
 
 const openLibrary = (page) => clickText(page, "Open library →");
 const nav = (label) => async (page) => {
@@ -123,6 +123,22 @@ export const STATES = {
   },
   "trash+empty": { screen: "Trash", steps: nav("Trash") },
   settings: { screen: "Settings", steps: nav("Settings") },
+  // MODEL CONTEXT PROTOCOL switched on: its switch is the row's second child, beside the text.
+  "settings+mcp": {
+    screen: "Settings",
+    steps: async (page) => {
+      await nav("Settings")(page);
+      const ok = await page.evaluate(() => {
+        const label = [...document.querySelectorAll('[data-screen-label="Settings"] *')].find((e) => e.textContent?.trim() === "Enable MCP server" && e.children.length === 0);
+        const toggle = label?.parentElement?.parentElement?.children[1];
+        if (!(toggle instanceof HTMLElement)) return false;
+        toggle.click();
+        return true;
+      });
+      if (!ok) throw new Error("settings+mcp: the Enable MCP server switch was not found");
+      await settle(page);
+    },
+  },
   // The Connect wizard (UI-SPEC §17): the top bar's project chip, then the switcher's "+ Connect
   // Unity project…" — step 1; picking SpaceMiner (a Unity project) is step 2.
   connect: { screen: "Connect Unity project", steps: openConnect },

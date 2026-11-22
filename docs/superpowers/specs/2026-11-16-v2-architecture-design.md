@@ -418,8 +418,11 @@ REST paths under the same conventions.
   process exits before binding); every request passes `Host` (loopback name and this port, else
   421), `Origin` (absent or this server's own, else 403) and the bearer token (else 401) before
   rmcp sees it. It prints its endpoint, leaves when stdin closes, and forwards exactly as stdio
-  does. **Not built:** the app's side — the Settings toggle that starts it as a child, generates
-  and rotates the token, and shows endpoint and token (UI-SPEC §11.5).
+  does. The app's side came next, the same day
+  ([plan](../plans/2026-11-22-v2-p8-mcp-settings.md)): the engine owns the child — it owns the
+  config, the change feed and the token's operations — and the desktop hands it the binary beside
+  the app and this process's handshake (`McpLaunch`). The token is the app's, kept until
+  ↻ Regenerate, in the child's environment only.
 - *As built (P4, 2026-11-16; `crates/lodestash-mcp/README.md`):*
   - **The app's REST answer is the tool's answer**: REST's containers (`{results}`, `{tags}`, …)
     and default limits; an `image/*` body is an image block; a non-2xx body is `isError` with the
@@ -646,8 +649,8 @@ phase 8 and is fixed with the plan — §4.6.)
 *As built (P8 engine half, 2026-11-21; [plan](../plans/2026-11-19-v2-p8-integrity.md)):* B6/R8
 and B9 by per-stage failure state (M34, ADR-0028), B7 by the content stamp, B14 by digest pins on
 every model file — the ONNX Runtime's download is off until its source is decided — and B15 by
-comparing resolved paths. MCP streamable HTTP: the transport is built (§7 *As built*, 2026-11-22),
-the app's toggle that starts it is not; the SQL-backed read model is in progress (§4.3).
+comparing resolved paths. MCP streamable HTTP: the transport and the app's toggle that runs it are
+built (§7 *As built*, 2026-11-22); the SQL-backed read model is in progress (§4.3).
 
 ## 13. Phases
 

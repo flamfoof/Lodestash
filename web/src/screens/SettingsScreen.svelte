@@ -1,22 +1,25 @@
 <script lang="ts">
-  import type { ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
+  import type { ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
   import { ago, endpointLocality, kbToMb, mbToKb, SIZE_DEFAULTS } from "../features/settings/settings";
+  import McpCard from "../features/settings/McpCard.svelte";
   import SourcesCard from "../features/settings/SourcesCard.svelte";
   import { Button, ConfirmDialog, Input, ScreenHead, SectionCard, SegmentedControl, SettingRow, Spinner, Switch, Text } from "../ui";
 
   /**
    * Settings (UI-SPEC §11): one column of cards. WATCHED SOURCES (`SourcesCard`); IDENTIFY — the
    * device and the local models (download, remove) and auto-identify; ON-SCREEN QUALITY; FILE-SIZE
-   * LABELS; CLOUD TAGGING — the endpoint, its presets, a test, and the per-modality consent
+   * LABELS; MODEL CONTEXT PROTOCOL — the app's MCP server over HTTP (`McpCard`); CLOUD TAGGING —
+   * the endpoint, its presets, a test, and the per-modality consent
    * (ADR-0020: image bytes leave only with their switch on, audio never, a loopback endpoint needs
    * none); STORAGE — the preview cache and the workspace; ENGINE BRIDGE — what agents can reach,
    * confirm before Remove, the first-run screen, bytes to agents; AGENT REQUESTS waiting for the
    * person; RECENT IMPORTS AND EXPORTS with their undo.
    *
    * It holds what is being typed and which question is open; every value is the engine's and every
-   * change an intent. Removing models, reclaiming the workspace and undoing a run ask first.
+   * change an intent. Removing models, reclaiming the workspace, undoing a run and regenerating the
+   * MCP access token ask first.
    */
   let {
     sources = [],
@@ -30,6 +33,8 @@
     storage = null,
     storageFailure = null,
     bridge = null,
+    mcp = null,
+    mcpToken = null,
     requests = [],
     imports = [],
     exports = [],
@@ -52,6 +57,11 @@
     ondeny,
     onundoimport,
     onundoexport,
+    onmcpreveal,
+    onmcphide,
+    onmcpcopy,
+    onmcpcopytoken,
+    onmcpregenerate,
   }: {
     sources?: readonly SourceRow[];
     sourcesLoading?: boolean;
@@ -65,6 +75,10 @@
     /** Why the storage could not be measured (the engine refuses rather than guesses). */
     storageFailure?: string | null;
     bridge?: BridgeStatus | null;
+    /** The MCP server's state (`mcp_server_status`). */
+    mcp?: McpServerStatus | null;
+    /** The MCP access token, while the person has asked to see it. */
+    mcpToken?: string | null;
     /** Jobs waiting for the person's yes. */
     requests?: readonly JobRow[];
     imports?: readonly ImportBatch[];
@@ -90,9 +104,14 @@
     ondeny?: (job: JobRow) => void;
     onundoimport?: (batch: ImportBatch) => void;
     onundoexport?: (batch: ExportBatch) => void;
+    onmcpreveal?: () => void;
+    onmcphide?: () => void;
+    onmcpcopy?: (text: string, what: string) => void;
+    onmcpcopytoken?: () => void;
+    onmcpregenerate?: () => void;
   } = $props();
 
-  type Ask = { kind: "models" } | { kind: "reclaim" } | { kind: "import"; batch: ImportBatch } | { kind: "export"; batch: ExportBatch };
+  type Ask = { kind: "models" } | { kind: "reclaim" } | { kind: "import"; batch: ImportBatch } | { kind: "export"; batch: ExportBatch } | { kind: "mcp-token" };
   let asking = $state<Ask | null>(null);
   let endpoint = $state({ url: "", model: "", key: "", cap: "" });
   let sizes = $state({ m: "", l: "", xl: "", cap: "" });
@@ -134,6 +153,7 @@
     if (!asking) return { title: "", message: "", confirm: "" };
     if (asking.kind === "models") return { title: "Remove the local models?", message: "Their files leave this machine's models folder. Identify cannot tag or search by meaning until they are downloaded again.", confirm: "Remove models" };
     if (asking.kind === "reclaim") return { title: "Reclaim the workspace?", message: `${formatBytes(storage?.reclaimable_bytes ?? 0)} in ${plural(storage?.reclaimable_folders ?? 0, "folder")} that no asset uses will be removed, and each is written to reclaimed.log. Nothing an asset opens from is touched.`, confirm: "Reclaim" };
+    if (asking.kind === "mcp-token") return { title: "Regenerate the MCP access token?", message: "Every MCP host set up with the current token is refused from now on, until it is given the new one. A running server restarts on the new token.", confirm: "Regenerate" };
     if (asking.kind === "import") return { title: "Undo this import?", message: `The ${plural(asking.batch.file_count, "file")} it copied into ${asking.batch.project_name}${asking.batch.dest ? ` (${asking.batch.dest})` : ""} are removed from the project, and its records go. The library is untouched.`, confirm: "Undo import" };
     return { title: "Undo this export?", message: `The ${plural(asking.batch.files, "file")} it wrote into ${asking.batch.dest_path} are removed. The library is untouched.`, confirm: "Undo export" };
   });
@@ -204,6 +224,20 @@
             <Button size="sm" type="submit">Save</Button>
           </form>
         </SectionCard>
+
+        <McpCard
+          enabled={settings.mcp_http_enabled ?? false}
+          status={mcp}
+          token={mcpToken}
+          busy={isBusy("settings") || isBusy("mcp")}
+          ontoggle={(on) => onsettings?.({ mcp_http_enabled: on })}
+          onport={(port) => onsettings?.({ mcp_http_port: port })}
+          onreveal={onmcpreveal}
+          onhide={onmcphide}
+          oncopy={onmcpcopy}
+          oncopytoken={onmcpcopytoken}
+          onregenerate={() => (asking = { kind: "mcp-token" })}
+        />
 
         <SectionCard heading="CLOUD TAGGING" description="An OpenAI-compatible vision endpoint that tags what the local models cannot. Off unless you turn it on; each kind of content needs its own permission to leave this machine." data-settings="cloud">
           <div class="rows">
@@ -335,6 +369,7 @@
     else if (a?.kind === "reclaim") onreclaim?.();
     else if (a?.kind === "import") onundoimport?.(a.batch);
     else if (a?.kind === "export") onundoexport?.(a.batch);
+    else if (a?.kind === "mcp-token") onmcpregenerate?.();
   }}
   oncancel={() => (asking = null)}
 />

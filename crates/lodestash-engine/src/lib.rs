@@ -16,6 +16,7 @@ pub mod egress;
 mod engine;
 pub mod grid;
 pub mod jobs;
+pub mod mcp_server;
 pub mod media;
 pub mod models;
 pub mod ops;
@@ -25,6 +26,7 @@ pub mod read_sql;
 pub mod recycle;
 pub mod sandbox;
 pub mod scan;
+pub mod secrets;
 pub mod storage;
 pub mod throughput;
 pub mod thumbs;
@@ -37,6 +39,7 @@ pub use engine::{Engine, EngineConfig, EngineReport, EngineStatus, ReadError};
 /// The operation catalog and its wire types, as the engine implements them — so a shell that
 /// calls the engine's operations names their inputs without a dependency of its own.
 pub use lodestash_protocol as protocol;
+pub use mcp_server::McpLaunch;
 /// What a [`Engine::subscribe`] receiver answers when it fell behind or the engine is gone.
 pub use tokio::sync::broadcast::error::RecvError as ChangeRecvError;
 pub use writer::{Op, WriteError, WriteResult, WriterHandle};

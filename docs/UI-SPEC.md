@@ -992,7 +992,8 @@ toggle. **⚖ Resolution vs prototype:** this card controls the **optional Strea
 transport** of the one MCP server (MCP-AND-ENGINES §2; stdio needs no config and no token). When
 enabled: **ENDPOINT** (`http://127.0.0.1:<port>/mcp`, ⧉ Copy) on a **stable configurable port
 (default 4319)** — distinct from the engine API's ephemeral port; **ACCESS TOKEN** (mono, ↻
-Regenerate rotates it; per-session token semantics per ENGINE-API §1); **ALLOWED ACTIONS** — a
+Regenerate rotates it; **kept until regenerated**, not per session — see *Shipped* below);
+**ALLOWED ACTIONS** — a
 **literal per-tool allow-list** (card 178, **superseding** the earlier three-permission-group
 resolution): one toggle per real agent tool from the canonical inventory — the operation catalog's
 `Agent` operations (`lodestash_protocol::OPERATIONS`, as `agent_tool_names()`): `get_server_info`,
@@ -1011,11 +1012,23 @@ on the allow-list — it is always reachable behind the auth token.
 
 **Shipped (interim).** The allow-list **engine** is in — both-plane gating, the config field, and
 tests (the parity test still asserts MCP↔REST 1:1). Not yet built: the per-tool toggle **UI** in this
-card, and the app's side of the optional Streamable-HTTP transport (the toggle that starts it, the
-token it generates and shows). The transport itself is built — `lodestash-mcp --http [port]`,
-loopback, token from `LODESTASH_MCP_TOKEN` (2026-11-22, MCP-AND-ENGINES §2) — and runs by hand
-until this card starts it. Until the UI
-lands, the list is driven by editing `config.mcp_disabled_tools` directly.
+card; until it lands, the list is driven by editing `config.mcp_disabled_tools` directly.
+
+**Shipped 2026-11-22 — the server's switch, port and token**
+([plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)). **Enable MCP server**
+(`mcp_http_enabled`) runs `lodestash-mcp --http <port>` as the app's child and stops it; the port
+(`mcp_http_port`, 1024–65535) is a field of its own. The pill and a status line say what the
+server is doing — `● listening · 127.0.0.1:<port>`, `◌ starting`, `✕ stopped` with its last words,
+`— unavailable` with why (no `lodestash-mcp` beside the app; a profile that shares the person's
+config or handshake), `○ offline` (`mcp_server_status`; announced on the change feed). The
+**access token** is the app's: minted on first need, **kept until ↻ Regenerate** (in the OS
+credential store on the person's own profile on Windows; elsewhere held for the run), passed to
+the child in its environment only, and never in a settings read, the status or a log. The card
+shows it as dots until **Show** (**Hide**, **⧉ Copy**) — `reveal_mcp_token`, the person's session
+only, never cached — and **↻ Regenerate** asks first, since every configured host is refused
+afterwards. Under the fields, each host's registration command to copy (Claude Code, Codex; the
+crate README's), which reads `LODESTASH_MCP_TOKEN` instead of carrying the token; the app registers
+nothing itself. Where this differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 
 ### 11.6 STORAGE
 
@@ -1092,7 +1105,8 @@ where the endpoint is, said before **Test**), STORAGE (§11.6: the preview cache
 keep every extracted pack, the workspace's reclaimable size and Reclaim…, each cached pack),
 ENGINE BRIDGE (`bridge_status`, **Confirm before Remove**, the first-run screen, agents may receive
 bytes), AGENT REQUESTS (§11.6b's waiting jobs with Approve / Deny), RECENT IMPORTS AND EXPORTS
-with ↩ Undo (asks first). Not built: the GPU tiers, the size track, the MCP per-tool allow-list,
+with ↩ Undo (asks first). Since 2026-11-22, MODEL CONTEXT PROTOCOL after FILE-SIZE LABELS (§11.5:
+the switch, port and token). Not built: the GPU tiers, the size track, the MCP per-tool allow-list,
 the preview-cache cap slider.
 
 ---

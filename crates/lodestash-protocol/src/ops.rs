@@ -104,6 +104,8 @@ json_answers!(
     ProjectRegistered,
     ProjectCandidates,
     ProjectFolder,
+    McpServerStatus,
+    McpToken,
 );
 
 /// Who an operation is for.
@@ -580,6 +582,15 @@ operations! {
         "Deny a job that is waiting on the person; it is cancelled for good.";
     bridge_status: GET "/v1/bridge" (NoInput) -> BridgeStatus, Ui, Read,
         "What agents and the Unity plugin can reach: the port, the tool switches, byte release.";
+    mcp_server_status: GET "/v1/settings/mcp" (NoInput) -> McpServerStatus, Ui, Read,
+        "The app's MCP server over HTTP: switched on or not, its port and endpoint, whether it \
+         is listening or why not. Never the access token.";
+    reveal_mcp_token: POST "/v1/settings/mcp/token" (NoInput) -> McpToken, Ui, Read,
+        "The MCP server's access token, for the person to copy into an MCP host. The person's \
+         own session only; an agent is refused.";
+    regenerate_mcp_token: POST "/v1/settings/mcp/token/regenerate" (NoInput) -> McpServerStatus, Ui, Write,
+        "Replace the MCP server's access token; a running server restarts on the new one, and \
+         every host configured with the old one is refused from then on.";
     relink_preview: GET "/v1/sources/{source_id}/relink-preview" (RelinkArgs) -> MatchCount, Ui, Read,
         "How many of a library's files a folder has, before relinking to it.";
     relink_source: POST "/v1/sources/{source_id}/relink" (RelinkArgs) -> WriteAnswer, Ui, Write,

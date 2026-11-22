@@ -1,7 +1,7 @@
 // The Settings screen's view model (UI-SPEC §11): a source's row, where an endpoint is, sizes in
 // the units the fields show, and when something happened. Pure.
 
-import type { Settings, SourceRow } from "../../api/generated";
+import type { McpServerStatus, Settings, SourceRow } from "../../api/generated";
 import { plural } from "../packages/packages";
 
 /** A source's dot: the cache's gold, a folder's violet, dimmed while paused, red while away. */
@@ -68,4 +68,60 @@ export function ago(unixSeconds: number, now = Date.now() / 1000): string {
 export function settingsWrite(current: Settings, patch: Partial<Settings>): Settings {
   const { api_key_configured: _read, api_key: _key, clear_api_key: _clear, ...kept } = current;
   return { ...kept, ...patch };
+}
+
+/** The MCP card's pill (UI-SPEC §11.5): the state in a glyph and words, and its tone. */
+export function mcpPill(status: Pick<McpServerStatus, "state" | "port"> | null): { label: string; tone: "on" | "off" | "warning" | "danger" } {
+  if (!status) return { label: "…", tone: "off" };
+  switch (status.state) {
+    case "listening":
+      return { label: `● listening · 127.0.0.1:${status.port}`, tone: "on" };
+    case "starting":
+      return { label: `◌ starting · 127.0.0.1:${status.port}`, tone: "warning" };
+    case "failed":
+      return { label: "✕ stopped", tone: "danger" };
+    case "unavailable":
+      return { label: "— unavailable", tone: "off" };
+    default:
+      return { label: "○ offline", tone: "off" };
+  }
+}
+
+/** The MCP card's status line: what it is doing, and why not when it is not. */
+export function mcpLine(status: McpServerStatus | null): string {
+  if (!status) return "Reading the MCP server's state…";
+  switch (status.state) {
+    case "listening":
+      return `Listening on ${status.endpoint}. A host on this machine connects with the access token.`;
+    case "starting":
+      return `Starting on port ${status.port}…`;
+    case "failed":
+      return `Not running${status.error ? `: ${status.error}` : ""}. Switch it off and on, or choose another port, to try again.`;
+    case "unavailable":
+      return `Not available here${status.error ? `: ${status.error}` : ""}.`;
+    default:
+      return `Off — nothing listens on port ${status.port}.`;
+  }
+}
+
+/** Where the token rests, said under it. */
+export const mcpTokenHome = (kept: boolean): string =>
+  kept ? "Kept in this computer's credential store until you regenerate it." : "Held for this run only — the next start makes a new one.";
+
+/**
+ * A host's registration command for `endpoint` — from `crates/lodestash-mcp/README.md` (checked
+ * against the CLIs' `--help`). The token is never written into it: the command reads
+ * `LODESTASH_MCP_TOKEN`, so the secret stays out of shell history and off the page.
+ */
+export function mcpHostCommands(endpoint: string): { host: string; command: string }[] {
+  return [
+    { host: "Claude Code", command: `claude mcp add --transport http lodestash ${endpoint} --header "Authorization: Bearer $LODESTASH_MCP_TOKEN"` },
+    { host: "Codex", command: `codex mcp add lodestash --url ${endpoint} --bearer-token-env-var LODESTASH_MCP_TOKEN` },
+  ];
+}
+
+/** A typed port, or null when it is not one the server may use (1024–65535, as the engine says). */
+export function mcpPort(typed: string): number | null {
+  const n = Number(typed.trim());
+  return typed.trim() !== "" && Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : null;
 }

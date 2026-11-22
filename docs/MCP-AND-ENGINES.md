@@ -104,8 +104,15 @@ against the `claude-api` skill before implementing.
   client is told to fall back to `initialize`), a 4 MiB body cap (413) and 32 requests in flight
   (503). The token is `LODESTASH_MCP_TOKEN` (≥ 32 visible ASCII characters, or the process exits
   before binding; never minted, written or printed by the server, and not passed to an app it
-  launches). It prints its endpoint and leaves when stdin closes. **Not built:** the app's toggle
-  that starts it as a child and owns its token. The Settings → MCP card ([`UI-SPEC.md`](UI-SPEC.md) §11.5) shows
+  launches). It prints its endpoint and leaves when stdin closes. **The app runs it** (2026-11-22,
+  [plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)): Settings → MCP's switch makes the
+  engine start `lodestash-mcp --http <port>` from beside the app as its child, on the configured
+  port (`mcp_http_port`, 1024–65535), with the app's own token in the child's environment only —
+  forwarding to this app's handshake — and stop it when switched off, when the port or token
+  changes, and when the app leaves. The token is kept until ↻ Regenerate (in the OS credential
+  store on the person's own profile; held for the run on any other); a child that dies is reported,
+  not restarted. Only the person's own profile, or one whose config and handshake are both its
+  own, runs it. The Settings → MCP card ([`UI-SPEC.md`](UI-SPEC.md) §11.5) shows
   endpoint + rotating token and gates tools by **literal per-tool allow-list** — enforced by the app
   on every call, so a switched-off tool answers `tool_disabled`; side-effecting import/export tools
   stay confirm-gated per call regardless. The old HTTP+SSE transport is deprecated — do not build

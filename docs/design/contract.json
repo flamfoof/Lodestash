@@ -12571,6 +12571,436 @@
         }
       }
     },
+    "settings+mcp": {
+      "screen": "Settings",
+      "anchors": {
+        "settings.mcp": {
+          "tag": "div",
+          "box": {
+            "x": 231,
+            "y": 1055.5,
+            "w": 760,
+            "h": 475.5
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 13,
+            "fontWeight": 400,
+            "lineHeight": 18.9,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#e6e9f0",
+            "background": "#161b26",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#2c3547",
+            "radius": 10,
+            "padding": [
+              14,
+              16,
+              14,
+              16
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.heading": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 1072,
+            "w": 171,
+            "h": 14.5
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 10,
+            "fontWeight": 600,
+            "lineHeight": 14.5,
+            "letterSpacing": 1.2,
+            "textTransform": "none",
+            "color": "#6e7689",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.pill": {
+          "tag": "span",
+          "box": {
+            "x": 803,
+            "y": 1070.5,
+            "w": 171,
+            "h": 17
+          },
+          "style": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 9,
+            "fontWeight": 400,
+            "lineHeight": 13.1,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#5bd897",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#5bd89766",
+            "radius": 999,
+            "padding": [
+              1,
+              9,
+              1,
+              9
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.toggle": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 1134.5,
+            "w": 726,
+            "h": 52
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 13,
+            "fontWeight": 400,
+            "lineHeight": 18.9,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#e6e9f0",
+            "background": "#0e1117",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#2c3547",
+            "radius": 7,
+            "padding": [
+              9,
+              12,
+              9,
+              12
+            ],
+            "gap": [
+              11,
+              11
+            ],
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.toggle.main": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 1134.5,
+            "w": 726,
+            "h": 52
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 13,
+            "fontWeight": 400,
+            "lineHeight": 18.9,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#e6e9f0",
+            "background": "#0e1117",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#2c3547",
+            "radius": 7,
+            "padding": [
+              9,
+              12,
+              9,
+              12
+            ],
+            "gap": [
+              11,
+              11
+            ],
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.toggle.title": {
+          "tag": "div",
+          "box": {
+            "x": 261,
+            "y": 1144.5,
+            "w": 655,
+            "h": 17.5
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 12,
+            "fontWeight": 600,
+            "lineHeight": 17.4,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#e6e9f0",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.toggle.line": {
+          "tag": "div",
+          "box": {
+            "x": 261,
+            "y": 1162,
+            "w": 655,
+            "h": 14.5
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 10,
+            "fontWeight": 400,
+            "lineHeight": 14.5,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#6e7689",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.switch": {
+          "tag": "div",
+          "box": {
+            "x": 927,
+            "y": 1151.5,
+            "w": 34,
+            "h": 18
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 13,
+            "fontWeight": 400,
+            "lineHeight": 18.9,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#e6e9f0",
+            "background": "#e7b76580",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 99,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.endpoint.label": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 1197.5,
+            "w": 726,
+            "h": 13
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 9,
+            "fontWeight": 600,
+            "lineHeight": 13.1,
+            "letterSpacing": 1,
+            "textTransform": "none",
+            "color": "#6e7689",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.endpoint.box": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 1214.5,
+            "w": 726,
+            "h": 36.5
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 13,
+            "fontWeight": 400,
+            "lineHeight": 18.9,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#e6e9f0",
+            "background": "#0e1117",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#2c3547",
+            "radius": 6,
+            "padding": [
+              7,
+              11,
+              7,
+              11
+            ],
+            "gap": [
+              8,
+              8
+            ],
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.endpoint.value": {
+          "tag": "span",
+          "box": {
+            "x": 260,
+            "y": 1224.5,
+            "w": 165,
+            "h": 14
+          },
+          "style": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 11,
+            "fontWeight": 400,
+            "lineHeight": 16,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#7bf0e5",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.token.value": {
+          "tag": "span",
+          "box": {
+            "x": 260,
+            "y": 1287,
+            "w": 112,
+            "h": 14
+          },
+          "style": {
+            "fontFamily": "JetBrains Mono",
+            "fontSize": 11,
+            "fontWeight": 400,
+            "lineHeight": 16,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#ffd98a",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "settings.mcp.regenerate": {
+          "tag": "div",
+          "box": {
+            "x": 875.5,
+            "y": 1285,
+            "w": 86.5,
+            "h": 20.5
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 10,
+            "fontWeight": 400,
+            "lineHeight": 14.5,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#a7b0c0",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#3a465c",
+            "radius": 4,
+            "padding": [
+              2,
+              9,
+              2,
+              9
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        }
+      }
+    },
     "connect": {
       "screen": "Connect Unity project",
       "anchors": {

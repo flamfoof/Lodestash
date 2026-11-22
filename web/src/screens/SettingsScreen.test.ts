@@ -110,6 +110,26 @@ describe("Settings", () => {
     ]);
   });
 
+  it("regenerating the MCP access token asks first, and Cancel keeps the token", () => {
+    const onmcpregenerate = vi.fn();
+    render({
+      settings: { ...SETTINGS, mcp_http_enabled: true, mcp_http_port: 4319 },
+      mcp: { enabled: true, port: 4319, state: "listening", endpoint: "http://127.0.0.1:4319/mcp", error: null, token_kept: true },
+      onmcpregenerate,
+    });
+    const mcp = screen().querySelector<HTMLElement>('[data-settings="mcp"]')!;
+    press(mcp, "↻ Regenerate");
+    flushSync();
+    expect(dialog()?.textContent).toContain("refused from now on");
+    press(dialog()!, "Cancel");
+    expect(onmcpregenerate).not.toHaveBeenCalled();
+    flushSync();
+    press(mcp, "↻ Regenerate");
+    flushSync();
+    press(dialog()!, "Regenerate");
+    expect(onmcpregenerate).toHaveBeenCalledTimes(1);
+  });
+
   it("an agent's request waits for Approve or Deny; an unreachable source offers Relink", () => {
     const h = render();
     const requests = screen().querySelector<HTMLElement>('[data-settings="requests"]')!;

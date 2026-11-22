@@ -538,6 +538,18 @@ pub struct AppConfig {
     /// credited to a producer nobody chose; the legacy `add_tag` then writes as `ai:legacy-agent`.
     #[serde(default)]
     pub agent_producer_id: Option<String>,
+    /// **Enable MCP server** (UI-SPEC §11.5): the app runs `lodestash-mcp --http <port>` as its
+    /// child (`mcp_server.rs`). Off by default; its access token is never in this file.
+    #[serde(default)]
+    pub mcp_http_enabled: bool,
+    /// That server's loopback port: stable, because an MCP host is configured with the URL by
+    /// hand (MCP-AND-ENGINES §2).
+    #[serde(default = "default_mcp_http_port")]
+    pub mcp_http_port: u16,
+}
+
+fn default_mcp_http_port() -> u16 {
+    lodestash_protocol::dto::MCP_HTTP_PORT_DEFAULT
 }
 
 fn default_api_max_per_run() -> u32 {
@@ -587,6 +599,8 @@ impl Default for AppConfig {
             api_max_per_run: default_api_max_per_run(),
             mcp_disabled_tools: Vec::new(),
             agent_producer_id: None,
+            mcp_http_enabled: false,
+            mcp_http_port: default_mcp_http_port(),
         }
     }
 }

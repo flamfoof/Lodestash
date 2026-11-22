@@ -137,8 +137,10 @@ lodestash-mcp --http          # port 4319; `--http <port>` for another, `--http 
 - **Loopback only.** It binds `127.0.0.1`; no option binds anything else.
 - **No token, no server.** `LODESTASH_MCP_TOKEN` unset, shorter than 32 characters or containing
   spaces/non-ASCII → exit code 2, nothing bound. The server never mints, stores or prints a token,
-  and an app it launches does not inherit it. (The app's Settings → MCP card is meant to start this
-  mode and own the token — UI-SPEC §11.5; that is not built yet.)
+  and an app it launches does not inherit it. (The app's Settings → MCP card starts this mode as
+  the app's child and owns the token — UI-SPEC §11.5,
+  [plan](../../docs/superpowers/plans/2026-11-22-v2-p8-mcp-settings.md); the card shows the token
+  and the registration commands below. Run it by hand only when the app is not the one running it.)
 - **Every request**, before anything reads its body: `Host` must be `127.0.0.1:<port>` or
   `localhost:<port>` (else 421 — DNS rebinding), an `Origin`, if sent, must be `http://<that Host>`
   (else 403), and `Authorization: Bearer <token>` must match (else 401). Then: only `POST /mcp`

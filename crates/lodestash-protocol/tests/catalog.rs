@@ -110,6 +110,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "list_sources",
             "list_taxonomies",
             "list_traits",
+            "mcp_server_status",
             "models_status",
             "open_asset",
             "open_external",
@@ -131,6 +132,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "reclaim_workspace",
             "redo",
             "refresh_source_health",
+            "regenerate_mcp_token",
             "relink_preview",
             "relink_source",
             "remove_models",
@@ -146,6 +148,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "retarget_preview",
             "retry_failed_stages",
             "reveal_asset",
+            "reveal_mcp_token",
             "set_active_project",
             "set_active_taxonomy",
             "set_confirmed",
@@ -176,6 +179,15 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "upsert_trait",
         ])
     );
+    // The MCP server's switch and token are the person's alone (UI-SPEC §11.5): an agent holding
+    // them could open a second door, or read the key to it.
+    for name in [
+        "mcp_server_status",
+        "reveal_mcp_token",
+        "regenerate_mcp_token",
+    ] {
+        assert_eq!(find_op(name).unwrap().audience, Audience::Ui, "{name}");
+    }
     // Delete is the person's alone (ADR-0027): never an agent or plugin operation.
     assert_eq!(
         find_op("delete_asset_files").unwrap().audience,

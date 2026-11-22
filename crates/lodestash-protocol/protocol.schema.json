@@ -4105,6 +4105,22 @@
             },
             "type": "array"
           },
+          "mcp_http_enabled": {
+            "default": false,
+            "description": "**Enable MCP server** (UI-SPEC §11.5): the app runs `lodestash-mcp --http <port>` as its\nchild. Absent on a write is off.",
+            "type": "boolean"
+          },
+          "mcp_http_port": {
+            "default": null,
+            "description": "The MCP server's loopback port — stable, so a host's configured URL keeps working (default\n4319; 1024–65535). Always present on a read. On a write, absent (or `null`) keeps the\nstored port. The access token is never here: see `reveal_mcp_token`.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "preview_cache_cap_gb": {
             "format": "uint32",
             "minimum": 0,
@@ -5156,6 +5172,22 @@
             },
             "type": "array"
           },
+          "mcp_http_enabled": {
+            "default": false,
+            "description": "**Enable MCP server** (UI-SPEC §11.5): the app runs `lodestash-mcp --http <port>` as its\nchild. Absent on a write is off.",
+            "type": "boolean"
+          },
+          "mcp_http_port": {
+            "default": null,
+            "description": "The MCP server's loopback port — stable, so a host's configured URL keeps working (default\n4319; 1024–65535). Always present on a read. On a write, absent (or `null`) keeps the\nstored port. The access token is never here: see `reveal_mcp_token`.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "preview_cache_cap_gb": {
             "format": "uint32",
             "minimum": 0,
@@ -5322,6 +5354,22 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "mcp_http_enabled": {
+            "default": false,
+            "description": "**Enable MCP server** (UI-SPEC §11.5): the app runs `lodestash-mcp --http <port>` as its\nchild. Absent on a write is off.",
+            "type": "boolean"
+          },
+          "mcp_http_port": {
+            "default": null,
+            "description": "The MCP server's loopback port — stable, so a host's configured URL keeps working (default\n4319; 1024–65535). Always present on a read. On a write, absent (or `null`) keeps the\nstored port. The access token is never here: see `reveal_mcp_token`.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "preview_cache_cap_gb": {
             "format": "uint32",
@@ -12674,6 +12722,217 @@
       },
       "path": "/v1/bridge",
       "summary": "What agents and the Unity plugin can reach: the port, the tool switches, byte release."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "mcp_server_status",
+      "output": {
+        "$defs": {
+          "McpServerState": {
+            "description": "What the app's MCP server child is doing — `mcp_server_status` (UI-SPEC §11.5).",
+            "oneOf": [
+              {
+                "const": "off",
+                "description": "Switched off, or stopped.",
+                "type": "string"
+              },
+              {
+                "const": "starting",
+                "description": "Started; it has not said it is listening yet.",
+                "type": "string"
+              },
+              {
+                "const": "listening",
+                "description": "Listening on `endpoint`.",
+                "type": "string"
+              },
+              {
+                "const": "failed",
+                "description": "It could not start, or it stopped by itself; `error` says why. Switching it off and on, a\nnew port or a new token tries again — nothing restarts it on its own.",
+                "type": "string"
+              },
+              {
+                "const": "unavailable",
+                "description": "This app cannot run it: no `lodestash-mcp` binary beside it, or a profile that is not the\nperson's own (`error` says which).",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`mcp_server_status`: the MCP card's status line. The access token is never in it.",
+        "properties": {
+          "enabled": {
+            "description": "The toggle, as stored.",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "description": "`http://127.0.0.1:<port>/mcp` — what a host is configured with.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it is `failed` or `unavailable`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "description": "The port it serves (or would serve) on.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/$defs/McpServerState"
+          },
+          "token_kept": {
+            "description": "The access token is kept in the OS credential store and stays until ↻ Regenerate. `false`:\nit is held in memory for this run only (a profile that is not the person's own, or no\ncredential store on this OS) and the next start makes a new one.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "port",
+          "state",
+          "endpoint",
+          "token_kept"
+        ],
+        "title": "McpServerStatus",
+        "type": "object"
+      },
+      "path": "/v1/settings/mcp",
+      "summary": "The app's MCP server over HTTP: switched on or not, its port and endpoint, whether it is listening or why not. Never the access token."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "reveal_mcp_token",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`reveal_mcp_token`: the MCP server's access token, for the person to copy into a host.",
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "McpToken",
+        "type": "object"
+      },
+      "path": "/v1/settings/mcp/token",
+      "summary": "The MCP server's access token, for the person to copy into an MCP host. The person's own session only; an agent is refused."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "regenerate_mcp_token",
+      "output": {
+        "$defs": {
+          "McpServerState": {
+            "description": "What the app's MCP server child is doing — `mcp_server_status` (UI-SPEC §11.5).",
+            "oneOf": [
+              {
+                "const": "off",
+                "description": "Switched off, or stopped.",
+                "type": "string"
+              },
+              {
+                "const": "starting",
+                "description": "Started; it has not said it is listening yet.",
+                "type": "string"
+              },
+              {
+                "const": "listening",
+                "description": "Listening on `endpoint`.",
+                "type": "string"
+              },
+              {
+                "const": "failed",
+                "description": "It could not start, or it stopped by itself; `error` says why. Switching it off and on, a\nnew port or a new token tries again — nothing restarts it on its own.",
+                "type": "string"
+              },
+              {
+                "const": "unavailable",
+                "description": "This app cannot run it: no `lodestash-mcp` binary beside it, or a profile that is not the\nperson's own (`error` says which).",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`mcp_server_status`: the MCP card's status line. The access token is never in it.",
+        "properties": {
+          "enabled": {
+            "description": "The toggle, as stored.",
+            "type": "boolean"
+          },
+          "endpoint": {
+            "description": "`http://127.0.0.1:<port>/mcp` — what a host is configured with.",
+            "type": "string"
+          },
+          "error": {
+            "description": "Why it is `failed` or `unavailable`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "description": "The port it serves (or would serve) on.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/$defs/McpServerState"
+          },
+          "token_kept": {
+            "description": "The access token is kept in the OS credential store and stays until ↻ Regenerate. `false`:\nit is held in memory for this run only (a profile that is not the person's own, or no\ncredential store on this OS) and the next start makes a new one.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "port",
+          "state",
+          "endpoint",
+          "token_kept"
+        ],
+        "title": "McpServerStatus",
+        "type": "object"
+      },
+      "path": "/v1/settings/mcp/token/regenerate",
+      "summary": "Replace the MCP server's access token; a running server restarts on the new one, and every host configured with the old one is refused from then on."
     },
     {
       "audience": "ui",

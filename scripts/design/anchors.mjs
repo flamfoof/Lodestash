@@ -549,6 +549,27 @@ const settings = {
   "settings.card.second": { proto: inSettings("IDENTIFY PROFILE", 1), compare: ["pos"] },
 };
 
+// Settings → MODEL CONTEXT PROTOCOL switched on (UI-SPEC §11.5): the card's look, its state pill,
+// the switch row, the ENDPOINT and ACCESS TOKEN fields and ↻ Regenerate. No positions: the cards
+// above it (IDENTIFY PROFILE, the quality tiles, the size track) are drawn from other data and
+// other designs than the prototype's, so where this card starts is theirs to say.
+const inMcp = (text, up = 0) => inSettings(text, up);
+const settingsMcp = {
+  "settings.mcp": { proto: inMcp("MODEL CONTEXT PROTOCOL", 2), compare: ["fill", "edge", "space"] },
+  "settings.mcp.heading": { proto: inMcp("MODEL CONTEXT PROTOCOL"), compare: ["type", "color"] },
+  "settings.mcp.pill": { proto: inMcp("● listening · 127.0.0.1:4319", 1), compare: ["type", "color", "edge", "space"] },
+  "settings.mcp.toggle": { proto: inMcp("Enable MCP server", 2), compare: ["fill", "edge"] },
+  "settings.mcp.toggle.main": { proto: inMcp("Enable MCP server", 2), compare: ["space"] },
+  "settings.mcp.toggle.title": { proto: inMcp("Enable MCP server"), compare: ["type", "color"] },
+  "settings.mcp.toggle.line": { proto: inMcp("Serves the Lodestash tools over a local MCP endpoint on port 4319."), compare: ["type", "color"] },
+  "settings.mcp.switch": { proto: { ...inMcp("Enable MCP server", 2), child: 1 }, compare: ["box", "fill"] },
+  "settings.mcp.endpoint.label": { proto: inMcp("ENDPOINT"), compare: ["type", "color"] },
+  "settings.mcp.endpoint.box": { proto: inMcp("http://127.0.0.1:4319/mcp", 2), compare: ["fill", "edge", "space"] },
+  "settings.mcp.endpoint.value": { proto: inMcp("http://127.0.0.1:4319/mcp"), compare: ["type", "color"] },
+  "settings.mcp.token.value": { proto: inMcp("lode-mcp-7f3a9c21"), compare: ["type", "color"] },
+  "settings.mcp.regenerate": { proto: inMcp("↻ Regenerate"), compare: ["type", "color", "edge", "space"] },
+};
+
 // The Connect wizard (UI-SPEC §17), opened from the switcher's "+ Connect Unity project…". The
 // panel is centred in the window, so every position is the dialog's own layout. `wizard` is what
 // both steps share. Step 1 measures the first candidate (a Unity project) and the last (not one);
@@ -624,6 +645,7 @@ export const ANCHORS = {
   unity,
   traits,
   settings,
+  "settings+mcp": settingsMcp,
   connect,
   "connect+confirm": connectConfirm,
 };

@@ -89,6 +89,7 @@ pub fn run(mode: Mode) -> i32 {
     }
     let why = wait(mode, &state);
     tracing::info!(why, "leaving");
+    boot::leave();
     lodestash_api::remove_handshake();
     0
 }

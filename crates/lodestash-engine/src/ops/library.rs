@@ -819,6 +819,14 @@ impl Engine {
 
     /// `update_settings` — saved, applied live, answered as stored.
     pub(crate) fn save_settings(&self, settings: Settings) -> Result<Settings, ApiError> {
+        let ports = crate::mcp_server::PORTS;
+        if let Some(port) = settings.agents.mcp_http_port.filter(|p| !ports.contains(p)) {
+            return Err(super::invalid(format!(
+                "mcp_http_port {port} is not one the MCP server may use — choose one from {} to {}",
+                ports.start(),
+                ports.end()
+            )));
+        }
         let stored = self.config_store().set_settings(settings).map_err(|e| {
             ApiError::new(
                 codes::UNAVAILABLE,

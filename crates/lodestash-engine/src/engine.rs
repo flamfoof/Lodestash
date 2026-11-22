@@ -225,10 +225,14 @@ struct Inner {
     /// The operations' state (v2 plan Task 3.1): the approval gate's parked work, the import
     /// queue, the heavy-work limiter, the byte resolvers.
     agents: crate::ops::Agents,
+    /// The MCP server child Settings → MCP runs (`mcp_server.rs`).
+    mcp: crate::mcp_server::McpServer,
 }
 
 impl Drop for Inner {
     fn drop(&mut self) {
+        // No MCP server outlives the engine it forwards to.
+        self.mcp.shutdown();
         // The writer finishes the command in hand, closes the catalog and releases the lock.
         self.writer.stop();
     }
@@ -303,6 +307,7 @@ impl Engine {
         // A saved setting is a change a client hears of (`config_gen`, v2 plan Task 3.3).
         let changes = jobs.changes().clone();
         config.on_change(move |_| changes.config());
+        let mcp = mcp_server_for(&cfg, config.clone(), jobs.changes().clone());
         let pump = Arc::new(AtomicBool::new(false));
         let appraise = Arc::new(crate::throughput::IdentifyShared::default());
         let focus = Arc::new(Mutex::new(AppraiseFocus::default()));
@@ -344,6 +349,7 @@ impl Engine {
                 events,
                 publisher: Once::new(),
                 agents: crate::ops::Agents::new(query),
+                mcp,
             }),
         }
     }
@@ -366,21 +372,52 @@ impl Engine {
         // Nowhere to keep a config either: defaults, held in memory.
         let config = Arc::new(ConfigStore::in_memory());
         let (events, _) = tokio::sync::broadcast::channel(64);
+        let jobs = JobRegistry::default();
+        let mcp = mcp_server_for(&cfg, config.clone(), jobs.changes().clone());
         Engine {
             inner: Arc::new(Inner {
                 cfg,
                 config,
                 status,
                 writer: WriterHandle::absent(message),
-                jobs: JobRegistry::default(),
+                jobs,
                 pump: Arc::new(AtomicBool::new(false)),
                 appraise: Arc::new(crate::throughput::IdentifyShared::default()),
                 focus: Arc::new(Mutex::new(AppraiseFocus::default())),
                 events,
                 publisher: Once::new(),
                 agents: crate::ops::Agents::new(None),
+                mcp,
             }),
         }
+    }
+
+    pub(crate) fn mcp_server(&self) -> &crate::mcp_server::McpServer {
+        &self.inner.mcp
+    }
+
+    /// Run Settings → MCP's server with `launch` (UI-SPEC §11.5): from now on the engine starts
+    /// `lodestash-mcp --http <port>` while the setting is on, and stops it when it goes off. The
+    /// desktop calls this once its server is listening and its handshake is written.
+    pub fn attach_mcp_server(&self, launch: crate::mcp_server::McpLaunch) {
+        self.inner.mcp.attach(launch);
+    }
+
+    /// This process may not run the MCP server; `mcp_server_status` says `why`.
+    pub fn refuse_mcp_server(&self, why: impl Into<String>) {
+        self.inner.mcp.refuse(why.into());
+    }
+
+    /// Stop the MCP server child and its supervisor, and wait for both — for leaving. Nothing
+    /// starts it again.
+    pub fn stop_mcp_server(&self) {
+        self.inner.mcp.shutdown();
+    }
+
+    /// Keep the MCP access token in `store` — a test's credential store, which stands for the OS
+    /// one (it survives what the test calls a restart).
+    pub fn set_mcp_token_store(&self, store: Box<dyn crate::secrets::SecretStore>) {
+        self.inner.mcp.set_token_store(store, true);
     }
 
     pub(crate) fn agents_slot(&self) -> &crate::ops::Agents {
@@ -495,6 +532,26 @@ impl Engine {
             *f = focus;
         }
     }
+}
+
+/// The MCP server's supervisor for an engine on `cfg`. Its token rests in the OS credential store
+/// only on the person's own profile (`os_keychain` and no `LODESTASH_*` override); anywhere else it
+/// is held in memory and never touches that store.
+fn mcp_server_for(
+    cfg: &EngineConfig,
+    config: Arc<ConfigStore>,
+    changes: crate::changes::Changes,
+) -> crate::mcp_server::McpServer {
+    use crate::secrets::{MemorySecret, OsCredential, SecretStore};
+    let (store, durable): (Box<dyn SecretStore>, bool) = if crate::mcp_server::token_in_os_store(
+        cfg.os_keychain,
+        crate::models::profile_overridden(),
+    ) {
+        (Box::new(OsCredential::MCP_TOKEN), cfg!(windows))
+    } else {
+        (Box::<MemorySecret>::default(), false)
+    };
+    crate::mcp_server::McpServer::new(config, changes, store, durable)
 }
 
 /// Create the catalog's directory and take its exclusive lock. The lock is held by the writer
