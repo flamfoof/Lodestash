@@ -175,7 +175,10 @@ Startup sequence:
    DENY`.
 
 > The stdio MCP server opens no network surface of its own; it is a client of this API and reads
-> the token from `engine.json` like the plugin (v2 plan P4).
+> the token from `engine.json` like the plugin (v2 plan P4). Its optional Streamable-HTTP mode
+> (`lodestash-mcp --http`, P8) listens on `127.0.0.1` with its own access token and the same
+> `Host`/`Origin` rules as item 4 — [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2 — and is still a
+> client of this API with this token; nothing here changes for it.
 
 All endpoints are versioned under **`/v1/`**. Content type is `application/json` unless noted
 (the byte routes stream bytes, §2).

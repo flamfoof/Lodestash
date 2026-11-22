@@ -31,11 +31,24 @@ const MAX_INLINE_RESOURCE_BYTES: usize = 4 << 20;
 #[derive(Clone)]
 pub struct Lodestash {
     app: Arc<App>,
+    /// `get_server_info`'s `mcp.transport`: `stdio` or `http`.
+    transport: &'static str,
 }
 
 impl Lodestash {
     pub fn new(app: App) -> Self {
-        Self { app: Arc::new(app) }
+        Self {
+            app: Arc::new(app),
+            transport: "stdio",
+        }
+    }
+
+    /// The same server, answering over Streamable HTTP (`http.rs`).
+    pub fn over_http(self) -> Self {
+        Self {
+            transport: "http",
+            ..self
+        }
     }
 }
 
@@ -76,7 +89,7 @@ fn hints(effect: Effect) -> ToolAnnotations {
 }
 
 /// One tool call, start to finish. Blocking: it runs on the blocking pool.
-fn run(app: &App, op: &OpSpec, input: &Value) -> CallToolResult {
+fn run(app: &App, transport: &str, op: &OpSpec, input: &Value) -> CallToolResult {
     let request = match op.request(input) {
         Ok(request) => request,
         // Refused before anything is sent: the model reads why and can correct its input.
@@ -86,7 +99,7 @@ fn run(app: &App, op: &OpSpec, input: &Value) -> CallToolResult {
         Ok((reply, port)) => {
             let mut result = relay(reply);
             if op.name == "get_server_info" {
-                describe_this_server(&mut result, app, port);
+                describe_this_server(&mut result, app, port, transport);
             }
             result
         }
@@ -165,9 +178,9 @@ fn to_value(error: ApiError) -> Value {
         .unwrap_or_else(|e| json!({ "error": { "code": "internal", "message": e.to_string() } }))
 }
 
-/// `get_server_info`: add `mcp` — this server's version, the handshake file it read (the home
-/// directory shown as `~`) and the port it reached — to the app's answer.
-fn describe_this_server(result: &mut CallToolResult, app: &App, port: u16) {
+/// `get_server_info`: add `mcp` — this server's version, the transport it answers on, the handshake
+/// file it read (the home directory shown as `~`) and the port it reached — to the app's answer.
+fn describe_this_server(result: &mut CallToolResult, app: &App, port: u16, transport: &str) {
     if result.is_error == Some(true) {
         return;
     }
@@ -178,7 +191,7 @@ fn describe_this_server(result: &mut CallToolResult, app: &App, port: u16) {
         "mcp".into(),
         json!({
             "version": env!("CARGO_PKG_VERSION"),
-            "transport": "stdio",
+            "transport": transport,
             "handshake": app.handshake_path().map(crate::launch::shown),
             "port": port,
         }),
@@ -272,9 +285,10 @@ impl ServerHandler for Lodestash {
         })?;
         let input = request.arguments.map(Value::Object).unwrap_or(Value::Null);
         let app = self.app.clone();
+        let transport = self.transport;
         // Blocking HTTP, a launch that may wait 20 s: off the async threads, so a slow call does
         // not hold up `get_job_status` or `cancel_job`.
-        tokio::task::spawn_blocking(move || run(&app, op, &input))
+        tokio::task::spawn_blocking(move || run(&app, transport, op, &input))
             .await
             .map_err(|e| ErrorData::internal_error(format!("the tool worker failed: {e}"), None))
     }

@@ -6,7 +6,7 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Lodestash's MCP server (stdio): a thin client of the running app's /v1 API"
+description = "Lodestash's MCP server (stdio, or Streamable HTTP on loopback): a thin client of the running app's /v1 API"
 
 [[bin]]
 name = "lodestash-mcp"
@@ -16,7 +16,16 @@ path = "src/main.rs"
 # server code may enter this crate's normal dependency tree: `tests/deps.rs` fails if one does.
 [dependencies]
 lodestash-protocol = { workspace = true }
-rmcp               = { workspace = true }
+# `transport-streamable-http-server`: `--http`'s MCP endpoint, a tower service (P8, plan
+# 2026-11-22-v2-p8-mcp-http.md).
+rmcp               = { workspace = true, features = ["transport-streamable-http-server"] }
+# `--http`'s listener: one accept loop driving rmcp's service — no router, and no axum (the app's
+# server stack stays out of this crate, `tests/deps.rs`). All already in the tree through axum/rmcp.
+hyper              = { version = "1", features = ["server", "http1"] }
+hyper-util         = { version = "0.1", features = ["tokio"] }
+http               = "1"
+http-body-util     = "0.1"
+bytes              = "1"
 # Blocking HTTP to the app on loopback; each call runs on tokio's blocking pool.
 ureq               = { workspace = true }
 serde_json         = { workspace = true }

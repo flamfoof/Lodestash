@@ -224,8 +224,11 @@ matter architecturally (spec §9.2):
 
 ### 3.9 `lodestash-mcp` — the MCP server
 
-A standalone stdio binary (ADR-0022) that links the protocol, `rmcp` and an HTTP client — never
-the catalog, SQLite, the engine or the server (`crates/lodestash-mcp/tests/deps.rs`). Its tools are
+A standalone binary (ADR-0022) that links the protocol, `rmcp` and an HTTP client — never
+the catalog, SQLite, the engine or the app's server (`crates/lodestash-mcp/tests/deps.rs`). It
+speaks stdio to a host that spawns it, or, with `--http [port]`, Streamable HTTP on `127.0.0.1`
+behind a `Host`/`Origin`/bearer-token door (`src/http.rs`, `hyper` driving rmcp's service;
+[plan](superpowers/plans/2026-11-22-v2-p8-mcp-http.md); the app does not start it yet). Its tools are
 the catalog's `Agent` operations; one generic handler turns a call into the operation's HTTP
 request and relays the app's answer. It reads `engine.json` on every call, trusts it only while the
 named process is alive, and launches the app with `--background` when none answers; it never

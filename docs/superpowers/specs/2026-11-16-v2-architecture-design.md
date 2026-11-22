@@ -411,6 +411,15 @@ REST paths under the same conventions.
   and stops `lodestash-mcp --http 4319` as a child process.
 - The Unity plugin keeps talking to the app's `/v1` directly (`ENGINE-API.md` §5); it is not an
   MCP client.
+- *As built (P8, 2026-11-22; [plan](../plans/2026-11-22-v2-p8-mcp-http.md)):* `lodestash-mcp --http [port]`
+  serves the same tools over Streamable HTTP (MCP **2025-11-25**; rmcp's
+  `transport-streamable-http-server`, stateless, JSON answers, no session) on `127.0.0.1` only.
+  The access token comes from `LODESTASH_MCP_TOKEN` (≥ 32 visible ASCII characters, or the
+  process exits before binding); every request passes `Host` (loopback name and this port, else
+  421), `Origin` (absent or this server's own, else 403) and the bearer token (else 401) before
+  rmcp sees it. It prints its endpoint, leaves when stdin closes, and forwards exactly as stdio
+  does. **Not built:** the app's side — the Settings toggle that starts it as a child, generates
+  and rotates the token, and shows endpoint and token (UI-SPEC §11.5).
 - *As built (P4, 2026-11-16; `crates/lodestash-mcp/README.md`):*
   - **The app's REST answer is the tool's answer**: REST's containers (`{results}`, `{tags}`, …)
     and default limits; an `image/*` body is an image block; a non-2xx body is `isError` with the
@@ -637,8 +646,8 @@ phase 8 and is fixed with the plan — §4.6.)
 *As built (P8 engine half, 2026-11-21; [plan](../plans/2026-11-19-v2-p8-integrity.md)):* B6/R8
 and B9 by per-stage failure state (M34, ADR-0028), B7 by the content stamp, B14 by digest pins on
 every model file — the ONNX Runtime's download is off until its source is decided — and B15 by
-comparing resolved paths. MCP streamable HTTP is not built; the SQL-backed read model is in
-progress (§4.3).
+comparing resolved paths. MCP streamable HTTP: the transport is built (§7 *As built*, 2026-11-22),
+the app's toggle that starts it is not; the SQL-backed read model is in progress (§4.3).
 
 ## 13. Phases
 
