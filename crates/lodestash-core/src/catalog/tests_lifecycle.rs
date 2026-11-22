@@ -609,6 +609,137 @@ fn m35_adds_facets_without_touching_a_row_and_queues_a_lazy_remeasure() {
     );
 }
 
+/// M39 adds a model's bones and a picture's colour space and changes no row: a catalog at M38,
+/// backed up first, keeps what every asset had measured, has the two unknown, re-queues nothing
+/// for the metrics stage — and lists for the idle lane's re-measure only the models and pictures
+/// measured under M35's version. A sound has nothing new to measure; it is not read again.
+#[test]
+fn m39_adds_bones_and_color_space_and_queues_only_what_they_apply_to() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    {
+        let conn = Connection::open(&db).expect("open");
+        configure_connection(&conn).expect("pragmas");
+        let mut c = Catalog {
+            conn,
+            db_path: Some(db.clone()),
+            appraise_focus: AppraiseFocus::default(),
+        };
+        c.apply_migrations_up_to(38).expect("to M38");
+        c.seed_media_types().expect("media types");
+        let src = c
+            .upsert_import_source("Lib", "C:/lib", "folder")
+            .expect("library");
+        let records: Vec<CrawlRecord> = [
+            ("clip.wav", "audio"),
+            ("rig.fbx", "model_3d"),
+            ("wall.png", "texture"),
+            ("font.ttf", "font"),
+        ]
+        .iter()
+        .map(|(name, media)| CrawlRecord {
+            workspace_rel: None,
+            content_hash: None,
+            rel_path: (*name).into(),
+            name: (*name).into(),
+            media_type: (*media).into(),
+            size_bytes: 9,
+            mtime: 1,
+        })
+        .collect();
+        c.record_crawl(src, None, &records).expect("crawl");
+        // Measured under M35's version, as that build's `set_measured` wrote it.
+        c.conn
+            .execute(
+                "UPDATE asset SET tri_count = 12, material_count = 1, pixel_format = 'rgba8',
+                                  metrics_version = 1, metrics_dirty = 0",
+                [],
+            )
+            .expect("measured under M38");
+    }
+
+    let c = Catalog::open(&db).expect("migrates");
+
+    assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
+    assert_eq!(backups(&db), vec![38], "backed up before the step");
+    let ids: Vec<i64> = {
+        let mut stmt = c
+            .conn
+            .prepare("SELECT a.id FROM asset a JOIN asset_file af ON af.id = a.primary_file_id ORDER BY af.rel_path")
+            .expect("prep");
+        stmt.query_map([], |r| r.get(0))
+            .expect("ids")
+            .map(|r| r.expect("id"))
+            .collect()
+    };
+    // clip.wav, font.ttf, rig.fbx, wall.png
+    let rows = c.asset_summaries(&ids).expect("summaries");
+    assert_eq!(rows.len(), 4, "every row is kept");
+    for row in &rows {
+        assert_eq!(row.metrics.tri_count, Some(12), "what it had is kept");
+        assert_eq!(row.facts.material_count, Some(1));
+        assert_eq!(
+            (row.facts.bone_count, row.facts.color_space.as_deref()),
+            (None, None),
+            "the new facets are unknown"
+        );
+    }
+    let all = AppraiseScope::All;
+    assert!(
+        c.assets_needing_metrics_within(10, &all)
+            .expect("metrics queue")
+            .is_empty(),
+        "the migration re-queued a measured asset"
+    );
+    let mut behind: Vec<i64> = c
+        .assets_needing_remeasure_within(10, &all)
+        .expect("re-measure queue")
+        .into_iter()
+        .map(|j| j.asset_id)
+        .collect();
+    behind.sort_unstable();
+    let mut expected = vec![ids[2], ids[3]];
+    expected.sort_unstable();
+    assert_eq!(
+        behind, expected,
+        "the model and the picture; not the sound, not the font"
+    );
+
+    // Stored, both read back; and only the two codes are a colour space.
+    c.set_measured(
+        ids[3],
+        rows[3].metrics,
+        &AssetFacts {
+            color_space: Some("linear".into()),
+            ..Default::default()
+        },
+    )
+    .expect("re-measured");
+    c.set_measured(
+        ids[2],
+        rows[2].metrics,
+        &AssetFacts {
+            bone_count: Some(41),
+            ..Default::default()
+        },
+    )
+    .expect("re-measured");
+    let rows = c.asset_summaries(&ids).expect("summaries");
+    assert_eq!(rows[3].facts.color_space.as_deref(), Some("linear"));
+    assert_eq!(rows[2].facts.bone_count, Some(41));
+    assert!(c
+        .assets_needing_remeasure_within(10, &all)
+        .expect("re-measure queue")
+        .is_empty());
+    assert!(c
+        .conn
+        .execute(
+            "UPDATE asset SET color_space = 'sRGB' WHERE id = ?1",
+            [ids[3]]
+        )
+        .is_err());
+}
+
 /// M36 adds the duplicate-dismissal table and changes no row: a catalog at M35 keeps its assets,
 /// is backed up first, has no dismissal, and can record one.
 #[test]

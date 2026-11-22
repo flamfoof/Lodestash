@@ -18,7 +18,7 @@ fn open_in_memory_applies_migrations() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("user_version");
-    assert_eq!(version, 38, "every migration should have run");
+    assert_eq!(version, 39, "every migration should have run");
     assert_eq!(
         version, SCHEMA_VERSION,
         "SCHEMA_VERSION must name the last migration, or every reader refuses a current catalog"

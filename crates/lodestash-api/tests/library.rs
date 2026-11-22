@@ -822,7 +822,14 @@ async fn a_measured_sounds_rate_and_channels_are_in_its_stats() {
     let l = Lib::new().await;
     let drum = l.id("drum.wav");
     let (_, before) = l.get(&format!("/v1/assets/{drum}/detail")).await;
-    for facet in ["sample_rate_hz", "channels", "materials", "pixel_format"] {
+    for facet in [
+        "sample_rate_hz",
+        "channels",
+        "materials",
+        "pixel_format",
+        "bones",
+        "color_space",
+    ] {
         assert!(before["stats"].get(facet).is_none(), "{facet}: {before}");
     }
 
@@ -841,4 +848,33 @@ async fn a_measured_sounds_rate_and_channels_are_in_its_stats() {
     assert!(stats["duration_s"].as_f64().is_some(), "{after}");
     assert!(stats.get("materials").is_none(), "a sound has no materials");
     assert!(stats.get("pixel_format").is_none());
+    assert!(stats.get("bones").is_none(), "a sound has no bones");
+    assert!(stats.get("color_space").is_none());
+}
+
+/// M39's two reach the inspector and the grid as `stats.bones` and `stats.color_space`, from
+/// the catalog's columns — whatever measured them (the engine's facet tests prove the measuring).
+#[tokio::test]
+async fn bones_and_color_space_are_in_an_assets_stats() {
+    let l = Lib::new().await;
+    let drum = l.id("drum.wav");
+    rusqlite::Connection::open(&l.f.cfg.catalog)
+        .unwrap()
+        .execute(
+            "UPDATE asset SET bone_count = 24, color_space = 'linear' WHERE id = ?1",
+            [drum],
+        )
+        .unwrap();
+    let (s, detail) = l.get(&format!("/v1/assets/{drum}/detail")).await;
+    assert_eq!(s, StatusCode::OK, "{detail}");
+    assert_eq!(detail["stats"]["bones"], 24, "{detail}");
+    assert_eq!(detail["stats"]["color_space"], "linear", "{detail}");
+    let (_, page) = l.get("/v1/library/assets").await;
+    let row = page["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == drum)
+        .expect("in the page");
+    assert_eq!(row["stats"]["bones"], 24, "{row}");
 }

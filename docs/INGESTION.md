@@ -357,6 +357,13 @@ start-up.
 Steps 5–9 run as background jobs with progress; the asset appears in the grid immediately with a
 placeholder thumbnail.
 
+Step 6's colour space is **Unity's import setting, not a property of the pixels**: the metrics
+stage reads `sRGBTexture` (or a normal map's `textureType`, or an older `.meta`'s `linearTexture`)
+from the `.meta` beside a picture, bounded to its first 64 KiB, and never writes it; with no `.meta`
+— an extracted or in-pack asset, a folder that is not a Unity project — it is unknown. Bone count
+is the bones a model's skins bind (FBX clusters, glTF `skins[*].joints`). Both since M39;
+[`DATA-MODEL.md`](DATA-MODEL.md) §14 owns the rules.
+
 **Step 10 — Relationship harvest** (runs after all assets in the source batch are persisted):
 
 ```

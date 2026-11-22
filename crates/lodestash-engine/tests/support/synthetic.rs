@@ -459,11 +459,12 @@ pub fn build(catalog: &Path, n: usize, seed: u64) -> Synth {
                 .expect("file row");
         }
     }
-    // Nothing left for the appraisal lane (see the module note).
+    // Nothing left for the appraisal lane (see the module note) — measured for this build's facets,
+    // so the idle lane's re-measure finds nothing either.
     tx.execute(
         "UPDATE asset SET embedding_dirty = 0, tags_dirty = 0, deps_dirty = 0,
-                          metrics_version = 1, metrics_dirty = (status = 'discovered')",
-        [],
+                          metrics_version = ?1, metrics_dirty = (status = 'discovered')",
+        [lodestash_core::catalog::METRICS_VERSION],
     )
     .expect("settle the flags");
     // A loose file the person deleted (ADR-0027), and an in-pack asset whose locator is gone:

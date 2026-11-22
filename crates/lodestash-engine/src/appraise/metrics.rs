@@ -44,8 +44,8 @@ fn measure(
         .map_err(StageFault::unreadable)
 }
 
-/// Extract technical facets (tri counts, dimensions, duration — and since M35 materials, sample
-/// rate, channels, pixel format) for the rows `record_crawl` marked `metrics_dirty`
+/// Extract technical facets (tri counts, dimensions, duration — since M35 materials, sample rate,
+/// channels, pixel format, and since M39 bones and colour space) for the rows `record_crawl` marked `metrics_dirty`
 /// (DATA-MODEL §14), within `scope`. Facets are plain measurements and do not depend on the AI
 /// stack being installed.
 ///
@@ -150,7 +150,7 @@ fn measure_job(
     Ok(true)
 }
 
-/// Catch up on assets measured before this build's facets existed (M35): measure each again —
+/// Catch up on assets measured before this build's facets existed (M35, M39): measure each again —
 /// the facets only, its hash and preview are as they were — in whatever is left of `deadline`.
 /// The queue lists only files on this machine, so nothing is pulled out of an archive for it.
 fn drain_remeasure(

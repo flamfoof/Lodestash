@@ -68,15 +68,26 @@ pub fn load_meshes(
     load_meshes_counted(path, tex_files).map(|(meshes, _)| meshes)
 }
 
-/// [`load_meshes`], and how many distinct materials the meshes it returned use — read off the
-/// scene this parse already has in hand.
+/// What a model's parse says beside its geometry (DATA-MODEL §14): read off the scene the parse
+/// already has in hand, and kept beside the cached geometry so nobody parses again to ask.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModelCounts {
+    /// Distinct materials the returned meshes use.
+    pub materials: usize,
+    /// Distinct bones that skin the returned meshes — the nodes an FBX skin's clusters bind, the
+    /// joints of a glTF's skins. `0`: the model is not skinned.
+    pub bones: usize,
+}
+
+/// [`load_meshes`], and what the scene says about the meshes it returned ([`ModelCounts`]).
 fn load_meshes_counted(
     path: &Path,
     tex_files: &BTreeMap<String, PathBuf>,
-) -> Result<(Vec<MeshData>, usize), String> {
+) -> Result<(Vec<MeshData>, ModelCounts), String> {
     let scene = ufbx::load_file(path.to_string_lossy().as_ref(), load_opts())
         .map_err(|e| e.description.to_string())?;
     let mut materials = std::collections::BTreeSet::new();
+    let mut bones = std::collections::BTreeSet::new();
 
     let fbx_dir = path.parent().unwrap_or(Path::new("."));
     // Same texture file referenced by many materials decodes once per load.
@@ -95,6 +106,14 @@ fn load_meshes_counted(
         let indices = (0..positions.len() as u32).collect();
         let first = node.materials.first().map(|m| &**m);
         materials.extend(node.materials.iter().map(|m| m.element.element_id));
+        // A skin's clusters each bind one bone node; a bone two skins share is one bone.
+        bones.extend(
+            mesh.skin_deformers
+                .iter()
+                .flat_map(|skin| skin.clusters.iter())
+                .filter_map(|cluster| cluster.bone_node.as_ref())
+                .map(|bone| bone.element.element_id),
+        );
         out.push(MeshData {
             name: node.element.name.to_string(),
             positions,
@@ -108,7 +127,13 @@ fn load_meshes_counted(
     if out.is_empty() {
         return Err(NO_MESHES.into());
     }
-    Ok((out, materials.len()))
+    Ok((
+        out,
+        ModelCounts {
+            materials: materials.len(),
+            bones: bones.len(),
+        },
+    ))
 }
 
 fn load_opts() -> ufbx::LoadOpts<'static> {
@@ -417,10 +442,16 @@ pub fn load_gltf(path: &Path) -> Result<Vec<MeshData>, String> {
 /// primitive's base-colour texture and turns its UVs to the bottom-left origin ([`AlbedoTex`] rows
 /// are bottom-up); without it the UVs stay as the file wrote them and no texture is read.
 ///
-/// Also answers how many distinct materials the returned primitives use.
+/// Also answers what the file says beside its geometry ([`ModelCounts`]): the distinct materials
+/// the returned primitives use, and its skins' joints — which `three-d-asset` does not surface,
+/// so they are read off the file's own JSON ([`gltf_joint_count`]), already in memory.
 #[allow(clippy::type_complexity)]
-fn load_gltf_with(path: &Path, textured: bool) -> Result<(Vec<(u32, MeshData)>, usize), String> {
+fn load_gltf_with(
+    path: &Path,
+    textured: bool,
+) -> Result<(Vec<(u32, MeshData)>, ModelCounts), String> {
     let mut raw = three_d_asset::io::load(&[path]).map_err(|e| e.to_string())?;
+    let bones = raw.get(path).map(gltf_joint_count).unwrap_or(0);
     let model: three_d_asset::Model = raw.deserialize(path).map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
@@ -488,7 +519,49 @@ fn load_gltf_with(path: &Path, textured: bool) -> Result<(Vec<(u32, MeshData)>, 
     if out.is_empty() {
         return Err("no triangle geometry in model".into());
     }
-    Ok((out, materials.len()))
+    Ok((
+        out,
+        ModelCounts {
+            materials: materials.len(),
+            bones,
+        },
+    ))
+}
+
+/// The distinct joints across every skin a glTF declares (`skins[*].joints`, node indices) — `0`
+/// for a model with no skin, or JSON this cannot read. `bytes` is a `.gltf` (JSON) or a `.glb`,
+/// whose JSON is its first chunk: the header is read, and never trusted past the bytes there are.
+fn gltf_joint_count(bytes: &[u8]) -> usize {
+    let json = if bytes.starts_with(b"glTF") {
+        // GLB: a 12-byte header, then chunk 0 — u32 length, u32 type ("JSON"), the JSON itself.
+        let word = |at: usize| {
+            bytes
+                .get(at..at + 4)
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+        };
+        match (word(12), word(16)) {
+            (Some(len), Some(0x4E4F_534A)) => match bytes.get(20..20usize.saturating_add(len)) {
+                Some(chunk) => chunk,
+                None => return 0,
+            },
+            _ => return 0,
+        }
+    } else {
+        bytes
+    };
+    let Ok(doc) = serde_json::from_slice::<serde_json::Value>(json) else {
+        return 0;
+    };
+    let joints: std::collections::BTreeSet<u64> = doc
+        .get("skins")
+        .and_then(|s| s.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|skin| skin.get("joints")?.as_array())
+        .flatten()
+        .filter_map(|j| j.as_u64())
+        .collect();
+    joints.len()
 }
 
 /// A decoded glTF texture as an [`AlbedoTex`]: 8-bit channels only (an HDR base colour is not a
@@ -515,47 +588,65 @@ pub fn load_any(
     load_any_counted(path, tex_files).map(|(meshes, _)| meshes)
 }
 
-/// [`load_any`], and how many distinct materials the model's meshes use — one parse for both.
+/// [`load_any`], and what the model says beside its geometry ([`ModelCounts`]) — one parse.
 pub fn load_any_counted(
     path: &Path,
     tex_files: &BTreeMap<String, PathBuf>,
-) -> Result<(Vec<MeshData>, usize), String> {
+) -> Result<(Vec<MeshData>, ModelCounts), String> {
     if is_gltf_model(path) {
-        let (meshes, materials) = load_gltf_with(path, false)?;
-        Ok((meshes.into_iter().map(|(_, m)| m).collect(), materials))
+        let (meshes, counts) = load_gltf_with(path, false)?;
+        Ok((meshes.into_iter().map(|(_, m)| m).collect(), counts))
     } else {
         // ufbx covers FBX and OBJ (and is tolerant of a few other odds and ends).
         load_meshes_counted(path, tex_files)
     }
 }
 
-/// Where the parse-once cache keeps a model's material count: beside its geometry, same key.
-fn material_count_path(path: &Path, cache_dir: &Path) -> PathBuf {
+/// Where the parse-once cache keeps a model's [`ModelCounts`]: beside its geometry, same key —
+/// the material count in `<key>.mats`, the bone count in `<key>.bones`.
+fn kept_count_path(path: &Path, cache_dir: &Path, ext: &str) -> PathBuf {
     cache_dir
         .join("mesh")
-        .join(format!("{}.mats", cache_key(path)))
+        .join(format!("{}.{ext}", cache_key(path)))
 }
 
-/// How many distinct materials the model at `path` uses (DATA-MODEL §14 `material_count`).
+fn keep_counts(path: &Path, cache_dir: &Path, counts: ModelCounts) {
+    write_cache(
+        &kept_count_path(path, cache_dir, "mats"),
+        counts.materials.to_string().as_bytes(),
+    );
+    write_cache(
+        &kept_count_path(path, cache_dir, "bones"),
+        counts.bones.to_string().as_bytes(),
+    );
+}
+
+/// What the model at `path` says beside its geometry (DATA-MODEL §14 `material_count`, `bones`).
 ///
-/// Free when [`load_cached`] parsed the file — that parse writes the count beside the geometry
-/// it caches. A geometry cache written before the count existed has none, and then the file is
-/// parsed once more, for the count alone, and the count kept. Without a `cache_dir` it is a
-/// parse.
+/// Free when [`load_cached`] parsed the file — that parse writes both counts beside the geometry
+/// it caches. A cache written before a count existed lacks it, and then the file is parsed once
+/// more, for the counts alone, and both are kept. Without a `cache_dir` it is a parse.
+pub fn model_counts(path: &Path, cache_dir: Option<&Path>) -> Result<ModelCounts, String> {
+    if let Some(dir) = cache_dir {
+        let kept = |ext| {
+            std::fs::read_to_string(kept_count_path(path, dir, ext))
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+        };
+        if let (Some(materials), Some(bones)) = (kept("mats"), kept("bones")) {
+            return Ok(ModelCounts { materials, bones });
+        }
+    }
+    let (_, counts) = load_any_counted(path, &BTreeMap::new())?;
+    if let Some(dir) = cache_dir {
+        keep_counts(path, dir, counts);
+    }
+    Ok(counts)
+}
+
+/// How many distinct materials the model at `path` uses ([`model_counts`]).
 pub fn material_count(path: &Path, cache_dir: Option<&Path>) -> Result<usize, String> {
-    let kept = cache_dir.map(|dir| material_count_path(path, dir));
-    if let Some(n) = kept
-        .as_deref()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| s.trim().parse().ok())
-    {
-        return Ok(n);
-    }
-    let (_, materials) = load_any_counted(path, &BTreeMap::new())?;
-    if let Some(kept) = &kept {
-        write_cache(kept, materials.to_string().as_bytes());
-    }
-    Ok(materials)
+    model_counts(path, cache_dir).map(|c| c.materials)
 }
 
 /// Load `path` through a **normalized-geometry cache** (TECH-STACK §7, parse-once): parse it once
@@ -580,13 +671,10 @@ pub fn load_cached(path: &Path, cache_dir: &Path) -> Result<Vec<MeshData>, Strin
             return Ok(meshes);
         }
     }
-    let (mut meshes, materials) = load_any_counted(path, &BTreeMap::new())?;
+    let (mut meshes, counts) = load_any_counted(path, &BTreeMap::new())?;
     write_cache(&cache_path, &encode_meshes(&meshes));
     // The scene is in hand: keep what else it says, so nobody parses it again to ask.
-    write_cache(
-        &material_count_path(path, cache_dir),
-        materials.to_string().as_bytes(),
-    );
+    keep_counts(path, cache_dir, counts);
     // Hand back exactly what the cache would decode next time. A fresh parse resolves the file's
     // own declared textures, the cache does not carry them, and the embedding render samples an
     // albedo when one is attached — so before this the very first encode of a model saw a textured
@@ -1131,6 +1219,72 @@ mod gltf_tests {
         let path = dir.path().join("tri.glb");
         std::fs::write(&path, glb).unwrap();
         assert_textured(&path);
+    }
+
+    /// One triangle on node 0, skinned by two skins over nodes 1–3 — joint 2 in both, so three
+    /// bones, not four. `skins` is spliced in as the file's `skins` array.
+    fn skinned_gltf(buffer: &str, skins: &str) -> String {
+        format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0,1]}}],
+"nodes":[{{"mesh":0}},{{"children":[2]}},{{"children":[3]}},{{}}],
+"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}],
+{skins}"buffers":[{buffer}],
+"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":36}}],
+"accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
+"min":[0.0,0.0,0.0],"max":[1.0,1.0,0.0]}}]}}"#
+        )
+    }
+
+    const TWO_SKINS: &str = r#""skins":[{"joints":[1,2]},{"joints":[2,3]}],"#;
+
+    /// A glTF's bones are its skins' joints, read off the file's own JSON — `three-d-asset` does
+    /// not surface skins — for a `.gltf` and for a `.glb`'s JSON chunk; a model with no skin has
+    /// none.
+    #[test]
+    fn a_gltf_counts_its_skins_joints() {
+        let bin = &triangle_bin()[..36];
+        let dir = tempfile::tempdir().unwrap();
+
+        let data_uri = format!(
+            r#"{{"byteLength":36,"uri":"data:application/octet-stream;base64,{}"}}"#,
+            b64(bin)
+        );
+        let gltf = dir.path().join("rig.gltf");
+        std::fs::write(&gltf, skinned_gltf(&data_uri, TWO_SKINS)).unwrap();
+        let (meshes, counts) = load_any_counted(&gltf, &BTreeMap::new()).expect("loads");
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(counts.bones, 3, "joint 2 is in both skins: one bone");
+
+        let still = dir.path().join("still.gltf");
+        std::fs::write(&still, skinned_gltf(&data_uri, "")).unwrap();
+        let (_, counts) = load_any_counted(&still, &BTreeMap::new()).expect("loads");
+        assert_eq!(counts.bones, 0, "no skin: not rigged");
+
+        let mut json = skinned_gltf(r#"{"byteLength":36}"#, TWO_SKINS).into_bytes();
+        while json.len() % 4 != 0 {
+            json.push(b' ');
+        }
+        let mut glb = Vec::new();
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&((12 + 8 + json.len() + 8 + bin.len()) as u32).to_le_bytes());
+        glb.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"JSON");
+        glb.extend_from_slice(&json);
+        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"BIN\0");
+        glb.extend_from_slice(bin);
+        let path = dir.path().join("rig.glb");
+        std::fs::write(&path, &glb).unwrap();
+        let (_, counts) = load_any_counted(&path, &BTreeMap::new()).expect("loads");
+        assert_eq!(counts.bones, 3);
+
+        // A chunk length past the end of the file is not followed, nor is JSON that is not.
+        let mut lying = glb[..24].to_vec();
+        lying[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(gltf_joint_count(&lying), 0);
+        assert_eq!(gltf_joint_count(b"glTF"), 0);
+        assert_eq!(gltf_joint_count(b"{not json"), 0);
     }
 }
 

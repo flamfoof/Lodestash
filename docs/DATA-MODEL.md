@@ -100,6 +100,8 @@ CREATE TABLE asset (
   sample_rate_hz  INTEGER,                -- audio (M35)
   channels        INTEGER,                -- audio: 1 mono, 2 stereo… (M35)
   pixel_format    TEXT,                   -- 2D: rgba8 | rgb8 | l8 | … ; a DDS's own format name (M35)
+  bone_count      INTEGER,                -- 3D: distinct bones that skin its meshes; 0 = not skinned (M39)
+  color_space     TEXT,                   -- 2D: srgb | linear — the Unity .meta's import setting (M39)
   metrics_version INTEGER NOT NULL DEFAULT 0,  -- which set of facets it was measured for (§14, M35)
   metrics_dirty   INTEGER NOT NULL DEFAULT 1,  -- extraction queue flag (mirrors embedding_dirty)
   variant_group_id INTEGER,               -- groups near-identical variants under one grid tile (§10)
@@ -1215,6 +1217,7 @@ Shipped so far:
 | **M32** | Lookup indexes (v2 plan Task 1.4, review P1): `idx_file_rel_path ON asset_file(rel_path)` and `idx_pkgentry_path ON package_entry(package_id, pathname)`. `record_crawl` looks every crawled path up in its source, and with no index led by `rel_path` SQLite walked the source's assets per file — persisting a crawl was quadratic (2,000 lookups over a 20k-asset replica: 4.5 s). Materializing an extracted pack walked the pack's manifest per file the same way. Indexes only; no row changes. The first catalog version the lifecycle above backs up before migrating |
 | **M33** | The Library's operations (v2 plan P3 Task 3.6): `project.color` and `project.dest_subfolder` (the person's colour for a project and where its imports land under `Assets/`; NULL until set — `update_project`), and `asset.file_deleted_at` (ADR-0027: the file was deleted to the recycle bin; the row is kept out of the library and out of the Trash, and a scan finding the same content at its path clears it — §9 "Delete, as built"). Columns only; no row changes. Backed up before migrating, as every step since M32 |
 | **M35** | Four more measured facets (v2 P8 Task 6; §14): `asset.material_count`, `sample_rate_hz`, `channels` (INTEGER), `pixel_format` (TEXT) — typed columns, so they can be filtered and sorted in SQL — and `asset.metrics_version` (`0` on every existing row: measured before these existed). **Columns only; no row is changed and nothing is re-queued.** Assets measured earlier are measured again lazily by the background lane's re-measure queue (`Catalog::assets_needing_remeasure_within`), never by a pass someone is waiting on, and never by pulling a payload out of its package. Backed up before migrating |
+| **M39** | Two more measured facets ([bones & colour space plan](superpowers/plans/2026-11-22-v2-p8-bones-colorspace.md); §14): `asset.bone_count` (INTEGER) and `asset.color_space` (TEXT, `CHECK` `srgb` \| `linear`). **Columns only; no row is changed and nothing is re-queued.** `METRICS_VERSION` becomes `2`, so every asset measured earlier is behind; the background lane's re-measure queue reads the **models and pictures** among them again (a sound has nothing new and is not listed), a batch at a time, never by a pass someone is waiting on, never out of a package. Backed up before migrating |
 | **M38** | `exact_tag` patterns carry their namespace (v2 P7 API gaps 3; §4; ENGINE-API §2 `add_rule`). An `exact_tag` rule is compared with `tag.norm_name` (`free:rock`), and the Mapping tab used to store the bare value (`rock`), which never matched. **Data step only:** every `exact_tag` pattern with no `:` is normalised as a tag value is (lower case, `_`/`.` as spaces, runs of spaces as one) and given the namespace of the tag stored under that value — the most used when several namespaces carry it, then by name — or `free` when none does; the form `Catalog::add_rule` now writes. A pattern that normalises to nothing is left as it was; no other column and no assignment changes (the next Apply uses the new form). Backed up before migrating |
 | **M37** | "Nothing to draw" is not a failure (v2 P8; §8.1): `asset_stage_failure.kind` gains `nothing_to_draw`. SQLite cannot widen a `CHECK`, so the table is rebuilt — same columns, key and index. **Data step:** the preview and visual-embed rows a model with no mesh produced — `failed` "the model has no geometry to draw", or `unreadable` "the model could not be loaded: no triangle meshes in file" — become `nothing_to_draw`; the metrics row for that load error is dropped (the asset is measured again: no triangles). Every other row is kept as it was. Backed up before migrating |
 | **M36** | Duplicate groups the person kept (v2 P8 Task 8; §5 "Keep both"): `duplicate_dismissal(kind, member_key, dismissed_at)`, primary key `(kind, member_key)` — `member_key` is the group's asset ids, sorted. A new table; no row changes. Backed up before migrating |
@@ -1308,8 +1311,9 @@ are per-machine preferences, not catalog data.
 
 ## 14. Technical facets (extracted metrics)
 
-`asset.tri_count`, `width_px`/`height_px` and `duration_ms` — and since M35 `material_count`,
-`sample_rate_hz`, `channels` and `pixel_format` — are the **technical facets**: measured
+`asset.tri_count`, `width_px`/`height_px` and `duration_ms` — since M35 `material_count`,
+`sample_rate_hz`, `channels` and `pixel_format`, and since M39 `bone_count` and `color_space` — are
+the **technical facets**: measured
 properties of the file rather than anything a model or a user asserts. They back the ⚑ Filters
 Triangles chip, the inspector stat block, and the `tris:`/`duration:` structural filters of
 [`IDENTIFICATION-AND-SEARCH.md`](IDENTIFICATION-AND-SEARCH.md) §6.
@@ -1335,6 +1339,26 @@ Rules:
   lower case (`bc7_unorm_srgb`), `NULL` for a PSD; a model's `material_count` — the distinct
   materials its meshes use, `0` for none — from the parse that counts its triangles, kept beside
   the cached geometry (`<key>.mats`) so asking again parses nothing.
+- **`bone_count` (M39) is the bones that skin the model** — the distinct nodes its meshes' skins
+  bind: an FBX skin's clusters (`ufbx`, in the parse that counts its triangles), a glTF's
+  `skins[*].joints` (read off the file's own JSON, already in memory for that parse —
+  `three-d-asset` does not surface skins). `0`: not skinned. A bone of the skeleton that binds no
+  vertex is not counted. Kept beside the cached geometry as `<key>.bones`; a cache from before it
+  costs one parse, once. An OBJ has no skin: `0`. A file with no mesh (an animation clip) has no
+  count, like its materials.
+- **`color_space` (M39) is how Unity imports the picture**, `srgb` or `linear`, read from the
+  `.meta` Unity writes beside the file (`wall.png` → `wall.png.meta`) — **never from the pixels**:
+  a PNG's `sRGB` chunk or ICC profile says how it was authored, not how the engine samples it, and
+  one file is imported linear as a mask and sRGB as an albedo. The importer's block is scanned line
+  by line, at most the first 64 KiB of the `.meta` (`metrics::META_READ_MAX`; the import settings
+  come before a sprite sheet's list): `TextureImporter` or `IHVImageFormatImporter` only;
+  `textureType: 1` (a normal map) is linear — Unity offers no switch for it; otherwise
+  `sRGBTexture: 1` / `0`, and in a `.meta` older than that setting (Unity ≤ 5.4) `linearTexture:
+  1` is linear, `0` sRGB. `NULL` — unknown — with no `.meta`, another importer, or no setting. The
+  `.meta` is read, never written. **Only a file of its own has one:** an extracted or in-pack
+  asset has no `.meta` beside it (its `asset.meta` is inside the archive), so its colour space is
+  unknown. A `.meta` edited on its own does not re-measure the picture; it is read again when the
+  picture's bytes change.
 - **`metrics_version` says which facets an asset was measured for.** `set_measured` stamps the
   build's `METRICS_VERSION`. An asset behind it, with its flag clear, is in the **re-measure
   queue**: drained by the background lane only, after the metrics queue itself is empty, in the
@@ -1343,9 +1367,12 @@ Rules:
   applies to are listed, and only files on this machine: an asset still inside its package joins
   when the pack is extracted. A re-measure that fails is a `metrics` failure (§8.1) and keeps
   what was measured before.
-- **Not measured: `bones` and `color_space`** (ENGINE-API §3 draws them). Bones need a skin
-  read: `ufbx` exposes one for FBX in the parse above, `three-d-asset` exposes none for glTF, so
-  it would be right for one format and silent for the other. Colour space needs a per-format
-  reader — PNG `sRGB`/`gAMA`/`iCCP`, JPEG ICC, a DDS's format suffix; `image` hands back the ICC
-  bytes but not what they mean — and a decision on whether the file's tag or Unity's
-  `sRGBTexture` import setting is the answer.
+- **Each facet version names the media types it applies to** (`REMEASURE_MEDIA`): M35's
+  (version `1`) models, sounds and pictures; M39's (version `2`) models and pictures. An asset
+  behind a version is listed only when that version measures something for its media type — a
+  sound measured at `1` stays at `1` and is not read again. **What M39's catch-up costs:** one
+  model parse per model whose `<key>.bones` is not cached (every model measured before M39 — the
+  same parse the scan paid, milliseconds for a prop to seconds for a dense FBX), and for a picture
+  a header read plus at most 64 KiB of its `.meta`. In the background lane's slice, a batch of 32,
+  tested against the slice's deadline before every file, so it is incremental and resumes where it
+  stopped after a restart (the version is the bookmark).

@@ -265,9 +265,9 @@ pub struct MappingRun {
     pub rules_skipped: usize,
 }
 
-/// The measured facets M35 added (DATA-MODEL §14), kept apart from [`AssetMetrics`] because
-/// only an asset's own detail reads them — the library snapshot does not. Each is `None` until
-/// measured, when it does not apply to the media type, and when the file does not say.
+/// The measured facets M35 and M39 added (DATA-MODEL §14), kept apart from [`AssetMetrics`].
+/// Each is `None` until measured, when it does not apply to the media type, and when the file
+/// does not say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AssetFacts {
     /// Distinct materials a 3D model's meshes use.
@@ -279,12 +279,29 @@ pub struct AssetFacts {
     /// How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `rgba16`, `rgb32f`… — or, for a
     /// DDS, its own format name (`bc7_unorm_srgb`).
     pub pixel_format: Option<String>,
+    /// Distinct bones that skin a 3D model's meshes (`0`: not skinned). M39.
+    pub bone_count: Option<i64>,
+    /// How Unity samples a picture — `srgb` | `linear` — from the `.meta` beside its file; `None`
+    /// with no `.meta`, or one that does not say. Never read from the pixels. M39.
+    pub color_space: Option<String>,
 }
 
 /// The version of "measured" this build writes into `asset.metrics_version`. An asset measured
 /// under an older one is measured again, lazily, by the idle lane
-/// ([`Catalog::assets_needing_remeasure_within`]). Raise it when a facet is added.
-pub const METRICS_VERSION: i64 = 1;
+/// ([`Catalog::assets_needing_remeasure_within`]). Raise it when a facet is added, and say in
+/// [`REMEASURE_MEDIA`] which media types the new facet applies to.
+///
+/// `1`: M35's material count, sample rate, channels and pixel format. `2`: M39's bones and
+/// colour space.
+pub const METRICS_VERSION: i64 = 2;
+
+/// Per version, the media types a facet first measured at that version applies to — what the
+/// re-measure queue lists an asset measured under an older version for. A sound measured at `1`
+/// has nothing new at `2`, so it is not read again for it.
+const REMEASURE_MEDIA: &[(i64, &str)] = &[
+    (1, "'model_3d', 'audio', 'image', 'texture', 'sprite'"),
+    (2, "'model_3d', 'image', 'texture', 'sprite'"),
+];
 
 impl AssetMetrics {
     fn from_row(row: &rusqlite::Row, first: usize) -> rusqlite::Result<Self> {
@@ -532,11 +549,12 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (36, MIGRATION_36_DUPLICATE_DISMISSALS),
     (37, MIGRATION_37_NOTHING_TO_DRAW),
     (38, MIGRATION_38_EXACT_TAG_NAMESPACES),
+    (39, MIGRATION_39_BONES_AND_COLOR_SPACE),
 ];
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 38;
+pub const SCHEMA_VERSION: u32 = 39;
 
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
@@ -2695,6 +2713,19 @@ CREATE TABLE duplicate_dismissal (
     dismissed_at INTEGER NOT NULL,
     PRIMARY KEY (kind, member_key)
 ) WITHOUT ROWID;
+";
+
+/// M39 — two more measured facets (v2 P8; DATA-MODEL §14): a model's bones and a picture's
+/// colour space.
+///
+/// Columns only, like M35: no row changes, so opening a large catalog does not wait on a pass over
+/// it. Every row measured before keeps its `metrics_version` (`0` or `1`), which is now behind
+/// [`METRICS_VERSION`]; the idle lane's re-measure queue reads the models and pictures among them
+/// again, a batch at a time, after the metrics queue is empty — sounds have nothing new to measure
+/// and are not listed. `color_space` is `srgb` | `linear`, checked; `NULL` is unknown.
+const MIGRATION_39_BONES_AND_COLOR_SPACE: &str = "
+ALTER TABLE asset ADD COLUMN bone_count  INTEGER;
+ALTER TABLE asset ADD COLUMN color_space TEXT CHECK (color_space IN ('srgb', 'linear'));
 ";
 
 /// M35 — four more measured facets (v2 P8 Task 6; DATA-MODEL §14).
@@ -6229,7 +6260,8 @@ impl Catalog {
                 "UPDATE asset SET tri_count = ?2, width_px = ?3, height_px = ?4,
                                   duration_ms = ?5, material_count = ?6, sample_rate_hz = ?7,
                                   channels = ?8, pixel_format = ?9,
-                                  metrics_version = ?10, metrics_dirty = 0
+                                  metrics_version = ?10, metrics_dirty = 0,
+                                  bone_count = ?11, color_space = ?12
                  WHERE id = ?1",
                 params![
                     asset_id,
@@ -6241,7 +6273,9 @@ impl Catalog {
                     facts.sample_rate_hz,
                     facts.channels,
                     facts.pixel_format,
-                    METRICS_VERSION
+                    METRICS_VERSION,
+                    facts.bone_count,
+                    facts.color_space
                 ],
             )
             .map_err(|e| CoreError::Catalog(format!("set_metrics: {e}")))?;
@@ -6255,7 +6289,9 @@ impl Catalog {
     /// Apart from the metrics queue on purpose. That one is work owed: a kick runs it. This one
     /// is catching up after an upgrade, and only the idle lane drains it — pressing Identify
     /// must not spend its time re-reading a library that was already measured. Only the media
-    /// types a newer facet applies to are listed, and never an asset still inside its package:
+    /// types a newer facet applies to are listed ([`REMEASURE_MEDIA`]: a sound measured for M35
+    /// is not read again for M39's bones and colour space), and never an asset still inside its
+    /// package:
     /// pulling every payload out of every archive again to fill a stat is the cost review B3
     /// was about. Such an asset joins when its pack is extracted. A re-measure that fails is a
     /// `metrics` failure like any other, and leaves this queue the same way.
@@ -6264,11 +6300,18 @@ impl Catalog {
         limit: usize,
         scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
+        // Behind a version whose facets apply to its media type.
+        let behind = REMEASURE_MEDIA
+            .iter()
+            .map(|(version, media)| {
+                format!("(a.metrics_version < {version} AND mt.code IN ({media}))")
+            })
+            .collect::<Vec<_>>()
+            .join(" OR ");
         self.queue(
             StageKey::Metrics,
             &format!(
-                "a.metrics_dirty = 0 AND a.metrics_version < {METRICS_VERSION}
-                 AND mt.code IN ('model_3d', 'audio', 'image', 'texture', 'sprite')
+                "a.metrics_dirty = 0 AND ({behind})
                  AND (af.package_entry_id IS NULL OR af.workspace_rel IS NOT NULL)"
             ),
             &[],
@@ -6490,7 +6533,8 @@ impl Catalog {
                              THEN s.root_path || '/' || af.rel_path END,
                         af.workspace_rel,
                         a.tri_count, a.width_px, a.height_px, a.duration_ms, a.source_id,
-                        a.material_count, a.sample_rate_hz, a.channels, a.pixel_format
+                        a.material_count, a.sample_rate_hz, a.channels, a.pixel_format,
+                        a.bone_count, a.color_space
                  FROM asset a
                  JOIN media_type mt    ON mt.id = a.media_type_id
                  JOIN import_source s  ON s.id = a.source_id
@@ -6520,6 +6564,8 @@ impl Catalog {
                             sample_rate_hz: r.get(17)?,
                             channels: r.get(18)?,
                             pixel_format: r.get(19)?,
+                            bone_count: r.get(20)?,
+                            color_space: r.get(21)?,
                         },
                         tags: Vec::new(),
                         source_id: r.get(15)?,

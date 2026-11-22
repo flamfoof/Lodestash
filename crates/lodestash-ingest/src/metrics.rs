@@ -28,9 +28,10 @@ pub fn try_extract(
     try_measure(path, media_code, cache_dir).map(|(metrics, _)| metrics)
 }
 
-/// [`try_extract`] with the M35 facets (DATA-MODEL §14) — everything one look at the file gives:
-/// a model's material count from the parse that counts its triangles, a picture's pixel format
-/// from the header its dimensions come from. (A sound is measured where its decoder lives.)
+/// [`try_extract`] with the M35 and M39 facets (DATA-MODEL §14) — everything one look at the file
+/// gives: a model's material and bone counts from the parse that counts its triangles, a
+/// picture's pixel format from the header its dimensions come from and its colour space from the
+/// Unity `.meta` beside it. (A sound is measured where its decoder lives.)
 pub fn try_measure(
     path: &Path,
     media_code: &str,
@@ -48,16 +49,17 @@ pub fn try_measure(
                 other => other.map_err(|e| format!("the model could not be loaded: {e}"))?,
             };
             let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
-            // The parse above wrote the count beside the geometry it cached; a cache from before
-            // the count existed costs one more parse, once.
-            let materials = crate::mesh::material_count(path, cache_dir).ok();
+            // The parse above wrote the counts beside the geometry it cached; a cache from before
+            // a count existed costs one more parse, once.
+            let counts = crate::mesh::model_counts(path, cache_dir).ok();
             Ok((
                 AssetMetrics {
                     tri_count: (tris > 0).then_some(tris as i64),
                     ..Default::default()
                 },
                 AssetFacts {
-                    material_count: materials.map(|n| n as i64),
+                    material_count: counts.map(|c| c.materials as i64),
+                    bone_count: counts.map(|c| c.bones as i64),
                     ..Default::default()
                 },
             ))
@@ -73,11 +75,97 @@ pub fn try_measure(
                 },
                 AssetFacts {
                     pixel_format: pixel_format(path),
+                    color_space: color_space(path).map(|c| c.code().to_string()),
                     ..Default::default()
                 },
             ))
         }
         _ => Ok(Default::default()),
+    }
+}
+
+/// How Unity samples a texture: through the sRGB curve, or as linear data (a normal map, a mask).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorSpace {
+    Srgb,
+    Linear,
+}
+
+impl ColorSpace {
+    /// The stored and wire value: `srgb` | `linear`.
+    pub fn code(self) -> &'static str {
+        match self {
+            ColorSpace::Srgb => "srgb",
+            ColorSpace::Linear => "linear",
+        }
+    }
+}
+
+/// Most of a `.meta` this reads. The import settings are at the top of the file; what grows a
+/// texture's `.meta` past this is a sprite sheet's list of sprites, which comes after them. The
+/// same bound the package reader puts on an `asset.meta` (INGESTION §2).
+pub const META_READ_MAX: u64 = 64 * 1024;
+
+/// The colour space Unity imports the picture at `path` in — read from the `.meta` sidecar Unity
+/// writes beside it (`Rock.png` → `Rock.png.meta`), never from the pixels: a PNG's own `sRGB`
+/// chunk or ICC profile says how it was authored, not how the engine samples it, and the same
+/// file is imported linear as a mask and sRGB as an albedo. `None` when there is no sidecar (a
+/// folder that is not a Unity project, an extracted or in-pack asset) or it does not say.
+///
+/// Read-only and bounded ([`META_READ_MAX`]); the sidecar is never written.
+pub fn color_space(path: &Path) -> Option<ColorSpace> {
+    use std::io::Read;
+    let file = std::fs::File::open(crate::deps::meta_sidecar(path)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(META_READ_MAX).read_to_end(&mut bytes).ok()?;
+    meta_color_space(&String::from_utf8_lossy(&bytes))
+}
+
+/// [`color_space`] from a `.meta`'s text. A line scan of the importer's block, not a YAML parse:
+/// the text may be cut at [`META_READ_MAX`], and Unity writes one setting per line.
+///
+/// - Only a picture importer's settings count: `TextureImporter`, or `IHVImageFormatImporter`
+///   (a DDS, a KTX). Any other importer, or none, is `None`.
+/// - `textureType: 1` — a normal map — is linear: Unity imports a normal map without the sRGB
+///   curve and does not offer the switch.
+/// - Otherwise `sRGBTexture: 1` is sRGB and `0` linear. A `.meta` older than that setting (Unity
+///   5.4 and before) says `linearTexture: 1` for linear, `0` for sRGB; when both are there,
+///   `sRGBTexture` is the one Unity reads.
+pub fn meta_color_space(text: &str) -> Option<ColorSpace> {
+    let mut in_importer = false;
+    let mut texture_type: Option<i64> = None;
+    let mut srgb: Option<i64> = None;
+    let mut linear: Option<i64> = None;
+    for line in text.lines() {
+        let top_level = !line.starts_with([' ', '\t', '-']) && !line.trim().is_empty();
+        if top_level {
+            let key = line.split(':').next().unwrap_or("").trim();
+            in_importer = matches!(key, "TextureImporter" | "IHVImageFormatImporter");
+            continue;
+        }
+        if !in_importer {
+            continue;
+        }
+        let Some((key, value)) = line.trim().split_once(':') else {
+            continue;
+        };
+        let value = value.trim().parse::<i64>().ok();
+        match key.trim() {
+            "textureType" => texture_type = texture_type.or(value),
+            "sRGBTexture" => srgb = srgb.or(value),
+            "linearTexture" => linear = linear.or(value),
+            _ => {}
+        }
+    }
+    if texture_type == Some(1) {
+        return Some(ColorSpace::Linear);
+    }
+    match (srgb, linear) {
+        (Some(1), _) => Some(ColorSpace::Srgb),
+        (Some(0), _) => Some(ColorSpace::Linear),
+        (None, Some(1)) => Some(ColorSpace::Linear),
+        (None, Some(0)) => Some(ColorSpace::Srgb),
+        _ => None,
     }
 }
 
@@ -311,6 +399,183 @@ mod tests {
             Some(0),
             "no material is none, not unknown"
         );
+    }
+
+    /// One triangle skinned by two clusters (Hips, Spine) of a three-bone skeleton — Head binds
+    /// nothing. ASCII FBX 7.4, which `ufbx` reads like the binary form.
+    const SKINNED_FBX: &str = r#"; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+}
+Objects:  {
+	Geometry: 100, "Geometry::Body", "Mesh" {
+		Vertices: *9 {
+			a: 0,0,0,1,0,0,0,1,0
+		}
+		PolygonVertexIndex: *3 {
+			a: 0,1,-3
+		}
+		GeometryVersion: 124
+	}
+	Model: 200, "Model::Body", "Mesh" {
+		Version: 232
+	}
+	Model: 300, "Model::Hips", "LimbNode" {
+		Version: 232
+	}
+	Model: 301, "Model::Spine", "LimbNode" {
+		Version: 232
+	}
+	Model: 302, "Model::Head", "LimbNode" {
+		Version: 232
+	}
+	Deformer: 400, "Deformer::Skin", "Skin" {
+		Version: 101
+	}
+	Deformer: 401, "SubDeformer::Hips", "Cluster" {
+		Version: 100
+		Indexes: *2 {
+			a: 0,1
+		}
+		Weights: *2 {
+			a: 1,1
+		}
+	}
+	Deformer: 402, "SubDeformer::Spine", "Cluster" {
+		Version: 100
+		Indexes: *1 {
+			a: 2
+		}
+		Weights: *1 {
+			a: 1
+		}
+	}
+}
+Connections:  {
+	C: "OO",200,0
+	C: "OO",100,200
+	C: "OO",300,0
+	C: "OO",301,300
+	C: "OO",302,301
+	C: "OO",400,100
+	C: "OO",401,400
+	C: "OO",402,400
+	C: "OO",300,401
+	C: "OO",301,402
+}
+"#;
+
+    /// M39: a skinned model's bones are the nodes its skin binds, counted in the parse that counts
+    /// its triangles and kept beside the cached geometry like its materials; a model with no skin
+    /// has `0`, and a picture none at all.
+    #[test]
+    fn a_skinned_model_says_its_bones() {
+        let dir = tempfile::tempdir().unwrap();
+        let fbx = dir.path().join("rig.fbx");
+        std::fs::write(&fbx, SKINNED_FBX).unwrap();
+        let cache = dir.path().join("cache");
+        let (m, f) = try_measure(&fbx, "model_3d", Some(&cache)).unwrap();
+        assert_eq!(m.tri_count, Some(1));
+        assert_eq!(f.bone_count, Some(2), "Hips and Spine bind; Head does not");
+
+        // Kept: asked again with the file gone, it still answers, from the kept count.
+        let kept: Vec<String> = std::fs::read_dir(cache.join("mesh"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".bones"))
+            .collect();
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        let counts = crate::mesh::model_counts(&fbx, Some(&cache)).unwrap();
+        assert_eq!((counts.bones, counts.materials), (2, 0));
+
+        // A cache written before bones were counted (`.mats` only) parses once more, then keeps both.
+        std::fs::remove_file(cache.join("mesh").join(&kept[0])).unwrap();
+        assert_eq!(
+            crate::mesh::model_counts(&fbx, Some(&cache)).unwrap().bones,
+            2
+        );
+        assert!(cache.join("mesh").join(&kept[0]).exists());
+
+        let plain = dir.path().join("plain.obj");
+        std::fs::write(&plain, "v 0 0 0\nv 1 0 0\nv 1 1 0\nf 1 2 3\n").unwrap();
+        let (_, f) = try_measure(&plain, "model_3d", None).unwrap();
+        assert_eq!(f.bone_count, Some(0), "not skinned is none, not unknown");
+
+        let png = dir.path().join("p.png");
+        image::RgbImage::from_pixel(2, 2, Rgb([1, 2, 3]))
+            .save(&png)
+            .unwrap();
+        let (_, f) = try_measure(&png, "texture", None).unwrap();
+        assert_eq!(f.bone_count, None, "a picture has no bones");
+    }
+
+    /// The colour space is the `.meta`'s, never the pixels': a picture with no sidecar is unknown,
+    /// and the sidecar's importer settings are what decide — read, never written.
+    #[test]
+    fn a_pictures_color_space_is_its_meta_import_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("albedo.png");
+        image::RgbImage::from_pixel(2, 2, Rgb([200, 100, 50]))
+            .save(&png)
+            .unwrap();
+        let (_, f) = try_measure(&png, "texture", None).unwrap();
+        assert_eq!(f.color_space, None, "no .meta: unknown, not guessed");
+
+        let meta = dir.path().join("albedo.png.meta");
+        let modern = "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n\
+                      TextureImporter:\n  internalIDToNameTable: []\n  serializedVersion: 12\n  \
+                      mipmaps:\n    mipMapMode: 0\n    enableMipMap: 1\n    sRGBTexture: 0\n    \
+                      linearTexture: 0\n  textureType: 0\n";
+        std::fs::write(&meta, modern).unwrap();
+        let before = std::fs::read(&meta).unwrap();
+        let (_, f) = try_measure(&png, "image", None).unwrap();
+        assert_eq!(f.color_space.as_deref(), Some("linear"));
+        assert_eq!(
+            std::fs::read(&meta).unwrap(),
+            before,
+            "the .meta is never written"
+        );
+
+        std::fs::write(&meta, modern.replace("sRGBTexture: 0", "sRGBTexture: 1")).unwrap();
+        assert_eq!(color_space(&png), Some(ColorSpace::Srgb));
+        // A normal map is linear whatever the switch says: Unity does not offer it.
+        let normal = modern
+            .replace("sRGBTexture: 0", "sRGBTexture: 1")
+            .replace("textureType: 0", "textureType: 1");
+        assert_eq!(meta_color_space(&normal), Some(ColorSpace::Linear));
+        // Before Unity 5.5: `linearTexture` alone.
+        let old =
+            "fileFormatVersion: 2\nguid: x\nTextureImporter:\n  mipmaps:\n    linearTexture: 1\n";
+        assert_eq!(meta_color_space(old), Some(ColorSpace::Linear));
+        assert_eq!(
+            meta_color_space(&old.replace("linearTexture: 1", "linearTexture: 0")),
+            Some(ColorSpace::Srgb)
+        );
+        // A DDS's importer says it the same way.
+        assert_eq!(
+            meta_color_space("guid: x\nIHVImageFormatImporter:\n  sRGBTexture: 1\n"),
+            Some(ColorSpace::Srgb)
+        );
+        // Another importer's setting of the same name, or no setting, is not an answer.
+        assert_eq!(
+            meta_color_space("guid: x\nDefaultImporter:\n  sRGBTexture: 1\n"),
+            None
+        );
+        assert_eq!(
+            meta_color_space("guid: x\nTextureImporter:\n  mipmaps:\n"),
+            None
+        );
+        assert_eq!(meta_color_space("not yaml at all \u{0} \u{1}"), None);
+
+        // Bounded: a setting past META_READ_MAX is not read (a huge sprite list ahead of it).
+        let padded = format!(
+            "guid: x\nTextureImporter:\n  spriteSheet:\n{}  mipmaps:\n    sRGBTexture: 1\n",
+            "    - name: s\n".repeat((META_READ_MAX as usize) / 12 + 1)
+        );
+        std::fs::write(&meta, padded).unwrap();
+        assert_eq!(color_space(&png), None);
     }
 
     #[test]

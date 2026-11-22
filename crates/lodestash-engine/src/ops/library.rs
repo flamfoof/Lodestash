@@ -302,6 +302,8 @@ impl Engine {
                 sample_rate_hz: row.facts.sample_rate_hz,
                 channels: row.facts.channels,
                 pixel_format: row.facts.pixel_format.clone(),
+                bones: row.facts.bone_count,
+                color_space: row.facts.color_space.clone(),
             },
             favorite: item.is_some_and(|d| d.favorite),
             staged,

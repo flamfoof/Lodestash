@@ -1,6 +1,6 @@
-//! The four facets M35 added (v2 P8 Task 6; DATA-MODEL §14): measured where the file is already
-//! open, and — for an asset measured before they existed — measured again by the idle lane, and
-//! only by it. Real small files, the real writer, results read back through a read-only
+//! The facets M35 and M39 added (v2 P8 Task 6; DATA-MODEL §14): measured where the file is
+//! already open, and — for an asset measured before they existed — measured again by the idle
+//! lane, and only by it. Real small files, the real writer, results read back through a read-only
 //! connection.
 
 use std::path::{Path, PathBuf};
@@ -19,6 +19,10 @@ const FILES: [(&str, &str); 3] = [
     ("crate.obj", "model_3d"),
 ];
 
+/// `wall.png`'s Unity `.meta`: imported linear (a mask, say), whatever its pixels are.
+const WALL_META: &str = "fileFormatVersion: 2\nguid: 5f1e2d3c4b5a69788796a5b4c3d2e1f0\n\
+                         TextureImporter:\n  mipmaps:\n    sRGBTexture: 0\n  textureType: 0\n";
+
 /// A library of three real files, catalogued before the engine starts. `seed` runs on the
 /// catalog with their ids, in [`FILES`]' order.
 fn start(root: &Path, seed: impl FnOnce(&Catalog, &[i64])) -> (Engine, EngineConfig, Vec<i64>) {
@@ -33,6 +37,8 @@ fn start(root: &Path, seed: impl FnOnce(&Catalog, &[i64])) -> (Engine, EngineCon
     std::fs::create_dir_all(&lib).expect("lib");
     write_wav(&lib.join("clip.wav"));
     write_png(&lib.join("wall.png"));
+    // The picture is in a Unity project: its import settings say how it is sampled.
+    std::fs::write(lib.join("wall.png.meta"), WALL_META).expect("meta");
     write_obj(&lib.join("crate.obj"));
     let ids = {
         let mut cat = Catalog::open(&cfg.catalog).expect("catalog");
@@ -89,10 +95,12 @@ fn measured() -> Vec<AssetFacts> {
         },
         AssetFacts {
             pixel_format: Some("rgba8".into()),
+            color_space: Some("linear".into()),
             ..Default::default()
         },
         AssetFacts {
             material_count: Some(0),
+            bone_count: Some(0),
             ..Default::default()
         },
     ]
@@ -162,6 +170,49 @@ fn an_asset_measured_by_an_older_build_is_remeasured_by_the_idle_lane_and_not_by
             .expect("count")
     };
     assert_eq!(behind(&cfg), 0);
+}
+
+/// M39: an asset an M35 build measured is behind again — the model and the picture are read once
+/// more, by the idle lane, for their bones and colour space; the sound has nothing new and is not.
+/// The `.meta` it read is left as it was.
+#[test]
+fn an_asset_measured_for_m35_is_remeasured_for_bones_and_color_space_but_a_sound_is_not() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, cfg, ids) = start(dir.path(), |_, _| {});
+    engine.writer().run(Op::IdleTurn).expect("measured");
+    // As an M35 build left them: its four facets, M39's two unknown, version 1.
+    let raw = rusqlite::Connection::open(&cfg.catalog).expect("raw");
+    raw.execute(
+        "UPDATE asset SET bone_count = NULL, color_space = NULL, metrics_version = 1",
+        [],
+    )
+    .expect("as an M35 build measured");
+    let meta = dir.path().join("lib").join("wall.png.meta");
+    let meta_before = std::fs::read(&meta).expect("meta");
+
+    engine.writer().run(Op::IdentifyAll).expect("a kick");
+    assert_eq!(
+        facts(&cfg, &ids[1..])[0].color_space,
+        None,
+        "a kick re-measured"
+    );
+
+    engine.writer().run(Op::IdleTurn).expect("an idle turn");
+    assert_eq!(facts(&cfg, &ids), measured());
+    let version = |id: i64| -> i64 {
+        raw.query_row(
+            "SELECT metrics_version FROM asset WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .expect("version")
+    };
+    assert_eq!(
+        ids.iter().map(|id| version(*id)).collect::<Vec<_>>(),
+        [1, 2, 2],
+        "the sound was not read again"
+    );
+    assert_eq!(std::fs::read(&meta).expect("meta"), meta_before);
 }
 
 /// A re-measure that cannot read its file is a `metrics` failure like any other: recorded, what

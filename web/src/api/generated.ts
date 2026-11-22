@@ -175,8 +175,15 @@ export interface AssetPage {
 
 /** Modality-specific metrics. A field that is absent is "not known yet". */
 export interface AssetStats {
+  /** Distinct bones that skin a 3D model's meshes (`0`: not skinned). */
+  bones?: number;
   /** A sound's channels: 1 mono, 2 stereo… */
   channels?: number;
+  /**
+   * How Unity samples a picture: `srgb` | `linear` — from the Unity `.meta` beside its file,
+   * never from the pixels; absent where there is no `.meta` or it does not say.
+   */
+  color_space?: string;
   duration_s?: number | null;
   height?: number | null;
   /** Distinct materials a 3D model's meshes use (`0`: none). */

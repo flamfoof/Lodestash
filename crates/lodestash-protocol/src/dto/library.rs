@@ -70,6 +70,16 @@ pub struct AssetStats {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub pixel_format: Option<String>,
+    // M39's two, absent or a value like the four above.
+    /// Distinct bones that skin a 3D model's meshes (`0`: not skinned).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "i64")]
+    pub bones: Option<i64>,
+    /// How Unity samples a picture: `srgb` | `linear` — from the Unity `.meta` beside its file,
+    /// never from the pixels; absent where there is no `.meta` or it does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    pub color_space: Option<String>,
 }
 
 /// Where an asset was imported (DATA-MODEL §9).

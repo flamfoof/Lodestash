@@ -2510,10 +2510,19 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "bones": {
+                "description": "Distinct bones that skin a 3D model's meshes (`0`: not skinned).",
+                "format": "int64",
+                "type": "integer"
+              },
               "channels": {
                 "description": "A sound's channels: 1 mono, 2 stereo…",
                 "format": "int64",
                 "type": "integer"
+              },
+              "color_space": {
+                "description": "How Unity samples a picture: `srgb` | `linear` — from the Unity `.meta` beside its file,\nnever from the pixels; absent where there is no `.meta` or it does not say.",
+                "type": "string"
               },
               "duration_s": {
                 "format": "double",
@@ -3057,10 +3066,19 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "bones": {
+                "description": "Distinct bones that skin a 3D model's meshes (`0`: not skinned).",
+                "format": "int64",
+                "type": "integer"
+              },
               "channels": {
                 "description": "A sound's channels: 1 mono, 2 stereo…",
                 "format": "int64",
                 "type": "integer"
+              },
+              "color_space": {
+                "description": "How Unity samples a picture: `srgb` | `linear` — from the Unity `.meta` beside its file,\nnever from the pixels; absent where there is no `.meta` or it does not say.",
+                "type": "string"
               },
               "duration_s": {
                 "format": "double",
@@ -3489,10 +3507,19 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "bones": {
+                "description": "Distinct bones that skin a 3D model's meshes (`0`: not skinned).",
+                "format": "int64",
+                "type": "integer"
+              },
               "channels": {
                 "description": "A sound's channels: 1 mono, 2 stereo…",
                 "format": "int64",
                 "type": "integer"
+              },
+              "color_space": {
+                "description": "How Unity samples a picture: `srgb` | `linear` — from the Unity `.meta` beside its file,\nnever from the pixels; absent where there is no `.meta` or it does not say.",
+                "type": "string"
               },
               "duration_s": {
                 "format": "double",
@@ -7482,10 +7509,19 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "bones": {
+                "description": "Distinct bones that skin a 3D model's meshes (`0`: not skinned).",
+                "format": "int64",
+                "type": "integer"
+              },
               "channels": {
                 "description": "A sound's channels: 1 mono, 2 stereo…",
                 "format": "int64",
                 "type": "integer"
+              },
+              "color_space": {
+                "description": "How Unity samples a picture: `srgb` | `linear` — from the Unity `.meta` beside its file,\nnever from the pixels; absent where there is no `.meta` or it does not say.",
+                "type": "string"
               },
               "duration_s": {
                 "format": "double",
@@ -7980,10 +8016,19 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "bones": {
+                "description": "Distinct bones that skin a 3D model's meshes (`0`: not skinned).",
+                "format": "int64",
+                "type": "integer"
+              },
               "channels": {
                 "description": "A sound's channels: 1 mono, 2 stereo…",
                 "format": "int64",
                 "type": "integer"
+              },
+              "color_space": {
+                "description": "How Unity samples a picture: `srgb` | `linear` — from the Unity `.meta` beside its file,\nnever from the pixels; absent where there is no `.meta` or it does not say.",
+                "type": "string"
               },
               "duration_s": {
                 "format": "double",
@@ -9523,10 +9568,19 @@
           "AssetStats": {
             "description": "Modality-specific metrics. A field that is absent is \"not known yet\".",
             "properties": {
+              "bones": {
+                "description": "Distinct bones that skin a 3D model's meshes (`0`: not skinned).",
+                "format": "int64",
+                "type": "integer"
+              },
               "channels": {
                 "description": "A sound's channels: 1 mono, 2 stereo…",
                 "format": "int64",
                 "type": "integer"
+              },
+              "color_space": {
+                "description": "How Unity samples a picture: `srgb` | `linear` — from the Unity `.meta` beside its file,\nnever from the pixels; absent where there is no `.meta` or it does not say.",
+                "type": "string"
               },
               "duration_s": {
                 "format": "double",
