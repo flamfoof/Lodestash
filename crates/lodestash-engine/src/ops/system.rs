@@ -19,7 +19,7 @@ fn read_err(e: crate::engine::ReadError) -> ApiError {
 
 impl Engine {
     /// Is this the person's own profile — the app's own config, under no override?
-    fn own_profile(&self) -> bool {
+    pub(crate) fn own_profile(&self) -> bool {
         self.config().os_keychain && !models::profile_overridden()
     }
 

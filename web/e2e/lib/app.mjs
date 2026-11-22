@@ -1051,6 +1051,8 @@ export async function runApp({ ROOT, WEB }) {
 
   await behaviour("the failed filter: ⚑ APPRAISAL's chip lists what query_assets?failed=true answers, the bar shows it, and its ✕ brings the 19 back", async () => {
     const answer = await api("GET", "/v1/library/assets?failed=true&limit=500");
+    // The fixture records a failed stage (SM_Asset_0117's visual_embed): an empty answer would pass silently.
+    if (answer.total < 1) throw new Error("query_assets?failed=true answers nothing — the fixture's failed stage is missing");
     await page.locator(q("library.filters")).click();
     await page.locator(q("filters")).getByRole("group", { name: "Appraisal" }).getByRole("button").click();
     const want = `${answer.total} ${answer.total === 1 ? "asset" : "assets"}`;

@@ -54,6 +54,15 @@ pub struct BatchesArgs {
     pub limit: Option<usize>,
 }
 
+/// `recent_imports` input: [`BatchesArgs`] and a project to keep to.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImportBatchesArgs {
+    /// How many runs, newest first (default 4, maximum 50).
+    pub limit: Option<usize>,
+    /// Only this project's runs (the limit then counts them alone); omit for every project's.
+    pub project_id: Option<i64>,
+}
+
 /// One import run into a project.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ImportBatch {

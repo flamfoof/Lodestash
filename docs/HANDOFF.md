@@ -48,7 +48,7 @@ All of it on branch `rewrite/v2`, **not merged to `main` and never pushed** (own
   `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`, `LODESTASH_WEB_DIST` and `LODESTASH_MODELS_DIR`
   overrides and what each changes: the desktop README's "Not your real library". Two more that
   are not the app's own: `LODESTASH_NO_PREVIEW_DRAIN=1` switches off the background lane and the
-  source watch (`crates/lodestash-engine/src/writer/mod.rs:1310`; the fixture catalog sets it), and
+  source watch (`crates/lodestash-engine/src/writer/mod.rs:1312`; the fixture catalog sets it), and
   `LODESTASH_APP` names the binary `lodestash-mcp` launches
   ([`crates/lodestash-mcp/README.md`](../crates/lodestash-mcp/README.md), which also has the host
   registration commands).
@@ -83,7 +83,10 @@ confirm its claim against the code (CLAUDE.md rule 9).
   ([Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md), item 5); Onboarding (UI-SPEC §1);
   the Library's Folders view, list virtualisation, the 3D orbit viewport, relink, similar and
   compare; the collection picker and tag editor (`gaps.ts`). What the engine still owes those
-  screens: [P7 API gaps](superpowers/plans/2026-11-21-v2-p7-api-gaps.md).
+  screens: [P7 API gaps](superpowers/plans/2026-11-21-v2-p7-api-gaps.md) and
+  [P7 API gaps 2](superpowers/plans/2026-11-21-v2-p7-api-gaps-2.md) (the Connect wizard's reads,
+  `register_project` in one write, `recent_imports` by project — built; the web does not use them
+  yet).
 - **P8:** the SQL-backed read model, MCP streamable HTTP, the `bones` and `color_space` facets
   ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8").
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are not

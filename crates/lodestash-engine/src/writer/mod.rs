@@ -1,9 +1,10 @@
 //! The catalog write path: **one dedicated writer thread**, fed by a channel.
 //!
-//! `ARCHITECTURE.md` §5 is explicit — "all writes funnel through one dedicated writer (a
-//! thread/actor owning the connection, fed by a channel); reads use short-lived per-task
-//! connections". This is that thread, owned by the engine (v2 spec §4.1, ADR-0021): it opens —
-//! and migrates — the catalog, and nothing else in the process opens it for writing.
+//! `ARCHITECTURE.md` §5: "all writes funnel through one dedicated writer (a thread owning the
+//! connection, fed by a channel)" (ADR-0002). This is that thread, owned by the engine (v2 spec
+//! §4.1, ADR-0021): it opens — and migrates — the catalog, and nothing else in the process opens
+//! it for writing. Reads use two long-lived read-only connections opened once the engine is
+//! `ready` — the operations' (`Engine::with_reader`) and the read model's.
 //!
 //! Callers send an [`Op`] through a [`WriterHandle`] and block on its reply. The inbox is bounded
 //! and the wait is too ([`INBOX_CAPACITY`], [`REPLY_TIMEOUT`]): a writer that cannot keep up
@@ -348,6 +349,9 @@ pub enum Op {
         project_path: String,
         unity_version: Option<String>,
         pipeline: Option<String>,
+        /// `None` leaves the stored colour / subfolder, `""` clears it (as `SetProjectPrefs`).
+        color: Option<String>,
+        dest_subfolder: Option<String>,
     },
     /// Durable import records for an acked request (ENGINE-API §5.3); `changed` counts the rows
     /// recorded, not the ones the dup-guard caught.
@@ -2486,8 +2490,16 @@ fn run(
             project_path,
             unity_version,
             pipeline,
+            color,
+            dest_subfolder,
         } => catalog
-            .register_project(&project_path, unity_version.as_deref(), pipeline.as_deref())
+            .register_project_with(
+                &project_path,
+                unity_version.as_deref(),
+                pipeline.as_deref(),
+                color.as_deref(),
+                dest_subfolder.as_deref(),
+            )
             .map(|_| WriteResult {
                 changed: 1,
                 ..Default::default()

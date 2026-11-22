@@ -130,12 +130,20 @@ impl Engine {
                 "",
             ));
         }
+        // A bad colour or destination is the caller's mistake, said before anything is written.
+        lodestash_core::catalog::check_project_prefs(
+            req.color.as_deref(),
+            req.dest_subfolder.as_deref(),
+        )
+        .map_err(|e| super::invalid(e.to_string()))?;
         self.write_as(
             caller,
             Op::RegisterProject {
                 project_path: req.project_path.clone(),
                 unity_version: req.unity_version.clone(),
                 pipeline: req.pipeline.clone(),
+                color: req.color.clone(),
+                dest_subfolder: req.dest_subfolder.clone(),
             },
             ("job_failed", "The project could not be registered."),
         )?;

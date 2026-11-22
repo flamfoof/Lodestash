@@ -295,10 +295,17 @@ impl Engine {
         )
     }
 
-    /// `recent_imports`.
-    pub(crate) fn recent_imports(&self, limit: Option<usize>) -> Result<ImportBatches, ApiError> {
+    /// `recent_imports` — every project's runs, or one project's when `project_id` names it.
+    pub(crate) fn import_runs(
+        &self,
+        limit: Option<usize>,
+        project_id: Option<i64>,
+    ) -> Result<ImportBatches, ApiError> {
         let limit = limit.unwrap_or(4).clamp(1, 50);
-        let rows = self.with_reader(|cat| cat.recent_import_batches(limit).map_err(core_err))?;
+        let rows = self.with_reader(|cat| {
+            cat.recent_import_batches(limit, project_id)
+                .map_err(core_err)
+        })?;
         Ok(ImportBatches {
             batches: rows
                 .into_iter()
@@ -344,7 +351,7 @@ impl Engine {
         }
         let known = self.with_reader(|cat| {
             Ok(if import {
-                cat.recent_import_batches(usize::MAX >> 1)
+                cat.recent_import_batches(usize::MAX >> 1, None)
                     .map_err(core_err)?
                     .iter()
                     .any(|b| b.batch_id == batch_id)

@@ -162,7 +162,7 @@ reads! {
     fn import_states(&self) -> Result<HashMap<i64, ImportState>>;
     fn count_needing_tags(&self) -> Result<i64>;
     fn recent_export_batches(&self, limit: usize) -> Result<Vec<ExportBatch>>;
-    fn recent_import_batches(&self, limit: usize) -> Result<Vec<ImportBatch>>;
+    fn recent_import_batches(&self, limit: usize, project_id: Option<i64>) -> Result<Vec<ImportBatch>>;
     fn relink_preview(&self, source_id: i64, new_root: &Path) -> Result<RelinkPreview>;
     fn retarget_match(&self, package_id: i64, candidate_guids: &[String]) -> Result<(usize, usize)>;
     fn list_vocabulary(&self) -> Result<Vec<VocabTrait>>;
