@@ -225,7 +225,10 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 > served file's stamp (path, length, mtime) and `If-None-Match` naming it is `304`. Every answer
 > carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` with `sandbox`, so an
 > asset's SVG or HTML opened as a page cannot run as this origin. An agent passes the byte-release
-> gate on each (`403 bytes_not_released` without `mcp_bytes_enabled`); the person does not. The
+> gate on each (`403 bytes_not_released` without `mcp_bytes_enabled`); the person does not. A
+> **Removed** asset (the Trash, ADR-0027) is no longer listed, so to an agent with bytes released
+> every byte route answers it `404 not_found`, as for an id that never existed; the person's
+> Trash still draws it (`thumb`, `mesh`, `slottex`). The
 > four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
 | `list_tags` | `GET /v1/tags?prefix=` | typed: `{tags: [{namespace, value, count}]}` — live-asset counts, most used first; `limit` (default 500) |
 | `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
@@ -1186,7 +1189,8 @@ not rolled back when a later review batch fails; report the completed and failed
 **Bytes are their own permission** (v1 plan S10, [ADR-0020](decisions/ADR-0020-egress-is-a-parsed-endpoint-and-a-per-modality-consent.md)). `GET /v1/assets/{id}/preview`
 and `GET /v1/assets/{id}/file` — and MCP's `get_asset_preview` — serve bytes only when the user has
 switched on `mcp_bytes_enabled`; otherwise they answer `403 bytes_not_released` (the MCP tool returns
-its metadata and links with the image withheld). Metadata access never implied permission to upload
+its metadata and links with the image withheld). A Removed asset's bytes are not an agent's at all:
+every byte route answers it `404 not_found` (§2's byte-route note). Metadata access never implied permission to upload
 files, and a local stdio transport says where the client program runs, not where its model does.
 
 Reuse configured models, privacy/budget controls and app-owned job/cancel handling. The final report
