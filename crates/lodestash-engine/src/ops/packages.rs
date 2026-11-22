@@ -21,6 +21,65 @@ use crate::Engine;
 /// What one discovery of a folder found: each pack as the dialog lists it, with its locators.
 pub(crate) type Discovery = Vec<(DiscoveredPackage, Vec<PackageEntryRecord>)>;
 
+/// `package_entries`' page when the request names none, and the most it may ask for. A pack of
+/// more entries is paged (`offset` / `next_offset`) or narrowed to a folder from `folders`.
+const ENTRIES_PAGE: usize = 500;
+const ENTRIES_PAGE_MAX: usize = 5000;
+
+/// The largest archive entry `package_entry_preview` reads (32 MiB) — this build's bound, checked
+/// against the size the archive declares before the archive is opened.
+const ENTRY_PREVIEW_MAX_BYTES: u64 = 32 * 1024 * 1024;
+/// The preview's longest side, in pixels.
+const ENTRY_PREVIEW_PX: u32 = 512;
+
+/// The folders holding `paths` (manifest pathnames, `/`-separated) at or under `under` (all
+/// when `None`), in path order, with how many entries are directly in each and at or under it.
+/// One pass over the paths; nothing here is quadratic in a pack's size.
+pub(crate) fn entry_folders(paths: &[String], under: Option<&str>) -> Vec<PackDirNode> {
+    use std::collections::{BTreeMap, HashSet};
+    let under = under
+        .map(|f| f.trim().trim_end_matches('/'))
+        .filter(|f| !f.is_empty());
+    let keep = |dir: &str| match under {
+        None => true,
+        Some(u) => dir == u || dir.strip_prefix(u).is_some_and(|r| r.starts_with('/')),
+    };
+    // folder -> (direct, recursive)
+    let mut counts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for path in paths {
+        let Some((parent, _)) = path.rsplit_once('/') else {
+            continue; // an entry at the archive's root is in no folder
+        };
+        if parent.is_empty() {
+            continue;
+        }
+        for (i, _) in parent.match_indices('/').chain([(parent.len(), "")]) {
+            let dir = &parent[..i];
+            if !dir.is_empty() && keep(dir) {
+                counts.entry(dir).or_default().1 += 1;
+            }
+        }
+        if keep(parent) {
+            counts.entry(parent).or_default().0 += 1;
+        }
+    }
+    let parents: HashSet<&str> = counts
+        .keys()
+        .filter_map(|d| d.rsplit_once('/').map(|(p, _)| p))
+        .collect();
+    counts
+        .into_iter()
+        .map(|(path, (direct, recursive))| PackDirNode {
+            path: path.to_string(),
+            name: path.rsplit('/').next().unwrap_or(path).to_string(),
+            depth: path.matches('/').count() + 1,
+            direct,
+            recursive,
+            has_children: parents.contains(path),
+        })
+        .collect()
+}
+
 fn read_err(e: crate::engine::ReadError) -> ApiError {
     ApiError::new(codes::UNAVAILABLE, e.to_string())
 }
@@ -305,27 +364,175 @@ impl Engine {
         job_status(&handles.job)
     }
 
-    /// `package_entries` — the pack's recorded entries, by folder (UI-SPEC §0.2's pack browser).
+    /// `package_entries` — the pack's recorded entries, by folder (UI-SPEC §0.2's pack browser):
+    /// one page of them, and on the first page the folders they are in, with counts.
     pub(crate) fn package_entries(&self, args: PackEntriesArgs) -> Result<PackEntries, ApiError> {
         self.package_name(args.package_id)?;
-        let limit = args.limit.unwrap_or(500).clamp(1, 5000);
-        let (rows, total) = self.with_reader(|cat| {
-            cat.package_entry_rows(args.package_id, args.folder.as_deref(), limit)
-                .map_err(core_err)
+        let limit = args
+            .limit
+            .unwrap_or(ENTRIES_PAGE)
+            .clamp(1, ENTRIES_PAGE_MAX);
+        let offset = args.offset.unwrap_or(0);
+        let folder = args.folder.as_deref();
+        let (rows, total, paths) = self.with_reader(|cat| {
+            let (rows, total) = cat
+                .package_entry_rows(args.package_id, folder, offset, limit)
+                .map_err(core_err)?;
+            let paths = if offset == 0 {
+                cat.package_entry_pathnames(args.package_id, folder)
+                    .map_err(core_err)?
+            } else {
+                Vec::new()
+            };
+            Ok((rows, total, paths))
         })?;
+        let shown = offset.saturating_add(rows.len());
         Ok(PackEntries {
             package_id: args.package_id,
             entries: rows
                 .into_iter()
-                .map(|r| PackEntry {
-                    guid: r.guid,
-                    pathname: r.pathname,
-                    size_bytes: r.size_bytes,
-                    asset_id: r.asset_id,
-                    extracted: r.extracted,
+                .map(|r| {
+                    // The asset's own type, else what a scan would make of the name.
+                    let media_type = r.media_type.or_else(|| {
+                        r.pathname.as_deref().and_then(|p| {
+                            lodestash_ingest::detect::by_extension(Path::new(p))
+                                .map(|m| m.code().to_string())
+                        })
+                    });
+                    PackEntry {
+                        guid: r.guid,
+                        pathname: r.pathname,
+                        size_bytes: r.size_bytes,
+                        asset_id: r.asset_id,
+                        extracted: r.extracted,
+                        media_type,
+                    }
                 })
                 .collect(),
             total,
+            next_offset: (shown < total).then_some(shown),
+            folders: entry_folders(&paths, folder),
+        })
+    }
+
+    /// `package_entry_preview` — a PNG thumbnail of one image entry, read out of the archive
+    /// before anything is extracted (UI-SPEC §0.2's browse view). Read only, and bounded by this
+    /// build, never by what the archive declares: an entry over [`ENTRY_PREVIEW_MAX_BYTES`] is
+    /// refused before the archive is opened, the payload read is verified against its own tar
+    /// header (`read_entry_payload`), and the decode refuses an image over 8192 px a side
+    /// before allocating it. Nothing is written but the thumbnail, in the preview cache.
+    pub(crate) fn package_entry_preview(
+        &self,
+        args: PackEntryArgs,
+    ) -> Result<FileAnswer, ApiError> {
+        use lodestash_ingest::unitypackage::{read_entry_payload, PayloadError};
+        let name = self.package_name(args.package_id)?;
+        let (pkg, entry) = self.with_reader(|cat| {
+            let pkg = cat
+                .list_packages()
+                .map_err(core_err)?
+                .into_iter()
+                .find(|p| p.id == args.package_id)
+                .ok_or_else(|| ApiError::new(codes::NOT_FOUND, "no such package"))?;
+            let entry = cat
+                .package_entry_locator(args.package_id, &args.guid)
+                .map_err(core_err)?;
+            Ok((pkg, entry))
+        })?;
+        let entry = entry.ok_or_else(|| {
+            ApiError::new(
+                codes::NOT_FOUND,
+                format!(
+                    "{} is not a recorded entry of {name} — Sync the pack first",
+                    args.guid
+                ),
+            )
+        })?;
+        let pathname = entry.pathname.clone().unwrap_or_default();
+        let ext = Path::new(&pathname)
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase());
+        let is_picture = matches!(
+            lodestash_ingest::detect::by_extension(Path::new(&pathname)),
+            Some(
+                lodestash_core::types::MediaType::Image | lodestash_core::types::MediaType::Texture
+            )
+        ) && ext.as_deref() != Some("psd");
+        if !is_picture {
+            return Err(ApiError::new(
+                codes::NOT_FOUND,
+                format!("{pathname:?} has no preview before it is extracted — only an image does"),
+            ));
+        }
+        let (Some(offset), Some(size)) = (entry.tar_offset, entry.size_bytes) else {
+            return Err(ApiError::new(
+                codes::CONFLICT,
+                format!("{name}'s record of {pathname:?} has no locator — Sync the pack first"),
+            ));
+        };
+        let (offset, size) = (offset.max(0) as u64, size.max(0) as u64);
+        if size > ENTRY_PREVIEW_MAX_BYTES {
+            return Err(ApiError::new(
+                codes::TOO_LARGE,
+                format!(
+                    "{pathname:?} is {size} bytes; an entry is previewed up to {ENTRY_PREVIEW_MAX_BYTES}"
+                ),
+            ));
+        }
+        let archive = PathBuf::from(&pkg.package_path);
+        let stamp = std::fs::metadata(&archive)
+            .ok()
+            .filter(|m| m.is_file())
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::CONFLICT,
+                    format!("{name}'s archive is missing — Retarget… it first"),
+                )
+            })?;
+        // The archive's own length and time are in the key: a replaced archive is read again.
+        let mut key = blake3::Hasher::new();
+        key.update(pkg.package_path.as_bytes());
+        key.update(entry.guid.as_bytes());
+        key.update(&offset.to_le_bytes());
+        key.update(&size.to_le_bytes());
+        key.update(&stamp.len().to_le_bytes());
+        if let Ok(t) = stamp.modified().and_then(|t| {
+            t.duration_since(std::time::UNIX_EPOCH)
+                .map_err(std::io::Error::other)
+        }) {
+            key.update(&t.as_nanos().to_le_bytes());
+        }
+        let dest = self.config().cache_dir.join(format!(
+            "entry_{}_{ENTRY_PREVIEW_PX}.png",
+            &key.finalize().to_hex()[..32]
+        ));
+        if !dest.is_file() {
+            let bytes = read_entry_payload(&archive, &entry.guid, offset, size).map_err(|e| {
+                let code = match e {
+                    PayloadError::TooLarge { .. } => codes::TOO_LARGE,
+                    PayloadError::Io(_) => codes::UNAVAILABLE,
+                    PayloadError::ArchiveMissing(_) | PayloadError::SourceChanged(_) => {
+                        codes::CONFLICT
+                    }
+                };
+                ApiError::new(code, e.to_string())
+            })?;
+            lodestash_ingest::thumb::generate_from_untrusted_bytes(
+                &bytes,
+                ext.as_deref(),
+                &dest,
+                ENTRY_PREVIEW_PX,
+            )
+            .map_err(|e| {
+                ApiError::new(
+                    codes::INVALID,
+                    format!("{pathname:?} could not be read as an image: {e}"),
+                )
+            })?;
+        }
+        Ok(FileAnswer {
+            path: dest,
+            content_type: "image/png".into(),
         })
     }
 
@@ -354,7 +561,7 @@ impl Engine {
         }
         // Every GUID must be one of this pack's recorded entries: nothing is guessed.
         let (known, _) = self.with_reader(|cat| {
-            cat.package_entry_rows(args.package_id, None, i64::MAX as usize)
+            cat.package_entry_rows(args.package_id, None, 0, i64::MAX as usize)
                 .map_err(core_err)
         })?;
         let known: std::collections::HashSet<&str> =

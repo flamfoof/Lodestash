@@ -9,12 +9,15 @@
 //
 //   { "$defs": { Name: schema, … },                       // optional, shared definitions
 //     "operations": [ { "name", "method", "path", "audience", "effect", "summary", "bytes",
-//                       "input": schema, "output": schema }, … ] }   // or an object keyed by name
+//                       "input": schema, "output": schema,
+//                       "result"?: schema }, … ] }                   // or an object keyed by name
 //
 // Each operation's `input`/`output` is a root schema as schemars writes it — `title` names the
 // type, its own `$defs` hold what it refers to; they are merged with the document's (the same name
 // twice must be the same schema). `input_schema`/`output_schema` are read as aliases. A document
-// with no `operations` yields its `$defs` alone.
+// with no `operations` yields its `$defs` alone. `result` — on a job operation whose finished
+// job's `JobStatus.result` is typed — becomes that operation's `result` in `Operations` and
+// `OpResult<N>`; an operation without one has no `result` there (`OpResult` is `unknown`).
 //
 // **Mapped:** `$ref` to `#/$defs/…` (or `#/definitions/…`), `type` (one or a list), `const`,
 // `enum`, `oneOf`/`anyOf` (union), `allOf` (intersection), `properties` + `required`,
@@ -256,7 +259,8 @@ export function generate(document, { source, note } = {}) {
     absorb(schema, from);
     const body = strip(schema);
     const title = typeof schema.title === "string" ? schema.title : null;
-    const name = title && (!defs.has(title) || same(defs.get(title), body)) ? title : `${pascal(op.name)}${side === "input" ? "Input" : "Output"}`;
+    const suffix = { input: "Input", output: "Output", result: "Result" }[side];
+    const name = title && (!defs.has(title) || same(defs.get(title), body)) ? title : `${pascal(op.name)}${suffix}`;
     define(name, body, from);
     return name;
   };
@@ -264,7 +268,8 @@ export function generate(document, { source, note } = {}) {
     if (typeof op.name !== "string" || !/^[a-z][a-z0-9_]*$/.test(op.name)) fail("#/operations", `an operation needs a snake_case name, not ${literal(op.name)}`);
     const input = rootType(op, "input", op.input ?? op.input_schema);
     const output = op.bytes ? "Blob" : rootType(op, "output", op.output ?? op.output_schema);
-    roots.push({ op, input, output });
+    const result = op.result === undefined ? null : rootType(op, "result", op.result);
+    roots.push({ op, input, output, result });
   }
 
   const names = [...defs.keys()].sort();
@@ -282,13 +287,16 @@ export function generate(document, { source, note } = {}) {
   for (const n of names) out += `${declare(n, defs.get(n), refs)}\n`;
 
   out += "/** Every operation's input and answer, by name. */\nexport interface Operations {\n";
-  for (const { op, input, output } of roots) {
+  for (const { op, input, output, result } of roots) {
     const ref = (n) => (n === null ? "unknown" : n === "Blob" ? "Blob" : typeName(n));
-    out += `${doc({ description: op.summary }, "  ")}  ${op.name}: { input: ${input === null ? "Record<string, never>" : ref(input)}; output: ${ref(output)} };\n`;
+    const typed = result === null ? "" : `; result: ${ref(result)}`;
+    out += `${doc({ description: op.summary }, "  ")}  ${op.name}: { input: ${input === null ? "Record<string, never>" : ref(input)}; output: ${ref(output)}${typed} };\n`;
   }
   out += "}\n\nexport type OperationName = keyof Operations;\n";
   out += "export type OpInput<N extends OperationName> = Operations[N][\"input\"];\n";
-  out += "export type OpOutput<N extends OperationName> = Operations[N][\"output\"];\n\n";
+  out += "export type OpOutput<N extends OperationName> = Operations[N][\"output\"];\n";
+  out += "/** A job operation's `JobStatus.result` once done, where the catalog types it; `unknown` otherwise. */\n";
+  out += "export type OpResult<N extends OperationName> = Operations[N] extends { result: infer R } ? R : unknown;\n\n";
   out += `export interface OperationSpec {
   method: "GET" | "POST" | "PUT" | "DELETE";
   /** The path template; \`{field}\` is filled from the input field of that name, and a trailing \`?k=v\` is a fixed query. */

@@ -21,7 +21,7 @@ enum Status {
 use Status::*;
 
 /// `(name, kind)` per library, in the sidebar's order.
-const LIBRARIES: &[(&str, &str)] = &[
+pub const LIBRARIES: &[(&str, &str)] = &[
     ("Synty", "folder"),
     ("Human3", "folder"),
     ("Asset Store", "asset_store_cache"),
@@ -29,7 +29,7 @@ const LIBRARIES: &[(&str, &str)] = &[
 ];
 
 /// `(name, library index, licence)` per pack.
-const PACKS: &[(&str, usize, &str)] = &[
+pub const PACKS: &[(&str, usize, &str)] = &[
     ("Forest Pack", 0, "Synty EULA"),
     ("Medieval Props", 1, "CC-BY 4.0"),
     ("POLYGON City", 2, "Unity Asset Store"),
@@ -516,6 +516,86 @@ pub struct Built {
     pub loose: Vec<(i64, String, PathBuf)>,
 }
 
+/// A ninth pack whose archive is recorded but was never extracted (plan P7 API gaps 3): its
+/// entries are listed by `package_entries` with `extracted: false` and no asset, so the pack
+/// browser can drive a **first** extraction for real — every other pack's entries are files in
+/// the workspace already. `(name, library index, licence)`; its publisher is its library's name.
+pub const SEALED_PACK: (&str, usize, &str) = ("Stone Cliffs", 0, "Synty EULA");
+/// Its entries: `(file name, media type)`; `None` is a file Lodestash does not catalogue.
+pub const SEALED_ENTRIES: &[(&str, Option<&str>)] = &[
+    ("SM_Cliff_01.fbx", Some("model_3d")),
+    ("T_Cliff_Albedo.png", Some("image")),
+    ("Rockfall.wav", Some("audio")),
+    ("CliffSpawner.cs", None),
+];
+
+/// Write [`SEALED_PACK`]'s archive and record its pack and entries — nothing minted, nothing
+/// extracted, not marked unpacked.
+fn add_sealed_pack(cat: &mut Catalog, source: i64, lib_dir: &Path) -> Result<i64, String> {
+    let (name, _, license) = SEALED_PACK;
+    let archive = lib_dir.join(format!("{name}.unitypackage"));
+    let id = core(
+        "sealed pack",
+        cat.upsert_package(
+            source,
+            &archive.to_string_lossy(),
+            name,
+            Some(LIBRARIES[SEALED_PACK.1].0),
+            None,
+        ),
+    )?;
+    core(
+        "sealed licence",
+        cat.set_package_metadata(
+            id,
+            Some(&pack_version(PACKS.len())),
+            Some(license),
+            None,
+            None,
+        ),
+    )?;
+    let mut files: Vec<(String, String, Vec<u8>)> = Vec::new();
+    for (file, media) in SEALED_ENTRIES {
+        let bytes = match media {
+            Some("image") => png(tint(30.0, 20.0))?,
+            Some("audio") => wav(0.5),
+            _ => format!("fixture stand-in for {file}\n").into_bytes(),
+        };
+        files.push((guid(file), format!("Assets/{name}/{file}"), bytes));
+    }
+    let manifest = format!(
+        r#"{{"name":"com.fixture.stone-cliffs","version":"{}"}}"#,
+        pack_version(PACKS.len())
+    );
+    files.push((
+        guid(&format!("{name}-package.json")),
+        format!("Assets/{name}/package.json"),
+        manifest.into_bytes(),
+    ));
+    let refs: Vec<(&str, &str, &[u8])> = files
+        .iter()
+        .map(|(g, p, b)| (g.as_str(), p.as_str(), b.as_slice()))
+        .collect();
+    io(
+        &archive,
+        lodestash_ingest::unitypackage::write_package(&archive, &refs),
+    )?;
+    let entries: Vec<PackageEntryRecord> = io(
+        &archive,
+        lodestash_ingest::unitypackage::read_manifest(&archive),
+    )?
+    .into_iter()
+    .map(|e| PackageEntryRecord {
+        guid: e.guid,
+        pathname: e.pathname,
+        tar_offset: e.asset_offset.map(|o| o as i64),
+        size_bytes: e.asset_size.map(|s| s as i64),
+    })
+    .collect();
+    core("sealed entries", cat.record_package_entries(id, &entries))?;
+    Ok(id)
+}
+
 /// The library `--loose-files` adds, and its two files: `(file name, media type)`.
 const LOOSE_LIBRARY: &str = "Loose files";
 const LOOSE: &[(&str, &str)] = &[("Pebble_Loose.png", "image"), ("Chime_Loose.wav", "audio")];
@@ -830,6 +910,8 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
             cat.mark_package_unpacked(packs[i], archived[i].len()),
         )?;
     }
+
+    add_sealed_pack(&mut cat, sources[SEALED_PACK.1], &lib_root(SEALED_PACK.1))?;
 
     let loose = if loose_files {
         add_loose_files(&mut cat, root)?

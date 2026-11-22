@@ -5,8 +5,12 @@
 //! { "$schema": "https://json-schema.org/draft/2020-12/schema",
 //!   "title": "Lodestash protocol",
 //!   "operations": [ { "name", "method", "path", "audience", "effect", "summary", "bytes",
-//!                     "input": <root schema>, "output": <root schema> }, … ] }
+//!                     "input": <root schema>, "output": <root schema>,
+//!                     "result"?: <root schema> }, … ] }
 //! ```
+//!
+//! `result` is present only on a `Job` operation whose finished job's `JobStatus.result` is typed
+//! (`OpSpec::result_schema`).
 //!
 //! Operations in declaration order; each `input`/`output` is the root schema schemars writes (its
 //! own `$defs`, local `$ref`s only). **Deterministic:** every object's keys are sorted, the text is
@@ -26,7 +30,7 @@ pub fn schema_document() -> Value {
     let operations: Vec<Value> = OPERATIONS
         .iter()
         .map(|op| {
-            json!({
+            let mut entry = json!({
                 "name": op.name,
                 "method": op.method.as_str(),
                 "path": op.path,
@@ -45,7 +49,12 @@ pub fn schema_document() -> Value {
                 "bytes": op.bytes,
                 "input": serde_json::to_value((op.input_schema)()).unwrap_or(Value::Null),
                 "output": serde_json::to_value((op.output_schema)()).unwrap_or(Value::Null),
-            })
+            });
+            // Only a job with a typed result says one: every other operation's entry is as before.
+            if let Some(result) = op.result_schema {
+                entry["result"] = serde_json::to_value(result()).unwrap_or(Value::Null);
+            }
+            entry
         })
         .collect();
     sorted(json!({

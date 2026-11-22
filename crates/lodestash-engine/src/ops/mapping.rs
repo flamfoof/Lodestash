@@ -385,7 +385,9 @@ impl Engine {
         if pattern.is_empty() {
             return Err(unprocessable("a rule needs a pattern"));
         }
-        self.with_reader(|cat| {
+        // An `exact_tag` pattern is the tag's stored name, namespace included (ENGINE-API §2):
+        // a bare value is given its namespace here, so the rule matches what it names.
+        let pattern = self.with_reader(|cat| {
             taxonomy(cat, args.taxonomy_id)?;
             let (owner, _, _) = category(cat, args.category_id)?;
             if owner != args.taxonomy_id {
@@ -394,7 +396,10 @@ impl Engine {
                     args.category_id
                 )));
             }
-            Ok(())
+            if args.match_type == "exact_tag" {
+                return cat.exact_tag_pattern(&pattern).map_err(core_err);
+            }
+            Ok(pattern)
         })?;
         self.person(
             Op::AddRule {

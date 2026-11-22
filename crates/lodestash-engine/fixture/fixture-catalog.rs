@@ -16,7 +16,10 @@
 //! Packages screen groups by); each has a real `.unitypackage` in its library folder — its assets'
 //! bytes under their GUIDs and a `package.json` stating `1.<n>.0` — with its locators recorded and
 //! the pack marked unpacked, so it reads as present and **↻ Sync** / Extract have an archive to
-//! read. The config saves **no cloud endpoint**, so Settings' **Test** never leaves the machine.
+//! read. A ninth pack, `Stone Cliffs` (Synty), holds **no asset**: its archive is written and its
+//! entries recorded, never extracted, so the pack browser can drive a real first extraction (it
+//! mints that entry's asset — the 20th — so a run that does it measures the 19 first). The config
+//! saves **no cloud endpoint**, so Settings' **Test** never leaves the machine.
 //!
 //! **`--loose-files`** adds a fifth library, `Loose files`, holding two assets that are files of
 //! their own in a library folder (`Pebble_Loose.png`, `Chime_Loose.wav`) — the 19 are all inside
@@ -203,9 +206,19 @@ mod tests {
         publishers.sort();
         publishers.dedup();
         assert_eq!(publishers, ["Asset Store", "Human3", "Humble", "Synty"]);
+        assert_eq!(
+            overview.packages.len(),
+            PACKS.len() + 1,
+            "and the sealed one"
+        );
         for p in &overview.packages {
             assert!(p.archive_present, "{}: its archive is written", p.name);
-            assert!(p.extracted, "{}: its assets are files already", p.name);
+            assert_eq!(
+                p.extracted,
+                p.name != SEALED_PACK.0,
+                "{}: its assets are files already — but for the sealed pack's",
+                p.name
+            );
             assert!(p.version.as_deref().is_some_and(|v| v.starts_with("1.")));
         }
         assert_eq!(
@@ -249,6 +262,126 @@ mod tests {
         );
         assert_eq!(std::fs::read(&archive).expect("archive"), before);
         assert_eq!(engine.read().expect("read").status().total_assets, 19);
+    }
+
+    /// The sealed pack: its entries are recorded and none is extracted or an asset, so a pick of
+    /// one is a real first extraction — the entry's asset is minted, its bytes land in the
+    /// workspace, and the archive is only read. The 19 are as built until then.
+    #[test]
+    fn the_sealed_packs_first_extraction_is_real() {
+        use lodestash_engine::protocol::{dto, Caller, Operations};
+        let dir = tempfile::tempdir().expect("tmp");
+        let built = build(dir.path()).expect("build");
+        let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        let sealed = engine
+            .package_overview(&Caller::Ui, dto::NoInput {})
+            .expect("overview")
+            .packages
+            .into_iter()
+            .find(|p| p.name == SEALED_PACK.0)
+            .expect("the sealed pack");
+        assert_eq!((sealed.count, sealed.extracted), (0, false));
+        assert_eq!(sealed.publisher, LIBRARIES[SEALED_PACK.1].0);
+        let entries = |engine: &Engine| {
+            engine
+                .package_entries(
+                    &Caller::Ui,
+                    dto::PackEntriesArgs {
+                        package_id: sealed.id,
+                        folder: None,
+                        limit: None,
+                        offset: None,
+                    },
+                )
+                .expect("entries")
+        };
+        let before = entries(&engine);
+        assert_eq!(
+            before.total,
+            SEALED_ENTRIES.len() + 1,
+            "and its package.json"
+        );
+        assert!(before
+            .entries
+            .iter()
+            .all(|e| !e.extracted && e.asset_id.is_none()));
+        let texture = before
+            .entries
+            .iter()
+            .find(|e| e.pathname.as_deref() == Some("Assets/Stone Cliffs/T_Cliff_Albedo.png"))
+            .expect("the texture entry");
+        assert_eq!(texture.media_type.as_deref(), Some("image"));
+        assert_eq!(engine.read().expect("read").status().total_assets, 19);
+
+        let archive = std::path::PathBuf::from(&sealed.package_path);
+        let bytes = std::fs::read(&archive).expect("archive");
+        let job = engine
+            .extract_package_entries(
+                &Caller::Ui,
+                dto::ExtractEntriesArgs {
+                    package_id: sealed.id,
+                    guids: vec![texture.guid.clone()],
+                },
+            )
+            .expect("extract");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let j = engine
+                .get_job_status(
+                    &Caller::Ui,
+                    dto::JobArgs {
+                        job_id: job.job_id.clone(),
+                    },
+                )
+                .expect("job");
+            if !matches!(j.state.as_str(), "queued" | "running") {
+                assert_eq!(j.state, "done", "{j:?}");
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the extraction did not end"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The writer materializes after the worker reports: wait for the entry to say so.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let after = loop {
+            let after = entries(&engine);
+            let e = after
+                .entries
+                .iter()
+                .find(|e| e.guid == texture.guid)
+                .cloned();
+            if e.as_ref().is_some_and(|e| e.extracted) {
+                break e.expect("the entry");
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "never extracted: {e:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(after.asset_id.is_some(), "its asset was minted");
+        assert_eq!(after.media_type.as_deref(), Some("image"));
+        assert_eq!(
+            std::fs::read(&archive).expect("archive"),
+            bytes,
+            "only read"
+        );
+        assert_eq!(
+            entries(&engine)
+                .entries
+                .iter()
+                .filter(|e| e.extracted)
+                .count(),
+            1,
+            "only the one picked"
+        );
     }
 
     /// `--loose-files`: two assets with files of their own, so Delete can be driven end to end

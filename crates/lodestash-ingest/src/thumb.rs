@@ -124,6 +124,37 @@ pub fn generate(
     Ok(dest)
 }
 
+/// A thumbnail of an image held in memory whose bytes nobody vouches for — an archive entry
+/// previewed before extraction: decoded within [`ENTRY_PREVIEW_MAX_SIDE`] pixels a side and
+/// [`ENTRY_PREVIEW_MAX_ALLOC`] bytes ([`crate::raster::decode_bytes_bounded`]), fit into `side`,
+/// written to `dest` atomically. An existing `dest` is answered as it is.
+pub fn generate_from_untrusted_bytes(
+    bytes: &[u8],
+    ext: Option<&str>,
+    dest: &Path,
+    side: u32,
+) -> std::io::Result<PathBuf> {
+    if dest.exists() {
+        return Ok(dest.to_path_buf());
+    }
+    let img = crate::raster::decode_bytes_bounded(
+        bytes,
+        ext,
+        ENTRY_PREVIEW_MAX_SIDE,
+        ENTRY_PREVIEW_MAX_ALLOC,
+    )?;
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    save_atomic(&resize_fit(&img, side, side), dest)?;
+    Ok(dest.to_path_buf())
+}
+
+/// The widest or tallest image [`generate_from_untrusted_bytes`] decodes.
+pub const ENTRY_PREVIEW_MAX_SIDE: u32 = 8192;
+/// The most memory its decode may allocate (an 8192² RGBA image is 256 MiB).
+pub const ENTRY_PREVIEW_MAX_ALLOC: u64 = 256 * 1024 * 1024;
+
 /// Enforce the preview-cache size cap by deleting the least-recently-touched thumbnails.
 ///
 /// Planning is [`crate::workspace::plan_eviction`] — the same size-cap-then-age policy the
