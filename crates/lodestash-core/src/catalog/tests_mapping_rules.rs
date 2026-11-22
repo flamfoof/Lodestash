@@ -1,5 +1,5 @@
 //! An `exact_tag` rule names the tag as the catalog stores it — `<namespace>:<value>` — whether
-//! written now (`add_rule`) or before (M39). v2 P7 API gaps 3; ENGINE-API §2 `add_rule`.
+//! written now (`add_rule`) or before (M38). v2 P7 API gaps 3; ENGINE-API §2 `add_rule`.
 
 use super::*;
 
@@ -94,10 +94,10 @@ fn a_bare_exact_tag_rule_written_now_matches() {
     assert_eq!(c.categories_of(ids[0], tax).expect("cats")[0].1, "Nature");
 }
 
-/// M39 on a catalog holding rules written bare by an earlier build: each gets the namespace
+/// M38 on a catalog holding rules written bare by an earlier build: each gets the namespace
 /// `add_rule` would give it now, the other rules are untouched, and Apply then matches.
 #[test]
-fn m39_gives_bare_exact_tag_rules_their_namespace() {
+fn m38_gives_bare_exact_tag_rules_their_namespace() {
     let (mut c, ids) = tagged(&[
         ("rock.png", &[("free", "rock")]),
         ("plate.png", &[("material", "metal plate")]),
@@ -132,11 +132,11 @@ fn m39_gives_bare_exact_tag_rules_their_namespace() {
     );
     let before = c.list_rules(tax).expect("rules");
 
-    // Rewound to the version before M39 (38 is another branch's; nothing here depends on it).
+    // Rewound to the version before M38.
     c.conn
-        .execute_batch("PRAGMA user_version = 38;")
+        .execute_batch("PRAGMA user_version = 37;")
         .expect("rewind");
-    c.apply_migrations_up_to(39).expect("M39");
+    c.apply_migrations_up_to(38).expect("M38");
 
     assert_eq!(
         patterns(&c, tax),

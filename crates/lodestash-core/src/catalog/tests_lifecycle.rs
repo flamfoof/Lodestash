@@ -5,7 +5,7 @@
 use super::*;
 
 /// The version `n` migrations before the last — a version a catalog can actually stop at (the
-/// numbers need not be consecutive: M38 belongs to another branch).
+/// numbers need not be consecutive).
 fn back(n: usize) -> u32 {
     MIGRATIONS[MIGRATIONS.len() - 1 - n].0
 }

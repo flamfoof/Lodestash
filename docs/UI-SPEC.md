@@ -826,7 +826,7 @@ tags → categories tree, rules between") and the §4 workflow (tab stubbed unti
   unmatched, and apart the rules this build skips — `regex`, `embedding_knn`). An `exact_tag`
   rule's pattern is the tag as the catalog stores it, `<namespace>:<value>` (`free:rock`); the
   rule form adds the namespace of the tag in use by that name (`free` when none is); the engine
-  stores any bare pattern that way too, and M39 rewrote the bare rules an earlier build wrote
+  stores any bare pattern that way too, and M38 rewrote the bare rules an earlier build wrote
   (ENGINE-API §2 `add_rule`). Conflicts resolve by priority then confidence; **pinned (manual)
   assignments always survive re-runs** and show a small lock glyph wherever they render.
 - **Manual assignment** happens in the asset **inspector** (§13): a CATEGORY row under TRAITS —

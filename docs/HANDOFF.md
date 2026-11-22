@@ -87,7 +87,7 @@ confirm its claim against the code (CLAUDE.md rule 9).
   [P7 API gaps 2](superpowers/plans/2026-11-21-v2-p7-api-gaps-2.md) (the Connect wizard's reads,
   `register_project` in one write, `recent_imports` by project — built; the web does not use them
   yet) and [P7 API gaps 3](superpowers/plans/2026-11-22-v2-p7-api-gaps-3.md) (Screens D's gaps:
-  `exact_tag` rules namespaced and migrated by M39, a typed sync result, the pack browser's media
+  `exact_tag` rules namespaced and migrated by M38, a typed sync result, the pack browser's media
   types, folders, paging and entry preview, a never-extracted fixture pack — built, branch
   `v2/p7-api-gaps-3`; the web does not use them yet).
 - **P8:** the SQL-backed read model, MCP streamable HTTP, the `bones` and `color_space` facets
