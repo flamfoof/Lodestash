@@ -478,6 +478,18 @@ fn randomized(seed: u64) {
     );
 
     // A write moves the generation: the snapshot rebuilds, SQL reads it as it is.
+    let ids = write_some(&engine, &synth);
+    counts_agree(&engine, "after a write");
+    media_agrees(&engine, &ids);
+    screens_agree(&engine, &synth.asset_ids, &synth.packages, "after a write");
+    for _ in 0..10 {
+        agree(&engine, &random_args(&mut rng, &synth));
+    }
+}
+
+/// Star ten assets, trash four of them, keep a duplicate group of each kind and tag the ten:
+/// the screens' own writes. Answers the ten.
+fn write_some(engine: &Engine, synth: &synthetic::Synth) -> Vec<i64> {
     let ui = Caller::Ui;
     let ids: Vec<i64> = synth
         .asset_ids
@@ -534,12 +546,7 @@ fn randomized(seed: u64) {
             true,
         )
         .expect("tag");
-    counts_agree(&engine, "after a write");
-    media_agrees(&engine, &ids);
-    screens_agree(&engine, &synth.asset_ids, &synth.packages, "after a write");
-    for _ in 0..10 {
-        agree(&engine, &random_args(&mut rng, &synth));
-    }
+    ids
 }
 
 #[test]
@@ -576,6 +583,43 @@ fn the_sql_reads_agree_with_the_snapshot_on_the_fixture_catalog() {
         "the fixture's materials and models wear textures"
     );
     let ids: Vec<i64> = built.ids.values().copied().collect();
+    let asks = fixture_asks(&engine);
+    for args in &asks {
+        agree(&engine, args);
+    }
+    let packages = package_ids(&engine);
+    let reach = screens_agree(&engine, &every, &packages, "on the fixture");
+    assert!(
+        reach.on_disk > 0 && reach.folders > 0,
+        "the fixture's loose files and pack folders were compared: {reach:?}"
+    );
+    engine
+        .trash_assets(
+            &Caller::Ui,
+            AssetIdsArgs {
+                asset_ids: ids[..2].to_vec(),
+            },
+        )
+        .expect("trash");
+    counts_agree(&engine, "after a trash");
+    for args in &asks {
+        agree(&engine, args);
+    }
+    screens_agree(&engine, &every, &packages, "after a trash");
+}
+
+fn package_ids(engine: &Engine) -> Vec<i64> {
+    engine
+        .package_overview()
+        .expect("packs")
+        .packages
+        .iter()
+        .map(|p| p.id)
+        .collect()
+}
+
+/// The questions asked of the fixture: each facet, each sort's edge, each tag and library.
+fn fixture_asks(engine: &Engine) -> Vec<QueryAssetsArgs> {
     let s = |v: &[&str]| Some(v.iter().map(|x| x.to_string()).collect::<Vec<_>>());
     let mut asks = vec![
         QueryAssetsArgs::default(),
@@ -635,32 +679,289 @@ fn the_sql_reads_agree_with_the_snapshot_on_the_fixture_catalog() {
             ..Default::default()
         });
     }
-    for args in &asks {
-        agree(&engine, args);
+    asks
+}
+
+// ── Recorded answers ──────────────────────────────────────────────────────────────────────────
+//
+// What every Library read answers on the fixture catalog and on two synthetic ones, before and
+// after writes — recorded while the snapshot still answered the same (the tests above), so the
+// recording *is* the snapshot's contract, kept once the snapshot is gone. One digest per
+// question: the whole answers of the fixture alone run to most of a megabyte.
+//
+// A change that moves an answer fails here and names the question. If the move is intended,
+// review it and record again: `LODESTASH_BLESS=1 cargo test -p lodestash-engine --lib
+// recorded_answers` (it writes `tests/golden/read_model/`; nothing else does).
+
+fn golden_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/read_model")
+}
+
+/// `v` without what differs between two builds of one catalog: the temp folder it was built in
+/// (`<root>`), the path separator, timestamps (`*_at`) and uuids.
+fn normalized(v: Value, root: &str) -> Value {
+    match v {
+        // A path as `Debug` spells it doubles its separators.
+        Value::String(s) => Value::String(
+            s.replace(&root.replace('\\', "\\\\"), "<root>")
+                .replace(root, "<root>")
+                .replace(&root.replace('\\', "/"), "<root>")
+                .replace("\\\\", "/")
+                .replace('\\', "/"),
+        ),
+        Value::Array(a) => Value::Array(a.into_iter().map(|x| normalized(x, root)).collect()),
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .filter(|(k, _)| !k.ends_with("_at") && k != "uuid")
+                .map(|(k, x)| (k, normalized(x, root)))
+                .collect(),
+        ),
+        other => other,
     }
-    let packages: Vec<i64> = engine
-        .package_overview()
-        .expect("packs")
-        .packages
-        .iter()
-        .map(|p| p.id)
-        .collect();
-    let reach = screens_agree(&engine, &every, &packages, "on the fixture");
-    assert!(
-        reach.on_disk > 0 && reach.folders > 0,
-        "the fixture's loose files and pack folders were compared: {reach:?}"
+}
+
+fn answer<T: serde::Serialize>(r: Result<T, lodestash_protocol::ApiError>) -> Value {
+    match r {
+        Ok(v) => serde_json::json!({ "ok": wire(v) }),
+        Err(e) => serde_json::json!({ "err": wire(e) }),
+    }
+}
+
+/// Every page of `args`.
+fn walk(engine: &Engine, args: &QueryAssetsArgs) -> Value {
+    let mut pages = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let q = QueryAssetsArgs {
+            cursor: cursor.clone(),
+            ..args.clone()
+        };
+        let page = engine.library_query(q);
+        cursor = page.as_ref().ok().and_then(|p| p.next_cursor.clone());
+        pages.push(answer(page));
+        if cursor.is_none() || pages.len() > 2_000 {
+            return Value::Array(pages);
+        }
+    }
+}
+
+/// What the byte routes read about one asset (`media_agrees`), spelled out.
+fn media_answer(engine: &Engine, id: i64) -> Value {
+    let found = engine
+        .library_row(id, |cat, row, ws| {
+            let job = crate::read_sql::thumb_job(cat, row, Some(ws)).expect("job");
+            let slots = cat
+                .model_slot_texture_paths(id, Some(ws))
+                .unwrap_or_default();
+            let svg = cat.vector_preview(id).ok().flatten().map(|(s, _)| s);
+            Ok(media_of(job, slots.into_iter().collect(), svg))
+        })
+        .expect("a row read");
+    wire(found.map(|(row, media)| (row.media_type().map(|m| format!("{m:?}")), row.path, media)))
+}
+
+/// Every Library read about the catalog at `root`, keyed by question.
+fn record(
+    engine: &Engine,
+    root: &Path,
+    ids: &[i64],
+    packages: &[i64],
+    queries: &[QueryAssetsArgs],
+    phase: &str,
+    out: &mut std::collections::BTreeMap<String, Value>,
+) {
+    let root = root.to_string_lossy().into_owned();
+    let mut put = |k: &str, v: Value| {
+        out.insert(format!("{phase} · {k}"), normalized(v, &root));
+    };
+    put("library_counts", answer(engine.counts()));
+    for (i, q) in queries.iter().enumerate() {
+        let ask = serde_json::to_string(q).expect("args");
+        put(&format!("query_assets {i:02} {ask}"), walk(engine, q));
+    }
+    for sort in ["default", "name", "size_desc", "size_asc", "tris"] {
+        let q = QueryAssetsArgs {
+            sort: Some(sort.into()),
+            limit: Some(7),
+            ..Default::default()
+        };
+        put(&format!("query_assets every {sort}"), walk(engine, &q));
+    }
+    let mut asked = ids.to_vec();
+    asked.extend([0, -1, i64::MAX]);
+    let each = |f: &dyn Fn(i64) -> Value| Value::Array(asked.iter().map(|&id| f(id)).collect());
+    put("asset_detail", each(&|id| answer(engine.ui_detail(id))));
+    put("reveal/open", each(&|id| answer(engine.shown_path(id))));
+    put("byte routes", each(&|id| media_answer(engine, id)));
+    put(
+        "Delete's targets",
+        Value::String(format!("{:?}", engine.delete_targets(&asked))),
     );
+    put("staging_tray", answer(engine.tray()));
+    put("list_collections", answer(engine.collections()));
+    put("package_overview", answer(engine.package_overview()));
+    let mut packs = packages.to_vec();
+    packs.push(9_999);
+    let per_pack = |f: &dyn Fn(i64) -> Value| Value::Array(packs.iter().map(|&p| f(p)).collect());
+    put(
+        "package_tree",
+        per_pack(&|p| answer(engine.package_tree(p))),
+    );
+    put(
+        "package_details",
+        per_pack(&|p| answer(engine.package_details(p))),
+    );
+    for kind in ["exact", "near"] {
+        for dismissed in ["hide", "include", "only"] {
+            let args = DuplicatesArgs {
+                kind: Some(kind.into()),
+                dismissed: Some(dismissed.into()),
+            };
+            put(
+                &format!("duplicate_groups {kind} {dismissed}"),
+                answer(engine.duplicate_groups(args)),
+            );
+        }
+    }
+    put("library_stats", answer(engine.library_stats()));
+    put("tag_graph", answer(engine.tag_graph()));
+    put("list_sources", answer(engine.sources()));
+    let rescans: Vec<Value> = engine
+        .source_infos()
+        .expect("sources")
+        .iter()
+        .map(|s| {
+            let (known, excludes) = engine
+                .known_to_rescan(Path::new(&s.root_path))
+                .expect("rescan");
+            let mut known: Vec<_> = known.into_iter().collect();
+            known.sort();
+            Value::String(format!("{}: {known:?} {excludes:?}", s.name))
+        })
+        .collect();
+    put("rescan", Value::Array(rescans));
+}
+
+/// Compare `got` with what `name` recorded — one BLAKE3 per question — or record it, under
+/// `LODESTASH_BLESS`. When answers moved, the moved ones are written out whole beside the temp
+/// folder's other files, and the failure says where.
+fn recorded(name: &str, got: std::collections::BTreeMap<String, Value>) {
+    let digest = |v: &Value| {
+        let text = serde_json::to_string(v).expect("json");
+        Value::String(blake3::hash(text.as_bytes()).to_hex().to_string())
+    };
+    let digests: std::collections::BTreeMap<String, Value> =
+        got.iter().map(|(k, v)| (k.clone(), digest(v))).collect();
+    let path = golden_dir().join(format!("{name}.json"));
+    if std::env::var_os("LODESTASH_BLESS").is_some() {
+        std::fs::create_dir_all(golden_dir()).expect("golden dir");
+        let text = serde_json::to_string_pretty(&digests).expect("json") + "\n";
+        std::fs::write(&path, text).expect("record");
+        return;
+    }
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{} is not recorded ({e})", path.display()));
+    let want: std::collections::BTreeMap<String, Value> =
+        serde_json::from_str(&text).expect("a recording");
+    let moved: std::collections::BTreeSet<&String> = want
+        .keys()
+        .chain(digests.keys())
+        .filter(|k| want.get(*k) != digests.get(*k))
+        .collect();
+    if !moved.is_empty() {
+        let now: std::collections::BTreeMap<&String, Option<&Value>> =
+            moved.iter().map(|k| (*k, got.get(*k))).collect();
+        let dump = std::env::temp_dir().join(format!("lodestash-moved-{name}.json"));
+        let _ = std::fs::write(&dump, serde_json::to_string_pretty(&now).expect("json"));
+        let first: Vec<&&String> = moved.iter().take(3).collect();
+        panic!(
+            "{} of {} recorded answers moved in {name}, first {first:?} — now as written to {}",
+            moved.len(),
+            want.len(),
+            dump.display()
+        );
+    }
+}
+
+#[test]
+fn the_fixture_catalog_answers_as_recorded() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let built = fixture::build_with(dir.path(), true).expect("fixture");
+    let engine = start(&built.cfg);
+    let mut every: Vec<i64> = built.ids.values().copied().collect();
+    every.extend(built.loose.iter().map(|(id, _, _)| *id));
+    every.sort_unstable();
+    let asks = fixture_asks(&engine);
+    let packages = package_ids(&engine);
+    let mut got = Default::default();
+    record(
+        &engine,
+        dir.path(),
+        &every,
+        &packages,
+        &asks,
+        "as built",
+        &mut got,
+    );
+    let mut trash: Vec<i64> = built.ids.values().copied().collect();
+    trash.sort_unstable();
     engine
         .trash_assets(
-            &ui,
+            &Caller::Ui,
             AssetIdsArgs {
-                asset_ids: ids[..2].to_vec(),
+                asset_ids: trash[..2].to_vec(),
             },
         )
         .expect("trash");
-    counts_agree(&engine, "after a trash");
-    for args in &asks {
-        agree(&engine, args);
-    }
-    screens_agree(&engine, &every, &packages, "after a trash");
+    record(
+        &engine,
+        dir.path(),
+        &every,
+        &packages,
+        &asks,
+        "after a trash",
+        &mut got,
+    );
+    recorded("fixture", got);
+}
+
+/// The synthetic catalog of `seed`, asked 30 random questions and every screen, before and after
+/// the writes `randomized` makes.
+fn synthetic_answers(seed: u64) {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, synth) = synthetic_engine(dir.path(), 300, seed);
+    let mut rng = Rng::new(seed * 31 + 7);
+    let asks: Vec<QueryAssetsArgs> = (0..30).map(|_| random_args(&mut rng, &synth)).collect();
+    let mut got = Default::default();
+    let ids = &synth.asset_ids;
+    record(
+        &engine,
+        dir.path(),
+        ids,
+        &synth.packages,
+        &asks,
+        "as built",
+        &mut got,
+    );
+    write_some(&engine, &synth);
+    record(
+        &engine,
+        dir.path(),
+        ids,
+        &synth.packages,
+        &asks,
+        "after writes",
+        &mut got,
+    );
+    recorded(&format!("synthetic-{seed}"), got);
+}
+
+#[test]
+fn a_synthetic_catalog_answers_as_recorded_1() {
+    synthetic_answers(1);
+}
+
+#[test]
+fn a_synthetic_catalog_answers_as_recorded_2() {
+    synthetic_answers(2);
 }

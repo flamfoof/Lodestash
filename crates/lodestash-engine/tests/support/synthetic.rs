@@ -194,7 +194,9 @@ pub fn build(catalog: &Path, n: usize, seed: u64) -> Synth {
     let in_pack = n - loose - extracted;
     let mut i = 0usize;
 
-    let mut records_by_source: HashMap<i64, Vec<CrawlRecord>> = HashMap::new();
+    // Ordered, so the assets are minted — and numbered — the same way every build.
+    let mut records_by_source: std::collections::BTreeMap<i64, Vec<CrawlRecord>> =
+        Default::default();
     for _ in 0..loose {
         let (rel_path, stem, media) = rel(&mut rng, i);
         let src = *rng.pick(&sources);
