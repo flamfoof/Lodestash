@@ -2197,9 +2197,9 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
     assert_eq!(again.inserted, 0, "re-import mints nothing twice");
     assert_eq!(again.unchanged, 2);
 
-    // Guard: once the pack has any extracted (workspace_rel) row, minting is skipped wholesale
-    // so an extracted pack can't grow duplicate in-pack rows. Add a new classified locator and
-    // an extracted row, then confirm the new locator is NOT minted.
+    // Guard, per entry: an unlinked extracted (workspace_rel) row standing for an entry — a pack
+    // extracted without being analysed — keeps that entry from growing an in-pack duplicate; an
+    // extracted row for something else does not stop a new entry being minted.
     c.record_package_entries(
         pid,
         &[PackageEntryRecord {
@@ -2225,12 +2225,36 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
             media_type: "audio".into(),
         },
     )]);
-    let skipped = c
+    let minted = c
         .mint_in_pack_assets(pid, &with_extracted)
         .expect("guarded mint");
     assert_eq!(
-        skipped.inserted, 0,
-        "an extracted pack does not grow in-pack duplicates"
+        minted.inserted, 1,
+        "an extracted row for another file does not stop a new entry"
+    );
+
+    c.record_package_entries(
+        pid,
+        &[PackageEntryRecord {
+            guid: "g_crawled".into(),
+            pathname: Some("Pack/extracted.fbx".into()),
+            tar_offset: Some(65536),
+            size_bytes: Some(10),
+        }],
+    )
+    .expect("an entry the crawl already extracted");
+    let crawled = HashMap::from([(
+        "g_crawled".to_string(),
+        InPackClass {
+            name: "extracted".into(),
+            media_type: "model_3d".into(),
+        },
+    )]);
+    let skipped = c.mint_in_pack_assets(pid, &crawled).expect("guarded mint");
+    assert_eq!(
+        (skipped.inserted, skipped.unchanged),
+        (0, 1),
+        "an entry an unlinked extracted row stands for does not grow an in-pack duplicate"
     );
 }
 

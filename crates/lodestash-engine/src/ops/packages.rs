@@ -497,27 +497,34 @@ impl Engine {
             .cache_dir
             .join(format!("entry_{key}_{ENTRY_PREVIEW_PX}.png"));
         if !dest.is_file() {
-            let bytes = read_entry_payload(&archive, &entry.guid, offset, size).map_err(|e| {
-                let code = match e {
-                    PayloadError::TooLarge { .. } => codes::TOO_LARGE,
-                    PayloadError::Io(_) => codes::UNAVAILABLE,
-                    PayloadError::ArchiveMissing(_) | PayloadError::SourceChanged(_) => {
-                        codes::CONFLICT
-                    }
-                };
-                ApiError::new(code, e.to_string())
-            })?;
-            lodestash_ingest::thumb::generate_from_untrusted_bytes(
-                &bytes,
-                ext.as_deref(),
-                &dest,
-                ENTRY_PREVIEW_PX,
-            )
-            .map_err(|e| {
-                ApiError::new(
-                    codes::INVALID,
-                    format!("{pathname:?} could not be read as an image: {e}"),
+            // An inflate up to the entry and a decode: archive work, under the same slots and
+            // deadline as every other heavy read (ENGINE-API §8.2), so the browser cannot start
+            // an unbounded number of them.
+            let (guid, out) = (entry.guid.clone(), dest.clone());
+            self.heavy(move || {
+                let bytes = read_entry_payload(&archive, &guid, offset, size).map_err(|e| {
+                    let code = match e {
+                        PayloadError::TooLarge { .. } => codes::TOO_LARGE,
+                        PayloadError::Io(_) => codes::UNAVAILABLE,
+                        PayloadError::ArchiveMissing(_) | PayloadError::SourceChanged(_) => {
+                            codes::CONFLICT
+                        }
+                    };
+                    ApiError::new(code, e.to_string())
+                })?;
+                lodestash_ingest::thumb::generate_from_untrusted_bytes(
+                    &bytes,
+                    ext.as_deref(),
+                    &out,
+                    ENTRY_PREVIEW_PX,
                 )
+                .map_err(|e| {
+                    ApiError::new(
+                        codes::INVALID,
+                        format!("{pathname:?} could not be read as an image: {e}"),
+                    )
+                })?;
+                Ok(())
             })?;
         }
         Ok(FileAnswer {

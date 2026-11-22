@@ -279,6 +279,82 @@ fn dependencies_from_an_archive_replaced_since_it_was_read_are_a_conflict() {
     assert_eq!(deps(&b, PREFAB).unwrap_err().code, codes::CONFLICT);
 }
 
+/// A walk cancelled part-way is partial and says so — the pass it drained was never read — and is
+/// never cached: the next ask walks the whole closure, rather than being served the partial one.
+#[test]
+fn a_cancelled_dependency_walk_is_incomplete_and_never_cached() {
+    let dir = tempfile::tempdir().unwrap();
+    let b = barrel(dir.path());
+    let (pkg, entries) = b.engine.pack_with_entries(b.package_id).unwrap();
+    let seeds = [g(PREFAB)];
+    let cut = super::entries::walk(&b.archive, &entries, &seeds, &|| true).unwrap();
+    assert!(!cut.complete && cut.cancelled, "{cut:?}");
+    let cut = b
+        .engine
+        .closure_of(&pkg, &entries, &seeds, Some(&|| true))
+        .unwrap();
+    assert!(!cut.complete, "{cut:?}");
+    let whole = deps(&b, PREFAB).unwrap();
+    assert!(
+        whole.complete,
+        "the cancelled walk was served from the cache"
+    );
+    assert_eq!(whole.entries.len(), 4);
+}
+
+/// The pack browser's archive reads — a picture's preview, a sound's waveform, an entry's
+/// dependencies — are heavy work like every other archive pull (ENGINE-API §8.2): with both
+/// slots taken each answers `busy` at once instead of starting another inflate. Once the slots
+/// are free, each is answered.
+#[test]
+fn the_pack_browsers_archive_reads_take_a_heavy_work_slot() {
+    use std::sync::{Arc, Barrier};
+    let dir = tempfile::tempdir().unwrap();
+    let b = barrel(dir.path());
+    let release = Arc::new(Barrier::new(3));
+    let holders: Vec<_> = (0..2)
+        .map(|_| {
+            let (engine, gate) = (b.engine.clone(), release.clone());
+            std::thread::spawn(move || {
+                engine.heavy(move || {
+                    gate.wait();
+                    Ok(())
+                })
+            })
+        })
+        .collect();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while b.engine.heavy_in_flight() < 2 {
+        assert!(Instant::now() < deadline, "the holders never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let preview = || {
+        Operations::package_entry_preview(
+            &b.engine,
+            &UI,
+            PackEntryArgs {
+                package_id: b.package_id,
+                guid: g(TEX),
+            },
+        )
+    };
+    assert_eq!(preview().unwrap_err().code, codes::BUSY);
+    assert_eq!(wave(&b, HIT, Some(32)).unwrap_err().code, codes::BUSY);
+    assert_eq!(deps(&b, PREFAB).unwrap_err().code, codes::BUSY);
+    release.wait();
+    for h in holders {
+        h.join().unwrap().unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while b.engine.heavy_in_flight() > 0 {
+        assert!(Instant::now() < deadline, "the holders never finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(preview().is_ok());
+    assert!(wave(&b, HIT, Some(32)).is_ok());
+    assert!(deps(&b, PREFAB).unwrap().complete);
+}
+
 fn wave(b: &Barrel, guid: char, bars: Option<usize>) -> Result<Waveform, ApiError> {
     Operations::package_entry_waveform(
         &b.engine,
@@ -675,4 +751,147 @@ fn the_tag_graph_places_each_asset_with_its_type_and_its_tags() {
     let capped = reader.tag_graph_assets(1, 1).unwrap();
     assert_eq!(capped.len(), 1);
     assert_eq!((capped[0].name.as_str(), capped[0].tags.len()), ("Rock", 1));
+}
+
+/// The archive "Steps": pictures and a sound, recorded but never minted or extracted.
+fn steps(root: &Path, files: &[(char, &str)]) -> (Engine, i64, PathBuf) {
+    let archive = root.join("Steps.unitypackage");
+    write_steps(&archive, files);
+    let entries = manifest(&archive);
+    let mut package_id = 0;
+    let (engine, _) = engine_over(root, |c| {
+        let src = c
+            .upsert_import_source("Packs", &root.to_string_lossy(), "folder")
+            .unwrap();
+        package_id = c
+            .upsert_package(src, &archive.to_string_lossy(), "Steps", None, None)
+            .unwrap();
+        c.record_package_entries(package_id, &entries).unwrap();
+    });
+    (engine, package_id, archive)
+}
+
+fn write_steps(archive: &Path, files: &[(char, &str)]) {
+    let _ = std::fs::remove_file(archive);
+    let (pic, hit) = (png(4, 4), wav(0.25));
+    let owned: Vec<(String, String, &[u8])> = files
+        .iter()
+        .map(|(c, name)| {
+            let bytes: &[u8] = if name.ends_with(".wav") { &hit } else { &pic };
+            (g(*c), format!("Assets/Steps/{name}"), bytes)
+        })
+        .collect();
+    let refs: Vec<(&str, &str, &[u8])> = owned
+        .iter()
+        .map(|(g, p, b)| (g.as_str(), p.as_str(), *b))
+        .collect();
+    lodestash_ingest::unitypackage::write_package(archive, &refs).expect("archive");
+}
+
+fn manifest(archive: &Path) -> Vec<PackageEntryRecord> {
+    lodestash_ingest::unitypackage::read_manifest(archive)
+        .expect("manifest")
+        .into_iter()
+        .map(|e| PackageEntryRecord {
+            guid: e.guid,
+            pathname: e.pathname,
+            tar_offset: e.asset_offset.map(|o| o as i64),
+            size_bytes: e.asset_size.map(|s| s as i64),
+        })
+        .collect()
+}
+
+fn listed(engine: &Engine, package_id: i64) -> HashMap<String, PackEntry> {
+    Operations::package_entries(
+        engine,
+        &UI,
+        PackEntriesArgs {
+            package_id,
+            folder: None,
+            limit: None,
+            offset: None,
+        },
+    )
+    .unwrap()
+    .entries
+    .into_iter()
+    .map(|e| (e.guid.clone(), e))
+    .collect()
+}
+
+/// A selective extraction leaves the rest of the pack mintable: a second selection mints and
+/// extracts its own entry, a full extraction then extracts what is left, and a Sync after the
+/// publisher added a file mints it (review: a pack-wide "anything extracted?" guard stopped all
+/// three). A Sync also forgets the locator of an entry the archive no longer holds — the old
+/// offset now lands in another entry's bytes.
+#[test]
+fn a_selective_extraction_leaves_the_rest_of_the_pack_mintable() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = [
+        ('a', "A.png"),
+        ('b', "B.png"),
+        ('c', "C.png"),
+        ('d', "Step.wav"),
+    ];
+    let (engine, id, archive) = steps(dir.path(), &files);
+    let extract = |guids: &[char]| {
+        let started = Operations::extract_package_entries(
+            &engine,
+            &UI,
+            ExtractEntriesArgs {
+                package_id: id,
+                guids: guids.iter().map(|c| g(*c)).collect(),
+            },
+        )
+        .expect("started");
+        ended(&engine, &started.job_id)
+    };
+    assert_eq!(extract(&['a']).state, "done");
+    let job = extract(&['b']);
+    assert_eq!(job.state, "done", "{job:?}");
+    let now = listed(&engine, id);
+    assert!(now[&g('a')].extracted);
+    assert!(
+        now[&g('b')].asset_id.is_some() && now[&g('b')].extracted,
+        "the second selection was minted and extracted: {:?}",
+        now[&g('b')]
+    );
+    assert!(now[&g('c')].asset_id.is_none(), "nothing else selected");
+
+    let full = Operations::unpack_package(&engine, &UI, UnpackArgs { package_id: id }).unwrap();
+    let job = ended(&engine, &full.job_id);
+    assert_eq!(job.state, "done", "{job:?}");
+    let now = listed(&engine, id);
+    for c in ['a', 'b', 'c', 'd'] {
+        assert!(
+            now[&g(c)].asset_id.is_some() && now[&g(c)].extracted,
+            "{c} after the full extraction: {:?}",
+            now[&g(c)]
+        );
+    }
+
+    // The publisher re-exports: C is gone, E is new, everything else moves.
+    write_steps(
+        &archive,
+        &[
+            ('e', "E.png"),
+            ('a', "A.png"),
+            ('b', "B.png"),
+            ('d', "Step.wav"),
+        ],
+    );
+    let synced = Operations::sync_package(&engine, &UI, PackageArgs { package_id: id }).unwrap();
+    let job = ended(&engine, &synced.job_id);
+    assert_eq!(job.state, "done", "{job:?}");
+    let said: PackSynced = serde_json::from_value(job.result.unwrap()).unwrap();
+    assert_eq!((said.entries, said.added, said.gone), (4, 1, 1), "{said:?}");
+    let reader =
+        Catalog::open_reader(&EngineConfig::under(&dir.path().join("profile")).catalog).unwrap();
+    let c = reader.package_entry_locator(id, &g('c')).unwrap().unwrap();
+    assert_eq!(
+        (c.tar_offset, c.size_bytes),
+        (None, None),
+        "a gone entry keeps its row, not its locator"
+    );
+    assert!(listed(&engine, id)[&g('e')].asset_id.is_some(), "E minted");
 }

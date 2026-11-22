@@ -3,10 +3,14 @@
 //! dependencies read off the archive's own Unity metadata, and **⇢ Add to project** — extract an
 //! entry with its dependency closure and hand it to the ordinary import.
 //!
-//! **Read only, and bounded by this build.** Every read here goes through
-//! `lodestash_ingest::unitypackage`'s verified readers: the archive's own tar header must confirm
-//! each catalogued locator, and what a `.unitypackage` declares never sizes a read. The archive and
-//! the Unity Asset Store cache are never written; the import's bytes come from the workspace,
+//! **Read only, and bounded by this build.** Every archive read here — and the extraction
+//! **⇢ Add to project** hands its closure to — goes through `lodestash_ingest::unitypackage`'s
+//! verified readers: the archive's own tar header must confirm each catalogued locator
+//! (`read_entry_payload`, `read_entry_texts`, and since the 2026-11-22 review the extraction's
+//! skip-scan too, which used to trust the offset), and what a `.unitypackage` declares never sizes
+//! a read. A request's read takes a heavy-work slot ([`Engine::heavy`]). A Sync clears the locator
+//! of an entry the archive no longer holds, so a stale offset is not followed at all. The archive
+//! and the Unity Asset Store cache are never written; the import's bytes come from the workspace,
 //! where `extract_package_entries`' own path puts them.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -100,11 +104,15 @@ fn reads_of(pathname: Option<&str>) -> Reads {
 
 /// What a dependency walk found, beyond the entries it started from. Cached on disk as JSON.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct Closure {
+pub(super) struct Closure {
     /// The pack's entries reached, the starting ones excluded.
-    reached: Vec<String>,
-    outside: usize,
-    complete: bool,
+    pub(super) reached: Vec<String>,
+    pub(super) outside: usize,
+    pub(super) complete: bool,
+    /// The walk was stopped part-way (the job's cancel): never cached, so the next answer is a
+    /// whole walk rather than this partial one served again.
+    #[serde(skip)]
+    pub(super) cancelled: bool,
 }
 
 /// An archive read's refusal, as `package_entry_preview` says it.
@@ -122,7 +130,7 @@ fn payload_err(e: PayloadError) -> ApiError {
 /// as `outside`. Bounded by [`DEP_MAX_ROUNDS`] passes, [`DEP_MAX_READS`] entries and
 /// [`DEP_MAX_TEXT_BYTES`] of text — reaching one, or an entry whose text could not be read, makes
 /// the answer not `complete`.
-fn walk(
+pub(super) fn walk(
     archive: &Path,
     entries: &HashMap<String, PackageEntryRecord>,
     seeds: &[String],
@@ -169,8 +177,18 @@ fn walk(
                 meta: kind == Reads::Meta,
             });
         }
-        if probes.is_empty() || cancelled() {
+        if probes.is_empty() {
             break;
+        }
+        if cancelled() {
+            // What was drained into this pass is unread: the answer is partial, and says so
+            // (the post-loop check only sees what is still in `frontier`).
+            return Ok(Closure {
+                reached,
+                outside: outside.len(),
+                complete: false,
+                cancelled: true,
+            });
         }
         for text in read_entry_texts(archive, &probes).map_err(payload_err)? {
             complete &= !text.unread;
@@ -200,6 +218,7 @@ fn walk(
         reached,
         outside: outside.len(),
         complete,
+        cancelled: false,
     })
 }
 
@@ -237,7 +256,7 @@ pub(crate) fn entry_cache_key(
 
 impl Engine {
     /// The pack, and every entry its archive is recorded with, by GUID.
-    fn pack_with_entries(
+    pub(super) fn pack_with_entries(
         &self,
         package_id: i64,
     ) -> Result<(PackageListing, HashMap<String, PackageEntryRecord>), ApiError> {
@@ -340,16 +359,18 @@ impl Engine {
         {
             return Ok(cached);
         }
-        let bytes = read_entry_payload(Path::new(&pkg.package_path), &entry.guid, offset, size)
-            .map_err(payload_err)?;
-        let meta = crate::audio::waveform_from_bytes(bytes, bars, ENTRY_WAVE_MAX_SECONDS).map_err(
-            |why| {
+        // Archive work: under the heavy-work slots and deadline (ENGINE-API §8.2).
+        let (archive, guid) = (pkg.package_path.clone(), entry.guid.clone());
+        let meta = self.heavy(move || {
+            let bytes = read_entry_payload(Path::new(&archive), &guid, offset, size)
+                .map_err(payload_err)?;
+            crate::audio::waveform_from_bytes(bytes, bars, ENTRY_WAVE_MAX_SECONDS).map_err(|why| {
                 ApiError::new(
                     codes::INVALID,
                     format!("{pathname:?} could not be decoded as a sound: {why}"),
                 )
-            },
-        )?;
+            })
+        })?;
         let wave = Waveform {
             peaks: meta.peaks,
             duration_s: meta.duration as f64,
@@ -362,12 +383,16 @@ impl Engine {
     }
 
     /// The closure of `seeds` within the pack, cached per entry when one entry is asked about.
-    fn closure_of(
+    ///
+    /// `cancelled` is a job's cancel, and the walk runs on the job's thread. Without one the
+    /// caller is a request, and the walk is archive work under the heavy-work slots and deadline
+    /// ([`Engine::heavy`], ENGINE-API §8.2) — a cached answer takes no slot.
+    pub(super) fn closure_of(
         &self,
         pkg: &PackageListing,
         entries: &HashMap<String, PackageEntryRecord>,
         seeds: &[String],
-        cancelled: &dyn Fn() -> bool,
+        cancelled: Option<&dyn Fn() -> bool>,
     ) -> Result<Closure, ApiError> {
         if !Path::new(&pkg.package_path).is_file() {
             return Err(ApiError::new(
@@ -396,8 +421,16 @@ impl Engine {
         {
             return Ok(found);
         }
-        let found = walk(Path::new(&pkg.package_path), entries, seeds, cancelled)?;
-        if let (Some(path), Ok(json)) = (cache, serde_json::to_vec(&found)) {
+        let found = match cancelled {
+            Some(cancelled) => walk(Path::new(&pkg.package_path), entries, seeds, cancelled)?,
+            None => {
+                let archive = std::path::PathBuf::from(&pkg.package_path);
+                let (entries, seeds) = (entries.clone(), seeds.to_vec());
+                self.heavy(move || walk(&archive, &entries, &seeds, &|| false))?
+            }
+        };
+        if let (Some(path), false, Ok(json)) = (cache, found.cancelled, serde_json::to_vec(&found))
+        {
             let _ = std::fs::create_dir_all(&self.config().cache_dir);
             let _ = std::fs::write(path, json);
         }
@@ -422,7 +455,7 @@ impl Engine {
                 ),
             ));
         }
-        let found = self.closure_of(&pkg, &entries, std::slice::from_ref(&args.guid), &|| false)?;
+        let found = self.closure_of(&pkg, &entries, std::slice::from_ref(&args.guid), None)?;
         let wanted: HashSet<&str> = found.reached.iter().map(String::as_str).collect();
         let mut rows: Vec<PackEntry> = self
             .entry_rows(args.package_id, &wanted)?
@@ -526,7 +559,7 @@ impl Engine {
         let (mut outside, mut complete) = (0, true);
         if args.with_dependencies {
             let found = self
-                .closure_of(pkg, entries, &args.guids, &cancelled)
+                .closure_of(pkg, entries, &args.guids, Some(&cancelled))
                 .map_err(|e| e.message)?;
             for g in found.reached {
                 if !all.contains(&g) {

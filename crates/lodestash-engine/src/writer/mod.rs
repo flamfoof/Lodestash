@@ -2915,15 +2915,22 @@ fn sync_pack(
         .find(|p| p.id == package_id)
         .ok_or_else(|| format!("package {package_id} not found"))?;
     let now: std::collections::HashSet<&str> = entries.iter().map(|e| e.guid.as_str()).collect();
-    let gone = catalog
+    let gone: Vec<String> = catalog
         .list_package_entries(package_id)
         .map_err(|e| e.to_string())?
-        .iter()
+        .into_iter()
         .filter(|e| !now.contains(e.guid.as_str()))
-        .count();
+        .map(|e| e.guid)
+        .collect();
     catalog
         .record_package_entries(package_id, entries)
         .map_err(|e| e.to_string())?;
+    // An entry the archive no longer holds keeps its row, but not its locator: the old offset now
+    // lands in some other entry's bytes, and an extraction through it would place them.
+    catalog
+        .clear_entry_locators(package_id, &gone)
+        .map_err(|e| e.to_string())?;
+    let gone = gone.len();
     harvest_pack_metadata(
         catalog,
         package_id,

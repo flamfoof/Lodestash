@@ -1287,22 +1287,13 @@ impl Catalog {
 
         // A pack extracted *without ever being analyzed* carries its assets as workspace_rel rows
         // (via record_crawl) that don't link a package_entry — the per-locator idempotency probe
-        // below can't see them and would mint in-pack duplicates. Skip minting once such a row
-        // exists. (When a pack is analyzed *then* extracted, `materialize_in_pack_assets` fills
-        // workspace_rel on the minted rows in place — no parallel set, so this guard never trips on
-        // that ordering.)
-        let extracted: bool = self
-            .conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM asset a JOIN asset_file af ON af.asset_id = a.id
-                    WHERE a.package_id = ?1 AND af.workspace_rel IS NOT NULL)",
-                params![package_id],
-                |r| r.get(0),
-            )
-            .map_err(|e| CoreError::Catalog(format!("mint extracted probe: {e}")))?;
-        if extracted {
-            return Ok(stats);
-        }
+        // below can't see them and would mint in-pack duplicates. So an entry is skipped where
+        // such an unlinked extracted row already stands for it (its pathname, or its GUID).
+        // **Per entry, not per pack:** a guard on "any extracted row in the pack" also tripped on
+        // the rows a *selective* extraction materializes in place (`materialize_in_pack_assets`),
+        // and from then on nothing new in the pack was ever minted — not a second selected
+        // entry, not a full extraction (which then stamped the pack unpacked over no rows), not a
+        // Sync's new entries.
 
         // The persisted locators to mint from (id + guid + pathname + size), read before the
         // write borrow so the transaction can hold the only mutable borrow of the connection.
@@ -1351,6 +1342,14 @@ impl Catalog {
                 let mut seen = tx
                     .prepare("SELECT 1 FROM asset_file WHERE package_entry_id = ?1")
                     .map_err(|e| CoreError::Catalog(format!("mint probe prep: {e}")))?;
+                let mut unlinked = tx
+                    .prepare(
+                        "SELECT 1 FROM asset a JOIN asset_file af ON af.asset_id = a.id
+                          WHERE a.package_id = ?1 AND af.package_entry_id IS NULL
+                            AND af.workspace_rel IS NOT NULL
+                            AND (af.rel_path = ?2 OR a.unity_guid = ?3)",
+                    )
+                    .map_err(|e| CoreError::Catalog(format!("mint unlinked prep: {e}")))?;
 
                 for (entry_id, guid, pathname, size_bytes) in batch {
                     let Some(class) = classified.get(guid) else {
@@ -1365,6 +1364,9 @@ impl Catalog {
                     if seen
                         .exists(params![entry_id])
                         .map_err(|e| CoreError::Catalog(format!("mint probe: {e}")))?
+                        || unlinked
+                            .exists(params![package_id, pathname, guid])
+                            .map_err(|e| CoreError::Catalog(format!("mint unlinked probe: {e}")))?
                     {
                         stats.unchanged += 1;
                         continue;
@@ -3425,6 +3427,33 @@ impl Catalog {
                 .map_err(|e| CoreError::Catalog(format!("pkg entries commit: {e}")))?;
         }
         Ok(())
+    }
+
+    /// Forget where these entries' bytes were (`tar_offset`, `size_bytes` → `NULL`): a Sync found
+    /// the archive no longer holds them. The entries, their assets and extracted bytes stay (a
+    /// Sync removes nothing); what goes is a locator that now points into some other entry's
+    /// bytes, so nothing can be extracted or previewed through it. Returns how many changed.
+    pub fn clear_entry_locators(&mut self, package_id: i64, guids: &[String]) -> Result<usize> {
+        let mut changed = 0;
+        for batch in guids.chunks(PKG_WRITE_CHUNK) {
+            let tx = self
+                .conn
+                .transaction()
+                .map_err(|e| CoreError::Catalog(format!("clear locators begin: {e}")))?;
+            for guid in batch {
+                changed += tx
+                    .execute(
+                        "UPDATE package_entry SET tar_offset = NULL, size_bytes = NULL
+                          WHERE package_id = ?1 AND guid = ?2
+                            AND (tar_offset IS NOT NULL OR size_bytes IS NOT NULL)",
+                        params![package_id, guid],
+                    )
+                    .map_err(|e| CoreError::Catalog(format!("clear locator: {e}")))?;
+            }
+            tx.commit()
+                .map_err(|e| CoreError::Catalog(format!("clear locators commit: {e}")))?;
+        }
+        Ok(changed)
     }
 
     /// The manifest locators recorded for a package, in-archive path order — what the
