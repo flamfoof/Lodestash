@@ -335,7 +335,8 @@ Gaps it found are below, not fixed here.
 backlog counts and the byte routes are on SQL; its steps 5–8, the other screens' snapshot reads
 and the snapshot's deletion, remain*), MCP streamable HTTP (*the transport built 2026-11-22,
 [its plan](2026-11-22-v2-p8-mcp-http.md); the app's Settings toggle that runs it, the same day,
-[its plan](2026-11-22-v2-p8-mcp-settings.md)*), ~~the prose rewrites
+[its plan](2026-11-22-v2-p8-mcp-settings.md); the card's per-tool ALLOWED ACTIONS too,
+[its plan](2026-11-22-v2-p8-mcp-allowed.md)*), ~~the prose rewrites
 (`ARCHITECTURE.md`, `ENGINE-API.md` §1, `UI-SPEC.md` shell sections, `HANDOFF.md`)~~ *(done
 2026-11-21, branch `v2/p8-prose`)*, the ONNX
 Runtime source (above), and two facets (`bones`, `color_space`). For the web: Keep both can send

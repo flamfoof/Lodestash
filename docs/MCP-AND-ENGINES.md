@@ -117,6 +117,17 @@ against the `claude-api` skill before implementing.
   on every call, so a switched-off tool answers `tool_disabled`; side-effecting import/export tools
   stay confirm-gated per call regardless. The old HTTP+SSE transport is deprecated — do not build
   on it.
+- **The per-tool allow-list** (ALLOWED ACTIONS, built 2026-11-22 —
+  [plan](superpowers/plans/2026-11-22-v2-p8-mcp-allowed.md)): one switch per tool, every one on by
+  default; the person flips them in the card (`list_agent_tools` / `set_agent_tool`, `Ui` only —
+  no tool, and a bearer caller is `403 denied`). The app's REST route consults the switch on every
+  request, so one decision covers stdio, Streamable HTTP and a direct REST caller alike. **A
+  switched-off tool stays in `tools/list`**: the list is the operation catalog's (`stdio.rs`
+  checks it against the catalog), the server cannot know a switch without asking the app, and the
+  stateless HTTP transport has no session to send `notifications/tools/list_changed` on — so a
+  host that cached the list would be left with a stale one. Instead the call answers `isError`
+  with `tool_disabled` and the detail "Enable it in Settings ▸ Model Context Protocol", and
+  `get_server_info`'s `enabled_tools` names the tools that are on.
 - **Registration**: build `lodestash-mcp`, install it beside `lodestash-desktop`, and register it
   with the host — `codex mcp add …` / `claude mcp add …` and a generic stdio config are in
   [`crates/lodestash-mcp/README.md`](../crates/lodestash-mcp/README.md); see also
@@ -218,7 +229,9 @@ fails, which now answer with metadata instead of an error.)*
 > per-tool allow-list** — one toggle per tool in the table above — plus the enable flag, port
 > (default **4319**), and rotating token. Toggling a tool gates it on **both** planes (MCP↔REST 1:1);
 > import/export tools stay per-call confirm regardless. Names in the UI must match this canonical
-> inventory exactly.
+> inventory exactly. *Built 2026-11-22:* the card lists the catalog's `Agent` operations as the
+> engine answers them (`list_agent_tools`), so the names cannot differ; a switched-off tool stays
+> listed and is refused at the call (§2, "The per-tool allow-list").
 
 Realistic agent loop (into the open editor): *"find low-poly stylized rocks under 5k tris, show the
 top 6, stage the 3 I pick and tag them `level-3`, then import them into my project under `Rocks/`"* →

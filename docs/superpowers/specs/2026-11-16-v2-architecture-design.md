@@ -422,7 +422,10 @@ REST paths under the same conventions.
   ([plan](../plans/2026-11-22-v2-p8-mcp-settings.md)): the engine owns the child — it owns the
   config, the change feed and the token's operations — and the desktop hands it the binary beside
   the app and this process's handshake (`McpLaunch`). The token is the app's, kept until
-  ↻ Regenerate, in the child's environment only.
+  ↻ Regenerate, in the child's environment only. Then the card's ALLOWED ACTIONS
+  ([plan](../plans/2026-11-22-v2-p8-mcp-allowed.md)): one switch per agent tool
+  (`list_agent_tools` / `set_agent_tool`, the person's only) on the existing allow-list; a
+  switched-off tool stays in `tools/list` and is refused `tool_disabled` on every transport.
 - *As built (P4, 2026-11-16; `crates/lodestash-mcp/README.md`):*
   - **The app's REST answer is the tool's answer**: REST's containers (`{results}`, `{tags}`, …)
     and default limits; an `image/*` body is an image block; a non-2xx body is `isError` with the
