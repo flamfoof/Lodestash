@@ -1030,7 +1030,9 @@ server is doing — `● listening · 127.0.0.1:<port>`, `◌ starting`, `✕ st
 `— unavailable` with why (no `lodestash-mcp` beside the app; a profile that shares the person's
 config or handshake), `○ offline` (`mcp_server_status`; announced on the change feed). The
 **access token** is the app's: minted on first need, **kept until ↻ Regenerate** (in the OS
-credential store on the person's own profile on Windows; elsewhere held for the run), passed to
+credential store on the person's own profile on Windows; elsewhere held for the run — and when
+the store will not take a regenerated token, the new one is held for the run and the old one is
+cleared from the store, never left there to be loaded again on the next start), passed to
 the child in its environment only, and never in a settings read, the status or a log. The card
 shows it as dots until **Show** (**Hide**, **⧉ Copy**) — `reveal_mcp_token`, the person's session
 only, never cached — and **↻ Regenerate** asks first, since every configured host is refused

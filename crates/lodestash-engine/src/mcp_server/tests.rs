@@ -357,6 +357,54 @@ fn the_token_is_kept_until_it_is_regenerated() {
     assert!(usable(&third) && third != "short");
 }
 
+/// The same credential store, refusing every write (locked, full, its service gone) but still
+/// reading and clearing.
+#[derive(Clone)]
+struct JammedVault(Vault);
+
+impl SecretStore for JammedVault {
+    fn load(&self) -> Option<String> {
+        self.0.load()
+    }
+    fn store(&self, _: &str) -> bool {
+        false
+    }
+    fn clear(&self) {
+        self.0.clear();
+    }
+}
+
+/// ↻ Regenerate when the credential store will not take the new token (review-fixes-1 #5): the
+/// revoked one must not stay there to be loaded — and accepted — on the next start.
+#[test]
+fn a_regenerate_the_store_refuses_still_revokes_the_stored_token() {
+    let vault = Vault::default();
+    let dir = tempfile::tempdir().unwrap();
+    let revoked = {
+        let engine = engine(dir.path());
+        engine.set_mcp_token_store(Box::new(vault.clone()));
+        engine.mcp_server().token()
+    };
+    let engine = engine(dir.path());
+    engine.set_mcp_token_store(Box::new(JammedVault(vault.clone())));
+    assert_eq!(engine.mcp_server().token(), revoked, "read back as before");
+    let status = engine.mcp_server().regenerate();
+    let fresh = engine.mcp_server().token();
+    assert_ne!(fresh, revoked);
+    assert!(!status.token_kept, "held for this run only, and said so");
+    assert_eq!(
+        vault.load(),
+        None,
+        "the revoked token is still in the store"
+    );
+    drop(engine);
+
+    let restarted = self::engine(dir.path());
+    restarted.set_mcp_token_store(Box::new(vault.clone()));
+    let next = restarted.mcp_server().token();
+    assert_ne!(next, revoked, "a restart brought the revoked token back");
+}
+
 /// Only the person's own profile keeps the token in the OS credential store.
 #[test]
 fn only_the_persons_own_profile_uses_the_os_credential_store() {

@@ -119,10 +119,22 @@ impl TokenSlot {
         self.replace()
     }
 
-    /// A new token, in place of the old one everywhere it was kept.
+    /// A new token, in place of the old one everywhere it was kept. When the store will not take
+    /// it, the old one is cleared from the store all the same: a revoked token left there would be
+    /// loaded back — and accepted again — on the next start.
     fn replace(&mut self) -> String {
         let token = mint();
-        self.kept = self.store.store(&token) && self.durable;
+        let stored = self.store.store(&token);
+        if !stored {
+            self.store.clear();
+            if self.store.load().is_some_and(|t| t != token) {
+                tracing::error!(
+                    "the replaced MCP access token could not be cleared from the credential \
+                     store; the next start would load it again"
+                );
+            }
+        }
+        self.kept = stored && self.durable;
         if !self.kept {
             tracing::warn!(
                 "the MCP access token is held for this run only: there is no credential store to \
