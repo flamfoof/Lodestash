@@ -324,7 +324,7 @@ fn fixture_asks(engine: &Engine) -> Vec<QueryAssetsArgs> {
 //
 // A change that moves an answer fails here and names the question. If the move is intended,
 // review it and record again: `LODESTASH_BLESS=1 cargo test -p lodestash-engine --lib
-// recorded_answers` (it writes `tests/golden/read_model/`; nothing else does).
+// answers_as_recorded` (it writes `tests/golden/read_model/`; nothing else does).
 
 fn golden_dir() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/read_model")
@@ -616,4 +616,70 @@ fn a_synthetic_catalog_answers_as_recorded_3() {
 #[test]
 fn a_synthetic_catalog_answers_as_recorded_4() {
     synthetic_answers(4);
+}
+
+/// Two packs of one name are two packs: the Packages screen's figures, the pack browser's tree and
+/// its HEAVIEST IN PACK are each pack's own, as the Library's `package_id` filter counts them —
+/// not the sum of every pack that shares the name. (They were keyed by name.)
+#[test]
+fn two_packs_of_one_name_each_count_their_own() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, synth) = synthetic_engine(dir.path(), 300, 1);
+    let (&first, &last) = (
+        synth.packages.first().expect("packs"),
+        synth.packages.last().expect("packs"),
+    );
+    let rows = engine.package_overview().expect("overview").packages;
+    let row = |id: i64| rows.iter().find(|r| r.id == id).expect("listed");
+    let (a, b) = (row(first), row(last));
+    assert_ne!(first, last);
+    assert_eq!(a.name, b.name, "the synthetic catalog shares one name");
+    let own = |id: i64| {
+        engine
+            .library_query(QueryAssetsArgs {
+                package_id: Some(id),
+                limit: Some(1),
+                ..Default::default()
+            })
+            .expect("query")
+            .total
+    };
+    for r in &rows {
+        assert_eq!(
+            r.count,
+            own(r.id),
+            "pack {} ({}) counts its own rows",
+            r.id,
+            r.name
+        );
+        let typed: usize = r.by_type.iter().map(|t| t.count).sum();
+        assert_eq!(
+            typed, r.count,
+            "pack {}'s per-type rows add up to its count",
+            r.id
+        );
+    }
+    assert!(
+        a.count > 0 && b.count > 0,
+        "both same-named packs have rows"
+    );
+    for id in [first, last] {
+        let tree = engine.package_tree(id).expect("tree").folders;
+        let top: usize = tree
+            .iter()
+            .filter(|n| n.depth == 1)
+            .map(|n| n.recursive)
+            .sum();
+        assert!(top <= own(id), "pack {id}'s tree holds only its own rows");
+        let details = engine.package_details(id).expect("details");
+        assert!(!details.heaviest.is_empty());
+        for s in &details.heaviest {
+            assert_eq!(
+                s.package.as_ref().map(|p| p.id),
+                Some(id),
+                "HEAVIEST IN PACK {id} lists only its own assets"
+            );
+        }
+        assert!(details.imported_anywhere <= own(id));
+    }
 }

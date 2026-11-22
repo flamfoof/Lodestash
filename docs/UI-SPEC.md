@@ -1011,7 +1011,10 @@ on the allow-list — it is always reachable behind the auth token.
 
 **Shipped (interim).** The allow-list **engine** is in — both-plane gating, the config field, and
 tests (the parity test still asserts MCP↔REST 1:1). Not yet built: the per-tool toggle **UI** in this
-card, and the optional Streamable-HTTP transport (stable port 4319, rotating token). Until the UI
+card, and the app's side of the optional Streamable-HTTP transport (the toggle that starts it, the
+token it generates and shows). The transport itself is built — `lodestash-mcp --http [port]`,
+loopback, token from `LODESTASH_MCP_TOKEN` (2026-11-22, MCP-AND-ENGINES §2) — and runs by hand
+until this card starts it. Until the UI
 lands, the list is driven by editing `config.mcp_disabled_tools` directly.
 
 ### 11.6 STORAGE

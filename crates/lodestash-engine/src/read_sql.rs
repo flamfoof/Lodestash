@@ -764,15 +764,16 @@ pub fn near_groups(cat: &CatalogReader) -> Result<Vec<DupGroup>, CoreError> {
 
 // ── Packages (P8 step 6) ──────────────────────────────────────────────────────────────────────
 
-/// Every pack, as `list_packages` orders them, with the counts of the live rows in the packs of
-/// its **name** — the Packages screen (UI-SPEC §4). Packs with no rows are kept, at 0.
+/// Every pack, as `list_packages` orders them, with the counts of its own live rows — the
+/// Packages screen (UI-SPEC §4). Keyed by pack id: two packs of one name each count their own
+/// rows. Packs with no rows are kept, at 0.
 pub fn packages(cat: &CatalogReader) -> Result<Vec<PackageRow>, CoreError> {
     let listings = cat.list_packages()?;
-    // name -> (count, unidentified, bytes, triangles), and name -> type -> (count, bytes, tris).
-    let mut counts: HashMap<String, (usize, usize, i64, i64)> = HashMap::new();
-    let mut by_type: HashMap<String, HashMap<String, (usize, i64, i64)>> = HashMap::new();
+    // id -> (count, unidentified, bytes, triangles), and id -> type -> (count, bytes, tris).
+    let mut counts: HashMap<i64, (usize, usize, i64, i64)> = HashMap::new();
+    let mut by_type: HashMap<i64, HashMap<String, (usize, i64, i64)>> = HashMap::new();
     for t in cat.library_pack_tallies()? {
-        let e = counts.entry(t.package.clone()).or_insert((0, 0, 0, 0));
+        let e = counts.entry(t.package_id).or_insert((0, 0, 0, 0));
         e.0 += t.count;
         let status = AssetStatus::from_code(&t.status).unwrap_or(AssetStatus::Discovered);
         if !matches!(status, AssetStatus::Identified | AssetStatus::Confirmed) {
@@ -781,7 +782,7 @@ pub fn packages(cat: &CatalogReader) -> Result<Vec<PackageRow>, CoreError> {
         e.2 += t.bytes;
         e.3 += t.triangles;
         let ty = by_type
-            .entry(t.package)
+            .entry(t.package_id)
             .or_default()
             .entry(t.media_type)
             .or_insert((0, 0, 0));
@@ -793,8 +794,8 @@ pub fn packages(cat: &CatalogReader) -> Result<Vec<PackageRow>, CoreError> {
         .into_iter()
         .map(|p| {
             let (count, unidentified, bytes, triangles) =
-                counts.get(&p.name).copied().unwrap_or((0, 0, 0, 0));
-            let types = type_stats(by_type.remove(&p.name).unwrap_or_default());
+                counts.get(&p.id).copied().unwrap_or((0, 0, 0, 0));
+            let types = type_stats(by_type.remove(&p.id).unwrap_or_default());
             PackageRow {
                 id: p.id,
                 // The column is nullable; an unlabelled pack still has to land somewhere.
@@ -894,22 +895,26 @@ pub fn pack_tree<'a>(package: &str, browse: impl Iterator<Item = &'a Path>) -> V
         .collect()
 }
 
-/// [`pack_tree`] for the packs named `package`, from the catalog.
-pub fn pack_tree_of(cat: &CatalogReader, package: &str) -> Result<Vec<PackDirNode>, CoreError> {
+/// [`pack_tree`] for pack `id` (named `name`, its browse paths' root), from the catalog.
+pub fn pack_tree_of(
+    cat: &CatalogReader,
+    id: i64,
+    name: &str,
+) -> Result<Vec<PackDirNode>, CoreError> {
     let browse: Vec<PathBuf> = cat
-        .library_pack_members(package)?
+        .library_pack_members(id)?
         .into_iter()
-        .map(|(_, rel, _)| PathBuf::from(package).join(rel))
+        .map(|(_, rel, _)| PathBuf::from(name).join(rel))
         .collect();
-    Ok(pack_tree(package, browse.iter().map(PathBuf::as_path)))
+    Ok(pack_tree(name, browse.iter().map(PathBuf::as_path)))
 }
 
-/// One pack's TAGS IN THIS PACK (the `tags` most used, then by name), HEAVIEST IN PACK (the
+/// Pack `package`'s TAGS IN THIS PACK (the `tags` most used, then by name), HEAVIEST IN PACK (the
 /// `heaviest` largest live assets, largest first, ties to the lower id) and its imports
 /// (UI-SPEC §15).
 pub fn pack_details(
     cat: &CatalogReader,
-    package: &str,
+    package: i64,
     tags: usize,
     heaviest: usize,
 ) -> Result<PackDetails, CoreError> {

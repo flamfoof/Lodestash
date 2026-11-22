@@ -1,10 +1,12 @@
 //! `lodestash-mcp` — Lodestash's MCP server: a thin client of the running app (ADR-0022, v2 spec
-//! §7). It serves the protocol catalog's agent operations as MCP tools over stdio and answers each
-//! by asking the app over `/v1`, starting the app when none is running. It never opens the catalog.
+//! §7). It serves the protocol catalog's agent operations as MCP tools — over stdio, or with
+//! `--http [port]` over Streamable HTTP on loopback (`http.rs`) — and answers each by asking the
+//! app over `/v1`, starting the app when none is running. It never opens the catalog.
 //!
 //! Setup and host registration: `crates/lodestash-mcp/README.md`.
 
 mod forward;
+mod http;
 mod launch;
 mod tools;
 
@@ -38,7 +40,35 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let served = runtime.block_on(serve());
+    let mode = match Mode::from_args(std::env::args_os().skip(1)) {
+        Ok(mode) => mode,
+        Err(e) => {
+            tracing::error!("{e}");
+            eprintln!(
+                "usage: lodestash-mcp                (stdio)\n       \
+                 lodestash-mcp --http [port]  (Streamable HTTP on 127.0.0.1, default port {}; \
+                 token from {})",
+                http::DEFAULT_PORT,
+                http::TOKEN_ENV
+            );
+            return ExitCode::from(2);
+        }
+    };
+    let served = match mode {
+        Mode::Stdio => runtime.block_on(serve()),
+        Mode::Http(port) => {
+            // Token first: without one there is no server, and nothing is bound.
+            let token = match http::Token::parse(std::env::var_os(http::TOKEN_ENV)) {
+                Ok(token) => token,
+                Err(e) => {
+                    tracing::error!("{e}");
+                    runtime.shutdown_background();
+                    return ExitCode::from(2);
+                }
+            };
+            runtime.block_on(serve_http(port, token))
+        }
+    };
     // The host is gone. Dropping the runtime would wait for every call still in flight on the
     // blocking pool — up to a call's whole timeout — to answer a host that will never read it.
     // Leave now; a request already sent is the app's to finish.
@@ -117,6 +147,72 @@ async fn serve() -> std::io::Result<()> {
     }
 }
 
+/// Which transport this process serves.
+#[derive(Debug, PartialEq)]
+enum Mode {
+    /// No arguments: a host's child over stdin/stdout.
+    Stdio,
+    /// `--http [port]`: Streamable HTTP on `127.0.0.1:port` (`http.rs`). `0` takes a free port.
+    Http(u16),
+}
+
+impl Mode {
+    fn from_args(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<Mode, String> {
+        let Some(first) = args.next() else {
+            return Ok(Mode::Stdio);
+        };
+        if first != "--http" {
+            return Err(format!("unknown argument {first:?}"));
+        }
+        let port = match args.next() {
+            None => http::DEFAULT_PORT,
+            Some(port) => port
+                .to_str()
+                .and_then(|p| p.parse::<u16>().ok())
+                .ok_or_else(|| format!("{port:?} is not a port"))?,
+        };
+        if let Some(extra) = args.next() {
+            return Err(format!("unexpected argument {extra:?}"));
+        }
+        Ok(Mode::Http(port))
+    }
+}
+
+/// Serve MCP over Streamable HTTP on `127.0.0.1:port` until Ctrl-C or until stdin closes — the
+/// child of an app that is gone goes with it rather than holding the port (the app's `--serve`
+/// leaves on the same rule). The endpoint, never the token, is the one line on stdout.
+async fn serve_http(port: u16, token: http::Token) -> std::io::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let app = forward::App::from_env();
+    let handshake = app.handshake_path().map(std::path::Path::to_path_buf);
+    let server = http::Server::bind(port, token, app).await?;
+    let endpoint = server.endpoint();
+    tracing::info!(
+        version = env!("CARGO_PKG_VERSION"),
+        %endpoint,
+        handshake = ?handshake,
+        "lodestash-mcp serving Streamable HTTP"
+    );
+    let mut stdout = tokio::io::stdout();
+    stdout.write_all(format!("{endpoint}\n").as_bytes()).await?;
+    stdout.flush().await?;
+    let stdin_closed = async {
+        let mut stdin = tokio::io::stdin();
+        let mut buf = [0u8; 256];
+        // Input is not read for anything; only its end matters.
+        while matches!(stdin.read(&mut buf).await, Ok(n) if n > 0) {}
+    };
+    let stop = async {
+        tokio::select! {
+            () = stdin_closed => tracing::info!("stdin closed: leaving"),
+            _ = tokio::signal::ctrl_c() => tracing::info!("interrupted: leaving"),
+        }
+    };
+    server.serve(stop).await;
+    Ok(())
+}
+
 /// Test stand-ins shared with the integration tests: fake app binaries and a raw listener.
 #[cfg(test)]
 mod testkit {
@@ -124,4 +220,31 @@ mod testkit {
     pub mod fake_app;
     #[path = "../../tests/common/raw.rs"]
     pub mod raw;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mode(args: &[&str]) -> Result<Mode, String> {
+        Mode::from_args(args.iter().map(std::ffi::OsString::from))
+    }
+
+    #[test]
+    fn the_arguments_choose_the_transport_and_nothing_else() {
+        assert_eq!(mode(&[]), Ok(Mode::Stdio));
+        assert_eq!(mode(&["--http"]), Ok(Mode::Http(http::DEFAULT_PORT)));
+        assert_eq!(mode(&["--http", "4400"]), Ok(Mode::Http(4400)));
+        assert_eq!(mode(&["--http", "0"]), Ok(Mode::Http(0)));
+        // No address can be named: the listener is loopback by construction.
+        for bad in [
+            &["--http", "0.0.0.0:4319"][..],
+            &["--http", "70000"],
+            &["--http", "4319", "--bind"],
+            &["--serve"],
+            &["4319"],
+        ] {
+            assert!(mode(bad).is_err(), "{bad:?}");
+        }
+    }
 }

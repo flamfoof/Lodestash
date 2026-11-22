@@ -79,7 +79,8 @@ Use the existing stdio server first. This preserves ADR-0002/0011 and avoids new
 the cost is that mutation approval and persistence require the desktop app to remain running.
 The LLM host owns its own lifetime; closing its stdio child must not close Lodestash.
 
-Streamable HTTP remains an optional future transport. A full browser-facing REST adapter would
+Streamable HTTP is an optional second transport (`lodestash-mcp --http`, built 2026-11-22 —
+[MCP-AND-ENGINES](MCP-AND-ENGINES.md) §2); stdio stays the default. A full browser-facing REST adapter would
 be a different feature. Neither transport change is needed for this loop, and port 5173 is never
 an MCP endpoint. A local HTTP URL is reachable by a local host, not automatically by its remote model.
 

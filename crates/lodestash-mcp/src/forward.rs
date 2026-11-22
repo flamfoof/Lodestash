@@ -85,6 +85,18 @@ impl App {
         }
     }
 
+    /// An app found through `handshake` only, launched (if ever) from `app` only — for tests,
+    /// which must never reach the user's real handshake or the real app.
+    #[cfg(test)]
+    pub fn for_tests(handshake: PathBuf, app: PathBuf) -> App {
+        App::new(
+            Some(handshake),
+            Duration::from_millis(200),
+            Some(app.into_os_string()),
+            None,
+        )
+    }
+
     pub fn handshake_path(&self) -> Option<&Path> {
         self.handshake.as_deref()
     }

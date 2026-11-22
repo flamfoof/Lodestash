@@ -1,7 +1,8 @@
 # lodestash-mcp
 
 Written 2026-11-16 (v2 plan P4). Lodestash's MCP server: a standalone binary that an MCP host
-(Codex, Claude Code, …) starts over **stdio**. It is a thin client of the running Lodestash app
+(Codex, Claude Code, …) starts over **stdio** — or, with `--http`, serves over Streamable HTTP on
+loopback ([below](#streamable-http---http)). It is a thin client of the running Lodestash app
 ([ADR-0022](../../docs/decisions/ADR-0022-mcp-is-a-standalone-thin-client.md), v2 spec §7): it never
 opens the catalog, and every tool is answered by the app's `/v1` API.
 
@@ -118,6 +119,49 @@ claude mcp add lodestash -e LODESTASH_APP="C:\path\to\lodestash-desktop.exe" -- 
 The app's own Settings → MCP allow-list and approval gates apply to every call (ENGINE-API §8.4):
 a tool switched off there answers `tool_disabled`, and gated tools wait for approval in the app.
 
+## Streamable HTTP (`--http`)
+
+Written 2026-11-22 (v2 P8; design, threat model and open questions in
+[the plan](../../docs/superpowers/plans/2026-11-22-v2-p8-mcp-http.md)). The same tools, the same
+forwarding to the app, over MCP's Streamable HTTP transport (revision **2025-11-25**) instead of
+stdio — for several clients on this machine sharing one server. stdio stays the default and needs
+none of this.
+
+```sh
+# A token of your own: 32+ visible ASCII characters (here 48 hex digits).
+export LODESTASH_MCP_TOKEN="$(openssl rand -hex 24)"
+lodestash-mcp --http          # port 4319; `--http <port>` for another, `--http 0` for any free one
+# → prints http://127.0.0.1:4319/mcp, then serves until Ctrl-C or until its stdin closes
+```
+
+- **Loopback only.** It binds `127.0.0.1`; no option binds anything else.
+- **No token, no server.** `LODESTASH_MCP_TOKEN` unset, shorter than 32 characters or containing
+  spaces/non-ASCII → exit code 2, nothing bound. The server never mints, stores or prints a token,
+  and an app it launches does not inherit it. (The app's Settings → MCP card is meant to start this
+  mode and own the token — UI-SPEC §11.5; that is not built yet.)
+- **Every request**, before anything reads its body: `Host` must be `127.0.0.1:<port>` or
+  `localhost:<port>` (else 421 — DNS rebinding), an `Origin`, if sent, must be `http://<that Host>`
+  (else 403), and `Authorization: Bearer <token>` must match (else 401). Then: only `POST /mcp`
+  (other paths 404; GET/DELETE 405 — no sessions, no server stream), `MCP-Protocol-Version`
+  2025-03-26/06-18/11-25 or absent (else 400), a body of at most 4 MiB (413), at most 32 requests
+  in flight (503).
+- **Stateless**: no `MCP-Session-Id`; each request is answered with one JSON object.
+  `get_server_info` reports `mcp.transport: "http"`.
+- **Leaving.** It exits when its stdin closes, so the child of a parent that died does not keep
+  the port. Run it from a terminal, or give it a pipe that stays open; `< /dev/null` stops it at
+  once.
+
+Host registration (checked against the CLIs' `--help` on 2026-11-22: Claude Code 2.1.330, Codex
+CLI 0.166.0):
+
+```sh
+claude mcp add --transport http lodestash http://127.0.0.1:4319/mcp --header "Authorization: Bearer $LODESTASH_MCP_TOKEN"
+codex mcp add lodestash --url http://127.0.0.1:4319/mcp --bearer-token-env-var LODESTASH_MCP_TOKEN
+```
+
+Anyone who can read the token (this user's environment, the host's config file) can call every
+tool the app's allow-list leaves on — the same standing as `engine.json`'s token.
+
 ## Tests
 
 `cargo test -p lodestash-mcp` — the built binary over real stdio JSON-RPC against today's `/v1`
@@ -126,5 +170,10 @@ unit tests in `src/launch.rs` and `src/forward.rs`), `tools/list` against the ca
 (`tests/stdio.rs`), and the dependency rule (`tests/deps.rs`: no catalog, SQLite, engine or server
 crate in the normal tree). The trust rules are tested against a raw listener that is *not* the app
 (`tests/common/raw.rs`): a dead process's handshake gets no connection, a dropped request is sent
-exactly once, another API version is sent nothing. Every test points the server at a temp
+exactly once, another API version is sent nothing. `--http`'s door is tested in process
+(`src/http.rs`: the server on an ephemeral loopback port, raw HTTP so `Host` and `Origin` can be
+forged — rebinding hosts 421, foreign origins 403, missing or wrong tokens 401, unsupported
+versions 400, oversized bodies 413, the in-flight cap 503, no session issued) and end to end
+(`tests/http.rs`: the built binary's tools equal stdio's and are answered by the app; no token,
+no server; it leaves when stdin closes). Every test points the server at a temp
 `engine.json` and an app binary of its own; none touches the real handshake file.

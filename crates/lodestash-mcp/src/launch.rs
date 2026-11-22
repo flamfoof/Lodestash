@@ -455,12 +455,7 @@ impl Launcher {
 /// this server, which is the point of a background app. It starts in its own directory — not the
 /// host's, which it would otherwise hold open and resolve relative paths against.
 fn spawn_detached(exe: &Path, handshake: &Path) -> std::io::Result<Child> {
-    let mut cmd = Command::new(exe);
-    cmd.arg("--background")
-        .env(HANDSHAKE_ENV, handshake)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let mut cmd = background_command(exe, handshake);
     if let Some(dir) = exe.parent().filter(|d| d.is_dir()) {
         cmd.current_dir(dir);
     }
@@ -488,6 +483,20 @@ fn spawn_detached(exe: &Path, handshake: &Path) -> std::io::Result<Child> {
         cmd.process_group(0);
     }
     cmd.spawn()
+}
+
+/// `exe --background`, told where to publish, with no stdio — and without this server's HTTP
+/// access token (`http::TOKEN_ENV`): the app is nobody's MCP client, and a secret it was never
+/// meant to hold is one more place to read it from.
+fn background_command(exe: &Path, handshake: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.arg("--background")
+        .env(HANDSHAKE_ENV, handshake)
+        .env_remove(crate::http::TOKEN_ENV)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd
 }
 
 /// Keep this process's stdio out of every child it starts (Windows).
@@ -548,6 +557,23 @@ mod tests {
 
     fn start(exe: &Path, handshake: &Path, wait: Duration) -> Result<Handshake, LaunchError> {
         Launcher::default().ready(handshake, wait, || Ok(exe.to_path_buf()))
+    }
+
+    /// A launched app is told where to publish and is not handed the HTTP access token, whatever
+    /// this server's own environment holds.
+    #[test]
+    fn a_launched_app_gets_the_handshake_path_and_never_the_mcp_token() {
+        let cmd = background_command(Path::new("lodestash-desktop"), Path::new("engine.json"));
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert!(envs.contains(&(
+            std::ffi::OsStr::new(crate::http::TOKEN_ENV),
+            None // removed, not inherited
+        )));
+        assert!(envs.contains(&(
+            std::ffi::OsStr::new(HANDSHAKE_ENV),
+            Some(std::ffi::OsStr::new("engine.json"))
+        )));
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["--background"]);
     }
 
     /// `LODESTASH_APP`, then the binary installed beside this one, then the handshake's `exe` —

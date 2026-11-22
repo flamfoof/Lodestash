@@ -91,10 +91,21 @@ against the `claude-api` skill before implementing.
 - **Transport**: **stdio** (zero network surface of its own, exactly what Codex and Claude Code
   expect). stdout carries only JSON-RPC — logs go to stderr — and the process exits within about a
   second of stdin EOF, even with a call still waiting on the app.
-  Optional **Streamable HTTP** for multiple/remote clients follows (v2 spec §7: the app's "Enable MCP
-  server" toggle runs `lodestash-mcp --http 4319`; same loopback + token + origin rules), on a
+  Optional **Streamable HTTP** for several clients on this machine (v2 spec §7: the app's "Enable
+  MCP server" toggle runs `lodestash-mcp --http 4319`; same loopback + token + origin rules), on a
   **stable configurable port (default 4319)** — unlike the engine API's ephemeral port — since MCP
-  clients configure a URL by hand. The Settings → MCP card ([`UI-SPEC.md`](UI-SPEC.md) §11.5) shows
+  clients configure a URL by hand. **Built 2026-11-22** ([plan](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
+  MCP revision **2025-11-25**): `lodestash-mcp --http [port]` serves `POST /mcp` on `127.0.0.1`
+  only — stateless (no `MCP-Session-Id`; GET and DELETE answer 405), one JSON object per request,
+  the same tools and forwarding as stdio. Every request passes `Host` (`127.0.0.1:<port>` or
+  `localhost:<port>`, else **421**), `Origin` (absent, or `http://<that Host>`, else **403**) and
+  `Authorization: Bearer <token>` (constant-time, else **401**), in that order, before rmcp reads
+  it; then `MCP-Protocol-Version` (2025-03-26 / 06-18 / 11-25 or absent, else 400 — a 2026-07-28
+  client is told to fall back to `initialize`), a 4 MiB body cap (413) and 32 requests in flight
+  (503). The token is `LODESTASH_MCP_TOKEN` (≥ 32 visible ASCII characters, or the process exits
+  before binding; never minted, written or printed by the server, and not passed to an app it
+  launches). It prints its endpoint and leaves when stdin closes. **Not built:** the app's toggle
+  that starts it as a child and owns its token. The Settings → MCP card ([`UI-SPEC.md`](UI-SPEC.md) §11.5) shows
   endpoint + rotating token and gates tools by **literal per-tool allow-list** — enforced by the app
   on every call, so a switched-off tool answers `tool_disabled`; side-effecting import/export tools
   stay confirm-gated per call regardless. The old HTTP+SSE transport is deprecated — do not build
@@ -317,7 +328,8 @@ In both, the plugin remains a pure REST client; MCP only ever enters through the
   blocks other local processes and DNS-rebinding-style attacks.
 - **stdio MCP opens no network surface of its own** (child process over pipes; `lodestash-mcp` is a
   loopback client of the token-gated API, like the plugin) — a security argument for stdio as the
-  default. If Streamable HTTP MCP is added, apply the same loopback + token + origin rules.
+  default. Streamable HTTP MCP (`lodestash-mcp --http`, §2) applies the same loopback + token +
+  origin rules, and refuses a rebinding `Host` before it looks at the token.
 - Treat all tool inputs as untrusted: validate and **sandbox `export_asset`/`apply_mapping` paths**
   (no traversal), rate-limit, and **confirm mutating/destructive ops server-side** (don't rely solely
   on the client's human-in-the-loop).

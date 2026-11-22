@@ -1,6 +1,6 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-22**, on `v2/p8-read-model-2` (`rewrite/v2` 70d8be7 merged). The state
+> Last updated: **2026-11-22**, on `v2/p8-mcp-http` (off `rewrite/v2` 8b2833f). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -28,8 +28,9 @@ All of it on branch `rewrite/v2`, **not merged to `main`**, and pushed only when
 2026-11-16). Work branches off `rewrite/v2` and merges back locally.
 
 - **Two deliverables.** `lodestash-desktop` — the app: a thin Tauri 2 window onto the engine's own
-  loopback server, or the same with no window — and `lodestash-mcp`, the stdio MCP server, a thin
-  client of that server that launches the app when none answers. ARCHITECTURE §2–§3.
+  loopback server, or the same with no window — and `lodestash-mcp`, the MCP server (stdio, or
+  Streamable HTTP on loopback with `--http`), a thin client of that server that launches the app
+  when none answers. ARCHITECTURE §2–§3.
 - **Phases P0–P6 are done**; so is **P7 for every navigation destination** (Library, Favorites,
   Identify, Collections, Packages, Unity Assets, Traits, Stats, Duplicates, Trash, Settings — all
   reading and writing through `/v1`, gated on the fixture catalog); and the **P8 engine half**
@@ -98,8 +99,12 @@ confirm its claim against the code (CLAUDE.md rule 9).
   engine still owes the pack browser and the Tag Graph is Screens F's *API gaps* (previews of a
   model, prefab or script inside the archive; a sound entry's audio; sizes of entries no appraisal
   has measured).
-- **P8:** MCP streamable HTTP, the `bones` and `color_space` facets
-  ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8"). The read
+- **P8:** the app's side of MCP streamable HTTP — the transport is built and merged
+  (from `v2/p8-mcp-http`: `lodestash-mcp --http`, [its plan](superpowers/plans/2026-11-22-v2-p8-mcp-http.md)));
+  Settings → MCP's toggle that starts it, and the token and port in config, are not — and the
+  `bones` and `color_space` facets
+  ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8"). Packages'
+  figures are keyed by pack id (same merge). The read
   model is SQL and the snapshot is gone (merged into `rewrite/v2` at 8b2833f); its plan's
   step 8 — a stored name key (M39) — is not built, and a page costs its size only if its total
   may be approximate ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md),
@@ -118,3 +123,4 @@ confirm its claim against the code (CLAUDE.md rule 9).
 | An Identify tier setting and GPU model sets | P7 API gaps plan |
 | When `rewrite/v2` merges to `main` | — |
 | Whether a Library page may answer an approximate total past some size (what a stored name key would need to make a page cost its size) | read-model plan, *As built, steps 5–8* |
+| MCP over HTTP: ever beyond loopback; browser origins; a token per start or kept until regenerated; when to claim MCP 2026-07-28 | MCP HTTP plan, *Open questions* |

@@ -175,7 +175,10 @@ Startup sequence:
    DENY`.
 
 > The stdio MCP server opens no network surface of its own; it is a client of this API and reads
-> the token from `engine.json` like the plugin (v2 plan P4).
+> the token from `engine.json` like the plugin (v2 plan P4). Its optional Streamable-HTTP mode
+> (`lodestash-mcp --http`, P8) listens on `127.0.0.1` with its own access token and the same
+> `Host`/`Origin` rules as item 4 — [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2 — and is still a
+> client of this API with this token; nothing here changes for it.
 
 All endpoints are versioned under **`/v1/`**. Content type is `application/json` unless noted
 (the byte routes stream bytes, §2).
@@ -281,7 +284,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `list_source_excludes` / `add_source_exclude` / `remove_source_exclude` | `GET` / `POST` / `DELETE /v1/sources/{source_id}/excludes` | `{excludes: [{kind, value}]}`; a write takes `kind` (`folder`\|`asset`) and `value` (a path relative to the library's root; the DELETE takes them in the query). A scan skips what they name |
 | `unity_cache_candidates` | `GET /v1/unity-cache/candidates` | `{candidates: [{path, packs}]}` — Asset Store cache folders that exist and are not libraries yet; a look, never a crawl |
 | `sync_unity_cache` | `POST /v1/unity-cache/sync` | `202` with a `scan` job over every cache folder; `404` when there is none. Only the person's own profile looks where Unity keeps its cache — a process under a `LODESTASH_*` override looks nowhere (§1) |
-| `package_overview` | `GET /v1/packages/overview` | `{packages: [{id, name, publisher, category, count, unidentified, bytes, triangles, by_type, pinned, keep_cached, package_path, archive_present, extracted, version?, license?, license_url?}]}` — counts are of the assets in the catalog; `version`, `license` and `license_url` are what the pack states about itself (DATA-MODEL §7), absent when unknown. (`list_packages` stays the agents' shape) |
+| `package_overview` | `GET /v1/packages/overview` | `{packages: [{id, name, publisher, category, count, unidentified, bytes, triangles, by_type, pinned, keep_cached, package_path, archive_present, extracted, version?, license?, license_url?}]}` — counts are of the pack's own assets in the catalog (by pack id: two packs of one name are counted apart, as are their `package_tree` and `package_details`); `version`, `license` and `license_url` are what the pack states about itself (DATA-MODEL §7), absent when unknown. (`list_packages` stays the agents' shape) |
 | `package_tree` | `GET /v1/packages/{package_id}/tree` | `{folders: [{path, name, depth, direct, recursive, has_children}]}` |
 | `package_details` | `GET /v1/packages/{package_id}/details` | UI-SPEC §15's modal beyond the row → `{package_id, tags: [{tag, count}], heaviest, active_project, imported_to_active, imported_anywhere}`: the twelve tags most of its live assets carry (most used first, then by name), its three largest live assets as `AssetSummary`s, the active project's name (`null`: none) and how many of its live assets were imported there and into any project. `404` for an unknown pack |
 | `sync_package` | `POST /v1/packages/{package_id}/sync` | a Unity card's **↻ Sync**: `202` with a job (kind `sync`, cancellable) that re-reads the pack's archive — **read only**; the archive and every original are never written — then records the entries it holds now, re-harvests what the pack says about itself (version, licence) and mints the in-pack assets that are new. Nothing is removed: an entry the archive no longer has keeps its asset and whatever was extracted. Result — typed in the catalog (`PackSynced`, §3 "A typed result") — `{entries, added, gone}`. An archive that is not there is `409 conflict` (Retarget… it first); an unknown pack `404`; asking again while it runs answers the same job |
