@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use lodestash_core::catalog::InPackEntry;
+use lodestash_core::catalog::{CatalogReader, InPackEntry};
 use lodestash_protocol::dto::FileAnswer;
 use lodestash_protocol::{codes, ApiError, Caller};
 
@@ -66,11 +66,6 @@ fn not_local() -> ApiError {
         "not_local",
         "the asset's file is not on this machine — its drive may be disconnected",
     )
-}
-
-/// The library cannot be read right now: not `Ready`, or its snapshot could not be rebuilt.
-fn read_err(e: crate::engine::ReadError) -> ApiError {
-    ApiError::new(codes::UNAVAILABLE, e.to_string())
 }
 
 /// What a media failure answers (the byte routes): nothing to show is `not_found` with the
@@ -354,6 +349,29 @@ impl Engine {
         })
     }
 
+    /// One asset's library row (`read_sql`) and what `look` reads beside it, on the Library's
+    /// reader — `None` when `id` is not a library row. Only the lookup holds the reader; the
+    /// file work that follows does not. `look` is handed the workspace extracted payloads live in.
+    pub(crate) fn library_row<T>(
+        &self,
+        id: i64,
+        look: impl FnOnce(&CatalogReader, &crate::read_sql::Row, &Path) -> Result<T, ApiError>,
+    ) -> Result<Option<(crate::read_sql::Row, T)>, ApiError> {
+        let workspace = self.config().workspace_dir.clone();
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let Some(row) =
+                    crate::read_sql::row(cat, id, Some(&workspace)).map_err(core_err)?
+                else {
+                    return Ok(None);
+                };
+                let beside = look(cat, &row, &workspace)?;
+                Ok(Some((row, beside)))
+            })
+            .map_err(core_err)?
+        })
+    }
+
     /// `asset_thumb`: the grid's picture of one asset, generated into the cache on first request.
     /// A model's is its stored traced-contour preview (SVG) — a raster model thumbnail costs a
     /// full mesh parse, and a grid page would ask for a hundred; a sound's is its waveform PNG.
@@ -362,17 +380,17 @@ impl Engine {
             return Err(bytes_not_released());
         }
         let quality = self.config_store().read(|c| c.preview_quality);
-        let (job, svg, cache) = {
-            let lib = self.read().map_err(read_err)?;
-            (
-                lib.thumb_job(id),
-                lib.preview_svg(id),
-                lib.thumb_cache_dir().map(Path::to_path_buf),
-            )
-        };
-        let (Some(job), Some(cache)) = (job, cache) else {
+        let found = self.library_row(id, |cat, row, ws| {
+            let job = crate::read_sql::thumb_job(cat, row, Some(ws)).map_err(core_err)?;
+            Ok((
+                job,
+                cat.vector_preview(id).ok().flatten().map(|(svg, _)| svg),
+            ))
+        })?;
+        let Some((_, (job, svg))) = found else {
             return Err(no_such_asset());
         };
+        let cache = self.config().cache_dir.clone();
         if job.media_type == "model_3d" {
             let svg = svg.ok_or_else(|| {
                 refusal(
@@ -396,21 +414,16 @@ impl Engine {
         if !self.bytes_released_to(caller) {
             return Err(bytes_not_released());
         }
-        let (path, known, media_type, cache, job) = {
-            let lib = self.read().map_err(read_err)?;
-            (
-                lib.asset_path(id).map(Path::to_path_buf),
-                lib.knows(id),
-                lib.media_type(id),
-                lib.thumb_cache_dir().map(Path::to_path_buf),
-                lib.thumb_job(id),
-            )
-        };
-        let Some(cache) = cache.filter(|_| known) else {
+        let found = self.library_row(id, |cat, row, ws| {
+            crate::read_sql::thumb_job(cat, row, Some(ws)).map_err(core_err)
+        })?;
+        let Some((row, job)) = found else {
             return Err(no_such_asset());
         };
+        let (path, job) = (row.path.clone(), Some(job));
+        let cache = self.config().cache_dir.clone();
         const LSM: &str = "application/octet-stream";
-        if media_type == Some(lodestash_core::types::MediaType::Material) {
+        if row.media_type() == Some(lodestash_core::types::MediaType::Material) {
             return media::material_sphere_file(&cache)
                 .map(|p| file_answer(p, LSM))
                 .map_err(media_err);
@@ -440,19 +453,16 @@ impl Engine {
         if !self.bytes_released_to(caller) {
             return Err(bytes_not_released());
         }
-        let (path, known, slots, cache) = {
-            let lib = self.read().map_err(read_err)?;
-            (
-                lib.asset_path(id).map(Path::to_path_buf),
-                lib.knows(id),
-                lib.slot_textures(id),
-                lib.thumb_cache_dir().map(Path::to_path_buf),
-            )
-        };
-        let Some(cache) = cache.filter(|_| known) else {
+        let found = self.library_row(id, |cat, _, ws| {
+            Ok(cat
+                .model_slot_texture_paths(id, Some(ws))
+                .unwrap_or_default())
+        })?;
+        let Some((row, slots)) = found else {
             return Err(no_such_asset());
         };
-        let Some(path) = path.filter(|p| p.is_file()) else {
+        let cache = self.config().cache_dir.clone();
+        let Some(path) = row.path.filter(|p| p.is_file()) else {
             return Err(not_local());
         };
         media::slot_texture_file(&path, slot, &slots, &cache)

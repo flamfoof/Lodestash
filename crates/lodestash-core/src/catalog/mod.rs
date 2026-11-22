@@ -531,14 +531,12 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (35, MIGRATION_35_MORE_FACETS),
     (36, MIGRATION_36_DUPLICATE_DISMISSALS),
     (37, MIGRATION_37_NOTHING_TO_DRAW),
-    // 38 is another branch's (v2/p8-read-model); the runner applies whatever is above the
-    // catalog's version, in order, so the gap is harmless until it lands.
-    (39, MIGRATION_39_EXACT_TAG_NAMESPACES),
+    (38, MIGRATION_38_EXACT_TAG_NAMESPACES),
 ];
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 39;
+pub const SCHEMA_VERSION: u32 = 38;
 
 /// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
 const KEEP_BACKUPS: usize = 2;
@@ -2610,7 +2608,7 @@ CREATE INDEX IF NOT EXISTS idx_file_pkgentry
   ON asset_file(package_entry_id) WHERE package_entry_id IS NOT NULL;
 ";
 
-/// M39 — an `exact_tag` rule names the tag as the catalog stores it (v2 P7 API gaps 3;
+/// M38 — an `exact_tag` rule names the tag as the catalog stores it (v2 P7 API gaps 3;
 /// DATA-MODEL §4, ENGINE-API §2 `add_rule`).
 ///
 /// `apply_mapping` compares an `exact_tag` pattern with `tag.norm_name`, which carries its
@@ -2621,8 +2619,8 @@ CREATE INDEX IF NOT EXISTS idx_file_pkgentry
 /// when none does; the value is normalised as `normalize_tag` does (lower case, `_`/`.` as
 /// spaces, runs of spaces as one). A pattern that normalises to nothing is left as it was. Only
 /// `mapping_rule.pattern` changes; no assignment is touched (the next Apply uses the new form).
-const MIGRATION_39_EXACT_TAG_NAMESPACES: &str = "
-CREATE TEMP TABLE m39_bare AS
+const MIGRATION_38_EXACT_TAG_NAMESPACES: &str = "
+CREATE TEMP TABLE m38_bare AS
 SELECT id,
        trim(replace(replace(replace(replace(replace(
          lower(replace(replace(trim(pattern), '_', ' '), '.', ' ')),
@@ -2637,9 +2635,9 @@ UPDATE mapping_rule
                     t.norm_name ASC
            LIMIT 1),
          'free') || ':' || b.v
-  FROM m39_bare b
+  FROM m38_bare b
  WHERE mapping_rule.id = b.id AND b.v <> '';
-DROP TABLE m39_bare;
+DROP TABLE m38_bare;
 ";
 
 /// M37 — "nothing to draw" is not a failure (v2 P8; DATA-MODEL §8.1).
@@ -4914,7 +4912,7 @@ impl Catalog {
     ///   when several namespaces carry it (`alias` is the rule that matches every namespace), then
     ///   by name — and `free` when no tag carries it yet: `rock` → `free:rock`.
     ///
-    /// M39 rewrites bare patterns stored before this the same way. A pattern with nothing left
+    /// M38 rewrites bare patterns stored before this the same way. A pattern with nothing left
     /// once normalised is refused (`Invalid`).
     pub fn exact_tag_pattern(&self, pattern: &str) -> Result<String> {
         let refuse =
@@ -7058,6 +7056,7 @@ mod excludes;
 mod failures;
 mod graph;
 mod library_ui;
+mod listing;
 mod material_inputs;
 mod moves;
 mod oplog;
@@ -7092,6 +7091,7 @@ pub use dismissals::duplicate_member_key;
 pub use failures::{FailureKind, StageFailure, StageKey};
 pub use library_ui::check_project_prefs;
 pub use library_ui::ImportRecordRow;
+pub use listing::{LibraryRowFacts, LibraryTally, ListingFilter, ListingKey};
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
 pub use moves::{Reconciled, SUPERSEDED_DIR};
 pub use prefab::{PrefabBindingRow, PrefabFileScan, LEGACY_PREFAB_SCOPE};

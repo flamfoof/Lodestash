@@ -112,7 +112,7 @@ impl FailureKind {
 }
 
 /// SQL over `asset_stage_failure f`: the rows that are errors ([`FailureKind::is_error`]).
-const IS_ERROR: &str = "f.kind <> 'nothing_to_draw'";
+pub(super) const IS_ERROR: &str = "f.kind <> 'nothing_to_draw'";
 
 /// One recorded failure.
 #[derive(Debug, Clone, PartialEq, Eq)]

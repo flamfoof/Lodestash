@@ -2045,19 +2045,7 @@ impl Library {
     /// it on `search_ranks_key`). FTS5 over 8k rows is sub-millisecond and `page` takes `&self`;
     /// cache it behind a `Mutex` only if a profile says to.
     fn search_ranks(&self, needle: &str) -> Option<HashMap<i64, usize>> {
-        if needle.is_empty() {
-            return None;
-        }
-        // A high cap: the grid re-scopes by tab/status/favourites afterwards, so truncating here
-        // would silently drop matches the user *is* filtering to.
-        const HIT_CAP: usize = 100_000;
-        let ids = self
-            .catalog
-            .as_ref()?
-            .search_assets(needle, HIT_CAP)
-            .ok()
-            .flatten()?;
-        Some(ids.into_iter().enumerate().map(|(r, id)| (id, r)).collect())
+        crate::read_sql::search_ranks(self.catalog.as_ref()?, needle)
     }
 
     /// AI-mode search (TopBar ⟨Tags⟩/⟨AI⟩): RRF-fuse FTS with query embeddings via
@@ -2065,24 +2053,7 @@ impl Library {
     /// space — SigLIP's for pixels, CLAP's for audio — by the same function the agent planes use.
     /// Returns `None` when no local model is installed, so `page` falls back to FTS honestly.
     fn ai_ranks(&self, needle: &str) -> Option<HashMap<i64, usize>> {
-        if needle.is_empty() {
-            return None;
-        }
-        let spaces = crate::appraise::query_spaces(needle);
-        if spaces.is_empty() {
-            return None;
-        }
-        let borrowed: Vec<(&str, &[f32])> = spaces
-            .iter()
-            .map(|(m, v)| (m.as_str(), v.as_slice()))
-            .collect();
-        const HIT_CAP: usize = 100_000;
-        let ids = self
-            .catalog
-            .as_ref()?
-            .hybrid_search(needle, &borrowed, None, HIT_CAP)
-            .ok()?;
-        Some(ids.into_iter().enumerate().map(|(r, id)| (id, r)).collect())
+        crate::read_sql::ai_ranks(self.catalog.as_ref()?, needle)
     }
 
     /// Every workspace path a live asset still resolves through — what the reclaim sweep must
@@ -2464,8 +2435,11 @@ pub struct LibraryQuery {
     pub statuses: Vec<AssetStatus>,
     /// Empty: every library.
     pub source_ids: Vec<i64>,
-    /// Only these assets (a package's, a collection's) when set.
+    /// Only these assets (a package's, a collection's) when set — how the snapshot scopes a
+    /// query; the SQL path reads [`Self::scope`] instead.
     pub only: Option<std::collections::HashSet<i64>>,
+    /// A pack's, a collection's or the failed assets — the scope as SQL narrows by it.
+    pub scope: ListingScope,
     /// Traits, triangle buckets and size tiers — the ⚑ popover's.
     pub filter: ContentFilter,
     pub favorites_only: bool,
@@ -2475,6 +2449,15 @@ pub struct LibraryQuery {
     /// Start after this place (the previous page's last).
     pub after: Option<SortPosition>,
     pub limit: usize,
+}
+
+/// What a [`LibraryQuery`] is scoped to beyond its facets. Each narrows to live assets.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ListingScope {
+    pub package_id: Option<i64>,
+    pub collection_id: Option<i64>,
+    /// Only assets a stage failed on with an error.
+    pub failed: bool,
 }
 
 /// A page of [`LibraryQuery`].
@@ -2487,10 +2470,18 @@ pub struct LibraryPage {
 }
 
 impl Library {
-    /// Filter, sort and keyset-page the snapshot. A page begins strictly after `after` in the
+    /// Filter, sort and keyset-page the snapshot. Since P8 the oracle `read_sql::query` is held
+    /// to (`tests_read_sql.rs`); `query_assets` no longer reads it.
+    #[cfg(test)]
+    pub fn query(&self, q: &LibraryQuery) -> LibraryPage {
+        self.query_snapshot(q)
+    }
+
+    /// [`Self::query`]'s body. A page begins strictly after `after` in the
     /// sort's total order, so a write between two pages — an asset added, starred, tagged — can
     /// neither repeat an asset nor skip one that was there at the first page.
-    pub fn query(&self, q: &LibraryQuery) -> LibraryPage {
+    #[cfg(test)]
+    fn query_snapshot(&self, q: &LibraryQuery) -> LibraryPage {
         let needle = q.text.trim().to_lowercase();
         let ranks = if needle.is_empty() {
             None
@@ -2545,7 +2536,8 @@ impl Library {
         }
     }
 
-    /// Live assets per `media_type` code, in code order.
+    /// Live assets per `media_type` code, in code order — the oracle for `read_sql::counts`.
+    #[cfg(test)]
     pub fn media_type_counts(&self) -> Vec<(String, usize)> {
         let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
         for r in self.live() {
@@ -2595,10 +2587,7 @@ fn row_from(
     source: &str,
     package: Option<String>,
 ) -> Row {
-    let name = Path::new(&e.rel_path)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| e.rel_path.clone());
+    let name = crate::read_sql::grid_name(&e.rel_path);
     let browse_path = match package.as_deref() {
         Some(p) => PathBuf::from(p).join(&e.rel_path),
         None => PathBuf::from(&e.rel_path),

@@ -66,6 +66,9 @@ pub(crate) struct Agents {
     /// The operations' own read-only connection (as the API's was): opened on first use once the
     /// engine is `Ready`, so it never races the writer's migration.
     reader: Mutex<Option<CatalogReader>>,
+    /// The Library's own read-only connection (`read_sql`, v2 P8): the reads the snapshot used to
+    /// answer, kept off the agents' connection so a long agent read does not hold up a page.
+    library_reader: Mutex<Option<CatalogReader>>,
     /// Work parked on the person's approval, by job id (ENGINE-API §2 "Server-side
     /// confirmation"). The jobs themselves are in the registry, `awaiting_approval`.
     gate: Mutex<std::collections::HashMap<String, gate::Parked>>,
@@ -135,6 +138,7 @@ impl Agents {
     pub(crate) fn new(query: Option<QueryEmbedFn>) -> Self {
         Self {
             reader: Mutex::new(None),
+            library_reader: Mutex::new(None),
             gate: Mutex::default(),
             import_queue: Mutex::default(),
             heavy_in_flight: Arc::default(),
@@ -340,6 +344,26 @@ impl Engine {
             ));
         }
         let mut slot = lock(&self.agents().reader);
+        if slot.is_none() {
+            *slot = Some(Catalog::open_reader(&self.config().catalog).map_err(core_err)?);
+        }
+        f(slot.as_ref().expect("opened above"))
+    }
+
+    /// One call on the Library's reader (`read_sql`) — as [`Self::with_reader`], on a connection
+    /// of its own.
+    pub(crate) fn with_library_reader<T>(
+        &self,
+        f: impl FnOnce(&CatalogReader) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        let status = self.status();
+        if status != EngineStatus::Ready {
+            return Err(ApiError::new(
+                codes::UNAVAILABLE,
+                ReadError::NotReady(status).to_string(),
+            ));
+        }
+        let mut slot = lock(&self.agents().library_reader);
         if slot.is_none() {
             *slot = Some(Catalog::open_reader(&self.config().catalog).map_err(core_err)?);
         }

@@ -85,7 +85,11 @@ impl Engine {
                     size_bytes: g.size_bytes,
                     keeper_id: g.keeper,
                     cross_pack: g.cross_pack,
-                    assets: self.ui_summaries(&lib, cat, &ids)?,
+                    assets: self.ui_summaries(
+                        &super::library::Facts::of_library(&lib, &ids),
+                        cat,
+                        &ids,
+                    )?,
                     dismissed,
                 });
             }
@@ -179,7 +183,11 @@ impl Engine {
                         bytes,
                     })
                     .collect(),
-                heaviest: self.ui_summaries(&lib, cat, &heaviest)?,
+                heaviest: self.ui_summaries(
+                    &super::library::Facts::of_library(&lib, &heaviest),
+                    cat,
+                    &heaviest,
+                )?,
                 duplicate_groups: s.duplicate_groups,
             })
         })

@@ -197,6 +197,34 @@ reads! {
         media_type_id: Option<i64>,
         limit: usize,
     ) -> Result<Vec<i64>>;
+
+    // The Library's reads as SQL (`listing.rs`, v2 P8): what replaces the snapshot.
+    fn listing_keys(&self, filter: &ListingFilter) -> Result<Vec<ListingKey>>;
+    fn library_rows(&self, ids: &[i64]) -> Result<Vec<LibraryRowFacts>>;
+    fn library_tallies(&self) -> Result<Vec<LibraryTally>>;
+    fn library_duplicate_members(&self) -> Result<Vec<(String, i64)>>;
+    fn staged_library_ids(&self) -> Result<Vec<i64>>;
+    fn media_type_codes(&self) -> Result<Vec<String>>;
+    fn status_codes(&self) -> Result<Vec<String>>;
+}
+
+impl CatalogReader {
+    /// Run `f` inside one read transaction, so every query it makes sees the same catalog — a
+    /// page's keys and the summaries drawn for them cannot straddle a write. A call inside one
+    /// already open joins it. `Err` only when the transaction could not begin; `f`'s own outcome
+    /// is its return value.
+    pub fn consistent<T>(&self, f: impl FnOnce(&Self) -> T) -> Result<T> {
+        let conn = &self.0.conn;
+        if !conn.is_autocommit() {
+            return Ok(f(self));
+        }
+        conn.execute_batch("BEGIN DEFERRED")
+            .map_err(|e| CoreError::Catalog(format!("read transaction: {e}")))?;
+        let out = f(self);
+        // A read transaction has nothing to keep; ending it releases the snapshot it held.
+        let _ = conn.execute_batch("COMMIT");
+        Ok(out)
+    }
 }
 
 impl Catalog {

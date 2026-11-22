@@ -314,13 +314,22 @@ the person's Pause before each asset.
   not run); one already running answers `busy` as *still running* (it will finish; do not resend).
   Every command runs under `catch_unwind`, so a panic answers `internal` and the thread keeps
   serving; whatever it had committed still moves the catalog generation.
-- **Readers.** Two read-only connections, both opened once the engine is `ready`: one behind the
-  operations (`Engine::with_reader`, under a mutex) and one behind the read model.
-- **The read model** (`read_model.rs`) is the Library snapshot the UI's listing operations read: a
-  generation-checked cache that rebuilds lazily when the catalog generation moves, all or nothing —
-  a failed rebuild is an error and is never served as current. Every successful read answer carries
-  the generation it reflects (`X-Lodestash-Gen`). A SQL-backed paged listing is to replace it
-  (P8, not built).
+- **Readers.** Read-only connections, each opened once the engine is `ready`: one behind the
+  agents' operations (`Engine::with_reader`), one behind the Library's SQL reads
+  (`Engine::with_library_reader`), and one behind the snapshot — each under its own mutex.
+- **The read model** is being moved from a snapshot to SQL (P8,
+  [plan](superpowers/plans/2026-11-22-v2-p8-read-model.md)). **SQL**
+  (`lodestash_core::catalog::listing`, `lodestash_engine::read_sql`): one predicate defines the
+  library's rows, and `query_assets`, `library_counts`, the Identify backlog counts and the byte
+  routes (`asset_thumb`, `asset_mesh`, `asset_slot_texture`, `asset_waveform`) are answered by
+  queries over it — the order, the name key and the size and triangle buckets computed in Rust
+  over narrow rows, one read transaction per answer, nothing cached, so a write costs the next
+  read nothing. **The snapshot** (`read_model.rs`) still answers the other screens' reads: a
+  generation-checked cache that rebuilds whole when the catalog generation moves (~0.4 s and
+  ~97 MB at 100k assets), all or nothing — a failed rebuild is an error and is never served as
+  current. Every successful read answer carries the generation it reflects (`X-Lodestash-Gen`,
+  taken before the read). Until the snapshot's last reader moves it is also the oracle the SQL
+  answers are tested against (`tests_read_sql.rs`).
 - **Work off the writer.** A scan's walk and hashing, extraction, embedding and tagging (local
   and cloud) compute off the writer thread and hand their result to it as one command. An
   embedding or tag result is stored only if the asset's content stamp — the primary file's hash,
