@@ -1016,6 +1016,215 @@ pub fn read_payload_at(path: &Path, offset: u64, size: u64) -> io::Result<Vec<u8
     Ok(buf)
 }
 
+/// Largest payload [`read_entry_texts`] reads as text. A material or a prefab is kilobytes; a
+/// multi-megabyte `.asset` is terrain or baked data, not a list of references worth reading.
+pub const DEP_TEXT_CAP: u64 = 4 * 1024 * 1024;
+
+/// How many members after a payload [`read_entry_texts`] looks through for its `asset.meta`
+/// (Unity writes `asset`, `asset.meta`, `pathname`, `preview.png` — the meta is next).
+const META_LOOKAHEAD: usize = 4;
+
+/// Largest member of the same GUID folder the meta lookahead skips over to reach the meta (a
+/// `preview.png`). Larger, and the lookahead stops: the meta is not where it should be.
+const LOOKAHEAD_SKIP_CAP: u64 = 4 * 1024 * 1024;
+
+/// One entry whose Unity text a dependency walk wants ([`read_entry_texts`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextProbe {
+    pub guid: String,
+    /// Where the entry's `asset` data starts in the decompressed tar, and its size — the
+    /// catalog's locator, which the archive's own header must confirm.
+    pub offset: u64,
+    pub size: u64,
+    /// Read the payload as text (Unity YAML: a material, a prefab) — only when `size` is at most
+    /// [`DEP_TEXT_CAP`].
+    pub payload: bool,
+    /// Read the `asset.meta` that follows the payload in its GUID folder (a model's
+    /// `externalObjects`).
+    pub meta: bool,
+}
+
+/// What [`read_entry_texts`] read for one [`TextProbe`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EntryText {
+    pub guid: String,
+    pub payload: Option<String>,
+    pub meta: Option<String>,
+    /// Something asked for was not read: a payload over [`DEP_TEXT_CAP`] or not UTF-8, a meta
+    /// not found beside its payload or over its cap. A walk that meets one is not complete.
+    pub unread: bool,
+}
+
+/// The decompressed tar, read forward only, with the one header block a meta lookahead read and
+/// did not own kept for the probe it belongs to.
+struct Forward<R: Read> {
+    gz: GzDecoder<R>,
+    pos: u64,
+    held: Option<(u64, Box<[u8; 512]>)>,
+}
+
+impl<R: Read> Forward<R> {
+    fn changed(why: impl Into<String>) -> PayloadError {
+        PayloadError::SourceChanged(why.into())
+    }
+
+    /// Discard up to `target`. `false` when the stream is already past it.
+    fn skip_to(&mut self, target: u64) -> Result<bool, PayloadError> {
+        if target < self.pos {
+            return Ok(false);
+        }
+        let want = target - self.pos;
+        let n = io::copy(&mut (&mut self.gz).take(want), &mut io::sink())
+            .map_err(|e| Self::changed(format!("the archive does not decompress: {e}")))?;
+        self.pos += n;
+        if n != want {
+            return Err(Self::changed("the archive ends before a catalogued entry"));
+        }
+        Ok(true)
+    }
+
+    /// The 512-byte header block at `at` — the held one when the lookahead already read it.
+    fn header_at(&mut self, at: u64) -> Result<Option<Box<[u8; 512]>>, PayloadError> {
+        if let Some((held_at, block)) = self.held.take() {
+            if held_at == at {
+                return Ok(Some(block));
+            }
+        }
+        if !self.skip_to(at)? {
+            return Ok(None);
+        }
+        let mut block = Box::new([0u8; 512]);
+        self.gz
+            .read_exact(&mut block[..])
+            .map_err(|_| Self::changed("the archive ends before a catalogued entry"))?;
+        self.pos += 512;
+        Ok(Some(block))
+    }
+
+    /// Read (`Some`, when it is at most `cap` bytes and UTF-8) or skip a member's `size` bytes of
+    /// data and its padding.
+    fn data(&mut self, size: u64, read: bool, cap: u64) -> Result<Option<String>, PayloadError> {
+        let text = if read && size <= cap {
+            let mut buf = Vec::with_capacity(size as usize);
+            let n = (&mut self.gz)
+                .take(size)
+                .read_to_end(&mut buf)
+                .map_err(|e| Self::changed(format!("the payload does not decompress: {e}")))?;
+            self.pos += n as u64;
+            if n as u64 != size {
+                return Err(Self::changed("a payload is truncated"));
+            }
+            String::from_utf8(buf).ok()
+        } else {
+            self.skip_to(self.pos + size)?;
+            None
+        };
+        self.skip_to(self.pos + (512 - size % 512) % 512)?;
+        Ok(text)
+    }
+}
+
+fn member_name(block: &[u8; 512]) -> (String, Option<u64>) {
+    let header = tar::Header::from_byte_slice(block);
+    let name = header
+        .path()
+        .map(|p| p.to_string_lossy().trim_start_matches("./").to_string())
+        .unwrap_or_default();
+    (name, header.entry_size().ok())
+}
+
+/// Read the Unity text of chosen entries — payloads as YAML, and the `asset.meta` beside each —
+/// in **one forward pass** over the archive, each payload **verified against its own tar
+/// header** as [`read_entry_payload`] verifies one (a mismatch is
+/// [`PayloadError::SourceChanged`]: the archive was replaced; nothing is guessed).
+///
+/// Bounded by this build, never by the archive: a payload is read only up to [`DEP_TEXT_CAP`], a
+/// meta up to the manifest's own small-entry cap, and the meta is looked for only among the next
+/// [`META_LOOKAHEAD`] members of the same GUID folder; everything else is decompressed and
+/// discarded. What could not be read within them is `unread`, not an error. The cost is one
+/// gzip inflate up to the last probe — the price of any read of a `.unitypackage`, which has no
+/// random access (INGESTION §2).
+pub fn read_entry_texts(path: &Path, probes: &[TextProbe]) -> Result<Vec<EntryText>, PayloadError> {
+    let mut probes: Vec<&TextProbe> = probes.iter().collect();
+    probes.sort_by_key(|p| p.offset);
+    let file = File::open(path).map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => PayloadError::ArchiveMissing(e.to_string()),
+        _ => PayloadError::Io(e),
+    })?;
+    let mut stream = Forward {
+        gz: GzDecoder::new(file),
+        pos: 0,
+        held: None,
+    };
+    let mut out = Vec::with_capacity(probes.len());
+    for probe in probes {
+        if probe.offset < 512 {
+            return Err(Forward::<File>::changed(format!(
+                "offset {} leaves no room for a tar header",
+                probe.offset
+            )));
+        }
+        let Some(block) = stream.header_at(probe.offset - 512)? else {
+            // Two probes of one place, or out of order: the stream is past it.
+            out.push(EntryText {
+                guid: probe.guid.clone(),
+                unread: true,
+                ..Default::default()
+            });
+            continue;
+        };
+        let (name, size) = member_name(&block);
+        let expected = format!("{}/asset", probe.guid);
+        if name != expected {
+            return Err(Forward::<File>::changed(format!(
+                "the entry at that offset is {name:?}, not {expected:?}"
+            )));
+        }
+        if size != Some(probe.size) {
+            return Err(Forward::<File>::changed(format!(
+                "the entry holds {size:?} bytes, the catalog says {}",
+                probe.size
+            )));
+        }
+        let mut read = EntryText {
+            guid: probe.guid.clone(),
+            ..Default::default()
+        };
+        read.payload = stream.data(probe.size, probe.payload, DEP_TEXT_CAP)?;
+        read.unread |= probe.payload && read.payload.is_none();
+        if probe.meta {
+            let folder = format!("{}/", probe.guid);
+            let meta_name = format!("{}/asset.meta", probe.guid);
+            for _ in 0..META_LOOKAHEAD {
+                let at = stream.pos;
+                let Some(block) = stream.header_at(at)? else {
+                    break;
+                };
+                if block.iter().all(|b| *b == 0) {
+                    break; // the archive's end
+                }
+                let (name, size) = member_name(&block);
+                if !name.starts_with(&folder) {
+                    stream.held = Some((at, block)); // the next folder's: not ours to read
+                    break;
+                }
+                let Some(size) = size else { break };
+                if name == meta_name {
+                    read.meta = stream.data(size, true, SMALL_ENTRY_CAP)?;
+                    break;
+                }
+                if size > LOOKAHEAD_SKIP_CAP {
+                    break;
+                }
+                stream.data(size, false, 0)?;
+            }
+            read.unread |= read.meta.is_none();
+        }
+        out.push(read);
+    }
+    Ok(out)
+}
+
 /// Content-addressed placement shared by full and surgical extraction: move the hashed
 /// temp payload to `dest/<hash>/<basename>`, discarding it if already present.
 fn place_payload(
@@ -1091,17 +1300,30 @@ fn stream_hash_to_file(
 /// For building test and fixture archives only: nothing in the app writes a pack. It refuses a
 /// `path` that already exists, so it can never overwrite someone's archive.
 pub fn write_package(path: &Path, files: &[(&str, &str, &[u8])]) -> io::Result<()> {
+    let files: Vec<(&str, &str, &[u8], Option<&str>)> =
+        files.iter().map(|(g, p, b)| (*g, *p, *b, None)).collect();
+    write_package_with_meta(path, &files)
+}
+
+/// [`write_package`], each file with an optional `asset.meta` written after its payload, where
+/// Unity writes it. For test and fixture archives only, and never over an existing file.
+pub fn write_package_with_meta(
+    path: &Path,
+    files: &[(&str, &str, &[u8], Option<&str>)],
+) -> io::Result<()> {
     let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)?;
     let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
     let mut tar = tar::Builder::new(gz);
-    for (guid, pathname, bytes) in files {
-        for (name, body) in [
-            (format!("{guid}/asset"), *bytes),
-            (format!("{guid}/pathname"), pathname.as_bytes()),
-        ] {
+    for (guid, pathname, bytes, meta) in files {
+        let mut members = vec![(format!("{guid}/asset"), *bytes)];
+        if let Some(meta) = meta {
+            members.push((format!("{guid}/asset.meta"), meta.as_bytes()));
+        }
+        members.push((format!("{guid}/pathname"), pathname.as_bytes()));
+        for (name, body) in members {
             let mut h = tar::Header::new_gnu();
             h.set_size(body.len() as u64);
             h.set_mode(0o644);
@@ -1158,6 +1380,110 @@ mod write_package_tests {
             before,
             "the file is untouched"
         );
+    }
+
+    fn probe(m: &[PackageEntry], guid: &str, payload: bool, meta: bool) -> TextProbe {
+        let e = m.iter().find(|e| e.guid == guid).expect("entry");
+        TextProbe {
+            guid: guid.to_string(),
+            offset: e.asset_offset.unwrap(),
+            size: e.asset_size.unwrap(),
+            payload,
+            meta,
+        }
+    }
+
+    /// One forward pass reads a material's YAML, a model's `.meta` beside its payload and skips
+    /// everything else; a payload over the cap or a meta that is not there is `unread`, not an
+    /// error; probes given out of order are read in archive order.
+    #[test]
+    fn entry_texts_are_read_in_one_bounded_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Rocks.unitypackage");
+        let (a, b, c, d) = (
+            "a".repeat(32),
+            "b".repeat(32),
+            "c".repeat(32),
+            "d".repeat(32),
+        );
+        let mat = format!("m_Texture: {{fileID: 2800000, guid: {c}, type: 3}}\n");
+        let model_meta = format!("guid: {a}\nexternalObjects:\n  second: {{guid: {b}}}\n");
+        let big = vec![b'x'; (DEP_TEXT_CAP + 1) as usize];
+        write_package_with_meta(
+            &path,
+            &[
+                (
+                    &a,
+                    "Assets/Rocks/Rock.fbx",
+                    b"FBX bytes",
+                    Some(model_meta.as_str()),
+                ),
+                (&b, "Assets/Rocks/Rock.mat", mat.as_bytes(), None),
+                (&c, "Assets/Rocks/Rock.png", b"png", Some("guid: ccc\n")),
+                (&d, "Assets/Rocks/Terrain.asset", &big, None),
+            ],
+        )
+        .unwrap();
+        let m = read_manifest(&path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let texts = read_entry_texts(
+            &path,
+            &[
+                probe(&m, &d, true, false),
+                probe(&m, &b, true, true),
+                probe(&m, &a, false, true),
+            ],
+        )
+        .unwrap();
+        let got: Vec<(&str, Option<&str>, Option<&str>, bool)> = texts
+            .iter()
+            .map(|t| {
+                (
+                    &t.guid[..1],
+                    t.payload.as_deref(),
+                    t.meta.as_deref(),
+                    t.unread,
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("a", None, Some(model_meta.as_str()), false),
+                ("b", Some(mat.as_str()), None, true),
+                ("d", None, None, true),
+            ]
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before, "only read");
+    }
+
+    /// A locator the archive no longer confirms is a changed source, as for a payload pull.
+    #[test]
+    fn entry_texts_refuse_a_locator_the_archive_does_not_confirm() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Rocks.unitypackage");
+        let a = "a".repeat(32);
+        write_package(&path, &[(&a, "Assets/Rock.mat", b"guid: x")]).unwrap();
+        let m = read_manifest(&path).unwrap();
+        let mut wrong = probe(&m, &a, true, false);
+        wrong.size += 1;
+        assert!(matches!(
+            read_entry_texts(&path, &[wrong]),
+            Err(PayloadError::SourceChanged(_))
+        ));
+        let mut elsewhere = probe(&m, &a, true, false);
+        elsewhere.offset += 512;
+        assert!(matches!(
+            read_entry_texts(&path, &[elsewhere]),
+            Err(PayloadError::SourceChanged(_))
+        ));
+        assert!(matches!(
+            read_entry_texts(
+                &dir.path().join("gone.unitypackage"),
+                &[probe(&m, &a, true, false)]
+            ),
+            Err(PayloadError::ArchiveMissing(_))
+        ));
     }
 }
 

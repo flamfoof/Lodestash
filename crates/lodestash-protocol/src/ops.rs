@@ -100,6 +100,7 @@ json_answers!(
     MappingApplied,
     PackageDetails,
     PackEntries,
+    PackEntryDependencies,
     ProjectRegistered,
     ProjectCandidates,
     ProjectFolder,
@@ -504,6 +505,15 @@ operations! {
     package_entry_preview: GET "/v1/packages/{package_id}/entries/{guid}/preview" (PackEntryArgs) -> FileAnswer, Ui, Read,
         "A PNG thumbnail of one image entry of a pack's archive, read before it is extracted. \
          The archive is only read, and only within fixed bounds.";
+    package_entry_waveform: GET "/v1/packages/{package_id}/entries/{guid}/waveform" (PackEntryWaveformArgs) -> Waveform, Ui, Read,
+        "A sound entry's waveform peaks, read before it is extracted. The archive is only read, \
+         and only within fixed bounds.";
+    package_entry_dependencies: GET "/v1/packages/{package_id}/entries/{guid}/dependencies" (PackEntryArgs) -> PackEntryDependencies, Ui, Read,
+        "The entries of the same pack one entry references, directly or through one another, \
+         read off the archive's own Unity metadata within fixed bounds.";
+    import_package_entries: POST "/v1/packages/{package_id}/entries/import" (ImportEntriesArgs) -> JobStatus, Ui, Job => EntriesImported,
+        "Add to project: extract chosen entries of one pack — with their dependency closure \
+         within it — and import them into the active project, as a job. The archive is only read.";
     extract_package_entries: POST "/v1/packages/{package_id}/extract" (ExtractEntriesArgs) -> JobStatus, Ui, Job,
         "Pull chosen entries of one pack into the workspace, as a job. The archive is only read.";
     set_package_pinned: PUT "/v1/packages/{package_id}/pinned" (PackagePinnedArgs) -> WriteAnswer, Ui, Write,

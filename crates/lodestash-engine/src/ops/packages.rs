@@ -28,9 +28,30 @@ const ENTRIES_PAGE_MAX: usize = 5000;
 
 /// The largest archive entry `package_entry_preview` reads (32 MiB) — this build's bound, checked
 /// against the size the archive declares before the archive is opened.
-const ENTRY_PREVIEW_MAX_BYTES: u64 = 32 * 1024 * 1024;
+pub(super) const ENTRY_PREVIEW_MAX_BYTES: u64 = 32 * 1024 * 1024;
 /// The preview's longest side, in pixels.
 const ENTRY_PREVIEW_PX: u32 = 512;
+
+/// One recorded entry as the pack browser lists it: its media type is its asset's, else what a
+/// scan would make of its name; its size and length are its asset's, once appraised.
+pub(crate) fn pack_entry(r: lodestash_core::catalog::PackageEntryRow) -> PackEntry {
+    let media_type = r.media_type.or_else(|| {
+        r.pathname.as_deref().and_then(|p| {
+            lodestash_ingest::detect::by_extension(Path::new(p)).map(|m| m.code().to_string())
+        })
+    });
+    PackEntry {
+        guid: r.guid,
+        pathname: r.pathname,
+        size_bytes: r.size_bytes,
+        asset_id: r.asset_id,
+        extracted: r.extracted,
+        media_type,
+        width_px: r.width_px,
+        height_px: r.height_px,
+        duration_ms: r.duration_ms,
+    }
+}
 
 /// The folders holding `paths` (manifest pathnames, `/`-separated) at or under `under` (all
 /// when `None`), in path order, with how many entries are directly in each and at or under it.
@@ -389,26 +410,7 @@ impl Engine {
         let shown = offset.saturating_add(rows.len());
         Ok(PackEntries {
             package_id: args.package_id,
-            entries: rows
-                .into_iter()
-                .map(|r| {
-                    // The asset's own type, else what a scan would make of the name.
-                    let media_type = r.media_type.or_else(|| {
-                        r.pathname.as_deref().and_then(|p| {
-                            lodestash_ingest::detect::by_extension(Path::new(p))
-                                .map(|m| m.code().to_string())
-                        })
-                    });
-                    PackEntry {
-                        guid: r.guid,
-                        pathname: r.pathname,
-                        size_bytes: r.size_bytes,
-                        asset_id: r.asset_id,
-                        extracted: r.extracted,
-                        media_type,
-                    }
-                })
-                .collect(),
+            entries: rows.into_iter().map(pack_entry).collect(),
             total,
             next_offset: (shown < total).then_some(shown),
             folders: entry_folders(&paths, folder),
@@ -480,32 +482,12 @@ impl Engine {
             ));
         }
         let archive = PathBuf::from(&pkg.package_path);
-        let stamp = std::fs::metadata(&archive)
-            .ok()
-            .filter(|m| m.is_file())
-            .ok_or_else(|| {
-                ApiError::new(
-                    codes::CONFLICT,
-                    format!("{name}'s archive is missing — Retarget… it first"),
-                )
-            })?;
         // The archive's own length and time are in the key: a replaced archive is read again.
-        let mut key = blake3::Hasher::new();
-        key.update(pkg.package_path.as_bytes());
-        key.update(entry.guid.as_bytes());
-        key.update(&offset.to_le_bytes());
-        key.update(&size.to_le_bytes());
-        key.update(&stamp.len().to_le_bytes());
-        if let Ok(t) = stamp.modified().and_then(|t| {
-            t.duration_since(std::time::UNIX_EPOCH)
-                .map_err(std::io::Error::other)
-        }) {
-            key.update(&t.as_nanos().to_le_bytes());
-        }
-        let dest = self.config().cache_dir.join(format!(
-            "entry_{}_{ENTRY_PREVIEW_PX}.png",
-            &key.finalize().to_hex()[..32]
-        ));
+        let key = super::entries::entry_cache_key(&pkg, &entry.guid, offset, size)?;
+        let dest = self
+            .config()
+            .cache_dir
+            .join(format!("entry_{key}_{ENTRY_PREVIEW_PX}.png"));
         if !dest.is_file() {
             let bytes = read_entry_payload(&archive, &entry.guid, offset, size).map_err(|e| {
                 let code = match e {

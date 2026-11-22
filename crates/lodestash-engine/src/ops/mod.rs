@@ -22,6 +22,7 @@ mod bridge;
 mod collections;
 mod connect;
 mod discovery;
+mod entries;
 mod export;
 mod files;
 mod frame;
@@ -41,6 +42,8 @@ mod tests;
 mod tests_connect;
 #[cfg(test)]
 mod tests_entries;
+#[cfg(test)]
+mod tests_pack_import;
 
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, RwLock};
@@ -1084,6 +1087,30 @@ impl Operations for Engine {
         input: PackEntryArgs,
     ) -> Result<FileAnswer, ApiError> {
         self.package_entry_preview(input)
+    }
+
+    fn package_entry_waveform(
+        &self,
+        _: &Caller,
+        input: PackEntryWaveformArgs,
+    ) -> Result<Waveform, ApiError> {
+        self.package_entry_waveform(input)
+    }
+
+    fn package_entry_dependencies(
+        &self,
+        _: &Caller,
+        input: PackEntryArgs,
+    ) -> Result<PackEntryDependencies, ApiError> {
+        self.package_entry_dependencies(input)
+    }
+
+    fn import_package_entries(
+        &self,
+        caller: &Caller,
+        input: ImportEntriesArgs,
+    ) -> Result<JobStatus, ApiError> {
+        self.import_entries(caller, input)
     }
 
     fn extract_package_entries(

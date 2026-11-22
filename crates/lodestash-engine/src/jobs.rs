@@ -141,7 +141,10 @@ pub struct Job {
     state: AtomicU8,
     progress: Arc<JobProgress>,
     changed: AtomicUsize,
-    finished_unix: AtomicI64,
+    /// When it ended, Unix milliseconds; 0 while it runs.
+    finished_ms: AtomicI64,
+    /// When it was registered, Unix milliseconds.
+    started_ms: i64,
     error: Mutex<Option<String>>,
     result: Mutex<Option<Value>>,
     /// What an approval prompt shows beyond the label — for `write_tags`, the tag and caption
@@ -166,7 +169,7 @@ impl Job {
             .is_ok();
         if moved {
             if state.is_terminal() {
-                self.finished_unix.store(unix_now(), Ordering::Relaxed);
+                self.finished_ms.store(unix_now_ms(), Ordering::Relaxed);
             }
             self.changes.jobs();
         }
@@ -322,10 +325,12 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn unix_now() -> i64 {
+/// Now, Unix milliseconds: a job's times are kept to the millisecond, so two jobs that end in one
+/// second are still told apart (and ordered) by when they ended.
+fn unix_now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
+        .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
 
@@ -397,6 +402,8 @@ pub struct JobSnapshot {
     pub cancellable: bool,
     /// What an approval prompt shows beyond the label.
     pub detail: Option<Value>,
+    /// When it was registered, Unix milliseconds.
+    pub started_ms: i64,
 }
 
 /// One finished job in the session ring.
@@ -413,7 +420,11 @@ pub struct RecentJob {
     /// Why it failed. `None` unless `state` is `failed`.
     pub error: Option<String>,
     pub changed: usize,
+    /// When it ended, Unix seconds — and the same to the millisecond.
     pub at_unix: i64,
+    pub at_ms: i64,
+    /// When it was registered, Unix milliseconds.
+    pub started_ms: i64,
     /// `(done, total)` as the job left them.
     pub progress: (u64, u64),
 }
@@ -467,7 +478,8 @@ impl JobRegistry {
             state: AtomicU8::new(state as u8),
             progress: Arc::default(),
             changed: AtomicUsize::new(0),
-            finished_unix: AtomicI64::new(0),
+            finished_ms: AtomicI64::new(0),
+            started_ms: unix_now_ms(),
             error: Mutex::new(None),
             result: Mutex::new(None),
             detail: Mutex::new(None),
@@ -601,14 +613,14 @@ impl JobRegistry {
                     progress: (j.cancellable || total > 0).then_some((done, total)),
                     cancellable: j.cancellable,
                     detail: j.detail(),
+                    started_ms: j.started_ms,
                 }
             })
             .collect();
         let mut finished: Vec<&Arc<Job>> =
             jobs.iter().filter(|j| j.state().is_terminal()).collect();
         // Newest first, by when they finished; the start order breaks a tie within a second.
-        finished
-            .sort_by_key(|j| std::cmp::Reverse((j.finished_unix.load(Ordering::Relaxed), j.seq)));
+        finished.sort_by_key(|j| std::cmp::Reverse((j.finished_ms.load(Ordering::Relaxed), j.seq)));
         let recent = finished
             .into_iter()
             .take(RECENT_CAP)
@@ -625,7 +637,9 @@ impl JobRegistry {
                     cancelled: state == JobState::Cancelled,
                     error: j.error(),
                     changed: j.changed(),
-                    at_unix: j.finished_unix.load(Ordering::Relaxed),
+                    at_unix: j.finished_ms.load(Ordering::Relaxed).div_euclid(1000),
+                    at_ms: j.finished_ms.load(Ordering::Relaxed),
+                    started_ms: j.started_ms,
                     progress: (
                         j.progress.done.load(Ordering::Relaxed),
                         j.progress.total.load(Ordering::Relaxed),
@@ -707,6 +721,36 @@ mod tests {
             !jobs.cancel(handles.id),
             "a finished job is not cancelled again"
         );
+    }
+
+    /// A job's times are kept to the millisecond: the second the wire has always said is the
+    /// same instant, and two jobs that end within one second are told apart and ordered.
+    #[test]
+    fn a_jobs_times_are_kept_to_the_millisecond() {
+        let jobs = registry();
+        let (_, first) = jobs.open("First".into(), "export", false);
+        first.finish(Outcome::Done { changed: 1 });
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        let (_, second) = jobs.open("Second".into(), "export", false);
+        let active = jobs.snapshot().active;
+        assert!(active[0].started_ms > 0);
+        second.finish(Outcome::Done { changed: 1 });
+        let recent = jobs.snapshot().recent;
+        let (newest, older) = (&recent[0], &recent[1]);
+        assert_eq!(
+            (newest.label.as_str(), older.label.as_str()),
+            ("Second", "First")
+        );
+        assert!(
+            newest.at_ms > older.at_ms,
+            "{} vs {}",
+            newest.at_ms,
+            older.at_ms
+        );
+        for j in &recent {
+            assert_eq!(j.at_unix, j.at_ms / 1000);
+            assert!(j.started_ms <= j.at_ms);
+        }
     }
 
     /// Cancel is idempotent and never resurrects a finished job; a job that has not started flips

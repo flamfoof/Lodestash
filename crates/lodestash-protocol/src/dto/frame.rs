@@ -33,6 +33,15 @@ pub struct JobRow {
     pub changed: Option<usize>,
     /// When it ended, Unix seconds; `null` while it runs.
     pub finished_at: Option<i64>,
+    /// When it ended, Unix **milliseconds** — `finished_at` to the millisecond, so two jobs that
+    /// end in one second are told apart; `null` while it runs. Optional in the schema; always
+    /// sent.
+    #[serde(default)]
+    pub finished_at_ms: Option<i64>,
+    /// When it was registered (asked for), Unix milliseconds. Optional in the schema; always
+    /// sent.
+    #[serde(default)]
+    pub started_at_ms: Option<i64>,
     /// What an approval prompt shows beyond the label (`write_tags`: the tag and caption diff);
     /// `null` for a job with nothing more to show. (Optional in the schema; always sent.)
     #[serde(default)]

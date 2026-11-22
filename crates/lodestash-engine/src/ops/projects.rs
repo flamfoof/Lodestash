@@ -101,7 +101,7 @@ pub enum ImportError {
 }
 
 impl ImportError {
-    fn into_api(self, empty: &str) -> ApiError {
+    pub(crate) fn into_api(self, empty: &str) -> ApiError {
         match self {
             ImportError::Empty => refusal("invalid_request", empty, ""),
             ImportError::NoProject => refusal(
@@ -170,7 +170,11 @@ impl Engine {
         self.import_as(&Caller::Agent, req)
     }
 
-    fn import_as(&self, caller: &Caller, req: ImportRequest) -> Result<ImportKickoff, ImportError> {
+    pub(crate) fn import_as(
+        &self,
+        caller: &Caller,
+        req: ImportRequest,
+    ) -> Result<ImportKickoff, ImportError> {
         if req.asset_ids.is_empty() {
             return Err(ImportError::Empty);
         }

@@ -641,7 +641,15 @@ an image or texture entry is drawn from the archive before extraction (`package_
 anything else says there is no preview before extraction yet, and **▶ Extract this file** pulls
 that one entry. Leaving the screen before a ↻ Sync ends does not lose its toast: the app, not
 the screen, follows the job. Not built (DEVIATIONS, `unity`): a preview of a model, sound, prefab
-or script inside the archive (the engine has none) and **⇢ Add to project** from the pane.
+or script inside the archive and **⇢ Add to project** from the pane. *(Engine, 2026-11-22, plan
+[P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md).)* The engine now answers a
+sound entry's waveform before extraction (`package_entry_waveform`), an entry's dependencies within
+the pack — the count beside ⇢ Add to project — (`package_entry_dependencies`), ⇢ Add to project
+itself, which extracts the entry with that closure and imports it as any import is
+(`import_package_entries`), and an entry's recorded size and length (`PackEntry.width_px`,
+`height_px`, `duration_ms`); the pane does not draw them yet. A model, prefab or script still has
+no preview before extraction, and a prefab, a script or an animator is not imported itself — the
+assets it uses are.
 
 ---
 
@@ -771,9 +779,10 @@ glow and label), an edge per pair of tags on one asset (`links`), scroll and the
 to that tag**; the head's line is `N tags · N links · N assets`, the footnote `unidentified`. At
 most the 160 most used tags are drawn. Keyboard: the canvas is one tab stop (a listbox naming
 every tag); arrow keys walk the tags, Enter searches the one walked to, + − 0 zoom. **Not drawn**
-(DEVIATIONS, `stats`): the asset nodes, their asset↔tag edges and the dashed dependency links —
-`tag_graph` does not say which asset carries which tag, so there is nowhere to put them (an API
-gap in that plan).
+(DEVIATIONS, `stats`): the asset nodes, their asset↔tag edges and the dashed dependency links.
+Since [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md) `tag_graph` answers them —
+`assets`, each with its `media_type` and the tags it carries, at most 400 — so drawing them is a
+web slice.
 
 ---
 

@@ -140,4 +140,20 @@ pub struct TagGraph {
     pub link_count: i64,
     /// Live assets with no tags yet — not in the graph (the amber footnote).
     pub unidentified: usize,
+    /// The asset nodes: tagged live assets, each with its type and the tags it carries — at most
+    /// 400 of them, those carrying the most tags first (then by id); `asset_count` says how many
+    /// there are in all. Optional in the schema; always sent.
+    #[serde(default)]
+    pub assets: Vec<GraphAsset>,
+}
+
+/// One asset node of the tag graph (UI-SPEC §8.2): drawn in its type's colour, joined to its tags.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct GraphAsset {
+    pub id: i64,
+    pub name: String,
+    /// DATA-MODEL §2's `media_type`.
+    pub media_type: String,
+    /// `TagNode.id`s it carries — at most 24, the most used tags first.
+    pub tags: Vec<i64>,
 }

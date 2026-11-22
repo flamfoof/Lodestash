@@ -88,8 +88,12 @@ confirm its claim against the code (CLAUDE.md rule 9).
   [Screens E](superpowers/plans/2026-11-22-v2-p7-screens-e.md), on
   [P7 API gaps 3](superpowers/plans/2026-11-22-v2-p7-api-gaps-3.md) (branch `v2/p7-screens-e`).
   What the engine still owes the screens: [P7 API gaps](superpowers/plans/2026-11-21-v2-p7-api-gaps.md)
-  and each Screens plan's *API gaps* — Screens E's include an engine bug: the SigLIP lookup reads
-  the person's own models folder under a profile override.
+  and each Screens plan's *API gaps*. Screens E's are closed engine-side — the SigLIP lookup under a
+  profile override by `rewrite/v2` 494027b, the rest by
+  [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md) (branch `v2/p7-api-gaps-4`:
+  ⇢ Add to project with an entry's dependencies, a sound entry's waveform, entry sizes and lengths,
+  the Tag Graph's asset nodes, job times to the millisecond); its *What the web can use now* is the
+  next web slice's list.
 - **P8:** the rest of the SQL-backed read model ([its plan](superpowers/plans/2026-11-22-v2-p8-read-model.md),
   steps 5–8), MCP streamable HTTP, the `bones` and `color_space` facets
   ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8").

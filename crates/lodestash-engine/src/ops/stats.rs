@@ -14,6 +14,11 @@ use crate::Engine;
 /// How many packs the overview's "disk weight by pack" lists.
 const HEAVIEST_PACKS: usize = 12;
 
+/// The Tag Graph's asset nodes: at most this many, and at most this many tags each — enough to
+/// draw (the canvas draws 160 tags), small enough that the answer stays bounded on any library.
+const TAG_GRAPH_ASSETS: usize = 400;
+const TAG_GRAPH_ASSET_TAGS: usize = 24;
+
 fn read_err(e: crate::engine::ReadError) -> ApiError {
     ApiError::new(codes::UNAVAILABLE, e.to_string())
 }
@@ -200,6 +205,9 @@ impl Engine {
         self.with_reader(|cat| {
             let g = cat.tag_graph().map_err(core_err)?;
             let edges = cat.asset_edges().map_err(core_err)?;
+            let assets = cat
+                .tag_graph_assets(TAG_GRAPH_ASSETS, TAG_GRAPH_ASSET_TAGS)
+                .map_err(core_err)?;
             Ok(TagGraph {
                 tags: g
                     .nodes
@@ -231,6 +239,15 @@ impl Engine {
                 asset_count: g.asset_count,
                 link_count: g.link_count,
                 unidentified: total.saturating_sub(g.asset_count.max(0) as usize),
+                assets: assets
+                    .into_iter()
+                    .map(|a| GraphAsset {
+                        id: a.id,
+                        name: a.name,
+                        media_type: a.media_type,
+                        tags: a.tags,
+                    })
+                    .collect(),
             })
         })
     }

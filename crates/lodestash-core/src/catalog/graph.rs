@@ -97,6 +97,82 @@ impl Catalog {
 }
 
 impl Catalog {
+    /// The Tag Graph's asset nodes (UI-SPEC §8.2): at most `limit` tagged live assets — those
+    /// carrying the most tags first, then by id — each with its type and at most `per_asset` of
+    /// its tags, the most used (on live assets) first, then by tag id. Bounded on both counts so
+    /// the answer stays drawable whatever the library holds.
+    pub fn tag_graph_assets(&self, limit: usize, per_asset: usize) -> Result<Vec<TagGraphAsset>> {
+        let limit = limit.min(i64::MAX as usize) as i64;
+        let mut nodes = self
+            .conn
+            .prepare(
+                "WITH tagged AS (
+                    SELECT at.asset_id, COUNT(DISTINCT at.tag_id) AS n
+                      FROM asset_tag at
+                      JOIN asset a ON a.id = at.asset_id AND a.deleted_at IS NULL
+                     GROUP BY at.asset_id
+                     ORDER BY n DESC, at.asset_id
+                     LIMIT ?1)
+                 SELECT a.id, a.name, mt.code
+                   FROM tagged t
+                   JOIN asset a       ON a.id = t.asset_id
+                   JOIN media_type mt ON mt.id = a.media_type_id
+                  ORDER BY t.n DESC, a.id",
+            )
+            .map_err(|e| CoreError::Catalog(format!("tag graph assets prep: {e}")))?;
+        let mut assets: Vec<TagGraphAsset> = nodes
+            .query_map(params![limit], |r| {
+                Ok(TagGraphAsset {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    media_type: r.get(2)?,
+                    tags: Vec::new(),
+                })
+            })
+            .map_err(|e| CoreError::Catalog(format!("tag graph assets query: {e}")))?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("tag graph assets row: {e}")))?;
+        let mut members = self
+            .conn
+            .prepare(
+                "WITH tagged AS (
+                    SELECT at.asset_id, COUNT(DISTINCT at.tag_id) AS n
+                      FROM asset_tag at
+                      JOIN asset a ON a.id = at.asset_id AND a.deleted_at IS NULL
+                     GROUP BY at.asset_id
+                     ORDER BY n DESC, at.asset_id
+                     LIMIT ?1),
+                 used AS (
+                    SELECT at.tag_id, COUNT(DISTINCT at.asset_id) AS u
+                      FROM asset_tag at
+                      JOIN asset a ON a.id = at.asset_id AND a.deleted_at IS NULL
+                     GROUP BY at.tag_id)
+                 SELECT at.asset_id, at.tag_id
+                   FROM asset_tag at
+                   JOIN tagged t ON t.asset_id = at.asset_id
+                   JOIN used u   ON u.tag_id = at.tag_id
+                  GROUP BY at.asset_id, at.tag_id
+                  ORDER BY at.asset_id, MAX(u.u) DESC, at.tag_id",
+            )
+            .map_err(|e| CoreError::Catalog(format!("tag graph members prep: {e}")))?;
+        let pairs = members
+            .query_map(params![limit], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            })
+            .map_err(|e| CoreError::Catalog(format!("tag graph members query: {e}")))?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("tag graph members row: {e}")))?;
+        let at: HashMap<i64, usize> = assets.iter().enumerate().map(|(i, a)| (a.id, i)).collect();
+        for (asset_id, tag_id) in pairs {
+            if let Some(a) = at.get(&asset_id).map(|&i| &mut assets[i]) {
+                if a.tags.len() < per_asset {
+                    a.tags.push(tag_id);
+                }
+            }
+        }
+        Ok(assets)
+    }
+
     /// Every resolved asset→asset edge between live assets, ordered by kind then endpoint —
     /// the full edge set behind the LINKS filter (`has_dependencies` / `has_dependents`,
     /// DATA-MODEL §10) and the tag graph's dependency arcs (UI-SPEC §8.2). Unresolved
