@@ -16,12 +16,10 @@ export const editorLabel = (project: Pick<ProjectInfo, "unity_version">): string
 export const HISTORY_SHOWN = 4;
 
 /**
- * How many runs to ask `recent_imports` for. It has no project filter, so the newest runs of every
- * project come back together and the active one's are picked out here; 50 is the most it answers.
+ * The active project's newest runs, newest first, at most `HISTORY_SHOWN`. `recent_imports` is
+ * asked for that project's runs only (`project_id`); the filter here keeps the rows honest if an
+ * answer ever carries another project's.
  */
-export const HISTORY_ASKED = 50;
-
-/** The active project's newest runs, newest first, at most `HISTORY_SHOWN`. */
 export const projectHistory = (batches: readonly ImportBatch[], projectId: number | null | undefined): ImportBatch[] =>
   projectId == null ? [] : batches.filter((b) => b.project_id === projectId).slice(0, HISTORY_SHOWN);
 

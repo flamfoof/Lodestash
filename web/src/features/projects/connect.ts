@@ -53,10 +53,22 @@ export function candidateBadge(c: ProjectCandidate): { badge: string; meta: stri
 export const REPORTED_LATER = "reported when the editor connects";
 
 /**
- * Step 2's detail rows. The editor and pipeline come from `ProjectVersion.txt` when something has
- * read it (a candidate); a folder picked with ⌕ Browse has not been read, and says so. The bridge
- * row says what really happens to an import today: it waits for the Unity plugin (UI-SPEC §16.3's
- * Level 1, a plain file copy, is not built).
+ * Step 1 when `project_candidates` lists nothing, and why: an engine that did not look (`searched:
+ * false` — not the person's own profile, so their Unity Hub data and folders are not read), or one
+ * that looked and found nothing. Browse is the way in either way.
+ */
+export function noCandidatesLine(searched: boolean): string {
+  return searched
+    ? "No Unity project was found in Unity Hub's list or beside your projects — browse to the project's folder."
+    : "Lodestash does not look for Unity projects on this profile — browse to the project's folder.";
+}
+
+/**
+ * Step 2's detail rows. The editor and pipeline are what the folder's own files say
+ * (`ProjectVersion.txt`, the render-pipeline package in `Packages/manifest.json` — a hint: the
+ * editor's own report wins); what nothing could read says so. The bridge row says what really
+ * happens to an import today: it waits for the Unity plugin (UI-SPEC §16.3's Level 1, a plain file
+ * copy, is not built).
  */
 export function detailRows(c: Pick<ProjectCandidate, "unity_version" | "pipeline">): [string, string][] {
   return [

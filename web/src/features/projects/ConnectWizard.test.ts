@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportBatch, ProjectInfo } from "../../api/generated";
 import { keymap } from "../../app/keymap.svelte";
 import { resetOverlays } from "../../app/overlay";
-import { alreadyConnected, candidateBadge, destSubfolder, detailRows, folderName, nextDot, REPORTED_LATER, type ProjectCandidate } from "./connect";
+import { alreadyConnected, candidateBadge, destSubfolder, detailRows, folderName, nextDot, noCandidatesLine, REPORTED_LATER, type ProjectCandidate } from "./connect";
 import ConnectWizard from "./ConnectWizard.svelte";
 import { historyLabel, projectHistory, undoneLine, undoQuestion } from "./projects";
 
@@ -96,8 +96,9 @@ describe("ConnectWizard", () => {
   });
 
   it("with no candidates step 1 says why, and Browse is the way in", () => {
-    render({ candidates: [], noCandidates: "Lodestash cannot look for Unity projects on this machine yet — browse to the project's folder." });
-    expect(dialog()!.querySelector("[data-connect-none]")?.textContent).toContain("cannot look for Unity projects");
+    expect(noCandidatesLine(true)).toContain("No Unity project was found");
+    render({ candidates: [], noCandidates: noCandidatesLine(false) });
+    expect(dialog()!.querySelector("[data-connect-none]")?.textContent).toContain("does not look for Unity projects on this profile");
     expect(document.activeElement).toBe(button("⌕ Browse elsewhere"));
   });
 

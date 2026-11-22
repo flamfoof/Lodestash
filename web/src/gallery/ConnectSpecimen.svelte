@@ -1,16 +1,15 @@
 <script lang="ts">
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
-  import { CONNECT_CANDIDATES_GAP } from "../app/gaps";
-  import type { ProjectCandidate } from "../features/projects/connect";
+  import { noCandidatesLine, type ProjectCandidate } from "../features/projects/connect";
   import ConnectWizard from "../features/projects/ConnectWizard.svelte";
   import { shellData } from "../fixtures/library";
 
   /*
    * The Connect wizard over the Library's shell, on the prototype's three folders — what the gate
    * measures against the contract states `connect` (`gallery.html#connect`) and `connect+confirm`
-   * (`#connect-confirm`, SpaceMiner picked). `#connect-none` is step 1 as the app draws it today:
-   * no operation finds candidate folders, so there are none and the step says why.
+   * (`#connect-confirm`, SpaceMiner picked). `#connect-none` is step 1 as the app draws it on a
+   * profile that does not look (`project_candidates` `searched: false`): none, and the step says why.
    */
   let { step = "pick", none = false }: { step?: "pick" | "confirm"; none?: boolean } = $props();
 
@@ -31,7 +30,7 @@
   bind:open
   bind:dest
   candidates={none ? [] : CANDIDATES}
-  noCandidates={CONNECT_CANDIDATES_GAP}
+  noCandidates={noCandidatesLine(false)}
   {picked}
   anchored
   onpick={(c) => (picked = c)}

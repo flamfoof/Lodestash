@@ -5,12 +5,11 @@
   import { opMutation } from "../data/mutations";
   import { useResource } from "../data/query.svelte";
   import { opResource } from "../data/resources";
-  import { alreadyConnected, DESTINATIONS, folderName, nextDot, type ProjectCandidate } from "../features/projects/connect";
+  import { alreadyConnected, DESTINATIONS, nextDot, noCandidatesLine, type ProjectCandidate } from "../features/projects/connect";
   import ConnectWizard from "../features/projects/ConnectWizard.svelte";
-  import { HISTORY_ASKED, projectHistory, undoneLine, undoQuestion } from "../features/projects/projects";
+  import { HISTORY_SHOWN, projectHistory, undoneLine, undoQuestion } from "../features/projects/projects";
   import ProjectSwitcher from "../features/projects/ProjectSwitcher.svelte";
   import { ConfirmDialog } from "../ui";
-  import { CONNECT_CANDIDATES_GAP } from "./gaps";
   import type { Services } from "./services.svelte";
 
   /**
@@ -18,14 +17,16 @@
    * the wizard is open, and a choice as `set_active_project`. The staging tray, the chip and every
    * card's "imported" mark follow from the catalog's change — nothing here tells them.
    *
-   * RECENT EXPORTS is `recent_imports` (it has no project filter: the newest 50 are read and the
-   * active project's kept), and **↩ undo** asks, then `undo_import`.
+   * RECENT EXPORTS is `recent_imports {project_id, limit: 4}` for the active project, and **↩ undo**
+   * asks, then `undo_import`.
    *
-   * **+ Connect Unity project…** is the wizard (UI-SPEC §17): ⌕ Browse is `pick_folder`; **Connect
-   * project →** is `register_project` (the engine makes it the active project and gives it its
-   * tray), then `update_project` for its destination and — for a project new to the catalog — its
-   * dot. No operation lists candidate folders or reads a folder's `ProjectVersion.txt`, so step 1
-   * offers none and says why (`gaps.ts`).
+   * **+ Connect Unity project…** is the wizard (UI-SPEC §17): step 1's rows are
+   * `project_candidates` (an engine that did not look — not the person's own profile — says so);
+   * ⌕ Browse is `pick_folder`, then `inspect_project_folder` for what the folder's files say (its
+   * editor and pipeline for step 2; a folder that is not a Unity project is refused there).
+   * **Connect project →** is one `register_project {project_path, dest_subfolder, color, …}` — the
+   * engine makes it the active project, gives it its tray and sets its destination and, for a
+   * project new to the catalog, its dot.
    */
   let { services, open = $bindable(false), anchor }: { services: Services; open?: boolean; anchor: HTMLElement | null } = $props();
 
@@ -35,7 +36,6 @@
   const writes = {
     ...frameMutations(client),
     register: opMutation(client, "register_project", ["catalog"]),
-    project: opMutation(client, "update_project", ["catalog"]),
     undoImport: opMutation(client, "undo_import", ["catalog"]),
   };
 
@@ -47,10 +47,13 @@
   let undoing = $state<string[]>([]);
 
   const projects = useResource(cache, () => (open || wizard ? reads.projects() : null));
-  const batches = useResource(cache, () => (open ? opResource(client, "recent_imports", { limit: HISTORY_ASKED }, ["catalog"]) : null));
   const list = $derived(projects.data?.projects ?? []);
   const active = $derived(list.find((p) => p.is_active) ?? null);
-  const history = $derived(projectHistory(batches.data?.batches ?? [], active?.id));
+  const activeId = $derived(active?.id ?? null);
+  const batches = useResource(cache, () => (open && activeId !== null ? opResource(client, "recent_imports", { project_id: activeId, limit: HISTORY_SHOWN }, ["catalog"]) : null));
+  const history = $derived(projectHistory(batches.data?.batches ?? [], activeId));
+  // Step 1's rows: read while the wizard is open (a project connected elsewhere leaves the list).
+  const candidates = useResource(cache, () => (wizard ? opResource(client, "project_candidates", {}, ["catalog", "config"]) : null));
 
   /** Run a write; a refusal with nowhere else to be said is a toast. The answer, or null. */
   async function attempt<T>(work: () => Promise<T>): Promise<T | null> {
@@ -84,8 +87,29 @@
       return services.report(e as ApiError);
     }
     if (!path) return; // cancelled
-    const known = alreadyConnected(list, path);
-    picked = { name: known?.name ?? folderName(path), path, unity: true, unity_version: known?.unity_version ?? null, pipeline: known?.pipeline ?? null };
+    const chosen = path;
+    const known = alreadyConnected(list, chosen);
+    // What the folder's own files say (`inspect_project_folder`); a folder that is not a Unity
+    // project is said, and step 1 stays. If it cannot be read, what the catalog knows stands in.
+    let read: ProjectCandidate | null = null;
+    try {
+      read = (await client.call("inspect_project_folder", { path: chosen }, { signal: new AbortController().signal })).data;
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      services.report(e);
+      return;
+    }
+    if (!read.unity) {
+      toasts.show(`${read.name} has no ProjectSettings folder — it is not a Unity project`, { tone: "warning" });
+      return;
+    }
+    picked = { ...read, name: known?.name ?? read.name, unity_version: read.unity_version ?? known?.unity_version ?? null, pipeline: read.pipeline ?? known?.pipeline ?? null };
+    if (known?.dest_subfolder) dest = `Assets/${known.dest_subfolder}`;
+  }
+
+  function choose(candidate: ProjectCandidate) {
+    const known = alreadyConnected(list, candidate.path);
+    picked = candidate;
     if (known?.dest_subfolder) dest = `Assets/${known.dest_subfolder}`;
   }
 
@@ -97,18 +121,14 @@
     const dot = known?.color ? null : nextDot(list);
     connecting = true;
     try {
-      const registered = await attempt(() => mutations.run(writes.register, { project_path: chosen.path, unity_version: chosen.unity_version ?? null, pipeline: chosen.pipeline ?? null }));
+      // One write: the engine registers, activates and sets the destination and dot together — a
+      // refused destination or colour leaves no project behind.
+      const registered = await attempt(() =>
+        mutations.run(writes.register, { project_path: chosen.path, unity_version: chosen.unity_version ?? null, pipeline: chosen.pipeline ?? null, dest_subfolder: subfolder, ...(dot ? { color: dot } : {}) }),
+      );
       if (!registered) return;
-      const id = (registered.data as { project_id?: unknown } | null)?.project_id;
       wizard = false;
-      if (typeof id !== "number") {
-        toasts.show(`Connected ${chosen.name} — its destination could not be set: the app did not say which project it registered`, { tone: "warning" });
-        return;
-      }
-      const prefs = { project_id: id, dest_subfolder: subfolder, ...(dot ? { color: dot } : {}) };
-      const saved = await attempt(() => mutations.run(writes.project, prefs));
-      if (saved) toasts.show(`✓ Connected ${chosen.name} — exports land in Assets/${subfolder}/`, { tone: "success" });
-      else toasts.show(`Connected ${chosen.name}, but its destination was not saved — set it in the staging tray`, { tone: "warning" });
+      toasts.show(`✓ Connected ${chosen.name} — exports land in Assets/${subfolder}/`, { tone: "success" });
     } finally {
       connecting = false;
     }
@@ -149,7 +169,9 @@
   bind:open={wizard}
   bind:dest
   {picked}
-  noCandidates={CONNECT_CANDIDATES_GAP}
+  candidates={candidates.data?.candidates ?? []}
+  noCandidates={candidates.data ? noCandidatesLine(candidates.data.searched) : candidates.error ? candidates.error.message : "Looking for Unity projects…"}
+  onpick={choose}
   existing={picked ? alreadyConnected(list, picked.path) : undefined}
   busy={connecting}
   anchored

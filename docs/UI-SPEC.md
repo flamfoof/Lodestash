@@ -1272,8 +1272,8 @@ project's path, ✓ on the active one; a row is `set_active_project`), the footn
 the chip, and each row's gold `N staged` badge and dim `N imported` count (`list_projects`'
 `staged` / `imported`, 2026-11-20). Since 2026-11-21 (plan
 [P7 Screens C](superpowers/plans/2026-11-21-v2-p7-screens-c.md)): RECENT EXPORTS · <active
-project> — its last four runs from `recent_imports` (which has no project filter: the newest 50 are
-read and the active project's kept), each `✓ N files → dest`, how long ago, and **↩ undo**, which
+project> — its last four runs, `recent_imports {project_id, limit: 4}` (since 2026-11-22, plan
+[P7 Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md)), each `✓ N files → dest`, how long ago, and **↩ undo**, which
 closes the switcher and asks (a danger modal) before `undo_import`; the toast says what was removed,
 left alone or could not go. **+ Connect Unity project…** opens the wizard (§17).
 
@@ -1374,15 +1374,20 @@ Modal, 540px, two steps (`step 1/2 · pick folder` → `step 2/2 · confirm`):
 
 *(v2 web UI, 2026-11-21 — plan [P7 Screens C](superpowers/plans/2026-11-21-v2-p7-screens-c.md);
 contract states `connect` and `connect+confirm`.)* Built as above, from the switcher's **+ Connect
-Unity project…**, with these differences (DEVIATIONS): step 1 lists **no candidates** — no
-operation finds nearby project folders or reads their `ProjectVersion.txt` — and says so, so
-**⌕ Browse elsewhere…** (`pick_folder`) is the way in. Step 2 says the folder back ("Folder chosen —
-…" when nothing was read from it); Editor and Render pipeline read "reported when the editor
-connects" until the plugin registers; Bridge reads "imports wait for the Lodestash Unity plugin"
-(Level 1 of §16.3 is not built). The destination field must name a folder under `Assets/` (refused
-under the field otherwise). **Connect project →** is `register_project {project_path}` (it makes the
-project active and gives it its tray), then `update_project {dest_subfolder, color}` — the dot is
-the next of amber · red · coral · lime, and a project already connected keeps its own. A folder
+Unity project…**. Since 2026-11-22 (plan [P7 Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md)):
+step 1's rows are `project_candidates` (Unity Hub's list, folders beside the registered projects,
+library roots — ENGINE-API §2); an engine that does not look (`searched: false`: not the person's
+own profile, so their Hub data is never read) lists none and says so, and one that looked and
+found nothing says that — **⌕ Browse elsewhere…** (`pick_folder`) is the way in either way. A
+browsed folder is read with `inspect_project_folder`: one that is not a Unity project is said in a
+toast and step 1 stays. Step 2 shows what the folder's files say — Editor from `ProjectVersion.txt`,
+Render pipeline from `Packages/manifest.json` (a hint; the plugin's report wins) — and "reported
+when the editor connects" for what they do not; Bridge reads "imports wait for the Lodestash Unity
+plugin" (Level 1 of §16.3 is not built; DEVIATIONS). The destination field must name a folder under
+`Assets/` (refused under the field otherwise). **Connect project →** is one
+`register_project {project_path, unity_version, pipeline, dest_subfolder, color}` (it makes the
+project active and gives it its tray; a refused destination or colour leaves no project) — the dot
+is the next of amber · red · coral · lime, and a project already connected keeps its own. A folder
 already connected says so. Escape closes it and focus returns to the chip.
 
 ---
@@ -1439,7 +1444,7 @@ default — where §2 says 50; the engine's stored value is what the pager shows
 | Mapping tab | `list_taxonomies`, `get_taxonomy`, `create_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`, `add_category`, `rename_category`, `delete_category`, `add_rule`, `delete_rule`, `apply_mapping` |
 | Stage / tray / import all | `stage_assets` (a set; an agent's is `stage_asset`), `staging_tray`, `unstage_assets`, `clear_stage`, `import_staged` |
 | Inspector Import | `import_to_project` |
-| Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project` |
+| Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project`, `project_candidates`, `inspect_project_folder`, `recent_imports` |
 | Quick Look preview | `get_asset_preview` |
 | Jobs tray, and the agent approval prompt (§11.6b) | `list_jobs`, `cancel_job`, `approve_job`, `deny_job` |
 | Settings → Engine bridge, Connect | `bridge_status`, `list_projects`, `register_project` |

@@ -46,7 +46,7 @@ const WHY = {
     "package_overview orders packs by publisher, then name (catalog package_overview): RPG SFX (publisher Asset Store) is the first card and Forest Pack (Synty) the second — the prototype's first card is a model pack, so the first kind pill is the sound colour here; the card's other parts, and the second card, match",
   sources: "the fixture catalog has four libraries (Synty, Human3, Asset Store, Humble), the prototype's Settings three sources: one more 52 px row and its 8 px gap, so the card is 60 px taller and the next one starts that much lower",
   candidates:
-    "API gap: no operation finds candidate Unity project folders or reads their ProjectVersion.txt, so step 1 lists none and says why (gaps.ts CONNECT_CANDIDATES_GAP) — the panel is shorter, and being centred, everything in it sits lower",
+    "the gate's profile is not the person's own, so project_candidates does not look (searched: false — the owner's Unity Hub data is never read under an override): step 1 lists none and says why (connect.ts noCandidatesLine) — the panel is shorter, and being centred, everything in it sits lower",
   inPack:
     "the prototype's 19, which every state is measured on, are all pack members — extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7). The files of their own are a second fixture (--loose-files), where Delete is driven into the bin",
 };
@@ -997,7 +997,9 @@ export async function runApp({ ROOT, WEB }) {
   await behaviour("RECENT EXPORTS: the active project's runs as recent_imports answers them; ↩ undo asks, and Escape keeps the run", async () => {
     const chip = page.locator(q("topbar.project"));
     const active = (await api("GET", "/v1/projects")).projects.find((p) => p.is_active);
-    const runs = (await api("GET", "/v1/history/imports?limit=50")).batches.filter((b) => b.project_id === active.id).slice(0, 4);
+    // What the switcher asks: the active project's newest four (`recent_imports` `project_id`).
+    const runs = (await api("GET", `/v1/history/imports?project_id=${active.id}&limit=4`)).batches;
+    if (runs.some((b) => b.project_id !== active.id)) throw new Error("recent_imports?project_id answered another project's run");
     if (!runs.length) throw new Error(`the fixture has no import run into ${active.name} to list`);
     await chip.click();
     const switcher = page.locator("[data-project-switcher]");
@@ -1031,8 +1033,12 @@ export async function runApp({ ROOT, WEB }) {
     await page.keyboard.press("Enter");
     const wizard = page.getByRole("dialog", { name: "Connect a Unity project" });
     await wizard.waitFor({ timeout: 4000 });
+    // The gate's profile is not the person's own: project_candidates does not look, and step 1 says so.
+    const found = await api("GET", "/v1/projects/candidates");
+    if (found.searched !== false || found.candidates.length !== 0) throw new Error(`project_candidates looked on the gate's profile: ${JSON.stringify(found)}`);
+    // The line says "Looking for Unity projects…" until project_candidates answers.
+    await wizard.locator("[data-connect-none]").getByText("does not look for Unity projects on this profile").waitFor({ timeout: 4000 });
     const none = (await wizard.locator("[data-connect-none]").textContent()).trim();
-    if (!/cannot look for Unity projects/.test(none)) throw new Error(`step 1 says "${none}"`);
     // Focus starts on Browse (nothing else to choose); Enter asks the app for a folder.
     const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
     if (focused !== "⌕ Browse elsewhere…") throw new Error(`focus starts on "${focused}"`);
@@ -1046,7 +1052,7 @@ export async function runApp({ ROOT, WEB }) {
     await page.keyboard.press("Escape");
     await wizard.waitFor({ state: "detached", timeout: 4000 });
     if (!(await chip.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to the chip");
-    return "step 1 without candidates; Browse → 503 said; Escape → chip";
+    return `project_candidates searched: false → "${none.slice(0, 60)}…"; Browse → 503 said; Escape → chip`;
   });
 
   await behaviour("the failed filter: ⚑ APPRAISAL's chip lists what query_assets?failed=true answers, the bar shows it, and its ✕ brings the 19 back", async () => {

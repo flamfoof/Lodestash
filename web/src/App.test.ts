@@ -6,7 +6,7 @@ import { FakeEventSource, FakeFetch, settle, type Reply, type Sent } from "./api
 import App from "./App.svelte";
 import { keymap } from "./app/keymap.svelte";
 import { createServices, type Services } from "./app/services.svelte";
-import type { ImportBatch, PackageRow, ProjectInfo } from "./api/generated";
+import type { ImportBatch, PackageRow, ProjectFolder, ProjectInfo } from "./api/generated";
 import { ASSETS, LIBRARIES, PACKAGE_ROWS, PROJECT, TRAITS, packageDetails } from "./fixtures/library";
 
 // The app on a scripted engine: the fixture's assets answered as the operations answer them.
@@ -44,7 +44,7 @@ let server: {
 };
 
 /** The registered projects and their import runs, as `list_projects` / `recent_imports` answer them. */
-let wire: { projects: ProjectInfo[]; batches: ImportBatch[] } = { projects: [], batches: [] };
+let wire: { projects: ProjectInfo[]; batches: ImportBatch[]; candidates: ProjectFolder[] } = { projects: [], batches: [], candidates: [] };
 
 const row = (a: (typeof ASSETS)[number]) => ({ ...a, status: server.identified.has(a.id) ? "identified" : a.status, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id), trashed: server.trashed.has(a.id), delete_blocked: server.blocked.get(a.id) ?? null });
 const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id) && !server.trashed.has(a.id) && !server.deleted.has(a.id)).map(row);
@@ -189,10 +189,17 @@ function respond(req: Sent): Reply | undefined {
   if (path === "/v1/packages/unpack") return { status: 202, json: { job_id: "u1", kind: "unpack", state: "queued", progress: 0, summary: "Extract a pack" } };
   // Projects (UI-SPEC §16.1, §17): the switcher's rows, a registration, a project's prefs, its history.
   if (path === "/v1/projects") return { json: { projects: wire.projects }, gen };
+  if (path === "/v1/projects/candidates") return { json: { candidates: wire.candidates, searched: wire.candidates.length > 0 }, gen };
+  if (path === "/v1/projects/inspect") {
+    const folder = new URL(req.url, "http://x").searchParams.get("path")!;
+    const name = folder.split(/[/\\]/).pop()!;
+    if (name === "Blender_Exports") return { json: { found_by: "chosen", name, path: folder, unity: false }, gen };
+    return { json: { found_by: "chosen", name, path: folder, unity: true, unity_version: name === "SpaceMiner" ? "6000.0.32f1" : null, pipeline: name === "SpaceMiner" ? "urp" : null }, gen };
+  }
   if (path === "/v1/projects/register") {
-    const body = req.body as { project_path: string };
+    const body = req.body as { project_path: string; dest_subfolder?: string; color?: string };
     const id = wire.projects.length + 1;
-    wire.projects = [...wire.projects.map((p) => ({ ...p, is_active: false })), { id, name: body.project_path.split("/").pop()!, project_path: body.project_path, is_active: true, color: null, dest_subfolder: null }];
+    wire.projects = [...wire.projects.map((p) => ({ ...p, is_active: false })), { id, name: body.project_path.split("/").pop()!, project_path: body.project_path, is_active: true, color: body.color ?? null, dest_subfolder: body.dest_subfolder ?? null }];
     server.gen++;
     return { json: { project_id: id, is_active: true } };
   }
@@ -203,7 +210,10 @@ function respond(req: Sent): Reply | undefined {
     const p = wire.projects.find((x) => x.id === Number(project[1]))!;
     return { json: { id: p.id, name: p.name, engine: "unity", is_active: p.is_active, color: p.color, dest_subfolder: p.dest_subfolder } };
   }
-  if (path === "/v1/history/imports") return { json: { batches: wire.batches }, gen };
+  if (path === "/v1/history/imports") {
+    const of = new URL(req.url, "http://x").searchParams.get("project_id");
+    return { json: { batches: wire.batches.filter((b) => of === null || b.project_id === Number(of)) }, gen };
+  }
   if (path === "/v1/history/imports/undo") {
     wire.batches = wire.batches.filter((b) => b.batch_id !== (req.body as { batch_id: string }).batch_id);
     return { json: { op_id: null, changed: 3, gen: ++server.gen, refused: 1, failed: 0 } };
@@ -875,13 +885,15 @@ describe("Projects: RECENT EXPORTS and the Connect wizard (UI-SPEC §16.1, §17)
         { batch_id: "b9", project_id: 2, project_name: "Other", dest: "Assets/X", file_count: 9, imported_at: Date.now() / 1000 - 60 },
         { batch_id: "b1", project_id: 1, project_name: "MyRPG", dest: "Assets/Imported", file_count: 4, imported_at: Date.now() / 1000 - 600 },
       ],
+      candidates: [],
     };
   });
 
   it("RECENT EXPORTS lists the active project's runs; ↩ undo asks, and yes undoes that run and says what it did", async () => {
     await ready();
     await openSwitcher();
-    expect(net.to("/v1/history/imports").map((s) => s.url)).toEqual(["/v1/history/imports?limit=50"]);
+    const asked = net.to("/v1/history/imports").map((s) => new URL(s.url, "http://x").searchParams);
+    expect(asked.map((p) => [p.get("project_id"), p.get("limit")])).toEqual([["1", "4"]]);
     expect([...switcher()!.querySelectorAll("[data-batch]")].map((r) => r.getAttribute("data-batch"))).toEqual(["b1"]); // not Other's
     switcher()!.querySelector<HTMLButtonElement>('[data-batch="b1"] button')!.click();
     await flush();
@@ -894,12 +906,40 @@ describe("Projects: RECENT EXPORTS and the Connect wizard (UI-SPEC §16.1, §17)
     expect(toasts()).toContain("↩ Removed 3 files from MyRPG · 1 left alone (gone already, or outside the run's folder)");
   });
 
-  it("Connect: Browse asks the app for the folder, step 2 says it back, and Connect registers it then sets its destination and dot", async () => {
+  it("Connect: step 1 lists project_candidates; picking one shows what its files say, and Connect is one register_project with the destination and dot", async () => {
+    wire.candidates = [
+      { found_by: "unity_hub", name: "SpaceMiner", path: "G:/Projects/SpaceMiner", unity: true, unity_version: "6000.0.32f1", pipeline: "urp" },
+      { found_by: "beside_project", name: "CozyFarm", path: "G:/Projects/CozyFarm", unity: true, unity_version: "2022.3.14f1", pipeline: "built_in" },
+    ];
+    await ready();
+    await openWizard();
+    expect(net.to("/v1/projects/candidates")).toHaveLength(1);
+    expect(dialog()!.querySelector("[data-connect-none]")).toBeNull();
+    [...dialog()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("CozyFarm"))!.click();
+    await flush();
+    expect(dialog()!.textContent).toContain("step 2 / 2 · confirm");
+    expect(dialog()!.textContent).toContain("Unity 2022.3.14f1 — ProjectVersion.txt");
+    expect(dialog()!.textContent).toContain("Built-in RP");
+    inDialog("Connect project").click();
+    await flush();
+    expect(net.to("/v1/projects/register").map((s) => s.body)).toEqual([{ project_path: "G:/Projects/CozyFarm", unity_version: "2022.3.14f1", pipeline: "built_in", dest_subfolder: "Imported", color: "var(--ls-danger)" }]);
+    expect(net.to("/v1/projects/2")).toEqual([]); // one write
+    expect(toasts()).toContain("✓ Connected CozyFarm — exports land in Assets/Imported/");
+  });
+
+  it("Connect: Browse asks the app for the folder, inspects it, step 2 says what its files say, and Connect registers it with its destination and dot", async () => {
     await ready();
     await openWizard();
     expect(switcher()).toBeNull();
     expect(dialog()!.textContent).toContain("step 1 / 2 · pick folder");
-    expect(dialog()!.querySelector("[data-connect-none]")?.textContent).toContain("cannot look for Unity projects");
+    expect(dialog()!.querySelector("[data-connect-none]")?.textContent).toContain("does not look for Unity projects on this profile");
+    // A folder that is not a Unity project: said, and step 1 stays.
+    server.picked = "G:/Projects/Blender_Exports";
+    inDialog("⌕ Browse elsewhere").click();
+    await flush();
+    expect(toasts()).toContain("Blender_Exports has no ProjectSettings folder — it is not a Unity project");
+    expect(dialog()!.textContent).toContain("step 1 / 2");
+    services.toasts.clear();
     // Refused by the app (no window to show a dialog on): said, and the wizard stays on step 1.
     server.picked = { status: 503, json: { error: { code: "unavailable", message: "This app has no window to show that on." } } };
     inDialog("⌕ Browse elsewhere").click();
@@ -916,12 +956,14 @@ describe("Projects: RECENT EXPORTS and the Connect wizard (UI-SPEC §16.1, §17)
     await flush();
     expect(dialog()!.textContent).toContain("step 2 / 2 · confirm");
     expect(dialog()!.textContent).toContain("G:/Projects/SpaceMiner");
+    expect(net.to("/v1/projects/inspect").map((s) => new URL(s.url, "http://x").searchParams.get("path"))).toEqual(["G:/Projects/Blender_Exports", "G:/Projects/SpaceMiner"]);
+    expect(dialog()!.textContent).toContain("Unity 6000.0.32f1 — ProjectVersion.txt");
     [...dialog()!.querySelectorAll<HTMLButtonElement>('[aria-label="Destination presets"] button')].find((b) => b.textContent?.trim() === "Assets/ThirdParty")!.click();
     flushSync();
     inDialog("Connect project").click();
     await flush();
-    expect(net.to("/v1/projects/register").map((s) => s.body)).toEqual([{ project_path: "G:/Projects/SpaceMiner" }]);
-    expect(net.to("/v1/projects/2").map((s) => [s.method, s.body])).toEqual([["PUT", { dest_subfolder: "ThirdParty", color: "var(--ls-danger)" }]]);
+    expect(net.to("/v1/projects/register").map((s) => s.body)).toEqual([{ project_path: "G:/Projects/SpaceMiner", unity_version: "6000.0.32f1", pipeline: "urp", dest_subfolder: "ThirdParty", color: "var(--ls-danger)" }]);
+    expect(net.to("/v1/projects/2")).toEqual([]); // one write
     expect(toasts()).toContain("✓ Connected SpaceMiner — exports land in Assets/ThirdParty/");
     expect(dialog()).toBeNull();
   });
@@ -937,7 +979,7 @@ describe("Projects: RECENT EXPORTS and the Connect wizard (UI-SPEC §16.1, §17)
     expect(dialog()!.querySelector("input")!.value).toBe("Assets/Imported"); // its own destination
     inDialog("Connect project").click();
     await flush();
-    expect(net.to("/v1/projects/register").map((s) => s.body)).toEqual([{ project_path: "D:\\Unity\\MyRPG", unity_version: "6000.0.23f1" }]);
-    expect(net.to("/v1/projects/3").map((s) => s.body)).toEqual([{ dest_subfolder: "Imported" }]); // no new dot
+    // What the folder's files do not say, the catalog's record of it does; no new dot.
+    expect(net.to("/v1/projects/register").map((s) => s.body)).toEqual([{ project_path: "D:\\Unity\\MyRPG", unity_version: "6000.0.23f1", dest_subfolder: "Imported" }]);
   });
 });
