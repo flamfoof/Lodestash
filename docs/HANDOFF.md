@@ -92,8 +92,11 @@ confirm its claim against the code (CLAUDE.md rule 9).
   profile override by `rewrite/v2` 494027b, the rest by
   [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md) (branch `v2/p7-api-gaps-4`:
   ⇢ Add to project with an entry's dependencies, a sound entry's waveform, entry sizes and lengths,
-  the Tag Graph's asset nodes, job times to the millisecond); its *What the web can use now* is the
-  next web slice's list.
+  the Tag Graph's asset nodes, job times to the millisecond), all of it drawn by
+  [Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md) (branch `v2/p7-screens-f`). What the
+  engine still owes the pack browser and the Tag Graph is Screens F's *API gaps* (previews of a
+  model, prefab or script inside the archive; a sound entry's audio; sizes of entries no appraisal
+  has measured).
 - **P8:** the rest of the SQL-backed read model ([its plan](superpowers/plans/2026-11-22-v2-p8-read-model.md),
   steps 5–8), MCP streamable HTTP, the `bones` and `color_space` facets
   ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8").
