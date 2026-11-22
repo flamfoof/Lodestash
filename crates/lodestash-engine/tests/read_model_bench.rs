@@ -341,6 +341,24 @@ fn where_the_sql_read_spends_its_time() {
     time("listing_keys (live)", &mut || {
         cat.listing_keys(&live).expect("keys").len()
     });
+    // What a whole-library page is made of: the scan above, the count every page answers (all a
+    // stored name key could not take away), and ordering the matches by name in Rust.
+    time("library_live_count (a page's total alone)", &mut || {
+        cat.library_live_count().expect("count")
+    });
+    let keys = cat.listing_keys(&live).expect("keys");
+    time("name keys + select one page (Rust)", &mut || {
+        let matched: Vec<_> = keys
+            .iter()
+            .map(|k| {
+                let name = lodestash_engine::read_sql::grid_name(&k.rel_path).to_lowercase();
+                ((0i64, name, k.asset_id), k.asset_id)
+            })
+            .collect();
+        lodestash_engine::read_sql::keyset_page(matched, None, 100)
+            .ids
+            .len()
+    });
     let trash = lodestash_core::catalog::ListingFilter {
         trashed: true,
         ..Default::default()

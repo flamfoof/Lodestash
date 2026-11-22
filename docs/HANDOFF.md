@@ -1,8 +1,9 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-21**, at `rewrite/v2` 353d62b. The state of play for a new session —
-> not a design spec. Every fact below has one home elsewhere; this page points at it. The v1
-> handoff (the Tauri-command app, 2026-08) is archived whole in [`HANDOFF-V1.md`](HANDOFF-V1.md).
+> Last updated: **2026-11-22**, on `v2/p8-read-model-2` (off `rewrite/v2` 2cc15f6). The state
+> of play for a new session — not a design spec. Every fact below has one home elsewhere; this
+> page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
+> [`HANDOFF-V1.md`](HANDOFF-V1.md).
 
 ## 1. Read first
 
@@ -90,9 +91,12 @@ confirm its claim against the code (CLAUDE.md rule 9).
   `exact_tag` rules namespaced and migrated by M38, a typed sync result, the pack browser's media
   types, folders, paging and entry preview, a never-extracted fixture pack — built, branch
   `v2/p7-api-gaps-3`; the web does not use them yet).
-- **P8:** the rest of the SQL-backed read model ([its plan](superpowers/plans/2026-11-22-v2-p8-read-model.md),
-  steps 5–8), MCP streamable HTTP, the `bones` and `color_space` facets
-  ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8").
+- **P8:** MCP streamable HTTP, the `bones` and `color_space` facets
+  ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8"). The read
+  model is SQL and the snapshot is gone (branch `v2/p8-read-model-2`, not merged); its plan's
+  step 8 — a stored name key (M39) — is not built, and a page costs its size only if its total
+  may be approximate ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md),
+  *As built, steps 5–8*).
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are not
   built (spec §10.4 *As built*).
 - **Out of scope for v2** (spec §14): the Unity UPM plugin, Godot and Unreal.
@@ -106,3 +110,4 @@ confirm its claim against the code (CLAUDE.md rule 9).
 | The top bar's Tags / AI toggle: the prototype and the app have it, UI-SPEC §0.1 and ADR-0007 say it was removed | rewrite plan, "Owner decisions" |
 | An Identify tier setting and GPU model sets | P7 API gaps plan |
 | When `rewrite/v2` merges to `main` | — |
+| Whether a Library page may answer an approximate total past some size (what a stored name key would need to make a page cost its size) | read-model plan, *As built, steps 5–8* |

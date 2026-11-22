@@ -1,6 +1,7 @@
 # v2 P8 — The SQL-Backed Read Model
 
-> 2026-11-22 — written, and steps 1–4 built, on `v2/p8-read-model`.
+> 2026-11-22 — written, and steps 1–4 built, on `v2/p8-read-model`; steps 5–7 built on
+> `v2/p8-read-model-2` (the snapshot is gone). Step 8 is not built — see *As built*, steps 5–8.
 
 **Goal:** the last engine item of P8 that the rewrite plan names, "SQL-backed read model": the
 Library's reads answered by SQL against the catalog instead of from a whole-catalog snapshot
@@ -124,7 +125,8 @@ the tallies (~34 ms) read every row by design, which no index changes.
 
 ## The tradeoff
 
-A warm Library read now costs its query — ~60–90 ms at 100k for a whole-library page, ~3x the
+*(Written for steps 1–4; steps 5–8 below measure the same trade for the other screens.)* A warm
+Library read now costs its query — ~60–90 ms at 100k for a whole-library page, ~3x the
 snapshot's warm in-memory answer — in exchange for no rebuild after a write (~5x faster there),
 none of the ~97 MB the snapshot holds once nothing reads it, and reads that no longer queue behind
 one lock. What it makes harder later: the order is still computed in Rust over every matching
@@ -141,23 +143,24 @@ column over a Unicode-aware SQL function every connection registers.
 3. ~~`query_assets` and `library_counts` on SQL; the snapshot path kept as a test oracle;
    equivalence on fixture and randomized catalogs.~~ *Done.*
 4. ~~The byte routes and the Identify backlog counts on SQL.~~ *Done.*
-5. **Per-asset screens:** `asset_detail` (its `abs_path` and library name), `staging_tray`,
+5. ~~**Per-asset screens:**~~ *Done.* `asset_detail` (its `abs_path` and library name), `staging_tray`,
    `reveal_asset` / `open_asset`, `delete_files`' targets and roots (`write_targets`, `roots`), the
    bridge's `known_source`, `source_root`, `unity_cache_candidates`, `connect`'s roots, the identify
    estimate's tagging-queue count. Each is a `library_rows` / `source_infos` / one-count lookup;
    each gets an oracle comparison like `media_agrees`.
-6. **Whole-library screens:** `collections` (per-collection preview items), the Packages screen
+6. ~~**Whole-library screens:**~~ *Done.* `collections` (per-collection preview items), the Packages screen
    (`packages`, `pack_tree`, `pack_details`), Stats (`stats`, `tag_graph`), Duplicates (exact
    groups by `library_duplicate_members` + `library_rows`; near-duplicates need the perceptual
    hashes of up to 4,000 rows, a bounded read), `sources` and a scan's `known_sizes`, storage usage
    and reclaim (`referenced_workspace_paths` is already SQL). These are aggregates; most become one
    `GROUP BY` or a bounded read. Equivalence the same way.
-7. **Delete the snapshot:** `Library`'s rows and maps, `reload`, `Engine::read` /
+7. ~~**Delete the snapshot:**~~ *Done* (the equivalence tests became recorded answers, not
+   hand-written expectations — see *As built*). `Library`'s rows and maps, `reload`, `Engine::read` /
    `ReadModelGuard` / `ReadError::Rebuild`, `Engine::reload`, the `GridQuery`/`page`/`focus_order`
    path if nothing calls it by then (the appraise focus is set from the web's own page today), and
    the oracles with them — the equivalence tests are then rewritten as fixed expectations on the
    fixture catalog. ARCHITECTURE §5 and the v2 spec §4.3 lose the snapshot.
-8. **If warm latency matters at 100k+:** the stored name key (above), then `ORDER BY … LIMIT`
+8. *Not built — see As built, steps 5–8.* **If warm latency matters at 100k+:** the stored name key (above), then `ORDER BY … LIMIT`
    in SQL for the unfiltered sorts.
 
 ## As built (2026-11-22)
@@ -182,3 +185,102 @@ was; DATA-MODEL is untouched (no migration); the doc claims about the snapshot t
 
 **What is left:** steps 5–8 — about twenty snapshot reads behind per-asset and whole-library
 screens, then the snapshot's deletion.
+
+## As built, steps 5–8 (2026-11-22, branch `v2/p8-read-model-2`)
+
+**Every read is SQL; the snapshot is deleted.** Code: the new queries in
+`crates/lodestash-core/src/catalog/listing.rs` (pack tallies, members, tag counts and imports;
+type tallies with the distinct pack names; heaviest; perceptual rows; a source's loose sizes; the
+live count), all over `ROWS` + `IN_LIBRARY`; in `crates/lodestash-engine/src/read_sql.rs` the
+duplicate groups (`exact_groups`, `near_groups`, `dup_group`, `near_components`), `packages`,
+`pack_tree`, `pack_details`, `overview`, `known_sizes`, and the read model's surviving shapes
+(`LibraryQuery`, `ThumbJob`, `PackageRow`, …); the operations in `ops/` read through
+`Engine::with_library_reader`, one read transaction per answer. Moved (step 5): `asset_detail`,
+`staging_tray`, `reveal_asset` / `open_asset` (`Engine::shown_path`), `delete_asset_files`'
+targets and roots (`Engine::delete_targets`), the libraries (`Engine::source_infos`:
+`list_sources`, a library's root, the bridge's known library, Connect's and the cache candidates'
+known roots), a rescan's known sizes and exclusions (`Engine::known_to_rescan`), the cloud
+estimate's queue. Moved (step 6): `list_collections`' previews, `package_overview`,
+`package_tree`, `package_details`, `duplicate_groups` and Keep both, `library_stats`, `tag_graph`,
+`storage_usage`, `clear_preview_cache`. Deleted (step 7): `read_model.rs` (the `Library`, its
+`reload`, its unit tests), `Engine::read` / `reload` / `ReadModelGuard`, the read slot and its
+connection, `ReadError::Rebuild`, and `grid.rs` but for `media_key`.
+
+**Proof, in three stages.** (1) While the snapshot still existed, each moved read kept its old
+body as an oracle (`*_snapshot`) and `tests_read_sql::screens_agree` asked both every screen —
+every asset id and three that are none, every pack, both duplicate kinds in every `dismissed`
+mode — on the fixture catalog and four randomized ones, before and after writes (star, trash,
+tag, Keep both). The synthetic catalog gained what the screens read: near and far perceptual
+hashes, imports into the active project and another, two packs of one name, a second unknown
+media code. Nineteen plausible mutations of the SQL side: 15 failed the tests; of the other four,
+two were in code both paths shared (the Hamming bound, the detail's on-disk check), one rewrote a
+query into one that answers the same (grouping a pack's tallies by id, re-keyed by name after),
+and one changed a tie no catalog here has (the five heaviest with a missing size). (2) Every
+answer was then recorded — one BLAKE3 per question in `crates/lodestash-engine/tests/golden/read_model/`
+(temp folder, separators, `*_at` and uuids normalised out), each recorded question first asked
+of the snapshot too. (3) The snapshot was deleted; the same reads are held to the recording
+(`LODESTASH_BLESS=1` re-records; a moved answer is written out whole and named). The same 19
+mutations against the recording alone: 17 fail it — the shared-code two now included — and the
+two that cannot are the equal rewrite and the absent tie. The folds that were the snapshot's
+unit-tested rules (keeper, cross-pack, reclaimable order, near union-find, pack tree, keyset
+paging) are unit tests of `read_sql` now.
+
+**What the oracle needed, and what changed on purpose.** The snapshot's own order was not total
+where nothing showed it: its rows sorted by name only (ties fell to hydrate order, which decided
+the near-duplicate cap and group keys) and a pack's per-type rows by count only (ties fell to
+`HashMap` order). Both were made total — `(name, id)`, `(count, code)` — before the comparison,
+and the SQL path keeps that order. Two lookups are now by the library's id where the snapshot
+went by its **name**, which two libraries can share: the source root on Delete's targets (it
+names the library a Remove writes its exclusion to), and a rescan's known sizes (re-adding a
+folder named like another library used to find that library's files). Packages still groups a
+pack's figures by **name**, as the snapshot did — two packs of one name both show the sum; that
+is the screen's contract today, and worth a ticket.
+
+**Measured** (`read_model_bench`, 100k assets, median of 9 — 3 for near groups and after a
+write — release, this machine; "before" is `rewrite/v2` 2cc15f6 with the same bench file, where
+these screens still read the snapshot; the after column is a quiet run, the noisy runs in
+between were 20–60% slower):
+
+| read, 100k assets | before (snapshot) | after (SQL) |
+|---|---|---|
+| `asset_detail` | 22.5 ms | 19.6 ms |
+| `staging_tray` | 20.6 ms | 9.4 ms |
+| `library_stats` | 41 ms | 122 ms |
+| `package_overview` | 8.6 ms | 36 ms |
+| `duplicate_groups` exact | 361 ms | 130 ms |
+| `duplicate_groups` near | 774 ms | 266 ms |
+| `tag_graph` | 340 ms | 146 ms |
+| **after a write:** `library_stats` | **1,130 ms**, 109 MB peak | **130 ms**, 0.3 MB |
+| **after a write:** `package_overview` | **929 ms**, 109 MB peak | **52 ms** |
+| **after a write:** `asset_detail` | **770 ms**, 109 MB peak | **33 ms** |
+| **after a write:** `query_assets`, first page | 266 ms | 85 ms |
+
+Warm, the two whole-library aggregates cost more than the snapshot's in-memory fold — a scan of
+the live rows each (Stats: the type tallies, the five heaviest, the open duplicate groups, the
+libraries' counts). Every other screen is faster even warm (the snapshot's duplicate and graph
+paths rebuilt the staged set or the status per call), and after any write every screen is 7–23×
+faster with no ~100 MB peak. Nothing is held between reads.
+
+**Step 8 — not built.** Where a quiet whole-library page's ~60 ms goes at 100k assets
+(`where_the_sql_read_spends_its_time`, median of 5): the listing scan, 89k narrow rows
+materialised, **44 ms**; the name keys and selecting the page in Rust, **13 ms**; and inside the
+first, the exact `total` every page answers — counted alone, **19 ms**. A stored name key with
+`ORDER BY name_key, id LIMIT n` would replace the first two for the unfiltered sorts, so such a
+page would cost about the count plus one page — an estimate, not measured, of 20–25 ms — and
+still grow with the library through the count. Making it cost its page needs the count to go
+too (an approximate total past some size, or one cached per generation): a product decision —
+may "1–100 of 100,000" read "1–100 of 100,000+"? — left to the owner. The key itself is a
+migration (M39: the column; a Unicode-aware `ls_name_key` registered on the writer for the
+backfill, since SQLite's `lower()` is ASCII-only; the four `rel_path` writers kept in step —
+`record_crawl`'s two inserts and `moves.rs`'s two updates) plus moving the size tiers, the
+triangle buckets (with the snapshot's `u32` cast of a stored count) and the substring search into
+SQL. Not started in this session; no migration was made and DATA-MODEL is unchanged.
+
+**Tests and gates.** `cargo test --workspace` 834 passed, 0 failed (868 before: the snapshot's
+39 unit tests, the five equivalence tests and one engine test went with it; the five
+recorded-answer tests and six `read_sql` fold tests came in); `cargo clippy --workspace --tests
+-- -D warnings` and `cargo fmt --check` clean; `protocol-schema --check` and `gen-api-types
+--check` current — no operation, field or audience changed, so MCP ↔ REST is as it was;
+`bun run web:check` 0 errors (no web change); `node web/e2e/gate.mjs --app` 470 checks, 0
+failed (a first run timed out once on "Identify on an asset starts a job … ends there", a 12 s
+wait for the tray's done state; the rerun passed); `check-docs` 0 dead, `check-board` 0 stale.
