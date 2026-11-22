@@ -6,7 +6,8 @@
   import { useResource } from "../data/query.svelte";
   import { opResource } from "../data/resources";
   import { plural } from "../features/packages/packages";
-  import { cacheSources } from "../features/unity/unity";
+  import { isActive } from "../features/jobs/jobs";
+  import { asPackSynced, cacheSources, syncLine } from "../features/unity/unity";
   import UnityScreen from "../screens/UnityScreen.svelte";
   import type { Services } from "./services.svelte";
 
@@ -123,10 +124,39 @@
     }
   }
 
-  /** ↻ Sync on a card: `sync_package`, a job that re-reads that pack's archive; the tray follows it. */
+  /**
+   * ↻ Sync on a card: `sync_package`, a job that re-reads that pack's archive; the tray follows it.
+   * Once it is done its result (`get_job_status`, `{entries, added, gone}`) is a second toast —
+   * followed the way Export's is.
+   */
   async function syncPack(pack: PackageRow) {
     const done = await attempt(() => mutations.run(writes.syncPack, { package_id: pack.id }));
-    if (done) toasts.show(`Re-reading ${pack.name} — the tray shows how far it got`);
+    if (!done) return;
+    toasts.show(`Re-reading ${pack.name} — the tray shows how far it got`);
+    // Asking again while it runs answers the same job: it is followed once.
+    if (!syncing.some((s) => s.job === done.data.job_id)) syncing = [...syncing, { job: done.data.job_id, name: pack.name }];
+  }
+
+  /** Syncs started here whose result is still to be said. */
+  let syncing = $state<{ job: string; name: string }[]>([]);
+  $effect(() => {
+    const rows = jobs.data;
+    if (!rows || syncing.length === 0) return;
+    for (const job of [...rows.active, ...rows.recent]) {
+      const mine = syncing.find((s) => s.job === job.job_id);
+      if (!mine || isActive(job)) continue;
+      syncing = syncing.filter((s) => s.job !== job.job_id);
+      if (job.state === "error") toasts.show(`Syncing ${mine.name} failed: ${job.error ?? "the app did not say why"}`, { tone: "danger" });
+      else if (job.state === "done") void saySynced(job.job_id, mine.name);
+    }
+  });
+
+  async function saySynced(job_id: string, name: string) {
+    const answer = await attempt(() => client.call("get_job_status", { job_id }, { signal: signal() }));
+    const result = answer ? asPackSynced(answer.data.result) : null;
+    if (!result) return;
+    const said = syncLine(name, result);
+    toasts.show(said.line, { tone: said.changed ? "gold" : "success" });
   }
 </script>
 

@@ -2,7 +2,7 @@
 // be promoted, and the mapping library's raw tags and category tree. Pure — the gallery's fixture
 // and the engine's answers go through the same functions.
 
-import type { CategoryRow, RuleRow, TraitDef } from "../../api/generated";
+import type { CategoryRow, MappingApplied, RuleRow, TraitDef } from "../../api/generated";
 import { traitColor } from "../asset/present";
 
 /** The scopes NEW TRAIT offers, as `upsert_trait` takes them. */
@@ -13,6 +13,20 @@ export type Scope = (typeof SCOPES)[number];
 export function scopeLabel(scope: string): string {
   const plain = ({ model_3d: "model", audio: "sound" } as Record<string, string>)[scope] ?? scope;
   return plain === "any" || plain === "" ? "any type" : `${plain}s only`;
+}
+
+/**
+ * Apply's toast (UI-SPEC §9.2), from `apply_mapping`'s `MappingApplied`: what the run assigned,
+ * the hand-set assignments it kept, what no rule matched — and, apart, the rules this build
+ * skipped (a `regex` or `embedding_knn` rule), so a quiet result is not mistaken for "nothing
+ * matched". `skipped` when any rule was.
+ */
+export function appliedLine(name: string, run: Pick<MappingApplied, "assigned" | "pinned_kept" | "unassigned" | "rules_applied" | "rules_skipped">): { line: string; skipped: boolean } {
+  const assets = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "asset" : "assets"}`;
+  const parts = [`assigned ${assets(run.assigned)}`, run.pinned_kept ? `${run.pinned_kept.toLocaleString("en-US")} hand-set kept` : "", run.unassigned ? `${run.unassigned.toLocaleString("en-US")} unmatched` : ""].filter(Boolean);
+  const rules = `${run.rules_applied} ${run.rules_applied === 1 ? "rule" : "rules"}`;
+  const skipped = run.rules_skipped ? ` · ${run.rules_skipped} ${run.rules_skipped === 1 ? "rule" : "rules"} skipped — regex and example rules do not run yet` : "";
+  return { line: `Applied "${name}" (${rules}) — ${parts.join(" · ")}${skipped}`, skipped: run.rules_skipped > 0 };
 }
 
 /** UI-SPEC §9.1: a trait's name is lowercase, with dashes for spaces. */

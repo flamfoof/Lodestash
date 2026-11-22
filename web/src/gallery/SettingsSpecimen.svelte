@@ -13,7 +13,7 @@
    */
   const shell: ShellData = { ...shellData(), route: "settings" };
   let sources = $state<SourceRow[]>([
-    { id: 1, name: "Unity Asset Store cache", kind: "asset_store_cache", state: "available", root_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x", asset_count: 3, watch_enabled: true },
+    { id: 1, name: "Unity Asset Store cache", kind: "asset_store_cache", state: "available", root_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x", asset_count: 3, watch_enabled: true, excludes: 1 },
     { id: 2, name: "Asset library folder", kind: "folder", state: "available", root_path: "G:/GameDev/AssetLibrary", asset_count: 4, watch_enabled: true },
     { id: 3, name: "Humble Bundle downloads", kind: "folder", state: "paused", root_path: "D:/Downloads/HumbleBundle", asset_count: 6, watch_enabled: false },
   ]);

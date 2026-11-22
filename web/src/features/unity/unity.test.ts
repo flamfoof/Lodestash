@@ -1,13 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { PACKAGE_ROWS, UNITY_ROWS } from "../../fixtures/library";
-import { cacheSources, foundRows, kindOf, stateLine, unityCards } from "./unity";
+import { asPackSynced, cacheSources, foundRows, kindOf, packLine, stateLine, syncLine, unityCards } from "./unity";
 
 describe("the Unity Assets view model", () => {
   it("a card per pinned pack, in the engine's order, with its figures", () => {
     expect(unityCards([...PACKAGE_ROWS, ...UNITY_ROWS]).map((c) => [c.title, c.sub, c.figures])).toEqual([
-      ["POLYGON - City Pack", "Synty Studios", "1240 assets · 412.0 MB"],
-      ["GDC Game Audio Bundle", "Sonniss", "2100 assets · 640.0 MB"],
+      ["POLYGON - City Pack", "Synty Studios · v1.14", "1240 assets · 412.0 MB"],
+      ["GDC Game Audio Bundle", "Sonniss · v2024", "2100 assets · 640.0 MB"],
     ]);
+  });
+
+  it("the card's line is publisher · version, the publisher alone when the pack states none", () => {
+    expect(packLine({ publisher: "Synty", version: "1.3.0" })).toBe("Synty · v1.3.0");
+    expect(packLine({ publisher: "Synty", version: "v2" })).toBe("Synty · v2");
+    expect(packLine({ publisher: "Synty", version: null })).toBe("Synty");
+    expect(packLine({ publisher: "Synty" })).toBe("Synty");
+  });
+
+  it("a sync's result is read when it has the shape, and said with what is gone apart", () => {
+    expect(asPackSynced({ entries: 3, added: 1, gone: 1 })).toEqual({ entries: 3, added: 1, gone: 1 });
+    expect(asPackSynced({ entries: 3 })).toBeNull();
+    expect(asPackSynced(null)).toBeNull();
+    expect(syncLine("Forest Pack", { entries: 3, added: 0, gone: 0 })).toEqual({ line: "Synced Forest Pack: 3 entries · nothing new", changed: false });
+    expect(syncLine("F", { entries: 1204, added: 2, gone: 1 })).toEqual({ line: "Synced F: 1,204 entries · 2 new · 1 no longer in the archive — kept, nothing removed", changed: true });
   });
 
   it("a pack is what most of it is; the discovery's category names it when there is one", () => {

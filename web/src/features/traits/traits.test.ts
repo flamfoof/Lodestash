@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { RuleRow, TraitDef } from "../../api/generated";
-import { categoryTree, normalizeName, promoteRows, rawTags, scopeLabel, traitTint } from "./traits";
+import { appliedLine, categoryTree, normalizeName, promoteRows, rawTags, scopeLabel, traitTint } from "./traits";
 
 const tag = (name: string, count: number, extra: Partial<TraitDef> = {}): TraitDef => ({ id: count, name, namespace: "free", scope: "any", usage: "", count, ...extra });
 const rule = (pattern: string, category_path: string, priority = 100, extra: Partial<RuleRow> = {}): RuleRow => ({ id: priority, category_id: 1, category_path, enabled: true, match_type: "exact_tag", pattern, priority, ...extra });
 
 describe("the Traits view model", () => {
+  it("Apply's toast says the run's counts, and the skipped rules apart", () => {
+    expect(appliedLine("Genre", { assigned: 1204, pinned_kept: 12, unassigned: 3, rules_applied: 5, rules_skipped: 0 })).toEqual({
+      line: 'Applied "Genre" (5 rules) — assigned 1,204 assets · 12 hand-set kept · 3 unmatched',
+      skipped: false,
+    });
+    expect(appliedLine("G", { assigned: 1, pinned_kept: 0, unassigned: 0, rules_applied: 1, rules_skipped: 2 })).toEqual({
+      line: 'Applied "G" (1 rule) — assigned 1 asset · 2 rules skipped — regex and example rules do not run yet',
+      skipped: true,
+    });
+  });
+
   it("says a scope in words, the catalog's media-type spellings included", () => {
     expect(["any", "model", "model_3d", "audio", "sound", "image"].map(scopeLabel)).toEqual(["any type", "models only", "models only", "sounds only", "sounds only", "images only"]);
   });

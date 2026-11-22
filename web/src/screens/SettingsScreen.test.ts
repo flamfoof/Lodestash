@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Settings } from "../api/generated";
 import { keymap } from "../app/keymap.svelte";
 import { resetOverlays, setAppRoot } from "../app/overlay";
-import { ago, endpointLocality, mbToKb, settingsWrite } from "../features/settings/settings";
+import { ago, endpointLocality, excludesChip, mbToKb, settingsWrite } from "../features/settings/settings";
 import SettingsScreen from "./SettingsScreen.svelte";
 
 let app: ReturnType<typeof mount> | null = null;
@@ -96,6 +96,18 @@ describe("Settings", () => {
     flushSync();
     press(dialog()!, "Cancel");
     expect(h.onundoimport).not.toHaveBeenCalled();
+  });
+
+  it("a source whose scans skip anything says how many, in amber; one that skips nothing says exclusions", () => {
+    expect(excludesChip({ excludes: 2 })).toEqual({ label: "2 excluded", caution: true });
+    expect(excludesChip({ excludes: 0 })).toEqual({ label: "exclusions", caution: false });
+    expect(excludesChip({})).toEqual({ label: "exclusions", caution: false });
+    render({ sources: [{ ...SOURCES[0], state: "available", excludes: 3 }, { ...SOURCES[0], id: 2, name: "Humble", state: "available" }] });
+    const chips = [...screen().querySelectorAll<HTMLButtonElement>('button[title="Per-source blacklist"]')];
+    expect(chips.map((c) => [c.textContent?.trim(), c.classList.contains("caution")])).toEqual([
+      ["3 excluded", true],
+      ["exclusions", false],
+    ]);
   });
 
   it("an agent's request waits for Approve or Deny; an unreachable source offers Relink", () => {

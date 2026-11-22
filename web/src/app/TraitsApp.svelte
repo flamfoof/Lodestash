@@ -5,7 +5,7 @@
   import { useResource } from "../data/query.svelte";
   import { opResource } from "../data/resources";
   import MappingTab from "../features/traits/MappingTab.svelte";
-  import { rawTags, type Scope } from "../features/traits/traits";
+  import { appliedLine, rawTags, type Scope } from "../features/traits/traits";
   import TraitsScreen, { type TraitsTab } from "../screens/TraitsScreen.svelte";
   import type { Services } from "./services.svelte";
 
@@ -153,7 +153,10 @@
   }
 
   async function apply(taxonomy: TaxonomyRow) {
-    if (await mappingWrite(null, () => mutations.run(writes.apply, { taxonomy_id: taxonomy.id }))) toasts.show(`Applied "${taxonomy.name}" — categories assigned by its rules; hand-set ones kept`);
+    const done = await mappingWrite(null, () => mutations.run(writes.apply, { taxonomy_id: taxonomy.id }));
+    if (!done) return;
+    const said = appliedLine(taxonomy.name, done.data);
+    toasts.show(said.line, { tone: said.skipped ? "warning" : "success" });
   }
 </script>
 

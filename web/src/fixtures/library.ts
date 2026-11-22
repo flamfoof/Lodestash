@@ -19,7 +19,7 @@
 //   - Unidentified assets carry no tags. The tags the prototype applies when one is identified
 //     are in PENDING_TAGS, for the Identify screen's specimen.
 
-import type { PackageRow } from "../api/generated";
+import type { PackageDetails, PackageRow } from "../api/generated";
 import type { ShellData } from "../app/shell";
 import type {
   AssetDetail,
@@ -321,6 +321,7 @@ export const PACKAGE_ROWS: PackageRow[] = Object.values(PACKS).map((p) => {
     id: p.id,
     name: p.name,
     publisher: LIBRARIES.find((l) => l.id === p.library)?.name ?? "Unknown publisher",
+    license: p.license,
     category: null,
     count: of.length,
     unidentified: of.filter((a) => a.status === "discovered" || a.status === "indexed").length,
@@ -340,13 +341,35 @@ export const PACKAGE_ROWS: PackageRow[] = Object.values(PACKS).map((p) => {
 /**
  * The prototype's Unity Assets cards: two .unitypackage archives added to the library as their own
  * entries. Not packs of the 19 assets — the prototype's Unity screen lists archives of its own.
- * Its card line "Synty Studios · v1.14" carries a version `package_overview` does not answer: the
- * app writes the publisher alone.
+ * Each states the version its card line shows ("Synty Studios · v1.14").
  */
 export const UNITY_ROWS: PackageRow[] = [
-  { id: 101, name: "POLYGON - City Pack", publisher: "Synty Studios", category: null, count: 1240, unidentified: 0, bytes: mb(412), triangles: 0, by_type: [{ media_type: "model_3d", count: 1240, bytes: mb(412), triangles: 0, duration_ms: 0 }], pinned: true, keep_cached: false, package_path: "Asset Store-5.x/Synty Studios/POLYGON City Pack.unitypackage", archive_present: true, extracted: false },
-  { id: 102, name: "GDC Game Audio Bundle", publisher: "Sonniss", category: null, count: 2100, unidentified: 0, bytes: mb(640), triangles: 0, by_type: [{ media_type: "audio", count: 2100, bytes: mb(640), triangles: 0, duration_ms: 0 }], pinned: true, keep_cached: false, package_path: "Asset Store-5.x/Sonniss/GDC Game Audio Bundle.unitypackage", archive_present: true, extracted: false },
+  { id: 101, name: "POLYGON - City Pack", publisher: "Synty Studios", version: "1.14", category: null, count: 1240, unidentified: 0, bytes: mb(412), triangles: 0, by_type: [{ media_type: "model_3d", count: 1240, bytes: mb(412), triangles: 0, duration_ms: 0 }], pinned: true, keep_cached: false, package_path: "Asset Store-5.x/Synty Studios/POLYGON City Pack.unitypackage", archive_present: true, extracted: false },
+  { id: 102, name: "GDC Game Audio Bundle", publisher: "Sonniss", version: "2024", category: null, count: 2100, unidentified: 0, bytes: mb(640), triangles: 0, by_type: [{ media_type: "audio", count: 2100, bytes: mb(640), triangles: 0, duration_ms: 0 }], pinned: true, keep_cached: false, package_path: "Asset Store-5.x/Sonniss/GDC Game Audio Bundle.unitypackage", archive_present: true, extracted: false },
 ];
+
+/**
+ * A pack's §15 extras as `package_details` answers them, from the 19: its tags by use (then name,
+ * twelve at most), its three largest assets, and how many of it are imported (the prototype's
+ * `imported` flag) — into the active project, MyRPG.
+ */
+export function packageDetails(packageId: number): PackageDetails {
+  const of = ASSETS.filter((a) => a.package?.id === packageId);
+  const counts = new Map<string, number>();
+  for (const a of of) for (const t of a.tags) counts.set(t.value, (counts.get(t.value) ?? 0) + 1);
+  const imported = of.filter((a) => a.imported_in.length > 0).length;
+  return {
+    package_id: packageId,
+    tags: [...counts]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 12)
+      .map(([tag, count]) => ({ tag, count })),
+    heaviest: [...of].sort((a, b) => b.size_bytes - a.size_bytes).slice(0, 3),
+    imported_to_active: imported,
+    imported_anywhere: imported,
+    active_project: PROJECT.name,
+  };
+}
 
 /** The band Quick Look's waveform is drawn in, in px: the prototype states bar heights in px. */
 const WAVE_BAND = 130;

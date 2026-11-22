@@ -2,7 +2,7 @@
   import type { PackageRow, PackDirNode } from "../api/generated";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
-  import { PACKAGE_ROWS, shellData } from "../fixtures/library";
+  import { PACKAGE_ROWS, SIZE_THRESHOLDS, packageDetails, shellData } from "../fixtures/library";
   import PackagesScreen from "../screens/PackagesScreen.svelte";
   import { Toast } from "../ui";
 
@@ -32,6 +32,10 @@
     packages={rows}
     {stats}
     {folders}
+    details={open === null ? null : packageDetails(open)}
+    thresholds={SIZE_THRESHOLDS}
+    ontag={(pack, tag) => (said = `Tag · ${tag} in ${pack.name}`)}
+    onasset={(_pack, asset) => (said = `Select · ${asset.name}`)}
     onstats={(pack) => (open = pack.id)}
     onclosestats={() => (open = null)}
     onbrowse={(pack) => (said = `Browse · ${pack.name}`)}

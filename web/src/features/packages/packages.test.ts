@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PackDirNode } from "../../api/generated";
-import { PACKAGE_ROWS } from "../../fixtures/library";
-import { byPublisher, contents, matchLine, packOffers, packTiles, visibleFolders } from "./packages";
+import { PACKAGE_ROWS, packageDetails } from "../../fixtures/library";
+import { asSummary } from "../asset/model";
+import { byPublisher, contents, heavyRows, matchLine, metaLine, packOffers, packTiles, tagChips, visibleFolders } from "./packages";
 
 describe("the Packages view model", () => {
   it("groups by publisher where each first appears, summing what the group holds", () => {
@@ -53,6 +54,26 @@ describe("the Packages view model", () => {
     ];
     expect(visibleFolders(tree, new Set(["A"])).map((f) => f.path)).toEqual(["A", "AB"]);
     expect(visibleFolders(tree, new Set()).map((f) => f.path)).toEqual(["A", "A/B", "AB"]);
+  });
+
+  it("the modal's meta line: publisher · licence · exported, each part only when known", () => {
+    const forest = PACKAGE_ROWS.find((p) => p.name === "Forest Pack")!;
+    expect(metaLine(forest, null)).toBe("Synty · Synty EULA");
+    expect(metaLine(forest, packageDetails(forest.id))).toBe("Synty · Synty EULA · 1 exported to MyRPG");
+    expect(metaLine({ publisher: "P", license: null }, { imported_to_active: 0, imported_anywhere: 3, active_project: null })).toBe("P · 3 exported");
+  });
+
+  it("TAGS IN THIS PACK are tag · count in the engine's order; HEAVIEST rows carry the tier and the asset's stats", () => {
+    const forest = packageDetails(PACKAGE_ROWS.find((p) => p.name === "Forest Pack")!.id);
+    expect(tagChips(forest.tags).slice(0, 2)).toEqual([
+      { tag: "animal", label: "animal · 1" },
+      { tag: "creature", label: "creature · 1" },
+    ]);
+    expect(tagChips([{ tag: "rock", count: 2 }])).toEqual([{ tag: "rock", label: "rock · 2" }]);
+    const rows = heavyRows(forest.heaviest.map(asSummary), { m: 1024, l: 4096, xl: 16384 });
+    expect(rows.map((r) => r.asset.name)).toEqual(["Beaver_LowPoly", "Rock_Mossy_03", "Fern_Cluster_01"]);
+    expect(rows[0]).toMatchObject({ tier: "L", size: "4.1 MB" });
+    expect(rows[0].stats).toMatch(/tris/);
   });
 
   it("says a retarget's count as evidence, with what would not resolve", () => {

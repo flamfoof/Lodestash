@@ -42,11 +42,40 @@ export interface UnityCard {
   kind: Kind | null;
 }
 
+/** A card's line under its name: `publisher · v<version>` — the publisher alone when the pack states no version. */
+export const packLine = (pack: Pick<PackageRow, "publisher" | "version">): string => (pack.version ? `${pack.publisher} · v${pack.version.replace(/^v/i, "")}` : pack.publisher);
+
 /** The cards: every pack added to the library as its own entry (`pinned`), in the engine's order. */
 export function unityCards(rows: readonly PackageRow[]): UnityCard[] {
   return rows
     .filter((r) => r.pinned)
-    .map((pack) => ({ pack, title: pack.name, sub: pack.publisher, path: pack.package_path, figures: `${pack.count} assets · ${formatBytes(pack.bytes)}`, kind: kindOf(pack) }));
+    .map((pack) => ({ pack, title: pack.name, sub: packLine(pack), path: pack.package_path, figures: `${pack.count} assets · ${formatBytes(pack.bytes)}`, kind: kindOf(pack) }));
+}
+
+/** `sync_package`'s job result (ENGINE-API §2). The wire types it as untyped JSON (an API gap), so it is read here. */
+export interface PackSynced {
+  entries: number;
+  added: number;
+  gone: number;
+}
+
+/** The result of a `sync_package` job, checked; null when it is not that shape. */
+export function asPackSynced(result: unknown): PackSynced | null {
+  if (!result || typeof result !== "object") return null;
+  const r = result as Record<string, unknown>;
+  return [r.entries, r.added, r.gone].every((n) => typeof n === "number") ? { entries: r.entries as number, added: r.added as number, gone: r.gone as number } : null;
+}
+
+/**
+ * What a ↻ Sync found, as its toast says it: the entries the archive holds now, how many of them
+ * are new assets, and — apart, since nothing is removed — how many entries the archive no longer
+ * has (their assets and extracted bytes stay). `changed` when anything was added or gone.
+ */
+export function syncLine(name: string, r: PackSynced): { line: string; changed: boolean } {
+  const n = (v: number) => v.toLocaleString("en-US");
+  const parts = [`${n(r.entries)} ${r.entries === 1 ? "entry" : "entries"}`, r.added ? `${n(r.added)} new` : "nothing new"];
+  const gone = r.gone ? ` · ${n(r.gone)} no longer in the archive — kept, nothing removed` : "";
+  return { line: `Synced ${name}: ${parts.join(" · ")}${gone}`, changed: r.added > 0 || r.gone > 0 };
 }
 
 /** Libraries that are an Asset Store cache — the ones this screen reports the health of. */

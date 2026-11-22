@@ -7,7 +7,7 @@ import App from "./App.svelte";
 import { keymap } from "./app/keymap.svelte";
 import { createServices, type Services } from "./app/services.svelte";
 import type { ImportBatch, PackageRow, ProjectInfo } from "./api/generated";
-import { ASSETS, LIBRARIES, PACKAGE_ROWS, PROJECT, TRAITS } from "./fixtures/library";
+import { ASSETS, LIBRARIES, PACKAGE_ROWS, PROJECT, TRAITS, packageDetails } from "./fixtures/library";
 
 // The app on a scripted engine: the fixture's assets answered as the operations answer them.
 // What the real engine does with them is the app gate's (`web/e2e/gate.mjs --app`); this is the
@@ -155,6 +155,13 @@ function respond(req: Sent): Reply | undefined {
   if (path === "/v1/unity-cache/candidates") return { json: { candidates: [] }, gen };
   if (path === "/v1/sources") return { json: { sources: [] }, gen };
   if (path === "/v1/packages/overview") return { json: { packages: server.packs }, gen };
+  const details = /^\/v1\/packages\/(\d+)\/details$/.exec(path);
+  if (details) return { json: packageDetails(Number(details[1])), gen };
+  if (/^\/v1\/packages\/\d+\/sync$/.test(path)) {
+    server.jobs = { active: [{ job_id: "s1", kind: "sync", label: "Sync a pack", origin: "user", state: "running", done: 0, total: 0, cancellable: true }], recent: [] };
+    return { status: 202, json: { job_id: "s1", kind: "sync", state: "running", progress: 0, summary: "Sync a pack" } };
+  }
+  if (path === "/v1/jobs/s1") return { json: { job_id: "s1", kind: "sync", state: "done", progress: 1, summary: "Sync a pack", result: { entries: 3, added: 1, gone: 1 } } };
   if (/^\/v1\/packages\/\d+\/tree$/.test(path)) return { json: { folders: [{ path: "Models", name: "Models", depth: 1, direct: 2, recursive: 3, has_children: true }, { path: "Models/Rocks", name: "Rocks", depth: 2, direct: 1, recursive: 1, has_children: false }] }, gen };
   const mark = /^\/v1\/packages\/(\d+)\/(pinned|keep-cached)$/.exec(path);
   if (mark) {
@@ -660,6 +667,35 @@ describe("Packages (UI-SPEC §4, §15)", () => {
     expect(net.to("/v1/packages/1/keep-cached").map((s) => s.body)).toEqual([{ keep: true }]);
   });
 
+  it("◉ Stats draws package_details: the meta line, TAGS IN THIS PACK and HEAVIEST IN PACK, each leading into the Library", async () => {
+    await openPackages();
+    press(line("Forest Pack"), "Stats of Forest Pack");
+    await flush();
+    const modal = () => document.querySelector<HTMLElement>('[data-pack-stats="1"]');
+    expect(net.to("/v1/packages/1/details")).toHaveLength(1);
+    expect(modal()!.textContent).toContain("Synty · Synty EULA · 1 exported to MyRPG");
+    expect([...modal()!.querySelectorAll("[data-pack-tag]")].map((c) => c.textContent?.trim()).slice(0, 2)).toEqual(["animal · 1", "creature · 1"]);
+    expect([...modal()!.querySelectorAll("[data-pack-heaviest] .title")].map((t) => t.textContent)).toEqual(["Beaver_LowPoly", "Rock_Mossy_03", "Fern_Cluster_01"]);
+    // A tag: the Library on the pack, filtered to that tag.
+    modal()!.querySelector<HTMLButtonElement>('[data-pack-tag="moss"]')!.click();
+    await flush();
+    expect(modal()).toBeNull();
+    const last = net.to("/v1/library/assets").at(-1)!.url;
+    expect(last).toContain("package_id=1");
+    expect(decodeURIComponent(last)).toMatch(/tags=moss/);
+    // A heaviest asset: the Library on the pack, searched to its name.
+    nav("Packages").click();
+    flushSync();
+    await flush();
+    press(line("Forest Pack"), "Stats of Forest Pack");
+    await flush();
+    [...modal()!.querySelectorAll<HTMLButtonElement>("[data-pack-heaviest] button")][0].click();
+    await flush();
+    const asked = decodeURIComponent(net.to("/v1/library/assets").at(-1)!.url);
+    expect(asked).toContain("package_id=1");
+    expect(asked).toContain("Beaver_LowPoly");
+  });
+
   it("Retarget… asks for the archive, shows the GUID count, and moves nothing until the person says yes", async () => {
     server.packs[0] = { ...server.packs[0], archive_present: false };
     await openPackages();
@@ -733,6 +769,26 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     expect(net.to("/v1/packages/import").map((s) => s.body)).toEqual([{ path: "D:/Packs", packs: [{ abs_path: "D:/Packs/Trees.unitypackage" }] }]);
     expect(toasts()).toContain("Added 1 package — each is its own library");
     expect(document.querySelector("[data-import-packs]")).toBeNull();
+  });
+
+  it("↻ Sync starts sync_package; when its job is done, what it found is a toast", async () => {
+    server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true, version: "1.1.0" } : p));
+    await ready();
+    nav("Unity Assets").click();
+    flushSync();
+    await flush();
+    expect(document.querySelector('[data-screen="unity"] article')!.textContent).toContain("Synty · v1.1.0");
+    document.querySelector<HTMLButtonElement>('button[aria-label="Sync Forest Pack"]')!.click();
+    await flush();
+    expect(net.to("/v1/packages/1/sync")).toHaveLength(1);
+    expect(toasts()).toContain("Re-reading Forest Pack — the tray shows how far it got");
+    expect(net.to("/v1/jobs/s1")).toEqual([]); // not before the job is done
+    server.jobs = { active: [], recent: [{ job_id: "s1", kind: "sync", label: "Sync a pack", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000 }] };
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 7, config_gen: 0, origins: ["user"] });
+    await flush();
+    await flush();
+    expect(net.to("/v1/jobs/s1")).toHaveLength(1);
+    expect(toasts()).toContain("Synced Forest Pack: 3 entries · 1 new · 1 no longer in the archive — kept, nothing removed");
   });
 
   it("a cancelled folder dialog starts nothing; a refused one says why", async () => {

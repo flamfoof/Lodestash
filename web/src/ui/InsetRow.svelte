@@ -28,7 +28,7 @@
     variant: "pick" | "note";
     /** `pick`: the name. */
     title?: string;
-    /** `pick`: the mono line under it. */
+    /** `pick`: the mono line under it (absent: the name stands alone). */
     detail?: string;
     /** `pick`: the figure at the far end. */
     value?: string;
@@ -51,7 +51,7 @@
     {@render lead?.()}
     <span class="text">
       <span class="title" data-anchor={attrs.title}>{title}</span>
-      <span class="detail" data-anchor={attrs.detail}>{detail}</span>
+      {#if detail !== undefined}<span class="detail" data-anchor={attrs.detail}>{detail}</span>{/if}
     </span>
     <span class="value" data-anchor={attrs.value}>{value}</span>
   </button>

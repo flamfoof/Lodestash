@@ -577,6 +577,21 @@
         pack = { id: p.id, name: p.name };
         navigate("library");
       }}
+      ontag={(p, tag) => {
+        // TAGS IN THIS PACK: that tag, scoped to the pack (UI-SPEC §15).
+        clearFilters();
+        pack = { id: p.id, name: p.name };
+        filters = { ...NO_FILTERS, traits: [tag] };
+        navigate("library");
+      }}
+      onasset={(p, asset) => {
+        // HEAVIEST IN PACK: "click → select in Library" — the pack, searched to the asset's name, it selected.
+        clearFilters();
+        pack = { id: p.id, name: p.name };
+        query = asset.name;
+        navigate("library");
+        selection.moveTo(asset.id);
+      }}
       onunity={() => navigate("unity")}
     />
   {:else if route === "traits"}

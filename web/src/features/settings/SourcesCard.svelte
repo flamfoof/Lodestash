@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { SourceExcludeRow, SourceRow } from "../../api/generated";
   import { Button, Icon, Input, PillButton, SectionCard, SettingRow, Spinner, Switch, Text } from "../../ui";
-  import { sourceDot, sourceMeta } from "./settings";
+  import { excludesChip, sourceDot, sourceMeta } from "./settings";
 
   /**
    * WATCHED SOURCES (UI-SPEC §11.1): a row per library source — its state dot, name, folder, what
@@ -64,6 +64,7 @@
         {@const first = i === 0}
         {@const open = excludes?.id === source.id}
         {@const waiting = busy.includes(source.id)}
+        {@const chip = excludesChip(source)}
         <SettingRow
           title={source.name}
           line={source.root_path}
@@ -76,12 +77,12 @@
             <span data-source-state={source.state}><Text variant="note" data-anchor={first ? "settings.source.meta" : undefined}>{sourceMeta(source)}</Text></span>
             <PillButton
               size="chip"
-              tone={open ? "on" : "quiet"}
+              tone={open ? "on" : chip.caution ? "caution" : "quiet"}
               pressed={open}
               title="Per-source blacklist"
               aria-label="Exclusions of {source.name}"
               onclick={() => onopen?.(open ? null : source)}
-              data-anchor={source.id === second ? "settings.source.excludes" : undefined}><Icon name="action-exclude" size="16" box="15" bleed /><span>exclusions</span><Icon name={open ? "action-expand-open" : "action-expand-closed"} size="8" box="6" /></PillButton
+              data-anchor={source.id === second ? "settings.source.excludes" : undefined}><Icon name="action-exclude" size="16" box="15" bleed /><span>{chip.label}</span><Icon name={open ? "action-expand-open" : "action-expand-closed"} size="8" box="6" /></PillButton
             >
           {/snippet}
           {#snippet control()}

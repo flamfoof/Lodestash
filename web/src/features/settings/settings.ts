@@ -18,6 +18,16 @@ export function sourceMeta(source: Pick<SourceRow, "asset_count" | "kind" | "sta
 }
 
 /**
+ * A source's exclusions disclosure (UI-SPEC §11.1): `N excluded` in amber when its scans skip
+ * anything (`SourceRow.excludes`), the plain `exclusions` otherwise — or when the count is not
+ * answered (the field is optional on the wire).
+ */
+export function excludesChip(source: Pick<SourceRow, "excludes">): { label: string; caution: boolean } {
+  const n = source.excludes ?? 0;
+  return n > 0 ? { label: `${n} excluded`, caution: true } : { label: "exclusions", caution: false };
+}
+
+/**
  * Where an endpoint is, judged as the engine judges it (ADR-0020): by its text, loopback only for
  * the literals and the `localhost` name. Anything that does not parse is remote.
  */

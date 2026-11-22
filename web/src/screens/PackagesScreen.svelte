@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { PackageRow, PackDirNode } from "../api/generated";
+  import type { PackageDetails, PackageRow, PackDirNode } from "../api/generated";
+  import type { AssetSummary, SizeThresholds } from "../features/asset/model";
   import { formatBytes } from "../features/asset/present";
   import PackStats from "../features/packages/PackStats.svelte";
   import { byPublisher, packOffers, plural } from "../features/packages/packages";
@@ -22,10 +23,15 @@
     stats = null,
     folders = null,
     foldersError = null,
+    details = null,
+    detailsError = null,
+    thresholds = null,
     busy = [],
     onstats,
     onclosestats,
     onbrowse,
+    ontag,
+    onasset,
     onpin,
     onkeep,
     onextract,
@@ -41,11 +47,18 @@
     stats?: PackageRow | null;
     folders?: readonly PackDirNode[] | null;
     foldersError?: string | null;
+    /** The open pack's `package_details`; null while being read. */
+    details?: PackageDetails | null;
+    detailsError?: string | null;
+    /** The person's size tiers, for HEAVIEST IN PACK. */
+    thresholds?: SizeThresholds | null;
     /** Packs with a write under way: their controls wait. */
     busy?: readonly number[];
     onstats?: (pack: PackageRow) => void;
     onclosestats?: () => void;
     onbrowse?: (pack: PackageRow) => void;
+    ontag?: (pack: PackageRow, tag: string) => void;
+    onasset?: (pack: PackageRow, asset: AssetSummary) => void;
     onpin?: (pack: PackageRow, on: boolean) => void;
     onkeep?: (pack: PackageRow, on: boolean) => void;
     onextract?: (pack: PackageRow) => void;
@@ -125,9 +138,14 @@
   pack={stats}
   {folders}
   {foldersError}
+  {details}
+  {detailsError}
+  {thresholds}
   busy={stats !== null && busy.includes(stats.id)}
   {onpin}
   {onkeep}
+  {ontag}
+  {onasset}
   onbrowse={(pack) => onbrowse?.(pack)}
   onclose={() => onclosestats?.()}
 />

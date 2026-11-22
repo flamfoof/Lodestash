@@ -2,9 +2,10 @@
 // publisher, and one pack's figures as the Pack stats modal says them. Pure — the gallery's
 // fixture and the engine's answer go through the same functions.
 
-import type { PackageRow, PackDirNode, TypeStat } from "../../api/generated";
-import type { TypeTone } from "../../ui";
-import { formatBytes } from "../asset/present";
+import type { PackageDetails, PackageRow, PackDirNode, PackTag, TypeStat } from "../../api/generated";
+import type { Tier, TypeTone } from "../../ui";
+import type { AssetSummary, SizeThresholds } from "../asset/model";
+import { formatBytes, sizeTier, statLine } from "../asset/present";
 
 export interface PublisherGroup {
   publisher: string;
@@ -87,6 +88,30 @@ export function contents(byType: readonly TypeStat[]): ContentRow[] {
       return { key: t.media_type, label: kind.label, tone: kind.tone, line: `${t.count} · ${formatBytes(t.bytes)}${extra}` };
     });
 }
+
+/**
+ * The modal's mono line under the pack's name (UI-SPEC §15): `publisher · licence · N exported to
+ * <project>`. The licence is left out when the pack states none; the exported part waits for
+ * `package_details`, and with no project active it counts imports into any project.
+ */
+export function metaLine(pack: Pick<PackageRow, "publisher" | "license">, details: Pick<PackageDetails, "imported_to_active" | "imported_anywhere" | "active_project"> | null): string {
+  const exported = !details ? null : details.active_project ? `${details.imported_to_active} exported to ${details.active_project}` : `${details.imported_anywhere} exported`;
+  return [pack.publisher, pack.license || null, exported].filter(Boolean).join(" · ");
+}
+
+/** TAGS IN THIS PACK: a chip per tag, `tag · count`, in the engine's order (most used first). */
+export const tagChips = (tags: readonly PackTag[]): { tag: string; label: string }[] => tags.map((t) => ({ tag: t.tag, label: `${t.tag} · ${t.count}` }));
+
+export interface HeavyRow {
+  asset: AssetSummary;
+  tier: Tier;
+  size: string;
+  stats: string;
+}
+
+/** HEAVIEST IN PACK: its three largest assets — the size tier on the person's thresholds, and the asset's own stat line. */
+export const heavyRows = (heaviest: readonly AssetSummary[], thresholds: SizeThresholds): HeavyRow[] =>
+  heaviest.map((asset) => ({ asset, tier: sizeTier(asset.size_bytes, thresholds), size: formatBytes(asset.size_bytes), stats: statLine(asset) }));
 
 /** The folders a reader can see: a folder is hidden while any folder above it is collapsed. */
 export function visibleFolders(folders: readonly PackDirNode[], collapsed: ReadonlySet<string>): PackDirNode[] {
