@@ -5,9 +5,8 @@
 //
 // Called once, while `LibraryApp` initialises (it uses the cache's resources).
 //
-// **Controls the engine does not have yet** — pause and resume — are asked of the generated
-// catalog (`gaps.ts` `pendingReason`): each is disabled with its reason until its operation is in
-// `generated.ts`, and is then called by that name, with no flag here to flip.
+// ⏸ Pause and ▶ Resume are `pause_identify` / `resume_identify` (P8); the head reads `paused`
+// from `identify_progress`.
 
 import { ApiError, type Answer } from "../api/client";
 import type { IdentifyProgress, LibraryBacklog } from "../api/generated";
@@ -18,11 +17,10 @@ import { opResource } from "../data/resources";
 import { asDetail, type AssetSummary } from "../features/asset/model";
 import { userStatus } from "../features/asset/present";
 import { cloudQuestion } from "../features/identify/identify";
-import { PENDING, pendingReason } from "./gaps";
 import type { Services } from "./services.svelte";
 
-/** A paused pass, where the engine says so. The field arrives with pause/resume; absent means "not paused". */
-const isPaused = (p: IdentifyProgress | undefined): boolean => (p as { paused?: unknown } | undefined)?.paused === true;
+/** A paused pass, where the engine says so (`paused` is optional in the schema: absent means "not paused"). */
+const isPaused = (p: IdentifyProgress | undefined): boolean => p?.paused === true;
 
 export function useIdentify(services: Services, shown: () => boolean, page: () => { assets: readonly AssetSummary[]; index: number } | null) {
   const { client, cache, mutations, toasts } = services;
@@ -132,8 +130,8 @@ export function useIdentify(services: Services, shown: () => boolean, page: () =
   // ---- the running pass ----
   const job = $derived(tray.data?.active.find((j) => j.kind === "identify" || j.kind === "appraise") ?? null);
 
-  async function byName(key: "identifyPause" | "identifyResume") {
-    await attempt(() => client.callByName(PENDING[key].op, {}, { signal: new AbortController().signal }));
+  async function pauseOrResume(op: "pause_identify" | "resume_identify") {
+    await attempt(() => client.call(op, {}, { signal: new AbortController().signal }));
     await cache.invalidate(["jobs"]);
   }
 
@@ -157,11 +155,11 @@ export function useIdentify(services: Services, shown: () => boolean, page: () =
     get asking() {
       return asking;
     },
-    get pause() {
-      return { blocked: pendingReason("identifyPause") };
+    get pause(): { blocked?: string } {
+      return {};
     },
-    get resume() {
-      return { blocked: pendingReason("identifyResume") };
+    get resume(): { blocked?: string } {
+      return {};
     },
     get stop() {
       return { blocked: job?.cancellable ? undefined : "This pass cannot be stopped from here: the app does not offer to cancel it. It is bounded, and ends by itself" };
@@ -176,8 +174,8 @@ export function useIdentify(services: Services, shown: () => boolean, page: () =
       asking = null;
       if (yes && pending) void run(pending.library);
     },
-    doPause: () => byName("identifyPause"),
-    doResume: () => byName("identifyResume"),
+    doPause: () => pauseOrResume("pause_identify"),
+    doResume: () => pauseOrResume("resume_identify"),
     async doStop() {
       if (job?.cancellable) await attempt(() => mutations.run(jobs.cancel, { job_id: job.job_id }));
     },

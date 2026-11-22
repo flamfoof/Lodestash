@@ -26,6 +26,7 @@ export { default as Icon, type IconBox, type IconSize } from "./Icon.svelte";
 export { default as IconButton } from "./IconButton.svelte";
 export { default as ImportedBadge } from "./ImportedBadge.svelte";
 export { default as Input } from "./Input.svelte";
+export { default as GraphView, type GraphViewEdge, type GraphViewNode } from "./GraphView.svelte";
 export { default as GroupCard } from "./GroupCard.svelte";
 export { default as GroupLine } from "./GroupLine.svelte";
 export { default as HistoryRow } from "./HistoryRow.svelte";

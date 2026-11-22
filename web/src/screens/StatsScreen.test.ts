@@ -105,12 +105,70 @@ describe("what the overview says of library_stats (stats.ts)", () => {
 });
 
 describe("StatsScreen", () => {
-  it("draws the tiles and the four sections under one head, with no view toggle while there is one view", () => {
-    render();
+  it("draws the tiles and the four sections under one head, with the ▦ Overview · ◉ Tag Graph toggle at its end", () => {
+    const onview = vi.fn();
+    render({ onview });
     expect(screen().querySelector("h1")?.textContent).toBe("Stats");
     expect([...screen().querySelectorAll("section h3")].map((h) => h.textContent)).toEqual(["SIZE BY TYPE", "DISK WEIGHT BY PACK", "HEAVIEST ASSETS", "INSIGHTS"]);
     expect(screen().querySelectorAll(".stat")).toHaveLength(4);
-    expect(screen().querySelector('[role="tablist"], [role="radiogroup"]')).toBeNull();
+    const toggle = screen().querySelector<HTMLElement>("[data-stats-view]")!;
+    expect([...toggle.querySelectorAll("button")].map((b) => [b.textContent?.trim(), b.getAttribute("aria-pressed")])).toEqual([
+      ["▦ Overview", "true"],
+      ["◉ Tag Graph", "false"],
+    ]);
+    toggle.querySelectorAll("button")[1].click();
+    expect(onview).toHaveBeenCalledWith("graph");
+  });
+
+  it("the Tag Graph: the head counts tags · links · assets, the footnote says what is left out, and a tag walked to by keyboard is asked for", () => {
+    const ontag = vi.fn();
+    const graph = {
+      tags: [
+        { id: 1, namespace: "subject", value: "rock", count: 3 },
+        { id: 2, namespace: "free", value: "moss", count: 1 },
+      ],
+      links: [{ a: 1, b: 2, weight: 1 }],
+      dependency_edges: [],
+      asset_count: 3,
+      link_count: 0,
+      unidentified: 5,
+    };
+    render({ view: "graph", graph, ontag });
+    expect(screen().querySelector('[data-anchor="screen.subtitle"]')?.textContent).toContain("node size = usage");
+    expect(screen().querySelector("[data-graph-line]")?.textContent).toBe("2 tags · 1 link · 3 assets");
+    expect(screen().querySelector('[data-anchor="stats.body"]')).toBeNull();
+    expect(screen().querySelector("[data-graph-footnote]")?.textContent).toBe("? 5 Unidentified assets have no tags yet — they're not in the graph");
+    const stage = screen().querySelector<HTMLElement>("[data-graph-stage]")!;
+    expect([...stage.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["subject:rock · 3 assets", "free:moss · 1 asset"]);
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    flushSync();
+    expect(document.getElementById(stage.getAttribute("aria-activedescendant")!)?.textContent).toBe("free:moss · 1 asset");
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(ontag).toHaveBeenCalledWith("moss");
+    // + and the widget zoom, within the prototype's range.
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true }));
+    flushSync();
+    expect(screen().querySelector("[data-graph-zoom]")?.textContent).toBe("125%");
+    const reset = screen().querySelector<HTMLButtonElement>('button[aria-label="Reset zoom"]')!;
+    reset.click();
+    flushSync();
+    expect(screen().querySelector("[data-graph-zoom]")?.textContent).toBe("100%");
+  });
+
+  it("the Tag Graph's loading, failure and empty states", () => {
+    const onretrygraph = vi.fn();
+    render({ view: "graph", graph: null });
+    expect(screen().querySelector('[data-stats-graph] [role="status"], [data-stats-graph] [aria-label="Reading the tag graph"]')).not.toBeNull();
+    unmount(app!);
+    render({ view: "graph", graph: null, graphFailure: "The app did not answer.", onretrygraph });
+    expect(screen().textContent).toContain("The tag graph could not be read");
+    [...screen().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Try again")!.click();
+    expect(onretrygraph).toHaveBeenCalled();
+    unmount(app!);
+    render({ view: "graph", graph: { tags: [], links: [], dependency_edges: [], asset_count: 0, link_count: 0, unidentified: 2 } });
+    expect(screen().textContent).toContain("No tags yet.");
+    expect(screen().textContent).toContain("2 Unidentified assets have no tags yet");
   });
 
   it("a pack that can be browsed is a button that asks for it; one that cannot is not a button", () => {

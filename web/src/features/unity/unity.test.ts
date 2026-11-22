@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PACKAGE_ROWS, UNITY_ROWS } from "../../fixtures/library";
-import { asPackSynced, cacheSources, entryGroups, foundRows, kindOf, packLine, stateLine, syncLine, unityCards } from "./unity";
+import { cacheSources, entryGroups, entryKind, foundRows, kindOf, packLine, pageLine, previewable, previousOffset, stateLine, syncLine, unityCards } from "./unity";
 
 describe("the Unity Assets view model", () => {
   it("a card per pinned pack, in the engine's order, with its figures", () => {
@@ -17,10 +17,7 @@ describe("the Unity Assets view model", () => {
     expect(packLine({ publisher: "Synty" })).toBe("Synty");
   });
 
-  it("a sync's result is read when it has the shape, and said with what is gone apart", () => {
-    expect(asPackSynced({ entries: 3, added: 1, gone: 1 })).toEqual({ entries: 3, added: 1, gone: 1 });
-    expect(asPackSynced({ entries: 3 })).toBeNull();
-    expect(asPackSynced(null)).toBeNull();
+  it("a sync's result is said with what is gone apart", () => {
     expect(syncLine("Forest Pack", { entries: 3, added: 0, gone: 0 })).toEqual({ line: "Synced Forest Pack: 3 entries · nothing new", changed: false });
     expect(syncLine("F", { entries: 1204, added: 2, gone: 1 })).toEqual({ line: "Synced F: 1,204 entries · 2 new · 1 no longer in the archive — kept, nothing removed", changed: true });
   });
@@ -37,6 +34,22 @@ describe("the Unity Assets view model", () => {
       ["Assets", [["Readme.txt", "0 KB"]]],
       ["(unnamed)", [["d", ""]]],
     ]);
+  });
+
+  it("an entry is marked by its media type, and only image and texture entries are drawn before extraction", () => {
+    expect(entryKind({ media_type: "model_3d" })).toEqual({ tone: "model", label: "Model" });
+    expect(entryKind({ media_type: "audio" })).toEqual({ tone: "sound", label: "Sound" });
+    expect([entryKind({ media_type: null }), entryKind({}), entryKind({ media_type: "prefab" })]).toEqual([null, null, null]);
+    expect(["image", "texture", "model_3d", "audio", null].map((m) => previewable({ media_type: m }))).toEqual([true, true, false, false, false]);
+    expect(entryGroups([{ guid: "t", pathname: "Assets/T.png", extracted: false, media_type: "texture" }])[0].items[0].kind).toEqual({ tone: "texture", label: "Texture" });
+  });
+
+  it("a page says where it is, and Prev never steps before the first", () => {
+    expect(pageLine(0, 3, 3)).toBe("3 entries");
+    expect(pageLine(0, 1, 1)).toBe("1 entry");
+    expect(pageLine(0, 500, 1204)).toBe("1–500 of 1,204");
+    expect(pageLine(1000, 204, 1204)).toBe("1,001–1,204 of 1,204");
+    expect([previousOffset(1000), previousOffset(300), previousOffset(3, 3)]).toEqual([500, 0, 0]);
   });
 
   it("a pack is what most of it is; the discovery's category names it when there is one", () => {

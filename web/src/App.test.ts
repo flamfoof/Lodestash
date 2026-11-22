@@ -51,6 +51,21 @@ const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id) && !serv
 const pathOf = (id: number) => `D:\\Libraries\\${ASSETS.find((a) => a.id === id)!.name}`;
 
 const MODELS = OPERATIONS.models_status.path;
+
+/** A pack's archive as `package_entries` lists it, cut into pages of at most `ENTRY_PAGE_CUT`. */
+const ENTRIES = [
+  { guid: "g1", pathname: "Assets/Forest/Beaver_LowPoly.fbx", size_bytes: 4300000, extracted: true, asset_id: 1, media_type: "model_3d" },
+  { guid: "g2", pathname: "Assets/Forest/Fern_Cluster_01.fbx", size_bytes: 940000, extracted: false, asset_id: 7, media_type: "model_3d" },
+  { guid: "g4", pathname: "Assets/Forest/Moss_Albedo.png", size_bytes: 120000, extracted: false, media_type: "texture" },
+  { guid: "g3", pathname: "Assets/Forest/Rocks/Rock_Mossy_03.fbx", size_bytes: 1900000, extracted: false, asset_id: 2, media_type: "model_3d" },
+  { guid: "g5", pathname: "Assets/Forest/Rocks/RockSpawner.cs", size_bytes: 2000, extracted: false, media_type: null },
+];
+const ENTRY_FOLDERS = [
+  { path: "Assets", name: "Assets", depth: 1, direct: 0, recursive: 5, has_children: true },
+  { path: "Assets/Forest", name: "Forest", depth: 2, direct: 3, recursive: 5, has_children: true },
+  { path: "Assets/Forest/Rocks", name: "Rocks", depth: 3, direct: 2, recursive: 2, has_children: false },
+];
+let ENTRY_PAGE_CUT = 500;
 const STAGE = OPERATIONS.stage_assets.path;
 
 function respond(req: Sent): Reply | undefined {
@@ -155,25 +170,30 @@ function respond(req: Sent): Reply | undefined {
   if (path === "/v1/unity-cache/candidates") return { json: { candidates: [] }, gen };
   if (path === "/v1/sources") return { json: { sources: [] }, gen };
   if (path === "/v1/packages/overview") return { json: { packages: server.packs }, gen };
+  if (path === "/v1/library/stats")
+    return { json: { total_assets: 19, bytes_total: 0, triangles_total: 0, duration_ms_total: 0, identified: 14, unidentified: 5, libraries: 4, packs: 8, models: 9, duplicate_groups: 1, by_type: [], by_pack: [], heaviest: [] }, gen };
+  if (path === "/v1/library/tag-graph")
+    return {
+      json: { tags: [{ id: 1, namespace: "subject", value: "rock", count: 3 }, { id: 2, namespace: "free", value: "moss", count: 1 }], links: [{ a: 1, b: 2, weight: 1 }], dependency_edges: [], asset_count: 3, link_count: 0, unidentified: 5 },
+      gen,
+    };
   const details = /^\/v1\/packages\/(\d+)\/details$/.exec(path);
   if (details) return { json: packageDetails(Number(details[1])), gen };
   if (/^\/v1\/packages\/\d+\/sync$/.test(path)) {
     server.jobs = { active: [{ job_id: "s1", kind: "sync", label: "Sync a pack", origin: "user", state: "running", done: 0, total: 0, cancellable: true }], recent: [] };
     return { status: 202, json: { job_id: "s1", kind: "sync", state: "running", progress: 0, summary: "Sync a pack" } };
   }
-  if (/^\/v1\/packages\/\d+\/entries$/.test(path))
-    return {
-      json: {
-        package_id: 1,
-        total: 3,
-        entries: [
-          { guid: "g1", pathname: "Assets/Forest/Beaver_LowPoly.fbx", size_bytes: 4300000, extracted: true, asset_id: 1 },
-          { guid: "g2", pathname: "Assets/Forest/Fern_Cluster_01.fbx", size_bytes: 940000, extracted: false, asset_id: 7 },
-          { guid: "g3", pathname: "Assets/Forest/Rocks/Rock_Mossy_03.fbx", size_bytes: 1900000, extracted: false, asset_id: 2 },
-        ],
-      },
-      gen,
-    };
+  if (/^\/v1\/packages\/\d+\/entries$/.test(path)) {
+    // The engine's paging, by its own page cut (`ENTRY_PAGE_CUT`), so the window must follow `next_offset`.
+    const q = new URL(req.url, "http://x").searchParams;
+    const folder = q.get("folder");
+    const offset = Number(q.get("offset") ?? 0);
+    const limit = Math.min(Number(q.get("limit") ?? 500), ENTRY_PAGE_CUT);
+    const matching = ENTRIES.filter((e) => folder === null || e.pathname.startsWith(`${folder}/`));
+    const page = matching.slice(offset, offset + limit);
+    const next = offset + page.length < matching.length ? offset + page.length : null;
+    return { json: { package_id: 1, total: matching.length, entries: page, next_offset: next, ...(offset === 0 ? { folders: ENTRY_FOLDERS.filter((f) => folder === null || f.path === folder || f.path.startsWith(`${folder}/`)) } : {}) }, gen };
+  }
   if (/^\/v1\/packages\/\d+\/extract$/.test(path)) return { status: 202, json: { job_id: "e1", kind: "unpack", state: "queued", progress: 0, summary: "Extract 1 entry" } };
   if (path === "/v1/jobs/s1") return { json: { job_id: "s1", kind: "sync", state: "done", progress: 1, summary: "Sync a pack", result: { entries: 3, added: 1, gone: 1 } } };
   if (/^\/v1\/packages\/\d+\/tree$/.test(path)) return { json: { folders: [{ path: "Models", name: "Models", depth: 1, direct: 2, recursive: 3, has_children: true }, { path: "Models/Rocks", name: "Rocks", depth: 2, direct: 1, recursive: 1, has_children: false }] }, gen };
@@ -222,6 +242,7 @@ function respond(req: Sent): Reply | undefined {
 }
 
 beforeEach(() => {
+  ENTRY_PAGE_CUT = 500;
   FakeEventSource.reset();
   keymap.reset();
   detachKeys = keymap.attach(window); // as `main.ts` does: the keys are the app's
@@ -648,6 +669,35 @@ describe("the app", () => {
   });
 });
 
+describe("Stats' Tag Graph (UI-SPEC §8.2)", () => {
+  it("◉ Tag Graph reads tag_graph only once shown; a tag walked to and pressed opens the Library filtered to it", async () => {
+    await ready();
+    [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent?.includes("Stats"))!.click();
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+    expect(net.to("/v1/library/tag-graph")).toEqual([]);
+    [...document.querySelectorAll<HTMLButtonElement>("[data-stats-view] button")].find((b) => b.textContent?.includes("Tag Graph"))!.click();
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+    expect(net.to("/v1/library/tag-graph")).toHaveLength(1);
+    expect(document.querySelector("[data-graph-line]")?.textContent).toBe("2 tags · 1 link · 3 assets");
+    const stage = document.querySelector<HTMLElement>("[data-graph-stage]")!;
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    flushSync();
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+    expect(document.querySelector('[data-screen="library"]')).not.toBeNull();
+    expect(net.to("/v1/library/assets").some((r) => new URL(r.url, "http://x").searchParams.getAll("tags").includes("rock"))).toBe(true);
+  });
+});
+
 describe("Packages (UI-SPEC §4, §15)", () => {
   const nav = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent?.includes(label))!;
   const line = (name: string) => [...document.querySelectorAll<HTMLElement>('[data-screen="packages"] li[data-pack]')].find((l) => l.querySelector(".name")?.textContent === name)!;
@@ -815,7 +865,7 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     expect(toasts()).toContain("Synced Forest Pack: 3 entries · 1 new · 1 no longer in the archive — kept, nothing removed");
   });
 
-  it("Open → is the pack's browser: its entries by folder; Extract selected pulls only the ticked ones; Browse in Library → leaves for the Library", async () => {
+  it("Open → is the pack's browser: its folders counted in a rail, its entries marked by type; a folder narrows the list; Extract selected pulls only the ticked ones; Browse in Library → leaves for the Library", async () => {
     server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true } : p));
     await ready();
     nav("Unity Assets").click();
@@ -824,21 +874,103 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     document.querySelector<HTMLButtonElement>('button[aria-label="Open Forest Pack"]')!.click();
     await flush();
     const browser = document.querySelector<HTMLElement>('[data-pack-browser="1"]')!;
-    expect(net.to("/v1/packages/1/entries")).toHaveLength(1);
+    // Two reads: the whole archive's folders (limit 1), and the first page of every entry.
+    expect(net.to("/v1/packages/1/entries").map((r) => new URL(r.url, "http://x").search).sort()).toEqual(["?limit=1", "?limit=500&offset=0"]);
+    const rail = browser.querySelector<HTMLElement>("[data-entry-tree]")!;
+    expect([...rail.querySelectorAll("[data-folder]")].map((r) => [r.getAttribute("data-folder"), r.querySelector(".count")?.textContent])).toEqual([
+      ["", "5"],
+      ["Assets", "5"],
+      ["Assets/Forest", "5"],
+      ["Assets/Forest/Rocks", "2"],
+    ]);
     expect([...browser.querySelectorAll("[data-entry-folder]")].map((g) => g.getAttribute("data-entry-folder"))).toEqual(["Assets/Forest", "Assets/Forest/Rocks"]);
-    expect(browser.textContent).toContain("3 entries in the archive · 1 surgically extracted");
+    expect(browser.textContent).toContain("5 entries in the archive · 1 surgically extracted");
+    // The type's mark, from PackEntry.media_type; none for a script.
+    const mark = (guid: string) => browser.querySelector(`[data-entry="${guid}"] [role="img"]`)?.getAttribute("aria-label") ?? null;
+    expect(["g1", "g4", "g5"].map(mark)).toEqual(["Model", "Texture", null]);
     const extract = browser.querySelector<HTMLButtonElement>("[data-extract-selected]")!;
     expect(extract.disabled).toBe(true);
     browser.querySelector<HTMLInputElement>('[data-entry="g2"] input')!.click();
     flushSync();
-    expect(extract.textContent).toContain("(1)");
+    // A folder narrows the list: package_entries of that folder; the tick stays.
+    rail.querySelector<HTMLButtonElement>('[data-folder="Assets/Forest/Rocks"]')!.click();
+    await flush();
+    expect(net.to("/v1/packages/1/entries").some((r) => r.url.includes("folder=Assets%2FForest%2FRocks"))).toBe(true);
+    expect([...browser.querySelectorAll("[data-entry]")].map((e) => e.getAttribute("data-entry"))).toEqual(["g3", "g5"]);
+    expect(rail.querySelector('[data-folder="Assets/Forest/Rocks"]')!.getAttribute("aria-current")).toBe("true");
+    browser.querySelector<HTMLInputElement>('[data-entry="g3"] input')!.click();
+    flushSync();
+    expect(extract.textContent).toContain("(2)");
     extract.click();
     await flush();
-    expect(net.to("/v1/packages/1/extract").map((s) => s.body)).toEqual([{ guids: ["g2"] }]);
-    expect(toasts()).toContain("Extracting 1 file from Forest Pack — the archive is only read; the tray follows it");
+    expect(net.to("/v1/packages/1/extract").map((s) => s.body)).toEqual([{ guids: ["g2", "g3"] }]);
+    expect(toasts()).toContain("Extracting 2 files from Forest Pack — the archive is only read; the tray follows it");
     [...browser.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Browse in Library"))!.click();
     await flush();
     expect(document.querySelector('[data-screen="library"]')).not.toBeNull();
+  });
+
+  it("the browser previews an image entry from the archive before extraction, says when there is none, and pages by next_offset", async () => {
+    ENTRY_PAGE_CUT = 3;
+    server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true } : p));
+    await ready();
+    nav("Unity Assets").click();
+    flushSync();
+    await flush();
+    document.querySelector<HTMLButtonElement>('button[aria-label="Open Forest Pack"]')!.click();
+    await flush();
+    const browser = document.querySelector<HTMLElement>('[data-pack-browser="1"]')!;
+    const name = (label: string) => [...browser.querySelectorAll<HTMLButtonElement>("[data-entry] button")].find((b) => b.textContent === label)!;
+    // An image entry: its picture is package_entry_preview's URL.
+    name("Moss_Albedo.png").click();
+    flushSync();
+    const preview = () => browser.querySelector<HTMLElement>("[data-entry-preview]");
+    expect(preview()!.getAttribute("data-entry-preview")).toBe("g4");
+    expect(preview()!.querySelector("img")!.getAttribute("src")).toBe(OPERATIONS.package_entry_preview.path.replace("{package_id}", "1").replace("{guid}", "g4"));
+    // The engine refuses it (a picture it cannot draw): the panel says so instead.
+    preview()!.querySelector("img")!.dispatchEvent(new Event("error"));
+    flushSync();
+    expect(preview()!.querySelector("img")).toBeNull();
+    expect(preview()!.textContent).toContain("could not draw this picture");
+    // A model: no preview before extraction — said, and Extract this file offered.
+    name("Fern_Cluster_01.fbx").click();
+    flushSync();
+    expect(preview()!.querySelector("img")).toBeNull();
+    expect(preview()!.textContent).toContain("No preview before extraction");
+    // Paging: the engine cut the page at 3; Next asks from its next_offset, Prev goes back.
+    const pager = () => browser.querySelector<HTMLElement>("[data-entry-pager]")!;
+    const step = (label: string) => [...pager().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(label))!;
+    expect(pager().textContent).toContain("1–3 of 5");
+    expect(step("Prev").disabled).toBe(true);
+    step("Next").click();
+    await flush();
+    expect(net.to("/v1/packages/1/entries").some((r) => r.url.includes("offset=3"))).toBe(true);
+    expect([...browser.querySelectorAll("[data-entry]")].map((e) => e.getAttribute("data-entry"))).toEqual(["g3", "g5"]);
+    expect(pager().textContent).toContain("4–5 of 5");
+    expect(step("Next").disabled).toBe(true);
+    step("Prev").click();
+    await flush();
+    expect([...browser.querySelectorAll("[data-entry]")].map((e) => e.getAttribute("data-entry"))).toEqual(["g1", "g2", "g4"]);
+  });
+
+  it("a ↻ Sync's result is still said after the person has left Unity Assets", async () => {
+    server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true } : p));
+    await ready();
+    nav("Unity Assets").click();
+    flushSync();
+    await flush();
+    document.querySelector<HTMLButtonElement>('button[aria-label="Sync Forest Pack"]')!.click();
+    await flush();
+    nav("Library").click();
+    flushSync();
+    await flush();
+    expect(document.querySelector('[data-screen="unity"]')).toBeNull();
+    server.jobs = { active: [], recent: [{ job_id: "s1", kind: "sync", label: "Sync a pack", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000 }] };
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 9, config_gen: 0, origins: ["user"] });
+    await flush();
+    await flush();
+    expect(net.to("/v1/jobs/s1")).toHaveLength(1);
+    expect(toasts()).toContain("Synced Forest Pack: 3 entries · 1 new · 1 no longer in the archive — kept, nothing removed");
   });
 
   it("a cancelled folder dialog starts nothing; a refused one says why", async () => {

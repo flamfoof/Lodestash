@@ -19,6 +19,7 @@
     onnavigate,
     onpack,
     onasset,
+    ontag,
   }: {
     services: Services;
     onnavigate: (id: NavId) => void;
@@ -26,6 +27,8 @@
     onpack: (pack: PackageRef) => void;
     /** Open the Library on this asset. */
     onasset: (asset: AssetSummary) => void;
+    /** Open the Library filtered to this tag (a Tag Graph node). */
+    ontag: (value: string) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -63,6 +66,10 @@
   }
 
   const failed = $derived(stats.data === undefined ? stats.error : settings.data === undefined ? settings.error : null);
+
+  /** The Tag Graph (UI-SPEC §8.2): `tag_graph`, read only while that view is shown. */
+  let shown = $state<"overview" | "graph">("overview");
+  const graph = useResource(cache, () => (shown === "graph" ? opResource(client, "tag_graph", {}, ["catalog"]) : null));
 </script>
 
 <StatsScreen
@@ -76,4 +83,10 @@
     void stats.refetch();
     void settings.refetch();
   }}
+  view={shown}
+  graph={graph.data ?? null}
+  graphFailure={graph.data === undefined ? (graph.error?.message ?? null) : null}
+  onview={(v) => (shown = v)}
+  {ontag}
+  onretrygraph={() => void graph.refetch()}
 />

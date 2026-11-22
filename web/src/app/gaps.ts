@@ -28,16 +28,7 @@ export const ACTION_GAPS: Partial<Record<AssetActionId, Blocker>> = {
  */
 export const hasOperation = (name: string): boolean => Object.hasOwn(OPERATIONS, name);
 
-/**
- * Operations the Rust side is adding (additions only) that screens already draw controls for.
- * Each control is disabled with its reason until its operation is in the catalog. **The names are
- * this side's expectation**: if the engine lands one under another name, that name goes here.
- */
-export const PENDING = {
-  identifyPause: { op: "pause_identify", why: "Pausing a pass is not available yet: the app has no operation for it — Stop ends the pass, and nothing already appraised is lost" },
-  identifyResume: { op: "resume_identify", why: "Resuming a paused pass is not available yet: the app has no operation for it" },
-  duplicateKeepBoth: { op: "dismiss_duplicate_group", why: "Keep both is not available yet: the app has nowhere to record that a group was reviewed, so it would come back on the next read" },
-} as const;
-
-/** Why a pending control cannot run in this build — undefined once its operation exists. */
-export const pendingReason = (key: keyof typeof PENDING): string | undefined => (hasOperation(PENDING[key].op) ? undefined : PENDING[key].why);
+// No control waits for an operation today: ⏸ Pause / ▶ Resume (`pause_identify`,
+// `resume_identify`) and Keep both (`dismiss_duplicate_group`) were the last, and have been live
+// since P8 (plan P7 Screens E, item 3). A control drawn ahead of its operation disables itself on
+// `hasOperation(<its name>)`, with its reason, and is listed here.

@@ -153,6 +153,27 @@ const inside = (dir, p) => {
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 };
 
+/**
+ * The app's environment on a fixture: what `fixture-catalog` printed, the built web, and the
+ * SigLIP towers pointed at files that do not exist inside `dir`. The engine's SigLIP lookup
+ * (`paths::siglip_model_paths`) does not follow the profile rule `models::models_root` keeps — an
+ * overridden profile has no models — and read the person's own `<data>/Lodestash/models/siglip`:
+ * every identify pass then loaded that model (≈ 6 s a pass in a debug build, more on a cold disk —
+ * the `jobs: Identify…` check's 12 s timeouts). Its `SIGLIP_*` override wins over that lookup,
+ * so naming nothing keeps the gate off the person's models folder (plan P7 Screens E, API gaps).
+ */
+function fixtureEnv(built, dir, web) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LODESTASH_") && !k.startsWith("SIGLIP_")));
+  const none = path.join(dir, "no-models", "siglip");
+  return Object.assign(env, built.env, {
+    LODESTASH_WEB_DIST: path.join(web, "dist"),
+    RUST_LOG: "warn",
+    SIGLIP_VISION: path.join(none, "vision.onnx"),
+    SIGLIP_TEXT: path.join(none, "text.onnx"),
+    SIGLIP_TOKENIZER: path.join(none, "tokenizer.json"),
+  });
+}
+
 /** Start `lodestash-desktop --serve`; resolves once it has printed its sign-in URL. */
 function startApp(exe, env) {
   const child = spawn(exe, ["--serve"], { env, stdio: ["pipe", "pipe", "pipe"] });
@@ -284,13 +305,12 @@ export async function runApp({ ROOT, WEB }) {
       const out = await run(bin("fixture-catalog"), [path.join(sandbox, "fixture")]);
       const built = JSON.parse(out.trim().split("\n").at(-1));
       if (built.assets !== 19) throw new Error(`the fixture has ${built.assets} assets, not the prototype's 19`);
-      // Every LODESTASH_* the gate itself inherited is dropped: only the fixture's reach the app.
-      env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LODESTASH_")));
-      Object.assign(env, built.env, { LODESTASH_WEB_DIST: path.join(WEB, "dist"), RUST_LOG: "warn" });
-      for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON"]) {
+      // Every LODESTASH_* and SIGLIP_* the gate itself inherited is dropped: only the fixture's reach the app.
+      env = fixtureEnv(built, sandbox, WEB);
+      for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
         if (!env[key] || !inside(sandbox, env[key])) throw new Error(`${key} (${env[key]}) is not inside the gate's temp directory — refusing to start the app`);
       }
-      return "19 assets; catalog, config, cache and handshake inside the temp directory";
+      return "19 assets; catalog, config, cache, handshake and (absent) models inside the temp directory";
     },
     20_000, // creating a catalog runs every migration
   );
@@ -926,9 +946,9 @@ export async function runApp({ ROOT, WEB }) {
     await page.getByRole("menuitem", { name: /^Identify/ }).click();
     const tray = page.locator("[data-jobs]");
     await tray.waitFor({ timeout: 4000 });
-    // With no model in the gate's profile the pass has little to do; it is queued behind the
-    // writer's turn and ends within a few seconds, as done.
-    await tray.locator('[data-job][data-state="done"]').waitFor({ timeout: 12_000 });
+    // With no model in the gate's profile (`fixtureEnv`) the pass has little to do: ~0.15 s in a
+    // debug build. It used to load the person's SigLIP model, and a 12 s wait still timed out.
+    await tray.locator('[data-job][data-state="done"]').waitFor({ timeout: 4000 });
     const said = (await tray.locator("[data-job]").first().textContent()).replace(/\s+/g, " ").trim();
     await tray.locator("[data-jobs-dismiss]").click();
     await until("the tray leaves once dismissed", () => !document.querySelector("[data-jobs]"));
@@ -1145,32 +1165,57 @@ export async function runApp({ ROOT, WEB }) {
     return `5 unidentified · ${lines.join(", ")} · no stage on a card · Identify now ran as a job`;
   });
 
-  await behaviour("identify: ✦ Appraise on a library — by keyboard — runs a pass in the background, the head says so, and what cannot be done to it says why", async () => {
+  // With no model in the gate's profile (`fixtureEnv`) a pass over the fixture ends in a fraction of
+  // a second — too quickly to watch it run. These two checks used to watch it, and could only
+  // because the engine loaded the person's own SigLIP model (plan P7 Screens E). The running row
+  // is Vitest's (IdentifyScreen.test.ts); here the pass's outcome, and the paused row — a state
+  // that holds still — with ▶ Resume pressed for real.
+  await behaviour("identify: ✦ Appraise on a library — by keyboard — runs a pass as a job, asks no cloud question, and Identify all is offered again once it ends", async () => {
     await goTo("Identify");
     const where = page.locator("[data-identify-where]");
     await where.waitFor({ timeout: 4000 });
     const first = where.locator("li").first();
     const name = (await first.locator(":scope > .label").textContent()).trim();
+    const known = new Set([...(await api("GET", "/v1/jobs")).active, ...(await api("GET", "/v1/jobs")).recent].map((j) => j.job_id));
     await first.getByRole("button", { name: `Appraise ${name}` }).focus();
     await page.keyboard.press("Enter");
     // No model in the gate's profile, so nothing is sent anywhere: no cloud question is asked.
     if (await page.getByRole("dialog", { name: "Send assets to the cloud tagger?" }).count()) throw new Error("a local run asked the cloud question");
-    const pass = page.locator("[data-identify-pass]");
-    await pass.waitFor({ timeout: 8000 }); // queued behind the writer's turn before it is active
-    const head = page.locator(q("screen.head"));
-    const said = (await head.getByRole("status").textContent()).replace(/\s+/g, " ").trim();
-    if (!said.startsWith("Running in the background")) throw new Error(`the head says "${said}"`);
-    if ((await text(q("identify.all"))).trim() !== "✦ Appraising…" || !(await page.locator(q("identify.all")).isDisabled())) throw new Error("Identify all is still offered while a pass runs");
-    // Every control of the running row either works or is disabled with its reason written out.
-    for (const label of ["⏸ Pause", "Stop"]) {
-      const button = head.getByRole("button", { name: label, exact: true });
-      if (!(await button.isDisabled())) continue;
-      const why = await button.getAttribute("title");
-      if (!why || !(await head.textContent()).includes(why)) throw new Error(`${label} is disabled without its reason in words (title: ${why})`);
+    let job = null;
+    for (let i = 0; i < 40 && !job; i++) {
+      const jobs = await api("GET", "/v1/jobs");
+      job = [...jobs.active, ...jobs.recent].find((j) => !known.has(j.job_id) && ["identify", "appraise"].includes(j.kind) && ["done", "error", "cancelled"].includes(j.state)) ?? null;
+      if (!job) await page.waitForTimeout(100);
     }
-    await pass.waitFor({ state: "detached", timeout: 12_000 });
+    if (!job) throw new Error("✦ Appraise started no pass that ended within 4 s");
+    if (job.state !== "done") throw new Error(`the pass ended ${job.state}: ${job.error}`);
     await until("Identify all is offered again", (s) => document.querySelector(s)?.textContent?.trim() === "✦ Identify all (5)", q("identify.all"));
-    return `${name}: "${said.slice(0, 40)}…", controls explained, pass ended`;
+    return `${name}: "${job.label}" ${job.state} · no cloud question · Identify all (5) again`;
+  });
+
+  await behaviour("identify: paused, the head says so and offers ▶ Resume — by keyboard — which resume_identify answers; Stop, with no pass to stop, says why in words", async () => {
+    await api("POST", "/v1/identify/pause");
+    try {
+      await goTo("Identify");
+      const head = page.locator(q("screen.head"));
+      const row = head.getByRole("status");
+      await row.filter({ hasText: "Paused" }).waitFor({ timeout: 4000 });
+      const said = (await row.textContent()).replace(/\s+/g, " ").trim();
+      if (!said.startsWith("Paused — nothing is lost")) throw new Error(`the head says "${said}"`);
+      const stop = head.getByRole("button", { name: "Stop", exact: true });
+      if (await stop.isDisabled()) {
+        const why = await stop.getAttribute("title");
+        if (!why || !(await head.textContent()).includes(why)) throw new Error(`Stop is disabled without its reason in words (title: ${why})`);
+      }
+      await head.getByRole("button", { name: "▶ Resume", exact: true }).focus();
+      await page.keyboard.press("Enter");
+      await page.locator("[data-identify-pass]").waitFor({ state: "detached", timeout: 4000 });
+      const progress = await api("GET", "/v1/identify/progress");
+      if (progress.paused) throw new Error("▶ Resume did not lift the pause");
+      return `"${said.slice(0, 45)}…" · Stop explained · Resume (Enter) → identify_progress paused: false`;
+    } finally {
+      await api("POST", "/v1/identify/resume");
+    }
   });
 
   await behaviour("identify: stages that failed are counted by stage, an asset's reasons are in its inspector, and Retry — there and for all — asks the engine to try again", async () => {
@@ -1237,6 +1282,36 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator(q("stats.insights")).getByRole("button", { name: "Identify →" }).click();
     await page.locator('[data-screen="identify"]').waitFor({ timeout: 4000 });
     return `${want[0]} assets · ${want[2]} tris · ${want[4]} identified · ${packs.length} packs · pack → Library, ${heavy[0]} → inspector, insight → Identify`;
+  });
+
+  await behaviour("stats: ◉ Tag Graph — by keyboard — counts tag_graph's tags, links and assets in the head, names every tag it draws, says the Unidentified left out, and a tag walked to and pressed opens the Library on that tag", async () => {
+    await goTo("Stats");
+    const toggle = page.locator("[data-stats-view]");
+    await toggle.getByRole("button", { name: "◉ Tag Graph" }).focus();
+    await page.keyboard.press("Enter");
+    const wire = await api("GET", "/v1/library/tag-graph");
+    const line = page.locator("[data-graph-line]");
+    await line.waitFor({ timeout: 4000 });
+    const n = (v, one, many) => `${v.toLocaleString("en-US")} ${v === 1 ? one : many}`;
+    const want = `${n(wire.tags.length, "tag", "tags")} · ${n(wire.links.length, "link", "links")} · ${n(wire.asset_count, "asset", "assets")}`;
+    if ((await line.textContent()).trim() !== want) throw new Error(`the head reads "${await line.textContent()}"; tag_graph answers "${want}"`);
+    if (wire.tags.length === 0) throw new Error("the fixture's tag graph has no tags to draw");
+    const stage = page.locator("[data-graph-stage]");
+    const named = await stage.locator('[role="option"]').allTextContents();
+    const top = [...wire.tags].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).slice(0, 160);
+    const wantNamed = top.map((t) => `${t.namespace}:${t.value} · ${n(t.count, "asset", "assets")}`);
+    if (named.join("|") !== wantNamed.join("|")) throw new Error(`the graph names ${named.slice(0, 3)}…; tag_graph's tags are ${wantNamed.slice(0, 3)}…`);
+    if (wire.unidentified > 0) await page.locator("[data-graph-footnote]").getByText(`${wire.unidentified} Unidentified`).waitFor({ timeout: 4000 });
+    // The canvas is drawn (a debug build's first frame), and one tab stop: → walks to the first tag, Enter searches it.
+    if (!(await page.locator("[data-graph-canvas]").evaluate((c) => c.width > 0 && c.height > 0))) throw new Error("the graph's canvas has no size");
+    await stage.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const tagged = (await api("GET", `/v1/library/assets?limit=500&tags=${encodeURIComponent(top[0].value)}`)).assets.length;
+    const count = `${tagged} ${tagged === 1 ? "asset" : "assets"}`;
+    await until(`the Library lists ${count} tagged ${top[0].value}`, ([w, s]) => document.querySelector(s)?.textContent?.startsWith(w), [count, q("library.toolbar.count")]);
+    return `"${want}" · ${named.length} tags named · footnote ${wire.unidentified} · → Enter: ${top[0].value} → "${count}"`;
   });
 
   // ---- Duplicates (plan P7 Screens A, item 5; UI-SPEC §5) ----
@@ -1421,9 +1496,8 @@ export async function runApp({ ROOT, WEB }) {
     const dir = path.join(sandbox, "loose");
     const built = JSON.parse((await run(bin("fixture-catalog"), [dir, "--loose-files"])).trim().split("\n").at(-1));
     if (!built.loose?.length) throw new Error("fixture-catalog --loose-files printed no loose assets");
-    const env2 = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LODESTASH_")));
-    Object.assign(env2, built.env, { LODESTASH_WEB_DIST: path.join(WEB, "dist"), RUST_LOG: "warn" });
-    for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON"]) {
+    const env2 = fixtureEnv(built, dir, WEB);
+    for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
       if (!env2[key] || !inside(dir, env2[key])) throw new Error(`${key} (${env2[key]}) is not inside the loose fixture's temp directory — refusing to start the app`);
     }
     for (const l of built.loose) if (!inside(dir, l.path)) throw new Error(`${l.name}'s file (${l.path}) is not inside the loose fixture's temp directory`);
@@ -1549,6 +1623,18 @@ export async function runApp({ ROOT, WEB }) {
     await browser.locator("[data-entry]").first().waitFor({ timeout: 4000 });
     const rows = await browser.locator("[data-entry]").evaluateAll((els) => els.map((el) => el.getAttribute("data-entry")));
     if (rows.join() !== listed.entries.map((e) => e.guid).join()) throw new Error(`the browser lists ${rows}; package_entries answers ${listed.entries.map((e) => e.guid)}`);
+    // One page holds the fixture's pack: no pager (package_entries answers no next_offset).
+    if (listed.next_offset != null) throw new Error(`package_entries pages ${wire[0].name} (next_offset ${listed.next_offset})`);
+    if (await browser.locator("[data-entry-pager]").count()) throw new Error("the browser draws a pager for a pack one page holds");
+    // A folder in the rail narrows the list to package_entries of that folder.
+    const deepest = [...(listed.folders ?? [])].sort((a, b) => b.depth - a.depth)[0];
+    if (deepest) {
+      await browser.locator(`[data-entry-tree] [data-folder="${deepest.path}"]`).click();
+      const narrowed = await api("GET", `/v1/packages/${wire[0].id}/entries?folder=${encodeURIComponent(deepest.path)}`);
+      await until(`the list narrows to ${deepest.path}`, ([sel, n]) => document.querySelectorAll(sel).length === n, [`[data-pack-browser="${wire[0].id}"] [data-entry]`, narrowed.entries.length]);
+      await browser.locator('[data-entry-tree] [data-folder=""]').click();
+      await until("All entries lists every entry again", ([sel, n]) => document.querySelectorAll(sel).length === n, [`[data-pack-browser="${wire[0].id}"] [data-entry]`, listed.entries.length]);
+    }
     // Extract selected: the one ticked entry, a job (the archive is only read; the workspace is the temp profile's).
     const pick = listed.entries[0];
     await browser.locator(`[data-entry="${pick.guid}"] input`).check();
@@ -1898,6 +1984,65 @@ export async function runApp({ ROOT, WEB }) {
     if (await page.getByRole("dialog", { name: "Point the pack at this archive?" }).count()) throw new Error("the retarget question opened without an archive chosen");
     return `pinned and kept, both read back · Retarget… → pick-file 503 → "${(await toast.first().textContent()).trim().slice(0, 70)}"`;
   });
+
+  // ---- The sealed pack's first extraction (plan P7 Screens E, item 2; UI-SPEC §0.2) ----
+  //
+  // LAST among the behaviours, on purpose: the extraction is real and mints the fixture's 20th
+  // asset, and every state and check above measures the prototype's 19. A check added after this
+  // one sees 20.
+
+  const MARK = { model_3d: "Model", texture: "Texture", audio: "Sound", image: "Image", sprite: "Sprite", material: "Material", font: "Font" };
+
+  await behaviour("unity: Stone Cliffs, never extracted — the rail counts package_entries' folders, each entry carries its type's mark; a picture is drawn from the archive before extraction and a model says it has none; Extract this file is a real first extraction: the entry reads extracted and the library counts a 20th asset", async () => {
+    const sealed = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.name === "Stone Cliffs");
+    if (!sealed) throw new Error("the fixture has no Stone Cliffs pack");
+    if (sealed.count !== 0 || sealed.extracted) throw new Error(`Stone Cliffs is not sealed: ${sealed.count} asset(s), extracted ${sealed.extracted}`);
+    const assets = async () => (await api("GET", "/v1/library/assets?limit=500")).assets.length;
+    if ((await assets()) !== 19) throw new Error(`the library holds ${await assets()} assets before the extraction, not the 19`);
+    await addToLibrary("Stone Cliffs");
+    await goTo("Unity Assets", "unity");
+    await unityCard("Stone Cliffs").getByRole("button", { name: "Open Stone Cliffs" }).click();
+    const browser = page.locator(`[data-pack-browser="${sealed.id}"]`);
+    await browser.locator("[data-entry]").first().waitFor({ timeout: 4000 });
+    const wire = await api("GET", `/v1/packages/${sealed.id}/entries`);
+    if (wire.entries.some((e) => e.extracted)) throw new Error("an entry of the sealed pack is extracted already");
+    // The rail: All entries, then every folder package_entries counts, as it counts them.
+    await browser.locator('[data-entry-tree] [data-folder=""]').waitFor({ timeout: 4000 });
+    const rail = await browser.locator("[data-entry-tree] [data-folder]").evaluateAll((els) => els.map((el) => `${el.getAttribute("data-folder")}=${el.querySelector(".count")?.textContent}`));
+    const wantRail = [`=${wire.total}`, ...(wire.folders ?? []).map((f) => `${f.path}=${f.recursive}`)];
+    if (rail.join() !== wantRail.join()) throw new Error(`the rail reads ${rail}; package_entries answers ${wantRail}`);
+    // Each entry's mark is its media_type's; none where the engine says null.
+    for (const e of wire.entries) {
+      const drawn = (await browser.locator(`[data-entry="${e.guid}"] [role="img"]`).count()) ? await browser.locator(`[data-entry="${e.guid}"] [role="img"]`).getAttribute("aria-label") : null;
+      const want = e.media_type ? MARK[e.media_type] : null;
+      if (drawn !== want) throw new Error(`${e.pathname} is marked ${drawn}; its media_type is ${e.media_type}`);
+    }
+    const base = (e) => e.pathname.split("/").pop();
+    const picture = wire.entries.find((e) => e.media_type === "image" || e.media_type === "texture");
+    const model = wire.entries.find((e) => e.media_type === "model_3d");
+    if (!picture || !model) throw new Error("Stone Cliffs has no picture or no model entry to preview");
+    // The picture, drawn from the archive (package_entry_preview) before anything is extracted.
+    await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
+    const shown = `[data-entry-preview="${picture.guid}"] img`;
+    await until(`${base(picture)} is drawn from the archive`, (s) => {
+      const img = document.querySelector(s);
+      return !!img && img.complete && img.naturalWidth > 0;
+    }, shown);
+    const size = await page.locator(shown).evaluate((img) => `${img.naturalWidth}×${img.naturalHeight}`);
+    // A model: no preview before extraction, said.
+    await browser.locator(`[data-entry="${model.guid}"]`).getByRole("button", { name: base(model), exact: true }).click();
+    await browser.locator(`[data-entry-preview="${model.guid}"]`).getByText("No preview before extraction").waitFor({ timeout: 4000 });
+    // Extract this file, on the picture: a job; the entry then reads extracted and is an asset.
+    await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
+    await browser.locator(`[data-entry-preview="${picture.guid}"]`).getByRole("button", { name: "▶ Extract this file" }).click();
+    await page.locator("[data-toasts]").getByText("Extracting 1 file from Stone Cliffs").first().waitFor({ timeout: 4000 });
+    await browser.locator(`[data-entry="${picture.guid}"]`).getByText("extracted", { exact: true }).waitFor({ timeout: 8000 }); // the job, then the writer's materialisation
+    const after = (await api("GET", `/v1/packages/${sealed.id}/entries`)).entries.find((e) => e.guid === picture.guid);
+    if (!after.extracted || after.asset_id == null) throw new Error(`after the extraction package_entries says ${JSON.stringify(after)}`);
+    if ((await assets()) !== 20) throw new Error(`the library holds ${await assets()} assets after the first extraction, not 20`);
+    return `rail ${rail.length} rows as counted · ${wire.entries.length} entries marked · ${base(picture)} drawn ${size} before extraction · ${base(model)}: no preview, said · extracted → asset ${after.asset_id}, 20 in the library`;
+  });
+
   if (setupError) report.notRun("the page reached the desktop seam only where a check expected it, and the app refused every time", setupError);
   else {
     await report.check("the page reached the desktop seam only where a check expected it, and the app refused every time", async () => {
