@@ -56,15 +56,13 @@ export function headline(active: readonly JobRow[]): string {
  * last **dismiss**), newest first — a job from an earlier session is history, not news. Jobs with
  * no end time are left out: an ended job the engine cannot date cannot be called new.
  *
- * The engine dates an end in **whole** seconds (`finished_at`), the window its own moments in
- * fractions: a job that ends in the same second the window opened is dated before that moment.
- * So the comparison is to the whole second, and what a dismiss put away is left out by id
- * (`dismissed`) — not by a time that cannot tell two jobs of one second apart. (Found when the
- * gate's Identify pass started ending within its first second: the tray dropped it.)
+ * Compared to the millisecond (`finished_at_ms`, P7 API gaps 4): the window's moments and the
+ * engine's dates are both Unix milliseconds on one machine, so a job that ends in the same second
+ * the window opened — or was dismissed — is placed on the right side of it. (The whole-second
+ * `finished_at` could not: the tray once dropped an Identify pass that ended in its first second.)
  */
-export function unseen(jobs: Pick<Jobs, "recent">, sinceSeconds: number, dismissed: ReadonlySet<string> = new Set()): JobRow[] {
-  const since = Math.floor(sinceSeconds);
-  return jobs.recent.filter((j) => typeof j.finished_at === "number" && j.finished_at >= since && !dismissed.has(j.job_id));
+export function unseen(jobs: Pick<Jobs, "recent">, sinceMs: number): JobRow[] {
+  return jobs.recent.filter((j) => typeof j.finished_at_ms === "number" && j.finished_at_ms > sinceMs);
 }
 
 /**

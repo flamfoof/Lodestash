@@ -57,15 +57,20 @@ describe("what a job says (jobs.ts)", () => {
     expect(headline([])).toBe("all done");
   });
 
-  it("a finished job is news only if it ended after the tray was last dismissed", () => {
-    const recent = [job({ job_id: "new", state: "done", finished_at: 200 }), job({ job_id: "old", state: "done", finished_at: 50 }), job({ job_id: "undated", state: "done", finished_at: null })];
-    expect(unseen({ recent }, 100).map((j) => j.job_id)).toEqual(["new"]);
+  it("a finished job is news only if it ended after the tray was last dismissed, to the millisecond", () => {
+    const recent = [
+      job({ job_id: "new", state: "done", finished_at: 200, finished_at_ms: 200_000 }),
+      job({ job_id: "old", state: "done", finished_at: 50, finished_at_ms: 50_000 }),
+      job({ job_id: "undated", state: "done", finished_at: null, finished_at_ms: null }),
+    ];
+    expect(unseen({ recent }, 100_000).map((j) => j.job_id)).toEqual(["new"]);
   });
 
-  it("the engine's whole seconds: a job that ended in the second the window opened is news; one a dismiss put away is not", () => {
-    const recent = [job({ job_id: "same-second", state: "done", finished_at: 100 }), job({ job_id: "put-away", state: "done", finished_at: 100 })];
-    expect(unseen({ recent }, 100.7).map((j) => j.job_id)).toEqual(["same-second", "put-away"]);
-    expect(unseen({ recent }, 100.7, new Set(["put-away"])).map((j) => j.job_id)).toEqual(["same-second"]);
+  it("two jobs of one second are told apart: the one after the moment is news, the one before is not", () => {
+    const recent = [job({ job_id: "after", state: "done", finished_at: 100, finished_at_ms: 100_900 }), job({ job_id: "before", state: "done", finished_at: 100, finished_at_ms: 100_300 })];
+    expect(unseen({ recent }, 100_700).map((j) => j.job_id)).toEqual(["after"]);
+    expect(unseen({ recent }, 100_299).map((j) => j.job_id)).toEqual(["after", "before"]);
+    expect(unseen({ recent }, 100_300).map((j) => j.job_id)).toEqual(["after"]); // a dismiss at that very moment put it away
   });
 });
 

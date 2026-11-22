@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PACKAGE_ROWS, UNITY_ROWS } from "../../fixtures/library";
-import { cacheSources, entryGroups, entryKind, foundRows, kindOf, packLine, pageLine, previewable, previousOffset, stateLine, syncLine, unityCards } from "./unity";
+import { addedLine, audible, cacheSources, dependencyCount, entryGroups, entryKind, entryThird, foundRows, kindOf, packLine, pageLine, previewable, previousOffset, stateLine, syncLine, unityCards } from "./unity";
 
 describe("the Unity Assets view model", () => {
   it("a card per pinned pack, in the engine's order, with its figures", () => {
@@ -78,5 +78,39 @@ describe("the Unity Assets view model", () => {
       ["P · v1.0 · 2 assets · 1 KB", true, null],
       ["1 asset · 2 KB", false, 'Already in the library as "B (old)"'],
     ]);
+  });
+
+  it("the third column is a sound's length or a picture's size, as PACK-DIRECTORY-NAV writes them; empty where unknown", () => {
+    expect(entryThird({ duration_ms: 161_000 })).toBe("2:41");
+    expect(entryThird({ duration_ms: 3_600_400 })).toBe("60:00");
+    expect(entryThird({ duration_ms: 240 })).toBe("0:01");
+    expect(entryThird({ width_px: 2048, height_px: 2048 })).toBe("2048²");
+    expect(entryThird({ width_px: 2048, height_px: 1024 })).toBe("2048×1024");
+    expect(entryThird({ width_px: 2048, height_px: null })).toBe("");
+    expect(entryThird({ duration_ms: null, width_px: null, height_px: null })).toBe("");
+    expect(entryGroups([{ guid: "s", pathname: "Assets/Sfx/Hit.wav", size_bytes: 10, extracted: false, duration_ms: 1500 }])[0].items[0].third).toBe("0:02");
+    expect([audible({ media_type: "audio" }), audible({ media_type: "texture" }), audible({ media_type: null })]).toEqual([true, false, false]);
+  });
+
+  it("⇢ Add to project's count: the entries reached, 'at least' when the walk stopped, and what leaves the pack apart", () => {
+    const entry = { guid: "x", extracted: false };
+    expect(dependencyCount({ entries: [], outside: 0, complete: true })).toEqual({ count: "0 dependencies", none: true, notes: [] });
+    expect(dependencyCount({ entries: [entry], outside: 1, complete: true })).toEqual({ count: "1 dependency", none: false, notes: ["1 reference points outside this pack (a shader, a script, another pack's asset) — not brought."] });
+    const partial = dependencyCount({ entries: [entry, entry, entry], outside: 2, complete: false });
+    expect(partial.count).toBe("at least 3 dependencies");
+    expect(partial.notes).toHaveLength(2);
+    expect(partial.notes[0]).toContain("there may be more");
+    expect(partial.notes[1]).toBe("2 references point outside this pack (a shader, a script, another pack's asset) — not brought.");
+  });
+
+  it("⇢ Add to project's result: what was queued and already there, then — as a warning — what the import cannot carry", () => {
+    const r = { project_id: 1, entries: 4, extracted: 3, queued: 3, already_imported: 1, import_job_id: "i9", not_importable: [], outside: 0, complete: true };
+    expect(addedLine("Crate.prefab", "MyRPG", r)).toEqual({ line: "Added Crate.prefab to MyRPG: 3 assets queued for the Unity plugin · 1 already there · 3 extracted from the archive", tone: "success" });
+    expect(addedLine("Crate.prefab", "MyRPG", { ...r, queued: 0, extracted: 0, already_imported: 4, import_job_id: null })).toEqual({ line: "Nothing new for MyRPG from Crate.prefab · 4 already there", tone: "muted" });
+    const said = addedLine("Crate.prefab", "MyRPG", { ...r, not_importable: ["Assets/Props/Crate.prefab", "Assets/Props/Crate.cs", "Assets/A.controller", "Assets/B.anim"], outside: 2, complete: false });
+    expect(said.tone).toBe("warning");
+    expect(said.line).toBe(
+      "Added Crate.prefab to MyRPG: 3 assets queued for the Unity plugin · 1 already there · 3 extracted from the archive — not importable: Crate.prefab, Crate.cs, A.controller and 1 more · 2 references outside the pack not brought · its references were read only up to the app's bounds",
+    );
   });
 });

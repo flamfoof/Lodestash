@@ -2,7 +2,7 @@
 // library, as cards; and what a discovery found, as the import dialog lists it. Pure — the
 // gallery's fixture and the engine's answers go through the same functions.
 
-import type { DiscoveredPackage, PackageRow, PackEntry, PackSynced, SourceRow } from "../../api/generated";
+import type { DiscoveredPackage, EntriesImported, PackageRow, PackEntry, PackEntryDependencies, PackSynced, SourceRow } from "../../api/generated";
 import type { IconName, TypeTone } from "../../ui";
 import { MEDIA_TYPES, type MediaType } from "../asset/model";
 import { formatBytes, typeLabel, typeTone } from "../asset/present";
@@ -81,10 +81,40 @@ export function entryKind(entry: Pick<PackEntry, "media_type">): EntryKind | nul
 /** What `package_entry_preview` draws before extraction: an image or texture entry. Everything else says it has no preview yet. */
 export const previewable = (entry: Pick<PackEntry, "media_type">): boolean => entry.media_type === "image" || entry.media_type === "texture";
 
+/** An answer read for one entry of the browser: whose it is, the answer once it came, or why it did not. */
+export interface EntryRead<T> {
+  guid: string;
+  data: T | null;
+  error: string | null;
+}
+
+/** What `package_entry_waveform` draws before extraction: a sound entry. */
+export const audible = (entry: Pick<PackEntry, "media_type">): boolean => entry.media_type === "audio";
+
+/**
+ * PACK-DIRECTORY-NAV's third column (§6): a sound's length, `2:41`; a picture's size, `2048²` when
+ * square, else `2048×1024` — as the entry's asset records them once appraised
+ * (`PackEntry.duration_ms`, `width_px`, `height_px`). Empty where the engine does not know.
+ */
+export function entryThird(entry: Pick<PackEntry, "duration_ms" | "width_px" | "height_px">): string {
+  const ms = entry.duration_ms;
+  if (typeof ms === "number" && ms > 0) {
+    // Whole seconds, as the design writes them; a sound shorter than one still lasts "0:01".
+    const s = Math.max(1, Math.round(ms / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+  const w = entry.width_px;
+  const h = entry.height_px;
+  if (typeof w === "number" && typeof h === "number" && w > 0 && h > 0) return w === h ? `${w}²` : `${w}×${h}`;
+  return "";
+}
+
 export interface EntryItem {
   entry: PackEntry;
   name: string;
   size: string;
+  /** The third column: length or dimensions (`entryThird`). */
+  third: string;
   kind: EntryKind | null;
 }
 
@@ -110,7 +140,7 @@ export function entryGroups(entries: readonly PackEntry[]): EntryGroup[] {
   for (const entry of entries) {
     const { folder, name } = entryPlace(entry);
     const size = entry.size_bytes == null ? "" : formatBytes(entry.size_bytes);
-    const item = { entry, name, size, kind: entryKind(entry) };
+    const item = { entry, name, size, third: entryThird(entry), kind: entryKind(entry) };
     const last = groups.at(-1);
     if (last && last.folder === folder) last.items.push(item);
     else groups.push({ folder, items: [item] });
@@ -159,4 +189,46 @@ export function foundRows(found: readonly DiscoveredPackage[]): FoundRow[] {
     ticked: !p.duplicate_of,
     warning: p.duplicate_of ? `Already in the library as "${p.duplicate_of}"` : null,
   }));
+}
+
+/**
+ * ⇢ Add to project's count (the prototype's "Adds this file plus its **N dependencies** …"), off
+ * `package_entry_dependencies`: `count` is the bold part, `notes` what the walk could not promise —
+ * fewer than it may need where it stopped at its bounds (`complete: false`), and the references
+ * that leave the pack, which are not brought (`outside`).
+ */
+export function dependencyCount(deps: Pick<PackEntryDependencies, "entries" | "outside" | "complete">): { count: string; none: boolean; notes: string[] } {
+  const n = deps.entries.length;
+  const count = `${deps.complete ? "" : "at least "}${n.toLocaleString("en-US")} ${n === 1 ? "dependency" : "dependencies"}`;
+  const notes = [
+    deps.complete ? null : "The app stopped reading the archive's references at its bounds — there may be more than it found.",
+    deps.outside > 0
+      ? `${plural(deps.outside, "reference")} ${deps.outside === 1 ? "points" : "point"} outside this pack (a shader, a script, another pack's asset) — not brought.`
+      : null,
+  ].filter((x): x is string => x !== null);
+  return { count, none: n === 0 && deps.complete, notes };
+}
+
+/** A path's last part — how a toast names an entry it lists. */
+const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1) || path;
+
+/**
+ * What a finished ⇢ Add to project did, as its toast says it (`EntriesImported`): what the import
+ * took, what the project already had, what was extracted on the way, and — apart, as a warning —
+ * the entries the import cannot carry (a prefab, a script: named), the references that left the
+ * pack, and a walk that stopped at its bounds.
+ */
+export function addedLine(name: string, project: string, r: EntriesImported): { line: string; tone: "success" | "warning" | "muted" } {
+  const n = (v: number) => v.toLocaleString("en-US");
+  const head = r.queued > 0 ? `Added ${name} to ${project}: ${plural(r.queued, "asset")} queued for the Unity plugin` : `Nothing new for ${project} from ${name}`;
+  const done = [r.already_imported ? `${n(r.already_imported)} already there` : null, r.extracted ? `${n(r.extracted)} extracted from the archive` : null].filter(Boolean);
+  const shown = r.not_importable.slice(0, 3).map(baseName);
+  const more = r.not_importable.length - shown.length;
+  const skipped = [
+    r.not_importable.length ? `not importable: ${shown.join(", ")}${more > 0 ? ` and ${n(more)} more` : ""}` : null,
+    r.outside ? `${plural(r.outside, "reference")} outside the pack not brought` : null,
+    r.complete ? null : "its references were read only up to the app's bounds",
+  ].filter(Boolean);
+  const line = [head, ...done].join(" · ") + (skipped.length ? ` — ${skipped.join(" · ")}` : "");
+  return { line, tone: skipped.length ? "warning" : r.queued > 0 ? "success" : "muted" };
 }

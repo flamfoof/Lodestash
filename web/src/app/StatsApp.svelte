@@ -25,8 +25,8 @@
     onnavigate: (id: NavId) => void;
     /** Open the Library on this pack. */
     onpack: (pack: PackageRef) => void;
-    /** Open the Library on this asset. */
-    onasset: (asset: AssetSummary) => void;
+    /** Open the Library on this asset (a heaviest asset, or one in the Tag Graph). */
+    onasset: (asset: Pick<AssetSummary, "id" | "name">) => void;
     /** Open the Library filtered to this tag (a Tag Graph node). */
     ontag: (value: string) => void;
   } = $props();

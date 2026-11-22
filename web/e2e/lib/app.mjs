@@ -1284,7 +1284,7 @@ export async function runApp({ ROOT, WEB }) {
     return `${want[0]} assets · ${want[2]} tris · ${want[4]} identified · ${packs.length} packs · pack → Library, ${heavy[0]} → inspector, insight → Identify`;
   });
 
-  await behaviour("stats: ◉ Tag Graph — by keyboard — counts tag_graph's tags, links and assets in the head, names every tag it draws, says the Unidentified left out, and a tag walked to and pressed opens the Library on that tag", async () => {
+  await behaviour("stats: ◉ Tag Graph — by keyboard — counts tag_graph's tags, links and assets in the head, names every tag and asset it draws, says the Unidentified left out, and a tag walked to and pressed opens the Library on that tag", async () => {
     await goTo("Stats");
     const toggle = page.locator("[data-stats-view]");
     await toggle.getByRole("button", { name: "◉ Tag Graph" }).focus();
@@ -1293,14 +1293,22 @@ export async function runApp({ ROOT, WEB }) {
     const line = page.locator("[data-graph-line]");
     await line.waitFor({ timeout: 4000 });
     const n = (v, one, many) => `${v.toLocaleString("en-US")} ${v === 1 ? one : many}`;
-    const want = `${n(wire.tags.length, "tag", "tags")} · ${n(wire.links.length, "link", "links")} · ${n(wire.asset_count, "asset", "assets")}`;
+    // Links as the prototype counts its edges: each asset's tags, and the dependencies between two assets sent (tag pairs from an engine that sends no assets).
+    const sent = new Set((wire.assets ?? []).map((a) => a.id));
+    const links = wire.assets ? wire.assets.reduce((s, a) => s + a.tags.length, 0) + wire.dependency_edges.filter((e) => sent.has(e.from) && sent.has(e.to)).length : wire.links.length;
+    const want = `${n(wire.tags.length, "tag", "tags")} · ${n(links, "link", "links")} · ${n(wire.asset_count, "asset", "assets")}`;
     if ((await line.textContent()).trim() !== want) throw new Error(`the head reads "${await line.textContent()}"; tag_graph answers "${want}"`);
     if (wire.tags.length === 0) throw new Error("the fixture's tag graph has no tags to draw");
     const stage = page.locator("[data-graph-stage]");
     const named = await stage.locator('[role="option"]').allTextContents();
     const top = [...wire.tags].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).slice(0, 160);
-    const wantNamed = top.map((t) => `${t.namespace}:${t.value} · ${n(t.count, "asset", "assets")}`);
-    if (named.join("|") !== wantNamed.join("|")) throw new Error(`the graph names ${named.slice(0, 3)}…; tag_graph's tags are ${wantNamed.slice(0, 3)}…`);
+    // Then each asset sent that carries a tag drawn (at most 400), in the engine's order: name · type · its tags.
+    const TYPE = { model_3d: "Model", texture: "Texture", audio: "Sound", image: "Image", sprite: "Sprite", material: "Material", font: "Font" };
+    const drawnTags = new Set(top.map((t) => t.id));
+    const assetsNamed = (wire.assets ?? []).filter((a) => a.tags.some((id) => drawnTags.has(id))).slice(0, 400).map((a) => `${a.name} · ${TYPE[a.media_type] ?? a.media_type} · ${n(a.tags.length, "tag", "tags")}`);
+    const wantNamed = [...top.map((t) => `${t.namespace}:${t.value} · ${n(t.count, "asset", "assets")}`), ...assetsNamed];
+    if (named.join("|") !== wantNamed.join("|")) throw new Error(`the graph names ${named.slice(0, 3)}… (${named.length}); tag_graph's tags and assets are ${wantNamed.slice(0, 3)}… (${wantNamed.length})`);
+    if (wire.assets && assetsNamed.length === 0) throw new Error("tag_graph sends no tagged asset the graph can draw — the fixture's identified assets carry tags");
     if (wire.unidentified > 0) await page.locator("[data-graph-footnote]").getByText(`${wire.unidentified} Unidentified`).waitFor({ timeout: 4000 });
     // The canvas is drawn (a debug build's first frame), and one tab stop: → walks to the first tag, Enter searches it.
     if (!(await page.locator("[data-graph-canvas]").evaluate((c) => c.width > 0 && c.height > 0))) throw new Error("the graph's canvas has no size");
@@ -1311,7 +1319,24 @@ export async function runApp({ ROOT, WEB }) {
     const tagged = (await api("GET", `/v1/library/assets?limit=500&tags=${encodeURIComponent(top[0].value)}`)).assets.length;
     const count = `${tagged} ${tagged === 1 ? "asset" : "assets"}`;
     await until(`the Library lists ${count} tagged ${top[0].value}`, ([w, s]) => document.querySelector(s)?.textContent?.startsWith(w), [count, q("library.toolbar.count")]);
-    return `"${want}" · ${named.length} tags named · footnote ${wire.unidentified} · → Enter: ${top[0].value} → "${count}"`;
+    // An asset: walked to (past every tag) and pressed — the Library on it, selected (as a heaviest asset opens).
+    await goTo("Stats");
+    await toggle.getByRole("button", { name: "◉ Tag Graph" }).click();
+    await line.waitFor({ timeout: 4000 });
+    await stage.focus();
+    for (let i = 0; i <= top.length; i++) await page.keyboard.press("ArrowRight");
+    const walkedTo = await stage.evaluate((el) => document.getElementById(el.getAttribute("aria-activedescendant") ?? "")?.textContent ?? null);
+    if (walkedTo !== assetsNamed[0]) throw new Error(`walking past the ${top.length} tags reached "${walkedTo}", not the first asset "${assetsNamed[0]}"`);
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const opened = assetsNamed[0].split(" · ")[0];
+    try {
+      await page.locator(q("inspector.name")).filter({ hasText: opened }).waitFor({ timeout: 4000 });
+    } catch {
+      const seen = await page.evaluate(([s]) => ({ inspector: document.querySelector(s)?.textContent ?? null, search: document.querySelector('[data-anchor="topbar.search"] input')?.value ?? null }), [q("inspector.name")]);
+      throw new Error(`${opened} was pressed in the graph; the Library shows ${JSON.stringify(seen)}`);
+    }
+    return `"${want}" · ${top.length} tags and ${assetsNamed.length} assets named · footnote ${wire.unidentified} · → Enter: ${top[0].value} → "${count}" · asset ${opened} → the Library on it`;
   });
 
   // ---- Duplicates (plan P7 Screens A, item 5; UI-SPEC §5) ----
@@ -1623,6 +1648,17 @@ export async function runApp({ ROOT, WEB }) {
     await browser.locator("[data-entry]").first().waitFor({ timeout: 4000 });
     const rows = await browser.locator("[data-entry]").evaluateAll((els) => els.map((el) => el.getAttribute("data-entry")));
     if (rows.join() !== listed.entries.map((e) => e.guid).join()) throw new Error(`the browser lists ${rows}; package_entries answers ${listed.entries.map((e) => e.guid)}`);
+    // The third column: a sound's length or a picture's size, as package_entries records them (PACK-DIRECTORY-NAV §6).
+    const thirdOf = (e) => {
+      if (e.duration_ms > 0) {
+        const sec = Math.max(1, Math.round(e.duration_ms / 1000));
+        return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+      }
+      return e.width_px > 0 && e.height_px > 0 ? (e.width_px === e.height_px ? `${e.width_px}²` : `${e.width_px}×${e.height_px}`) : "";
+    };
+    const thirds = await browser.locator("[data-entry]").evaluateAll((els) => els.map((el) => el.querySelector("[data-entry-third]")?.textContent ?? ""));
+    const wantThirds = listed.entries.map(thirdOf);
+    if (thirds.join("|") !== wantThirds.join("|")) throw new Error(`the third column reads ${thirds.join("|")}; package_entries answers ${wantThirds.join("|")}`);
     // One page holds the fixture's pack: no pager (package_entries answers no next_offset).
     if (listed.next_offset != null) throw new Error(`package_entries pages ${wire[0].name} (next_offset ${listed.next_offset})`);
     if (await browser.locator("[data-entry-pager]").count()) throw new Error("the browser draws a pager for a pack one page holds");
@@ -1648,7 +1684,7 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
     const want = `${wire[0].count} ${wire[0].count === 1 ? "asset" : "assets"} · ${wire[0].name}`;
     await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
-    return `empty, then ${drawn.length} card(s) ("${meta}", "${figures}") · ↻ Sync: "${why.slice(0, 50)}…" → "${said}" · Add → pick-folder 503 · Open (Enter) → ${rows.length} entries, 1 extracted as a job · Browse in Library → "${want}"`;
+    return `empty, then ${drawn.length} card(s) ("${meta}", "${figures}") · ↻ Sync: "${why.slice(0, 50)}…" → "${said}" · Add → pick-folder 503 · Open (Enter) → ${rows.length} entries (third column ${wantThirds.filter(Boolean).length} filled), 1 extracted as a job · Browse in Library → "${want}"`;
   });
 
   await behaviour("unity: the caches found and the cache libraries' state are the engine's; Sync cache is answered (here: no cache on this profile); Check again — by keyboard — asks the engine to look", async () => {
@@ -1987,9 +2023,9 @@ export async function runApp({ ROOT, WEB }) {
 
   // ---- The sealed pack's first extraction (plan P7 Screens E, item 2; UI-SPEC §0.2) ----
   //
-  // LAST among the behaviours, on purpose: the extraction is real and mints the fixture's 20th
-  // asset, and every state and check above measures the prototype's 19. A check added after this
-  // one sees 20.
+  // LAST among the behaviours (with the one after it, which needs its extraction), on purpose: the
+  // extraction is real and mints the fixture's 20th asset, and every state and check above measures
+  // the prototype's 19. A check added after these sees 20.
 
   const MARK = { model_3d: "Model", texture: "Texture", audio: "Sound", image: "Image", sprite: "Sprite", material: "Material", font: "Font" };
 
@@ -2041,6 +2077,53 @@ export async function runApp({ ROOT, WEB }) {
     if (!after.extracted || after.asset_id == null) throw new Error(`after the extraction package_entries says ${JSON.stringify(after)}`);
     if ((await assets()) !== 20) throw new Error(`the library holds ${await assets()} assets after the first extraction, not 20`);
     return `rail ${rail.length} rows as counted · ${wire.entries.length} entries marked · ${base(picture)} drawn ${size} before extraction · ${base(model)}: no preview, said · extracted → asset ${after.asset_id}, 20 in the library`;
+  });
+
+  await behaviour("unity: Stone Cliffs' preview pane — a sound is drawn as its waveform from the archive before extraction; ⇢ Add to project counts what the extracted picture needs, and adds it to the active project as a job whose typed result is said", async () => {
+    const sealed = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.name === "Stone Cliffs");
+    const project = (await api("GET", "/v1/projects")).projects.find((p) => p.is_active);
+    if (!project) throw new Error("the fixture has no active project");
+    await addToLibrary("Stone Cliffs"); // each behaviour starts on a new profile's pins
+    await goTo("Unity Assets", "unity");
+    await unityCard("Stone Cliffs").getByRole("button", { name: "Open Stone Cliffs" }).click();
+    const browser = page.locator(`[data-pack-browser="${sealed.id}"]`);
+    await browser.locator("[data-entry]").first().waitFor({ timeout: 4000 });
+    const wire = await api("GET", `/v1/packages/${sealed.id}/entries`);
+    const base = (e) => e.pathname.split("/").pop();
+    const sound = wire.entries.find((e) => e.media_type === "audio" && !e.extracted);
+    const picture = wire.entries.find((e) => (e.media_type === "image" || e.media_type === "texture") && e.extracted);
+    if (!sound || !picture) throw new Error("Stone Cliffs has no unextracted sound or no extracted picture (the check before extracts it)");
+    // The sound: package_entry_waveform's 24 bars, drawn before extraction, its length in the line.
+    await browser.locator(`[data-entry="${sound.guid}"]`).getByRole("button", { name: base(sound), exact: true }).click();
+    const wave = await api("GET", `/v1/packages/${sealed.id}/entries/${sound.guid}/waveform?bars=24`);
+    await browser.locator(`[data-entry-preview="${sound.guid}"] [data-entry-wave="${wave.peaks.length}"]`).waitFor({ timeout: 4000 });
+    const sec = Math.max(1, Math.round(wave.duration_s));
+    const length = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    await browser.locator(`[data-entry-preview="${sound.guid}"]`).getByText(` · ${length} · in the archive only`).waitFor({ timeout: 4000 });
+    if (await browser.locator(`[data-entry="${sound.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("drawing the waveform extracted the sound");
+    // The picture: what it needs from the archive (package_entry_dependencies), said beside ⇢ Add to project.
+    await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
+    const deps = await api("GET", `/v1/packages/${sealed.id}/entries/${picture.guid}/dependencies`);
+    const counted = browser.locator(`[data-entry-deps="${picture.guid}"] [data-entry-deps-count="${deps.entries.length}"]`);
+    await counted.waitFor({ timeout: 4000 });
+    const countLine = (await counted.textContent()).trim();
+    if (!countLine.includes(project.name)) throw new Error(`the count says "${countLine}", not the active project ${project.name}`);
+    // ⇢ Add to project, by keyboard: a job of kind add_to_project, said as it starts and once it is done.
+    const add = browser.locator(`[data-entry-preview="${picture.guid}"] [data-entry-add]`);
+    if (!(await add.isEnabled())) throw new Error("⇢ Add to project is disabled with a project active");
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-toasts]").getByText(`Adding ${base(picture)} to ${project.name}`).first().waitFor({ timeout: 4000 });
+    const done = page.locator("[data-toasts]").getByText(new RegExp(`^(Added ${base(picture)} to|Nothing new for) ${project.name}`)).first();
+    await done.waitFor({ timeout: 8000 });
+    const job = (await api("GET", "/v1/jobs")).recent.find((j) => j.kind === "add_to_project" && j.state === "done");
+    const result = job ? (await api("GET", `/v1/jobs/${job.job_id}`)).result : null;
+    const said = (await done.textContent()).trim();
+    if (!result) throw new Error(`no finished add_to_project job with a result; the toast says "${said}"`);
+    const queued = `${result.queued} ${result.queued === 1 ? "asset" : "assets"} queued`;
+    if (result.queued > 0 ? !said.includes(queued) : !said.startsWith("Nothing new")) throw new Error(`the toast says "${said}"; the job's result is ${JSON.stringify(result)}`);
+    if (result.extracted !== 0) throw new Error(`an extracted picture was extracted again: ${JSON.stringify(result)}`);
+    return `${base(sound)}: ${wave.peaks.length} bars, ${length}, still in the archive only · ${base(picture)}: "${countLine.slice(0, 60)}…" · ⇢ Add (Enter) → "${said}"`;
   });
 
   if (setupError) report.notRun("the page reached the desktop seam only where a check expected it, and the app refused every time", setupError);

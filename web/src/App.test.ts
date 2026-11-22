@@ -56,7 +56,7 @@ const MODELS = OPERATIONS.models_status.path;
 const ENTRIES = [
   { guid: "g1", pathname: "Assets/Forest/Beaver_LowPoly.fbx", size_bytes: 4300000, extracted: true, asset_id: 1, media_type: "model_3d" },
   { guid: "g2", pathname: "Assets/Forest/Fern_Cluster_01.fbx", size_bytes: 940000, extracted: false, asset_id: 7, media_type: "model_3d" },
-  { guid: "g4", pathname: "Assets/Forest/Moss_Albedo.png", size_bytes: 120000, extracted: false, media_type: "texture" },
+  { guid: "g4", pathname: "Assets/Forest/Moss_Albedo.png", size_bytes: 120000, extracted: false, media_type: "texture", width_px: 2048, height_px: 2048 },
   { guid: "g3", pathname: "Assets/Forest/Rocks/Rock_Mossy_03.fbx", size_bytes: 1900000, extracted: false, asset_id: 2, media_type: "model_3d" },
   { guid: "g5", pathname: "Assets/Forest/Rocks/RockSpawner.cs", size_bytes: 2000, extracted: false, media_type: null },
 ];
@@ -174,7 +174,15 @@ function respond(req: Sent): Reply | undefined {
     return { json: { total_assets: 19, bytes_total: 0, triangles_total: 0, duration_ms_total: 0, identified: 14, unidentified: 5, libraries: 4, packs: 8, models: 9, duplicate_groups: 1, by_type: [], by_pack: [], heaviest: [] }, gen };
   if (path === "/v1/library/tag-graph")
     return {
-      json: { tags: [{ id: 1, namespace: "subject", value: "rock", count: 3 }, { id: 2, namespace: "free", value: "moss", count: 1 }], links: [{ a: 1, b: 2, weight: 1 }], dependency_edges: [], asset_count: 3, link_count: 0, unidentified: 5 },
+      json: {
+        tags: [{ id: 1, namespace: "subject", value: "rock", count: 3 }, { id: 2, namespace: "free", value: "moss", count: 1 }],
+        links: [{ a: 1, b: 2, weight: 1 }],
+        assets: [{ id: 2, name: "Rock_Mossy_03", media_type: "model_3d", tags: [1, 2] }, { id: 7, name: "Fern_Cluster_01", media_type: "model_3d", tags: [1] }],
+        dependency_edges: [{ from: 2, to: 7, kind: "uses_mesh" }],
+        asset_count: 3,
+        link_count: 1,
+        unidentified: 5,
+      },
       gen,
     };
   const details = /^\/v1\/packages\/(\d+)\/details$/.exec(path);
@@ -194,6 +202,32 @@ function respond(req: Sent): Reply | undefined {
     const next = offset + page.length < matching.length ? offset + page.length : null;
     return { json: { package_id: 1, total: matching.length, entries: page, next_offset: next, ...(offset === 0 ? { folders: ENTRY_FOLDERS.filter((f) => folder === null || f.path === folder || f.path.startsWith(`${folder}/`)) } : {}) }, gen };
   }
+  const needs = /^\/v1\/packages\/\d+\/entries\/(\w+)\/dependencies$/.exec(path);
+  if (needs) {
+    // g2 (a model) reaches the moss texture and a material the walk could not finish; g4 references nothing.
+    if (needs[1] === "g2") return { json: { package_id: 1, guid: "g2", entries: [ENTRIES[2], { guid: "g7", pathname: "Assets/Forest/Fern.mat", extracted: false, media_type: "material" }], outside: 1, complete: false }, gen };
+    return { json: { package_id: 1, guid: needs[1], entries: [], outside: 0, complete: true }, gen };
+  }
+  const waves = /^\/v1\/packages\/\d+\/entries\/(\w+)\/waveform$/.exec(path);
+  if (waves) {
+    const bars = Number(new URL(req.url, "http://x").searchParams.get("bars") ?? 200);
+    return { json: { duration_s: 2.5, peaks: Array.from({ length: bars }, (_, i) => (i % 4) / 4 + 0.25) }, gen };
+  }
+  if (/^\/v1\/packages\/\d+\/entries\/import$/.test(path)) {
+    server.jobs = { active: [{ job_id: "a1", kind: "add_to_project", label: "Add 1 entry to MyRPG", origin: "user", state: "running", done: 0, total: 0, cancellable: true }], recent: [] };
+    return { status: 202, json: { job_id: "a1", kind: "add_to_project", state: "running", progress: 0, summary: "Add 1 entry to MyRPG" } };
+  }
+  if (path === "/v1/jobs/a1")
+    return {
+      json: {
+        job_id: "a1",
+        kind: "add_to_project",
+        state: "done",
+        progress: 1,
+        summary: "Add 1 entry to MyRPG",
+        result: { project_id: 1, entries: 3, extracted: 2, queued: 2, already_imported: 0, import_job_id: "i9", not_importable: ["Assets/Forest/Fern.mat"], outside: 1, complete: false },
+      },
+    };
   if (/^\/v1\/packages\/\d+\/extract$/.test(path)) return { status: 202, json: { job_id: "e1", kind: "unpack", state: "queued", progress: 0, summary: "Extract 1 entry" } };
   if (path === "/v1/jobs/s1") return { json: { job_id: "s1", kind: "sync", state: "done", progress: 1, summary: "Sync a pack", result: { entries: 3, added: 1, gone: 1 } } };
   if (/^\/v1\/packages\/\d+\/tree$/.test(path)) return { json: { folders: [{ path: "Models", name: "Models", depth: 1, direct: 2, recursive: 3, has_children: true }, { path: "Models/Rocks", name: "Rocks", depth: 2, direct: 1, recursive: 1, has_children: false }] }, gen };
@@ -439,7 +473,7 @@ describe("the app", () => {
     expect(net.to("/v1/export").map((s) => s.body)).toEqual([{ asset_ids: [1], dest_path: "D:/Exports/Forest", with_dependencies: true }]);
     expect(toasts()).toEqual(["Exporting Beaver_LowPoly to D:/Exports/Forest"]);
     // The job ends: its result is read and said — written, and the two kinds of skip apart.
-    server.jobs = { active: [], recent: [{ job_id: "x1", kind: "export", label: "Export 1 asset(s)", origin: "user", state: "done", done: 1, total: 1, cancellable: false, changed: 3, finished_at: Date.now() / 1000 }] };
+    server.jobs = { active: [], recent: [{ job_id: "x1", kind: "export", label: "Export 1 asset(s)", origin: "user", state: "done", done: 1, total: 1, cancellable: false, changed: 3, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }] };
     feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 9, config_gen: 0, origins: ["user"] });
     for (let i = 0; i < 4; i++) {
       await settle();
@@ -684,7 +718,8 @@ describe("Stats' Tag Graph (UI-SPEC §8.2)", () => {
       flushSync();
     }
     expect(net.to("/v1/library/tag-graph")).toHaveLength(1);
-    expect(document.querySelector("[data-graph-line]")?.textContent).toBe("2 tags · 1 link · 3 assets");
+    // Links as the prototype counts them: each asset's tags (3), and the dependency between the two assets (1).
+    expect(document.querySelector("[data-graph-line]")?.textContent).toBe("2 tags · 4 links · 3 assets");
     const stage = document.querySelector<HTMLElement>("[data-graph-stage]")!;
     stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
     flushSync();
@@ -695,6 +730,43 @@ describe("Stats' Tag Graph (UI-SPEC §8.2)", () => {
     }
     expect(document.querySelector('[data-screen="library"]')).not.toBeNull();
     expect(net.to("/v1/library/assets").some((r) => new URL(r.url, "http://x").searchParams.getAll("tags").includes("rock"))).toBe(true);
+  });
+
+  it("the assets are nodes too, named after the tags; one walked to and pressed opens the Library on it", async () => {
+    await ready();
+    [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent?.includes("Stats"))!.click();
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+    [...document.querySelectorAll<HTMLButtonElement>("[data-stats-view] button")].find((b) => b.textContent?.includes("Tag Graph"))!.click();
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+    const stage = document.querySelector<HTMLElement>("[data-graph-stage]")!;
+    expect([...stage.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual([
+      "subject:rock · 3 assets",
+      "free:moss · 1 asset",
+      "Rock_Mossy_03 · Model · 2 tags",
+      "Fern_Cluster_01 · Model · 1 tag",
+    ]);
+    expect(stage.getAttribute("aria-label")).toContain("Tag graph: 2 tags and 2 of 3 tagged assets");
+    expect(document.querySelector("[data-stats-graph]")!.textContent).toContain("dependency link");
+    for (let i = 0; i < 3; i++) stage.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    flushSync();
+    stage.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+    expect(document.querySelector('[data-screen="library"]')).not.toBeNull();
+    expect(net.to("/v1/library/assets").some((r) => new URL(r.url, "http://x").searchParams.get("text") === "Rock_Mossy_03")).toBe(true);
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+    expect(document.querySelector('[data-anchor="inspector.name"]')?.textContent).toContain("Rock_Mossy_03");
   });
 });
 
@@ -857,7 +929,7 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     expect(net.to("/v1/packages/1/sync")).toHaveLength(1);
     expect(toasts()).toContain("Re-reading Forest Pack — the tray shows how far it got");
     expect(net.to("/v1/jobs/s1")).toEqual([]); // not before the job is done
-    server.jobs = { active: [], recent: [{ job_id: "s1", kind: "sync", label: "Sync a pack", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000 }] };
+    server.jobs = { active: [], recent: [{ job_id: "s1", kind: "sync", label: "Sync a pack", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }] };
     feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 7, config_gen: 0, origins: ["user"] });
     await flush();
     await flush();
@@ -953,6 +1025,93 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     expect([...browser.querySelectorAll("[data-entry]")].map((e) => e.getAttribute("data-entry"))).toEqual(["g1", "g2", "g4"]);
   });
 
+  it("⇢ Add to project: its dependency count from the archive, disabled with the reason while no project is active, then a job followed to its typed result and the import's own end", async () => {
+    server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true } : p));
+    wire = { projects: [], batches: [], candidates: [] };
+    await ready();
+    nav("Unity Assets").click();
+    flushSync();
+    await flush();
+    document.querySelector<HTMLButtonElement>('button[aria-label="Open Forest Pack"]')!.click();
+    await flush();
+    const browser = document.querySelector<HTMLElement>('[data-pack-browser="1"]')!;
+    // The third column: a picture's size as the engine records it.
+    expect(browser.querySelector('[data-entry="g4"] [data-entry-third]')?.textContent).toBe("2048²");
+    expect(browser.querySelector('[data-entry="g2"] [data-entry-third]')).toBeNull();
+    [...browser.querySelectorAll<HTMLButtonElement>("[data-entry] button")].find((b) => b.textContent === "Fern_Cluster_01.fbx")!.click();
+    await flush();
+    expect(net.to("/v1/packages/1/entries/g2/dependencies")).toHaveLength(1);
+    const deps = browser.querySelector<HTMLElement>('[data-entry-deps="g2"]')!;
+    expect(deps.querySelector("strong")!.textContent).toBe("at least 2 dependencies");
+    expect(deps.textContent).toContain("there may be more than it found");
+    expect(deps.textContent).toContain("1 reference points outside this pack");
+    // No project: the button waits, and says why where it can be read.
+    const add = browser.querySelector<HTMLButtonElement>("[data-entry-add]")!;
+    expect(add.disabled).toBe(true);
+    expect(add.title).toContain("No Unity project is active");
+    expect(deps.querySelector("[data-entry-no-project]")).not.toBeNull();
+    // A project becomes active (the switcher, elsewhere): the button is offered.
+    wire.projects = [{ id: 1, name: "MyRPG", project_path: "D:/Unity/MyRPG", is_active: true, color: null, dest_subfolder: "Imported" }];
+    feed().emit("changed", { catalog_gen: ++server.gen, jobs_gen: 0, config_gen: 0, origins: ["user"] });
+    await flush();
+    expect(add.disabled).toBe(false);
+    expect(deps.textContent).toContain("into MyRPG");
+    add.click();
+    await flush();
+    expect(net.to("/v1/packages/1/entries/import").map((s) => s.body)).toEqual([{ guids: ["g2"], project_id: 1 }]);
+    expect(toasts()).toContain("Adding Fern_Cluster_01.fbx to MyRPG — what it needs is extracted from the archive first; the tray follows it");
+    expect(net.to("/v1/jobs/a1")).toEqual([]); // not before the job is done
+    // The person leaves the screen; the job ends: its typed result is said, not_importable named.
+    nav("Library").click();
+    flushSync();
+    await flush();
+    server.jobs = {
+      active: [{ job_id: "i9", kind: "import", label: "Import 2 assets into MyRPG", origin: "user", state: "queued", done: 0, total: 2, cancellable: true }],
+      recent: [{ job_id: "a1", kind: "add_to_project", label: "Add 1 entry to MyRPG", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }],
+    };
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 11, config_gen: 0, origins: ["user"] });
+    await flush();
+    await flush();
+    expect(net.to("/v1/jobs/a1")).toHaveLength(1);
+    expect(toasts()).toContain(
+      "Added Fern_Cluster_01.fbx to MyRPG: 2 assets queued for the Unity plugin · 2 extracted from the archive — not importable: Fern.mat · 1 reference outside the pack not brought · its references were read only up to the app's bounds",
+    );
+    // The import's own job (import_job_id) is followed too: when the plugin acks it, that is said.
+    server.jobs = { active: [], recent: [{ job_id: "i9", kind: "import", label: "Import 2 assets into MyRPG", origin: "user", state: "done", done: 2, total: 2, cancellable: false, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }] };
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 12, config_gen: 0, origins: ["user"] });
+    await flush();
+    await flush();
+    expect(toasts()).toContain("MyRPG took what Fern_Cluster_01.fbx brought — the Unity plugin acknowledged the import");
+  });
+
+  it("a sound entry is drawn as its waveform from the archive, its length beside its size", async () => {
+    const sound = { guid: "g6", pathname: "Assets/Forest/Birds.wav", size_bytes: 400000, extracted: false, media_type: "audio" } as unknown as (typeof ENTRIES)[number];
+    ENTRIES.splice(3, 0, sound); // in pathname order, after the folder's other entries
+    try {
+      server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true } : p));
+      await ready();
+      nav("Unity Assets").click();
+      flushSync();
+      await flush();
+      document.querySelector<HTMLButtonElement>('button[aria-label="Open Forest Pack"]')!.click();
+      await flush();
+      const browser = document.querySelector<HTMLElement>('[data-pack-browser="1"]')!;
+      [...browser.querySelectorAll<HTMLButtonElement>("[data-entry] button")].find((b) => b.textContent === "Birds.wav")!.click();
+      await flush();
+      expect(net.to("/v1/packages/1/entries/g6/waveform").map((r) => new URL(r.url, "http://x").searchParams.get("bars"))).toEqual(["24"]);
+      const preview = browser.querySelector<HTMLElement>('[data-entry-preview="g6"]')!;
+      expect(preview.querySelector('[data-entry-deps-count="0"]')?.textContent).toMatch(/^Adds this file into .+ — it needs nothing else from the archive\.$/);
+      expect(preview.querySelector("[data-entry-wave]")!.getAttribute("data-entry-wave")).toBe("24");
+      expect(preview.textContent).toContain("Sound · 391 KB · 0:03 · in the archive only");
+      // A picture asks for no waveform.
+      [...browser.querySelectorAll<HTMLButtonElement>("[data-entry] button")].find((b) => b.textContent === "Moss_Albedo.png")!.click();
+      await flush();
+      expect(net.to("/v1/packages/1/entries/g4/waveform")).toEqual([]);
+    } finally {
+      ENTRIES.splice(ENTRIES.indexOf(sound), 1);
+    }
+  });
+
   it("a ↻ Sync's result is still said after the person has left Unity Assets", async () => {
     server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true } : p));
     await ready();
@@ -965,7 +1124,7 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     flushSync();
     await flush();
     expect(document.querySelector('[data-screen="unity"]')).toBeNull();
-    server.jobs = { active: [], recent: [{ job_id: "s1", kind: "sync", label: "Sync a pack", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000 }] };
+    server.jobs = { active: [], recent: [{ job_id: "s1", kind: "sync", label: "Sync a pack", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }] };
     feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 9, config_gen: 0, origins: ["user"] });
     await flush();
     await flush();
