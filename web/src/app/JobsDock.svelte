@@ -22,17 +22,15 @@
   const writes = frameMutations(client);
 
   const jobs = useResource(cache, () => reads.jobs());
-  let since = $state(Date.now() / 1000);
-  /** What the last dismiss put away, by id: the engine's whole-second dates cannot tell (`unseen`). */
-  let dismissed = $state<ReadonlySet<string>>(new Set());
+  /** The window's moment, Unix milliseconds — what `finished_at_ms` is compared to (`unseen`). */
+  let since = $state(Date.now());
   let stopping = $state<string[]>([]);
 
   const active = $derived(jobs.data?.active ?? []);
-  const finished = $derived(jobs.data ? unseen(jobs.data, since, dismissed) : []);
+  const finished = $derived(jobs.data ? unseen(jobs.data, since) : []);
 
   function dismiss() {
-    dismissed = new Set(finished.map((j) => j.job_id));
-    since = Date.now() / 1000;
+    since = Date.now();
   }
 
   async function stop(job: JobRow) {

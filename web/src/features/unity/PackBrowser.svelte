@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { PackageRow, PackDirNode, PackEntries, PackEntry } from "../../api/generated";
-  import { Button, Checkbox, EmptyState, SectionHeading, Spinner, Text, TextLink, Thumb, TreeRow, TypeMark } from "../../ui";
+  import type { PackageRow, PackDirNode, PackEntries, PackEntry, PackEntryDependencies, Waveform as WaveAnswer } from "../../api/generated";
+  import { Button, Checkbox, EmptyState, SectionHeading, Spinner, Text, TextLink, Thumb, TreeRow, TypeMark, Waveform } from "../../ui";
+  import { formatBytes } from "../asset/present";
   import { plural, visibleFolders } from "../packages/packages";
-  import { entryGroups, entryKind, entryPlace, kindOf, packLine, pageLine, previewable, previousOffset } from "./unity";
+  import { audible, dependencyCount, entryGroups, entryKind, entryPlace, entryThird, kindOf, packLine, pageLine, previewable, previousOffset, type EntryRead } from "./unity";
 
   /**
    * The pack browser behind a Unity card's **Open →** (UI-SPEC §0.2, "browse/preview one package,
@@ -12,11 +13,15 @@
    *   **All entries** on top; a folder narrows the list to what is at or under it;
    * - the entries of that folder (`package_entries`, a page at a time — `offset` / `next_offset`),
    *   under their folders, each with a tick, its type's mark (`media_type`), whether its bytes are
-   *   already in the workspace, and its size; **Extract selected (N)** pulls the ticked ones
+   *   already in the workspace, its size, and its length or dimensions where the engine knows them
+   *   (PACK-DIRECTORY-NAV's third column); **Extract selected (N)** pulls the ticked ones
    *   (`extract_package_entries`, a job; the archive is only read) — ticks carry across folders
    *   and pages;
    * - the entry picked by its name: its picture before extraction where the engine draws one
-   *   (`package_entry_preview`, image and texture entries), else a line saying there is none yet.
+   *   (`package_entry_preview`, image and texture entries), a sound's waveform
+   *   (`package_entry_waveform`), else a line saying there is none yet; **▶ Extract this file**;
+   *   and **⇢ Add to project** with the count of what it needs from the archive
+   *   (`package_entry_dependencies`) — disabled, saying why, while no project is active.
    *
    * It holds the ticks, which folders are collapsed and which entry is shown; the lists are the
    * engine's and every press an intent.
@@ -30,6 +35,12 @@
     error = null,
     busy = false,
     previewOf,
+    project = null,
+    dependencies = null,
+    wave = null,
+    adding = false,
+    onshow,
+    onaddtoproject,
     onback,
     onsync,
     onlibrary,
@@ -51,6 +62,17 @@
     busy?: boolean;
     /** Where an entry's picture is before extraction; null when the engine draws none for it. */
     previewOf?: (entry: PackEntry) => string | null;
+    /** The active Unity project's name — where ⇢ Add to project imports; null while none is active. */
+    project?: string | null;
+    /** What the shown entry needs from the archive (`package_entry_dependencies`). */
+    dependencies?: EntryRead<PackEntryDependencies> | null;
+    /** The shown sound entry's waveform (`package_entry_waveform`). */
+    wave?: EntryRead<WaveAnswer> | null;
+    /** An ⇢ Add to project is being asked for: the button waits. */
+    adding?: boolean;
+    /** The entry the preview pane shows changed (null: it was closed) — the reads above follow it. */
+    onshow?: (entry: PackEntry | null) => void;
+    onaddtoproject?: (pack: PackageRow, entry: PackEntry) => void;
     onback?: () => void;
     onsync?: (pack: PackageRow) => void;
     onlibrary?: (pack: PackageRow) => void;
@@ -84,6 +106,11 @@
   // The entry shown, as the latest read of the page has it (a sync or an extraction changes it).
   const current = $derived(shownEntry ? (entries?.entries.find((e) => e.guid === shownEntry!.guid) ?? shownEntry) : null);
   const picture = $derived(current && previewable(current) ? (previewOf?.(current) ?? null) : null);
+  // The reads for the shown entry — only when they are its own (an answer for the entry before is not drawn).
+  const deps = $derived(current && dependencies?.guid === current.guid ? dependencies : null);
+  const sound = $derived(current && audible(current) && wave?.guid === current.guid ? wave : null);
+  const counted = $derived(deps?.data ? dependencyCount(deps.data) : null);
+  const noProject = "No Unity project is active — connect one from the project chip in the top bar to add files to it.";
 
   function tick(guid: string, on: boolean) {
     const next = new Set(ticked);
@@ -102,6 +129,7 @@
   function show(entry: PackEntry) {
     shownEntry = shownEntry?.guid === entry.guid ? null : entry;
     previewFailed = false;
+    onshow?.(shownEntry);
   }
 
   function extract(guids: string[]) {
@@ -111,9 +139,10 @@
     onextract?.(pack, guids);
   }
 
-  /** What the panel says where there is no picture. */
+  /** What the panel says where there is no picture (or no waveform yet). */
   function noPicture(entry: PackEntry): string {
     if (previewable(entry)) return previewFailed ? "The app could not draw this picture from the archive." : "Drawing it from the archive…";
+    if (audible(entry)) return sound?.error ? "The app could not draw this sound from the archive." : "Drawing its waveform from the archive…";
     if (entry.extracted) return "No preview here — it is extracted: Browse in Library shows it.";
     return "No preview before extraction for this kind of file yet — extract it and the Library shows it.";
   }
@@ -182,7 +211,8 @@
                 <TextLink tone={current?.guid === item.entry.guid ? "inherit" : "muted"} aria-pressed={current?.guid === item.entry.guid} onclick={() => show(item.entry)}>{item.name}</TextLink>
                 <span class="fill"></span>
                 {#if item.entry.extracted}<Text variant="note">extracted</Text>{/if}
-                <Text variant="count">{item.size}</Text>
+                <span class="size"><Text variant="count">{item.size}</Text></span>
+                <span class="third" data-entry-third={item.third || undefined}><Text variant="count">{item.third}</Text></span>
               </div>
             {/each}
           </div>
@@ -200,16 +230,43 @@
     {#if current}
       {@const place = entryPlace(current)}
       {@const mark = entryKind(current)}
+      {@const third = entryThird(current) || (sound?.data ? entryThird({ duration_ms: sound.data.duration_s * 1000 }) : "")}
       <aside class="preview" aria-label="Preview of {place.name}" data-entry-preview={current.guid}>
         <Thumb size="preview" src={picture && !previewFailed ? picture : null} tone={mark?.tone} onerrorcapture={() => (previewFailed = true)} data-entry-picture={picture && !previewFailed ? "" : undefined}>
-          {#if !picture || previewFailed}<Text variant="hint">{noPicture(current)}</Text>{/if}
+          {#if sound?.data}
+            <Waveform peaks={sound.data.peaks} data-entry-wave={sound.data.peaks.length} />
+          {:else if !picture || previewFailed}<Text variant="hint">{noPicture(current)}</Text>{/if}
         </Thumb>
         <SectionHeading text={place.name} />
         <Text variant="code">{place.folder}</Text>
-        <Text variant="note">{[mark?.label ?? "not catalogued", current.size_bytes == null ? null : entryGroups([current])[0].items[0].size, current.extracted ? "extracted" : "in the archive only"].filter(Boolean).join(" · ")}</Text>
+        <Text variant="note">{[mark?.label ?? "not catalogued", current.size_bytes == null ? null : formatBytes(current.size_bytes), third || null, current.extracted ? "extracted" : "in the archive only"].filter(Boolean).join(" · ")}</Text>
         {#if !current.extracted}
           <Button variant="success-line" size="sm" disabled={busy} onclick={() => extract([current.guid])}>▶ Extract this file</Button>
         {/if}
+        <Button
+          variant="success"
+          size="block-sm"
+          disabled={!project || adding}
+          title={project ? `Import this file and what it needs from the archive into ${project}` : noProject}
+          onclick={() => onaddtoproject?.(pack, current)}
+          data-entry-add
+        >
+          ⇢ Add to project
+        </Button>
+        <div class="deps" data-entry-deps={current.guid}>
+          {#if deps?.error}
+            <span>What it needs from the archive could not be read: {deps.error}</span>
+          {:else if counted?.none}
+            <span data-entry-deps-count="0">Adds this file into {project ?? "the active Unity project"} — it needs nothing else from the archive.</span>
+            {#each counted.notes as note (note)}<span class="caveat">{note}</span>{/each}
+          {:else if counted}
+            <span data-entry-deps-count={deps?.data?.entries.length}>Adds this file plus its <strong>{counted.count}</strong> (materials, textures, referenced meshes) into {project ?? "the active Unity project"} — resolved from the package's own dependency graph, so the rest of the archive stays put.</span>
+            {#each counted.notes as note (note)}<span class="caveat">{note}</span>{/each}
+          {:else}
+            <span>Reading what it needs from the archive…</span>
+          {/if}
+          {#if !project}<span class="caveat" data-entry-no-project>{noProject}</span>{/if}
+        </div>
       </aside>
     {/if}
   </div>
@@ -299,6 +356,21 @@
     flex: 1;
   }
 
+  /* PACK-DIRECTORY-NAV §6's Size and third columns: right-aligned, so the figures line up. */
+  .size,
+  .third {
+    flex: none;
+    text-align: right;
+  }
+
+  .size {
+    width: var(--pack-size-w);
+  }
+
+  .third {
+    width: var(--pack-third-w);
+  }
+
   .pager {
     display: flex;
     align-items: center;
@@ -319,5 +391,26 @@
     display: flex;
     justify-content: center;
     padding: var(--space-24);
+  }
+
+  /* The prototype's note under ⇢ Add to project: a recessed box, 11 px, the count in bright bold. */
+  .deps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    padding: var(--space-10) var(--space-13);
+    background: var(--ls-pane);
+    border: 1px solid var(--ls-border);
+    border-radius: var(--r-8);
+    font-size: var(--fs-11);
+    color: var(--ls-text-dim);
+  }
+
+  .deps strong {
+    color: var(--ls-text);
+  }
+
+  .caveat {
+    color: var(--ls-warning);
   }
 </style>

@@ -640,16 +640,22 @@ list is a page at a time — **← Prev · `1–500 of N` · Next →**, Next as
 an image or texture entry is drawn from the archive before extraction (`package_entry_preview`),
 anything else says there is no preview before extraction yet, and **▶ Extract this file** pulls
 that one entry. Leaving the screen before a ↻ Sync ends does not lose its toast: the app, not
-the screen, follows the job. Not built (DEVIATIONS, `unity`): a preview of a model, sound, prefab
-or script inside the archive and **⇢ Add to project** from the pane. *(Engine, 2026-11-22, plan
-[P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md).)* The engine now answers a
-sound entry's waveform before extraction (`package_entry_waveform`), an entry's dependencies within
-the pack — the count beside ⇢ Add to project — (`package_entry_dependencies`), ⇢ Add to project
-itself, which extracts the entry with that closure and imports it as any import is
-(`import_package_entries`), and an entry's recorded size and length (`PackEntry.width_px`,
-`height_px`, `duration_ms`); the pane does not draw them yet. A model, prefab or script still has
-no preview before extraction, and a prefab, a script or an animator is not imported itself — the
-assets it uses are.
+the screen, follows the job. *(2026-11-22, plan [P7 Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md),
+on [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md).)* Each listed entry ends with
+its size and a third column — a sound's length or a picture's size (`2:41`, `2048²`), as its asset
+records them (`PackEntry.duration_ms`, `width_px`, `height_px`; empty where nothing has measured
+it). A sound entry is previewed as its waveform before extraction (`package_entry_waveform`); it is
+not played from the archive. Under **▶ Extract this file**, **⇢ Add to project** — the entry with
+what it needs from the same archive (`package_entry_dependencies`: "Adds this file plus its **N
+dependencies** … into <project>", "at least N" with a warning when the walk stopped at its bounds,
+and a warning for references that leave the pack) — is `import_package_entries` into the active
+project: a job that extracts what is not in the workspace yet and hands the assets to the ordinary
+import; the app follows it, and once it is done a toast says what was queued for the Unity plugin,
+what the project already had, what was extracted, and — as a warning — what the import cannot carry
+(`not_importable`, by name: a prefab, a script, an animator — the assets it uses are imported); the
+import's own job (`import_job_id`) is followed to its end too. While no project is active the
+button is disabled and the reason is written under it. Not built (DEVIATIONS, `unity`): a preview
+of a model, prefab or script inside the archive — the engine draws none before extraction.
 
 ---
 
@@ -778,11 +784,16 @@ glow and label), an edge per pair of tags on one asset (`links`), scroll and the
 0.4×–3×, a node dragged is held while the rest settles, a tag pressed opens the **Library filtered
 to that tag**; the head's line is `N tags · N links · N assets`, the footnote `unidentified`. At
 most the 160 most used tags are drawn. Keyboard: the canvas is one tab stop (a listbox naming
-every tag); arrow keys walk the tags, Enter searches the one walked to, + − 0 zoom. **Not drawn**
-(DEVIATIONS, `stats`): the asset nodes, their asset↔tag edges and the dashed dependency links.
-Since [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md) `tag_graph` answers them —
-`assets`, each with its `media_type` and the tags it carries, at most 400 — so drawing them is a
-web slice.
+every tag); arrow keys walk the tags, Enter searches the one walked to, + − 0 zoom.
+*(2026-11-22, plan [P7 Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md), on
+[P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md).)* The asset nodes are drawn from
+`tag_graph`'s `assets` (each with its `media_type` and tags; at most 400, those carrying the most
+tags): a small node in its type's colour, a slate edge to each of its tags that is drawn, its name
+while hovered; the dependencies between two drawn assets (`dependency_edges`) are dashed arcane
+edges; there are no tag-pair edges then. The head's links count the asset↔tag edges and those
+dependencies. An asset pressed — or walked to (the arrow keys walk the tags, then the assets) and
+Enter — opens the **Library on it, selected**. An asset none of whose tags is drawn is left out, and
+the canvas's label says how many of how many (DEVIATIONS, `stats`).
 
 ---
 

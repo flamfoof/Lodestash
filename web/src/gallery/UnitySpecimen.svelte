@@ -28,7 +28,7 @@
     { guid: "0a1b", pathname: "Assets/PolygonCity/Models/Buildings/SM_Bld_Tavern_01.fbx", size_bytes: 2_411_724, extracted: true, asset_id: 5, media_type: "model_3d" },
     { guid: "0a1c", pathname: "Assets/PolygonCity/Models/Buildings/SM_Bld_Shop_02.fbx", size_bytes: 1_843_200, extracted: false, media_type: "model_3d" },
     { guid: "0a1e", pathname: "Assets/PolygonCity/Scripts/DoorOpener.cs", size_bytes: 2_048, extracted: false, media_type: null },
-    { guid: "0a1d", pathname: "Assets/PolygonCity/Textures/PolygonCity_Texture_01.png", size_bytes: 4_194_304, extracted: false, media_type: "texture" },
+    { guid: "0a1d", pathname: "Assets/PolygonCity/Textures/PolygonCity_Texture_01.png", size_bytes: 4_194_304, extracted: false, media_type: "texture", width_px: 2048, height_px: 2048 },
   ];
   const folders: PackDirNode[] = [
     { path: "Assets", name: "Assets", depth: 1, direct: 0, recursive: 4, has_children: true },
@@ -38,6 +38,11 @@
     { path: "Assets/PolygonCity/Scripts", name: "Scripts", depth: 3, direct: 1, recursive: 1, has_children: false },
     { path: "Assets/PolygonCity/Textures", name: "Textures", depth: 3, direct: 1, recursive: 1, has_children: false },
   ];
+  /** The entry shown in the preview pane: a model reaches the pack's texture, and one reference leaves the pack. */
+  let shown = $state<PackEntry | null>(null);
+  const dependencies = $derived(
+    shown ? { guid: shown.guid, data: { package_id: 0, guid: shown.guid, entries: shown.media_type === "model_3d" ? [entries[3]] : [], outside: shown.media_type === "model_3d" ? 1 : 0, complete: true }, error: null } : null,
+  );
   const listed = $derived(folder === null ? entries : entries.filter((e) => e.pathname?.startsWith(`${folder}/`)));
 </script>
 
@@ -49,10 +54,12 @@
     {discovered}
     onadd={() => (discovered = { folder: "D:/Packs", found })}
     browsing={open
-      ? { pack: open, tree: { total: entries.length, folders }, entries: { package_id: open.id, total: listed.length, entries: listed, next_offset: null }, folder, offset: 0, error: null, busy: false }
+      ? { pack: open, tree: { total: entries.length, folders }, entries: { package_id: open.id, total: listed.length, entries: listed, next_offset: null }, folder, offset: 0, error: null, busy: false, project: "MyRPG", dependencies }
       : null}
     previewOf={() => null}
     onfolder={(f) => (folder = f)}
+    onshowentry={(entry) => (shown = entry)}
+    onaddtoproject={(_pack, entry) => (said = `Add to project · ${entry.pathname?.split("/").pop()}`)}
     onopen={(pack) => {
       open = pack;
       folder = null;

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import type { CacheCandidate, DiscoveredPackage, PackageRow, PackDirNode, PackEntries, PackEntry, SourceRow } from "../api/generated";
+  import type { CacheCandidate, DiscoveredPackage, PackageRow, PackDirNode, PackEntries, PackEntry, PackEntryDependencies, SourceRow, Waveform } from "../api/generated";
   import { plural } from "../features/packages/packages";
   import ImportPacks from "../features/unity/ImportPacks.svelte";
   import PackBrowser from "../features/unity/PackBrowser.svelte";
-  import { stateLine, unityCards } from "../features/unity/unity";
+  import { stateLine, unityCards, type EntryRead } from "../features/unity/unity";
   import { Button, EmptyState, ScreenHead, SectionCard, SettingRow, SourceCard, Spinner, Text } from "../ui";
 
   /**
@@ -39,6 +39,8 @@
     onfolder,
     onpage,
     previewOf,
+    onshowentry,
+    onaddtoproject,
     onsync,
     onsynccache,
     onusecache,
@@ -59,7 +61,22 @@
     /** What a discovery found, for the dialog; null while there is nothing to choose from. */
     discovered?: { folder: string; found: readonly DiscoveredPackage[] } | null;
     /** The pack open in the browser (**Open →**) with its entries; null shows the cards. */
-    browsing?: { pack: PackageRow; tree: { total: number; folders: readonly PackDirNode[] } | null; entries: PackEntries | null; folder: string | null; offset: number; error: string | null; busy: boolean } | null;
+    browsing?: {
+      pack: PackageRow;
+      tree: { total: number; folders: readonly PackDirNode[] } | null;
+      entries: PackEntries | null;
+      folder: string | null;
+      offset: number;
+      error: string | null;
+      busy: boolean;
+      /** The active project's name (⇢ Add to project's destination); null while none is active. */
+      project?: string | null;
+      /** The shown entry's dependencies and, for a sound, its waveform — read by the app. */
+      dependencies?: EntryRead<PackEntryDependencies> | null;
+      wave?: EntryRead<Waveform> | null;
+      /** An ⇢ Add to project is being asked for. */
+      adding?: boolean;
+    } | null;
     onadd?: () => void;
     /** **Open →**: the pack's browser. */
     onopen?: (pack: PackageRow) => void;
@@ -74,6 +91,10 @@
     onpage?: (offset: number) => void;
     /** Where an entry's picture is before extraction (`package_entry_preview`); null where there is none. */
     previewOf?: (entry: PackEntry) => string | null;
+    /** The browser's preview pane shows this entry now (null: closed). */
+    onshowentry?: (entry: PackEntry | null) => void;
+    /** The browser's **⇢ Add to project**: that entry, with what it needs from the archive. */
+    onaddtoproject?: (pack: PackageRow, entry: PackEntry) => void;
     onsync?: (pack: PackageRow) => void;
     onsynccache?: () => void;
     onusecache?: (candidate: CacheCandidate) => void;
@@ -109,6 +130,12 @@
         {previewOf}
         error={browsing.error}
         busy={browsing.busy}
+        project={browsing.project ?? null}
+        dependencies={browsing.dependencies ?? null}
+        wave={browsing.wave ?? null}
+        adding={browsing.adding ?? false}
+        onshow={(entry) => onshowentry?.(entry)}
+        onaddtoproject={(pack, entry) => onaddtoproject?.(pack, entry)}
         onback={() => onclosepack?.()}
         onsync={(pack) => onsync?.(pack)}
         onlibrary={(pack) => onlibrary?.(pack)}

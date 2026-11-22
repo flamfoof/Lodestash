@@ -1,13 +1,13 @@
 <script lang="ts">
   import { ApiError } from "../api/client";
-  import type { CacheCandidate, DiscoveredPackage, PackageRow } from "../api/generated";
+  import type { CacheCandidate, DiscoveredPackage, PackageRow, PackEntry } from "../api/generated";
   import { media } from "../api/media";
   import { frameResources, jobResult } from "../data/frame";
   import { opMutation } from "../data/mutations";
   import { useResource } from "../data/query.svelte";
   import { opResource } from "../data/resources";
   import { plural } from "../features/packages/packages";
-  import { cacheSources, ENTRY_PAGE, syncLine } from "../features/unity/unity";
+  import { addedLine, audible, cacheSources, entryPlace, ENTRY_PAGE, syncLine } from "../features/unity/unity";
   import UnityScreen from "../screens/UnityScreen.svelte";
   import type { Services } from "./services.svelte";
 
@@ -29,6 +29,29 @@
   }
 
   /**
+   * What a finished ⇢ Add to project did (`EntriesImported`, its typed result), as a toast; and,
+   * when it handed assets to the import, that import's own end (`import_job_id`, done when the
+   * Unity plugin acks) — followed by the app too, so neither is lost by leaving the screen.
+   */
+  async function sayAdded(services: Services, job_id: string, name: string, project: string) {
+    try {
+      const result = await jobResult(services.client, "import_package_entries", job_id, new AbortController().signal);
+      if (!result) return;
+      const said = addedLine(name, project, result);
+      services.toasts.show(said.line, { tone: said.tone });
+      const imported = result.import_job_id;
+      if (!imported) return;
+      services.follows.follow(imported, (job) => {
+        if (job.state === "error") services.toasts.show(`The import into ${project} failed: ${job.error ?? "the app did not say why"}`, { tone: "danger" });
+        else if (job.state === "done") services.toasts.show(`${project} took what ${name} brought — the Unity plugin acknowledged the import`, { tone: "success" });
+      });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      services.report(e);
+    }
+  }
+
+  /**
    * Unity Assets on the engine (UI-SPEC §19): the cards are `package_overview`'s pinned rows; the
    * caches are `unity_cache_candidates`, the cache libraries `list_sources`. **＋ Add Unity
    * packages…** asks the app for a folder (`pick_folder`), looks in it (`discover_packages`, a job
@@ -36,7 +59,10 @@
    * the person to tick; **Add** is `import_packages`. **Use as a library** is `add_source` (a job),
    * **↻ Sync cache** `sync_unity_cache` (a job), **Check again** `refresh_source_health`.
    * **Open →** opens the pack's browser here: `package_entries`, and **Extract selected** is
-   * `extract_package_entries` (a job); its **Browse in Library →** is `onopen`.
+   * `extract_package_entries` (a job); its **Browse in Library →** is `onopen`. The entry shown
+   * in its preview pane reads `package_entry_dependencies` (⇢ Add to project's count) and, for a
+   * sound, `package_entry_waveform`; **⇢ Add to project** is `import_package_entries` into the
+   * active project (`list_projects`), a job the app follows to its typed result.
    */
   let { services, onopen }: { services: Services; onopen: (pack: PackageRow) => void } = $props();
 
@@ -51,6 +77,7 @@
     refresh: opMutation(client, "refresh_source_health", catalog),
     syncPack: opMutation(client, "sync_package", ["jobs", "catalog"]),
     extractEntries: opMutation(client, "extract_package_entries", ["jobs", "catalog"]),
+    addEntries: opMutation(client, "import_package_entries", ["jobs", "catalog"]),
   };
 
   /**
@@ -68,11 +95,26 @@
     openId === null ? null : opResource(client, "package_entries", { package_id: openId, folder, offset, limit: ENTRY_PAGE }, catalog),
   );
   let extracting = $state(false);
+  /** A sound entry's waveform in the 300 px preview pane: the bars that fit it (8 px and a 3 px gap each). */
+  const WAVE_BARS = 24;
+  let adding = $state(false);
+  /** The entry the browser's preview pane shows: what it needs from the archive, and a sound's waveform, are read for it. */
+  let shown = $state<PackEntry | null>(null);
+  const deps = useResource(cache, () =>
+    openId === null || shown === null ? null : opResource(client, "package_entry_dependencies", { package_id: openId, guid: shown.guid }, catalog),
+  );
+  const wave = useResource(cache, () =>
+    openId === null || shown === null || !audible(shown) ? null : opResource(client, "package_entry_waveform", { package_id: openId, guid: shown.guid, bars: WAVE_BARS }, catalog),
+  );
+  /** ⇢ Add to project's destination: the active project (`list_projects`). */
+  const projects = useResource(cache, () => frameResources(client).projects());
+  const activeProject = $derived(projects.data?.projects.find((p) => p.is_active) ?? null);
 
   function browse(pack: PackageRow | null) {
     openId = pack?.id ?? null;
     folder = null;
     offset = 0;
+    shown = null;
   }
 
   const overview = useResource(cache, () => opResource(client, "package_overview", {}, catalog));
@@ -184,6 +226,30 @@
     });
   }
 
+  /**
+   * ⇢ Add to project: `import_package_entries` — the entry with what it needs from the archive,
+   * extracted where it is not yet and handed to the import of the active project. A job the tray
+   * follows; its result is said by the app's follow (`sayAdded`), even after this screen is left.
+   */
+  async function addToProject(pack: PackageRow, entry: PackEntry) {
+    const project = activeProject;
+    if (!project) return; // the button is disabled, saying why
+    adding = true;
+    try {
+      const done = await attempt(() => mutations.run(writes.addEntries, { package_id: pack.id, guids: [entry.guid], project_id: project.id }));
+      if (!done) return;
+      const name = entryPlace(entry).name;
+      toasts.show(`Adding ${name} to ${project.name} — what it needs is extracted from the archive first; the tray follows it`);
+      follows.follow(done.data.job_id, (job) => {
+        if (job.state === "error") toasts.show(`Adding ${name} to ${project.name} failed: ${job.error ?? "the app did not say why"}`, { tone: "danger" });
+        else if (job.state === "cancelled") toasts.show(`Adding ${name} to ${project.name} was stopped`, { tone: "muted" });
+        else if (job.state === "done") void sayAdded(services, job.job_id, name, project.name);
+      });
+    } finally {
+      adding = false;
+    }
+  }
+
   /** Extract selected: only those entries into the workspace — a job in the same queue as a whole-pack unpack. */
   async function extractEntries(pack: PackageRow, guids: string[]) {
     if (guids.length === 0) return;
@@ -216,9 +282,15 @@
         offset,
         error: entries.data === undefined ? (entries.error?.message ?? null) : null,
         busy: extracting,
+        project: activeProject?.name ?? null,
+        dependencies: shown ? { guid: shown.guid, data: deps.data ?? null, error: deps.data === undefined ? (deps.error?.message ?? null) : null } : null,
+        wave: shown ? { guid: shown.guid, data: wave.data ?? null, error: wave.data === undefined ? (wave.error?.message ?? null) : null } : null,
+        adding,
       }
     : null}
   previewOf={(entry) => (browsingPack ? media.entryPreview(browsingPack.id, entry.guid) : null)}
+  onshowentry={(entry) => (shown = entry)}
+  onaddtoproject={(pack, entry) => void addToProject(pack, entry)}
   onopen={(pack) => browse(pack)}
   onclosepack={() => browse(null)}
   onlibrary={(pack) => onopen(pack)}

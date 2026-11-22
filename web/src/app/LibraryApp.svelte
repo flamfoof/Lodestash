@@ -139,6 +139,20 @@
     else if (page.data && page.data.assets.length === 0 && at.index > 0) paging = prevPage(at);
   });
 
+  /**
+   * An asset another screen opened the Library on (Stats' heaviest asset, a Tag Graph asset, a
+   * pack's heaviest): selected once the answer to the question that names it is here. Selected at
+   * once, it would be pruned by the result still shown in the meantime — the answer to the last
+   * question, which need not hold it (found by the app gate: a Tag Graph asset opened after a tag).
+   */
+  let leadWhenShown = $state<number | null>(null);
+  $effect(() => {
+    const id = leadWhenShown;
+    if (id === null || !page.data) return;
+    leadWhenShown = null;
+    if (page.data.assets.some((a) => a.id === id)) selection.moveTo(id);
+  });
+
   const detail = useResource(cache, () => (selection.lead === null ? null : reads.detail(selection.lead)));
   /** The inspector describes the lead — and only once its own detail has answered. */
   const inspected = $derived(detail.data && detail.data.id === selection.lead ? detail.data : null);
@@ -561,7 +575,7 @@
         clearFilters();
         query = asset.name;
         navigate("library");
-        selection.moveTo(asset.id);
+        leadWhenShown = asset.id;
       }}
     />
   {:else if route === "packages"}
@@ -586,7 +600,7 @@
         pack = { id: p.id, name: p.name };
         query = asset.name;
         navigate("library");
-        selection.moveTo(asset.id);
+        leadWhenShown = asset.id;
       }}
       onunity={() => navigate("unity")}
     />

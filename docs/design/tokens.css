@@ -376,6 +376,8 @@
   --source-card-min: 310px; /* an archive card's minimum width in its grid (Unity Assets) */
   --pack-rail-w: 290px; /* the pack browser's folder rail (the prototype's Unity browse view) */
   --pack-preview-w: 300px; /* the pack browser's entry preview (app-drawn: the prototype's pane fills the rest) */
+  --pack-size-w: 92px; /* the pack browser's Size column (PACK-DIRECTORY-NAV §6) */
+  --pack-third-w: 64px; /* its third column, `2048×2048` or `12:41` in 11 px mono (the design's 128 px also holds folder rows' counts, which this list does not draw) */
   --graph-zoom-w: 38px; /* the Tag Graph zoom widget's percentage (Stats) */
   --trait-name-w: 246px; /* the new-trait field: 220 px of text inside its padding and edge (Traits) */
   --trait-card-min: 300px; /* a trait card's minimum width in its grid */

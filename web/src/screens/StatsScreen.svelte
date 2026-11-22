@@ -18,8 +18,8 @@
    * heaviest asset opens it there, an insight goes where it says.
    *
    * The head's toggle switches to the Tag Graph (§8.2, `features/stats/TagGraph`): `tag_graph`'s
-   * tags on a force-directed canvas, the head then saying `tags · links · assets`; a tag pressed is
-   * `ontag`.
+   * tags and assets on a force-directed canvas, the head then saying `tags · links · assets`; a tag
+   * pressed is `ontag`, an asset `onasset` (as a heaviest asset is).
    */
   let {
     overview,
@@ -42,8 +42,8 @@
     failure?: string | null;
     /** A pack's line was pressed. */
     onpack?: (pack: PackRow) => void;
-    /** A heaviest asset was pressed. */
-    onasset?: (asset: AssetSummary) => void;
+    /** A heaviest asset, or an asset in the Tag Graph, was pressed: the Library on it. */
+    onasset?: (asset: Pick<AssetSummary, "id" | "name">) => void;
     oninsight?: (key: Insight["key"]) => void;
     onretry?: () => void;
     /** Which of the two views is shown. */
@@ -80,7 +80,7 @@
   </ScreenHead>
   {#if view === "graph"}
     <div class="graph" data-stats-graph>
-      <TagGraph {graph} failure={graphFailure} onretry={onretrygraph} {ontag} />
+      <TagGraph {graph} failure={graphFailure} onretry={onretrygraph} {ontag} {onasset} />
     </div>
   {:else}
   <div class="body" data-anchor="stats.body">

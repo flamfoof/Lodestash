@@ -24,7 +24,7 @@
 
 ## 2. What exists
 
-All of it on branch `rewrite/v2`, **not merged to `main` and never pushed** (owner decision,
+All of it on branch `rewrite/v2`, **not merged to `main`**, and pushed only when the owner asks (`origin/rewrite/v2` is far behind; owner decision,
 2026-11-16). Work branches off `rewrite/v2` and merges back locally.
 
 - **Two deliverables.** `lodestash-desktop` — the app: a thin Tauri 2 window onto the engine's own
@@ -93,11 +93,14 @@ confirm its claim against the code (CLAUDE.md rule 9).
   profile override by `rewrite/v2` 494027b, the rest by
   [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md) (branch `v2/p7-api-gaps-4`:
   ⇢ Add to project with an entry's dependencies, a sound entry's waveform, entry sizes and lengths,
-  the Tag Graph's asset nodes, job times to the millisecond); its *What the web can use now* is the
-  next web slice's list.
+  the Tag Graph's asset nodes, job times to the millisecond), all of it drawn by
+  [Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md) (branch `v2/p7-screens-f`). What the
+  engine still owes the pack browser and the Tag Graph is Screens F's *API gaps* (previews of a
+  model, prefab or script inside the archive; a sound entry's audio; sizes of entries no appraisal
+  has measured).
 - **P8:** MCP streamable HTTP, the `bones` and `color_space` facets
   ([P8 plan](superpowers/plans/2026-11-19-v2-p8-integrity.md), "What is left of P8"). The read
-  model is SQL and the snapshot is gone (branch `v2/p8-read-model-2`, not merged); its plan's
+  model is SQL and the snapshot is gone (merged into `rewrite/v2` at 8b2833f); its plan's
   step 8 — a stored name key (M39) — is not built, and a page costs its size only if its total
   may be approximate ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md),
   *As built, steps 5–8*).
