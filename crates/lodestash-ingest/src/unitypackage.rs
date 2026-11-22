@@ -817,10 +817,30 @@ fn extract_at_offsets_from<R: Read>(
     let mut extracted = Vec::with_capacity(wanted.len());
     let walk: io::Result<()> = (|| {
         for w in wanted {
-            if w.offset < pos {
+            if w.offset < pos.saturating_add(512) {
+                if w.offset < 512 {
+                    return Err(source_changed(&format!(
+                        "offset {} of {} leaves no room for a tar header",
+                        w.offset, w.guid
+                    )));
+                }
                 continue; // overlapping/duplicate locator — already consumed
             }
-            io::copy(&mut (&mut gz).take(w.offset - pos), &mut io::sink())?;
+            // The archive's own header must confirm the locator, as `read_entry_payload` checks
+            // it: a pack re-exported in place shifts every offset, and the bytes now at a stale
+            // one are some other entry's — placed under this one's name without this check.
+            io::copy(&mut (&mut gz).take(w.offset - 512 - pos), &mut io::sink())?;
+            let mut block = [0u8; 512];
+            gz.read_exact(&mut block).map_err(|e| {
+                if is_cancel(&e) {
+                    e
+                } else {
+                    source_changed("the archive ends before a catalogued entry")
+                }
+            })?;
+            if let Err(why) = header_confirms(&block, &w.guid, w.size) {
+                return Err(source_changed(&why));
+            }
             pos = w.offset;
             let tmp_path = tmp_dir.join(&w.guid);
             let (hash, size) = {
@@ -912,6 +932,37 @@ impl std::fmt::Display for PayloadError {
     }
 }
 
+/// Does the 512-byte tar header `block` — the one right before a catalogued payload — name
+/// `<guid>/asset` and carry exactly `size` bytes? `Err` says what it holds instead.
+fn header_confirms(block: &[u8; 512], guid: &str, size: u64) -> Result<(), String> {
+    let header = tar::Header::from_byte_slice(block);
+    let expected = format!("{guid}/asset");
+    let named = header
+        .path()
+        .map(|p| p.to_string_lossy().trim_start_matches("./").to_string())
+        .unwrap_or_default();
+    if named != expected {
+        return Err(format!(
+            "the entry at that offset is {named:?}, not {expected:?}"
+        ));
+    }
+    match header.entry_size() {
+        Ok(n) if n == size => Ok(()),
+        other => Err(format!(
+            "the entry holds {other:?} bytes, the catalog says {size}"
+        )),
+    }
+}
+
+/// An extraction's refusal of a locator the archive no longer confirms, in
+/// [`PayloadError::SourceChanged`]'s words — `InvalidData`, and never a cancel.
+fn source_changed(why: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("the package changed since it was scanned ({why}) — Sync the pack"),
+    )
+}
+
 /// Pull one entry's payload, **verified against the archive's own tar header** (ENGINE-API §8.2).
 ///
 /// [`read_payload_at`] trusts the catalogued offset: if the archive was replaced since the scan, the
@@ -950,25 +1001,7 @@ pub fn read_entry_payload(
             "the archive ends before the catalogued entry".into(),
         ));
     }
-    let header = tar::Header::from_byte_slice(&block);
-    let expected = format!("{guid}/asset");
-    let named = header
-        .path()
-        .map(|p| p.to_string_lossy().trim_start_matches("./").to_string())
-        .unwrap_or_default();
-    if named != expected {
-        return Err(PayloadError::SourceChanged(format!(
-            "the entry at that offset is {named:?}, not {expected:?}"
-        )));
-    }
-    match header.entry_size() {
-        Ok(n) if n == size => {}
-        other => {
-            return Err(PayloadError::SourceChanged(format!(
-                "the entry holds {other:?} bytes, the catalog says {size}"
-            )))
-        }
-    }
+    header_confirms(&block, guid, size).map_err(PayloadError::SourceChanged)?;
     let mut buf = Vec::with_capacity((size as usize).min(PULL_CAP_HINT));
     let n = (&mut gz).take(size).read_to_end(&mut buf).map_err(|e| {
         PayloadError::SourceChanged(format!("the payload does not decompress: {e}"))
@@ -1659,6 +1692,67 @@ mod tests {
             }],
         );
         assert!(bad.is_err());
+    }
+
+    /// A pack re-exported in place shifts its offsets: an extraction by the old locators must not
+    /// place the bytes now there (another entry's) under this entry's name. The tar header before
+    /// each payload is checked, as `read_entry_payload` checks it, and the extraction fails as
+    /// source-changed — nothing placed for that entry.
+    #[test]
+    fn surgical_extraction_refuses_a_locator_the_archive_no_longer_confirms() {
+        const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        const C: &str = "cccccccccccccccccccccccccccccccc";
+        let dir = tempfile::tempdir().unwrap();
+        let pkg = dir.path().join("p.unitypackage");
+        let (a, b) = (b"A-bytes".repeat(100), b"B-bytes".repeat(100));
+        write_package(
+            &pkg,
+            &[
+                (A, "Assets/A.bin", a.as_slice()),
+                (C, "Assets/C.bin", b.as_slice()),
+            ],
+        )
+        .unwrap();
+        let old = read_manifest(&pkg).unwrap();
+        let locator = |e: &PackageEntry| EntryLocator {
+            guid: e.guid.clone(),
+            pathname: e.pathname.clone(),
+            offset: e.asset_offset.unwrap(),
+            size: e.asset_size.unwrap(),
+        };
+        // The same pack re-exported: B lands where A was, A and C move on.
+        std::fs::remove_file(&pkg).unwrap();
+        write_package(
+            &pkg,
+            &[
+                (B, "Assets/B.bin", b.as_slice()),
+                (A, "Assets/A.bin", a.as_slice()),
+                (C, "Assets/C.bin", b.as_slice()),
+            ],
+        )
+        .unwrap();
+        let ws = dir.path().join("ws");
+        let stale = extract_at_offsets(&pkg, &ws, vec![locator(&old[0])])
+            .expect_err("a stale locator is refused");
+        assert!(stale.to_string().contains("Sync the pack"), "{stale}");
+        let progress =
+            extract_at_offsets_with_progress(&pkg, &ws, vec![locator(&old[0])], &|_, _| true)
+                .expect_err("and with progress too");
+        assert_eq!(progress.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            !ws.exists()
+                || walkdir::WalkDir::new(&ws)
+                    .into_iter()
+                    .flatten()
+                    .all(|e| e.file_type().is_dir()),
+            "nothing placed"
+        );
+        // The fresh locators extract the right bytes.
+        let fresh = read_manifest(&pkg).unwrap();
+        let a_now = fresh.iter().find(|e| e.guid == A).unwrap();
+        let placed = extract_at_offsets(&pkg, &ws, vec![locator(a_now)]).unwrap();
+        assert_eq!(std::fs::read(&placed[0].workspace_path).unwrap(), a);
     }
 
     #[test]

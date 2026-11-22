@@ -82,10 +82,15 @@ pub fn material_texture_bindings(yaml: &str) -> Vec<(String, String)> {
 /// [`material_texture_bindings`], applied to every key.
 pub fn referenced_guids(text: &str) -> Vec<String> {
     let mut out = Vec::new();
+    // A set beside the list: a crafted text of many distinct GUIDs made `Vec::contains`
+    // quadratic. The list keeps the order they were first met in.
+    let mut seen = std::collections::HashSet::new();
     let mut rest = text;
     while let Some(at) = rest.find("guid:") {
         if let Some(guid) = guid_in(&rest[at..]) {
-            push_unique(&mut out, guid);
+            if seen.insert(guid.clone()) {
+                out.push(guid);
+            }
         }
         rest = &rest[at + "guid:".len()..];
     }
@@ -847,6 +852,24 @@ SkinnedMeshRenderer:
     /// Every reference a dependency walk follows: inline mappings wrapped onto two lines, a
     /// `.meta`'s own line and its `externalObjects` remaps — the built-in resources dropped,
     /// each GUID once.
+    #[test]
+    fn referenced_guids_is_linear_in_distinct_references() {
+        // A crafted text of 40 000 distinct GUIDs (2 MB — under the walk's 4 MiB text cap): with a
+        // list scan per reference this was ~8·10⁸ comparisons; with a set it is milliseconds.
+        let text: String = (1..=40_000u32)
+            .map(|i| format!("- {{fileID: 1, guid: {i:032x}, type: 2}}\n"))
+            .collect();
+        let started = std::time::Instant::now();
+        let found = referenced_guids(&text);
+        assert_eq!(found.len(), 40_000);
+        assert_eq!(found[0], format!("{:032x}", 1));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
     #[test]
     fn referenced_guids_reads_every_reference_once() {
         let meta = "fileFormatVersion: 2
