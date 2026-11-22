@@ -212,26 +212,26 @@ const ROWS: Row[] = [
   },
   {
     id: 13, media: "image", name: "bark_oak_albedo", pack: "nature", status: "confirmed", format: "png", size: mb(5.2),
-    stats: { width: 2048, height: 2048, pixel_format: "RGB", color_space: "sRGB" }, hue: [26, 42], imported: true,
+    stats: { width: 2048, height: 2048, pixel_format: "rgb8", color_space: "srgb" }, hue: [26, 42], imported: true,
     tags: [manual("albedo"), ai("bark", 95), ai("tileable", 82)],
   },
   {
     id: 14, media: "image", name: "cliff_rock_normal", pack: "nature", status: "identified", format: "png", size: mb(4.8),
-    stats: { width: 2048, height: 2048, pixel_format: "RGB", color_space: "linear" }, hue: [246, 55],
+    stats: { width: 2048, height: 2048, pixel_format: "rgb8", color_space: "linear" }, hue: [246, 55],
     tags: [ai("normalmap", 93), ai("cliff", 90)],
   },
   {
     id: 15, media: "image", name: "ui_frame_gold", pack: "uikit", status: "identified", format: "png", size: kb(240),
-    stats: { width: 512, height: 512, pixel_format: "RGBA", color_space: "sRGB" }, hue: [44, 60],
+    stats: { width: 512, height: 512, pixel_format: "rgba8", color_space: "srgb" }, hue: [44, 60],
     tags: [ai("ui", 96), ai("frame", 88), manual("gold")],
   },
   {
     id: 16, media: "image", name: "tex_0042", pack: "city", status: "indexed", format: "png", size: mb(1.1),
-    stats: { width: 1024, height: 1024, pixel_format: "RGB", color_space: "sRGB" }, hue: [220, 8],
+    stats: { width: 1024, height: 1024, pixel_format: "rgb8", color_space: "srgb" }, hue: [220, 8],
   },
   {
     id: 17, media: "image", name: "grass_tile_02", pack: "nature", status: "identified", format: "png", size: mb(2.0),
-    stats: { width: 1024, height: 1024, pixel_format: "RGB", color_space: "sRGB" }, hue: [112, 45],
+    stats: { width: 1024, height: 1024, pixel_format: "rgb8", color_space: "srgb" }, hue: [112, 45],
     tags: [ai("grass", 94), ai("tileable", 90)],
   },
   {

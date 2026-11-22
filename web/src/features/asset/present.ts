@@ -92,6 +92,19 @@ export function statLine(asset: AssetSummary): string {
   return size;
 }
 
+/** `pixel_format` as the stat block words it: the 8-bit layouts by their channels (`rgb8` → RGB, as
+ * the prototype writes them); a wider or compressed format (`rgba16`, `bc7_unorm_srgb`) as the
+ * engine names it, since the depth is the point. */
+export function channelsLabel(pixelFormat: string): string {
+  const eight: Record<string, string> = { rgb8: "RGB", rgba8: "RGBA", l8: "L", la8: "LA" };
+  return eight[pixelFormat] ?? pixelFormat;
+}
+
+/** `color_space` (`srgb` | `linear`, the `.meta`'s import setting — DATA-MODEL §14) as written. */
+export function colorSpaceLabel(code: string): string {
+  return code === "srgb" ? "sRGB" : code;
+}
+
 /** The stat block's rows, per modality (UI-SPEC §13.4). A metric that is not known has no row. */
 export function statRows(asset: AssetSummary): [key: string, value: string][] {
   const { stats } = asset;
@@ -102,8 +115,8 @@ export function statRows(asset: AssetSummary): [key: string, value: string][] {
     if (stats.channels != null) rows.push(["Channels", stats.channels === 1 ? "mono" : stats.channels === 2 ? "stereo" : String(stats.channels)]);
   } else if (isPicture(asset.media_type)) {
     if (stats.width != null && stats.height != null) rows.push(["Resolution", `${stats.width} × ${stats.height}`]);
-    if (stats.pixel_format) rows.push(["Channels", stats.pixel_format]);
-    if (stats.color_space) rows.push(["Color space", stats.color_space]);
+    if (stats.pixel_format) rows.push(["Channels", channelsLabel(stats.pixel_format)]);
+    if (stats.color_space) rows.push(["Color space", colorSpaceLabel(stats.color_space)]);
   } else {
     if (stats.tris != null) rows.push(["Tris", grouped(stats.tris)]);
     if (stats.materials != null) rows.push(["Materials", String(stats.materials)]);

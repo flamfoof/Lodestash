@@ -171,6 +171,36 @@ mod tests {
         assert_eq!(row.size_bytes, mb(4.1));
         assert_eq!(row.metrics.tri_count, Some(1248));
         assert_eq!(cat.asset_tag_rows(beaver).expect("tags").len(), 4);
+        // The stat block's other rows, served as the prototype draws them — the idle lane above
+        // did not re-measure them from the placeholder files.
+        let stats = |name: &str| {
+            engine
+                .asset_detail(
+                    &Caller::Ui,
+                    dto::AssetArgs {
+                        id: built.ids[name],
+                    },
+                )
+                .expect("detail")
+                .summary
+                .stats
+        };
+        let b = stats("Beaver_LowPoly");
+        assert_eq!((b.materials, b.bones), (Some(2), Some(0)), "Rig: none");
+        assert_eq!(stats("Rock_Mossy_03").bones, None, "no Rig row: unknown");
+        let normal = stats("cliff_rock_normal");
+        assert_eq!(
+            (
+                normal.pixel_format.as_deref(),
+                normal.color_space.as_deref()
+            ),
+            (Some("rgb8"), Some("linear"))
+        );
+        assert_eq!(
+            stats("bark_oak_albedo").color_space.as_deref(),
+            Some("srgb")
+        );
+        assert_eq!(stats("rock_pickup_01").sample_rate_hz, Some(44_100));
         let cart = cat.related_assets(built.ids["Cart_Wooden"]).expect("links");
         assert_eq!(
             cart.iter()

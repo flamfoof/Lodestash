@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use lodestash_core::catalog::{
-    AssetMetrics, Catalog, CrawlRecord, FailureKind, ImportSpec, PackageEntryRecord, StageKey,
-    TagAssignment,
+    AssetFacts, AssetMetrics, Catalog, CrawlRecord, FailureKind, ImportSpec, PackageEntryRecord,
+    StageKey, TagAssignment,
 };
 use lodestash_engine::EngineConfig;
 
@@ -393,6 +393,43 @@ fn rows() -> Vec<Row> {
             &[],
         ),
     ]
+}
+
+/// The rest of each asset's stat block as the prototype writes it (`buildAssets()` `rows`): a
+/// model's Materials and — Beaver_LowPoly's alone — Rig, a sound's Sample rate and Channels, a
+/// picture's Channels and Color space. Where the prototype draws no row the facet stays unknown.
+/// A picture's Channels is the engine's own code for the layout the prototype names (`RGB` is
+/// `rgb8`), and its colour space is the `.meta`'s (`srgb` | `linear`, DATA-MODEL §14).
+fn prototype_facts(name: &str) -> AssetFacts {
+    let model = |materials: i64, bones: Option<i64>| AssetFacts {
+        material_count: Some(materials),
+        bone_count: bones,
+        ..Default::default()
+    };
+    let sound = |rate: i64, channels: i64| AssetFacts {
+        sample_rate_hz: Some(rate),
+        channels: Some(channels),
+        ..Default::default()
+    };
+    let picture = |format: &str, space: &str| AssetFacts {
+        pixel_format: Some(format.into()),
+        color_space: Some(space.into()),
+        ..Default::default()
+    };
+    match name {
+        "Beaver_LowPoly" => model(2, Some(0)),
+        "Rock_Mossy_03" | "Sword_Iron_02" | "Fern_Cluster_01" | "Rock_Mossy_L" => model(1, None),
+        "Cart_Wooden" => model(3, None),
+        "SM_Asset_0117" => model(4, None),
+        "mesh_export_final2" | "untitled_scan_08" => model(2, None),
+        "rock_pickup_01" | "footstep_grass_03" | "sword_swing_02" => sound(44_100, 1),
+        "audio_23_final" => sound(44_100, 2),
+        "ambience_cave_loop" => sound(48_000, 2),
+        "bark_oak_albedo" | "tex_0042" | "grass_tile_02" => picture("rgb8", "srgb"),
+        "cliff_rock_normal" => picture("rgb8", "linear"),
+        "ui_frame_gold" => picture("rgba8", "srgb"),
+        _ => AssetFacts::default(),
+    }
 }
 
 /// `(name, members)` per collection.
@@ -803,7 +840,10 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
 
     for row in &rows {
         let id = ids[row.name];
-        core("metrics", cat.set_metrics(id, row.metrics))?;
+        core(
+            "metrics",
+            cat.set_measured(id, row.metrics, &prototype_facts(row.name)),
+        )?;
         let assign = |value: &str, confidence: Option<f64>| TagAssignment {
             namespace: "free".into(),
             value: value.into(),

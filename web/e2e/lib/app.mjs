@@ -72,7 +72,6 @@ const WHY = {
   order:
     "query_assets' default order is by name (plan P3 Task 3.6), the prototype's is the order its data was written in: the first card is ambience_cave_loop — a sound, identified, not imported, three traits — where the prototype's is Beaver_LowPoly",
   tagOrder: "the engine answers an asset's tags by source, then name (ai before manual); the prototype lists them in the order its data was written in",
-  stats: "API gap: AssetStats carries tris, width, height and duration only — the prototype's Materials and Rig rows (two rows of 21 px) have no source, so what is under the stat block sits higher",
   links: "the fixture catalog has no in-pack links (they would be assets beyond the 19): Beaver_LowPoly has no LINKED FILES section, and a staged pick brings no linked files",
   device: "the engine's inference device is the CPU (models_status.device: the only one this build uses), so the chip reads \"local · CPU\" where the prototype's reads \"local · RTX 4070\" — narrower, and the search well takes the room",
   importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
@@ -114,8 +113,8 @@ const REAL_DATA = {
     "inspector.link.name": { absent: true, why: WHY.links },
     "inspector.link.state": { absent: true, why: WHY.links },
     "inspector.provenance": { ignore: ["h"], why: WHY.importPath },
-    "inspector.stage": { ignore: ["y"], why: `${WHY.stats}; ${WHY.links}` },
-    "inspector.reidentify": { ignore: ["y"], why: `${WHY.stats}; ${WHY.links}` },
+    "inspector.stage": { ignore: ["y"], why: WHY.links },
+    "inspector.reidentify": { ignore: ["y"], why: WHY.links },
   },
   "library+list": {
     "row.type": { ignore: ["background"], why: WHY.order },
@@ -123,16 +122,16 @@ const REAL_DATA = {
     "row.status": { ignore: ["color"], why: WHY.order },
   },
   quicklook: {
-    "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats}; ${WHY.tagOrder}` },
+    "quicklook.chip.lead": { ignore: CHIP, why: WHY.tagOrder },
     "quicklook.chip": { ignore: ["w"], why: WHY.tagOrder },
   },
   "quicklook+sound": {
-    "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats} (for a sound: Sample rate and Channels); ${WHY.tagOrder}` },
+    "quicklook.chip.lead": { ignore: CHIP, why: WHY.tagOrder },
     "quicklook.wave.bar": { ignore: ["h", "y"], why: WHY.wave },
     "quicklook.wave.bar.last": { ignore: ["h", "y"], why: WHY.wave },
   },
   "quicklook+image": {
-    "quicklook.chip.lead": { ignore: ["y", ...CHIP], why: `${WHY.stats} (for an image: Channels and Color space); ${WHY.tagOrder}` },
+    "quicklook.chip.lead": { ignore: CHIP, why: WHY.tagOrder },
   },
   settings: {
     "settings.card": { ignore: ["h"], why: WHY.sources },
@@ -863,6 +862,30 @@ export async function runApp({ ROOT, WEB }) {
     await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
     await until("the tag has left the inspector", (s) => !document.querySelector(s)?.textContent?.includes("gate-checked"), q("inspector"));
     return "written to 2 assets, read back in the inspector, undone";
+  });
+
+  await behaviour("stat block: a model's Rig and a picture's Color space are the engine's (asset_detail.stats bones, color_space), worded as the prototype words them", async () => {
+    const rows = async (name) => {
+      const cell = card(name);
+      await cell.scrollIntoViewIfNeeded();
+      await cell.locator(".open").click();
+      await page.locator(q("inspector")).getByText(name, { exact: true }).first().waitFor({ timeout: 4000 });
+      const dl = page.locator(q("inspector")).locator("dl").first();
+      return dl.locator(".row").evaluateAll((rs) => rs.map((r) => `${r.querySelector("dt").textContent}: ${r.querySelector("dd").textContent}`));
+    };
+    const want = {
+      Beaver_LowPoly: ["Materials: 2", "Rig: none"],
+      cliff_rock_normal: ["Channels: RGB", "Color space: linear"],
+      bark_oak_albedo: ["Color space: sRGB"],
+    };
+    for (const [name, lines] of Object.entries(want)) {
+      const got = await rows(name);
+      const missing = lines.filter((l) => !got.includes(l));
+      if (missing.length) throw new Error(`${name}: no ${missing.join(", ")} in ${JSON.stringify(got)}`);
+    }
+    const rock = await rows("Rock_Mossy_03");
+    if (rock.some((l) => l.startsWith("Rig:"))) throw new Error(`Rock_Mossy_03's bones are not known, yet a Rig row is drawn: ${JSON.stringify(rock)}`);
+    return "Beaver_LowPoly Rig: none; cliff_rock_normal Color space: linear; bark_oak_albedo sRGB; no Rig row where bones are unknown";
   });
 
   await behaviour("filter and sort: a type tab, a status facet and each sort order are the engine's answers", async () => {

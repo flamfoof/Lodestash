@@ -31,18 +31,9 @@ export type ProjectRef = wire.ProjectRef;
 /** One library in the sidebar (`library_counts.libraries`). */
 export type Library = wire.LibraryCount;
 
-/** Modality-specific metrics. Absent or null means "not known yet". */
-export type AssetStats = wire.AssetStats & {
-  // ---- gap: `AssetStats` carries tris, width, height and duration only (UI-SPEC §13.4 lists these too) ----
-  materials?: number;
-  bones?: number;
-  sample_rate_hz?: number;
-  /** Audio channel count (1 mono, 2 stereo). */
-  channels?: number;
-  /** Image channel layout: `RGB`, `RGBA`. */
-  pixel_format?: string;
-  color_space?: string;
-};
+/** Modality-specific metrics (every row UI-SPEC §13.4 lists is on the wire since M39). Absent or
+ * null means "not known yet". */
+export type AssetStats = wire.AssetStats;
 
 type Narrowed<T> = Omit<T, "media_type" | "status" | "stats"> & { media_type: MediaType; status: AssetStatus; stats: AssetStats };
 

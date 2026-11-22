@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ASSETS, PROJECT, TRAITS } from "../../fixtures/library";
 import type { AssetLink, AssetTag } from "./model";
-import { chipOf, formatBytes, importedState, linksCaption, linkState, quickAddTraits, sizeTier, statLine, typeLabel, typeTone, userStatus } from "./present";
+import { channelsLabel, chipOf, colorSpaceLabel, formatBytes, importedState, linksCaption, linkState, quickAddTraits, sizeTier, statLine, statRows, typeLabel, typeTone, userStatus } from "./present";
 
 const tag = (value: string, source: string, confidence: number | null = null): AssetTag => ({ namespace: "free", value, confidence, source });
 
@@ -31,6 +31,13 @@ describe("present", () => {
   it("puts a size on the boundary in the upper tier", () => {
     const t = { m: 1024, l: 4096, xl: 8192 };
     expect([1023, 1024, 4095, 4096, 8191, 8192].map((kb) => sizeTier(kb * 1024, t))).toEqual(["S", "M", "M", "L", "L", "XL"]);
+  });
+
+  it("words the engine's picture codes as the prototype does, and draws a rig by its bones", () => {
+    expect(["rgb8", "rgba8", "l8", "rgba16", "bc7_unorm_srgb"].map(channelsLabel)).toEqual(["RGB", "RGBA", "L", "rgba16", "bc7_unorm_srgb"]);
+    expect(["srgb", "linear"].map(colorSpaceLabel)).toEqual(["sRGB", "linear"]);
+    const rig = (bones?: number) => statRows({ ...ASSETS[0], stats: { tris: 10, bones } }).find(([k]) => k === "Rig")?.[1];
+    expect([rig(0), rig(41), rig(undefined)]).toEqual(["none", "41 bones", undefined]);
   });
 
   it("falls back to the size when a modality's metric is not known", () => {
