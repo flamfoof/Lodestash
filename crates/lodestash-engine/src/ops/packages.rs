@@ -258,7 +258,7 @@ impl Engine {
     pub(crate) fn package_tree(&self, id: i64) -> Result<PackageTree, ApiError> {
         let name = self.package_name(id)?;
         let nodes = self.with_library_reader(|cat| {
-            crate::read_sql::pack_tree_of(cat, &name).map_err(core_err)
+            crate::read_sql::pack_tree_of(cat, id, &name).map_err(core_err)
         })?;
         Ok(PackageTree {
             folders: nodes.into_iter().map(dir_node).collect(),
@@ -268,11 +268,11 @@ impl Engine {
     /// `package_details` — UI-SPEC §15's TAGS IN THIS PACK, HEAVIEST IN PACK and imports, from
     /// the catalog in one read transaction.
     pub(crate) fn package_details(&self, id: i64) -> Result<PackageDetails, ApiError> {
-        let name = self.package_name(id)?;
+        self.package_name(id)?; // 404 for a pack the catalog does not list
         let workspace = self.config().workspace_dir.clone();
         self.with_library_reader(|cat| {
             cat.consistent(|cat| {
-                let d = crate::read_sql::pack_details(cat, &name, 12, 3).map_err(core_err)?;
+                let d = crate::read_sql::pack_details(cat, id, 12, 3).map_err(core_err)?;
                 let facts = super::library::Facts::of_catalog(cat, &d.heaviest, &workspace)?;
                 self.details_with(cat, id, d, &facts)
             })

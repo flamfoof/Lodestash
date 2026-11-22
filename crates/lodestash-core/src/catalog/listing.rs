@@ -116,7 +116,8 @@ pub struct LibraryTally {
 /// screen folds. Keyed by the pack's **name**, as the screen has always grouped them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackTally {
-    pub package: String,
+    /// `package.id` — a pack's figures are its own, whatever other pack shares its name.
+    pub package_id: i64,
     pub media_type: String,
     /// `asset.status` as stored.
     pub status: String,
@@ -457,12 +458,13 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("media codes: {e}")))
     }
 
-    /// The live library's pack rows (in-pack and extracted), grouped by pack name, media type and
-    /// stored status — the Packages screen's per-pack figures. Grouped here rather than by
-    /// `GROUP BY`, which sorts every row first (as [`Self::library_tallies`]).
+    /// The live library's pack rows (in-pack and extracted), grouped by pack id, media type and
+    /// stored status — the Packages screen's per-pack figures. Grouped by id, not name: two packs
+    /// of one name are two packs. Grouped here rather than by `GROUP BY`, which sorts every row
+    /// first (as [`Self::library_tallies`]).
     pub fn library_pack_tallies(&self) -> Result<Vec<PackTally>> {
         let sql = format!(
-            "SELECT p.name, a.media_type_id, a.status, af.size_bytes, a.tri_count
+            "SELECT p.id, a.media_type_id, a.status, af.size_bytes, a.tri_count
                FROM {ROWS}
               WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.id IS NOT NULL"
         );
@@ -470,15 +472,11 @@ impl Catalog {
         let failed = |e: rusqlite::Error| CoreError::Catalog(format!("pack tallies: {e}"));
         let mut stmt = self.conn.prepare(&sql).map_err(failed)?;
         let mut rows = stmt.query([]).map_err(failed)?;
-        // pack name -> (media type id, status) -> (count, bytes, triangles)
+        // pack id -> (media type id, status) -> (count, bytes, triangles)
         type Acc = (usize, i64, i64);
-        let mut packs: HashMap<String, Vec<(i64, String, Acc)>> = HashMap::new();
+        let mut packs: HashMap<i64, Vec<(i64, String, Acc)>> = HashMap::new();
         while let Some(r) = rows.next().map_err(failed)? {
-            let name = r
-                .get_ref(0)
-                .map_err(failed)?
-                .as_str()
-                .map_err(|e| CoreError::Catalog(format!("pack tallies: {e}")))?;
+            let package: i64 = r.get(0).map_err(failed)?;
             let media: i64 = r.get(1).map_err(failed)?;
             let status = r
                 .get_ref(2)
@@ -491,10 +489,7 @@ impl Catalog {
                 .unwrap_or(0)
                 .max(0);
             let tris = r.get::<_, Option<i64>>(4).map_err(failed)?.unwrap_or(0);
-            if !packs.contains_key(name) {
-                packs.insert(name.to_owned(), Vec::new());
-            }
-            let groups = packs.get_mut(name).expect("inserted above");
+            let groups = packs.entry(package).or_default();
             match groups
                 .iter_mut()
                 .find(|(m, s, _)| *m == media && s == status)
@@ -508,10 +503,10 @@ impl Catalog {
             }
         }
         let mut out = Vec::new();
-        for (package, groups) in packs {
+        for (package_id, groups) in packs {
             for (media, status, (count, bytes, triangles)) in groups {
                 out.push(PackTally {
-                    package: package.clone(),
+                    package_id,
                     media_type: codes.get(&media).cloned().unwrap_or_default(),
                     status,
                     count,
@@ -523,13 +518,13 @@ impl Catalog {
         Ok(out)
     }
 
-    /// `(asset id, rel_path, size)` of every live library row in the packs named `package` — what
-    /// the pack browser's tree and HEAVIEST IN PACK are drawn from. A missing size reads as 0.
-    pub fn library_pack_members(&self, package: &str) -> Result<Vec<(i64, String, i64)>> {
+    /// `(asset id, rel_path, size)` of every live library row in pack `package` — what the pack
+    /// browser's tree and HEAVIEST IN PACK are drawn from. A missing size reads as 0.
+    pub fn library_pack_members(&self, package: i64) -> Result<Vec<(i64, String, i64)>> {
         let sql = format!(
             "SELECT a.id, af.rel_path, COALESCE(af.size_bytes, 0)
                FROM {ROWS}
-              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.name = ?1"
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.id = ?1"
         );
         let mut stmt = self
             .conn
@@ -542,15 +537,15 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("pack members row: {e}")))
     }
 
-    /// Each tag value carried by the live library rows of the packs named `package`, with how
-    /// many of those assets carry it (an asset tagged one value twice counts once).
-    pub fn library_pack_tag_counts(&self, package: &str) -> Result<Vec<(String, usize)>> {
+    /// Each tag value carried by the live library rows of pack `package`, with how many of those
+    /// assets carry it (an asset tagged one value twice counts once).
+    pub fn library_pack_tag_counts(&self, package: i64) -> Result<Vec<(String, usize)>> {
         let sql = format!(
             "SELECT t.name, COUNT(DISTINCT a.id)
                FROM {ROWS}
                JOIN asset_tag x ON x.asset_id = a.id
                JOIN tag t       ON t.id = x.tag_id
-              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.name = ?1
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.id = ?1
               GROUP BY t.name"
         );
         let mut stmt = self
@@ -566,9 +561,9 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("pack tags row: {e}")))
     }
 
-    /// Of the live library rows in the packs named `package`: how many were imported into the
-    /// active project, and how many into any project the catalog still lists.
-    pub fn library_pack_imports(&self, package: &str) -> Result<(usize, usize)> {
+    /// Of the live library rows in pack `package`: how many were imported into the active
+    /// project, and how many into any project the catalog still lists.
+    pub fn library_pack_imports(&self, package: i64) -> Result<(usize, usize)> {
         let sql = format!(
             "SELECT
                COALESCE(SUM(EXISTS (SELECT 1 FROM import_record ir
@@ -578,7 +573,7 @@ impl Catalog {
                                       JOIN project pr ON pr.id = ir.project_id
                                      WHERE ir.asset_id = a.id)), 0)
                FROM {ROWS}
-              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.name = ?1"
+              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND p.id = ?1"
         );
         self.conn
             .query_row(&sql, params![package], |r| {

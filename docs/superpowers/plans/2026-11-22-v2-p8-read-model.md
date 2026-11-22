@@ -232,9 +232,17 @@ the near-duplicate cap and group keys) and a pack's per-type rows by count only 
 and the SQL path keeps that order. Two lookups are now by the library's id where the snapshot
 went by its **name**, which two libraries can share: the source root on Delete's targets (it
 names the library a Remove writes its exclusion to), and a rescan's known sizes (re-adding a
-folder named like another library used to find that library's files). Packages still groups a
+folder named like another library used to find that library's files). ~~Packages still groups a
 pack's figures by **name**, as the snapshot did — two packs of one name both show the sum; that
-is the screen's contract today, and worth a ticket.
+is the screen's contract today, and worth a ticket.~~ *Fixed 2026-11-22 (branch
+`v2/p8-mcp-http`):* `package_overview`, `package_tree` and `package_details` key a pack's rows by
+its id (`Catalog::library_pack_tallies` / `library_pack_members` / `library_pack_tag_counts` /
+`library_pack_imports`); `tests_read_sql::two_packs_of_one_name_each_count_their_own` holds each
+pack to the Library's own `package_id` count. The four synthetic recordings were re-blessed for
+those three questions only (both phases): the shared-name pair's rows now carry their own counts
+(e.g. seed 1: 6 and 5 instead of 11 each; the second pack's per-type rows used to be empty while
+its count was the sum). The Stats overview's `packs` still counts distinct pack *names*, as its
+DTO says.
 
 **Measured** (`read_model_bench`, 100k assets, median of 9 — 3 for near groups and after a
 write — release, this machine; "before" is `rewrite/v2` 2cc15f6 with the same bench file, where
