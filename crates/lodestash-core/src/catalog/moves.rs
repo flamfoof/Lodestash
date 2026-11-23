@@ -424,7 +424,7 @@ pub(super) fn pair_by_evidence(rows: &[&str], places: &[&str]) -> Vec<(usize, us
 /// no export record; no manually assigned or pinned category; no ignored link. What the machine
 /// made — AI tags, embeddings, previews, metrics, harvested edges, rule-assigned categories — does
 /// not count.
-fn untouched(conn: &Connection, asset_id: i64) -> Result<bool> {
+pub(super) fn untouched(conn: &Connection, asset_id: i64) -> Result<bool> {
     conn.query_row(
         "SELECT a.deleted_at IS NULL AND a.favorite = 0 AND a.rating IS NULL
                 AND a.status <> 'confirmed'
@@ -455,7 +455,7 @@ fn untouched(conn: &Connection, asset_id: i64) -> Result<bool> {
 ///
 /// An `Err` when a row cannot be read as JSON: the caller then takes over nothing, rather than
 /// treat history it could not read as history that is not there.
-fn people_touched(conn: &Connection) -> Result<HashSet<i64>> {
+pub(super) fn people_touched(conn: &Connection) -> Result<HashSet<i64>> {
     let mut ids = HashSet::new();
     for sql in [
         "SELECT payload_json FROM op_log WHERE origin <> 'background'",

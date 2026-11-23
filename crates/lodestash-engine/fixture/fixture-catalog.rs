@@ -29,6 +29,16 @@
 //! the flag is given. With it, the printed JSON also carries `loose: [{id, name, path}]`, and a
 //! deleted file lands in `<dir>/config/recycle-bin`.
 //!
+//! **`--missing-file`** adds a library, `Moved files`, holding one asset whose file a scan could
+//! not find (`Ember.png`, flagged missing; its bytes now at `Moved/Ember.png`, other bytes at
+//! `Ember_edited.png`) — so the app gate can drive a relink (UI-SPEC §11.1 "Missing files"). A
+//! missing file is not drawn in the Library, so the 19 are unchanged; the printed JSON carries
+//! `missing: {id, name, library, was, moved_to, edited}`.
+//!
+//! **`--empty`** builds a first run instead: no library, no asset, no project, the first-run
+//! panel left on (UI-SPEC §1), and `<dir>/first-library` holding two files for it to add. The
+//! printed JSON carries `first_library`. It takes no other flag.
+//!
 //! **What is deliberately different from `library.ts`:**
 //! - *Linked files.* A resolved link points at a catalogued asset, so only the prototype's
 //!   cross-pack links (three) and its missing ones (seven) are here. Its in-pack materials and
@@ -60,23 +70,48 @@ fn env_for(root: &Path) -> serde_json::Value {
     })
 }
 
+const USAGE: &str =
+    "usage: fixture-catalog <empty dir> [--loose-files] [--missing-file] | <empty dir> --empty";
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let loose_files = args.iter().any(|a| a == "--loose-files");
+    let flag = |f: &str| args.iter().any(|a| a == f);
+    let (loose_files, missing_file, empty) = (
+        flag("--loose-files"),
+        flag("--missing-file"),
+        flag("--empty"),
+    );
     let dirs: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    let unknown = args
-        .iter()
-        .any(|a| a.starts_with("--") && a != "--loose-files");
+    let unknown = args.iter().any(|a| {
+        a.starts_with("--") && !["--loose-files", "--missing-file", "--empty"].contains(&a.as_str())
+    });
     let [dir] = dirs[..] else {
-        eprintln!("usage: fixture-catalog <empty dir> [--loose-files]");
+        eprintln!("{USAGE}");
         std::process::exit(2);
     };
-    if unknown {
-        eprintln!("usage: fixture-catalog <empty dir> [--loose-files]");
+    if unknown || (empty && (loose_files || missing_file)) {
+        eprintln!("{USAGE}");
         std::process::exit(2);
     }
     let root = PathBuf::from(dir);
-    match build_with(&root, loose_files) {
+    if empty {
+        match build_empty(&root) {
+            Ok((_, first)) => println!(
+                "{}",
+                serde_json::json!({
+                    "assets": 0,
+                    "env": env_for(&root),
+                    "first_library": first.to_string_lossy(),
+                })
+            ),
+            Err(e) => {
+                eprintln!("fixture-catalog: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    match build_with_extras(&root, loose_files, missing_file) {
         Ok(built) => {
             let mut out = serde_json::json!({
                 "assets": built.ids.len() + built.loose.len(),
@@ -90,6 +125,17 @@ fn main() {
                         serde_json::json!({ "id": id, "name": name, "path": path.to_string_lossy() })
                     })
                     .collect();
+            }
+            if let Some(m) = &built.missing {
+                let s = |p: &Path| p.to_string_lossy().into_owned();
+                out["missing"] = serde_json::json!({
+                    "id": m.asset_id,
+                    "name": m.name,
+                    "library": s(&m.library),
+                    "was": s(&m.was),
+                    "moved_to": s(&m.moved_to),
+                    "edited": s(&m.edited),
+                });
             }
             println!("{out}");
         }
@@ -420,6 +466,79 @@ mod tests {
             1,
             "only the one picked"
         );
+    }
+
+    /// `--missing-file`: the 19 as they were, and one asset whose file is missing — not drawn,
+    /// listed by `missing_files`, judged and relinked to where its bytes went.
+    #[test]
+    fn with_a_missing_file_the_asset_is_relinked_to_its_bytes_and_the_19_are_unchanged() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let built = build_with_extras(dir.path(), false, true).expect("build");
+        let m = built.missing.as_ref().expect("the missing asset");
+        let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        assert_eq!(total(&engine), 19, "a missing file is not drawn");
+        let sources = engine
+            .list_sources(&Caller::Ui, dto::NoInput {})
+            .expect("sources");
+        let moved = sources
+            .sources
+            .iter()
+            .find(|s| s.name == "Moved files")
+            .expect("its library");
+        assert_eq!(moved.missing, 1);
+        let ask = |path: &Path| {
+            engine
+                .relink_asset_preview(
+                    &Caller::Ui,
+                    dto::AssetRelinkArgs {
+                        asset_id: m.asset_id,
+                        path: path.to_string_lossy().into_owned(),
+                    },
+                )
+                .expect("verdict")
+                .verdict
+        };
+        assert_eq!(ask(&m.edited), "different");
+        assert_eq!(ask(m.moved_to.parent().unwrap()), "same");
+        engine
+            .relink_asset(
+                &Caller::Ui,
+                dto::AssetRelinkArgs {
+                    asset_id: m.asset_id,
+                    path: m.moved_to.to_string_lossy().into_owned(),
+                },
+            )
+            .expect("relink");
+        assert_eq!(total(&engine), 20, "it is drawn again, the same asset");
+        assert!(!m.was.exists() && m.moved_to.exists() && m.edited.exists());
+    }
+
+    /// `--empty`: a first run — no library, the panel on, and a folder to add.
+    #[test]
+    fn empty_is_a_first_run_with_a_folder_to_add() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (cfg, first) = build_empty(dir.path()).expect("build");
+        let engine = Engine::start_with(cfg, Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        assert_eq!(total(&engine), 0);
+        assert!(engine
+            .list_sources(&Caller::Ui, dto::NoInput {})
+            .expect("sources")
+            .sources
+            .is_empty());
+        let settings = engine
+            .get_settings(&Caller::Ui, dto::NoInput {})
+            .expect("settings");
+        assert!(!settings.library.skip_onboarding && !settings.identify.auto_identify);
+        assert_eq!(std::fs::read_dir(&first).expect("folder").count(), 2);
+        assert!(build_empty(dir.path()).is_err(), "never over a catalog");
     }
 
     /// `--loose-files`: two assets with files of their own, so Delete can be driven end to end

@@ -551,6 +551,23 @@ pub struct Built {
     pub ids: HashMap<String, i64>,
     /// The loose files `--loose-files` added: `(asset id, name, path)`. Empty without it.
     pub loose: Vec<(i64, String, PathBuf)>,
+    /// The asset `--missing-file` added, whose file a scan could not find. `None` without it.
+    pub missing: Option<MissingFixture>,
+}
+
+/// `--missing-file`: one asset of [`MOVED_LIBRARY`] whose file is missing where the catalog has
+/// it, and is now in a subfolder of the library (the same bytes) — beside a file of other bytes.
+pub struct MissingFixture {
+    pub asset_id: i64,
+    pub name: String,
+    /// The library's folder.
+    pub library: PathBuf,
+    /// Where the catalog has it — no file is there.
+    pub was: PathBuf,
+    /// The same bytes, where it went.
+    pub moved_to: PathBuf,
+    /// A file of other bytes, in the library, catalogued as nothing.
+    pub edited: PathBuf,
 }
 
 /// A ninth pack whose archive is recorded but was never extracted (plan P7 API gaps 3): its
@@ -729,6 +746,105 @@ fn add_loose_files(cat: &mut Catalog, root: &Path) -> Result<Vec<(i64, String, P
     Ok(out)
 }
 
+/// The library `--missing-file` adds.
+const MOVED_LIBRARY: &str = "Moved files";
+
+/// Add [`MOVED_LIBRARY`] with one asset, `Ember.png`, catalogued with its real BLAKE3 (so the
+/// relink's content check has something true to compare) and flagged missing by a scan that did
+/// not find it; its bytes now at `Moved/Ember.png`, and other bytes at `Ember_edited.png`.
+fn add_missing_file(cat: &mut Catalog, root: &Path) -> Result<MissingFixture, String> {
+    let dir = root.join("libraries").join(MOVED_LIBRARY);
+    io(&dir, std::fs::create_dir_all(dir.join("Moved")))?;
+    let source = core(
+        "moved library",
+        cat.upsert_import_source(MOVED_LIBRARY, &dir.to_string_lossy(), "folder"),
+    )?;
+    let bytes = png(tint(18.0, 80.0))?;
+    let name = "Ember.png";
+    core(
+        "moved crawl",
+        cat.record_crawl(
+            source,
+            None,
+            &[CrawlRecord {
+                rel_path: name.into(),
+                name: name.into(),
+                media_type: "image".into(),
+                size_bytes: bytes.len() as i64,
+                mtime: 1_700_200_000,
+                workspace_rel: None,
+                content_hash: Some(blake3::hash(&bytes).to_hex().to_string()),
+            }],
+        ),
+    )?;
+    let asset_id = core("moved ids", cat.assets_for_source(source))?
+        .into_iter()
+        .find(|a| a.rel_path == name)
+        .map(|a| a.asset_id)
+        .ok_or_else(|| format!("{name} was not catalogued"))?;
+    core(
+        "moved metrics",
+        cat.set_metrics(asset_id, AssetMetrics::default()),
+    )?;
+    core("moved tags", cat.set_tags(asset_id, "manual", None, &[]))?;
+    core(
+        "moved tags",
+        cat.set_tags(asset_id, "ai", Some("fixture"), &[]),
+    )?;
+    core(
+        "moved guid",
+        cat.record_dependencies(asset_id, None, "uses_texture", &[]),
+    )?;
+    // The scan that did not find it.
+    core(
+        "moved missing",
+        cat.reconcile_missing(source, &std::collections::HashSet::new()),
+    )?;
+    let moved_to = dir.join("Moved").join(name);
+    io(&moved_to, std::fs::write(&moved_to, &bytes))?;
+    let edited = dir.join("Ember_edited.png");
+    io(&edited, std::fs::write(&edited, png(tint(200.0, 60.0))?))?;
+    Ok(MissingFixture {
+        asset_id,
+        name: name.into(),
+        was: dir.join(name),
+        library: dir,
+        moved_to,
+        edited,
+    })
+}
+
+/// Build a **first run** under `root`: a catalog with no library, no project and no asset, the
+/// config as [`build_with`] sets it with the first-run panel left on, and a folder of two files
+/// beside it (`<root>/first-library`) for the panel to add. Returns that folder.
+pub fn build_empty(root: &Path) -> Result<(EngineConfig, PathBuf), String> {
+    let cfg = layout(root);
+    if cfg.catalog.exists() {
+        return Err(format!(
+            "{} already exists — the fixture is only ever built into an empty folder",
+            cfg.catalog.display()
+        ));
+    }
+    io(root, std::fs::create_dir_all(root))?;
+    cfg.open_config()
+        .update(|c| {
+            c.auto_identify = false;
+            c.watch_sources = false;
+            c.api_base_url = String::new();
+            c.skip_onboarding = false;
+        })
+        .map_err(|e| format!("config: {e}"))?;
+    let cat = core("open", Catalog::open(&cfg.catalog))?;
+    core("media types", cat.seed_media_types())?;
+    let first = root.join("first-library");
+    io(&first, std::fs::create_dir_all(&first))?;
+    let pebble = first.join("Pebble.png");
+    io(&pebble, std::fs::write(&pebble, png(tint(0.3, 0.2))?))?;
+    let chime = first.join("Chime.wav");
+    io(&chime, std::fs::write(&chime, wav(0.5)))?;
+    Ok((cfg, first))
+}
+
 /// The Unity GUID of the asset (or archive entry) called `name`: 32 hex digits, as Unity writes
 /// them and as an archive's folders must be named to be read — derived from the name, so it is
 /// the same in every build of the fixture.
@@ -765,6 +881,15 @@ pub fn build(root: &Path) -> Result<Built, String> {
 
 /// [`build`], and with `loose_files` the two deletable assets of [`LOOSE_LIBRARY`] as well.
 pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
+    build_with_extras(root, loose_files, false)
+}
+
+/// [`build_with`], and with `missing_file` the missing asset of [`MOVED_LIBRARY`] as well.
+pub fn build_with_extras(
+    root: &Path,
+    loose_files: bool,
+    missing_file: bool,
+) -> Result<Built, String> {
     let cfg = layout(root);
     if cfg.catalog.exists() {
         return Err(format!(
@@ -996,6 +1121,11 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
     } else {
         Vec::new()
     };
+    let missing = if missing_file {
+        Some(add_missing_file(&mut cat, root)?)
+    } else {
+        None
+    };
 
     core(
         "stage failure",
@@ -1064,5 +1194,10 @@ pub fn build_with(root: &Path, loose_files: bool) -> Result<Built, String> {
         cat.record_imports(project, &specs, "fixture-imports"),
     )?;
 
-    Ok(Built { cfg, ids, loose })
+    Ok(Built {
+        cfg,
+        ids,
+        loose,
+        missing,
+    })
 }

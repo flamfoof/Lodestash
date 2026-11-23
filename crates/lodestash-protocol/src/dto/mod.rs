@@ -27,8 +27,9 @@ mod system;
 mod tags;
 
 pub use bridge::{
-    BatchArgs, BatchesArgs, BridgeStatus, ExportBatch, ExportBatches, ImportBatch, ImportBatches,
-    ImportBatchesArgs, MatchCount, RelinkArgs, RetargetArgs, UndoneBatch,
+    AssetRelinkArgs, AssetRelinkVerdict, BatchArgs, BatchesArgs, BridgeStatus, ExportBatch,
+    ExportBatches, ImportBatch, ImportBatches, ImportBatchesArgs, MatchCount, MissingFileRow,
+    MissingFiles, MissingFilesArgs, RelinkArgs, RetargetArgs, UndoneBatch,
 };
 pub use collections::{
     CollectionArgs, CollectionCard, CollectionCreated, CollectionList, CollectionThumb,

@@ -1360,6 +1360,22 @@ impl Operations for Engine {
         self.relink_source(input)
     }
 
+    fn missing_files(&self, _: &Caller, input: MissingFilesArgs) -> Result<MissingFiles, ApiError> {
+        self.missing_files(input)
+    }
+
+    fn relink_asset_preview(
+        &self,
+        _: &Caller,
+        input: AssetRelinkArgs,
+    ) -> Result<AssetRelinkVerdict, ApiError> {
+        self.relink_asset_preview(input)
+    }
+
+    fn relink_asset(&self, _: &Caller, input: AssetRelinkArgs) -> Result<WriteAnswer, ApiError> {
+        self.relink_asset(input)
+    }
+
     fn retarget_preview(&self, _: &Caller, input: RetargetArgs) -> Result<MatchCount, ApiError> {
         self.retarget_preview(input)
     }

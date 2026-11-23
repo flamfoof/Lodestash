@@ -264,6 +264,236 @@ impl Engine {
         })
     }
 
+    /// `missing_files` — a library's assets whose files a scan could not find, by path.
+    pub(crate) fn missing_files(&self, args: MissingFilesArgs) -> Result<MissingFiles, ApiError> {
+        self.known_source(args.source_id)?;
+        let limit = args.limit.unwrap_or(50).clamp(1, 500);
+        let (total, rows) =
+            self.with_reader(|cat| cat.missing_files(args.source_id, limit).map_err(core_err))?;
+        Ok(MissingFiles {
+            source_id: args.source_id,
+            total,
+            files: rows
+                .into_iter()
+                .map(|m| MissingFileRow {
+                    asset_id: m.asset_id,
+                    name: m.name,
+                    rel_path: m.rel_path,
+                    media_type: m.media_type,
+                    size_bytes: m.size_bytes,
+                })
+                .collect(),
+        })
+    }
+
+    /// `relink_asset_preview` — the verdict, before anything is written.
+    pub(crate) fn relink_asset_preview(
+        &self,
+        args: AssetRelinkArgs,
+    ) -> Result<AssetRelinkVerdict, ApiError> {
+        Ok(self.judge_relink(&args)?.0)
+    }
+
+    /// `relink_asset` — judged again, then written by the writer, which judges the catalog's half
+    /// once more in its own transaction. A refusal writes nothing and is `409` with the reason.
+    pub(crate) fn relink_asset(&self, args: AssetRelinkArgs) -> Result<WriteAnswer, ApiError> {
+        let (verdict, place) = self.judge_relink(&args)?;
+        let Some(place) = place.filter(|_| verdict.ok) else {
+            return Err(ApiError::new(codes::CONFLICT, verdict.message));
+        };
+        self.person(
+            Op::RelinkAsset {
+                asset_id: args.asset_id,
+                place,
+            },
+            (codes::CONFLICT, "The asset was not relinked."),
+        )
+    }
+
+    /// Judge pointing one asset at a file (or the folder it is in now): the engine's half — the
+    /// asset may be relinked at all, the place resolves inside its own library, the bytes are read
+    /// — then the catalog's ([`lodestash_core::catalog::Catalog::relink_judgement`]). The place
+    /// to write comes back only when the verdict is `ok`.
+    fn judge_relink(
+        &self,
+        args: &AssetRelinkArgs,
+    ) -> Result<
+        (
+            AssetRelinkVerdict,
+            Option<lodestash_core::catalog::RelinkPlace>,
+        ),
+        ApiError,
+    > {
+        use lodestash_core::catalog::{RelinkJudgement, RelinkPlace};
+        let subject = self
+            .with_reader(|cat| cat.relink_subject(args.asset_id).map_err(core_err))?
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::NOT_FOUND,
+                    format!("no asset has id {}", args.asset_id),
+                )
+            })?;
+        let chosen = PathBuf::from(args.path.trim());
+        if args.path.trim().is_empty() || !chosen.is_absolute() {
+            return Err(unprocessable(format!(
+                "{:?} is not an absolute path",
+                args.path
+            )));
+        }
+        let name = &subject.name;
+        let library = &subject.source_name;
+        let no = |verdict: &str, message: String, path: Option<&std::path::Path>| {
+            Ok((
+                AssetRelinkVerdict {
+                    verdict: verdict.into(),
+                    ok: false,
+                    message,
+                    path: path.map(|p| p.to_string_lossy().into_owned()),
+                    rel_path: None,
+                    other_id: None,
+                    other_name: None,
+                },
+                None,
+            ))
+        };
+        if subject.trashed {
+            return no(
+                "trashed",
+                format!("{name} is in the Trash — restore it first, then relink it."),
+                None,
+            );
+        }
+        if subject.in_pack {
+            return no(
+                "in_pack",
+                format!("{name} is inside a pack and has no file of its own — if the pack's archive moved, Retarget… it in Packages."),
+                None,
+            );
+        }
+        let root = PathBuf::from(&subject.root_path);
+        let real_root = match std::fs::canonicalize(&root) {
+            Ok(r) if subject.source_state != "unavailable" && r.is_dir() => r,
+            _ => {
+                return no(
+                    "library_unavailable",
+                    format!("{library}'s folder cannot be reached — relink the library itself (Settings → Watched sources); every asset in it follows."),
+                    None,
+                )
+            }
+        };
+        if crate::paths::under(&root, &subject.rel_path).is_file() {
+            return no(
+                "not_missing",
+                format!("{name}'s file is where the catalog has it — nothing to relink. A rescan of {library} clears the missing mark."),
+                None,
+            );
+        }
+        let file_name = subject
+            .rel_path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&subject.rel_path)
+            .to_string();
+        let candidate = if chosen.is_dir() {
+            chosen.join(&file_name)
+        } else {
+            chosen.clone()
+        };
+        if !candidate.is_file() {
+            let message = if chosen.is_dir() {
+                format!("There is no {file_name} in that folder.")
+            } else {
+                "Nothing is at that path.".to_string()
+            };
+            return no("not_found", message, Some(&candidate));
+        }
+        let real = std::fs::canonicalize(&candidate)
+            .map_err(|e| unprocessable(format!("{} cannot be read: {e}", candidate.display())))?;
+        let Ok(inside) = real.strip_prefix(&real_root) else {
+            let other = self
+                .source_infos()?
+                .into_iter()
+                .filter(|s| s.id != subject.source_id)
+                .find(|s| std::fs::canonicalize(&s.root_path).is_ok_and(|r| real.starts_with(r)));
+            return match other {
+                Some(o) => no(
+                    "other_library",
+                    format!("That file is in another library ({}) — a file is not moved between libraries; it is listed there as an asset of its own.", o.name),
+                    Some(&candidate),
+                ),
+                None => no(
+                    "outside",
+                    format!("That file is outside {library}'s folder — Lodestash only points at files inside a library. Add its folder as a library, or relink the whole library if it moved."),
+                    Some(&candidate),
+                ),
+            };
+        };
+        let rel_path = inside
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        let meta = std::fs::metadata(&real)
+            .map_err(|e| unprocessable(format!("{} cannot be read: {e}", candidate.display())))?;
+        let content_hash = lodestash_ingest::crawler::hash_file(&real)
+            .map_err(|e| unprocessable(format!("{} cannot be read: {e}", candidate.display())))?;
+        let place = RelinkPlace {
+            rel_path: rel_path.clone(),
+            size_bytes: meta.len() as i64,
+            mtime: meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0),
+            content_hash,
+        };
+        let judged = self.with_reader(|cat| {
+            cat.relink_judgement(args.asset_id, &place)
+                .map_err(core_err)
+        })?;
+        let (verdict, message, other) = match &judged {
+            RelinkJudgement::Same => (
+                "same",
+                format!("Same bytes as {name} was catalogued with — it will point at {rel_path}, keeping its tags, favourite, collections and history. Nothing on disk moves."),
+                None,
+            ),
+            RelinkJudgement::Absorbs { asset_id, name: copy } => (
+                "absorbs",
+                format!("Same bytes — {rel_path} is listed as {copy}, a copy with nothing of yours on it: {name} takes its place and {copy}'s entry is removed. No file is touched."),
+                Some((*asset_id, copy.clone())),
+            ),
+            RelinkJudgement::Different => (
+                "different",
+                format!("That file's content is not {name}'s — a different file is a different asset (identity follows content). A rescan lists it as an asset of its own."),
+                None,
+            ),
+            RelinkJudgement::Unverified => (
+                "unverified",
+                format!("{name} was never read, so nothing can say that file is the same one — rescan {library} instead."),
+                None,
+            ),
+            RelinkJudgement::Held { asset_id, name: holder } => (
+                "held",
+                format!("{rel_path} is already {holder} in the library, with its own tags or history — two assets are never merged."),
+                Some((*asset_id, holder.clone())),
+            ),
+        };
+        let ok = judged.writes();
+        Ok((
+            AssetRelinkVerdict {
+                verdict: verdict.into(),
+                ok,
+                message,
+                path: Some(candidate.to_string_lossy().into_owned()),
+                rel_path: Some(rel_path),
+                other_id: other.as_ref().map(|o| o.0),
+                other_name: other.map(|o| o.1),
+            },
+            ok.then_some(place),
+        ))
+    }
+
     /// An absolute path to a `.unitypackage` that exists, or `422`.
     fn archive(path: &str) -> Result<PathBuf, ApiError> {
         let p = PathBuf::from(path);

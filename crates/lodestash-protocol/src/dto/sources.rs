@@ -31,6 +31,10 @@ pub struct SourceRow {
     /// the schema; always sent.
     #[serde(default)]
     pub excludes: usize,
+    /// Its assets whose files a scan could not find (`missing_files`). Optional in the schema;
+    /// always sent.
+    #[serde(default)]
+    pub missing: usize,
 }
 
 /// `list_sources`.

@@ -81,11 +81,13 @@ impl Engine {
                 })
                 .collect()
         })?;
+        let missing = self.with_reader(|cat| cat.missing_file_counts().map_err(super::core_err))?;
         Ok(SourceList {
             sources: sources
                 .into_iter()
                 .map(|s| SourceRow {
                     excludes: excludes.get(&s.id).copied().unwrap_or(0),
+                    missing: missing.get(&s.id).copied().unwrap_or(0),
                     id: s.id,
                     name: s.name,
                     kind: s.kind,

@@ -124,6 +124,13 @@ pub enum Op {
         source_id: i64,
         new_root: std::path::PathBuf,
     },
+    /// Point one asset whose file is missing at the same file where it is now (UI-SPEC §11.1
+    /// "Missing files"). The engine read the file; the catalog judges again here, in the write's
+    /// own transaction, and writes only the same bytes (ADR-0025). Catalog-only: no file moves.
+    RelinkAsset {
+        asset_id: i64,
+        place: lodestash_core::catalog::RelinkPlace,
+    },
     /// Soft delete / restore. Catalog-only; the file on disk is never touched (DATA-MODEL §8).
     SetTrashed {
         ids: Vec<i64>,
@@ -1887,6 +1894,21 @@ fn run(
                 ..Default::default()
             })
             .map_err(|e| e.to_string()),
+
+        // `changed` is 1, or 2 when an untouched duplicate's row was taken over. A judgement
+        // that no longer writes — the path was taken, the asset restored — is a conflict.
+        Op::RelinkAsset { asset_id, place } => match catalog.relink_asset(asset_id, &place) {
+            Ok(j) if j.writes() => Ok(WriteResult {
+                changed: if matches!(j, lodestash_core::catalog::RelinkJudgement::Absorbs { .. }) {
+                    2
+                } else {
+                    1
+                },
+                ..Default::default()
+            }),
+            Ok(j) => Err(format!("it was not relinked: {j:?}")),
+            Err(e) => Err(e.to_string()),
+        },
 
         // Undo (UI-SPEC §2 / DESIGN-GUIDELINES §7 L5): apply the toggle and log it for Ctrl/Cmd-Z
         // in one transaction, recording only the ids whose state changed (review B13). Logging every
