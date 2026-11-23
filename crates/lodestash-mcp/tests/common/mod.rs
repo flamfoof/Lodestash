@@ -364,6 +364,14 @@ impl App {
                 c.auto_identify = false;
                 c.watch_sources = false;
                 c.mcp_bytes_enabled = true;
+                c.agent_destinations = Some(vec![lodestash_protocol::dto::AgentDestination {
+                    id: "test".into(),
+                    name: "test host".into(),
+                    remote: false,
+                    visual_bytes: true,
+                    audio_bytes: true,
+                    carried_over: false,
+                }]);
             })
             .unwrap();
         let db = cfg.catalog.clone();

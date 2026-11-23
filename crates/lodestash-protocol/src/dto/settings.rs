@@ -13,8 +13,8 @@
 //! **What a write leaves out must not open anything** (ADR-0024). Most fields are required. The
 //! ones a write may omit either turn something *off* when absent (`api_tagging_enabled`,
 //! `remote_image_bytes`, `mcp_bytes_enabled`, the model ids) or change nothing (`api_key`,
-//! `api_max_per_run`, `api_base_url`). None has a default of its own that could disagree with the
-//! config's — an omitted cap used to read as `0`, uncapped. `tests/dto_wire.rs` lists every
+//! `api_max_per_run`, `api_base_url`, `agent_destinations`). None has a default of its own that
+//! could disagree with the config's — an omitted cap used to read as `0`, uncapped. `tests/dto_wire.rs` lists every
 //! optional field and what its absence means; a new one fails that test until it is listed.
 
 use schemars::JsonSchema;
@@ -127,9 +127,21 @@ fn is_false(flag: &bool) -> bool {
 pub struct AgentSettings {
     /// Agent tools switched off — the disabled half of the allow-list. Empty = every tool live.
     pub mcp_disabled_tools: Vec<String>,
-    /// May an agent plane receive asset bytes (previews, originals), not only metadata and links?
+    /// The master switch over asset bytes (previews, originals) to agents: off, an agent receives
+    /// metadata and links only, whatever `agent_destinations` consents to. On, it receives the
+    /// modalities every destination consents to (ADR-0032) — this switch alone releases nothing.
     #[serde(default)]
     pub mcp_bytes_enabled: bool,
+    /// The agent destinations — the hosts the person names — and each one's byte consent, per
+    /// modality (ADR-0032; ENGINE-API §8.2). Always present on a read. On a write, absent (or
+    /// `null`) keeps the stored list; a list replaces it. Added 2026-11-23.
+    #[serde(default)]
+    pub agent_destinations: Option<Vec<AgentDestination>>,
+    /// Read-only: what an agent receives now — `visual`, `audio`, both or neither — after the
+    /// master switch and the most restrictive consent among the destinations; absent is neither.
+    /// Ignored on a write. Added 2026-11-23.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_bytes_released: Vec<String>,
     /// **Enable MCP server** (UI-SPEC §11.5): the app runs `lodestash-mcp --http <port>` as its
     /// child. Absent on a write is off.
     #[serde(default)]
@@ -144,6 +156,43 @@ pub struct AgentSettings {
     /// `null`) keeps the stored policy; any other value is `400 invalid_argument`.
     #[serde(default)]
     pub mcp_vocabulary_policy: Option<String>,
+}
+
+/// One agent destination (ADR-0032): an agent host the person names, and what it may receive.
+///
+/// **Which destination a request comes from is not known.** Every agent caller presents the same
+/// bearer token and a host's name in the MCP handshake is its own say-so, so the engine applies the
+/// most restrictive consent among all destinations to every agent request; with none, nothing is
+/// released. **`remote` is a label the person sets**, not a fact the engine measured: a local host
+/// may still forward bytes to a cloud model. A destination marked remote never receives audio.
+///
+/// Every field a write leaves out is the closed answer: no consent, not carried over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AgentDestination {
+    /// Stable id, assigned by the engine. On a write, empty (or one the list already used) is a
+    /// new destination.
+    #[serde(default)]
+    pub id: String,
+    /// The host as the person calls it (`Codex on this PC`); empty = unnamed.
+    #[serde(default)]
+    pub name: String,
+    /// The person says this host sends what it receives off this machine. Audio is never released
+    /// while any destination is marked remote.
+    #[serde(default)]
+    pub remote: bool,
+    /// May it receive pictures: images, textures, sprites, fonts, and the pixels drawn from models
+    /// and materials?
+    #[serde(default)]
+    pub visual_bytes: bool,
+    /// May it receive sound, and pixels drawn from sound (a waveform)? Always `false` on a
+    /// destination marked remote.
+    #[serde(default)]
+    pub audio_bytes: bool,
+    /// Carried over from a config that had only the one switch (`mcp_bytes_enabled: true`), and
+    /// not yet reviewed: the UI shows a notice until the person answers. On a write, `false`
+    /// clears it; `true` keeps it only on a destination that already had it.
+    #[serde(default)]
+    pub carried_over: bool,
 }
 
 /// The default port of the MCP server's Streamable HTTP transport (MCP-AND-ENGINES §2).

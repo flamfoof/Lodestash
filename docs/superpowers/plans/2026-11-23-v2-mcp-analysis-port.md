@@ -114,7 +114,8 @@ enabled_tools = [
 ```
 
 The app side still needs `agent_producer_id` set (e.g. `codex@<machine>`), `mcp_bytes_enabled` on
-for evidence images, and the vocabulary policy as wanted (default `extend_with_approval`); the
+for evidence images (since 2026-11-23 also an agent destination with Pictures consent — ADR-0032,
+[byte consent plan](2026-11-23-v2-byte-consent.md)), and the vocabulary policy as wanted (default `extend_with_approval`); the
 app's own ALLOWED ACTIONS switches stay authoritative.
 
 **Gates** (2026-11-23, after merging `rewrite/v2` 89da374): `cargo test --workspace` 983 passed,

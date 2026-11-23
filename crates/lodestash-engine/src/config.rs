@@ -533,11 +533,21 @@ pub struct AppConfig {
     /// separate answers. A loopback endpoint never needs it.
     #[serde(default)]
     pub remote_image_bytes: bool,
-    /// May an agent plane (REST or MCP) receive asset **bytes** — previews and originals — rather
-    /// than metadata and links? Off by default: a local stdio transport says nothing about where
-    /// the model behind it runs.
+    /// The master switch over asset **bytes** — previews and originals — to an agent plane (REST
+    /// or MCP). Off by default: a local stdio transport says nothing about where the model behind
+    /// it runs. On, it releases only what [`Self::agent_destinations`] consents to (ADR-0032).
     #[serde(default)]
     pub mcp_bytes_enabled: bool,
+    /// The agent destinations and their per-modality byte consent (ADR-0032), read through
+    /// [`AppConfig::destinations`]. `None` only in a config saved before the setting existed.
+    ///
+    /// **Decided once**, like the vocabulary policy (ADR-0033): a new config is `Some([])` —
+    /// nothing released; a config that predates the setting is settled when it is loaded
+    /// ([`AppConfig::settle_agent_destinations`]) — with `mcp_bytes_enabled` on, one unnamed local
+    /// destination with visual and audio consent, flagged `carried_over` until the person reviews
+    /// it; otherwise none. The first save writes that answer down.
+    #[serde(default)]
+    pub agent_destinations: Option<Vec<lodestash_protocol::dto::AgentDestination>>,
     /// Hard per-run cap on cloud-tagged assets (AI-PIPELINE §5.1 budget guard): a run stops after
     /// this many API calls and leaves the rest queued, so a mis-scoped Full Run on a paid endpoint
     /// can't become a surprise bill. Applies only to the API path; the local path is free.
@@ -573,6 +583,27 @@ pub struct AppConfig {
     /// save writes the field, so neither answer is ever made again.
     #[serde(default = "legacy_mcp_vocabulary_policy")]
     pub mcp_vocabulary_policy: String,
+}
+
+/// The id of the destination a one-switch config carries over as.
+pub const CARRIED_OVER_DESTINATION: &str = "carried-over";
+
+/// What a config that predates the destinations had released (ADR-0032): with the one switch on,
+/// visual and audio to an unnamed destination nobody has labelled remote.
+fn carried_over_destinations(
+    bytes_enabled: bool,
+) -> Vec<lodestash_protocol::dto::AgentDestination> {
+    if !bytes_enabled {
+        return Vec::new();
+    }
+    vec![lodestash_protocol::dto::AgentDestination {
+        id: CARRIED_OVER_DESTINATION.into(),
+        name: String::new(),
+        remote: false,
+        visual_bytes: true,
+        audio_bytes: true,
+        carried_over: true,
+    }]
 }
 
 fn default_mcp_http_port() -> u16 {
@@ -638,6 +669,7 @@ impl Default for AppConfig {
             api_key: String::new(),
             remote_image_bytes: false,
             mcp_bytes_enabled: false,
+            agent_destinations: Some(Vec::new()),
             api_max_per_run: default_api_max_per_run(),
             mcp_disabled_tools: Vec::new(),
             agent_producer_id: None,
@@ -656,6 +688,26 @@ impl AppConfig {
     pub fn vocabulary_policy(&self) -> lodestash_core::catalog::VocabularyPolicy {
         lodestash_core::catalog::VocabularyPolicy::parse(&self.mcp_vocabulary_policy)
             .unwrap_or(lodestash_core::catalog::VocabularyPolicy::Controlled)
+    }
+
+    /// The agent destinations in force (ADR-0032): the stored list, or — for a config that predates
+    /// the setting and was never settled — what [`Self::settle_agent_destinations`] would make it.
+    pub fn destinations(&self) -> Vec<lodestash_protocol::dto::AgentDestination> {
+        match &self.agent_destinations {
+            Some(list) => list.clone(),
+            None => carried_over_destinations(self.mcp_bytes_enabled),
+        }
+    }
+
+    /// Decide a config that predates the destinations once: the one switch's `true` carries over
+    /// as one unnamed local destination with visual and audio consent, flagged for review; `false`
+    /// as none. Does nothing to a config that has a list. Returns whether it decided anything.
+    pub fn settle_agent_destinations(&mut self) -> bool {
+        if self.agent_destinations.is_some() {
+            return false;
+        }
+        self.agent_destinations = Some(carried_over_destinations(self.mcp_bytes_enabled));
+        true
     }
 
     /// The enabled agent tools as a set, or `None` when nothing is disabled (every tool live —
