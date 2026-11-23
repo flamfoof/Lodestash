@@ -132,9 +132,9 @@ confirm its claim against the code (CLAUDE.md rule 9).
 |---|---|
 | Whether a normal launch takes over a `--background` instance's window (today it shows `catalog_locked`) | spec §8 *As built* |
 | An Identify tier setting and GPU model sets | P7 API gaps plan |
-| When `rewrite/v2` merges to `main` | — |
+| When `rewrite/v2` merges to `main` — to be assessed by an independent merge-readiness review first | — |
 | MCP over HTTP: browser origins; when to claim MCP 2026-07-28 | MCP HTTP plan, *Open questions* |
-| MCP HTTP: a credential store on Linux/macOS; restarting a server that died | MCP settings plan, *Open questions* |
+| MCP HTTP: a credential store on Linux/macOS | MCP settings plan, *Open questions* |
 
 **Decided by the owner (2026-11-23):**
 
@@ -159,4 +159,6 @@ confirm its claim against the code (CLAUDE.md rule 9).
 - **The MCP token is kept until ↻ Regenerate** (as built). Revisit only if MCP over HTTP ever
   listens beyond this machine (a home lab or local server), where per-start or shorter-lived
   tokens would matter more.
+- **A crashed MCP HTTP server restarts by itself**: a few tries with a growing wait, then it stays
+  off and the card shows the error until the person changes a setting.
 
