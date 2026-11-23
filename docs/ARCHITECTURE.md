@@ -337,6 +337,9 @@ the person's Pause before each asset.
   lower bound past it (`total_is_lower_bound`). A catalog from before M41 is backfilled by the
   writer in quiet seconds, and is ordered in Rust until it is. One read transaction per
   answer, nothing cached: a write costs the next read nothing, and no read waits for another.
+  A read that needs a transaction of its own (an embedding snapshot's build, an analysis
+  revision) joins the answer's rather than beginning a second, which SQLite refuses
+  (`Catalog::read_txn`).
   A read that cannot be answered is an error, never an empty library. Every successful answer
   carries the generation it reflects (`X-Lodestash-Gen`, taken before the read). The snapshot
   this replaced — a copy of the whole catalog rebuilt on every generation (~0.4 s and ~97 MB at

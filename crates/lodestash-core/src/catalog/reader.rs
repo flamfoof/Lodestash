@@ -245,19 +245,32 @@ impl CatalogReader {
     /// make every later call join a stale snapshot — reads frozen, the WAL unable to checkpoint
     /// past it.
     pub fn consistent<T>(&self, f: impl FnOnce(&Self) -> T) -> Result<T> {
-        let conn = &self.0.conn;
+        self.0.read_txn(|_| Ok(f(self)))
+    }
+}
+
+impl Catalog {
+    /// Run `f` in one read transaction on this connection — joining the one already open, so a
+    /// read that needs its parts consistent can run inside [`CatalogReader::consistent`] (or a
+    /// writer's transaction) as well as on its own. Every read that wants a transaction of its
+    /// own goes through here: a bare `BEGIN` inside an open transaction is refused by SQLite
+    /// ("cannot start a transaction within a transaction"), which is how `similar_page` failed
+    /// inside `consistent` (bug sweep 1, item 1). `Err` when the transaction could not begin, or
+    /// `f`'s own error.
+    pub(super) fn read_txn<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let conn = &self.conn;
         if !conn.is_autocommit() {
-            return Ok(f(self));
+            return f(conn);
         }
         conn.execute_batch("BEGIN DEFERRED")
             .map_err(|e| CoreError::Catalog(format!("read transaction: {e}")))?;
         let _txn = ReadTxn(conn);
-        Ok(f(self))
+        f(conn)
     }
 }
 
-/// Ends the read transaction [`CatalogReader::consistent`] began, however `f` left it — returned
-/// or unwound. A read transaction has nothing to keep; ending it releases the snapshot it held.
+/// Ends the read transaction [`Catalog::read_txn`] began, however `f` left it — returned or
+/// unwound. A read transaction has nothing to keep; ending it releases the snapshot it held.
 struct ReadTxn<'c>(&'c Connection);
 
 impl Drop for ReadTxn<'_> {
