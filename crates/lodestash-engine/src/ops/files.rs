@@ -13,7 +13,8 @@ use super::{core_err, discovery::source_path, refusal};
 use crate::media::{self, MediaError};
 use crate::Engine;
 
-/// Archive pulls allowed at once (ENGINE-API §8.2), and how long a caller waits for one.
+/// Heavy reads allowed at once — archive pulls, renders, a relink's file hash (ENGINE-API §8.2) —
+/// and how long a caller waits for one.
 pub const HEAVY_SLOTS: usize = 2;
 pub const HEAVY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -330,7 +331,7 @@ impl Engine {
             return Err(ApiError::new(
                 codes::BUSY,
                 format!(
-                    "{HEAVY_SLOTS} archive pulls or renders are already running — retry shortly"
+                    "{HEAVY_SLOTS} archive reads, renders or file hashes are already running — retry shortly"
                 ),
             ));
         }

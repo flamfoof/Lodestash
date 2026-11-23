@@ -1,21 +1,24 @@
 <script lang="ts">
   import type { AssetRelinkVerdict, MissingFileRow } from "../../api/generated";
-  import { Button, Input, Spinner, Text } from "../../ui";
+  import { Button, Spinner, Text } from "../../ui";
+  import LocateSteps from "../relink/LocateSteps.svelte";
 
   /**
    * A library's missing files (UI-SPEC §11.1 "Missing files"): the assets a scan could not find,
    * each with **Locate…**. Choosing a file — or the folder it is in now — is judged by the engine
    * before anything is written (`relink_asset_preview`): the verdict is said under the row, and
    * only the same bytes offer **Relink** (identity follows content, ADR-0025). Where the app has
-   * no file dialog the path is typed under the row instead. Nothing on disk is moved or changed.
+   * no file dialog the path is typed under the row instead (`LocateSteps`, which Quick Look's
+   * unreachable panel shares). Nothing on disk is moved or changed.
    *
-   * It holds only the typed path; every choice is an intent.
+   * It holds nothing; every choice is an intent.
    */
   let {
     rows,
     total,
     judged,
     typingFor,
+    waiting = null,
     busy = false,
     onlocate,
     onpath,
@@ -29,20 +32,14 @@
     judged: { asset_id: number; verdict: AssetRelinkVerdict } | null;
     /** The row whose path is being typed (the app has no file dialog). */
     typingFor: number | null;
+    /** A verdict still being worked out for one row (a large file being read). */
+    waiting?: { asset_id: number; path: string; message: string } | null;
     busy?: boolean;
     onlocate?: (row: MissingFileRow) => void;
     onpath?: (row: MissingFileRow, path: string) => void;
     onrelink?: (row: MissingFileRow, verdict: AssetRelinkVerdict) => void;
     oncancel?: () => void;
   } = $props();
-
-  let draft = $state("");
-
-  function submit(row: MissingFileRow) {
-    const path = draft.trim();
-    if (!path) return;
-    onpath?.(row, path);
-  }
 </script>
 
 <div class="missing" data-missing-files="">
@@ -52,7 +49,7 @@
   {:else}
     <ul class="list" aria-label="Missing files">
       {#each rows as row (row.asset_id)}
-        {@const verdict = judged?.asset_id === row.asset_id ? judged.verdict : null}
+        {@const still = waiting?.asset_id === row.asset_id ? waiting : null}
         <li class="item" data-missing={row.asset_id}>
           <div class="line">
             <Text variant="label">{row.name}</Text>
@@ -60,24 +57,17 @@
             <span class="grow"></span>
             <Button size="sm" disabled={busy} onclick={() => onlocate?.(row)}>Locate…</Button>
           </div>
-          {#if typingFor === row.asset_id}
-            <div class="line">
-              <Input label="Where {row.name} is now" hideLabel size="dense" mono fill placeholder="the file, or the folder it is in now…" bind:value={draft} onkeydown={(e) => e.key === "Enter" && submit(row)} data-missing-path="" />
-              <Button size="sm" disabled={busy || draft.trim() === ""} onclick={() => submit(row)}>Check</Button>
-            </div>
-            <Text variant="note">The file dialog is not available here — type the path of the file, or of the folder it is in.</Text>
-          {/if}
-          {#if verdict}
-            <div class="line" data-verdict={verdict.verdict}>
-              <Text variant={verdict.ok ? "note" : "warning"}>{verdict.ok ? "◆ " : "✕ "}{verdict.message}</Text>
-            </div>
-            <div class="line">
-              {#if verdict.ok}
-                <Button size="sm" variant="outline-gold" disabled={busy} onclick={() => onrelink?.(row, verdict)}>Relink {row.name}</Button>
-              {/if}
-              <Button size="sm" disabled={busy} onclick={() => oncancel?.()}>{verdict.ok ? "Cancel" : "Close"}</Button>
-            </div>
-          {/if}
+          <LocateSteps
+            name={row.name}
+            typing={typingFor === row.asset_id}
+            verdict={judged?.asset_id === row.asset_id ? judged.verdict : null}
+            waiting={still?.message ?? null}
+            {busy}
+            onpath={(path) => onpath?.(row, path)}
+            onretry={() => still && onpath?.(row, still.path)}
+            onrelink={(verdict) => onrelink?.(row, verdict)}
+            oncancel={() => oncancel?.()}
+          />
         </li>
       {/each}
     </ul>

@@ -168,6 +168,13 @@ export interface AssetDetail {
   tags: AssetTag[];
   /** Removed (in the Trash). */
   trashed: boolean;
+  /**
+   * Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick
+   * Look says why, with what can be done. Absent when the catalog knows of nothing in the way —
+   * it is the catalog's knowledge (a scan's missing mark, the library's checked state), not a
+   * look at the disk per asset.
+   */
+  unreachable?: Unreachable | null;
   uuid: string;
 }
 
@@ -343,6 +350,13 @@ export interface AssetSummary {
   tags: AssetTag[];
   /** Removed (in the Trash). */
   trashed: boolean;
+  /**
+   * Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick
+   * Look says why, with what can be done. Absent when the catalog knows of nothing in the way —
+   * it is the catalog's knowledge (a scan's missing mark, the library's checked state), not a
+   * look at the disk per asset.
+   */
+  unreachable?: Unreachable | null;
   uuid: string;
 }
 
@@ -2676,6 +2690,28 @@ export interface UnpackArgs {
   package_id: number;
 }
 
+/** Why an asset's file cannot be reached, and where the catalog has it (UI-SPEC §11.1). */
+export interface Unreachable {
+  /** Its library's name. */
+  library: string;
+  /**
+   * Where the catalog has the file, absolute: the library's folder joined with its path, or
+   * the archive of an asset still inside a pack.
+   */
+  path: string;
+  /**
+   * Unix seconds its library's folder last resolved — for `library_unavailable`; `null` for
+   * a missing file (a scan does not record when it last saw one) or a folder never seen.
+   */
+  since?: number | null;
+  /**
+   * missing (a scan could not find the file — `relink_asset` points it at where it is now) |
+   * library_unavailable (its library's folder cannot be reached — `relink_source` moves the
+   * whole library).
+   */
+  why: string;
+}
+
 /** `update_project` — the person's preferences for one project. */
 export interface UpdateProjectArgs {
   /** A CSS colour; `""` clears it; absent leaves it. */
@@ -3087,6 +3123,8 @@ export interface Operations {
   package_entry_preview: { input: PackEntryArgs; output: Blob };
   /** A sound entry's waveform peaks, read before it is extracted. The archive is only read, and only within fixed bounds. */
   package_entry_waveform: { input: PackEntryWaveformArgs; output: Waveform };
+  /** A sound entry's own bytes, read out of a pack's archive before it is extracted, to be          played. The archive is only read, and only within fixed bounds. */
+  package_entry_audio: { input: PackEntryArgs; output: Blob };
   /** The entries of the same pack one entry references, directly or through one another, read off the archive's own Unity metadata within fixed bounds. */
   package_entry_dependencies: { input: PackEntryArgs; output: PackEntryDependencies };
   /** Add to project: extract chosen entries of one pack — with their dependency closure within it — and import them into the active project, as a job. The archive is only read. */
@@ -3318,6 +3356,7 @@ export const OPERATIONS = {
   package_entries: { method: "GET", path: "/v1/packages/{package_id}/entries", audience: "ui", effect: "read", bytes: false },
   package_entry_preview: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/preview", audience: "ui", effect: "read", bytes: true },
   package_entry_waveform: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/waveform", audience: "ui", effect: "read", bytes: false },
+  package_entry_audio: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/audio", audience: "ui", effect: "read", bytes: true },
   package_entry_dependencies: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/dependencies", audience: "ui", effect: "read", bytes: false },
   import_package_entries: { method: "POST", path: "/v1/packages/{package_id}/entries/import", audience: "ui", effect: "job", bytes: false },
   extract_package_entries: { method: "POST", path: "/v1/packages/{package_id}/extract", audience: "ui", effect: "job", bytes: false },

@@ -779,8 +779,11 @@ the screen, follows the job. *(2026-11-22, plan [P7 Screens F](superpowers/plans
 on [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md).)* Each listed entry ends with
 its size and a third column — a sound's length or a picture's size (`2:41`, `2048²`), as its asset
 records them (`PackEntry.duration_ms`, `width_px`, `height_px`; empty where nothing has measured
-it). A sound entry is previewed as its waveform before extraction (`package_entry_waveform`); it is
-not played from the archive. Under **▶ Extract this file**, **⇢ Add to project** — the entry with
+it). A sound entry is previewed as its waveform before extraction (`package_entry_waveform`) over
+the transport — **▶** plays it out of the archive (`package_entry_audio`, the entry's own bytes,
+read within the waveform's bounds and served with `Range`) on the app's one player, as an
+extracted sound plays; showing another entry or closing the pane stops it, and nothing is
+extracted *(2026-11-23, plan [unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md))*. Under **▶ Extract this file**, **⇢ Add to project** — the entry with
 what it needs from the same archive (`package_entry_dependencies`: "Adds this file plus its **N
 dependencies** … into <project>", "at least N" with a warning when the walk stopped at its bounds,
 and a warning for references that leave the pack) — is `import_package_entries` into the active
@@ -1077,14 +1080,17 @@ traits all still work, which is the point of an index:
   and it would leave the panel this section specifies reachable only by accident. The Inspector's
   **⇢ Add to project** follows `⟡`, not `⤢`.
 - **Quick Look** (§14): an honest panel — *"This file isn't reachable"*, the library and the date it
-  was last seen, the declared path, **Relink library…** / **Copy path**.
+  was last seen, the declared path, **Relink library…** / **Copy path** — and for a single missing
+  file (below) **Locate…** in place of Relink library….
 - **Staging / import** (§16.2): refuse out loud and partially — *"3 of 6 staged assets are
   unavailable — the import skipped them"*. The ones that imported are not rolled back; the ones that
   did not stay staged.
 - **Never** auto-remove, auto-trash or purge on the next scan. The non-destructive invariant covers
   absence too.
 
-**Relink panel** (expands from an unavailable row): declared path, **Choose…** for the new root, and
+**Relink panel** (expands from an unavailable row): declared path, **Choose…** for the new root (in
+v2 the folder dialog; where the app has none — `pick_folder` `503` — a field under the row takes the
+folder's path, and **Count matches** asks the same count), and
 a **match count shown before committing** — *"◆ 4,198 of 4,206 files matched by relative path — 8
 would stay unavailable"* — then **Relink N assets**. A relink that would strand half the library is
 a thing you see first.
@@ -1102,15 +1108,22 @@ The Library banner's **Relink…** and Quick Look's **Relink library…** both n
 than opening a second copy of the panel — one place commits the change.
 
 **Missing files** (v2, 2026-11-23). A single file a scan could not find is a per-asset fact
-(`asset_file.missing`, DATA-MODEL §6.1): the row stays — tags, history and all — and is not drawn
-in the Library. A scan follows a moved file by itself when its bytes single out where it went; what
+(`asset_file.missing`, DATA-MODEL §6.1): the row stays — tags, history and all — and is **drawn in
+the Library like an unavailable library's assets** (since plan
+[unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md); before it, Settings only): the card's
+`file unavailable` plate, the inert actions, and Quick Look's panel with **Locate…**, which runs
+the same flow as Settings' row. The summary says so (`AssetSummary.unreachable`: `missing`, or
+`library_unavailable` for an unavailable library's file or archive; a pack's extracted copy in the
+workspace is reachable either way) from what the catalog knows — never a look at the disk per
+asset. Exact and near duplicates and a rescan's skip list keep to files that were found. A scan follows a moved file by itself when its bytes single out where it went; what
 it leaves missing is what it could not decide (byte-identical files moved together, a new place
 that became an asset of its own, a move nobody scanned). The source's line says how many
 (`SourceRow.missing`) in an amber **`N missing`** chip that opens them, by path (`missing_files`),
 each with **Locate…** — the file dialog (`pick_file`), or where the app has none (`503`) a field
 for the path of the file or the folder it is in now. The engine's **verdict is shown before
-anything is written** (`relink_asset_preview`): the file must be inside the asset's own library and
-hold **the bytes it was catalogued with** — identity follows content (ADR-0025). Only then is
+anything is written** (`relink_asset_preview`; the file is hashed as heavy work, so a very large
+one may answer "still reading" first — **Check again** gets the verdict, the hash being kept): the
+file must be inside the asset's own library and hold **the bytes it was catalogued with** — identity follows content (ADR-0025). Only then is
 **Relink** offered (`relink_asset`, judged again as it writes): the same asset at the new path,
 keeping its id, tags, favourite, collections, import records and history. A path an untouched
 duplicate holds is taken over (its entry removed, as a scan's take-over does); anything else is
@@ -1446,8 +1459,17 @@ chips (as inspector §13.3–5, read-only) and **Stage / Import** for identified
 **wraps** at the ends of the visible page (the prototype's behaviour; this section did not say).
 Closing puts focus on the card or row of the asset last shown when Quick Look was opened from the
 grid, and back on the opener otherwise. Opening is an asset intent (`quick-look`), so a card, a
-row, the menu, the inspector and `Space` all reach one owner. Real playback is not built: the
-pane draws the transport, which reports what was asked.
+row, the menu, the inspector and `Space` all reach one owner. A sound plays its own file
+(`file_url`) on the app's one player (`state/player`), one sound at a time.
+
+*(v2 web UI, 2026-11-23 — plan [unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md).)* An asset whose
+file cannot be reached (`AssetSummary.unreachable`) shows §11.1's honest panel in the left pane
+instead of its picture, waveform or viewport — nothing reads the file: *"This file isn't
+reachable"*, its library and why (a scan could not find it; or the library's folder is away,
+"last there 2 days ago" from the library's last-seen time — a missing *file* has no last-seen time
+recorded, so none is said), the declared path, and **Locate…** (a missing file: the one-file
+relink below §11.1 "Missing files") or **Relink library…** (an unavailable library: Settings →
+WATCHED SOURCES), with **Copy path**. While a typed path has focus the arrows stay with it.
 
 *(v2 web UI, 2026-11-23 — plan [orbit viewport](superpowers/plans/2026-11-23-v2-orbit-viewport.md).)*
 **The orbit viewport** is built: an identified model (the prototype draws no viewport for an

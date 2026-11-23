@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button, Checkbox, Icon, ItemRow, SizeTier, StatusLine, TextLink, Thumb, TypeMark } from "../../ui";
-  import { whyNot, type AssetActionId } from "./actions";
+  import { unreachableLine, whyNot, type AssetActionId } from "./actions";
   import type { AssetSummary, PackageRef, SizeThresholds } from "./model";
   import { formatBytes, sizeTier, statLine, typeLabel, typeTone, userStatus } from "./present";
 
@@ -91,8 +91,8 @@
   statsAttrs={{ "data-anchor": anchor("row.stats") }}
 >
   {#snippet media()}
-    <Thumb size="row" src={asset.preview_url} unknown={unidentified} data-anchor={anchor("row.thumb")}>
-      {#if sound && !unidentified}<Icon name="type-sound" size="12" />{/if}
+    <Thumb size="row" src={asset.preview_url} unknown={unidentified && !asset.unreachable} unavailable={!!asset.unreachable} title={unreachableLine(asset)} data-unreachable={asset.unreachable?.why} data-anchor={anchor("row.thumb")}>
+      {#if sound && !unidentified && !asset.unreachable}<Icon name="type-sound" size="12" />{/if}
     </Thumb>
   {/snippet}
 

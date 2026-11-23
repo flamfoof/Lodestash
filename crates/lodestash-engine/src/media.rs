@@ -515,6 +515,8 @@ pub fn mime_for(path: &Path) -> &'static str {
         Some("ogg") => "audio/ogg",
         Some("flac") => "audio/flac",
         Some("m4a" | "aac") => "audio/mp4",
+        Some("aif" | "aiff") => "audio/aiff",
+        Some("opus") => "audio/ogg",
         _ => "application/octet-stream",
     }
 }

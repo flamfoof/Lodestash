@@ -1,11 +1,12 @@
 <script lang="ts">
   import { ApiError } from "../api/client";
-  import type { AssetRelinkVerdict, ExportBatch, ImportBatch, JobRow, MatchCount, MissingFileRow, ModelRow, Settings, SourceExcludeRow, SourceRow, TaggerTest } from "../api/generated";
+  import type { ExportBatch, ImportBatch, JobRow, MatchCount, ModelRow, Settings, SourceExcludeRow, SourceRow, TaggerTest } from "../api/generated";
   import { frameResources } from "../data/frame";
   import { opMutation } from "../data/mutations";
   import { useResource } from "../data/query.svelte";
   import { opResource } from "../data/resources";
   import { formatBytes } from "../features/asset/present";
+  import { Locator } from "../features/relink/locate.svelte";
   import { plural } from "../features/packages/packages";
   import { settingsWrite } from "../features/settings/settings";
   import SettingsScreen from "../screens/SettingsScreen.svelte";
@@ -15,8 +16,9 @@
   /**
    * Settings on the engine (UI-SPEC §11, §19). Sources: `list_sources`, `add_source` (after the
    * folder dialog; a job), `set_source_watch`, the exclusions, `rescan_source` (a job), and a
-   * relink — `pick_folder`, then `relink_preview`'s count shown before `relink_source` moves
-   * anything. Models: `models_status`, `download_model` (a job; refused by a profile with no models
+   * relink — `pick_folder` (or, where the app has none, the folder typed under the library), then
+   * `relink_preview`'s count shown before `relink_source` moves anything; one missing file's
+   * **Locate…** (`features/relink/locate.svelte.ts`, shared with Quick Look). Models: `models_status`, `download_model` (a job; refused by a profile with no models
    * folder, and the refusal is what is said), `remove_models`. Settings: `get_settings` /
    * `update_settings`, `api_presets`, `test_tagger`. MCP: `mcp_server_status` (re-read on the feed's
    * config generation, which the server's own state changes move too), `reveal_mcp_token` — asked
@@ -79,45 +81,16 @@
   /** The source whose missing files are open. */
   let missingId = $state<number | null>(null);
   const missingRows = useResource(cache, () => (missingId === null ? null : opResource(client, "missing_files", { source_id: missingId, limit: 50 }, catalog)));
-  /** The verdict on the file chosen for one asset, waiting for Relink; and the row typing a path. */
-  let judged = $state<{ asset_id: number; verdict: AssetRelinkVerdict } | null>(null);
-  let typingFor = $state<number | null>(null);
+  /** Locate… — the file dialog or a typed path, the verdict, then Relink. */
+  const locator = new Locator({ client, mutations, relink: writes.relinkAsset, toasts, report: (e) => services.report(e) });
 
   function openMissing(source: SourceRow | null) {
     missingId = source?.id ?? null;
-    judged = null;
-    typingFor = null;
+    locator.reset();
   }
 
-  /** The file dialog, then the verdict; an app with no dialog (503) asks for the path under the row. */
-  async function locate(row: MissingFileRow) {
-    judged = null;
-    let path: string | null | undefined;
-    try {
-      path = (await client.call("pick_file", { title: `Where is ${row.name} now?` }, { signal: signal() })).data.path;
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      if (e.code === "unavailable" || e.status === 503) typingFor = row.asset_id;
-      else services.report(e);
-      return;
-    }
-    if (path) await judge(row, path);
-  }
-
-  /** `relink_asset_preview`: what pointing the asset at `path` would do — nothing is written. */
-  async function judge(row: MissingFileRow, path: string) {
-    const answer = await run(`missing:${row.asset_id}`, () => client.call("relink_asset_preview", { asset_id: row.asset_id, path }, { signal: signal() }));
-    if (answer) judged = { asset_id: row.asset_id, verdict: answer.data };
-  }
-
-  async function relinkFile(row: MissingFileRow, verdict: AssetRelinkVerdict) {
-    if (!verdict.path) return;
-    const path = verdict.path;
-    const done = await run(`missing:${row.asset_id}`, () => mutations.run(writes.relinkAsset, { asset_id: row.asset_id, path }));
-    judged = null;
-    typingFor = null;
-    if (done) toasts.show(`✓ ${row.name} relinked to ${verdict.rel_path ?? path} — the same asset, with its tags and history`, { tone: "success" });
-  }
+  /** The library whose new folder is typed: the app has no folder dialog (503). */
+  let relinkTypingFor = $state<number | null>(null);
 
   const signal = () => new AbortController().signal;
 
@@ -146,11 +119,22 @@
 
   /** The folder dialog, asked of the app; null when cancelled or refused (the refusal is said). */
   async function pickFolder(title: string): Promise<string | null> {
+    const { path, none } = await askFolder(title);
+    if (none) services.report(none);
+    return path;
+  }
+
+  /**
+   * The folder dialog: what was chosen, or — when the app has no dialog at all (`503`) — that
+   * refusal, for the caller to say or to answer with a typed path. Any other refusal is said here.
+   */
+  async function askFolder(title: string): Promise<{ path: string | null; none: ApiError | null }> {
     try {
-      return (await client.call("pick_folder", { title }, { signal: signal() })).data.path ?? null;
+      return { path: (await client.call("pick_folder", { title }, { signal: signal() })).data.path ?? null, none: null };
     } catch (e) {
+      if (e instanceof ApiError && (e.code === "unavailable" || e.status === 503)) return { path: null, none: e };
       services.report(e as ApiError);
-      return null;
+      return { path: null, none: null };
     }
   }
 
@@ -175,9 +159,16 @@
     if (await forSource(source, () => mutations.run(writes.rescan, { source_id: source.id }))) toasts.show(`Rescanning ${source.name} — the tray shows it`);
   }
 
+  /** **Relink…**: the folder dialog — or, where the app has none, a typed folder under the row. */
   async function relink(source: SourceRow) {
-    const path = await pickFolder(`Where is ${source.name} now?`);
-    if (!path) return;
+    relinkTypingFor = null;
+    const { path, none } = await askFolder(`Where is ${source.name} now?`);
+    if (none) relinkTypingFor = source.id;
+    if (path) await relinkTo(source, path);
+  }
+
+  /** `relink_preview`'s count for `path`, shown before `relink_source` moves anything. */
+  async function relinkTo(source: SourceRow, path: string) {
     const preview = await forSource(source, () => client.call("relink_preview", { source_id: source.id, path }, { signal: signal() }));
     if (preview) relinking = { source, path, match: preview.data };
   }
@@ -185,7 +176,10 @@
   async function applyRelink() {
     const r = relinking;
     relinking = null;
-    if (r && (await forSource(r.source, () => mutations.run(writes.relink, { source_id: r.source.id, path: r.path })))) toasts.show(`${r.source.name} now points at ${r.path}`);
+    if (r && (await forSource(r.source, () => mutations.run(writes.relink, { source_id: r.source.id, path: r.path })))) {
+      relinkTypingFor = null;
+      toasts.show(`${r.source.name} now points at ${r.path}`);
+    }
   }
 
   async function download(model: ModelRow) {
@@ -277,15 +271,17 @@
   onunexclude={(s, row) => void unexclude(s, row)}
   onrescan={(s) => void rescan(s)}
   onrelink={(s) => void relink(s)}
+  {relinkTypingFor}
+  onrelinkpath={(s, path) => void relinkTo(s, path)}
   missing={missingId === null
     ? null
-    : { id: missingId, rows: missingRows.data?.files ?? null, total: missingRows.data?.total ?? 0, judged, typingFor, busy: busy.some((k) => k.startsWith("missing:")) }}
+    : { id: missingId, rows: missingRows.data?.files ?? null, total: missingRows.data?.total ?? 0, judged: locator.judged, typingFor: locator.typingFor, waiting: locator.waiting, busy: locator.busy }}
   onmissing={openMissing}
   missingActions={{
-    onlocate: (row) => void locate(row),
-    onpath: (row, path) => void judge(row, path),
-    onrelink: (row, verdict) => void relinkFile(row, verdict),
-    oncancel: () => (judged = null),
+    onlocate: (row) => void locator.locate(row),
+    onpath: (row, path) => void locator.judge(row, path),
+    onrelink: (row, verdict) => void locator.relink(row, verdict),
+    oncancel: () => (locator.judged = null),
   }}
   ondownload={(m) => void download(m)}
   onremovemodels={() => void run("models", () => mutations.run(writes.removeModels, {})).then((d) => d && toasts.show("Removed the local models", { tone: "muted" }))}

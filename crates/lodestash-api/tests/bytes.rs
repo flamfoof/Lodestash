@@ -394,6 +394,34 @@ async fn an_in_pack_asset_streams_from_its_archive_without_extraction() {
     assert_eq!(range.status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(range.body, payload[1000..1010]);
 
+    // The pack browser's ▶ (`package_entry_audio`): the entry's own bytes, typed, with a range —
+    // the person's only.
+    let entry = format!("/v1/packages/10/entries/{guid}/audio");
+    let sound = get(&f, &entry, Some(&cookie), &[]).await;
+    assert_eq!(
+        sound.status,
+        StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&sound.body)
+    );
+    assert_eq!(sound.body, payload);
+    assert_eq!(header_of(&sound, header::CONTENT_TYPE), "audio/wav");
+    assert_eq!(header_of(&sound, header::ACCEPT_RANGES), "bytes");
+    let part = get(&f, &entry, Some(&cookie), &[("range", "bytes=-16")]).await;
+    assert_eq!(part.status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.body, payload[payload.len() - 16..]);
+    assert_eq!(
+        header_of(&part, header::CONTENT_RANGE),
+        format!(
+            "bytes {}-{}/{}",
+            payload.len() - 16,
+            payload.len() - 1,
+            payload.len()
+        )
+    );
+    let agent = get(&f, &entry, None, &[]).await;
+    assert_eq!(agent.status, StatusCode::FORBIDDEN, "the app's own route");
+
     let workspace_rel: Option<String> = rusqlite::Connection::open(&f.cfg.catalog)
         .unwrap()
         .query_row(

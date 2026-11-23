@@ -405,6 +405,107 @@ fn a_sound_entry_has_a_waveform_before_extraction_within_bounds() {
     );
 }
 
+fn audio(b: &Barrel, guid: char) -> Result<FileAnswer, ApiError> {
+    Operations::package_entry_audio(
+        &b.engine,
+        &UI,
+        PackEntryArgs {
+            package_id: b.package_id,
+            guid: g(guid),
+        },
+    )
+}
+
+/// A sound entry is played before extraction (the pack browser's ▶): its payload's own bytes,
+/// verified against the archive and cached once, served as `audio/wav`; bounded as the waveform
+/// is, a heavy-work read, and the archive only read — nothing extracted, nothing minted.
+#[test]
+fn a_sound_entry_is_played_from_the_archive_within_bounds() {
+    use std::sync::{Arc, Barrier};
+    let dir = tempfile::tempdir().unwrap();
+    let b = barrel(dir.path());
+    let before = std::fs::read(&b.archive).unwrap();
+
+    // Both heavy slots taken: `busy` at once, and nothing cached on the way.
+    let release = Arc::new(Barrier::new(3));
+    let holders: Vec<_> = (0..2)
+        .map(|_| {
+            let (engine, gate) = (b.engine.clone(), release.clone());
+            std::thread::spawn(move || {
+                engine.heavy(move || {
+                    gate.wait();
+                    Ok(())
+                })
+            })
+        })
+        .collect();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while b.engine.heavy_in_flight() < 2 {
+        assert!(Instant::now() < deadline, "the holders never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(audio(&b, HIT).unwrap_err().code, codes::BUSY);
+    release.wait();
+    for h in holders {
+        h.join().unwrap().unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while b.engine.heavy_in_flight() > 0 {
+        assert!(Instant::now() < deadline, "the holders never finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let a = audio(&b, HIT).expect("the sound's bytes");
+    assert_eq!(a.content_type, "audio/wav");
+    assert_eq!(
+        std::fs::read(&a.path).unwrap(),
+        wav(0.5),
+        "the payload exactly"
+    );
+    assert!(
+        !a.path.starts_with(dir.path().join("Barrel.unitypackage")),
+        "served from the preview cache"
+    );
+    assert_eq!(audio(&b, HIT).unwrap(), a, "again, from the cache");
+
+    let code = |guid| audio(&b, guid).unwrap_err().code;
+    assert_eq!(code(HUGE), codes::TOO_LARGE, "declared 5 GiB: never opened");
+    assert_eq!(code(TEX), codes::NOT_FOUND, "a picture is not played");
+    assert_eq!(code('c'), codes::NOT_FOUND, "not an entry");
+    assert_eq!(
+        std::fs::read(&b.archive).unwrap(),
+        before,
+        "the archive is only read"
+    );
+    let listed = Operations::package_entries(
+        &b.engine,
+        &UI,
+        PackEntriesArgs {
+            package_id: b.package_id,
+            folder: None,
+            limit: None,
+            offset: None,
+        },
+    )
+    .unwrap();
+    assert!(
+        listed
+            .entries
+            .iter()
+            .all(|e| !e.extracted && e.asset_id.is_none()),
+        "nothing extracted, nothing minted"
+    );
+
+    // A replaced archive: the recorded locator is not confirmed, and nothing is served.
+    std::fs::remove_file(&b.archive).unwrap();
+    lodestash_ingest::unitypackage::write_package(
+        &b.archive,
+        &[(&g('a'), "Assets/Other/x.wav", &wav(0.2))],
+    )
+    .unwrap();
+    assert_eq!(code(HIT), codes::CONFLICT);
+}
+
 fn register(engine: &Engine) -> i64 {
     engine
         .register_project(

@@ -49,6 +49,8 @@
     onunexclude,
     onrescan,
     onrelink,
+    relinkTypingFor = null,
+    onrelinkpath,
     missing = null,
     onmissing,
     missingActions = {},
@@ -103,6 +105,9 @@
     onunexclude?: (source: SourceRow, row: SourceExcludeRow) => void;
     onrescan?: (source: SourceRow) => void;
     onrelink?: (source: SourceRow) => void;
+    /** A library relink's typed folder, where the app has no folder dialog (`SourcesCard`'s own). */
+    relinkTypingFor?: ComponentProps<typeof SourcesCard>["relinkTypingFor"];
+    onrelinkpath?: ComponentProps<typeof SourcesCard>["onrelinkpath"];
     /** WATCHED SOURCES' missing files (`SourcesCard`'s own props, passed through). */
     missing?: ComponentProps<typeof SourcesCard>["missing"];
     onmissing?: ComponentProps<typeof SourcesCard>["onmissing"];
@@ -216,6 +221,8 @@
         {onunexclude}
         {onrescan}
         {onrelink}
+        {relinkTypingFor}
+        {onrelinkpath}
         {missing}
         {onmissing}
         {missingActions}

@@ -61,7 +61,7 @@ pub use library::{
     FolderNode, History, HistoryArgs, HistoryEntry, ImportRecord, KeyCount, LibraryCount,
     LibraryCounts, LibraryFolders, LibraryFoldersArgs, LibraryRef, License, LinkArgs, OpArgs,
     PackageRef, PickFolderArgs, PickedFolder, ProjectRef, QueryAssetsArgs, SetFavoriteArgs,
-    SimilarAssets, SimilarAssetsArgs, StagingTray, TagAssetsArgs, TraitDef, Traits,
+    SimilarAssets, SimilarAssetsArgs, StagingTray, TagAssetsArgs, TraitDef, Traits, Unreachable,
     UpdateProjectArgs, Waveform, WaveformArgs, WriteAnswer,
 };
 pub use mapping::{

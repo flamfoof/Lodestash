@@ -3,23 +3,27 @@
 // show a transport (`state/playback.ts` is the shape they read).
 //
 // The sound is the asset's own file (`file_url`, a `/v1` byte route the browser fetches with the
-// session cookie — an element's `src`, not a call). Playing a second sound stops the first; a
+// session cookie — an element's `src`, not a call), or a pack entry's bytes read out of its archive
+// (`package_entry_audio`, keyed by `entryKey`). Playing a second sound stops the first; a
 // sound that ends rewinds; one the browser cannot play is reported, never silently idle.
 
-import type { Playback } from "./playback";
+import type { Playback, SoundId } from "./playback";
+
+/** The player's key for a pack entry's sound, played from its archive before extraction. */
+export const entryKey = (packageId: number, guid: string): string => `entry:${packageId}:${guid}`;
 
 export interface PlayerOptions {
   /** Make the element (tests hand a fake; the default is the browser's). */
   audio?: () => HTMLAudioElement;
   /** A sound could not be played. */
-  failed?(id: number, why: string): void;
+  failed?(id: SoundId, why: string): void;
 }
 
 export class Player {
   current = $state.raw<Playback | null>(null);
   #el: HTMLAudioElement | null = null;
   #make: () => HTMLAudioElement;
-  #failed: (id: number, why: string) => void;
+  #failed: (id: SoundId, why: string) => void;
 
   constructor(options: PlayerOptions = {}) {
     this.#make = options.audio ?? (() => new Audio());
@@ -27,7 +31,7 @@ export class Player {
   }
 
   /** Play `id` from `url`, or pause it if it is what is playing. */
-  toggle(id: number, url: string): void {
+  toggle(id: SoundId, url: string): void {
     const el = this.#load(id, url);
     if (this.current?.playing) {
       el.pause();
@@ -43,7 +47,7 @@ export class Player {
   }
 
   /** Move `id`'s position to `seconds`, loading it (paused) if it is not the current sound. */
-  seek(id: number, url: string, seconds: number): void {
+  seek(id: SoundId, url: string, seconds: number): void {
     const el = this.#load(id, url);
     el.currentTime = Math.max(0, seconds);
     this.#set({ position: Math.max(0, seconds) });
@@ -60,7 +64,7 @@ export class Player {
     if (this.current) this.current = { ...this.current, ...patch };
   }
 
-  #load(id: number, url: string): HTMLAudioElement {
+  #load(id: SoundId, url: string): HTMLAudioElement {
     if (!this.#el) {
       const el = this.#make();
       el.preload = "auto";

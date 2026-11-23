@@ -115,6 +115,15 @@ pub(super) struct Closure {
     pub(super) cancelled: bool,
 }
 
+/// The preview cache could not be written (`package_entry_audio`): our fault, not the archive's.
+fn cache_err(e: std::io::Error) -> ApiError {
+    tracing::warn!(%e, "a pack entry's audio could not be cached");
+    ApiError::new(
+        codes::INTERNAL,
+        "the media cache could not be written or read",
+    )
+}
+
 /// An archive read's refusal, as `package_entry_preview` says it.
 pub(super) fn payload_err(e: PayloadError) -> ApiError {
     let code = match e {
@@ -380,6 +389,82 @@ impl Engine {
             let _ = std::fs::write(&dest, json);
         }
         Ok(wave)
+    }
+
+    /// `package_entry_audio` — a sound entry's own bytes, read out of the archive before it is
+    /// extracted, for the pack browser's ▶ (UI-only). Bounded as the waveform is: 32 MiB declared
+    /// at most, refused before the archive is opened; the payload verified against its own tar
+    /// header (`read_entry_payload`), under a heavy-work slot. The bytes land once in the preview
+    /// cache under the archive's stamp — a gzip stream cannot seek, so the byte route serves that
+    /// copy, with `Range`, as it serves any file. The archive is only read; nothing is extracted
+    /// and the catalog is not written.
+    pub(crate) fn package_entry_audio(&self, args: PackEntryArgs) -> Result<FileAnswer, ApiError> {
+        let (pkg, entries) = self.pack_with_entries(args.package_id)?;
+        let entry = entries.get(&args.guid).ok_or_else(|| {
+            ApiError::new(
+                codes::NOT_FOUND,
+                format!(
+                    "{} is not a recorded entry of {} — Sync the pack first",
+                    args.guid, pkg.name
+                ),
+            )
+        })?;
+        let pathname = entry.pathname.clone().unwrap_or_default();
+        let path = Path::new(&pathname);
+        if lodestash_ingest::detect::by_extension(path)
+            != Some(lodestash_core::types::MediaType::Audio)
+        {
+            return Err(ApiError::new(
+                codes::NOT_FOUND,
+                format!("{pathname:?} is not a sound — only a sound is played"),
+            ));
+        }
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let (Some(offset), Some(size)) = (entry.tar_offset, entry.size_bytes) else {
+            return Err(ApiError::new(
+                codes::CONFLICT,
+                format!(
+                    "{}'s record of {pathname:?} has no locator — Sync the pack first",
+                    pkg.name
+                ),
+            ));
+        };
+        let (offset, size) = (offset.max(0) as u64, size.max(0) as u64);
+        if size > ENTRY_PREVIEW_MAX_BYTES {
+            return Err(ApiError::new(
+                codes::TOO_LARGE,
+                format!(
+                    "{pathname:?} is {size} bytes; an entry is played from the archive up to {ENTRY_PREVIEW_MAX_BYTES}"
+                ),
+            ));
+        }
+        let key = entry_cache_key(&pkg, &entry.guid, offset, size)?;
+        let dest = self
+            .config()
+            .cache_dir
+            .join(format!("entry_audio_{key}.{ext}"));
+        let content_type = crate::media::mime_for(&dest).to_string();
+        if !dest.is_file() {
+            let (archive, guid, out) = (pkg.package_path.clone(), entry.guid.clone(), dest.clone());
+            self.heavy(move || {
+                let bytes = read_entry_payload(Path::new(&archive), &guid, offset, size)
+                    .map_err(payload_err)?;
+                // Written beside, then renamed: a reader never sees half a file.
+                let parent = out.parent().unwrap_or(Path::new("."));
+                std::fs::create_dir_all(parent).map_err(cache_err)?;
+                let part = out.with_extension(format!("{ext}.part"));
+                std::fs::write(&part, &bytes).map_err(cache_err)?;
+                std::fs::rename(&part, &out).map_err(cache_err)?;
+                Ok(())
+            })?;
+        }
+        Ok(FileAnswer {
+            path: dest,
+            content_type,
+        })
     }
 
     /// The closure of `seeds` within the pack, cached per entry when one entry is asked about.

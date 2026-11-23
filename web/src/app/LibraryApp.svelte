@@ -28,6 +28,7 @@
   import IdentifyScreen from "../screens/IdentifyScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
   import { Player } from "../state/player.svelte";
+  import { Locator } from "../features/relink/locate.svelte";
   import { Selection } from "../state/selection.svelte";
   import { ConfirmDialog, EmptyState, Spinner } from "../ui";
   import DeleteFlow from "./DeleteFlow.svelte";
@@ -77,6 +78,16 @@
   void prefs.hydrate();
   const selection = new Selection();
   const player = new Player({ failed: (_id, why) => toasts.show(`This sound could not be played: ${why}.`, { tone: "danger" }) });
+  /**
+   * Quick Look's way back for an asset whose file cannot be reached (UI-SPEC §11.1): **Locate…**
+   * (the one-file relink, Settings' own flow), **Relink library…** (to Settings → WATCHED
+   * SOURCES, the one place a library relink is committed) and **Copy path**.
+   */
+  const unreachable = {
+    locator: new Locator({ client, mutations, relink: opMutation(client, "relink_asset", ["catalog"]), toasts, report: (e) => services.report(e) }),
+    onrelinklibrary: () => toSettings("sources"),
+    oncopypath: (path: string) => void copy(path, "the path"),
+  };
 
   // ---- view state ----
   let route = $state<NavId>("library");
@@ -232,7 +243,7 @@
   const inspected = $derived(detail.data && detail.data.id === selection.lead ? detail.data : null);
 
   const peeked = $derived(quickLook === null ? null : (assets.find((a) => a.id === quickLook) ?? null));
-  const wave = useResource(cache, () => (peeked?.media_type === "audio" ? reads.waveform(peeked.id, 30) : null));
+  const wave = useResource(cache, () => (peeked?.media_type === "audio" && !peeked.unreachable ? reads.waveform(peeked.id, 30) : null));
 
   const project = $derived(tray.data?.project ?? null);
   const thresholds = $derived(settings.data ? thresholdsOf(settings.data) : null);
@@ -332,8 +343,17 @@
 
   /** Showing another asset, or none, stops what was playing: one sound at a time (UI-SPEC §13.2). */
   function showQuickLook(id: number | null) {
-    if (id !== quickLook) player.stop();
+    if (id !== quickLook) {
+      player.stop();
+      unreachable.locator.reset();
+    }
     quickLook = id;
+  }
+
+  /** Settings, with one of its cards brought into view (`section` is its `data-settings`). */
+  function toSettings(section: string) {
+    navigate("settings");
+    settingsJump = { section, n: (settingsJump?.n ?? 0) + 1 };
   }
 
   // ---- carrying intents out ----
@@ -643,10 +663,7 @@
         if (route !== "library") navigate("library");
       },
       intent: (intent) => void carryOut(intent),
-      settings: (section) => {
-        navigate("settings");
-        settingsJump = { section, n: (settingsJump?.n ?? 0) + 1 };
-      },
+      settings: (section) => toSettings(section),
       addSource: () => void addSource(),
       focusSearch: () => document.querySelector<HTMLInputElement>('[data-anchor="topbar.search"] input')?.focus(),
       undo: () => void undo(),
@@ -807,6 +824,7 @@
   {:else if route === "unity"}
     <UnityApp
       {services}
+      {player}
       onopen={(p) => {
         clearFilters();
         pack = { id: p.id, name: p.name };
@@ -832,6 +850,7 @@
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
       {meshes}
+      {unreachable}
       pager={{ page: at.index + 1, pages: paged.pages, more: paged.more, perPage, busy: page.data === undefined }}
       loading={result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : null}
@@ -868,6 +887,7 @@
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
       {meshes}
+      {unreachable}
       pager={{ page: at.index + 1, pages: paged.pages, more: paged.more, perPage, busy: page.data === undefined }}
       loading={result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : identify.failure}
@@ -951,6 +971,7 @@
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
       {meshes}
+      {unreachable}
       pager={{ page: at.index + 1, pages: paged.pages, more: paged.more, perPage, busy: base !== null && page.data === undefined }}
       loading={base !== null && result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : null}

@@ -126,11 +126,14 @@
 - **A folder moved inside a library is not bulk-relinked by hand.** The spec has the library's
   relink (a moved root, built) and a scan follows a moved sub-folder by content; a person-chosen
   bulk relink of one sub-folder is not specified and not built.
-- **The Library does not show missing files.** They are listed in Settings only; the card's
-  `file unavailable` plate and Quick Look's "This file isn't reachable" panel (§11.1) are for an
-  unavailable *library* and are not built in v2 either (Quick Look is another branch's).
-- **The library relink in Settings has no typed-path fallback** — it still needs the folder
-  dialog (it toasts the `503`); the onboarding and the missing-file panel have one.
+- ~~**The Library does not show missing files.**~~ *Built 2026-11-23* by
+  [unreachable files and pack audio](2026-11-23-v2-unreachable-audio.md): a missing file is listed,
+  drawn as the `file unavailable` plate, and Quick Look's "This file isn't reachable" panel offers
+  **Locate…** (this plan's relink); an unavailable library's assets get the same plate and panel.
+- ~~**The library relink in Settings has no typed-path fallback.**~~ *Built 2026-11-23* (the same
+  plan): on the folder dialog's `503` a field under the library takes the folder's path.
+- ~~The file is hashed on the request thread.~~ *Since the same plan* the hash is heavy work
+  (`Engine::heavy`), kept by the file's stamp.
 - **The existing-index banner** of the prototype is not drawn (the panel never opens with a
   library).
 - A relink is not undoable (as the library relink).

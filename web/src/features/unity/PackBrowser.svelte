@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { PackageRow, PackDirNode, PackEntries, PackEntry, PackEntryDependencies, Waveform as WaveAnswer } from "../../api/generated";
-  import { Button, Checkbox, EmptyState, SectionHeading, Spinner, Text, TextLink, Thumb, TreeRow, TypeMark, Waveform } from "../../ui";
-  import { formatBytes } from "../asset/present";
+  import type { Playback } from "../../state/playback";
+  import { AudioTransport, Button, Checkbox, EmptyState, SectionHeading, Spinner, Text, TextLink, Thumb, TreeRow, TypeMark, Waveform } from "../../ui";
+  import { formatBytes, formatClock } from "../asset/present";
   import { plural, visibleFolders } from "../packages/packages";
+  import { entryKey } from "../../state/player.svelte";
   import { audible, dependencyCount, drawnModel, entryColorSpace, entryGroups, entryKind, entryPlace, entryThird, kindOf, noPreviewReason, packLine, pageLine, previewable, previousOffset, type EntryRead } from "./unity";
 
   /**
@@ -19,7 +21,8 @@
    *   and pages;
    * - the entry picked by its name: its picture before extraction where the engine draws one
    *   (`package_entry_preview`: image and texture entries, and an FBX / OBJ / GLB model drawn as a
-   *   still), a sound's waveform (`package_entry_waveform`), else a line saying why there is none
+   *   still), a sound's waveform (`package_entry_waveform`) over its transport — ▶ plays it out of
+   *   the archive (`package_entry_audio`), as an extracted sound plays — else a line saying why there is none
    *   (a prefab, a script — `noPreviewReason`); a picture's import colour space in its line
    *   (`PackEntry.color_space`); **▶ Extract this file**;
    *   and **⇢ Add to project** with the count of what it needs from the archive
@@ -41,6 +44,9 @@
     dependencies = null,
     wave = null,
     adding = false,
+    playback = null,
+    onplay,
+    onseek,
     onshow,
     onaddtoproject,
     onback,
@@ -72,6 +78,12 @@
     wave?: EntryRead<WaveAnswer> | null;
     /** An ⇢ Add to project is being asked for: the button waits. */
     adding?: boolean;
+    /** What is playing — `entryKey`'d for a pack entry; only the shown sound's state is drawn. */
+    playback?: Playback | null;
+    /** ▶ / ⏸ on the shown sound entry. */
+    onplay?: (entry: PackEntry) => void;
+    /** Move the shown sound entry's playback to `seconds`. */
+    onseek?: (entry: PackEntry, seconds: number) => void;
     /** The entry the preview pane shows changed (null: it was closed) — the reads above follow it. */
     onshow?: (entry: PackEntry | null) => void;
     onaddtoproject?: (pack: PackageRow, entry: PackEntry) => void;
@@ -112,6 +124,10 @@
   const deps = $derived(current && dependencies?.guid === current.guid ? dependencies : null);
   const sound = $derived(current && audible(current) && wave?.guid === current.guid ? wave : null);
   const counted = $derived(deps?.data ? dependencyCount(deps.data) : null);
+  /** The shown sound's own playback: someone else's sound playing is not its state. */
+  const mine = $derived(current && playback?.id === entryKey(pack.id, current.guid) ? playback : null);
+  /** The shown sound's length in seconds: its waveform's, else what appraisal measured. */
+  const length = $derived(sound?.data?.duration_s ?? (current?.duration_ms != null ? current.duration_ms / 1000 : 0));
   const noProject = "No Unity project is active — connect one from the project chip in the top bar to add files to it.";
 
   function tick(guid: string, on: boolean) {
@@ -239,6 +255,18 @@
             <Waveform peaks={sound.data.peaks} data-entry-wave={sound.data.peaks.length} />
           {:else if !picture || previewFailed}<Text variant="hint">{noPicture(current)}</Text>{/if}
         </Thumb>
+        {#if audible(current)}
+          <AudioTransport
+            name={place.name}
+            playing={mine?.playing ?? false}
+            position={mine?.position ?? 0}
+            duration={length}
+            time={formatClock}
+            ontoggle={() => onplay?.(current)}
+            onseek={(seconds) => onseek?.(current, seconds)}
+            data-entry-play={current.guid}
+          />
+        {/if}
         <SectionHeading text={place.name} />
         <Text variant="code">{place.folder}</Text>
         <Text variant="note">{[mark?.label ?? "not catalogued", current.size_bytes == null ? null : formatBytes(current.size_bytes), third || null, entryColorSpace(current), current.extracted ? "extracted" : "in the archive only"].filter(Boolean).join(" · ")}</Text>

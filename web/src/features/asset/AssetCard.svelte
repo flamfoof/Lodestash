@@ -1,7 +1,7 @@
 <script lang="ts">
   import { stageLabel } from "../identify/failures";
   import { Button, Checkbox, Chip, FailMark, IconButton, ImportedBadge, ItemCard, MiniWave, SizeTier, StatusGem, TextLink, Thumb, TraitChip, TypeMark } from "../../ui";
-  import { whyNot, type AssetActionId } from "./actions";
+  import { unreachableLine, whyNot, type AssetActionId } from "./actions";
   import type { AssetSummary, PackageRef, ProjectRef, SizeThresholds, TraitDef } from "./model";
   import { chipOf, formatBytes, importedState, sizeTier, statLine, typeLabel, typeTone, userStatus } from "./present";
 
@@ -95,7 +95,10 @@
   metaAttrs={{ "data-anchor": anchor("card.meta") }}
 >
   {#snippet media()}
-    {#if asset.media_type === "audio"}
+    {#if asset.unreachable}
+      <!-- UI-SPEC §11.1: a stated plate, not a broken picture; ⤢ below stays live — Quick Look says why, and offers the way back. -->
+      <Thumb unavailable title={unreachableLine(asset)} data-unreachable={asset.unreachable.why} data-anchor={anchor("card.thumb")} />
+    {:else if asset.media_type === "audio"}
       <Thumb data-anchor={anchor("card.thumb")}>
         <IconButton variant="round" icon="play" iconSize="11" label="Play {asset.name}" tabindex={-1} onclick={() => onaction?.("play")} />
         <MiniWave unknown={unidentified} />

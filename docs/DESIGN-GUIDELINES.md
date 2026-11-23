@@ -448,6 +448,12 @@ as *the app failing* — the difference is the whole design.
 
 A control that vanishes teaches nothing; one that silently does nothing is worse.
 
+*(v2 as built, 2026-11-23 — plan [unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md).)*
+The plate, the row's `✕` and live `⤢` are as above, for a missing file as for an unavailable
+library. The inert actions are v2's one disabled-with-reason pattern (`actions.ts` `whyNot`: the
+native `disabled`, the reason in the `title`), not yet `aria-disabled` with a strike-through — a
+card's controls are reached through the grid's own keyboard model, not by Tab.
+
 ### Project chip
 The active registered Unity project shows as a small **`ls-project` chip** in the top bar (next to the
 AI-profile chip) — name + a connected/stale dot. Stale (editor closed) dims it and disables "into

@@ -101,6 +101,40 @@ impl ManifestReads {
     }
 }
 
+/// How many finished relink hashes are kept.
+const RELINK_HASHES_KEPT: usize = 32;
+
+/// Reads one file's BLAKE3 instead of the crawler's — a test's.
+pub(crate) type RelinkHashFn = dyn Fn(&std::path::Path) -> std::io::Result<String> + Send + Sync;
+
+/// A file's identity for the relink hash cache: its path, length and modification time — a
+/// file rewritten in place is read afresh.
+type FileStamp = (PathBuf, u64, Option<std::time::SystemTime>);
+
+/// The candidates `relink_asset_preview` has hashed (UI-SPEC §11.1 "Missing files"). The hash is
+/// heavy work ([`Engine::heavy`]): a multi-GB file must not hold a request thread past the
+/// deadline, so a hash that overruns publishes here when it finishes, and the retry — or the
+/// `relink_asset` that follows the verdict — answers without reading the file again.
+#[derive(Default)]
+pub(crate) struct RelinkHashes {
+    done: std::sync::Arc<std::sync::Mutex<Vec<(FileStamp, String)>>>,
+    /// What hashes a candidate instead of the crawler — a test's.
+    hash: std::sync::Mutex<Option<std::sync::Arc<RelinkHashFn>>>,
+}
+
+impl RelinkHashes {
+    fn get(&self, key: &FileStamp) -> Option<String> {
+        super::lock(&self.done)
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, h)| h.clone())
+    }
+}
+
+fn stamp_of(path: &std::path::Path, meta: &std::fs::Metadata) -> FileStamp {
+    (path.to_path_buf(), meta.len(), meta.modified().ok())
+}
+
 /// The parent folder of an in-project path (`Assets/Wildlife/Beaver.fbx` → `Assets/Wildlife`).
 fn dest_directory(dest_path: Option<&str>) -> String {
     let Some(p) = dest_path else {
@@ -435,8 +469,7 @@ impl Engine {
             .join("/");
         let meta = std::fs::metadata(&real)
             .map_err(|e| unprocessable(format!("{} cannot be read: {e}", candidate.display())))?;
-        let content_hash = lodestash_ingest::crawler::hash_file(&real)
-            .map_err(|e| unprocessable(format!("{} cannot be read: {e}", candidate.display())))?;
+        let content_hash = self.relink_hash(&real, &meta, &candidate)?;
         let place = RelinkPlace {
             rel_path: rel_path.clone(),
             size_bytes: meta.len() as i64,
@@ -492,6 +525,44 @@ impl Engine {
             },
             ok.then_some(place),
         ))
+    }
+
+    /// The BLAKE3 of a relink candidate (`real`, canonical), as the crawler writes it: from the
+    /// cache when this file — by path, length and modification time — was hashed already;
+    /// otherwise read as heavy work ([`Engine::heavy`]: a slot, `busy` when both are taken, and
+    /// `deadline_exceeded` past the deadline while the read runs on and publishes for the retry).
+    fn relink_hash(
+        &self,
+        real: &std::path::Path,
+        meta: &std::fs::Metadata,
+        shown: &std::path::Path,
+    ) -> Result<String, ApiError> {
+        let hashes = &self.agents().relink_hashes;
+        let key = stamp_of(real, meta);
+        if let Some(hash) = hashes.get(&key) {
+            return Ok(hash);
+        }
+        let hash = super::lock(&hashes.hash).clone();
+        let done = hashes.done.clone();
+        let shown = shown.display().to_string();
+        self.heavy(move || {
+            let read = match hash {
+                Some(hash) => hash(&key.0),
+                None => lodestash_ingest::crawler::hash_file(&key.0),
+            };
+            let hash = read.map_err(|e| unprocessable(format!("{shown} cannot be read: {e}")))?;
+            let mut done = super::lock(&done);
+            done.retain(|(k, _)| k != &key);
+            done.push((key, hash.clone()));
+            let over = done.len().saturating_sub(RELINK_HASHES_KEPT);
+            done.drain(..over);
+            Ok(hash)
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_relink_hasher(&self, hash: std::sync::Arc<RelinkHashFn>) {
+        *super::lock(&self.agents().relink_hashes.hash) = Some(hash);
     }
 
     /// An absolute path to a `.unitypackage` that exists, or `422`.

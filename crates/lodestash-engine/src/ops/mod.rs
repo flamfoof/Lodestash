@@ -51,6 +51,8 @@ mod tests_folders;
 mod tests_pack_import;
 #[cfg(test)]
 mod tests_pack_previews;
+#[cfg(test)]
+mod tests_unreachable;
 
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, RwLock};
@@ -115,6 +117,8 @@ pub(crate) struct Agents {
     manifests: bridge::ManifestReads,
     /// How long `retarget_preview` waits for one; a test shortens it.
     manifest_wait: Mutex<std::time::Duration>,
+    /// Relink candidates hashed under the heavy-work slots (`relink_asset_preview`).
+    relink_hashes: bridge::RelinkHashes,
     /// Told of every path a scan's crawl asks about — a test's view of the walk.
     #[cfg(test)]
     pub(crate) scan_visit: Mutex<Option<Arc<ScanVisitFn>>>,
@@ -169,6 +173,7 @@ impl Agents {
             bridge_port: std::sync::atomic::AtomicU32::new(0),
             manifests: Default::default(),
             manifest_wait: Mutex::new(bridge::MANIFEST_WAIT),
+            relink_hashes: Default::default(),
             #[cfg(test)]
             scan_visit: Mutex::new(None),
         }
@@ -1181,6 +1186,14 @@ impl Operations for Engine {
         input: PackEntryWaveformArgs,
     ) -> Result<Waveform, ApiError> {
         self.package_entry_waveform(input)
+    }
+
+    fn package_entry_audio(
+        &self,
+        _: &Caller,
+        input: PackEntryArgs,
+    ) -> Result<FileAnswer, ApiError> {
+        self.package_entry_audio(input)
     }
 
     fn package_entry_dependencies(

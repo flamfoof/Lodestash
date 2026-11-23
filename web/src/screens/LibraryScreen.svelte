@@ -19,6 +19,7 @@
   import UnidentifiedBanner from "../features/library/UnidentifiedBanner.svelte";
   import type { LibraryView } from "../features/library/view";
   import QuickLook from "../features/quicklook/QuickLook.svelte";
+  import type { Locator } from "../features/relink/locate.svelte";
   import { stepId } from "../features/quicklook/step";
   import type { MeshSource } from "../features/viewer3d/source";
   import type { Playback } from "../state/playback";
@@ -81,6 +82,7 @@
     playback = null,
     peaks = null,
     meshes = null,
+    unreachable = null,
     pager = null,
     head,
     nothing,
@@ -164,6 +166,11 @@
     peaks?: readonly number[] | null;
     /** Where Quick Look reads a model's mesh for the orbit viewport (null: the pre-render alone). */
     meshes?: MeshSource | null;
+    /**
+     * What Quick Look offers an asset whose file cannot be reached (UI-SPEC §11.1): the one-file
+     * relink's flow (**Locate…**), **Relink library…** and **Copy path**. Null offers Copy path alone.
+     */
+    unreachable?: { locator: Locator | null; onrelinklibrary?: () => void; oncopypath?: (path: string) => void } | null;
     /**
      * Where the result is paged: the page asked for (from 1), how many there are, and the page
      * size. `busy`: that page has not answered yet, and what is drawn is the answer before it —
@@ -452,7 +459,17 @@
 
 <AssetContextMenu bind:at={menuAt} targets={menuTargets} {project} without={stageable ? [] : ["stage"]} onintent={dispatch} />
 
-<QuickLook asset={peeked} {project} {traits} {playback} {peaks} {meshes} onintent={dispatch} onstep={stepQuickLook} {onseek} onclose={() => onquicklook?.(null)} />
+<QuickLook
+  asset={peeked}
+  {project}
+  {traits}
+  {playback}
+  {peaks}
+  {meshes}
+  locator={unreachable?.locator ?? null}
+  onrelinklibrary={unreachable?.onrelinklibrary}
+  oncopypath={unreachable?.oncopypath}
+  onintent={dispatch} onstep={stepQuickLook} {onseek} onclose={() => onquicklook?.(null)} />
 
 <Popover bind:open={filtersOpen} anchor={filtersAnchor} id={filtersId} label="Filter library" data-anchor="filters">
   <FilterPanel {filters} traits={traitOptions} {thresholds} anchored onchange={(next) => onfilterschange?.(next)} />

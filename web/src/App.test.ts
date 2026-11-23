@@ -50,14 +50,32 @@ let wire: { projects: ProjectInfo[]; batches: ImportBatch[]; candidates: Project
  * `list_sources` answers (added by `add_source`), `settings` what `update_settings` stored.
  */
 let firstRun: { on: boolean; sources: { id: number; name: string; kind: string; root_path: string; state: string; watch_enabled: boolean; asset_count: number; last_seen_at: null; last_scanned_at: null; excludes: number; missing: number }[]; settings: Record<string, unknown>; candidates: { path: string; packs: number }[] } = { on: false, sources: [], settings: {}, candidates: [] };
-/** Missing files of library 1 (UI-SPEC §11.1), and what `relink_asset_preview` answers per path. */
-let lost: { files: { asset_id: number; name: string; rel_path: string; media_type: string; size_bytes: number }[]; verdicts: Record<string, Record<string, unknown>> } = { files: [], verdicts: {} };
+/**
+ * Missing files of library 1 (UI-SPEC §11.1), what `relink_asset_preview` answers per path, and the
+ * assets whose summary says their file cannot be reached (cleared by a relink).
+ */
+let lost: {
+  files: { asset_id: number; name: string; rel_path: string; media_type: string; size_bytes: number }[];
+  verdicts: Record<string, Record<string, unknown>>;
+  unreachable?: Map<number, { why: string; path: string; library: string; since: number | null }>;
+  /** Library 1's folder cannot be reached (its `state`). */
+  away?: boolean;
+} = { files: [], verdicts: {} };
 /** The drop waiting on the window, as `dropped_paths` answers it (UI-SPEC §0.6); null: none. */
 let dropped: { id: number; items: { path: string; verdict: string; library: string | null }[]; more: number } | null = null;
 
 /** Tags, collections and neighbours the tests below change (`tag_assets`, `collection_add`, `similar_assets`). */
 let shelf: { tags: Map<number, { namespace: string; value: string; source: string; confidence?: number | null }[]>; collections: { id: number; name: string }[]; members: Map<number, Set<number>>; similar: { assets: number[]; embedded: boolean } } = { tags: new Map(), collections: [{ id: 1, name: "Dungeon tileset picks" }], members: new Map(), similar: { assets: [], embedded: false } };
-const row = (a: (typeof ASSETS)[number]) => ({ ...a, tags: shelf.tags.get(a.id) ?? a.tags, status: server.identified.has(a.id) ? "identified" : a.status, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id), trashed: server.trashed.has(a.id), delete_blocked: server.blocked.get(a.id) ?? null });
+const row = (a: (typeof ASSETS)[number]) => ({
+  ...a,
+  tags: shelf.tags.get(a.id) ?? a.tags,
+  status: server.identified.has(a.id) ? "identified" : a.status,
+  favorite: server.favorites.has(a.id),
+  staged: server.staged.has(a.id),
+  trashed: server.trashed.has(a.id),
+  delete_blocked: server.blocked.get(a.id) ?? null,
+  ...(lost.unreachable?.has(a.id) ? { unreachable: lost.unreachable.get(a.id) } : {}),
+});
 const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id) && !server.trashed.has(a.id) && !server.deleted.has(a.id)).map(row);
 const pathOf = (id: number) => `D:\\Libraries\\${ASSETS.find((a) => a.id === id)!.name}`;
 
@@ -127,12 +145,18 @@ function respond(req: Sent): Reply | undefined {
   }
   if (firstRun.on && path === "/v1/sources") return { json: { sources: firstRun.sources }, gen };
   if (firstRun.on && path === "/v1/unity-cache/candidates") return { json: { candidates: firstRun.candidates }, gen };
-  if (path === "/v1/sources" && lost.files.length)
-    return { json: { sources: [{ id: 1, name: "Synty", kind: "folder", root_path: "D:\\Libraries", state: "available", watch_enabled: true, asset_count: 3, last_seen_at: null, last_scanned_at: null, excludes: 0, missing: lost.files.length }] }, gen };
+  if (path === "/v1/sources" && (lost.files.length || lost.away))
+    return { json: { sources: [{ id: 1, name: "Synty", kind: "folder", root_path: "D:\\Libraries", state: lost.away ? "unavailable" : "available", watch_enabled: true, asset_count: 3, last_seen_at: null, last_scanned_at: null, excludes: 0, missing: lost.files.length }] }, gen };
+  if (path === "/v1/sources/1/relink-preview") return { json: { matched: 3, total: 3 }, gen };
+  if (path === "/v1/sources/1/relink") {
+    lost.away = false;
+    return { json: { op_id: null, changed: 3, gen: ++server.gen } };
+  }
   if (path === "/v1/sources/1/missing") return { json: { source_id: 1, total: lost.files.length, files: lost.files }, gen };
   if (/^\/v1\/assets\/\d+\/relink-preview$/.test(path)) return { json: lost.verdicts[new URL(req.url, "http://x").searchParams.get("path") ?? ""], gen };
   if (/^\/v1\/assets\/\d+\/relink$/.test(path)) {
     lost.files = [];
+    lost.unreachable?.delete(Number(path.split("/")[3]));
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
   }
   if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true }, gen };
@@ -1448,6 +1472,25 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
       expect(preview.querySelector('[data-entry-deps-count="0"]')?.textContent).toMatch(/^Adds this file into .+ — it needs nothing else from the archive\.$/);
       expect(preview.querySelector("[data-entry-wave]")!.getAttribute("data-entry-wave")).toBe("24");
       expect(preview.textContent).toContain("Sound · 391 KB · 0:03 · in the archive only");
+      // ▶ plays it out of the archive (`package_entry_audio`) — an <audio src>, nothing extracted.
+      const played: string[] = [];
+      const play = HTMLMediaElement.prototype.play;
+      const pause = HTMLMediaElement.prototype.pause;
+      HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+        played.push(this.src);
+        return Promise.resolve();
+      };
+      HTMLMediaElement.prototype.pause = () => {};
+      try {
+        preview.querySelector<HTMLButtonElement>('[data-entry-play="g6"] button[aria-label="Play Birds.wav"]')!.click();
+        await flush();
+        expect(played.map((src) => new URL(src).pathname)).toEqual(["/v1/packages/1/entries/g6/audio"]);
+        expect(preview.querySelector('[data-entry-play="g6"] button[aria-label="Pause Birds.wav"]')).not.toBeNull();
+        expect(net.sent.filter((s) => s.method !== "GET")).toEqual([]);
+      } finally {
+        HTMLMediaElement.prototype.play = play;
+        HTMLMediaElement.prototype.pause = pause;
+      }
       // A picture asks for no waveform.
       [...browser.querySelectorAll<HTMLButtonElement>("[data-entry] button")].find((b) => b.textContent === "Moss_Albedo.png")!.click();
       await flush();
@@ -1920,5 +1963,110 @@ describe("Settings → missing files (UI-SPEC §11.1)", () => {
     await flush();
     expect(net.to("/v1/assets/2/relink").map((s) => s.body)).toEqual([{ path: "D:\\Libraries\\Moved\\Rock_Mossy_03.fbx" }]);
     expect(toasts().some((t) => t?.includes("relinked to Moved/Rock_Mossy_03.fbx"))).toBe(true);
+  });
+
+  it("the library relink takes a typed folder where the app has no folder dialog — its count first, then Relink", async () => {
+    lost = { files: [], verdicts: {}, away: true };
+    server.picked = { status: 503, json: { error: { code: "unavailable", message: "this app has no desktop" } } };
+    await ready();
+    [...document.querySelectorAll<HTMLElement>("nav button, nav a, [role='navigation'] button")].find((b) => b.textContent?.trim().startsWith("Settings"))!.click();
+    await flush();
+    byText(screen(), "Relink…").click();
+    await flush();
+    expect(net.to("/v1/system/pick-folder")).toHaveLength(1);
+    const field = screen().querySelector<HTMLInputElement>('[data-relink-path="1"]')!;
+    field.value = "E:\\Libraries";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    byText(screen(), "Count matches").click();
+    await flush();
+    expect(net.to("/v1/sources/1/relink-preview").map((s) => new URL(s.url, "http://x").searchParams.get("path"))).toEqual(["E:\\Libraries"]);
+    expect(net.to("/v1/sources/1/relink")).toEqual([]);
+    const confirm = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Relink 3 assets")!;
+    confirm.click();
+    await flush();
+    expect(net.to("/v1/sources/1/relink").map((s) => s.body)).toEqual([{ path: "E:\\Libraries" }]);
+    expect(toasts()).toContain("Synty now points at E:\\Libraries");
+  });
+});
+
+describe("an unreachable file in the Library and Quick Look (UI-SPEC §11.1)", () => {
+  async function flush() {
+    for (let i = 0; i < 5; i++) {
+      await settle();
+      flushSync();
+    }
+  }
+  const card = (name: string) => cards().find((c) => c.querySelector(".open")?.textContent === name)!;
+  const dialog = () => document.querySelector<HTMLElement>('[data-anchor="quicklook"]');
+  const byText = (root: ParentNode, text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith(text));
+
+  it("a missing file is a stated plate, ⟡ is inert with its reason, and Quick Look locates it — the verdict first, Relink only on the same bytes", async () => {
+    lost = {
+      files: [{ asset_id: 2, name: "Rock_Mossy_03", rel_path: "Rocks/Rock_Mossy_03.fbx", media_type: "model_3d", size_bytes: 10 }],
+      verdicts: {
+        "D:\\Other.fbx": { verdict: "different", ok: false, message: "That file's content is not Rock_Mossy_03's.", path: "D:\\Other.fbx", rel_path: null, other_id: null, other_name: null },
+        "D:\\Libraries\\Moved": { verdict: "same", ok: true, message: "Same bytes as Rock_Mossy_03 was catalogued with.", path: "D:\\Libraries\\Moved\\Rock_Mossy_03.fbx", rel_path: "Moved/Rock_Mossy_03.fbx", other_id: null, other_name: null },
+      },
+      unreachable: new Map([[2, { why: "missing", path: "D:\\Libraries\\Rocks\\Rock_Mossy_03.fbx", library: "Synty", since: null }]]),
+    };
+    server.pickedFile = { status: 503, json: { error: { code: "unavailable", message: "this app has no desktop" } } };
+    await ready();
+    const rock = card("Rock_Mossy_03");
+    const plate = rock.querySelector<HTMLElement>('[data-unreachable="missing"]')!;
+    expect(plate.textContent).toContain("file unavailable");
+    expect(plate.querySelector("img")).toBeNull();
+    const stage = byText(rock, "+ stage")!;
+    expect(stage.disabled).toBe(true);
+    expect(stage.title).toContain("the import would skip it");
+    // A reachable card is untouched.
+    expect(card("Beaver_LowPoly").querySelector("[data-unreachable]")).toBeNull();
+
+    // ⤢ stays live: Quick Look's honest panel, its path, Locate….
+    rock.querySelector<HTMLButtonElement>('button[aria-label="Quick Look"]')!.click();
+    await flush();
+    const panel = dialog()!.querySelector<HTMLElement>('[data-unreachable-panel="missing"]')!;
+    expect(panel.textContent).toContain("This file isn't reachable");
+    expect(panel.querySelector("[data-unreachable-path]")?.textContent).toBe("D:\\Libraries\\Rocks\\Rock_Mossy_03.fbx");
+    expect(byText(panel, "Relink library")).toBeUndefined();
+    byText(panel, "Locate…")!.click();
+    await flush();
+    expect(net.to("/v1/system/pick-file")).toHaveLength(1);
+    const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
+    const check = (path: string) => {
+      field.value = path;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      flushSync();
+      byText(panel, "Check")!.click();
+    };
+    check("D:\\Other.fbx");
+    await flush();
+    expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("different");
+    expect(byText(panel, "Relink Rock_Mossy_03")).toBeUndefined();
+    check("D:\\Libraries\\Moved");
+    await flush();
+    expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("same");
+    expect(net.to("/v1/assets/2/relink")).toEqual([]);
+    byText(panel, "Relink Rock_Mossy_03")!.click();
+    await flush();
+    expect(net.to("/v1/assets/2/relink").map((s) => s.body)).toEqual([{ path: "D:\\Libraries\\Moved\\Rock_Mossy_03.fbx" }]);
+    expect(toasts().some((t) => t?.includes("relinked to Moved/Rock_Mossy_03.fbx"))).toBe(true);
+    // Reachable again: the panel and the plate are gone.
+    expect(dialog()?.querySelector("[data-unreachable-panel]") ?? null).toBeNull();
+    expect(card("Rock_Mossy_03").querySelector("[data-unreachable]")).toBeNull();
+  });
+
+  it("an unavailable library's asset offers Relink library…, which is Settings' WATCHED SOURCES, and Copy path", async () => {
+    lost = { files: [], verdicts: {}, unreachable: new Map([[1, { why: "library_unavailable", path: "E:\\Synty\\Beaver_LowPoly.fbx", library: "Synty", since: Math.floor(Date.now() / 1000) - 2 * 86400 }]]) };
+    await ready();
+    card("Beaver_LowPoly").querySelector<HTMLButtonElement>('button[aria-label="Quick Look"]')!.click();
+    await flush();
+    const panel = dialog()!.querySelector<HTMLElement>('[data-unreachable-panel="library_unavailable"]')!;
+    expect(panel.textContent).toContain("Synty's folder cannot be reached — last there 2 days ago");
+    expect(byText(panel, "Locate")).toBeUndefined();
+    byText(panel, "Relink library…")!.click();
+    await flush();
+    expect(document.querySelector('[data-screen="settings"]')).not.toBeNull();
+    expect(net.sent.filter((s) => s.method !== "GET")).toEqual([]);
   });
 });

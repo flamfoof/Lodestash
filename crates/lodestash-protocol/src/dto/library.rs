@@ -133,6 +133,29 @@ pub struct AssetSummary {
     /// when none has. A model with nothing to draw is not a failure and is not listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failed_stages: Vec<String>,
+    /// Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick
+    /// Look says why, with what can be done. Absent when the catalog knows of nothing in the way —
+    /// it is the catalog's knowledge (a scan's missing mark, the library's checked state), not a
+    /// look at the disk per asset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreachable: Option<Unreachable>,
+}
+
+/// Why an asset's file cannot be reached, and where the catalog has it (UI-SPEC §11.1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Unreachable {
+    /// missing (a scan could not find the file — `relink_asset` points it at where it is now) |
+    /// library_unavailable (its library's folder cannot be reached — `relink_source` moves the
+    /// whole library).
+    pub why: String,
+    /// Where the catalog has the file, absolute: the library's folder joined with its path, or
+    /// the archive of an asset still inside a pack.
+    pub path: String,
+    /// Its library's name.
+    pub library: String,
+    /// Unix seconds its library's folder last resolved — for `library_unavailable`; `null` for
+    /// a missing file (a scan does not record when it last saw one) or a folder never seen.
+    pub since: Option<i64>,
 }
 
 /// The licence that applies: the asset's own, else its pack's (DATA-MODEL §9).

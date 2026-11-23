@@ -83,6 +83,18 @@ const identified = (a: AssetSummary) => !unidentified(a);
 const plural = (ctx: ActionContext, singular: string) => (ctx.targets.length > 1 ? `${singular}s` : singular);
 // A bulk tag edit skips Unidentified assets (UI-SPEC §2 item 4): what they are is not known yet,
 // and a tag written now would be overwritten by the identification that is still to come.
+/**
+ * Why an asset's file cannot be reached (UI-SPEC §11.1), in the words an inert control says —
+ * undefined when it can. The catalog stays browsable; only what needs the bytes stops.
+ */
+export function unreachableLine(a: AssetSummary): string | undefined {
+  const u = a.unreachable;
+  if (!u) return undefined;
+  return u.why === "missing" ? "File unavailable — a scan could not find it; Quick Look can locate it" : `File unavailable — ${u.library}'s folder cannot be reached`;
+}
+// The file is needed: one target's reason, or — over several — only when none of them can be reached.
+const reachable = (ctx: ActionContext, what: string) =>
+  ctx.targets.length > 0 && ctx.targets.every((a) => a.unreachable) ? `${unreachableLine(ctx.targets[0])} — ${what}` : undefined;
 const taggable = (ctx: ActionContext, args: ActionArgs) =>
   !args.tag?.trim() ? "Type a tag name first" : ctx.targets.some(identified) ? undefined : "Unidentified assets are skipped — identify them first";
 
@@ -92,10 +104,10 @@ export const ACTIONS: Record<AssetActionId, ActionDef> = {
   play: {
     label: () => "Play",
     icon: "play",
-    unavailable: (ctx) => one(ctx) ?? (ctx.targets[0].media_type === "audio" ? undefined : "Only sounds play"),
+    unavailable: (ctx) => one(ctx) ?? (ctx.targets[0].media_type === "audio" ? reachable(ctx, "it cannot be played") : "Only sounds play"),
   },
-  reveal: { label: () => (isMac() ? "Reveal in Finder" : "Reveal in Explorer"), icon: "folder-open", unavailable: one },
-  "open-default": { label: () => "Open with default app", unavailable: one },
+  reveal: { label: () => (isMac() ? "Reveal in Finder" : "Reveal in Explorer"), icon: "folder-open", unavailable: (ctx) => one(ctx) ?? reachable(ctx, "there is nothing to show") },
+  "open-default": { label: () => "Open with default app", unavailable: (ctx) => one(ctx) ?? reachable(ctx, "there is nothing to open") },
   "copy-name": { label: (ctx) => plural(ctx, "Copy name"), icon: "action-copy" },
   "copy-path": { label: (ctx) => plural(ctx, "Copy path") },
   // A toggle over several assets turns them all on unless every one already is (UI-SPEC §0.3).
@@ -111,14 +123,17 @@ export const ACTIONS: Record<AssetActionId, ActionDef> = {
     label: (ctx) => (every(ctx, "staged") ? "Unstage" : "Stage"),
     icon: "action-stage",
     on: (ctx) => !every(ctx, "staged"),
+    // UI-SPEC §11.1: staging a file the import would skip is a promise the tray cannot keep —
+    // unstaging one is still allowed.
+    unavailable: (ctx) => (every(ctx, "staged") ? undefined : reachable(ctx, "the import would skip it")),
   },
   import: {
     label: (ctx) => (ctx.project ? `Import into ${ctx.project.name}…` : "Import…"),
     icon: "import",
     // DESIGN-GUIDELINES §7: engine actions gray out, with the reason, when no project is active.
-    unavailable: (ctx) => (ctx.project ? undefined : "No project is connected — Export to folder works without one"),
+    unavailable: (ctx) => reachable(ctx, "the import would skip it") ?? (ctx.project ? undefined : "No project is connected — Export to folder works without one"),
   },
-  export: { label: () => "Export to folder…", icon: "download" },
+  export: { label: () => "Export to folder…", icon: "download", unavailable: (ctx) => reachable(ctx, "there is nothing to copy") },
   collect: { label: () => "Add to collection…", icon: "nav-collections" },
   // Opens the tag editor on the identified targets (UI-SPEC §2.4a); Unidentified ones are left out,
   // as the bulk bar leaves them out.
@@ -145,7 +160,7 @@ export const ACTIONS: Record<AssetActionId, ActionDef> = {
   // ADR-0027's other verb: the file goes to the Recycle Bin, always through the danger modal —
   // which is also where an asset with no file of its own is told so. Not in the context menu
   // (DESIGN-GUIDELINES §7 lists Remove there); it is `Shift+Delete` and the Trash's row button.
-  delete: { label: () => "Delete file…", shortcut: "Shift+Del", danger: true },
+  delete: { label: () => "Delete file…", shortcut: "Shift+Del", danger: true, unavailable: (ctx) => reachable(ctx, "there is nothing to send to the Recycle Bin") },
   restore: { label: () => "Restore", icon: "action-regenerate" },
 };
 

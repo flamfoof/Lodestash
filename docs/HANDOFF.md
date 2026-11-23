@@ -1,6 +1,6 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-23**, on `v2/merge-hardening` (off `rewrite/v2` 540ff36). The state
+> Last updated: **2026-11-23**, on `v2/unreachable-audio` (off `rewrite/v2` 136ad05, 4391b68 merged in). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -104,12 +104,18 @@ confirm its claim against the code (CLAUDE.md rule 9).
   `v2/onboarding-relink`, [its plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md) (its
   *Not done* lists what stays open).
 
+- **Built, awaiting merge:** **unreachable files** in the Library and Quick Look (UI-SPEC §11.1:
+  a missing file is listed again, drawn as the `file unavailable` plate, and Quick Look's panel
+  locates it with the one-file relink; an unavailable library's assets get the same), the relink's
+  hash as heavy work, a **pack sound played before extraction** (`package_entry_audio`), and
+  Settings' typed library relink — branch `v2/unreachable-audio`,
+  [its plan](superpowers/plans/2026-11-23-v2-unreachable-audio.md) (*What remains*).
+
 - **P7:** compare (UI-SPEC §13, two picked) and the inspector's SIMILAR IN YOUR HOARD — both to
   draw in the prototype first. **Edit tags…, Add to collection… and Find similar** are built
   (UI-SPEC §2 items 4a, 4b, 8; the UI's `similar_assets`; `gaps.ts` is empty) — branch
   `v2/tags-collections-similar`,
-  [its plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md); a missing file shown in the Library itself (the §11.1 card
-  plate and Quick Look panel); UI-SPEC
+  [its plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md); UI-SPEC
   §5's Duplicates queue (a design to draw in the prototype first); the command palette and the
   drop overlay drawn in the prototype (both built — branch `v2/palette-dropin`,
   [its plan](superpowers/plans/2026-11-23-v2-palette-dropin.md), UI-SPEC §0.6 — and listed in
@@ -127,8 +133,8 @@ confirm its claim against the code (CLAUDE.md rule 9).
   the Tag Graph's asset nodes, job times to the millisecond), all of it drawn by
   [Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md) (branch `v2/p7-screens-f`). What the
   engine still owes the pack browser and the Tag Graph is Screens F's *API gaps* (a prefab's
-  hierarchy or a script's code inside the archive; a sound entry's audio; sizes of entries no
-  appraisal has measured). A **model** entry (FBX, OBJ, GLB) is drawn from the archive before
+  hierarchy or a script's code inside the archive; sizes of entries no appraisal has measured — a
+  sound entry's audio is closed, below). A **model** entry (FBX, OBJ, GLB) is drawn from the archive before
   extraction, a prefab or script says why it has no picture, and a picture entry carries its
   archived `.meta`'s colour space (M40) — branch `v2/p7-pack-previews`,
   [its plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md), which also fixes five review

@@ -795,6 +795,19 @@ tracking; these cards track phases).
   and `list: virtualised` behaviours. Not built: a contract state, keeping what is open in the
   tree, the tree's narrow-window fallback.
 
+- [x] **V2-UA** Unreachable files in the Library and Quick Look, a relink's hash off the request
+  thread, a pack sound played before extraction *(2026-11-23, branch `v2/unreachable-audio`,
+  [plan](superpowers/plans/2026-11-23-v2-unreachable-audio.md); awaiting merge)*. A missing loose
+  file is a library row again (`listing::IN_LIBRARY`; duplicates and a rescan's skip list keep to
+  `PRESENT`), and a summary says when its file cannot be reached (`AssetSummary.unreachable`:
+  `missing` / `library_unavailable`, from the catalog's knowledge only). Cards and rows draw the
+  `file unavailable` plate; the actions that need bytes are inert with the reason; Quick Look's
+  "This file isn't reachable" panel offers **Locate…** (one flow with Settings',
+  `features/relink/`) or **Relink library…**, and **Copy path**. `relink_asset_preview` hashes under
+  `Engine::heavy`, kept by path + length + mtime. `package_entry_audio` (`Ui`) serves a sound
+  entry's verified bytes with `Range`; the pack browser's pane gets the transport. Settings' library
+  relink takes a typed folder on the dialog's `503`. Gates: engine tests, HTTP range test, Vitest,
+  the app gate on `--missing-file` and Stone Cliffs.
 - [x] **V2-OR** First-run onboarding and relinking a missing file — HANDOFF §5's missing v2
   Onboarding (UI-SPEC §1) and relink *(2026-11-23, branch `v2/onboarding-relink`,
   [plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md); awaiting merge)*. **Onboarding**
@@ -809,7 +822,7 @@ tracking; these cards track phases).
   chip): the verdict before any write, only the bytes it was catalogued with (ADR-0025), an
   untouched duplicate's path taken over as a scan's step 6, everything else refused with its
   reason; no file touched (HTTP test on real files; the app gate on `--missing-file`). Not built:
-  a missing file shown in the Library itself, a hand bulk relink of a sub-folder.
+  a hand bulk relink of a sub-folder (a missing file in the Library itself: **V2-UA**).
 - [x] **V2-OV** Quick Look's orbit viewport — HANDOFF §5's missing v2 `Viewer3D`
   *(2026-11-23, branch `v2/orbit-viewport`, web only,
   [plan](superpowers/plans/2026-11-23-v2-orbit-viewport.md); awaiting merge)*. An identified

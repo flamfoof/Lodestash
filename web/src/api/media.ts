@@ -39,4 +39,9 @@ export const media = {
    * PNG of an image or texture entry; anything else is refused (404).
    */
   entryPreview: (packageId: number, guid: string) => path("package_entry_preview", { package_id: natural("a package id", packageId), guid: encodeURIComponent(guid) }),
+  /**
+   * A `.unitypackage` sound entry's own bytes before it is extracted (`package_entry_audio`) —
+   * an `<audio src>`, with `Range`; anything that is not a sound is refused (404).
+   */
+  entryAudio: (packageId: number, guid: string) => path("package_entry_audio", { package_id: natural("a package id", packageId), guid: encodeURIComponent(guid) }),
 } as const;

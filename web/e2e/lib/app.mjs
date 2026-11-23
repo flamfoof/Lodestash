@@ -2171,20 +2171,22 @@ export async function runApp({ ROOT, WEB }) {
     }),
   );
 
-  await behaviour("relink: a missing file (a fourth fixture, --missing-file) is listed in Settings, a different file is refused with its reason, the same bytes in the folder it moved to are relinked — the same asset, drawn again — and no file is touched", () =>
+  await behaviour("relink: a missing file (a fourth fixture, --missing-file) is listed in Settings, where a different file is refused with its reason and the folder it moved to is the same bytes (nothing written); in the Library it is a stated `file unavailable` plate with ⟡ inert and its reason, and ⤢ opens Quick Look's \"This file isn't reachable\" panel, whose Locate… — the dialog refused, the path typed — relinks it: the same asset, drawn again, no file touched", () =>
     onLooseFixture(async (dir, built) => {
       const m = built.missing;
       for (const p of [m.was, m.moved_to, m.edited]) if (!inside(dir, p)) throw new Error(`${p} is not inside the fixture's temp directory`);
       const bytes = () => [m.moved_to, m.edited].map((p) => fs.readFileSync(p).toString("base64")).join();
       const before = bytes();
       const shown = (await api("GET", "/v1/library/counts")).total;
+      const listed = (await api("GET", "/v1/library/assets?limit=500")).assets.find((a) => a.id === m.id);
+      if (listed?.unreachable?.why !== "missing" || path.resolve(listed.unreachable.path) !== path.resolve(m.was)) throw new Error(`the missing asset is listed as ${JSON.stringify(listed?.unreachable)}`);
       await goTo("Settings");
       await page.getByRole("button", { name: "Missing files of Moved files" }).click();
       const panel = page.locator("[data-missing-files]");
       await panel.getByText("Ember.png", { exact: true }).first().waitFor({ timeout: 4000 });
       // The file dialog is the desktop's, refused here: the path is typed under the row.
       expected.push("/v1/system/pick-file");
-      const asked = fenced.length;
+      let asked = fenced.length;
       await panel.getByRole("button", { name: "Locate…" }).click();
       const field = panel.locator("[data-missing-path]");
       await field.waitFor({ timeout: 4000 });
@@ -2197,15 +2199,52 @@ export async function runApp({ ROOT, WEB }) {
       await field.fill(path.dirname(m.moved_to));
       await panel.getByRole("button", { name: "Check" }).click();
       await panel.locator('[data-verdict="same"]').waitFor({ timeout: 4000 });
+      await panel.getByRole("button", { name: "Cancel" }).click();
       if ((await api("GET", `/v1/sources`)).sources.find((s) => s.name === "Moved files").missing !== 1) throw new Error("a verdict wrote something");
-      await afterFeed(() => panel.getByRole("button", { name: "Relink Ember.png" }).click());
-      await page.locator("[data-toasts]").getByText("Ember.png relinked to Moved/Ember.png", { exact: false }).waitFor({ timeout: 4000 });
+
+      // The Library: the missing file is drawn, a stated plate, ⟡ inert with its reason.
+      await goTo("Library");
+      const ember = card("Ember.png");
+      await ember.waitFor({ timeout: 4000 });
+      const plate = ember.locator('[data-unreachable="missing"]');
+      if (!(await plate.textContent()).includes("file unavailable")) throw new Error(`the plate reads "${await plate.textContent()}"`);
+      if (await plate.locator("img").count()) throw new Error("the plate draws a picture");
+      const stage = ember.getByRole("button", { name: "+ stage" });
+      if (await stage.isEnabled()) throw new Error("⟡ stages a file the import would skip");
+      const why = await stage.getAttribute("title");
+      if (!/the import would skip it/.test(why ?? "")) throw new Error(`⟡ says "${why}"`);
+      // ⤢ stays live: Quick Look's honest panel, then Locate… from there.
+      await ember.hover();
+      await ember.getByRole("button", { name: "Quick Look" }).click();
+      const ql = page.locator('[data-unreachable-panel="missing"]');
+      await ql.waitFor({ timeout: 4000 });
+      if (!(await ql.textContent()).includes("This file isn't reachable")) throw new Error("Quick Look does not say the file is not reachable");
+      const declared = (await ql.locator("[data-unreachable-path]").textContent()).trim();
+      if (path.resolve(declared) !== path.resolve(m.was)) throw new Error(`Quick Look declares ${declared}`);
+      asked = fenced.length;
+      await ql.getByRole("button", { name: "Locate…" }).click();
+      const typed = ql.locator("[data-missing-path]");
+      await typed.waitFor({ timeout: 4000 });
+      if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-file 503") throw new Error("Quick Look's Locate… did not ask the desktop, or was answered");
+      await typed.fill(m.edited);
+      await ql.getByRole("button", { name: "Check" }).click();
+      await ql.locator('[data-verdict="different"]').waitFor({ timeout: 4000 });
+      if (await ql.getByRole("button", { name: "Relink Ember.png" }).count()) throw new Error("a different file offers Relink in Quick Look");
+      await typed.fill(path.dirname(m.moved_to));
+      await ql.getByRole("button", { name: "Check" }).click();
+      await ql.locator('[data-verdict="same"]').waitFor({ timeout: 4000 });
+      await afterFeed(() => ql.getByRole("button", { name: "Relink Ember.png" }).click());
+      await page.locator("[data-toasts]").getByText("relinked to Moved/Ember.png", { exact: false }).waitFor({ timeout: 4000 });
+      await ql.waitFor({ state: "detached", timeout: 4000 });
+      await page.keyboard.press("Escape");
+      await until("the plate is gone", (id) => !document.querySelector(`[role="gridcell"] [data-unreachable]`) && !!document.querySelector(`[data-id="${id}"]`), m.id);
       const detail = await api("GET", `/v1/assets/${m.id}/detail`);
       if (path.resolve(detail.abs_path) !== path.resolve(m.moved_to)) throw new Error(`the asset points at ${detail.abs_path}`);
-      if ((await api("GET", "/v1/library/counts")).total !== shown + 1) throw new Error("the relinked asset is not drawn again");
+      if (detail.unreachable) throw new Error("the relinked asset still says it is unreachable");
+      if ((await api("GET", "/v1/library/counts")).total !== shown) throw new Error("the relink changed how many assets are listed");
       if ((await api("GET", `/v1/sources`)).sources.find((s) => s.name === "Moved files").missing !== 0) throw new Error("it is still missing");
       if (bytes() !== before || fs.existsSync(m.was)) throw new Error("a file was written, moved or restored");
-      return `refused "${refused.slice(0, 70)}…"; relinked ${m.name} → Moved/${m.name}, asset ${m.id} kept`;
+      return `Settings refused "${refused.slice(0, 50)}…"; plate + ⟡ "${why.slice(0, 40)}…"; Quick Look relinked ${m.name} → Moved/${m.name}, asset ${m.id} kept`;
     }, ["--missing-file"]),
   );
 
@@ -2801,6 +2840,19 @@ export async function runApp({ ROOT, WEB }) {
     const length = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
     await browser.locator(`[data-entry-preview="${sound.guid}"]`).getByText(` · ${length} · in the archive only`).waitFor({ timeout: 4000 });
     if (await browser.locator(`[data-entry="${sound.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("drawing the waveform extracted the sound");
+    // ▶ plays it out of the archive (package_entry_audio): its own bytes, typed, served with a range.
+    const audioPath = `/v1/packages/${sealed.id}/entries/${sound.guid}/audio`;
+    const heard = page.waitForResponse((r) => new URL(r.url()).pathname === audioPath, { timeout: 6000 });
+    await browser.locator(`[data-entry-play="${sound.guid}"]`).getByRole("button", { name: `Play ${base(sound)}` }).click();
+    const served = await heard;
+    const type = served.headers()["content-type"] ?? "";
+    if (![200, 206].includes(served.status()) || !type.startsWith("audio/")) throw new Error(`${audioPath} answered ${served.status()} ${type}`);
+    const ranged = await fetch(`${origin}${audioPath}`, { headers: { cookie, range: "bytes=0-11" } });
+    const head = Buffer.from(await ranged.arrayBuffer());
+    if (ranged.status !== 206 || head.length !== 12 || head.subarray(0, 4).toString() !== "RIFF") throw new Error(`a range of the sound answered ${ranged.status}, ${head.length} bytes`);
+    await browser.locator(`[data-entry-play="${sound.guid}"]`).getByRole("button", { name: `Pause ${base(sound)}` }).waitFor({ timeout: 4000 });
+    await browser.locator(`[data-entry-play="${sound.guid}"]`).getByRole("button", { name: `Pause ${base(sound)}` }).click();
+    if (await browser.locator(`[data-entry="${sound.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("playing the sound extracted it");
     // The picture: what it needs from the archive (package_entry_dependencies), said beside ⇢ Add to project.
     await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
     const deps = await api("GET", `/v1/packages/${sealed.id}/entries/${picture.guid}/dependencies`);
@@ -2823,7 +2875,7 @@ export async function runApp({ ROOT, WEB }) {
     const queued = `${result.queued} ${result.queued === 1 ? "asset" : "assets"} queued`;
     if (result.queued > 0 ? !said.includes(queued) : !said.startsWith("Nothing new")) throw new Error(`the toast says "${said}"; the job's result is ${JSON.stringify(result)}`);
     if (result.extracted !== 0) throw new Error(`an extracted picture was extracted again: ${JSON.stringify(result)}`);
-    return `${base(sound)}: ${wave.peaks.length} bars, ${length}, still in the archive only · ${base(picture)}: "${countLine.slice(0, 60)}…" · ⇢ Add (Enter) → "${said}"`;
+    return `${base(sound)}: ${wave.peaks.length} bars, ${length}, ▶ ${type} (a range: 206), still in the archive only · ${base(picture)}: "${countLine.slice(0, 60)}…" · ⇢ Add (Enter) → "${said}"`;
   });
 
   // ---- the command palette and drag-in (UI-SPEC §0.6) ----

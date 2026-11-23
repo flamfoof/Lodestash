@@ -32,14 +32,20 @@ pub(crate) const ROWS: &str = "asset a
      LEFT JOIN package p        ON p.id = a.package_id
      LEFT JOIN package_entry pe ON pe.id = af.package_entry_id";
 
-/// Is this row in the library (live or in the Trash)? A loose file not flagged missing and not
-/// deleted from disk; an extracted pack asset (its bytes in the workspace); or an in-pack one (its
-/// bytes still inside the archive, at a recorded locator). Anything else — a missing file, a pack
-/// asset with neither a workspace copy nor a locator — is not drawn anywhere.
-pub(crate) const IN_LIBRARY: &str = "af.missing = 0 AND (
+/// Is this row in the library (live or in the Trash)? A loose file not deleted from disk — one a
+/// scan flagged **missing** included (UI-SPEC §11.1: drawn as `file unavailable`, browsable like any
+/// other, relinked from Quick Look; since 2026-11-23); an extracted pack asset (its bytes in the
+/// workspace); or an in-pack one (its bytes still inside the archive, at a recorded locator).
+/// Anything else — a pack asset with neither a workspace copy nor a locator, or flagged missing —
+/// is not drawn anywhere. [`PRESENT`] narrows it to the rows whose file was found.
+pub(crate) const IN_LIBRARY: &str = "(
         (a.package_id IS NULL AND a.file_deleted_at IS NULL)
-     OR (p.id IS NOT NULL AND af.workspace_rel IS NOT NULL)
-     OR (p.id IS NOT NULL AND af.workspace_rel IS NULL AND pe.id IS NOT NULL))";
+     OR (af.missing = 0 AND p.id IS NOT NULL AND af.workspace_rel IS NOT NULL)
+     OR (af.missing = 0 AND p.id IS NOT NULL AND af.workspace_rel IS NULL AND pe.id IS NOT NULL))";
+
+/// With [`IN_LIBRARY`]: only rows whose file the last scan found — what reads that are about the
+/// files themselves (exact and near duplicates, a rescan's skip list) keep to.
+pub(crate) const PRESENT: &str = "af.missing = 0";
 
 /// What a Library query narrows by in SQL. Every field narrows; the default is the whole live
 /// library. The text, the triangle buckets and the size tiers are applied by the caller.
@@ -262,6 +268,12 @@ pub struct LibraryRowFacts {
     pub has_preview: bool,
     /// Starred — and live: a trashed asset is never drawn starred.
     pub favorite: bool,
+    /// A scan could not find its file (`asset_file.missing`): a loose file drawn unavailable.
+    pub missing: bool,
+    /// Its library's `import_source.state`: `available | paused | unavailable`.
+    pub source_state: String,
+    /// Unix seconds its library's folder last resolved; `None` when never.
+    pub source_last_seen_at: Option<i64>,
 }
 
 /// One group of the library's live rows, counted: what `library_counts` folds.
@@ -705,7 +717,8 @@ impl Catalog {
                         a.duration_ms, a.content_hash, s.id, s.name, s.root_path,
                         p.name, af.workspace_rel, p.package_path, pe.tar_offset, pe.size_bytes,
                         EXISTS (SELECT 1 FROM asset_preview v WHERE v.asset_id = a.id),
-                        a.favorite = 1 AND a.deleted_at IS NULL
+                        a.favorite = 1 AND a.deleted_at IS NULL,
+                        af.missing <> 0, s.state, s.last_seen_at
                    FROM {ROWS}
                   WHERE {IN_LIBRARY} AND a.id IN ({})",
                 placeholders(chunk.len())
@@ -748,6 +761,9 @@ impl Catalog {
                         locator,
                         has_preview: r.get(20)?,
                         favorite: r.get(21)?,
+                        missing: r.get(22)?,
+                        source_state: r.get(23)?,
+                        source_last_seen_at: r.get(24)?,
                     })
                 })
                 .map_err(|e| CoreError::Catalog(format!("library rows query: {e}")))?;
@@ -824,7 +840,7 @@ impl Catalog {
         let sql = format!(
             "SELECT a.content_hash, a.id
                FROM {ROWS}
-              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND a.content_hash IN (
+              WHERE {IN_LIBRARY} AND {PRESENT} AND a.deleted_at IS NULL AND a.content_hash IN (
                     SELECT content_hash FROM asset
                      WHERE content_hash IS NOT NULL AND deleted_at IS NULL
                      GROUP BY content_hash HAVING COUNT(*) > 1)"
@@ -1128,7 +1144,8 @@ impl Catalog {
     pub fn library_perceptual_rows(&self) -> Result<Vec<(i64, String, [u8; 8])>> {
         let sql = format!(
             "SELECT a.id, af.rel_path, af.perceptual_hash FROM {ROWS}
-              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND af.perceptual_hash IS NOT NULL"
+              WHERE {IN_LIBRARY} AND {PRESENT} AND a.deleted_at IS NULL
+                AND af.perceptual_hash IS NOT NULL"
         );
         let mut stmt = self
             .conn
@@ -1149,7 +1166,7 @@ impl Catalog {
     pub fn library_loose_sizes(&self, source_id: i64) -> Result<Vec<(String, i64, i64)>> {
         let sql = format!(
             "SELECT af.rel_path, COALESCE(af.size_bytes, 0), COALESCE(af.mtime, 0) FROM {ROWS}
-              WHERE {IN_LIBRARY} AND a.deleted_at IS NULL AND a.package_id IS NULL
+              WHERE {IN_LIBRARY} AND {PRESENT} AND a.deleted_at IS NULL AND a.package_id IS NULL
                 AND a.source_id = ?1"
         );
         let mut stmt = self
