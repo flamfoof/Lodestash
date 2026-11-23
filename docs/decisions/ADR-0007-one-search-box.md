@@ -1,6 +1,7 @@
 # ADR-0007 — One search box; the Tags/AI mode toggle is removed
 
-- **Status:** accepted
+- **Status:** superseded (2026-11-23) by [ADR-0029](ADR-0029-the-tags-ai-toggle-stays-with-escalation.md) —
+  the toggle stays; the two silent failures below are fixed there. Kept as the record of why.
 - **Date:** 2026-08-22
 - **Supersedes:** the segmented `⟨⟡ Tags⟩ ⟨✦ AI⟩` mode toggle (UI-SPEC §0.1.2, DESIGN-GUIDELINES §7
   "Search bar with mode toggle")

@@ -173,6 +173,7 @@ Pure structural retrieval, **no vector step**: FTS5/BM25 over names + tags + des
 **faceted filters** (`namespace=value`), media-type (Models/Sounds/Images), mapped category, numeric
 ranges (tris, size, duration, resolution), color, status, package. Fast, deterministic, and you can see
 *why* each result matched. UI: a faceted sidebar (one group per `namespace`), color-coded chips.
+The search box's **Tags** mode is this path's text half, filtering as you type (UI-SPEC §0.1.3).
 
 ### B. Search with AI — plain language (the "deeply efficient" path)
 Two stages, so the embedding does the semantic lift while constraints stay cheap:
@@ -198,6 +199,14 @@ Two stages, so the embedding does the semantic lift while constraints stay cheap
    before either retriever ranks (ENGINE-API §8.1, v1 plan S12), so ten models in one pack are found
    even when a thousand images outrank them library-wide. Search ranks candidates; visiting a whole
    library is `list_assets`, a keyset walk, not paging through search results.
+
+   *In the app* it is the search box's **✦ AI** mode
+   ([ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md); UI-SPEC §0.1.2–3):
+   it runs on Enter, never per keystroke (one vector query per question — the cost this section
+   budgets for), and an empty Tags result offers it as the next step. With no embedding model the
+   grid's `query_assets` `mode=ai` falls back to full-text ranking (`read_sql::ranks_for`) while
+   the agent planes answer `ai_unavailable` (ENGINE-API §2); so the app does not ask for an AI
+   search it cannot get, and says why instead.
 
 > Why this is fast at 100k+: the parser converts "under 5k tris" into a cheap indexed filter instead of
 > hoping the vector encodes it; pre-filtering means the ANN only scores a small candidate set

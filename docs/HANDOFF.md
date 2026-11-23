@@ -152,5 +152,6 @@ confirm its claim against the code (CLAUDE.md rule 9).
   `tool_disabled` (as built), so an agent can say why it can't do something.
 - **The Tags / AI toggle stays** (as the prototype draws it), with ADR-0007's failure fixes: an
   empty Tags result offers "✦ Ask AI for »query«" as its main action, and switching modes keeps
-  each mode's results. A new ADR supersedes ADR-0007.
+  each mode's results. [ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md)
+  supersedes ADR-0007 (built on `v2/search-toggle`).
 

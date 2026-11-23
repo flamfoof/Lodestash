@@ -299,21 +299,23 @@ The single most important visual language. Every asset shows status three ways (
 > does; this section owns the reusable components and their visual rules.
 
 ### Top bar
-Logo + global search (with mode toggle, §below) + library health meter (`Identified n/total` over a
+Logo + search-mode toggle + global search (§below) + library health meter (`Identified n/total` over a
 gold progress bar) + **project chip** (§below) + active AI-profile pill (shows GPU tier / model set,
 links to AI-MODELS-BY-GPU). Height 48px, `--ls-surface-raised`. The media-type filter is its own
 **tab row** beneath the bar ([`UI-SPEC.md`](UI-SPEC.md) §0.3), not inline chips.
 
 ### Search bar
-**One box, no mode toggle** (ADR-0007). Gold accent, placeholder "Search your hoard"; typing filters
-by name/pack/tag instantly.
+**A box with a mode toggle** ([ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md),
+superseding ADR-0007): a segmented `⟡ Tags | ✦ AI` control (`ls-search-tags` / `ls-search-ai`)
+left of the box, as the prototype draws it. Tags: gold accent, typing filters by name/pack/tag
+instantly. AI: the **arcane-teal** accent + subtle glow, and the box's glyph turns to `✦`; it runs
+on Enter, never on a keystroke, with a pulsing `✦ sieving…` (arcane, 11px, 0.45 ↔ 1 opacity over
+1s) inside the box while it works.
 
-The AI is an **escalation inside the results**, not a mode set beforehand: a pinned row reads
-`✦ Ask AI for »query«` with an `⏎` affordance (`ls-search-ai`), and the §2.6 empty state offers the
-same thing as its primary action. While AI results are shown the box takes the **arcane-teal** accent
-+ subtle glow and the result header reads `✦ N ranked matches` with `← back to name filter` — so the
-engine that answered is still legible, as a consequence rather than a switch. AI never runs on a
-keystroke. Full behaviour: UI-SPEC §0.1.3.
+The toggle never dead-ends a description: an empty Tags result offers `✦ Ask AI for »query«` as
+its empty state's first action (an arcane button), and Enter does the same there. Switching modes
+keeps each mode's result. AI with no search model installed says so instead of *"nothing
+matches"*. Full behaviour: UI-SPEC §0.1.2–3 and §2 item 6.
 
 ### Active-filter bar
 The one place that answers "why am I seeing these?". A single strip under the library toolbar, one
@@ -486,7 +488,9 @@ import.
   - **action** exactly one, and only when there is something to do here. A screen you cannot act on
     gets no button.
   - **Empty ≠ filtered-empty.** Teaching copy is for a screen with nothing in it; a filtered result
-    with no matches is UI-SPEC §2.6 and needs a way *out*, not a lesson.
+    with no matches is UI-SPEC §2.6 and needs a way *out*, not a lesson. Its first action is the
+    main one (for a Tags query, `✦ Ask AI for »query«`); the ways out — Clear all filters, Open
+    Identify mode — may follow it.
 - **Destructive confirms** are modals with a danger accent; never a bare toast.
 
 ### Selection & context menu

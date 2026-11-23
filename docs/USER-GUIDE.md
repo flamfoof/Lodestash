@@ -135,6 +135,11 @@ Pick a **category** (Models / Sounds / Images), then choose how to search:
 You'll get ranked matches pulled from across all your packs — or nothing, if you don't own anything
 close.
 
+The **Tags | AI** switch beside the search box picks the mode. Tags filters as you type; AI runs when
+you press **Enter**. If a Tags search finds nothing, the empty result offers **✦ Ask AI** for the same
+words. Switching back and forth keeps each mode's results. AI search needs a search model (Settings →
+Identify profile); without one, AI mode tells you so.
+
 ---
 
 ## Step 5 — Preview
