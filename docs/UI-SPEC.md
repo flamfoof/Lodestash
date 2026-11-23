@@ -556,21 +556,53 @@ group); the active-filter bar's overflow is measured — the chips that wrap are
 `+N more ▾`; the bulk bar's tag buttons are never disabled for an empty name (pressing one says
 why and puts focus in the field), and a tag intent carries only the identified assets; list rows
 are 38 px and carry the card's pick box over their thumb, write the status in full
-("Unidentified"), and draw their rings inside the row. The view toggle still has two stops (⊞ ☰).
+("Unidentified"), and draw their rings inside the row. The view toggle has three stops (⊞ ☰ 📁) since 2026-11-23 — the third is the Folders view, below.
 
 **Pagination (thumbnail views):** the grid renders one page of the filtered result at a
 time — a bottom pager bar shows `‹ Prev · Page x / y · Next ›` plus an **assets-per-page**
 selector (50 default / 75 / 100 / Custom…, persisted in the view prefs). Only the current
 page decodes thumbnails; keyboard navigation follows the selection across page boundaries.
-The future list view is exempt (rows are cheap; it stays a single virtualized scroll).
+The list view was to be exempt (rows are cheap; a single virtualized scroll) — *as built it is
+paged too, and virtualised within the page* (below): a single scroll over keyset cursors and a
+total that may be a lower bound would have to accumulate pages client-side, which the pager does
+not need.
 *As built in the web UI (v2 plan P6 Task 6.8):* pages are `query_assets`' keyset cursors — Prev
 walks back along the cursors of the pages already seen — and Custom… is a number field in the
-bar (1–500). The list view is paged like the grid until it is virtualised, and keyboard
-navigation does not yet cross a page boundary. *Large results (2026-11-23, owner decision:
+bar (1–500). Keyboard navigation does not yet cross a page boundary. *The list is virtualised
+(2026-11-23, [Folders view plan](superpowers/plans/2026-11-23-v2-folders-view.md)):* it draws
+only the rows in view of its scroller, eight rows either side, each at its own place on a track as
+tall as the page — plus the tab stop and the row focus is on, wherever they are — so the keyboard
+never loses its place (End reaches the last row, and focus moving there scrolls it in) and the
+grid still says `aria-rowcount` / `aria-rowindex` for the whole page. The grid of cards is not
+virtualised: one page bounds it, and only that page decodes thumbnails. *Large results (2026-11-23, owner decision:
 approximate totals are fine):* past 10,000 matches the engine stops counting and says so
 (`query_assets` `total_is_lower_bound`); the count reads `10000+ assets · …`, the active-filter
 bar `10000+ of N shown`, and the pager `Page x / y+`, where `y` is never fewer than the pages
 walked plus one while another follows. A search's count is always exact.
+
+**Folders view** (the view toggle's third stop, 📁 — DESIGN-GUIDELINES §7 "Browse views"; owner
+decision 2026-11-19: the stop arrives with the view; built 2026-11-23,
+[plan](superpowers/plans/2026-11-23-v2-folders-view.md); not drawn in the prototype —
+`DEVIATIONS.md`). The Library's body becomes two panes:
+- **The tree** (244 px, left): the libraries, and under each one opened its folders, each with how
+  many assets are at or under it (`library_folders`, one level at a time; a level past 200 folders
+  ends in **Show N more…**). An in-pack or extracted asset is under its pack's name, so a library
+  of packs is browsed pack by pack. It is an ARIA tree (the APG pattern): one tab stop; ↑ ↓ by one
+  visible row, Home / End; → opens a folder or steps into an open one, ← closes it or steps out to
+  its parent; a letter jumps to the next name starting with it; Enter / Space go to the folder, as a
+  click does (the chevron only opens and closes). Each item states its level, its place in its
+  level and the level's whole size (`aria-setsize`), loaded or not.
+- **The folder** (right): a breadcrumb (`All libraries / <library> / <folder> / …`, each ancestor a
+  link), the folder's own folders as tiles (name and count), then its own assets as cards — the
+  grid's cards, selection, inspector, Quick Look and pager (`query_assets` `folder`). At the top the
+  tiles are the libraries and no asset is listed: every asset is in one. A folder with folders but
+  no assets of its own shows its tiles alone; an empty one, the Library's empty state.
+- **Backspace** is up one level (§0.4). **Search** in the Folders view searches the folder's
+  subtree (`subtree`), and the tree's counts follow the search and every facet. The sidebar's
+  library facet keeps the tree to that library; with one library the view starts inside it.
+- **Kept by the engine:** the stop (`layout: folders`) and the place (`UiPrefs.folder`) come back
+  after a reload; the grid / list choice is kept beside it. What is open in the tree is not kept —
+  the path to the place is opened again.
 
 ---
 

@@ -7478,6 +7478,8 @@ mod tests_catalog;
 #[cfg(test)]
 mod tests_failures;
 #[cfg(test)]
+mod tests_folders;
+#[cfg(test)]
 mod tests_lifecycle;
 #[cfg(test)]
 mod tests_mapping_rules;
@@ -7502,8 +7504,8 @@ pub use failures::{FailureKind, StageFailure, StageKey};
 pub use library_ui::check_project_prefs;
 pub use library_ui::ImportRecordRow;
 pub use listing::{
-    name_key, LibraryRowFacts, LibraryTally, ListingFilter, ListingKey, ListingSort, PackTally,
-    TextMatch, TypeTally,
+    name_key, FolderCount, FolderLevel, FolderRoot, FolderScope, LibraryRowFacts, LibraryTally,
+    ListingFilter, ListingKey, ListingSort, PackTally, TextMatch, TypeTally, BROWSE_PATH,
 };
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
 pub use moves::{Reconciled, SUPERSEDED_DIR};

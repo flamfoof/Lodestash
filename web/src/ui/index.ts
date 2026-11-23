@@ -86,6 +86,7 @@ export { tooltip } from "./tooltip";
 export { default as TraitChip } from "./TraitChip.svelte";
 export { default as Tray } from "./Tray.svelte";
 export { default as TreeRow } from "./TreeRow.svelte";
+export { default as FolderTile } from "./FolderTile.svelte";
 export { default as TypeMark, type TypeTone } from "./TypeMark.svelte";
 export { default as Waveform } from "./Waveform.svelte";
 export { default as Wordmark } from "./Wordmark.svelte";

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UiPrefs, UiPrefsPatch } from "../api/generated";
 import { DEFAULT_VIEW } from "../features/library/view";
-import { clampPerPage, patchOf, viewOf } from "./prefs";
+import { TOP } from "../features/library/folders";
+import { clampPerPage, folderOf, folderPatch, patchOf, viewOf } from "./prefs";
 import { PREFS_WRITE_DELAY_MS, ViewPrefs } from "./prefs.svelte";
 
 beforeEach(() => vi.useFakeTimers());
@@ -163,6 +164,19 @@ describe("the view preferences, kept by the engine", () => {
     await vi.advanceTimersByTimeAsync(PREFS_WRITE_DELAY_MS);
     expect(e.saves.map((s) => s.patch)).toEqual([{ page_size: 500 }]);
   });
+
+  it("the Folders view's place is the engine's: adopted once read, written when it moves, and not again for the same place", async () => {
+    const e = engine({ ...STORED, layout: "folders", folder: { library_id: 2, path: "Props" } });
+    const prefs = new ViewPrefs(e.transport);
+    const reading = prefs.hydrate();
+    await e.answerLoad();
+    await reading;
+    expect([prefs.view.layout, prefs.folder]).toEqual(["folders", { libraryId: 2, path: "Props" }]);
+    prefs.setFolder({ libraryId: 2, path: "Props" });
+    prefs.setFolder({ libraryId: 2, path: "Props/Small" });
+    await vi.advanceTimersByTimeAsync(PREFS_WRITE_DELAY_MS);
+    expect(e.saves.map((s) => s.patch)).toEqual([{ folder: { library_id: 2, path: "Props/Small" } }]);
+  });
 });
 
 describe("the pure parts", () => {
@@ -173,6 +187,14 @@ describe("the pure parts", () => {
   it("a change to the view is a patch of exactly the fields named, in the engine's names", () => {
     expect(patchOf({ size: "compact" })).toEqual({ grid_size: "compact" });
     expect(patchOf({})).toEqual({});
+  });
+
+  it("the Folders stop and its place read back as the view keeps them; a place with no library is the top", () => {
+    expect(viewOf({ ...STORED, layout: "folders" }).layout).toBe("folders");
+    expect(folderOf({ ...STORED, folder: { library_id: 4, path: "Props/Small" } })).toEqual({ libraryId: 4, path: "Props/Small" });
+    expect(folderOf({ ...STORED, folder: { library_id: null, path: "Props" } })).toEqual(TOP);
+    expect(folderOf(STORED)).toEqual(TOP);
+    expect(folderPatch({ libraryId: 4, path: "Props" })).toEqual({ folder: { library_id: 4, path: "Props" } });
   });
 
   it("assets-per-page is clamped to what the engine pages by", () => {

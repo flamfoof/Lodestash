@@ -38,8 +38,8 @@ pub use collections::{
 pub use common::{AssetArgs, FileAnswer, JobArgs, NoInput, SlotArgs, StatusReport};
 pub use discovery::{GetAssetsArgs, ListAssetsArgs, ListLibrariesArgs, SearchArgs, SimilarArgs};
 pub use frame::{
-    JobRow, Jobs, OpenUrlArgs, ProjectArgs, UiGridSize, UiLayout, UiPrefs, UiPrefsPatch, UiSort,
-    INSPECTOR_WIDTH_DEFAULT, INSPECTOR_WIDTH_MAX, INSPECTOR_WIDTH_MIN, PAGE_SIZE_DEFAULT,
+    JobRow, Jobs, OpenUrlArgs, ProjectArgs, UiFolder, UiGridSize, UiLayout, UiPrefs, UiPrefsPatch,
+    UiSort, INSPECTOR_WIDTH_DEFAULT, INSPECTOR_WIDTH_MAX, INSPECTOR_WIDTH_MIN, PAGE_SIZE_DEFAULT,
     PAGE_SIZE_MAX, PAGE_SIZE_MIN,
 };
 pub use identify::{
@@ -49,11 +49,12 @@ pub use identify::{
 };
 pub use library::{
     AssetDetail, AssetIdsArgs, AssetLink, AssetPage, AssetStats, AssetSummary, AssetTag, Closure,
-    CollectionAssetsArgs, DeleteAnswer, DeleteFilesArgs, Dependencies, Done, FileOutcome, History,
-    HistoryArgs, HistoryEntry, ImportRecord, KeyCount, LibraryCount, LibraryCounts, LibraryRef,
-    License, LinkArgs, OpArgs, PackageRef, PickFolderArgs, PickedFolder, ProjectRef,
-    QueryAssetsArgs, SetFavoriteArgs, SimilarAssets, SimilarAssetsArgs, StagingTray, TagAssetsArgs,
-    TraitDef, Traits, UpdateProjectArgs, Waveform, WaveformArgs, WriteAnswer,
+    CollectionAssetsArgs, DeleteAnswer, DeleteFilesArgs, Dependencies, Done, FileOutcome,
+    FolderNode, History, HistoryArgs, HistoryEntry, ImportRecord, KeyCount, LibraryCount,
+    LibraryCounts, LibraryFolders, LibraryFoldersArgs, LibraryRef, License, LinkArgs, OpArgs,
+    PackageRef, PickFolderArgs, PickedFolder, ProjectRef, QueryAssetsArgs, SetFavoriteArgs,
+    SimilarAssets, SimilarAssetsArgs, StagingTray, TagAssetsArgs, TraitDef, Traits,
+    UpdateProjectArgs, Waveform, WaveformArgs, WriteAnswer,
 };
 pub use mapping::{
     AddCategoryArgs, AddRuleArgs, CategoryArgs, CategoryRow, CreateTaxonomyArgs,

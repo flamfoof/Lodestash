@@ -2394,6 +2394,13 @@
               "null"
             ]
           },
+          "folder": {
+            "description": "The Folders view: only assets in this folder of the one library `library_ids` names — a\n`library_folders` path, `\"\"` for the library's top. Refused without exactly one library.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "library_ids": {
             "description": "Only these libraries (`library_counts` ids).",
             "items": {
@@ -2462,6 +2469,13 @@
             },
             "type": [
               "array",
+              "null"
+            ]
+          },
+          "subtree": {
+            "description": "With `folder`: every asset at any depth under it, not only those directly in it.",
+            "type": [
+              "boolean",
               "null"
             ]
           },
@@ -2820,6 +2834,244 @@
       },
       "path": "/v1/library/assets",
       "summary": "The Library grid: the live library (or the Trash) filtered, sorted and paged by cursor, with the total."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`library_folders` — one level of the Folders view's tree, counted under the Library's facets\n(the same names and values as `query_assets`; no sort and no cursor).",
+        "properties": {
+          "collection_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "failed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "favorites": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "library_id": {
+            "description": "The library to look inside; absent: the libraries themselves.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Folders per answer (default 200, maximum 1000).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "media_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offset": {
+            "description": "Skip this many of the level's folders (`next_offset` of the previous answer).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "package_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "A folder of that library, `/`-separated, as a `FolderNode.path`; absent or `\"\"`: its top.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sizes": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "statuses": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tri_buckets": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "title": "LibraryFoldersArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "library_folders",
+      "output": {
+        "$defs": {
+          "FolderNode": {
+            "description": "One folder of the Folders view's tree — or, at the top, one library.",
+            "properties": {
+              "direct": {
+                "description": "Matching assets directly in it.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "has_children": {
+                "description": "A folder under it holds a matching asset (the tree draws a chevron).",
+                "type": "boolean"
+              },
+              "library_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "name": {
+                "description": "Its last segment; the library's name for a library.",
+                "type": "string"
+              },
+              "path": {
+                "description": "Its path in the library (`\"\"`: the library itself) — what `library_folders` and\n`query_assets`' `folder` take.",
+                "type": "string"
+              },
+              "recursive": {
+                "description": "Matching assets at or under it.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "library_id",
+              "path",
+              "name",
+              "direct",
+              "recursive",
+              "has_children"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One level of `library_folders`.",
+        "properties": {
+          "direct": {
+            "description": "Matching assets directly in it — none at the top, where every asset is in a library.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "folders": {
+            "description": "This answer's folders, in name order — at the top, every library holding a match, in id\norder.",
+            "items": {
+              "$ref": "#/$defs/FolderNode"
+            },
+            "type": "array"
+          },
+          "library_id": {
+            "description": "The library looked inside; `null` at the top.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "next_offset": {
+            "description": "The `offset` of the rest of the level; `null` when this answer ends it.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "The folder looked inside, as it was understood.",
+            "type": "string"
+          },
+          "recursive": {
+            "description": "Matching assets at or under it.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "description": "The level's folders in all.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "direct",
+          "recursive",
+          "folders",
+          "total"
+        ],
+        "title": "LibraryFolders",
+        "type": "object"
+      },
+      "path": "/v1/library/folders",
+      "summary": "One level of the Folders view: the libraries, or the folders of one library's folder, each counted under the Library's filters, a page at a time."
     },
     {
       "audience": "ui",
@@ -6512,6 +6764,26 @@
       "name": "get_ui_prefs",
       "output": {
         "$defs": {
+          "UiFolder": {
+            "description": "Where the Folders view is: a library and a folder in it, or the top (`library_id` `null`).",
+            "properties": {
+              "library_id": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "path": {
+                "description": "`/`-separated, as `library_folders` answers it; `\"\"` for the library's top.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
           "UiGridSize": {
             "description": "The grid's card size: the stops of the zoom control.",
             "enum": [
@@ -6522,10 +6794,11 @@
             "type": "string"
           },
           "UiLayout": {
-            "description": "How the Library's result is laid out.",
+            "description": "How the Library's result is laid out — the view toggle's three stops: a grid of cards, a list\nof rows, or the Folders view (the libraries' folder tree beside the chosen folder's assets).",
             "enum": [
               "grid",
-              "list"
+              "list",
+              "folders"
             ],
             "type": "string"
           },
@@ -6544,6 +6817,14 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "The window's view preferences, kept by the engine: the window's origin has a new port on\nevery launch, and browser storage is per origin.",
         "properties": {
+          "folder": {
+            "$ref": "#/$defs/UiFolder",
+            "default": {
+              "library_id": null,
+              "path": ""
+            },
+            "description": "The Folders view's place. (Optional in the schema, like `page_size`; always sent.)"
+          },
           "grid_size": {
             "$ref": "#/$defs/UiGridSize"
           },
@@ -6585,6 +6866,26 @@
       "effect": "write",
       "input": {
         "$defs": {
+          "UiFolder": {
+            "description": "Where the Folders view is: a library and a folder in it, or the top (`library_id` `null`).",
+            "properties": {
+              "library_id": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "path": {
+                "description": "`/`-separated, as `library_folders` answers it; `\"\"` for the library's top.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
           "UiGridSize": {
             "description": "The grid's card size: the stops of the zoom control.",
             "enum": [
@@ -6595,10 +6896,11 @@
             "type": "string"
           },
           "UiLayout": {
-            "description": "How the Library's result is laid out.",
+            "description": "How the Library's result is laid out — the view toggle's three stops: a grid of cards, a list\nof rows, or the Folders view (the libraries' folder tree beside the chosen folder's assets).",
             "enum": [
               "grid",
-              "list"
+              "list",
+              "folders"
             ],
             "type": "string"
           },
@@ -6618,6 +6920,17 @@
         "additionalProperties": false,
         "description": "`update_ui_prefs` — the fields to change. One that is absent (or `null`) keeps its stored\nvalue: a write never resets what it does not name. A field this type does not have is refused.",
         "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/UiFolder"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Folders view's place; `{library_id: null, path: \"\"}` is the top."
+          },
           "grid_size": {
             "anyOf": [
               {
@@ -6674,6 +6987,26 @@
       "name": "update_ui_prefs",
       "output": {
         "$defs": {
+          "UiFolder": {
+            "description": "Where the Folders view is: a library and a folder in it, or the top (`library_id` `null`).",
+            "properties": {
+              "library_id": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "path": {
+                "description": "`/`-separated, as `library_folders` answers it; `\"\"` for the library's top.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "type": "object"
+          },
           "UiGridSize": {
             "description": "The grid's card size: the stops of the zoom control.",
             "enum": [
@@ -6684,10 +7017,11 @@
             "type": "string"
           },
           "UiLayout": {
-            "description": "How the Library's result is laid out.",
+            "description": "How the Library's result is laid out — the view toggle's three stops: a grid of cards, a list\nof rows, or the Folders view (the libraries' folder tree beside the chosen folder's assets).",
             "enum": [
               "grid",
-              "list"
+              "list",
+              "folders"
             ],
             "type": "string"
           },
@@ -6706,6 +7040,14 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "The window's view preferences, kept by the engine: the window's origin has a new port on\nevery launch, and browser storage is per origin.",
         "properties": {
+          "folder": {
+            "$ref": "#/$defs/UiFolder",
+            "default": {
+              "library_id": null,
+              "path": ""
+            },
+            "description": "The Folders view's place. (Optional in the schema, like `page_size`; always sent.)"
+          },
           "grid_size": {
             "$ref": "#/$defs/UiGridSize"
           },

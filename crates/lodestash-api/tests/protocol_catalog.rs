@@ -129,6 +129,18 @@ fn sample(op: &OpSpec, field: &str, property: &Value) -> Value {
         Some("string") => json!("x1"),
         Some("array") => json!([]),
         Some("boolean") => json!(false),
+        // An object field (`update_ui_prefs.folder`): its own required fields, sampled the same way.
+        Some("object") => {
+            let mut fields = Map::new();
+            for name in property["required"].as_array().into_iter().flatten() {
+                let name = name.as_str().unwrap();
+                fields.insert(
+                    name.to_string(),
+                    sample(op, name, &property["properties"][name]),
+                );
+            }
+            Value::Object(fields)
+        }
         other => panic!("{}.{field}: no sample for type {other:?}", op.name),
     }
 }

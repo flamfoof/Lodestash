@@ -16,10 +16,35 @@ use crate::read_sql::{LibraryQuery, LibrarySort, ListingScope, SortPosition};
 use crate::types::{ContentFilter, TriBucket};
 use crate::writer::{Op, WriteResult};
 use crate::Engine;
+use lodestash_core::catalog::FolderScope;
 
 /// Default and largest `query_assets` page.
 pub const DEFAULT_PAGE: usize = 100;
 pub const MAX_PAGE: usize = 500;
+
+/// Default and largest `library_folders` answer.
+pub const DEFAULT_FOLDERS: usize = 200;
+pub const MAX_FOLDERS: usize = 1000;
+
+/// A folder path as the Folders view names it: `/`-separated (a `\` read as one), with no `/` at
+/// either end, and no empty, `.` or `..` segment — it is a place in the catalog's paths, never one
+/// on disk.
+fn folder_path(raw: &str) -> Result<String, ApiError> {
+    let path = raw.replace('\\', "/");
+    let path = path.trim_matches('/');
+    if path.is_empty() {
+        return Ok(String::new());
+    }
+    if path
+        .split('/')
+        .any(|s| s.is_empty() || s == "." || s == "..")
+    {
+        return Err(invalid(format!(
+            "{raw:?} is not a folder path: its segments are names, separated by one /"
+        )));
+    }
+    Ok(path.to_string())
+}
 
 fn no_such_asset() -> ApiError {
     refusal(
@@ -389,6 +414,23 @@ impl Engine {
             .as_deref()
             .map(|c| decode_cursor(c, &sig))
             .transpose()?;
+        let folder = match &args.folder {
+            None if args.subtree.is_some() => {
+                return Err(invalid("subtree is a folder's: name the folder"))
+            }
+            None => None,
+            Some(path) => {
+                if args.library_ids.as_ref().map_or(0, Vec::len) != 1 {
+                    return Err(invalid(
+                        "a folder is one library's: name exactly one library in library_ids",
+                    ));
+                }
+                Some(FolderScope {
+                    path: folder_path(path)?,
+                    subtree: args.subtree == Some(true),
+                })
+            }
+        };
         let query = LibraryQuery {
             text: args.text.clone().unwrap_or_default(),
             ai,
@@ -400,6 +442,7 @@ impl Engine {
                 collection_id: args.collection_id,
                 failed: args.failed == Some(true),
             },
+            folder,
             filter,
             favorites_only: args.favorites.unwrap_or(false),
             trashed_only: args.trash.unwrap_or(false),
@@ -409,6 +452,118 @@ impl Engine {
             exact_total: false,
         };
         Ok(Parsed { query, sig })
+    }
+
+    /// `library_folders` — one level of the Folders view, counted under the Library's facets in
+    /// SQL (`Catalog::library_folder_level`, `library_folder_roots`): a level costs one grouped
+    /// scan of the rows under it, and answers one row per folder, a page of them at a time.
+    pub(crate) fn folder_level(
+        &self,
+        args: LibraryFoldersArgs,
+    ) -> Result<LibraryFolders, ApiError> {
+        let limit = match args.limit {
+            None => DEFAULT_FOLDERS,
+            Some(n) if (1..=MAX_FOLDERS).contains(&n) => n,
+            Some(n) => {
+                return Err(invalid(format!(
+                    "limit must be between 1 and {MAX_FOLDERS}, not {n}"
+                )))
+            }
+        };
+        let offset = args.offset.unwrap_or(0);
+        let path = folder_path(args.path.as_deref().unwrap_or(""))?;
+        if args.library_id.is_none() && !path.is_empty() {
+            return Err(invalid("a folder is one library's: name its library_id"));
+        }
+        // The facets read exactly as `query_assets` reads them.
+        let facets = QueryAssetsArgs {
+            text: args.text,
+            mode: args.mode,
+            media_types: args.media_types,
+            statuses: args.statuses,
+            library_ids: args.library_id.map(|id| vec![id]),
+            package_id: args.package_id,
+            collection_id: args.collection_id,
+            tags: args.tags,
+            tri_buckets: args.tri_buckets,
+            sizes: args.sizes,
+            favorites: args.favorites,
+            failed: args.failed,
+            ..Default::default()
+        };
+        let Parsed { query, .. } = self.parse_query(&facets)?;
+        let tiers = self.config_store().read(|c| c.size_tiers.normalized());
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let names = source_names(cat.source_infos().map_err(core_err)?);
+                if let Some(id) = args.library_id {
+                    if !names.iter().any(|(known, _)| *known == id) {
+                        return Err(refusal(
+                            codes::NOT_FOUND,
+                            "No such library.",
+                            "It may have been removed since the tree was drawn.",
+                        ));
+                    }
+                }
+                let filter =
+                    crate::read_sql::counted_filter(cat, &query, &tiers).map_err(core_err)?;
+                let (direct, recursive, folders) = match (args.library_id, filter) {
+                    (_, None) => (0, 0, Vec::new()),
+                    (None, Some(filter)) => {
+                        let roots = cat.library_folder_roots(&filter).map_err(core_err)?;
+                        let recursive = roots.iter().map(|r| r.recursive).sum();
+                        let folders = roots
+                            .into_iter()
+                            .map(|r| FolderNode {
+                                library_id: r.source_id,
+                                path: String::new(),
+                                name: names
+                                    .iter()
+                                    .find(|(id, _)| *id == r.source_id)
+                                    .map(|(_, name)| name.clone())
+                                    .unwrap_or_default(),
+                                direct: r.direct,
+                                recursive: r.recursive,
+                                has_children: r.has_children,
+                            })
+                            .collect();
+                        (0, recursive, folders)
+                    }
+                    (Some(library_id), Some(filter)) => {
+                        let level = cat.library_folder_level(&filter, &path).map_err(core_err)?;
+                        let folders = level
+                            .folders
+                            .into_iter()
+                            .map(|c| FolderNode {
+                                library_id,
+                                path: if path.is_empty() {
+                                    c.name.clone()
+                                } else {
+                                    format!("{path}/{}", c.name)
+                                },
+                                name: c.name,
+                                direct: c.direct,
+                                recursive: c.recursive,
+                                has_children: c.has_children,
+                            })
+                            .collect();
+                        (level.direct, level.recursive, folders)
+                    }
+                };
+                let total = folders.len();
+                let end = offset.saturating_add(limit).min(total);
+                Ok(LibraryFolders {
+                    library_id: args.library_id,
+                    path: path.clone(),
+                    direct,
+                    recursive,
+                    folders: folders.into_iter().skip(offset).take(limit).collect(),
+                    total,
+                    next_offset: (end < total).then_some(end),
+                })
+            })
+            .map_err(core_err)?
+        })
     }
 
     /// `query_assets`, answered by SQL against the catalog (`read_sql`): no snapshot is read, so a

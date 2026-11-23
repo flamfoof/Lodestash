@@ -28,6 +28,7 @@
     anchors,
     row,
     col,
+    top,
     onopen,
     onpick,
     onaction,
@@ -53,6 +54,8 @@
     /** The row's place in the grid, 1-based: it says so itself (AssetGrid explains why). */
     row?: number;
     col?: number;
+    /** Its place on a virtualised list's track, in px from the top (AssetGrid); absent: in flow. */
+    top?: number;
     onopen?: (event: MouseEvent) => void;
     onpick?: () => void;
     onaction?: (id: AssetActionId) => void;
@@ -73,6 +76,7 @@
   title={asset.name}
   {selected}
   {alt}
+  style={top === undefined ? undefined : `position: absolute; left: 0; right: 0; top: ${top}px`}
   {tabStop}
   pin={picking || picked}
   {onopen}

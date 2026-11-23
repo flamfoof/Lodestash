@@ -104,7 +104,7 @@ confirm its claim against the code (CLAUDE.md rule 9).
   `v2/onboarding-relink`, [its plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md) (its
   *Not done* lists what stays open).
 
-- **P7:** the Library's Folders view, list virtualisation, similar and compare; the collection
+- **P7:** the Library's similar and compare; the collection
   picker and tag editor (`gaps.ts`); a missing file shown in the Library itself (the §11.1 card
   plate and Quick Look panel); UI-SPEC
   §5's Duplicates queue (a design to draw in the prototype first); the command palette and the
@@ -130,7 +130,10 @@ confirm its claim against the code (CLAUDE.md rule 9).
   archived `.meta`'s colour space (M40) — branch `v2/p7-pack-previews`,
   [its plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md), which also fixes five review
   findings in the pack code (extraction header check, Sync's gone locators, per-entry minting, a
-  cancelled walk, heavy-work slots). **The 3D orbit viewport** (v1's `Viewer3D`) is rebuilt in
+  cancelled walk, heavy-work slots). **The Library's Folders view** (the view toggle's third
+  stop) and the **virtualised list** are built — branch `v2/folders-view`,
+  [its plan](superpowers/plans/2026-11-23-v2-folders-view.md) (`library_folders`, `query_assets`
+  `folder`; still open: a contract state, waiting on the prototype to draw the view). **The 3D orbit viewport** (v1's `Viewer3D`) is rebuilt in
   Quick Look — branch `v2/orbit-viewport`,
   [its plan](superpowers/plans/2026-11-23-v2-orbit-viewport.md); still open from it: a
   material's shader ball in the viewport (no operation names a material's albedo) and an

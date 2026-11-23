@@ -61,15 +61,53 @@ fn text<T: serde::Serialize>(value: T) -> String {
         .unwrap_or_default()
 }
 
+/// The view toggle's stop: the Folders view is the browse view the config has always named
+/// (`browse`); the grid and the list are the flat view's two row styles.
+fn layout_of(web: &WebPrefs) -> UiLayout {
+    if web.browse == "folders" {
+        return UiLayout::Folders;
+    }
+    match stored(&web.row_style) {
+        UiLayout::Folders => UiLayout::Grid,
+        flat => flat,
+    }
+}
+
+/// The longest folder path the view preferences keep — far beyond any real one; a longer one is
+/// kept as the library's top.
+const MAX_FOLDER_PATH: usize = 4096;
+
+/// A folder place as the config keeps it: `/`-separated, with no `/` at either end; the top when
+/// it names no library.
+pub(crate) fn folder_place(folder: &UiFolder) -> UiFolder {
+    let path = folder.path.replace('\\', "/");
+    let path = path.trim_matches('/');
+    match folder.library_id {
+        Some(id) => UiFolder {
+            library_id: Some(id),
+            path: if path.chars().count() <= MAX_FOLDER_PATH {
+                path.to_string()
+            } else {
+                String::new()
+            },
+        },
+        None => UiFolder::default(),
+    }
+}
+
 fn prefs_of(web: &WebPrefs) -> UiPrefs {
     UiPrefs {
         inspector_width: web
             .inspector_width
             .clamp(INSPECTOR_WIDTH_MIN, INSPECTOR_WIDTH_MAX),
-        layout: stored(&web.row_style),
+        layout: layout_of(web),
         grid_size: stored(&web.density),
         sort: stored(&web.sort),
         page_size: web.page_size.clamp(PAGE_SIZE_MIN, PAGE_SIZE_MAX),
+        folder: folder_place(&UiFolder {
+            library_id: web.folder_library,
+            path: web.folder_path.clone(),
+        }),
     }
 }
 
@@ -192,7 +230,17 @@ impl Engine {
                     c.web.inspector_width = width.clamp(INSPECTOR_WIDTH_MIN, INSPECTOR_WIDTH_MAX);
                 }
                 if let Some(layout) = patch.layout {
-                    c.web.row_style = text(layout);
+                    if layout == UiLayout::Folders {
+                        c.web.browse = "folders".into();
+                    } else {
+                        c.web.browse = "flat".into();
+                        c.web.row_style = text(layout);
+                    }
+                }
+                if let Some(folder) = &patch.folder {
+                    let place = folder_place(folder);
+                    c.web.folder_library = place.library_id;
+                    c.web.folder_path = place.path;
                 }
                 if let Some(size) = patch.grid_size {
                     c.web.density = text(size);
@@ -280,9 +328,52 @@ mod tests {
                 grid_size: UiGridSize::Large,
                 sort: UiSort::Default,
                 page_size: PAGE_SIZE_MAX,
+                folder: UiFolder::default(),
             }
         );
         assert_eq!(prefs_of(&WebPrefs::default()), UiPrefs::default());
         assert_eq!(text(UiSort::SizeDesc), "size_desc");
+    }
+
+    #[test]
+    fn the_folders_view_is_the_browse_view_and_its_place_is_kept_tidy() {
+        let folders = WebPrefs {
+            browse: "folders".into(),
+            row_style: "list".into(),
+            folder_library: Some(3),
+            folder_path: "\\Props/Small/".into(),
+            ..Default::default()
+        };
+        let read = prefs_of(&folders);
+        assert_eq!(read.layout, UiLayout::Folders);
+        assert_eq!(
+            read.folder,
+            UiFolder {
+                library_id: Some(3),
+                path: "Props/Small".into()
+            },
+            "a place reads back /-separated, with no / at either end"
+        );
+        let nowhere = WebPrefs {
+            folder_library: None,
+            folder_path: "Props".into(),
+            row_style: "folders".into(),
+            ..Default::default()
+        };
+        assert_eq!(prefs_of(&nowhere).folder, UiFolder::default());
+        assert_eq!(
+            prefs_of(&nowhere).layout,
+            UiLayout::Grid,
+            "the Folders view is the browse view, never a row style"
+        );
+        let long = UiFolder {
+            library_id: Some(1),
+            path: "a/".repeat(MAX_FOLDER_PATH),
+        };
+        assert_eq!(
+            folder_place(&long).path,
+            "",
+            "an unreasonable path is the top"
+        );
     }
 }

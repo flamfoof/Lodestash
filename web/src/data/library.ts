@@ -7,7 +7,7 @@
 // `query_assets`' input. It is pure, so a test can read what a filter puts on the wire.
 
 import type { Answer, Client } from "../api/client";
-import type { Closure, CollectionCard, LibraryCounts, QueryAssetsArgs } from "../api/generated";
+import type { Closure, CollectionCard, LibraryCounts, LibraryFoldersArgs, QueryAssetsArgs } from "../api/generated";
 import type { Category, SearchMode, StatusFacet } from "../app/shell";
 import { asDetail, asSummary, type AssetDetail, type AssetSummary, type MediaType, type ProjectRef } from "../features/asset/model";
 import type { LibraryFilters, TraitCount } from "../features/filters/filters";
@@ -39,6 +39,11 @@ export interface LibraryQueryState {
   filters: LibraryFilters;
   favoritesOnly: boolean;
   sort: SortKey;
+  /**
+   * The Folders view's folder: its library and path, and whether everything under it is asked
+   * for (a search searches the subtree, DESIGN-GUIDELINES §7). It takes the library facet's place.
+   */
+  folder?: { libraryId: number; path: string; subtree: boolean } | null;
 }
 
 /**
@@ -56,6 +61,11 @@ export function queryArgs(state: LibraryQueryState): QueryAssetsArgs {
   if (state.library !== "all") {
     const id = Number(state.library);
     if (Number.isSafeInteger(id)) args.library_ids = [id];
+  }
+  if (state.folder) {
+    args.library_ids = [state.folder.libraryId];
+    args.folder = state.folder.path;
+    if (state.folder.subtree) args.subtree = true;
   }
   if (state.packageId !== null) args.package_id = state.packageId;
   if (state.collectionId != null) args.collection_id = state.collectionId;
@@ -146,6 +156,8 @@ export function libraryResources(client: Client) {
     collections: (): ResourceSpec<CollectionCard[]> => through(opResource(client, "list_collections", {}, ["catalog"]), (d) => d.collections.filter((c) => !c.is_staging)),
     page: (args: QueryAssetsArgs): ResourceSpec<LibraryPage> =>
       through(opResource(client, "query_assets", args, ["catalog", "config"]), (p) => ({ assets: p.assets.map(asSummary), total: p.total, total_is_lower_bound: p.total_is_lower_bound ?? false, next_cursor: p.next_cursor ?? null })),
+    /** One page of one level of the Folders view's tree (`features/library/folders.ts` `levelArgs`). */
+    folders: (args: LibraryFoldersArgs) => opResource(client, "library_folders", args, ["catalog", "config"]),
     detail: (id: number): ResourceSpec<AssetDetail> => through(opResource(client, "asset_detail", { id }, ["catalog"]), asDetail),
     tray: (): ResourceSpec<Tray> =>
       through(opResource(client, "staging_tray", {}, ["catalog"]), (t) => ({ assets: t.assets.map(asSummary), closure: t.closure, project: t.project ?? null })),

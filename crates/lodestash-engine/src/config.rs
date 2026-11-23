@@ -195,10 +195,10 @@ impl Default for ViewPrefs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WebPrefs {
-    /// "flat" | "folders" — browse view (DESIGN-GUIDELINES §7 "Browse views"). Not offered by an
-    /// operation until the Folders view exists.
+    /// "flat" | "folders" — browse view (DESIGN-GUIDELINES §7 "Browse views"): `UiLayout`'s
+    /// `folders` stop.
     pub browse: String,
-    /// "grid" | "list" — the layout.
+    /// "grid" | "list" — the flat view's layout, kept while the Folders view is shown.
     pub row_style: String,
     /// "compact" | "cozy" | "large" — the grid's card size.
     pub density: String,
@@ -208,6 +208,9 @@ pub struct WebPrefs {
     pub inspector_width: u32,
     /// The pager's page size (`query_assets`' `limit`).
     pub page_size: u32,
+    /// The Folders view's place: a library id (none: the top) and a folder path in it.
+    pub folder_library: Option<i64>,
+    pub folder_path: String,
 }
 
 impl Default for WebPrefs {
@@ -219,6 +222,8 @@ impl Default for WebPrefs {
             sort: "default".into(),
             inspector_width: lodestash_protocol::dto::INSPECTOR_WIDTH_DEFAULT,
             page_size: lodestash_protocol::dto::PAGE_SIZE_DEFAULT,
+            folder_library: None,
+            folder_path: String::new(),
         }
     }
 }

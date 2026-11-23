@@ -5,9 +5,15 @@
   import type { IconName } from "./icons.generated";
 
   /**
-   * A row in a hierarchy (packages by publisher, a pack's folders): indented by `level`, with a
-   * disclosure chevron when it has children (`expanded` defined → `aria-expanded`), an icon, the
-   * label, and a dim count. The chevron toggles (`ontoggle`); the row selects (`onclick`).
+   * A row in a hierarchy (packages by publisher, a pack's folders, a library's folders): indented
+   * by `level`, with a disclosure chevron when it has children (`expanded` defined →
+   * `aria-expanded`), an icon, the label, and a dim count. The chevron toggles (`ontoggle`); the
+   * row selects (`onclick`).
+   *
+   * Two forms, one look. By default the row is a **button**, and → / ← on it toggle. As a
+   * `treeitem` it is one item of an ARIA tree (the owner is the `role="tree"` and handles every
+   * key — the APG tree pattern, `FolderTree.svelte`): a focusable `div` with that role, whose
+   * `aria-level`, `aria-setsize`, `aria-posinset`, `aria-selected` and `tabindex` the owner gives.
    */
   let {
     label,
@@ -16,6 +22,7 @@
     icon,
     count,
     current = false,
+    treeitem = false,
     ontoggle,
     trailing,
     ...rest
@@ -26,12 +33,14 @@
     icon?: IconName;
     count?: number | string;
     current?: boolean;
+    /** One item of an ARIA tree whose owner handles the keys. */
+    treeitem?: boolean;
     ontoggle?: () => void;
     trailing?: Snippet;
   } = $props();
 
   function onkeydown(event: KeyboardEvent) {
-    if (expanded === undefined || !ontoggle) return;
+    if (treeitem || expanded === undefined || !ontoggle) return;
     if ((event.key === "ArrowRight" && !expanded) || (event.key === "ArrowLeft" && expanded)) {
       event.preventDefault();
       ontoggle();
@@ -39,16 +48,7 @@
   }
 </script>
 
-<button
-  type="button"
-  class="tree-row"
-  class:current
-  style:--level={level}
-  aria-expanded={expanded}
-  aria-current={current ? "true" : undefined}
-  {onkeydown}
-  {...rest}
->
+{#snippet body()}
   <!-- The chevron is the pointer's toggle; → and ← on the row are the keyboard's. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <span
@@ -66,7 +66,28 @@
   <span class="label">{label}</span>
   {#if count !== undefined}<span class="count">{count}</span>{/if}
   {@render trailing?.()}
-</button>
+{/snippet}
+
+{#if treeitem}
+  <!-- The tree that owns the item handles its keys (APG tree pattern); a click chooses it. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="tree-row" class:current style:--level={level} role="treeitem" aria-expanded={expanded} {...rest as Record<string, unknown>}>
+    {@render body()}
+  </div>
+{:else}
+  <button
+    type="button"
+    class="tree-row"
+    class:current
+    style:--level={level}
+    aria-expanded={expanded}
+    aria-current={current ? "true" : undefined}
+    {onkeydown}
+    {...rest}
+  >
+    {@render body()}
+  </button>
+{/if}
 
 <style>
   .tree-row {
@@ -79,6 +100,11 @@
     font-size: var(--fs-12);
     color: var(--ls-text-muted);
     text-align: left;
+  }
+
+  /* A button already says it can be pressed; a tree item has to. */
+  div.tree-row {
+    cursor: pointer;
   }
 
   .tree-row:hover {

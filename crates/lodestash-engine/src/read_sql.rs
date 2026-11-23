@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use lodestash_core::catalog::{
-    name_key, CatalogReader, LibraryRowFacts, ListingFilter, ListingSort, TextMatch,
+    name_key, CatalogReader, FolderScope, LibraryRowFacts, ListingFilter, ListingSort, TextMatch,
 };
 use lodestash_core::error::CoreError;
 use lodestash_core::types::{AssetStatus, MediaType};
@@ -99,6 +99,8 @@ pub struct LibraryQuery {
     pub source_ids: Vec<i64>,
     /// A pack's, a collection's or the failed assets.
     pub scope: ListingScope,
+    /// A folder of the one library in `source_ids` (the Folders view).
+    pub folder: Option<FolderScope>,
     /// Traits, triangle buckets and size tiers — the ⚑ popover's.
     pub filter: ContentFilter,
     pub favorites_only: bool,
@@ -394,8 +396,46 @@ pub(crate) fn listing_filter(
         failed_only: q.scope.failed,
         favorites_only: q.favorites_only || q.filter.favorites_only,
         tag_values: q.filter.traits.iter().cloned().collect(),
+        folder: q.folder.clone(),
         ..Default::default()
     }))
+}
+
+/// All of `q`'s narrowing as SQL — facets, triangle buckets, size tiers and a search's matches —
+/// for the reads that count rows rather than page them (the Folders view's levels); `None` when
+/// nothing can match. A search matches its full-text hits and the stored name keys: while M41's
+/// backfill is still filling a catalog older than it, a name not yet keyed is found by its hits
+/// alone.
+pub fn counted_filter(
+    cat: &CatalogReader,
+    q: &LibraryQuery,
+    tiers: &SizeTiers,
+) -> Result<Option<ListingFilter>, CoreError> {
+    let Some(mut filter) = listing_filter(cat, q)? else {
+        return Ok(None);
+    };
+    if q.filter.min_rating.is_some_and(|m| m > 0) || q.filter.link.is_some() {
+        return Ok(None);
+    }
+    filter.size_ranges = q
+        .filter
+        .sizes
+        .iter()
+        .map(|&t| tiers.byte_range(t))
+        .collect();
+    filter.tri_ranges = q.filter.tri_buckets.iter().map(|b| b.range()).collect();
+    let needle = q.text.trim().to_lowercase();
+    if !needle.is_empty() {
+        let ranks = ranks_for(cat, &needle, q.ai);
+        filter.text = Some(TextMatch {
+            needle,
+            hits: ranks
+                .as_ref()
+                .map(|m| m.keys().copied().collect())
+                .unwrap_or_default(),
+        });
+    }
+    Ok(Some(filter))
 }
 
 /// `q` with the order, the triangle buckets, the size tiers and the name search in SQL over the
