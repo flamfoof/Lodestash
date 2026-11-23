@@ -627,11 +627,38 @@ const connectConfirm = {
   "connect.go": { proto: inConnect("Connect project →"), compare: ["pos", ...control] },
 };
 
+// First-run onboarding (UI-SPEC §1), the prototype's start screen: step 1 over the dimmed
+// Library. The panel is centred, so its height and every position in it follow its contents;
+// what is measured is what makes it recognisable — the frame, the type, the row and the buttons.
+// The source row is the first (the Unity cache); its tag is the first `folder` pill. A bound text
+// ({{ s.name }}) is a span of its own, so the row is three hops up from its name.
+const ONBOARDING = '[data-screen-label="First-run onboarding"]';
+const inOnboarding = (text, up = 0) => ({ text, within: ONBOARDING, ...(up ? { up } : {}) });
+const onboarding = {
+  "onboarding.scrim": { proto: { css: ONBOARDING }, compare: ["box", "pos", "fill"] },
+  "onboarding": { proto: { css: ONBOARDING, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "onboarding.mark": { proto: { ...inOnboarding("LODESTASH", 1), child: 0 }, compare: ["box", "fill", "edge"] },
+  "onboarding.wordmark": { proto: inOnboarding("LODESTASH"), compare: ["type", "color"] },
+  "onboarding.title": { proto: inOnboarding("Point it at your hoard."), compare: ["type", "color"] },
+  "onboarding.lead": { proto: inOnboarding("Lodestash indexes everything you own — packs, folders, loose files — so you can find the one asset you need. Nothing leaves this machine."), compare: ["type", "color"] },
+  "onboarding.source": { proto: inOnboarding("Unity Asset Store cache", 3), compare: ["box", "fill", "edge", "space"] },
+  "onboarding.source.name": { proto: inOnboarding("Unity Asset Store cache"), compare: ["type", "color"] },
+  "onboarding.source.path": { proto: inOnboarding("C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x"), compare: ["type", "color"] },
+  "onboarding.source.count": { proto: inOnboarding("3 packs"), compare: ["type", "color"] },
+  "onboarding.source.tag": { proto: inOnboarding("folder", 1), compare: ["type", "color", "edge", "space"] },
+  "onboarding.open": { proto: inOnboarding("Open library →"), compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "onboarding.scan": { proto: inOnboarding("⌕ Scan 6 new assets"), compare: ["type", "color", "edge", "space"] },
+  "onboarding.add": { proto: inOnboarding("+ Add another folder…"), compare: ["box", "type", "color", "edge", "space"] },
+  "onboarding.caption": { proto: inOnboarding("Unity cache auto-detected"), compare: ["type", "color"] },
+  "onboarding.skip": { proto: inOnboarding("Don't show this next time"), compare: ["type", "color"] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
 /** Anchors per state. A state not listed here still contributes to the vocabulary. */
 export const ANCHORS = {
+  onboarding,
   library: { ...frame, ...library },
   "library+inspector": inspector,
   "library+filters": filters,

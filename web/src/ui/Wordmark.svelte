@@ -6,15 +6,20 @@
   let {
     textAttrs = {},
     collapse,
+    size = "bar",
+    stoneAttrs = {},
   }: {
+    /** `bar` — the app bar's; `lg` — the first-run panel's head (a larger stone, 24 px Cinzel). */
+    size?: "bar" | "lg";
+    stoneAttrs?: Record<string, string | undefined>;
     textAttrs?: Record<string, string | undefined>;
     /** In the app bar, keep only the stone below this rung (AppBar). */
     collapse?: "xl" | "lg" | "md";
   } = $props();
 </script>
 
-<div class="brand {collapse ? `collapse-${collapse}` : ''}">
-  <span class="stone" aria-hidden="true"><span class="core"></span></span>
+<div class="brand {size} {collapse ? `collapse-${collapse}` : ''}">
+  <span class="stone" aria-hidden="true" {...stoneAttrs}><span class="core"></span></span>
   <span class="name" {...textAttrs}>LODESTASH</span>
 </div>
 
@@ -63,5 +68,26 @@
     font-weight: var(--fw-700);
     letter-spacing: var(--track-1);
     color: var(--ls-gold);
+  }
+
+  /* The first-run panel's head: a 22 px stone inside its 2 px edge, a 6 px core, 24 px type. */
+  .lg {
+    gap: var(--space-10);
+  }
+
+  .lg .stone {
+    width: calc(var(--space-22) + 2 * var(--bw-2));
+    height: calc(var(--space-22) + 2 * var(--bw-2));
+    border-radius: var(--r-5);
+    box-shadow: var(--glow-gold-10-a50);
+  }
+
+  .lg .core {
+    width: var(--space-6);
+    height: var(--space-6);
+  }
+
+  .lg .name {
+    font-size: var(--fs-24);
   }
 </style>

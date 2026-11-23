@@ -106,6 +106,8 @@ const PAGES = [
   // The Connect wizard (plan P7 Screens C), each step the whole of its state.
   screen("connect", "#connect", "connect"),
   screen("connect-confirm", "#connect-confirm", "connect+confirm"),
+  // First-run onboarding (plan 2026-11-23-v2-onboarding-relink): step 1, the whole of its state.
+  screen("onboarding", "#onboarding", "onboarding"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */

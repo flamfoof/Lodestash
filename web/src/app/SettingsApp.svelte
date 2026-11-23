@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ApiError } from "../api/client";
-  import type { ExportBatch, ImportBatch, JobRow, MatchCount, ModelRow, Settings, SourceExcludeRow, SourceRow, TaggerTest } from "../api/generated";
+  import type { AssetRelinkVerdict, ExportBatch, ImportBatch, JobRow, MatchCount, MissingFileRow, ModelRow, Settings, SourceExcludeRow, SourceRow, TaggerTest } from "../api/generated";
   import { frameResources } from "../data/frame";
   import { opMutation } from "../data/mutations";
   import { useResource } from "../data/query.svelte";
@@ -39,6 +39,7 @@
     unexclude: opMutation(client, "remove_source_exclude", catalog),
     rescan: opMutation(client, "rescan_source", ["jobs", "catalog"]),
     relink: opMutation(client, "relink_source", catalog),
+    relinkAsset: opMutation(client, "relink_asset", catalog),
     download: opMutation(client, "download_model", ["jobs", "config"]),
     removeModels: opMutation(client, "remove_models", config),
     settings: opMutation(client, "update_settings", config),
@@ -73,6 +74,50 @@
   let mcpToken = $state<string | null>(null);
   /** A relink awaiting the person's yes: the folder chosen and what it accounts for. */
   let relinking = $state<{ source: SourceRow; path: string; match: MatchCount } | null>(null);
+
+  // ---- missing files (UI-SPEC §11.1 "Missing files") ----
+  /** The source whose missing files are open. */
+  let missingId = $state<number | null>(null);
+  const missingRows = useResource(cache, () => (missingId === null ? null : opResource(client, "missing_files", { source_id: missingId, limit: 50 }, catalog)));
+  /** The verdict on the file chosen for one asset, waiting for Relink; and the row typing a path. */
+  let judged = $state<{ asset_id: number; verdict: AssetRelinkVerdict } | null>(null);
+  let typingFor = $state<number | null>(null);
+
+  function openMissing(source: SourceRow | null) {
+    missingId = source?.id ?? null;
+    judged = null;
+    typingFor = null;
+  }
+
+  /** The file dialog, then the verdict; an app with no dialog (503) asks for the path under the row. */
+  async function locate(row: MissingFileRow) {
+    judged = null;
+    let path: string | null | undefined;
+    try {
+      path = (await client.call("pick_file", { title: `Where is ${row.name} now?` }, { signal: signal() })).data.path;
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      if (e.code === "unavailable" || e.status === 503) typingFor = row.asset_id;
+      else services.report(e);
+      return;
+    }
+    if (path) await judge(row, path);
+  }
+
+  /** `relink_asset_preview`: what pointing the asset at `path` would do — nothing is written. */
+  async function judge(row: MissingFileRow, path: string) {
+    const answer = await run(`missing:${row.asset_id}`, () => client.call("relink_asset_preview", { asset_id: row.asset_id, path }, { signal: signal() }));
+    if (answer) judged = { asset_id: row.asset_id, verdict: answer.data };
+  }
+
+  async function relinkFile(row: MissingFileRow, verdict: AssetRelinkVerdict) {
+    if (!verdict.path) return;
+    const path = verdict.path;
+    const done = await run(`missing:${row.asset_id}`, () => mutations.run(writes.relinkAsset, { asset_id: row.asset_id, path }));
+    judged = null;
+    typingFor = null;
+    if (done) toasts.show(`✓ ${row.name} relinked to ${verdict.rel_path ?? path} — the same asset, with its tags and history`, { tone: "success" });
+  }
 
   const signal = () => new AbortController().signal;
 
@@ -232,6 +277,16 @@
   onunexclude={(s, row) => void unexclude(s, row)}
   onrescan={(s) => void rescan(s)}
   onrelink={(s) => void relink(s)}
+  missing={missingId === null
+    ? null
+    : { id: missingId, rows: missingRows.data?.files ?? null, total: missingRows.data?.total ?? 0, judged, typingFor, busy: busy.some((k) => k.startsWith("missing:")) }}
+  onmissing={openMissing}
+  missingActions={{
+    onlocate: (row) => void locate(row),
+    onpath: (row, path) => void judge(row, path),
+    onrelink: (row, verdict) => void relinkFile(row, verdict),
+    oncancel: () => (judged = null),
+  }}
   ondownload={(m) => void download(m)}
   onremovemodels={() => void run("models", () => mutations.run(writes.removeModels, {})).then((d) => d && toasts.show("Removed the local models", { tone: "muted" }))}
   onsettings={(p) => void saveSettings(p)}

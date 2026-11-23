@@ -5,6 +5,7 @@ import ConnectSpecimen from "./ConnectSpecimen.svelte";
 import DuplicatesSpecimen from "./DuplicatesSpecimen.svelte";
 import Gallery from "./Gallery.svelte";
 import LibrarySpecimen from "./LibrarySpecimen.svelte";
+import OnboardingSpecimen from "./OnboardingSpecimen.svelte";
 import PackagesSpecimen from "./PackagesSpecimen.svelte";
 import SettingsSpecimen from "./SettingsSpecimen.svelte";
 import ShellSpecimen from "./ShellSpecimen.svelte";
@@ -87,6 +88,8 @@ function page() {
   if (location.hash === "#connect") return mount(ConnectSpecimen, { target: target! });
   if (location.hash === "#connect-confirm") return mount(ConnectSpecimen, { target: target!, props: { step: "confirm" } });
   if (location.hash === "#connect-none") return mount(ConnectSpecimen, { target: target!, props: { none: true } });
+  // contract state `onboarding`: the first-run panel, step 1, on the prototype's two sources
+  if (location.hash === "#onboarding") return mount(OnboardingSpecimen, { target: target! });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

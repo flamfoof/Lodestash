@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, type ComponentProps } from "svelte";
   import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
@@ -49,6 +49,9 @@
     onunexclude,
     onrescan,
     onrelink,
+    missing = null,
+    onmissing,
+    missingActions = {},
     ondownload,
     onremovemodels,
     onsettings,
@@ -100,6 +103,10 @@
     onunexclude?: (source: SourceRow, row: SourceExcludeRow) => void;
     onrescan?: (source: SourceRow) => void;
     onrelink?: (source: SourceRow) => void;
+    /** WATCHED SOURCES' missing files (`SourcesCard`'s own props, passed through). */
+    missing?: ComponentProps<typeof SourcesCard>["missing"];
+    onmissing?: ComponentProps<typeof SourcesCard>["onmissing"];
+    missingActions?: ComponentProps<typeof SourcesCard>["missingActions"];
     ondownload?: (model: ModelRow) => void;
     onremovemodels?: () => void;
     onsettings?: (patch: Partial<Settings>) => void;
@@ -209,6 +216,9 @@
         {onunexclude}
         {onrescan}
         {onrelink}
+        {missing}
+        {onmissing}
+        {missingActions}
       />
 
       <SectionCard heading="IDENTIFY PROFILE" description="What identifies your assets on this machine: the device it runs on and the local models it uses. Nothing here leaves the machine." data-anchor="settings.card.second" data-settings="identify">
@@ -340,7 +350,7 @@
             <SettingRow title="Confirm before Remove" titleId="set-confirm" line="Ask first when assets are removed from the library. Their files always stay on disk.">
               {#snippet control()}<Switch checked={settings.confirm_before_trash} labelledby="set-confirm" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ confirm_before_trash: on })} />{/snippet}
             </SettingRow>
-            <SettingRow title="Show the first-run setup screen" titleId="set-onboarding" line="The welcome panel the app opens with until it is dismissed.">
+            <SettingRow title="Show the first-run setup screen" titleId="set-onboarding" line="The welcome panel, at a launch while the catalog has no library. Dismissing it turns this off.">
               {#snippet control()}<Switch checked={!settings.skip_onboarding} labelledby="set-onboarding" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ skip_onboarding: !on })} />{/snippet}
             </SettingRow>
             <SettingRow title="Agents may receive asset bytes" titleId="set-bytes" line="Off: an agent sees metadata and links only. On: previews and files too — a local agent process can still forward them to a remote model.">

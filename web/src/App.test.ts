@@ -45,6 +45,13 @@ let server: {
 
 /** The registered projects and their import runs, as `list_projects` / `recent_imports` answer them. */
 let wire: { projects: ProjectInfo[]; batches: ImportBatch[]; candidates: ProjectFolder[] } = { projects: [], batches: [], candidates: [] };
+/**
+ * A first run (UI-SPEC §1): no library, the panel not skipped. `sources` are the libraries
+ * `list_sources` answers (added by `add_source`), `settings` what `update_settings` stored.
+ */
+let firstRun: { on: boolean; sources: { id: number; name: string; kind: string; root_path: string; state: string; watch_enabled: boolean; asset_count: number; last_seen_at: null; last_scanned_at: null; excludes: number; missing: number }[]; settings: Record<string, unknown>; candidates: { path: string; packs: number }[] } = { on: false, sources: [], settings: {}, candidates: [] };
+/** Missing files of library 1 (UI-SPEC §11.1), and what `relink_asset_preview` answers per path. */
+let lost: { files: { asset_id: number; name: string; rel_path: string; media_type: string; size_bytes: number }[]; verdicts: Record<string, Record<string, unknown>> } = { files: [], verdicts: {} };
 /** The drop waiting on the window, as `dropped_paths` answers it (UI-SPEC §0.6); null: none. */
 let dropped: { id: number; items: { path: string; verdict: string; library: string | null }[]; more: number } | null = null;
 
@@ -75,6 +82,8 @@ const STAGE = OPERATIONS.stage_assets.path;
 function respond(req: Sent): Reply | undefined {
   const path = req.url.split("?")[0];
   const gen = server.gen;
+  if (firstRun.on && path === "/v1/library/counts")
+    return { json: { total: 0, unidentified: 0, identified: 0, confirmed: 0, favorites: 0, trashed: 0, staged: 0, in_pack: 0, duplicate_groups: 0, tabs: [], media_types: [], libraries: [], tags: [] }, gen };
   if (path === "/v1/status") return { json: { state: "ready", config_recovered: server.recovered } };
   if (path === "/v1/status/dismiss-config-recovered") {
     server.recovered = null;
@@ -105,6 +114,25 @@ function respond(req: Sent): Reply | undefined {
       json: { total: 19, unidentified: 5, identified: 9, confirmed: 5, favorites: server.favorites.size, trashed: server.trashed.size, staged: server.staged.size, in_pack: 0, duplicate_groups: 1, tabs: [], media_types: [], libraries: LIBRARIES, tags: [{ key: "rock", count: 3 }] },
       gen,
     };
+  if (path === "/v1/settings" && firstRun.on) {
+    if (req.method === "PUT") firstRun.settings = req.body as Record<string, unknown>;
+    return { json: firstRun.settings, gen };
+  }
+  if (firstRun.on && path === "/v1/sources" && req.method === "POST") {
+    const p = (req.body as { path: string }).path;
+    firstRun.sources.push({ id: 10 + firstRun.sources.length, name: p.split(/[\\/]/).at(-1)!, kind: "folder", root_path: p, state: "available", watch_enabled: true, asset_count: 0, last_seen_at: null, last_scanned_at: null, excludes: 0, missing: 0 });
+    return { status: 202, json: { job_id: `scan-${firstRun.sources.length}`, kind: "scan", state: "queued", progress: 0, summary: `Scan ${p}` } };
+  }
+  if (firstRun.on && path === "/v1/sources") return { json: { sources: firstRun.sources }, gen };
+  if (firstRun.on && path === "/v1/unity-cache/candidates") return { json: { candidates: firstRun.candidates }, gen };
+  if (path === "/v1/sources" && lost.files.length)
+    return { json: { sources: [{ id: 1, name: "Synty", kind: "folder", root_path: "D:\\Libraries", state: "available", watch_enabled: true, asset_count: 3, last_seen_at: null, last_scanned_at: null, excludes: 0, missing: lost.files.length }] }, gen };
+  if (path === "/v1/sources/1/missing") return { json: { source_id: 1, total: lost.files.length, files: lost.files }, gen };
+  if (/^\/v1\/assets\/\d+\/relink-preview$/.test(path)) return { json: lost.verdicts[new URL(req.url, "http://x").searchParams.get("path") ?? ""], gen };
+  if (/^\/v1\/assets\/\d+\/relink$/.test(path)) {
+    lost.files = [];
+    return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  }
   if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true }, gen };
   if (path === "/v1/traits") return { json: { traits: TRAITS }, gen };
   if (path === "/v1/stage/tray") return { json: { assets: page([...server.staged]), closure: { files: server.staged.size, missing: 0 }, project: PROJECT }, gen };
@@ -303,6 +331,8 @@ beforeEach(() => {
   ENTRY_PAGE_CUT = 500;
   installed = [];
   dropped = null;
+  firstRun = { on: false, sources: [], settings: {}, candidates: [] };
+  lost = { files: [], verdicts: {} };
   FakeEventSource.reset();
   keymap.reset();
   detachKeys = keymap.attach(window); // as `main.ts` does: the keys are the app's
@@ -1571,5 +1601,139 @@ describe("drag-in (UI-SPEC §0.6)", () => {
     await flush();
     expect(net.to("/v1/system/drop/5").map((s) => s.body)).toEqual([{ add: false }]);
     expect(dropDialog()).toBeNull();
+  });
+});
+describe("first-run onboarding (UI-SPEC §1)", () => {
+  async function flush() {
+    for (let i = 0; i < 5; i++) {
+      await settle();
+      flushSync();
+    }
+  }
+  const panel = () => document.querySelector<HTMLElement>("[data-onboarding]");
+  const button = (text: string) => [...panel()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith(text))!;
+  const SETTINGS = { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true, skip_onboarding: false, auto_identify: true, api_tagging_enabled: false };
+  const puts = () => net.to("/v1/settings").filter((s) => s.method === "PUT").map((s) => s.body as Record<string, unknown>);
+
+  it("opens only on a first run the engine has not skipped", async () => {
+    await ready();
+    expect(panel(), "a returning library: no panel").toBeNull();
+  });
+
+  it("a folder chosen is listed, nothing is written until Scan; the scan's jobs are followed, and dismissing is for good", async () => {
+    firstRun = { on: true, sources: [], settings: { ...SETTINGS }, candidates: [] };
+    server.picked = "D:\\Assets\\Forest";
+    await ready();
+    await flush();
+    expect(panel()?.getAttribute("data-onboarding")).toBe("1");
+    expect(panel()!.textContent).toContain("Point it at your hoard.");
+    expect(panel()!.textContent).toContain("No Unity cache found");
+    expect(panel()!.textContent).toContain("Cloud tagging is off");
+    expect(button("⌕ Scan").disabled).toBe(true);
+    button("+ Add another folder…").click();
+    await flush();
+    expect(panel()!.querySelector("[data-source]")?.textContent).toContain("not scanned yet");
+    expect(net.sent.filter((s) => s.method !== "GET").map((s) => s.url)).toEqual(["/v1/system/pick-folder"]);
+    button("⌕ Scan 1 new source").click();
+    await flush();
+    expect(net.to("/v1/sources").filter((s) => s.method === "POST").map((s) => s.body)).toEqual([{ path: "D:\\Assets\\Forest" }]);
+    expect(panel()?.getAttribute("data-onboarding")).toBe("2");
+    expect(panel()!.textContent).toContain("Scanning your libraries…");
+    server.jobs = { active: [], recent: [{ job_id: "scan-1", kind: "scan", label: "Scan Forest", origin: "user", state: "done", done: 1, total: 1, cancellable: false, error: null, changed: 12, finished_at: 1 }] };
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 11, config_gen: 0, origins: ["user"] });
+    await flush();
+    expect(panel()!.textContent).toContain("Scan complete.");
+    expect(panel()!.querySelector("[data-onboarding-log]")?.textContent).toContain("✓ Scan Forest — 12 assets indexed");
+    expect(panel()!.textContent).toContain("Appraisal has started");
+    button("Open library →").click();
+    await flush();
+    expect(panel()).toBeNull();
+    expect(puts().map((b) => b.skip_onboarding)).toEqual([true]);
+  });
+
+  it("with no folder dialog (503) the path is typed; Skip writes the flag and adds nothing", async () => {
+    firstRun = { on: true, sources: [], settings: { ...SETTINGS }, candidates: [{ path: "C:\\Unity\\Asset Store-5.x", packs: 3 }] };
+    server.picked = { status: 503, json: { error: { code: "unavailable", message: "this app has no desktop" } } };
+    await ready();
+    await flush();
+    expect(panel()!.querySelector("[data-source]")?.textContent).toContain("Unity Asset Store cache");
+    expect(panel()!.textContent).toContain("Unity cache auto-detected");
+    expect(button("⌕ Scan 1 new source").disabled).toBe(false);
+    button("+ Add another folder…").click();
+    await flush();
+    const field = panel()!.querySelector<HTMLInputElement>("[data-onboarding-path]")!;
+    expect(field).not.toBeNull();
+    field.value = "D:\\Typed";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    button("Add folder").click();
+    await flush();
+    expect([...panel()!.querySelectorAll("[data-source]")].map((r) => r.getAttribute("data-source"))).toEqual(["cache:C:\\Unity\\Asset Store-5.x", "pending:D:\\Typed"]);
+    expect(toasts()).toEqual([]);
+    button("Skip setup").click();
+    await flush();
+    expect(panel()).toBeNull();
+    expect(net.to("/v1/sources").filter((s) => s.method === "POST")).toEqual([]);
+    expect(puts().map((b) => b.skip_onboarding)).toEqual([true]);
+  });
+
+  it("the appraisal switch writes auto_identify, and only that", async () => {
+    firstRun = { on: true, sources: [], settings: { ...SETTINGS }, candidates: [] };
+    await ready();
+    await flush();
+    panel()!.querySelector<HTMLElement>('[role="switch"]')!.click();
+    await flush();
+    expect(puts().map((b) => [b.auto_identify, b.skip_onboarding])).toEqual([[false, false]]);
+    expect(panel()).not.toBeNull();
+  });
+});
+
+describe("Settings → missing files (UI-SPEC §11.1)", () => {
+  async function flush() {
+    for (let i = 0; i < 5; i++) {
+      await settle();
+      flushSync();
+    }
+  }
+  const screen = () => document.querySelector<HTMLElement>('[data-screen="settings"]')!;
+  const byText = (root: ParentNode, text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith(text))!;
+
+  it("a missing file's verdict is shown before anything is written; Relink writes only the same bytes", async () => {
+    lost = {
+      files: [{ asset_id: 2, name: "Rock_Mossy_03.fbx", rel_path: "Rocks/Rock_Mossy_03.fbx", media_type: "model_3d", size_bytes: 10 }],
+      verdicts: {
+        "D:\\Other.fbx": { verdict: "different", ok: false, message: "That file's content is not Rock_Mossy_03.fbx's.", path: "D:\\Other.fbx", rel_path: null, other_id: null, other_name: null },
+        "D:\\Libraries\\Moved": { verdict: "same", ok: true, message: "Same bytes as Rock_Mossy_03.fbx was catalogued with.", path: "D:\\Libraries\\Moved\\Rock_Mossy_03.fbx", rel_path: "Moved/Rock_Mossy_03.fbx", other_id: null, other_name: null },
+      },
+    };
+    server.pickedFile = { status: 503, json: { error: { code: "unavailable", message: "this app has no desktop" } } };
+    await ready();
+    [...document.querySelectorAll<HTMLElement>("nav button, nav a, [role='navigation'] button")].find((b) => b.textContent?.trim().startsWith("Settings"))!.click();
+    await flush();
+    screen().querySelector<HTMLButtonElement>('button[aria-label="Missing files of Synty"]')!.click();
+    await flush();
+    const panel = screen().querySelector<HTMLElement>("[data-missing-files]")!;
+    expect(panel.textContent).toContain("Rocks/Rock_Mossy_03.fbx");
+    byText(panel, "Locate…").click();
+    await flush();
+    const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
+    const check = (path: string) => {
+      field.value = path;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      flushSync();
+      byText(panel, "Check").click();
+    };
+    check("D:\\Other.fbx");
+    await flush();
+    expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("different");
+    expect([...panel.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Relink"))).toBe(false);
+    check("D:\\Libraries\\Moved");
+    await flush();
+    expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("same");
+    expect(net.to("/v1/assets/2/relink")).toEqual([]);
+    byText(panel, "Relink Rock_Mossy_03.fbx").click();
+    await flush();
+    expect(net.to("/v1/assets/2/relink").map((s) => s.body)).toEqual([{ path: "D:\\Libraries\\Moved\\Rock_Mossy_03.fbx" }]);
+    expect(toasts().some((t) => t?.includes("relinked to Moved/Rock_Mossy_03.fbx"))).toBe(true);
   });
 });

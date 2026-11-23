@@ -28,7 +28,18 @@
    * engine makes it the active project, gives it its tray and sets its destination and, for a
    * project new to the catalog, its dot.
    */
-  let { services, open = $bindable(false), anchor }: { services: Services; open?: boolean; anchor: HTMLElement | null } = $props();
+  let {
+    services,
+    open = $bindable(false),
+    wizard = $bindable(false),
+    anchor,
+  }: {
+    services: Services;
+    open?: boolean;
+    /** The Connect wizard is open (the first-run panel steps aside while it is). */
+    wizard?: boolean;
+    anchor: HTMLElement | null;
+  } = $props();
 
   // svelte-ignore state_referenced_locally
   const { client, cache, mutations, toasts } = services;
@@ -39,7 +50,6 @@
     undoImport: opMutation(client, "undo_import", ["catalog"]),
   };
 
-  let wizard = $state(false);
   let picked = $state<ProjectCandidate | null>(null);
   let dest = $state<string>(DESTINATIONS[0]);
   let connecting = $state(false);
@@ -70,6 +80,11 @@
     open = false;
     if (project.is_active) return;
     if (await attempt(() => mutations.run(writes.activate, { project_id: project.id }))) toasts.show(`Now exporting to ${project.name} — its staging tray is showing`);
+  }
+
+  /** Open the Connect wizard from elsewhere (the first-run panel's **+ Connect a Unity project…**). */
+  export function connectProject() {
+    startConnect();
   }
 
   function startConnect() {
