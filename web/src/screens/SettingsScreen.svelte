@@ -4,6 +4,7 @@
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
   import { ago, endpointLocality, kbToMb, mbToKb, SIZE_DEFAULTS, vocabularyPolicy } from "../features/settings/settings";
+  import { focusGuard } from "../features/settings/focusGuard";
   import McpCard from "../features/settings/McpCard.svelte";
   import SourcesCard from "../features/settings/SourcesCard.svelte";
   import { Button, ConfirmDialog, Input, ScreenHead, SectionCard, SegmentedControl, SettingRow, Spinner, Switch, Text } from "../ui";
@@ -165,6 +166,14 @@
   });
 
   const isBusy = (key: string) => busy.includes(key);
+
+  // Approve does nothing for a second after the window gains focus or becomes visible — a click
+  // aimed at what was in front of it a moment ago is not the person's yes (`focusGuard`).
+  const approval = focusGuard();
+  $effect(() => () => approval.dispose());
+  const approve = (job: JobRow) => {
+    if (approval.ready()) onapprove?.(job);
+  };
   const where = $derived(endpointLocality(endpoint.url));
   const installed = $derived((models?.models ?? []).some((m) => m.installed));
 
@@ -376,7 +385,7 @@
               {#snippet control()}
                 <span class="line">
                   <Button size="sm" disabled={isBusy(`job:${job.job_id}`)} onclick={() => ondeny?.(job)}>Deny</Button>
-                  <Button size="sm" variant="outline-success" disabled={isBusy(`job:${job.job_id}`)} onclick={() => onapprove?.(job)}>Approve</Button>
+                  <Button size="sm" variant="outline-success" disabled={isBusy(`job:${job.job_id}`)} onclick={() => approve(job)}>Approve</Button>
                 </span>
               {/snippet}
             </SettingRow>

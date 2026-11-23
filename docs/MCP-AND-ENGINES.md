@@ -90,7 +90,8 @@ against the `claude-api` skill before implementing.
   `api_version` is not `v1` is refused. When the file is missing, stale, or its port refuses, the
   server launches the app with `--background` — `LODESTASH_APP`, else `lodestash-desktop` beside
   the MCP binary, else the handshake's `exe` (only as an absolute local path to a file named
-  `lodestash-desktop`) — and each call waits up to 20 s for a handshake that answers. **One app is
+  `lodestash-desktop`), with a cleared environment refilled from a short allow-list (v2 spec §7) —
+  and each call waits up to 20 s for a handshake that answers. **One app is
   launched at a time**: while the one this server started is still coming up, later calls wait for
   it and answer `app_starting` (ask again) instead of starting another; otherwise the tool answers
   `app_unavailable`. Both are `isError` results, not protocol errors, and their `detail` names the

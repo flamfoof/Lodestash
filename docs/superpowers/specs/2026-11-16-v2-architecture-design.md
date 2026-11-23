@@ -444,6 +444,14 @@ REST paths under the same conventions.
   - The launch is detached: no stdio, its own process group, and outside the host's job object
     where Windows allows breakaway. On Windows the server clears the inherit flag on its own stdio
     handles first, or the background app would hold the host's pipes open after the server exits.
+  - *(2026-11-23, owner decision; [plan](../plans/2026-11-23-v2-policy-handoff.md).)* **The
+    launched app's environment is cleared** and refilled from a short allow-list
+    (`launch::inherited`): the system and user folder variables (on Windows `SystemRoot`,
+    `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, …; elsewhere `HOME`, `TMPDIR`, the XDG
+    folders, the locale, the display and session bus), Unity's `ASSETSTORE_CACHE_PATH`,
+    `LODESTASH_*` but the HTTP access token — and the handshake path it is told to publish to.
+    Nothing else of an agent host's environment reaches it: no `ORT_DYLIB_PATH` (it would choose
+    the DLL the app loads), proxy, certificate or `WEBVIEW2_*` variable, and no `PATH`.
   - The `asset://{id}/file` resource stays, read through the `asset_file` operation's route (the
     resource summaries advertise; a resource is not a tool, so `Engine` audience is no barrier).
 - *As built (boundary review, 2026-11-17; ADR-0024):*

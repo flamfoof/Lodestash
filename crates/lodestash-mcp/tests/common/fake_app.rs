@@ -13,6 +13,8 @@ pub struct FakeApp {
     pub count_launches: bool,
     /// Write the directory it was started in to `cwd.txt` beside the script.
     pub record_cwd: bool,
+    /// Write its whole environment, `NAME=value` a line, to `env.txt` beside the script.
+    pub record_env: bool,
     /// Seconds to spend starting before it publishes anything.
     pub start_secs: u32,
     /// The handshake to write to the file `LODESTASH_ENGINE_JSON` names — the one the launcher
@@ -36,12 +38,16 @@ impl FakeApp {
             if self.record_cwd {
                 s.push_str("> \"%~dp0cwd.txt\" cd\r\n");
             }
+            if self.record_env {
+                s.push_str("> \"%~dp0env.txt\" set\r\n");
+            }
             // Out of its own directory, so a script still running when its test ends does not
             // pin the test's temp directory.
             s.push_str("cd /d \"%SystemRoot%\"\r\n");
+            // A launched app is given no PATH (`launch.rs`), so ping is named by its own path.
             if self.start_secs > 0 {
                 s.push_str(&format!(
-                    "ping -n {} 127.0.0.1 >nul\r\n",
+                    "\"%SystemRoot%\\System32\\ping.exe\" -n {} 127.0.0.1 >nul\r\n",
                     self.start_secs + 1
                 ));
             }
@@ -50,7 +56,7 @@ impl FakeApp {
             }
             if self.linger_secs > 0 {
                 s.push_str(&format!(
-                    "ping -n {} 127.0.0.1 >nul\r\n",
+                    "\"%SystemRoot%\\System32\\ping.exe\" -n {} 127.0.0.1 >nul\r\n",
                     self.linger_secs + 1
                 ));
             }
@@ -70,6 +76,9 @@ impl FakeApp {
             }
             if self.record_cwd {
                 s.push_str("pwd > \"$here/cwd.txt\"\n");
+            }
+            if self.record_env {
+                s.push_str("/usr/bin/env > \"$here/env.txt\"\n");
             }
             s.push_str("cd /\n");
             if self.start_secs > 0 {
@@ -96,6 +105,17 @@ pub fn launches(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("launches.txt"))
         .map(|s| s.lines().count())
         .unwrap_or(0)
+}
+
+/// The environment a [`FakeApp`] with `record_env` in `dir` was started with: the variable names,
+/// upper-cased (Windows names are case-insensitive), with their values.
+pub fn recorded_env(dir: &Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(dir.join("env.txt"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.to_ascii_uppercase(), v.to_string()))
+        .collect()
 }
 
 /// A v1-shaped handshake file's JSON.

@@ -1291,6 +1291,11 @@ Agent tag writes (`write_tags`, ENGINE-API §8.3) wait on the same gate. The job
 lists, per asset, that producer's current tags → the proposal, and any proposed caption, so the
 person approves what will actually be written. Approving never confirms an asset.
 
+**Approve cannot be clicked into** (2026-11-23, owner decision): it ignores activation for one
+second after the window gains focus or becomes visible — a click or key that lands as the window
+appears was aimed at whatever was in front of it a moment before. Deny is never held back
+(`web/src/features/settings/focusGuard.ts`, Settings' AGENT REQUESTS).
+
 ### 11.7 ENGINE BRIDGE
 Live status row (verdant dot glow when bridged): `Live — bridged to <project>` / `Bridge paused`,
 sub-line `<engine> · imports sync to <dest> as you stage them`; enable toggle (paused ⇒ staged
