@@ -101,7 +101,7 @@ fn decision(
 
 fn guard(c: &Catalog, policy: VocabularyPolicy) -> VocabularyGuard {
     VocabularyGuard {
-        revision: c.vocabulary_revision(policy).expect("revision"),
+        revision: Some(c.vocabulary_revision(policy).expect("revision")),
         policy,
     }
 }
@@ -331,7 +331,7 @@ fn guarded_writes_recheck_scope_and_vocabulary_without_partial_changes() {
         .expect("a paused trait is admissible");
     assert_eq!(
         c.vocabulary_revision(VocabularyPolicy::Controlled).unwrap(),
-        controlled.revision,
+        controlled.revision.clone().unwrap(),
         "usage counts do not invalidate the vocabulary"
     );
     c.upsert_trait("subject", "tower", None, None, false)
@@ -361,6 +361,29 @@ fn guarded_writes_recheck_scope_and_vocabulary_without_partial_changes() {
         c.vocabulary_revision(VocabularyPolicy::Controlled).unwrap(),
         "the policy is part of the revision"
     );
+}
+
+/// A guard with no revision (a `write_tags` that carried none): the vocabulary may have moved —
+/// no conflict — but every term is still held to the policy as the vocabulary stands now.
+#[test]
+fn a_guard_without_a_revision_still_holds_terms_to_the_current_vocabulary() {
+    let (mut c, ids) = catalog_with(&[("arch.fbx", "model_3d")]);
+    let unpinned = VocabularyGuard {
+        revision: None,
+        policy: VocabularyPolicy::Controlled,
+    };
+    let arch = batch(vec![item(ids[0], "ai:test", TagMode::Append, vec![ai("arch", 0.8)])]);
+    let err = c
+        .apply_tag_batch_guarded(&arch, Some(&unpinned))
+        .unwrap_err();
+    assert_eq!(err.code(), Some("vocabulary_term_unknown"), "{err}");
+    assert!(c.asset_tag_rows(ids[0]).unwrap().is_empty());
+    c.upsert_trait("subject", "arch", None, None, false).unwrap();
+    c.upsert_trait("subject", "unrelated", None, None, false)
+        .unwrap();
+    c.apply_tag_batch_guarded(&arch, Some(&unpinned))
+        .expect("the vocabulary moved, and no revision was carried: no conflict");
+    assert_eq!(c.asset_tag_rows(ids[0]).unwrap()[0].value, "arch");
 }
 
 /// An asset removed to the Trash after approval is not written by a guarded batch or review.
@@ -652,7 +675,7 @@ fn vocabulary_aliases_do_not_merge_traits_or_change_pinned_categories() {
     let err = c
         .validate_vocabulary_assignments(
             &VocabularyGuard {
-                revision: before.clone(),
+                revision: Some(before.clone()),
                 policy: EXTEND,
             },
             &[(ids[0], "subject", "spire")],
@@ -700,7 +723,7 @@ fn vocabulary_aliases_do_not_merge_traits_or_change_pinned_categories() {
     let after = c.vocabulary_revision(EXTEND).unwrap();
     c.validate_vocabulary_assignments(
         &VocabularyGuard {
-            revision: after.clone(),
+            revision: Some(after.clone()),
             policy: EXTEND,
         },
         &[(ids[0], "subject", "spire")],

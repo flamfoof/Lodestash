@@ -340,7 +340,7 @@ impl Engine {
             )));
         }
         let policy = self.config_store().read(|c| c.vocabulary_policy());
-        let guard = vocabulary_guard(Some(&req.vocabulary_revision), policy)?;
+        let guard = vocabulary_guard(Some(&req.vocabulary_revision), true, policy)?;
         let batch = to_review_batch(&req, &reviewer, &digest)?;
 
         let (receipt, detail) = self.with_reader(|cat| {
@@ -461,7 +461,7 @@ impl Engine {
             Err(e) => return job.fail(format!("{}: {}", e.code, e.message)),
         };
         let policy = self.config_store().read(|c| c.vocabulary_policy());
-        let prepared = vocabulary_guard(Some(&req.vocabulary_revision), policy)
+        let prepared = vocabulary_guard(Some(&req.vocabulary_revision), true, policy)
             .and_then(|guard| Ok((guard, to_review_batch(&req, &reviewer, &digest)?)));
         let (guard, batch) = match prepared {
             Ok(p) => p,

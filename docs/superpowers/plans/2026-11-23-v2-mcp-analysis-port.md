@@ -56,9 +56,18 @@ is registered and no host config touched.
   §8.5's codes (`vocabulary_conflict`, `vocabulary_term_unknown`, `vocabulary_policy_denied`,
   `protected_assignment`, `review_target_missing`); `core_err` answers them as they are, and the
   HTTP adapter maps each to its status.
-- **`write_tags` requires the vocabulary revision.** It was accepted and ignored; it is now required
-  (absent: `invalid_argument`) and checked at the request and in the writer's transaction. A
-  committed request still replays from its receipt whatever the vocabulary is now.
+- **`write_tags`'s vocabulary revision stays optional** (the lead's review, 2026-11-23: making it
+  required broke `/v1`'s agent surface, and CLAUDE.md says a breaking change takes a new
+  version). The terms are always held to the policy, at the request and in the writer's
+  transaction; a revision sent is enforced (`vocabulary_conflict` when stale), an absent one skips
+  only that check, a blank one is `invalid_argument`. A committed request still replays from its
+  receipt whatever the vocabulary is now. *Compatibility audit:* no existing tool lost or renamed
+  an input, gained a required one, or changed an answer's shape — `get_asset_preview` gained
+  optional view fields, `get_asset(s)` gained `tag_reviews`, Settings gained an optional
+  `mcp_vocabulary_policy`, all additive. Two behaviours did change: `write_tags` now applies the
+  vocabulary policy (default `extend_with_approval` refuses a term that is no applicable trait),
+  and every `annotation_revision` value changed once (it now covers the file's identity) — opaque
+  tokens, so a client holding an old one gets an ordinary `revision_conflict` and reads again.
 - **Agent ops are the UI's too.** The tag editor reads `get_vocabulary`'s
   `writable_namespaces.person` (an `Agent` operation the UI session may call), and
   `PERSON_NAMESPACES` is gone from `web/src/features/tags/tags.ts`.

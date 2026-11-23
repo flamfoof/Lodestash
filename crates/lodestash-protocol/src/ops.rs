@@ -303,8 +303,9 @@ operations! {
          configured producer. Read each asset's annotation_revision with get_asset first. Returns \
          a job in state 'awaiting_approval' until the desktop owner approves (poll \
          get_job_status); retrying the same request_id and body returns the original result. \
-         Carry get_vocabulary's revision: each term must be admissible under its policy. Never \
-         confirms an asset.";
+         Each term must be admissible under the vocabulary policy (get_vocabulary); carrying its \
+         revision is recommended, so a vocabulary that changed meanwhile refuses the write \
+         instead of judging it by rules you did not read. Never confirms an asset.";
     get_vocabulary: GET "/v1/vocabulary" (VocabularyArgs) -> Vocabulary, Agent, Read,
         "The vocabulary to tag against: the traits (with scope, usage guidance and teaching), \
          the taxonomy's categories, aliases and rules, the policy (open | controlled | \

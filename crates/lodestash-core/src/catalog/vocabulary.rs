@@ -51,11 +51,15 @@ impl VocabularyPolicy {
     }
 }
 
-/// What a guarded write is checked against: the revision the agent read, under the policy in
-/// force when it is written.
+/// What a guarded write is checked against: the policy in force when it is written, and — when
+/// the writer carried one — the revision it read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VocabularyGuard {
-    pub revision: String,
+    /// `Some`: the vocabulary must still be at it (`vocabulary_conflict` otherwise). `None`: a
+    /// `write_tags` that carried no revision (it is recommended, not required — `/v1` only
+    /// grows): its terms are checked against the vocabulary as it stands, and only the
+    /// stale-revision protection is skipped.
+    pub revision: Option<String>,
     pub policy: VocabularyPolicy,
 }
 
@@ -133,7 +137,7 @@ pub(super) fn revision_in(conn: &Connection, policy: VocabularyPolicy) -> Result
 }
 
 /// Check, on `conn` (a writer's transaction), that the vocabulary is still at `guard`'s revision
-/// and that every `(asset, namespace, value)` is admissible under its policy: under `open`, any
+/// (when it names one) and that every `(asset, namespace, value)` is admissible under its policy: under `open`, any
 /// term not scoped by a trait to another modality; otherwise only a trait whose scope is the
 /// asset's modality or none. A paused trait (`teach = 0`) is admissible — teaching is not
 /// permission.
@@ -142,8 +146,10 @@ pub(super) fn validate_assignments_in<'a>(
     guard: &VocabularyGuard,
     tags: impl Iterator<Item = (i64, &'a str, &'a str)>,
 ) -> Result<()> {
-    if guard.revision != revision_in(conn, guard.policy)? {
-        return Err(conflict());
+    if let Some(revision) = &guard.revision {
+        if *revision != revision_in(conn, guard.policy)? {
+            return Err(conflict());
+        }
     }
     for (asset, namespace, value) in tags {
         let Some((key, _)) = normalize_tag(namespace, value) else {

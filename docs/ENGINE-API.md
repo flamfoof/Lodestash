@@ -235,7 +235,7 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 > four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
 | `list_tags` | `GET /v1/tags?prefix=` | typed: `{tags: [{namespace, value, count}]}` — live-asset counts, most used first; `limit` (default 500) |
 | `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
-| `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3); carries `get_vocabulary`'s revision and is held to its policy (§8.5) |
+| `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3); held to the vocabulary policy (§8.5); `vocabulary_revision` recommended — sent, a stale one is `vocabulary_conflict`; absent, it is still a valid request |
 | `get_vocabulary` | `GET /v1/vocabulary` | read-only; typed `Vocabulary`: the traits, the taxonomy's categories, aliases and rules, paged together, one `revision` for the whole vocabulary, the `policy`, and `writable_namespaces` `{person, agent}` — the one list of the namespaces each author may write, which the web's tag editor reads (§8.5) |
 | `review_tags` | `POST /v1/tags/review` | *mutating, approval-gated* → `202` job; accept/reject named AI associations with reasons (§8.5) |
 | `propose_vocabulary_changes` | `POST /v1/vocabulary/proposals` | *mutating, approval-gated* → `202` job; new traits / taxonomy categories, all or none (§8.5) |
@@ -869,8 +869,8 @@ Unity panel instantly, and vice-versa.
 ## 8. Proposed asset-analysis contract
 
 Drafted 2026-09-10. **§8.3 `write_tags` shipped 2026-09-11 (v1 plan S05)** — REST, MCP and the
-approval gate, with durable receipts (M27); since 2026-11-23 its `vocabulary_revision` is required
-and enforced (§8.5). The MCP server sends the request to the app that
+approval gate, with durable receipts (M27); since 2026-11-23 its terms are held to the
+vocabulary policy and its `vocabulary_revision`, recommended but optional, is enforced when sent (§8.5). The MCP server sends the request to the app that
 owns the gate (S11, 2026-09-12; every tool since v2 plan P4). **§8.1 discovery shipped 2026-09-12 (v1 plan S12)**,
 with the notes at the end of §8.1; **§8.2's file access shipped with S12b** (notes at its end).
 **§8.2's evidence manifest and view parameters and all of §8.5 — `get_vocabulary`, `review_tags`,
@@ -1277,9 +1277,16 @@ not rolled back when a later review batch fails; report the completed and failed
 - **Admissible terms:** under `controlled` and `extend_with_approval`, a trait whose scope is the
   asset's media type or none; under `open`, any in-schema value except one a trait scopes to
   another modality. `teach: false` is admissible. Otherwise `vocabulary_term_unknown` (422).
-- **`write_tags`** requires `vocabulary_revision` (absent or blank: `invalid_argument`) and checks
-  every term at the request and again in the transaction; a committed request still replays from
-  its receipt whatever the vocabulary is now. A guarded write also refuses an asset removed to the
+- **`write_tags`** checks every term against the policy at the request and again in the writer's
+  transaction. `vocabulary_revision` is **recommended, not required** — a request valid before
+  this shipped stays valid (`/v1` only grows): sent, a vocabulary that moved since is
+  `vocabulary_conflict`; absent, the terms are judged by the vocabulary as it stands at the
+  request and at the write, and only that stale-revision protection is skipped; sent blank,
+  `invalid_argument`. (`review_tags` and `propose_vocabulary_changes` are new and require theirs.)
+  Note that the policy itself applies to every request: under the default `extend_with_approval`
+  a term that is not an applicable trait is `vocabulary_term_unknown`, where before §8.5 any
+  in-schema term was written. A committed request still replays from its receipt whatever the
+  vocabulary is now. A guarded write also refuses an asset removed to the
   Trash or left without a file since it was approved. The annotation revision includes the
   primary file's catalogued identity (size, mtime, content hash, pack entry, extracted path,
   removal), so a rescan that changed the file invalidates a pending result.

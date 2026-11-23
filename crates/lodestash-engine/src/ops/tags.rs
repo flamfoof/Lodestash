@@ -119,20 +119,31 @@ pub(crate) fn digest(req: &TagBatchRequest) -> (String, usize) {
 
 /// What an agent's write is held to: the vocabulary revision it carried (required — ENGINE-API
 /// §8.5), under the policy in force.
+///
+/// `required`: `review_tags` must carry one. `write_tags` need not — it is recommended, and
+/// optional because a `/v1` request valid before §8.5 shipped stays valid (CLAUDE.md, "the engine
+/// surface is versioned"): without one, the terms are still held to the policy as the vocabulary
+/// stands at the request and at the write; only the stale-revision protection is skipped. A
+/// revision sent blank is refused either way.
 pub(crate) fn vocabulary_guard(
     revision: Option<&str>,
+    required: bool,
     policy: VocabularyPolicy,
 ) -> Result<VocabularyGuard, ApiError> {
-    let revision = revision
-        .map(str::trim)
-        .filter(|r| !r.is_empty())
-        .ok_or_else(|| {
-            invalid("vocabulary_revision is required — read get_vocabulary and carry its revision")
-        })?;
-    Ok(VocabularyGuard {
-        revision: revision.to_string(),
-        policy,
-    })
+    let revision = match revision.map(str::trim) {
+        Some("") => {
+            return Err(invalid(
+                "vocabulary_revision is empty — carry get_vocabulary's revision, or leave it out",
+            ))
+        }
+        None if required => {
+            return Err(invalid(
+                "vocabulary_revision is required — read get_vocabulary and carry its revision",
+            ))
+        }
+        other => other.map(str::to_string),
+    };
+    Ok(VocabularyGuard { revision, policy })
 }
 
 impl Engine {
@@ -260,7 +271,7 @@ impl Engine {
             // A committed request replays from its receipt whatever the vocabulary is now; only
             // a new one is held to it — here, and again inside the write's transaction.
             if receipt.is_none() {
-                let guard = vocabulary_guard(req.vocabulary_revision.as_deref(), policy)?;
+                let guard = vocabulary_guard(req.vocabulary_revision.as_deref(), false, policy)?;
                 let terms: Vec<(i64, &str, &str)> = req
                     .assets
                     .iter()
@@ -366,7 +377,7 @@ impl Engine {
         }
         let request_id = req.request_id.clone();
         let policy = self.config_store().read(|c| c.vocabulary_policy());
-        let guard = match vocabulary_guard(req.vocabulary_revision.as_deref(), policy) {
+        let guard = match vocabulary_guard(req.vocabulary_revision.as_deref(), false, policy) {
             Ok(guard) => guard,
             Err(e) => return job.fail(format!("{}: {}", e.code, e.message)),
         };

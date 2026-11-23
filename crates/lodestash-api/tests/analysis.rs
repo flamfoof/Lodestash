@@ -398,6 +398,17 @@ async fn write_tags_carries_the_vocabulary_revision_and_its_terms_must_fit() {
         .await;
     assert_eq!(
         (s, code(&e)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("vocabulary_term_unknown")
+        ),
+        "no revision is no exemption from the policy: {e}"
+    );
+    let (s, e) = f
+        .post("/v1/tags/batch", body(RID_4, json!("  "), "tower"))
+        .await;
+    assert_eq!(
+        (s, code(&e)),
         (StatusCode::BAD_REQUEST, Some("invalid_argument")),
         "{e}"
     );
@@ -431,6 +442,97 @@ async fn write_tags_carries_the_vocabulary_revision_and_its_terms_must_fit() {
     let done = approve(&f, &parked).await;
     assert_eq!(done["result"]["changed_assets"], json!([model]));
     assert_eq!(detail(&f, model).await["description"], "A square tower.");
+}
+
+/// `vocabulary_revision` is recommended, not required (a `/v1` request valid before §8.5 shipped
+/// stays valid): without it a write whose terms fit the policy is accepted and lands even though
+/// the vocabulary moved meanwhile; one whose terms do not fit is refused at the request, and one
+/// the policy stopped admitting by the time it is written fails then, writing nothing.
+#[tokio::test]
+async fn write_tags_without_a_revision_is_held_to_the_policy_as_it_stands() {
+    let (f, model, _) = library();
+    f.engine
+        .config_store()
+        .update(|c| c.mcp_vocabulary_policy = "open".into())
+        .unwrap();
+    let rev = detail(&f, model).await["annotation_revision"].clone();
+    // A v1-era body: no `vocabulary_revision` at all.
+    let body = |request: &str, value: &str| {
+        json!({"request_id": request, "assets": [{
+            "asset_id": model, "expected_revision": rev, "producer_id": "codex@test",
+            "mode": "append", "tags": [{"namespace": "subject", "value": value}]}]})
+    };
+
+    let (s, parked) = f.post("/v1/tags/batch", body(RID_1, "brick")).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "fits the policy: {parked}");
+    // The vocabulary moves before the person approves: no revision was carried, so no conflict.
+    let (s, r) = f.send_ui_trait("gate").await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let done = approve(&f, &parked).await;
+    assert_eq!(done["result"]["changed_assets"], json!([model]));
+    let tags = detail(&f, model).await["tag_provenance"].to_string();
+    assert!(tags.contains("brick"), "{tags}");
+
+    f.engine
+        .config_store()
+        .update(|c| c.mcp_vocabulary_policy = "controlled".into())
+        .unwrap();
+    let rev = detail(&f, model).await["annotation_revision"].clone();
+    let body = |request: &str, value: &str| {
+        json!({"request_id": request, "assets": [{
+            "asset_id": model, "expected_revision": rev, "producer_id": "codex@test",
+            "mode": "append", "tags": [{"namespace": "subject", "value": value}]}]})
+    };
+    let (s, e) = f.post("/v1/tags/batch", body(RID_2, "slate")).await;
+    assert_eq!(
+        (s, code(&e)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("vocabulary_term_unknown")
+        ),
+        "outside the policy: {e}"
+    );
+
+    // Admissible at the request (a trait), no longer at the write (the trait is gone): refused
+    // in the writer's transaction, nothing written.
+    let (_, r) = f.send_ui_trait("slate").await;
+    let (s, parked) = f.post("/v1/tags/batch", body(RID_3, "slate")).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{parked} {r}");
+    let slate = vocabulary(&f).await["traits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["value"] == "slate")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let session = common::sign_in(&f).await;
+    let (s, r) = common::send(
+        f.app(),
+        common::ui(
+            axum::http::Method::POST,
+            &format!("/v1/traits/{slate}/demote"),
+            &session,
+            Some(common::ORIGIN),
+            Some(json!({})),
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let id = parked["job_id"].as_str().unwrap();
+    f.engine.approve_job(id);
+    let failed = f.settle(id).await;
+    assert_eq!(failed["state"], "error", "{failed}");
+    assert!(
+        failed["error"]
+            .as_str()
+            .unwrap()
+            .contains("vocabulary_term_unknown"),
+        "{failed}"
+    );
+    assert!(!detail(&f, model).await["tag_provenance"]
+        .to_string()
+        .contains("slate"));
 }
 
 /// A tool switched off while its request waited is refused when approved, and writes nothing.
