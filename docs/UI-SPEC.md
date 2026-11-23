@@ -114,28 +114,32 @@ Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The f
 
 1. **Logo** — rotated gold diamond (18px, 2px `--ls-gold` border, inner `--ls-gold-bright` dot, faint
    glow) + `LODESTASH` in Cinzel 16px gold, letter-spaced.
-2. *(removed — the search-mode toggle. ADR-0007. The slot is kept so the §0.1.n citations in
-   ALIGNMENT-AUDIT and the boards keep pointing at the controls they were written about.)*
-   *(v2, 2026-11-21 — **an open contradiction**, not a resolution: the prototype, which is the
-   visual authority (ADR-0023), draws a **Tags | AI** segmented toggle in this slot, and the app
-   builds it (`web/src/features/topbar/TopBar.svelte`, anchor `topbar.mode`). The rewrite plan's
-   "Owner decisions" (2026-11-19) keep it and say this item, item 3 and ADR-0007 are corrected in
-   P8 unless the owner says the toggle goes. Until the owner answers, items 2–3 describe ADR-0007's
-   design and not the shipped bar — [`HANDOFF.md`](HANDOFF.md) §6.)*
-3. **Search box** (max-width 460px) — **one box, no mode toggle** (ADR-0007). Typing runs the live
-   substring filter over name + pack + tags (IDENTIFICATION-AND-SEARCH §5A; grows into FTS5/BM25).
-   Placeholder *"Search your hoard"*; gold border + focus glow.
-   - **AI escalation** — a row pinned under the filtered results reads `✦ Ask AI for »query« —
-     searches meaning, not names` with an `⏎` affordance; Enter or a click runs the semantic search
-     (§5B), with the animated `✦ sieving…` pulse while it runs. It is present the whole time, so the
-     AI is never a mode you had to predict.
-   - **AI results** replace the grid as a **ranked list** with per-card `✦ NN%` match badges; the box
-     takes the **arcane** border and the result header (§2.2) reads `✦ N ranked matches` with
-     `← back to name filter`. Unidentified assets are never returned (DATA-MODEL §8); an empty result
-     falls to the §2.6 empty state, which offers the escalation as its primary action.
-   - **AI never runs on a keystroke.** Clearing the query drops back to the unfiltered grid and
-     resets the result mode. The mode is a consequence of what you did — legible in the border and
-     the header — not a switch you set first.
+2. **Search-mode toggle** — a segmented `⟡ Tags | ✦ AI` control left of the box, as the prototype
+   draws it (anchor `topbar.mode`). *(Removed by ADR-0007 in 2026-08 and restored by
+   [ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md), 2026-11-23 owner
+   decision: the toggle stays, with ADR-0007's two silent failures fixed — items 3 and §2.6.)*
+   Switching modes keeps each mode's result: Tags → AI → Tags shows the substring result again,
+   and AI shows its result again for the same query without searching twice. A query edited since
+   the AI search drops that result. Choosing a tag chip, ⌕ find tagged or an asset from Stats /
+   Packages searches by name and sets Tags.
+3. **Search box** (grows to 400px, `--search-max-w`) — gold border + focus glow in Tags, the
+   **arcane** border and glow in AI.
+   - **Tags** — typing runs the live substring filter over name + pack + tags
+     (IDENTIFICATION-AND-SEARCH §5A; grows into FTS5/BM25). Placeholder *"filter by tag, name, or
+     pack…"*. An empty result offers **`✦ Ask AI for »query«`** as its first action (§2.6); Enter
+     in the box does the same while that empty state shows. Either switches to AI and runs it.
+   - **AI** — placeholder *"describe what you need — e.g. "pickup sound for rocks" — then Enter"*.
+     **AI never runs on a keystroke:** Enter runs the semantic search (§5B) for the box's text, with
+     the pulsing `✦ sieving…` in the box while it is on its way. Text typed but not yet asked shows
+     *"Press Enter to ask AI"* with the same `✦ Ask AI for »query«` action, not a stale ranking. An
+     empty box is the unfiltered grid. Unidentified assets are never returned (DATA-MODEL §8); an
+     empty result is §2.6's *"Nothing close in your hoard"*.
+   - **No model.** When `models_status` lists no search model (SigLIP for pictures and models,
+     CLAP for sounds), or the models without the ONNX Runtime they run on, AI mode asks the engine
+     nothing and the Library says *"AI search needs a model"*, why, and **Open Settings** — never
+     *"Nothing matches"* (the engine would otherwise rank by name under the AI label).
+   - *Not built yet:* AI results as a ranked list with per-card `✦ NN%` badges and the header's
+     `✦ N ranked matches` (§2 item 2) — `query_assets` answers no score.
 4. **Type tab row** — see §0.3. *(⚖ Resolution: the prototype squeezed 4 category chips inline; the
    real enum has 7 types + All, so the type filter is its own row under the top bar.)*
 5. **Health meter** (min-width 180px, right-aligned group) — label `Identified n / total` (mono) over
@@ -465,12 +469,17 @@ The browse-everything grid. Composition top→bottom:
    - **List rows** (32–38px, zebra): thumb 26px · type diamond · name · pack (link) · size badge ·
      stats · status gem+label · ⤢ · stage. Same selection/ring behavior.
    - Selected card/row: 2px gold ring. Confirmed cards: faint 1px gold ring at rest.
-6. **Empty state**: large ⌕ + *"No name or trait contains that"* / (AI) *"Nothing close in your
-   hoard"*. The primary action is the **AI escalation** (§0.1.3) — *"✦ Search meaning instead"* —
-   because a description is not a filename and the engine that can answer it is right there
-   (ADR-0007). Under it, when Unidentified exist: *"N assets are still Unidentified and cannot be
-   reached this way"* → Identify. A filtered-empty result never shows a screen's teaching copy
-   (DESIGN-GUIDELINES §7 "Empty states") — the screen is not empty, the filter is.
+6. **Empty state**: large ⌕ + *"Nothing matches"* / (AI) *"Nothing close in your hoard"*, and the
+   line *"N assets are still Unidentified and cannot be found this way"* when any are (→ Open
+   Identify mode), else *"Try a broader term or clear a filter."* For a Tags query the **first
+   action is the AI escalation** — **`✦ Ask AI for »query«`** (arcane) — because a description is
+   not a filename and the engine that can answer it is one press away
+   ([ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md)); Clear all filters
+   follows when anything is filtered. AI mode adds two states of its own (§0.1.3): *"Press Enter to
+   ask AI"* while the text is not asked yet, and *"AI search needs a model"* with **Open Settings**
+   when no model can run. *(The prototype's empty state has no action — `design/DEVIATIONS.md`.)* A
+   filtered-empty result never shows a screen's teaching copy (DESIGN-GUIDELINES §7 "Empty
+   states") — the screen is not empty, the filter is.
 7. **Active-filter bar** — one strip under the toolbar listing **every** active constraint as a
    removable chip, because the filters live in four places (search box, type tabs, two sidebar facet
    groups, ⚑ popover, ★ toggle) and only pack and collection were ever visible. Left → right in the

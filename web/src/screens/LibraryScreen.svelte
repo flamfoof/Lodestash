@@ -10,6 +10,7 @@
   import FilterPanel from "../features/filters/FilterPanel.svelte";
   import { filterCount, NO_FILTERS, toggleFilter, type LibraryFilters, type TraitCount, type TriBucket } from "../features/filters/filters";
   import BulkBar from "../features/library/BulkBar.svelte";
+  import type { SearchView } from "../features/library/search";
   import LibraryToolbar from "../features/library/LibraryToolbar.svelte";
   import Pager from "../features/library/Pager.svelte";
   import UnidentifiedBanner from "../features/library/UnidentifiedBanner.svelte";
@@ -77,6 +78,9 @@
     stageable = true,
     loading = false,
     failure = null,
+    search = { kind: "tags", text: "" },
+    onaskai,
+    onsettings,
     onretry,
     onpage,
     onperpage,
@@ -143,6 +147,15 @@
     loading?: boolean;
     /** Why the result could not be listed, in the app's words; null when it could. */
     failure?: string | null;
+    /**
+     * What the search box asked (`features/library/search.ts`): it decides what an empty result
+     * says, and AI waiting for Enter or unable to run is said here instead of a result.
+     */
+    search?: SearchView;
+    /** Ask AI for the text in the box — the escalation an empty Tags result offers (ADR-0029). */
+    onaskai?: () => void;
+    /** Open Settings, where the search models are installed. */
+    onsettings?: () => void;
     onretry?: () => void;
     onpage?: (dir: 1 | -1) => void;
     onperpage?: (perPage: number) => void;
@@ -289,17 +302,30 @@
       <EmptyState icon="search" title="The library could not be listed" line={failure}>
         {#snippet action()}<Button onclick={() => onretry?.()}>Try again</Button>{/snippet}
       </EmptyState>
+    {:else if search.kind === "ai-unavailable"}
+      <!-- Not "nothing matches": with no model the engine would answer a name search as AI. -->
+      <EmptyState icon="search-ai" title="AI search needs a model" line={search.why} data-search="ai-unavailable">
+        {#snippet action()}<Button onclick={() => onsettings?.()}>Open Settings</Button>{/snippet}
+      </EmptyState>
+    {:else if search.kind === "ai-waiting"}
+      <!-- AI never runs on a keystroke: it waits to be asked. -->
+      <EmptyState icon="search-ai" title="Press Enter to ask AI" line="AI search reads meaning, not names." data-search="ai-waiting">
+        {#snippet action()}<Button variant="arcane" onclick={() => onaskai?.()}>✦ Ask AI for »{search.text}«</Button>{/snippet}
+      </EmptyState>
     {:else if assets.length === 0 && loading}
       <div class="waiting"><Spinner label="Loading the library" size="24" /></div>
     {:else if assets.length === 0 && nothing}
       {@render nothing()}
     {:else if assets.length === 0}
       <EmptyState
-        icon="search"
-        title="Nothing matches"
+        icon={search.kind === "ai" ? "search-ai" : "search"}
+        title={search.kind === "ai" ? "Nothing close in your hoard" : "Nothing matches"}
         line={unidentified > 0 ? `${unidentified} assets are still Unidentified and cannot be found this way.` : "Try a broader term or clear a filter."}
+        data-search={search.kind}
       >
         {#snippet action()}
+          <!-- A description is not a name: the engine that can answer it is offered first (ADR-0029). -->
+          {#if search.kind === "tags" && search.text}<Button variant="arcane" onclick={() => onaskai?.()}>✦ Ask AI for »{search.text}«</Button>{/if}
           {#if active.length > 0}<Button onclick={() => onclearfilters?.()}>Clear all filters</Button>{/if}
           {#if unidentified > 0}<Button onclick={() => onidentify?.()}>Open Identify mode</Button>{/if}
         {/snippet}

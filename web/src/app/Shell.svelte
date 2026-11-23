@@ -98,6 +98,7 @@
     <TopBar
       mode={data.mode}
       query={data.query}
+      sieving={data.sieving}
       category={data.category}
       health={data.health}
       project={data.project}
@@ -105,6 +106,7 @@
       {projectOpen}
       onmode={events.onmode}
       onquery={events.onquery}
+      onsubmit={events.onsubmit}
       oncategory={events.oncategory}
       onproject={events.onproject}
     />

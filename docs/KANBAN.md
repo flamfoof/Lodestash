@@ -768,6 +768,19 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [ ] **V2-ST** The Tags / AI search toggle stays, with escalation — owner decision 2026-11-23,
+  [ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md) (supersedes ADR-0007)
+  *(2026-11-23, branch `v2/search-toggle`, web only; awaiting merge)*. An empty Tags result offers
+  `✦ Ask AI for »query«` as its empty state's first action, and Enter there does the same; switching
+  modes keeps each mode's result (what AI was asked for is kept beside the box's text, and the
+  resource cache answers both again); AI runs on Enter only, with `✦ sieving…` in the box; AI with
+  no search model asks the engine nothing and says why, with Open Settings — the engine's `mode=ai`
+  would have ranked by name under the AI label. The model is `features/library/search.ts`
+  (`searchView`, `entered`, `aiUnavailable`), tested in `search.test.ts` and `App.test.ts`, and on
+  the real engine by the app gate's `search:` behaviour. UI-SPEC §0.1.2–3 and §2 item 6,
+  DESIGN-GUIDELINES §7, IDENTIFICATION-AND-SEARCH §5 and a `DEVIATIONS.md` row follow it. Not
+  built: the AI result header, `✦ NN%` badges and the sort disabled while AI ranks (no score on the
+  wire), and remembering the last mode.
 - [ ] **V2-P7-PP** Pack previews — a model entry drawn from the archive, and each pack entry's
   colour space *(2026-11-23, branch `v2/p7-pack-previews`,
   [plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md); awaiting merge)*.
