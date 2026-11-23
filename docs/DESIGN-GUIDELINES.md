@@ -570,6 +570,10 @@ at every level. Two **browse views**, toggled in the view/sort toolbar and persi
   (`Synty/PolygonCity/…`) is browsed pack-by-pack before P2 packages land; the sidebar
   Libraries/Packages tree (publisher → category → pack, §above) complements it once package metadata
   exists.
+  *v2 web UI (2026-11-23):* the Folders view is the view toggle's third stop, and adds the pack
+  browser's persistent left tree (PACK-DIRECTORY-NAV §5) — libraries, then their folders, with
+  counts — beside the breadcrumb, the tiles and the folder's assets ([`UI-SPEC.md`](UI-SPEC.md) §2
+  "Folders view").
 
 ### Drag & drop
 - **Drag out:** drag selected asset(s) to the OS — Explorer/Finder, a DCC, or the **Unity Editor** — as

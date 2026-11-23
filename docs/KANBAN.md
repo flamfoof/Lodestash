@@ -768,6 +768,19 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-FV** The Library's Folders view and a virtualised list — HANDOFF §5's two P7 items
+  *(2026-11-23, branch `v2/folders-view`, [plan](superpowers/plans/2026-11-23-v2-folders-view.md);
+  awaiting merge)*. The view toggle's third stop 📁 (`UiLayout::Folders`, kept with its place in
+  `UiPrefs.folder`): a tree of the libraries' folders (`FolderTree.svelte`, the APG tree pattern)
+  beside the folder the view is in — breadcrumb, its folders as tiles, its own assets as cards;
+  Backspace up; a search searches the subtree. Engine: `library_folders` (one level per answer,
+  paged, counted under the Library's facets in one grouped SQL scan — 104 ms for the top of a
+  100k-asset library) and `query_assets` `folder` / `subtree` (ENGINE-API §2). The list draws only
+  the rows in view (`listWindow`) and keeps the keyboard's place; 24–33 rows drawn of a 10,000-row
+  page in jsdom. Not drawn in the prototype (`DEVIATIONS.md`); held by the app gate's `folders:`
+  and `list: virtualised` behaviours. Not built: a contract state, keeping what is open in the
+  tree, the tree's narrow-window fallback.
+
 - [x] **V2-OR** First-run onboarding and relinking a missing file — HANDOFF §5's missing v2
   Onboarding (UI-SPEC §1) and relink *(2026-11-23, branch `v2/onboarding-relink`,
   [plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md); awaiting merge)*. **Onboarding**

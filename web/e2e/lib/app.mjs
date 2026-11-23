@@ -444,7 +444,7 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   /** The preferences a new profile starts with — what `fresh` puts back. */
-  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300, page_size: 100 };
+  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300, page_size: 100, folder: { library_id: null, path: "" } };
 
   /**
    * The Library as a person finds it on opening the app: no filter, nothing selected, nothing
@@ -1371,6 +1371,92 @@ export async function runApp({ ROOT, WEB }) {
     const width = await page.locator(q("inspector")).evaluate((el) => el.getBoundingClientRect().width);
     if (Math.abs(width - 333) > 1) throw new Error(`the inspector reopened ${width} px wide, not the 332 px (+ its hairline) it was left at`);
     return "sort name · list · inspector 332 px · 75 per page, restored from the engine";
+  });
+
+  await behaviour("folders: 📁 is the view toggle's third stop — the tree is library_folders' levels, walked by keyboard (→ ↓ Enter); a folder lists what query_assets?folder= answers; Backspace is up; the place survives a reload", async () => {
+    const tree = page.locator("[data-folder-tree]");
+    const items = tree.locator('[role="treeitem"]');
+    const crumbs = async () =>
+      (await page.locator("[data-folder-crumbs] > *").allTextContents())
+        .map((t) => t.trim())
+        .filter((t) => t !== "/")
+        .join(" / ");
+    await page.getByRole("button", { name: "Folders view" }).click();
+    await items.first().waitFor({ timeout: 4000 });
+    await settled();
+    // The top: every library holding an asset, counted as the engine counts it.
+    const top = await api("GET", "/v1/library/folders");
+    const drawnTop = await items.evaluateAll((els) => els.filter((e) => e.getAttribute("aria-level") === "1").map((e) => `${e.querySelector(".label")?.textContent} ${e.querySelector(".count")?.textContent} ${e.getAttribute("aria-setsize")}`));
+    const wantTop = top.folders.map((f) => `${f.name} ${f.recursive} ${top.total}`);
+    if (drawnTop.join() !== wantTop.join()) throw new Error(`the tree's libraries are ${drawnTop}; library_folders answers ${wantTop}`);
+    if (top.folders.length < 2) throw new Error("the fixture has one library: the view would have stepped into it");
+    // The tree is one tab stop; the keyboard walks it: open the first library, step into it, open its first folder, step in, choose.
+    const lib = top.folders[0];
+    const inLib = await api("GET", `/v1/library/folders?library_id=${lib.library_id}`);
+    const pack = inLib.folders[0];
+    const inPack = await api("GET", `/v1/library/folders?library_id=${lib.library_id}&path=${encodeURIComponent(pack.path)}`);
+    const leaf = inPack.folders[0];
+    if (!leaf) throw new Error(`${lib.name}/${pack.name} has no folder to walk into`);
+    const stops = await items.evaluateAll((els) => els.filter((e) => e.tabIndex === 0).length);
+    if (stops !== 1) throw new Error(`the tree has ${stops} tab stops, not one`);
+    await items.first().focus();
+    for (const key of ["ArrowRight", "ArrowDown", "ArrowRight", "ArrowDown", "Enter"]) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(120);
+    }
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute("data-key"));
+    if (focused !== `${lib.library_id}:${leaf.path}`) throw new Error(`focus is on ${focused}, not ${lib.library_id}:${leaf.path}`);
+    const want = (await api("GET", `/v1/library/assets?library_ids=${lib.library_id}&folder=${encodeURIComponent(leaf.path)}&limit=500`)).assets.map((a) => a.name).sort();
+    await until(`the grid lists ${want.length} assets of ${leaf.path}`, (n) => document.querySelectorAll('[data-screen="library"] [role="gridcell"]').length === n, want.length);
+    const shown = (await names()).sort();
+    if (shown.join() !== want.join()) throw new Error(`${leaf.path} lists ${shown}; query_assets?folder= answers ${want}`);
+    const trail = ["All libraries", lib.name, ...leaf.path.split("/")].join(" / ");
+    if ((await crumbs()) !== trail) throw new Error(`the breadcrumb reads "${await crumbs()}", not "${trail}"`);
+    if ((await count()) !== `${want.length} ${want.length === 1 ? "asset" : "assets"} · ${lib.name} / ${leaf.path.split("/").join(" / ")}`) throw new Error(`the toolbar counts "${await count()}"`);
+    // Kept by the engine, not by the page.
+    let stored = await api("GET", "/v1/ui-prefs");
+    for (let i = 0; i < 30 && stored.folder?.path !== leaf.path; i++) {
+      await page.waitForTimeout(100);
+      stored = await api("GET", "/v1/ui-prefs");
+    }
+    if (stored.layout !== "folders" || stored.folder?.library_id !== lib.library_id || stored.folder?.path !== leaf.path) throw new Error(`the engine kept ${JSON.stringify({ layout: stored.layout, folder: stored.folder })}`);
+    // Backspace: up one level — the pack, whose folders are tiles and whose own assets (none) are not listed.
+    await page.locator('[data-screen="library"] [role="gridcell"]').first().focus();
+    await page.keyboard.press("Backspace");
+    await until("the breadcrumb ends at the pack", (name) => document.querySelector("[data-folder-crumbs] [aria-current]")?.textContent?.trim() === name, pack.name);
+    const tiles = await page.locator("[data-folder-tile]").evaluateAll((els) => els.map((e) => e.getAttribute("data-folder-tile")));
+    if (tiles.join() !== inPack.folders.map((f) => f.path).join()) throw new Error(`the pack's tiles are ${tiles}; library_folders answers ${inPack.folders.map((f) => f.path)}`);
+    // A reload with the browser's storage emptied comes back to the same place.
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.waitForTimeout(600); // the place is written after a pause
+    await page.goto(`${origin}/`, { waitUntil: "load" });
+    await page.locator("[data-folder-crumbs]").waitFor({ timeout: 4000 });
+    await until("the place is restored", (name) => document.querySelector("[data-folder-crumbs] [aria-current]")?.textContent?.trim() === name, pack.name);
+    // All libraries: the libraries as tiles, and no asset listed — every asset is in one.
+    await page.locator("[data-folder-crumbs]").getByRole("button", { name: "All libraries" }).click();
+    await until("the libraries are tiles", (n) => document.querySelectorAll("[data-folder-tile]").length === n && document.querySelectorAll('[data-screen="library"] [role="gridcell"]').length === 0, top.folders.length);
+    return `${top.folders.length} libraries; ${lib.name} → ${pack.name} → ${leaf.name} by keyboard lists ${want.length} assets; Backspace, a reload and All libraries land where they say`;
+  });
+
+  await behaviour("list: virtualised, it draws the rows the page holds in view and keeps the keyboard's place (End reaches the last row)", async () => {
+    await page.getByRole("button", { name: "List view" }).click();
+    await page.locator(q("list")).waitFor({ timeout: 4000 });
+    await settled();
+    const all = (await api("GET", "/v1/library/assets?limit=100")).assets.length;
+    const frame = page.locator(q("list"));
+    const drawn = Number(await frame.getAttribute("data-rows-drawn"));
+    const rowcount = Number(await page.locator('[role="grid"]').getAttribute("aria-rowcount"));
+    if (rowcount !== all) throw new Error(`aria-rowcount is ${rowcount}, the page holds ${all}`);
+    if (drawn < 1 || drawn > all) throw new Error(`${drawn} rows drawn of ${all}`);
+    await page.locator('[role="gridcell"]').first().click();
+    await page.keyboard.press("End");
+    await page.waitForTimeout(150);
+    const at = await page.evaluate(() => document.activeElement?.getAttribute("aria-rowindex"));
+    if (at !== String(all)) throw new Error(`End put focus on row ${at}, not ${all}`);
+    return `${drawn} of ${all} rows drawn; aria-rowcount ${rowcount}; End focuses row ${at}`;
   });
 
   await behaviour("jobs: Identify on an asset starts a job, the tray shows it, and it ends there", async () => {
