@@ -845,7 +845,7 @@
         "title": "AnyValue"
       },
       "path": "/v1/assets/{asset_id}/tags",
-      "summary": "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer."
+      "summary": "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. Held to the vocabulary policy (get_vocabulary): unless it is 'open', the term must be a trait that applies to the asset, or the answer is vocabulary_term_unknown."
     },
     {
       "audience": "agent",

@@ -1,6 +1,6 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-23**, on `v2/bug-sweep-1` (off `rewrite/v2` 89da374). The state
+> Last updated: **2026-11-23**, on `v2/policy-handoff` (off `rewrite/v2` a966338). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -99,6 +99,14 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Built, awaiting merge: three owner decisions** — the vocabulary policy decided once (an
+  upgraded config keeps `open`, a new one `extend_with_approval`; `add_tag` held to it; Settings'
+  **Agent vocabulary**), a normal launch waking an agent's `--background` instance into its window,
+  and the hardening (an allow-listed environment for the app `lodestash-mcp` launches; Approve's
+  clickjacking guard) — branch `v2/policy-handoff`, [its plan](superpowers/plans/2026-11-23-v2-policy-handoff.md) (*Not done*),
+  [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md),
+  [ADR-0034](decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md).
+
 - **Built, awaiting merge: MCP asset analysis on v2** — `get_asset_evidence`, `get_vocabulary`,
   `review_tags`, `propose_vocabulary_changes`, the vocabulary-held `write_tags`, M42 — branch
   `v2/mcp-analysis-port`, [its plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md) (which
@@ -184,13 +192,28 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 | Question | Where it is written up |
 |---|---|
-| Whether a normal launch takes over a `--background` instance's window (today it shows `catalog_locked`) | spec §8 *As built* |
 | An Identify tier setting and GPU model sets | P7 API gaps plan |
 | When `rewrite/v2` merges to `main` — to be assessed by an independent merge-readiness review first | — |
 | MCP over HTTP: browser origins; when to claim MCP 2026-07-28 | MCP HTTP plan, *Open questions* |
 | MCP HTTP: a credential store on Linux/macOS | MCP settings plan, *Open questions* |
 
 **Decided by the owner (2026-11-23):**
+
+- **A normal launch takes over a `--background` instance** — the review's option (c): on the
+  person's own profile `--background` holds the single-instance lock under a windowless event
+  loop; a normal launch wakes it through the OS's single-instance channel (never the API, a token
+  or an MCP tool), and it opens its window, signs it in with a code it mints itself and stops its
+  idle exit. *Built 2026-11-23* ([ADR-0034](decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md),
+  [plan](superpowers/plans/2026-11-23-v2-policy-handoff.md); the fallback — drain, exit and resubmit — was not needed).
+- **The vocabulary policy is upgrade-safe**: a config that predates `mcp_vocabulary_policy` is
+  `open`, a new one `extend_with_approval`, decided once and written down; `add_tag` is held to
+  it; Settings reads and sets it. *Built 2026-11-23*
+  ([ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md); the control's drawing
+  is the designer's, DEVIATIONS until then).
+- **Hardening**: the app `lodestash-mcp` launches gets a cleared environment and a short
+  allow-list (no inherited `ORT_DYLIB_PATH`, proxy, certificate or `PATH`), and the web's Approve
+  ignores activation for a second after the window gains focus or becomes visible. *Built
+  2026-11-23* ([plan](superpowers/plans/2026-11-23-v2-policy-handoff.md)).
 
 - **Approximate totals are fine.** A Library page past some size may answer an approximate total
   ("1–100 of 100,000+"), so read-model step 8 (a stored name key) can make a page cost its own

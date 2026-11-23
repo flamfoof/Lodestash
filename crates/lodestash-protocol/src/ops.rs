@@ -297,7 +297,9 @@ operations! {
     list_tags: GET "/v1/tags" (TagsArgs) -> TagList, Agent, Read,
         "List the tag vocabulary with asset counts, most-used first.";
     add_tag: POST "/v1/assets/{asset_id}/tags" (AddTagArgs) -> Value, Agent, Write,
-        "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer.";
+        "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. \
+         Held to the vocabulary policy (get_vocabulary): unless it is 'open', the term must be a \
+         trait that applies to the asset, or the answer is vocabulary_term_unknown.";
     write_tags: POST "/v1/tags/batch" (TagBatchRequest) -> Value, Agent, Gated,
         "Write tags (and optionally a short description) on 1-100 assets as this host's \
          configured producer. Read each asset's annotation_revision with get_asset first. Returns \
