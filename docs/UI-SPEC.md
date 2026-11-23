@@ -482,6 +482,9 @@ The browse-everything grid. Composition top→bottom:
    the active-filter bar lists it as `! stage failed`.
 4. **Bulk bar** (when ≥1 card is check-picked): `N selected` + tag-name input + **+ Add tag** /
    **− Remove tag** (skips Unidentified) + **⟡ Stage all** + ✕ Clear. Bulk tag edits are undoable.
+   The name is read as the tag editor's field reads it (4a): `ns:value`, or a trait's name in the
+   trait's own namespace, or a bare name in `free`; a namespace the person may not write in is said
+   in a toast and nothing is sent.
 
    4a. **Edit tags…** (context menu, palette — DESIGN-GUIDELINES §7) opens a dialog on the asset, or
    on every identified asset of the pick set (Unidentified ones are left out, as above; with only
@@ -491,7 +494,9 @@ The browse-everything grid. Composition top→bottom:
    Per row: **✓ keep** (a tag only a model or importer wrote: written again as the person's,
    beside theirs), **+ all** (a set: onto the assets that lack it) and **✕** (off every asset that
    carries it, from every source — the person says it is wrong). A field adds a tag to every
-   target — typed `ns:value` names its namespace, a bare name goes in `free`; a namespace the
+   target — typed `ns:value` names its namespace, a bare name that is one of the person's traits
+   goes in that trait's namespace (as its `+ trait` chip writes it; a name two traits share across
+   namespaces decides nothing), any other bare name in `free`; a namespace the
    person may not write in (only the facets `subject style material color mood usage audio free`
    — `technical` is measured, an importer's is the importer's) is said under the field and nothing
    is sent — with the vocabulary offered under it as `+ ns:value` chips: the person's traits
@@ -1363,7 +1368,9 @@ Selected, one asset — top→bottom:
    INGESTION §4 metadata).
 5. **TRAITS**: chips (manual = trait-colored w/ icon; AI = arcane outline + confidence underbar,
    AI-PIPELINE §6); Unidentified → *"No traits yet — run Identify."*; below, dashed **`+ trait`**
-   quick-add chips from the Trait Library (scope-matched, not yet applied).
+   quick-add chips from the Trait Library (scope-matched, not yet applied). A chip writes the
+   trait in the trait's own namespace; "applied" means that `namespace:value` is on the asset, and
+   a trait in a namespace the person may not write in (§2 item 4a) is not offered.
    *(Shipped 2026-07-23: the chips — one per facet value, coloured by facet (subject / style /
    material / mood / usage / audio / free), AI tags carrying a drawn confidence underbar and a
    hover reading `facet · NN% confident`. Empty state is "No traits yet — run Identify." Not yet:

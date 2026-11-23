@@ -4,6 +4,7 @@
   import type { AssetDetail, Collection, PackageRef, ProjectRef, TraitDef } from "../asset/model";
   import { chipOf, importedState, quickAddTraits, statRows, typeLabel, typeTone, userStatus } from "../asset/present";
   import { failureLine } from "../identify/failures";
+  import { traitTag, type TagName } from "../tags/tags";
   import CollectionsPicker from "./CollectionsPicker.svelte";
   import LinkedFiles from "./LinkedFiles.svelte";
 
@@ -46,8 +47,8 @@
     onintent?: (intent: AssetIntent) => void;
     onclose?: () => void;
     oncollection?: (id: number, on: boolean) => void;
-    /** Apply a trait from the library to this asset. */
-    onaddtag?: (name: string) => void;
+    /** Apply a trait from the library to this asset — as its tag, in the trait's own namespace. */
+    onaddtag?: (tag: TagName) => void;
     onopenasset?: (id: number) => void;
     onsearchtag?: (value: string) => void;
     onpack?: (pack: PackageRef) => void;
@@ -163,7 +164,7 @@
               label="+ {trait.name}"
               title={trait.usage || "From your trait library"}
               aria-label="Add trait {trait.name}"
-              onclick={() => onaddtag?.(trait.name)}
+              onclick={() => onaddtag?.(traitTag(trait))}
               data-anchor={i === 0 ? anchor("inspector.trait.add") : undefined}
             />
           {/each}

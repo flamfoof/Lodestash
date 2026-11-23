@@ -81,6 +81,8 @@
 - **Engine** (`crates/lodestash-engine/src/ops/library.rs` `similar_page`): ranks on the agents'
   reader, as `find_similar` does (asked inside the library reader's consistent transaction, the
   first version answered "The catalog query failed"; the cause was not pinned down) — then draws the summaries in one read transaction, as a page.
+  *Cause found 2026-11-23* ([bug sweep 1](2026-11-23-v2-bug-sweep-1.md), item 1): the snapshot
+  build began a nested transaction; it now joins, and `similar_page` is back in one read.
   `crates/lodestash-api/tests/library.rs`
   `similar_assets_ranks_the_neighbours_and_says_when_it_cannot`: nearest first, itself left out,
   `limit`, a removed asset spending no slot, `embedded: false`, `404`.
@@ -107,4 +109,5 @@
 - A pick set's per-asset collection membership is not shown (see Decisions).
 - The inspector's `+ trait` quick-add and the bulk bar still write a bare name into `free`
   whatever the trait's namespace; the editor writes a trait's own namespace. Harmless while every
-  trait is `free`; a future ticket if traits get other namespaces.
+  trait is `free`; a future ticket if traits get other namespaces. *Fixed 2026-11-23* by
+  [bug sweep 1](2026-11-23-v2-bug-sweep-1.md), item 2.

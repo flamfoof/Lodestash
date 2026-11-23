@@ -86,4 +86,15 @@ describe("present", () => {
     const tagged = { ...ASSETS[0], tags: [...ASSETS[0].tags, tag("hero-prop", "manual")] };
     expect(quickAddTraits(tagged, TRAITS)).toEqual([]);
   });
+
+  it("a quick-add trait is on the asset only in its own namespace, and one the person cannot write is not offered", () => {
+    const styled = TRAITS.map((t) => (t.name === "hero-prop" ? { ...t, namespace: "style" } : t));
+    // `free:hero-prop` is another tag: the style trait is still offered.
+    const freeTagged = { ...ASSETS[0], tags: [...ASSETS[0].tags, tag("hero-prop", "manual")] };
+    expect(quickAddTraits(freeTagged, styled).map((t) => t.name)).toEqual(["hero-prop"]);
+    const styleTagged = { ...ASSETS[0], tags: [...ASSETS[0].tags, { ...tag("Hero-Prop", "manual"), namespace: "style" }] };
+    expect(quickAddTraits(styleTagged, styled)).toEqual([]);
+    const measured = TRAITS.map((t) => (t.name === "hero-prop" ? { ...t, namespace: "technical" } : t));
+    expect(quickAddTraits(ASSETS[0], measured)).toEqual([]);
+  });
 });

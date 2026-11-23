@@ -51,6 +51,31 @@ export function parseTag(text: string): TagName | null {
   return { namespace: FREE, value: typed };
 }
 
+/** The tag a trait is written as: its own namespace (`free` when it names none) and its name. */
+export const traitTag = (trait: Pick<TraitDef, "name" | "namespace">): TagName => ({ namespace: trait.namespace || FREE, value: trait.name });
+
+/**
+ * What the person typed into a tag field — the editor's, the bulk bar's — as the tag to write
+ * (UI-SPEC §2 items 4, 4a): `ns:value` names its namespace; a bare name that is one of the
+ * person's traits is written in that trait's namespace, as its `+ trait` chip writes it; any other
+ * bare name goes in `free`. A trait in a namespace the person cannot write in, or a name two traits
+ * share across namespaces, decides nothing — the name goes in `free`. Null for nothing but spaces.
+ */
+export function tagFor(text: string, traits: readonly Pick<TraitDef, "name" | "namespace">[]): TagName | null {
+  const tag = parseTag(text);
+  if (!tag) return null;
+  const named = NAMESPACE.exec(text.trim());
+  if (named && named[2].trim()) return tag;
+  const wanted = tag.value.toLowerCase();
+  const namespaces = new Set(
+    traits
+      .map(traitTag)
+      .filter((t) => t.value.toLowerCase() === wanted && refusal(t) === null)
+      .map((t) => t.namespace),
+  );
+  return namespaces.size === 1 ? { namespace: [...namespaces][0], value: tag.value } : tag;
+}
+
 export type Provenance = "human" | "ai" | "imported";
 
 const provenanceOf = (t: AssetTag): Provenance => (t.source.startsWith("ai") ? "ai" : t.source === "imported" ? "imported" : "human");
@@ -117,7 +142,7 @@ export function suggestions(text: string, vocabulary: readonly TagCount[], trait
     seen.add(key);
     all.push({ ...s, key });
   };
-  for (const t of traits) offer({ namespace: t.namespace || FREE, value: t.name, count: t.count, trait: true });
+  for (const t of traits) offer({ ...traitTag(t), count: t.count, trait: true });
   for (const t of vocabulary) offer({ namespace: t.namespace, value: t.value, count: t.count, trait: false });
 
   const typed = text.trim().toLowerCase();

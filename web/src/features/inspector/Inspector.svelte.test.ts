@@ -62,7 +62,8 @@ describe("Inspector — what it shows", () => {
     const offers = [...section("Traits")!.querySelectorAll<HTMLElement>(".offers .chip")];
     expect(offers.map(text)).toEqual(["+ hero-prop"]);
     offers[0].click();
-    expect(onaddtag).toHaveBeenCalledWith("hero-prop");
+    // As its tag, in the trait's own namespace.
+    expect(onaddtag).toHaveBeenCalledWith({ namespace: "free", value: "hero-prop" });
   });
 
   it("lists linked files with where each was found", () => {

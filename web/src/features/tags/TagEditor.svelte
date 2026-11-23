@@ -2,7 +2,7 @@
   import type { TagCount } from "../../api/generated";
   import { Button, Chip, Dialog, IconButton, Input, SectionHeading, Text, TraitChip } from "../../ui";
   import type { AssetSummary, TraitDef } from "../asset/model";
-  import { parseTag, refusal, rowProvenance, suggestions, tagKey, tagRows, type TagName, type TagRow } from "./tags";
+  import { refusal, rowProvenance, suggestions, tagFor, tagKey, tagRows, type TagName, type TagRow } from "./tags";
 
   /**
    * Edit tags… (UI-SPEC §2.4a): the tags one asset — or every asset of a pick set — carries, each
@@ -52,7 +52,7 @@
   /** What every target carries already is not offered again. */
   const carried = $derived(new Set(rows.filter((r) => r.on.length === targets.length).map((r) => r.key)));
   const offers = $derived(suggestions(text, vocabulary, traits, carried));
-  const typed = $derived(parseTag(text));
+  const typed = $derived(tagFor(text, traits));
   /** Why what is typed cannot be written (a namespace the person may not write in), or null. */
   const refused = $derived(typed ? refusal(typed) : null);
   const title = $derived(many ? `Edit tags — ${targets.length} assets` : `Edit tags — ${targets[0]?.name ?? ""}`);
