@@ -134,7 +134,7 @@ confirm its claim against the code (CLAUDE.md rule 9).
 | An Identify tier setting and GPU model sets | P7 API gaps plan |
 | When `rewrite/v2` merges to `main` | — |
 | MCP over HTTP: browser origins; when to claim MCP 2026-07-28 | MCP HTTP plan, *Open questions* |
-| The MCP token kept until regenerated (built) or one per start; a credential store on Linux/macOS; restarting a server that died | MCP settings plan, *Open questions* |
+| MCP HTTP: a credential store on Linux/macOS; restarting a server that died | MCP settings plan, *Open questions* |
 
 **Decided by the owner (2026-11-23):**
 
@@ -156,4 +156,7 @@ confirm its claim against the code (CLAUDE.md rule 9).
   from `api.nuget.org`, pinned by the registry's SHA-512 and each DLL's own digest, then
   extracted by the existing verify-and-install path (P8 plan, Task 4). Cost accepted: a ~121 MB
   download for a ~12 MB DLL.
+- **The MCP token is kept until ↻ Regenerate** (as built). Revisit only if MCP over HTTP ever
+  listens beyond this machine (a home lab or local server), where per-start or shorter-lived
+  tokens would matter more.
 
