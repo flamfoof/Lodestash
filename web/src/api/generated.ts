@@ -680,6 +680,14 @@ export interface DuplicateGroupArgs {
   key: string;
   /** exact | near. */
   kind: string;
+  /**
+   * One member of the group, not its keeper: keep (or un-keep) **just it** beside the keeper —
+   * *Keep both* on the member shown of a group of three or more (UI-SPEC §5). Remembered as
+   * the pair; the group is listed without it, and once no member is left beside the keeper
+   * the group is kept. Without it the whole group is kept (or, restoring, un-kept with every
+   * member kept apart in it).
+   */
+  member_id?: number | null;
 }
 
 /** `duplicate_groups` — the groups whose removal would free the most first. */
@@ -2179,6 +2187,12 @@ export interface SimilarAssets {
    * encoded it), so `assets` is empty for that reason — not because nothing is close.
    */
   embedded: boolean;
+  /**
+   * How close each of `assets` is, in its order: the cosine similarity of the two embeddings
+   * (1 is the same vector) — what the inspector's SIMILAR IN YOUR HOARD draws as a match %.
+   * (Optional in the schema; always sent.)
+   */
+  scores?: number[];
 }
 
 /** `similar_assets` — Find similar: the assets nearest one asset in its own embedding space. */

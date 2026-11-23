@@ -553,6 +553,8 @@ pub struct Built {
     pub loose: Vec<(i64, String, PathBuf)>,
     /// The asset `--missing-file` added, whose file a scan could not find. `None` without it.
     pub missing: Option<MissingFixture>,
+    /// The copies `--duplicates` added ([`COPIES`]' order): `(asset id, name)`. Empty without it.
+    pub copies: Vec<(i64, String)>,
 }
 
 /// `--missing-file`: one asset of [`MOVED_LIBRARY`] whose file is missing where the catalog has
@@ -746,6 +748,160 @@ fn add_loose_files(cat: &mut Catalog, root: &Path) -> Result<Vec<(i64, String, P
     Ok(out)
 }
 
+/// The copies `--duplicates` adds: the prototype's `dupExtras`, each another pack's copy of one
+/// of the 19 — `(name, extension, media type, pack index, the asset it copies, identified,
+/// size in MB, metrics, near)`.
+/// A copy with `near` is the same picture in other bytes (a perceptual hash `near` bits from the
+/// one it copies); without, it is the same bytes (its content hash). With them the review queue
+/// holds the prototype's four groups: Rock_Mossy_03 / Rock_Mossy_L (already a pair), Sword_Iron_02
+/// twice, grass_tile_02 against two copies, rock_pickup_01 twice.
+type Copy = (
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    &'static str,
+    bool,
+    f64,
+    fn() -> AssetMetrics,
+    Option<u8>,
+);
+const COPIES: &[Copy] = &[
+    (
+        "Sword_Iron_02",
+        "fbx",
+        "model_3d",
+        3,
+        "Sword_Iron_02",
+        true,
+        3.2,
+        || tris(2104),
+        None,
+    ),
+    (
+        "Grass_Ground_D",
+        "tga",
+        "image",
+        2,
+        "grass_tile_02",
+        false,
+        1.4,
+        || px(1024),
+        Some(1),
+    ),
+    (
+        "grass_tile_02_old",
+        "png",
+        "image",
+        3,
+        "grass_tile_02",
+        true,
+        0.6,
+        || px(512),
+        Some(2),
+    ),
+    (
+        "rock_pickup_01",
+        "wav",
+        "audio",
+        5,
+        "rock_pickup_01",
+        true,
+        0.2,
+        || secs(1.2),
+        None,
+    ),
+];
+
+/// Add [`COPIES`] to their packs, as extracted files of the workspace like the 19; and give
+/// grass_tile_02 its perceptual hash, so its copies are near it. Their ids, in [`COPIES`]' order.
+fn add_duplicate_copies(
+    cat: &mut Catalog,
+    cfg: &EngineConfig,
+    sources: &[i64],
+    packs: &[i64],
+    ids: &HashMap<String, i64>,
+) -> Result<Vec<i64>, String> {
+    let phash =
+        |bits: u8| -> [u8; 8] { [(1u16 << bits).wrapping_sub(1) as u8, 0, 0, 0, 0, 0, 0, 0] };
+    core(
+        "near hash",
+        cat.set_perceptual_hash(ids["grass_tile_02"], Some(phash(0))),
+    )?;
+    let mut out = Vec::new();
+    for (n, (name, ext, media, pack, of, identified, size, metrics, near)) in
+        COPIES.iter().enumerate()
+    {
+        let (pack_name, lib, _) = PACKS[*pack];
+        let rel = format!("{pack_name}/{name}.{ext}");
+        let file = cfg
+            .workspace_dir
+            .join(pack_name)
+            .join(format!("{name}.{ext}"));
+        if let Some(dir) = file.parent() {
+            io(dir, std::fs::create_dir_all(dir))?;
+        }
+        io(
+            &file,
+            std::fs::write(&file, format!("fixture copy of {of}\n")),
+        )?;
+        let hash = match near {
+            Some(_) => format!("fixture-copy-{name}"),
+            None => format!("fixture-{of}"),
+        };
+        core(
+            "copy crawl",
+            cat.record_crawl(
+                sources[lib],
+                Some(packs[*pack]),
+                &[CrawlRecord {
+                    rel_path: rel.clone(),
+                    name: (*name).into(),
+                    media_type: (*media).into(),
+                    size_bytes: mb(*size),
+                    mtime: 1_700_200_000 + n as i64,
+                    workspace_rel: Some(rel.clone()),
+                    content_hash: Some(hash),
+                }],
+            ),
+        )?;
+        let id = core("copy ids", cat.assets_for_source(sources[lib]))?
+            .into_iter()
+            .find(|a| a.rel_path == rel)
+            .map(|a| a.asset_id)
+            .ok_or_else(|| format!("the copy {name} was not catalogued"))?;
+        core(
+            "copy metrics",
+            cat.set_measured(id, metrics(), &prototype_facts(of)),
+        )?;
+        core("copy tags", cat.set_tags(id, "manual", None, &[]))?;
+        core("copy tags", cat.set_tags(id, "ai", Some("fixture"), &[]))?;
+        core(
+            "copy guid",
+            cat.record_dependencies(id, Some(&guid(&rel)), "uses_texture", &[]),
+        )?;
+        if let Some(bits) = near {
+            core("near hash", cat.set_perceptual_hash(id, Some(phash(*bits))))?;
+        }
+        if *identified {
+            let media_id = core("media type", cat.media_type_id(media))?;
+            core(
+                "copy embedding",
+                cat.upsert_embedding(
+                    id,
+                    "fixture",
+                    if *media == "audio" { "audio" } else { "visual" },
+                    media_id,
+                    Some(sources[lib]),
+                    &[1.0, 0.0, 0.0, 0.0],
+                ),
+            )?;
+        }
+        out.push(id);
+    }
+    Ok(out)
+}
+
 /// The library `--missing-file` adds.
 const MOVED_LIBRARY: &str = "Moved files";
 
@@ -889,6 +1045,22 @@ pub fn build_with_extras(
     root: &Path,
     loose_files: bool,
     missing_file: bool,
+) -> Result<Built, String> {
+    build_all(root, loose_files, missing_file, false)
+}
+
+/// [`build`], and with `duplicates` the copies of [`COPIES`] as well — the prototype's four
+/// duplicate groups.
+pub fn build_with_duplicates(root: &Path) -> Result<Built, String> {
+    build_all(root, false, false, true)
+}
+
+/// Every flag of `fixture-catalog` but `--empty`.
+pub fn build_all(
+    root: &Path,
+    loose_files: bool,
+    missing_file: bool,
+    duplicates: bool,
 ) -> Result<Built, String> {
     let cfg = layout(root);
     if cfg.catalog.exists() {
@@ -1126,6 +1298,14 @@ pub fn build_with_extras(
     } else {
         None
     };
+    let copies = if duplicates {
+        add_duplicate_copies(&mut cat, &cfg, &sources, &packs, &ids)?
+            .into_iter()
+            .zip(COPIES.iter().map(|c| c.0.to_string()))
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     core(
         "stage failure",
@@ -1199,5 +1379,6 @@ pub fn build_with_extras(
         ids,
         loose,
         missing,
+        copies,
     })
 }

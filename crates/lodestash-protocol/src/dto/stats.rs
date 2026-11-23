@@ -25,6 +25,12 @@ pub struct DuplicateGroupArgs {
     /// The members the person was shown. When given, they must be exactly the group's members
     /// now, or the request is `409` — the group changed since it was shown.
     pub asset_ids: Option<Vec<i64>>,
+    /// One member of the group, not its keeper: keep (or un-keep) **just it** beside the keeper —
+    /// *Keep both* on the member shown of a group of three or more (UI-SPEC §5). Remembered as
+    /// the pair; the group is listed without it, and once no member is left beside the keeper
+    /// the group is kept. Without it the whole group is kept (or, restoring, un-kept with every
+    /// member kept apart in it).
+    pub member_id: Option<i64>,
 }
 
 /// One group of duplicates. A review queue — nothing here is ever resolved for the person.

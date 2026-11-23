@@ -227,6 +227,7 @@ fn write_some(engine: &Engine, synth: &synthetic::Synth) -> Vec<i64> {
                         kind: kind.into(),
                         key: g.key.clone(),
                         asset_ids: Some(g.assets.iter().map(|a| a.id).collect()),
+                        member_id: None,
                     },
                     true,
                 )

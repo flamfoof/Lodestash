@@ -35,6 +35,13 @@
 //! missing file is not drawn in the Library, so the 19 are unchanged; the printed JSON carries
 //! `missing: {id, name, library, was, moved_to, edited}`.
 //!
+//! **`--duplicates`** adds the prototype's other packs' copies (`dupExtras`): another
+//! `Sword_Iron_02` and `rock_pickup_01` (the same bytes), and `Grass_Ground_D` and
+//! `grass_tile_02_old` (grass_tile_02's picture in other bytes, by perceptual hash) — so the
+//! duplicate review holds the prototype's four groups, one of three members. They are assets
+//! beyond the 19, so they are opt-in like the loose files; the printed JSON carries
+//! `copies: [{id, name}]`.
+//!
 //! **`--empty`** builds a first run instead: no library, no asset, no project, the first-run
 //! panel left on (UI-SPEC §1), and `<dir>/first-library` holding two files for it to add. The
 //! printed JSON carries `first_library`. It takes no other flag.
@@ -70,26 +77,27 @@ fn env_for(root: &Path) -> serde_json::Value {
     })
 }
 
-const USAGE: &str =
-    "usage: fixture-catalog <empty dir> [--loose-files] [--missing-file] | <empty dir> --empty";
+const USAGE: &str = "usage: fixture-catalog <empty dir> [--loose-files] [--missing-file] [--duplicates] | <empty dir> --empty";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |f: &str| args.iter().any(|a| a == f);
-    let (loose_files, missing_file, empty) = (
+    let (loose_files, missing_file, duplicates, empty) = (
         flag("--loose-files"),
         flag("--missing-file"),
+        flag("--duplicates"),
         flag("--empty"),
     );
     let dirs: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let unknown = args.iter().any(|a| {
-        a.starts_with("--") && !["--loose-files", "--missing-file", "--empty"].contains(&a.as_str())
+        a.starts_with("--")
+            && !["--loose-files", "--missing-file", "--duplicates", "--empty"].contains(&a.as_str())
     });
     let [dir] = dirs[..] else {
         eprintln!("{USAGE}");
         std::process::exit(2);
     };
-    if unknown || (empty && (loose_files || missing_file)) {
+    if unknown || (empty && (loose_files || missing_file || duplicates)) {
         eprintln!("{USAGE}");
         std::process::exit(2);
     }
@@ -111,10 +119,10 @@ fn main() {
         }
         return;
     }
-    match build_with_extras(&root, loose_files, missing_file) {
+    match build_all(&root, loose_files, missing_file, duplicates) {
         Ok(built) => {
             let mut out = serde_json::json!({
-                "assets": built.ids.len() + built.loose.len(),
+                "assets": built.ids.len() + built.loose.len() + built.copies.len(),
                 "env": env_for(&root),
             });
             if loose_files {
@@ -124,6 +132,13 @@ fn main() {
                     .map(|(id, name, path)| {
                         serde_json::json!({ "id": id, "name": name, "path": path.to_string_lossy() })
                     })
+                    .collect();
+            }
+            if duplicates {
+                out["copies"] = built
+                    .copies
+                    .iter()
+                    .map(|(id, name)| serde_json::json!({ "id": id, "name": name }))
                     .collect();
             }
             if let Some(m) = &built.missing {
@@ -663,6 +678,193 @@ mod tests {
         };
         assert_eq!(runs(p.id), 1);
         assert_eq!(runs(p.id + 1000), 0);
+    }
+
+    /// `--duplicates`: the prototype's four groups, one of three members — and *Keep both* on
+    /// one member of it keeps that member apart (the pair), lists the group without it, counts
+    /// the group kept once no member is left beside the keeper, and one restore lists it whole.
+    #[test]
+    fn with_duplicates_the_queue_is_the_prototypes_and_a_member_is_kept_apart() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let built = build_with_duplicates(dir.path()).expect("build");
+        assert_eq!((built.ids.len(), built.copies.len()), (19, 4));
+        let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        let ui = Caller::Ui;
+        let groups = |kind: &str| {
+            engine
+                .duplicate_groups(
+                    &ui,
+                    dto::DuplicatesArgs {
+                        kind: Some(kind.into()),
+                        dismissed: None,
+                    },
+                )
+                .expect("groups")
+                .groups
+        };
+        let names = |g: &dto::DuplicateGroup| -> Vec<String> {
+            g.assets.iter().map(|a| a.name.clone()).collect()
+        };
+        let exact = groups("exact");
+        let keepers: Vec<String> = exact.iter().map(|g| names(g)[0].clone()).collect();
+        assert_eq!(
+            keepers,
+            ["Sword_Iron_02", "Rock_Mossy_03", "rock_pickup_01"]
+        );
+        let near = groups("near");
+        assert_eq!(near.len(), 1);
+        let grass = &near[0];
+        assert_eq!(
+            names(grass)[0],
+            "grass_tile_02",
+            "the keeper is the identified original"
+        );
+        assert_eq!(grass.assets.len(), 3);
+        let counts = || {
+            engine
+                .library_counts(&ui, dto::NoInput {})
+                .expect("counts")
+                .duplicate_groups
+        };
+        assert_eq!(counts(), 3, "the badge counts exact groups");
+
+        // Keep both on the second member: the pair is kept, the group is listed without it.
+        let (first, second) = (grass.assets[1].id, grass.assets[2].id);
+        let keep = |member: Option<i64>, ids: Vec<i64>, on: bool| {
+            let args = dto::DuplicateGroupArgs {
+                kind: "near".into(),
+                key: grass.key.clone(),
+                asset_ids: Some(ids),
+                member_id: member,
+            };
+            if on {
+                engine.dismiss_duplicate_group(&ui, args)
+            } else {
+                engine.restore_duplicate_group(&ui, args)
+            }
+        };
+        let all: Vec<i64> = grass.assets.iter().map(|a| a.id).collect();
+        let done = keep(Some(first), all.clone(), true).expect("keep one member");
+        assert_eq!(done.changed, 1);
+        let listed = groups("near");
+        assert_eq!(listed.len(), 1);
+        let ids: Vec<i64> = listed[0].assets.iter().map(|a| a.id).collect();
+        assert_eq!(ids, [all[0], second], "listed without the member kept");
+        assert!(!listed[0].dismissed);
+        // The group as shown before the decision is not the group now: the members named are checked.
+        assert_eq!(
+            keep(Some(second), all.clone(), true)
+                .expect_err("stale")
+                .code,
+            lodestash_protocol::codes::CONFLICT
+        );
+        assert_eq!(
+            keep(Some(all[0]), ids.clone(), true)
+                .expect_err("the keeper")
+                .code,
+            "invalid_argument"
+        );
+        // Undo brings the member back.
+        engine
+            .undo(
+                &ui,
+                dto::OpArgs {
+                    op_id: done.op_id.expect("undoable"),
+                },
+            )
+            .expect("undo");
+        assert_eq!(groups("near")[0].assets.len(), 3);
+        engine
+            .redo(
+                &ui,
+                dto::OpArgs {
+                    op_id: done.op_id.expect("undoable"),
+                },
+            )
+            .expect("redo");
+        // The last member kept: no member is left beside the keeper — the group is kept.
+        keep(Some(second), ids, true).expect("keep the last");
+        assert!(
+            groups("near").is_empty(),
+            "every member kept: the group is reviewed"
+        );
+        let kept = engine
+            .duplicate_groups(
+                &ui,
+                dto::DuplicatesArgs {
+                    kind: Some("near".into()),
+                    dismissed: Some("only".into()),
+                },
+            )
+            .expect("kept")
+            .groups;
+        assert_eq!(
+            (kept.len(), kept[0].assets.len()),
+            (1, 3),
+            "a kept group is answered whole"
+        );
+        // One restore lists it whole again, and is one Undo.
+        let back = keep(None, all.clone(), false).expect("restore");
+        assert_eq!(back.changed, 2, "both pairs");
+        assert_eq!(groups("near")[0].assets.len(), 3);
+
+        // An exact pair: Keep both on its member is Keep both on the group.
+        let sword = &exact[0];
+        let sword_ids: Vec<i64> = sword.assets.iter().map(|a| a.id).collect();
+        engine
+            .dismiss_duplicate_group(
+                &ui,
+                dto::DuplicateGroupArgs {
+                    kind: "exact".into(),
+                    key: sword.key.clone(),
+                    asset_ids: Some(sword_ids.clone()),
+                    member_id: Some(sword_ids[1]),
+                },
+            )
+            .expect("keep both");
+        assert_eq!(counts(), 2, "the badge follows");
+        assert_eq!(groups("exact").len(), 2);
+    }
+
+    /// `similar_assets` answers a score per neighbour, in their order — the inspector's match % —
+    /// and none for an asset with no embedding.
+    #[test]
+    fn similar_assets_carries_a_score_per_neighbour() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let built = build(dir.path()).expect("build");
+        let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        let similar = |name: &str| {
+            engine
+                .similar_assets(
+                    &Caller::Ui,
+                    dto::SimilarAssetsArgs {
+                        id: built.ids[name],
+                        limit: Some(3),
+                    },
+                )
+                .expect("similar")
+        };
+        let beaver = similar("Beaver_LowPoly");
+        assert!(beaver.embedded);
+        assert_eq!(beaver.assets.len(), 3);
+        assert_eq!(beaver.scores.len(), beaver.assets.len());
+        // The fixture's stand-in vectors are one vector: every neighbour is as close as can be.
+        assert!(
+            beaver.scores.iter().all(|s| (*s - 1.0).abs() < 1e-4),
+            "{:?}",
+            beaver.scores
+        );
+        let unencoded = similar(FAILED);
+        assert!(!unencoded.embedded);
+        assert!(unencoded.scores.is_empty());
     }
 
     /// It never writes into a folder that already has a catalog.
