@@ -768,7 +768,7 @@ tracking; these cards track phases).
 
 ## In Review
 
-- [ ] **V2-ST** The Tags / AI search toggle stays, with escalation — owner decision 2026-11-23,
+- [x] **V2-ST** *(merged into `rewrite/v2`; checked 2026-11-23)* The Tags / AI search toggle stays, with escalation — owner decision 2026-11-23,
   [ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md) (supersedes ADR-0007)
   *(2026-11-23, branch `v2/search-toggle`, web only; awaiting merge)*. An empty Tags result offers
   `✦ Ask AI for »query«` as its empty state's first action, and Enter there does the same; switching
@@ -781,7 +781,7 @@ tracking; these cards track phases).
   DESIGN-GUIDELINES §7, IDENTIFICATION-AND-SEARCH §5 and a `DEVIATIONS.md` row follow it. Not
   built: the AI result header, `✦ NN%` badges and the sort disabled while AI ranks (no score on the
   wire), and remembering the last mode.
-- [ ] **V2-P7-PP** Pack previews — a model entry drawn from the archive, and each pack entry's
+- [x] **V2-P7-PP** *(merged into `rewrite/v2`; checked 2026-11-23)* Pack previews — a model entry drawn from the archive, and each pack entry's
   colour space *(2026-11-23, branch `v2/p7-pack-previews`,
   [plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md); awaiting merge)*.
   `package_entry_preview` draws an FBX / OBJ / GLB entry before extraction
@@ -794,7 +794,7 @@ tracking; these cards track phases).
   checks each payload's tar header (`header_confirms`), a Sync clears gone locators
   (`clear_entry_locators`), minting is guarded per entry, a cancelled walk is never cached, the
   pack browser's archive reads take a heavy-work slot, `referenced_guids` dedupes with a set.
-- [ ] **V2-R5** Review fixes 1 — six findings of an independent review of `rewrite/v2`, each with
+- [x] **V2-R5** *(merged into `rewrite/v2`; checked 2026-11-23)* Review fixes 1 — six findings of an independent review of `rewrite/v2`, each with
   a test that failed first *(2026-11-22, branch `v2/review-fixes-1`,
   [plan](superpowers/plans/2026-11-23-v2-review-fixes-1.md); awaiting merge)*. A panic inside a
   consistent read no longer leaves the reader's transaction open (`ReadTxn`), and a duplicate group
@@ -804,7 +804,7 @@ tracking; these cards track phases).
   with `add_rule`'s own function (`exact_tag_pattern_in`, `DATA_STEPS`); a regenerate the
   credential store refuses still clears the revoked token; an agent gets `not_found` for a
   Removed asset's bytes (`byte_row`). Gates: see the plan.
-- [ ] **V2-R1** Data-integrity and concurrency review of engine / core / ingest — 13 findings,
+- [x] **V2-R1** *(merged into `rewrite/v2`; checked 2026-11-23)* Data-integrity and concurrency review of engine / core / ingest — 13 findings,
   branch `fix/integrity-review` off `rewrite/v2`, each fix with a test that failed before it
   *(2026-11-17/18; awaiting merge)*. Destructive paths fail closed (workspace reclaim on the
   writer as `Op::ReclaimWorkspace`, import undo fenced by `is_plain_relative_path`, export undo,
@@ -816,7 +816,7 @@ tracking; these cards track phases).
   the Trash view can restore a row whose file was deleted from disk. (The other three residuals
   reported here — the shared workspace, the export sandbox's roots, delete-from-disk trusting
   its caller's path — are V2-R4.)
-- [ ] **V2-R4** Residuals the integrity review left open — five items, each with a test that
+- [x] **V2-R4** *(merged into `rewrite/v2`; checked 2026-11-23)* Residuals the integrity review left open — five items, each with a test that
   failed first *(2026-11-18; v2 plan Task R.4; awaiting merge)*. A catalog that is not the
   default one extracts into its own workspace beside itself, so its Reclaim cannot delete
   another catalog's files (`workspace_for`, `EngineConfig::for_catalog`); an export refuses when
@@ -826,7 +826,7 @@ tracking; these cards track phases).
   `Catalog::file_location`, `WriteError::Conflict`); the REST plane answers a catalog error by
   its kind — an ack with a path outside the project is `422 invalid`, not 500 (`db_err`); the old
   shell shows `config_unreadable`.
-- [ ] **V2-R3** Identity follows content
+- [x] **V2-R3** *(merged into `rewrite/v2`; checked 2026-11-23)* Identity follows content
   ([ADR-0025](decisions/ADR-0025-identity-follows-content.md), `DATA-MODEL.md` §6.1) — a scan
   matches each file to the row it *is* before recording the crawl *(2026-11-18; v2 plan Task
   R.3; awaiting merge)*. A swap, a rotation and a rename onto a held path move every row with its

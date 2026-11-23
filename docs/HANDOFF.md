@@ -1,7 +1,6 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-23**, on `v2/p7-pack-previews` (off `rewrite/v2` 82e71a7, merged with
-> dd91ebb). The state
+> Last updated: **2026-11-23**, on `rewrite/v2` (4eca334). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -85,7 +84,7 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 - **P7:** Onboarding (UI-SPEC §1); the Library's Folders view, list virtualisation, the 3D orbit
   viewport, relink, similar and compare; the collection picker and tag editor (`gaps.ts`); UI-SPEC
-  §5's Duplicates queue (a design to draw in the prototype first). The Connect wizard and RECENT
+  §5's Duplicates queue (a design to draw in the prototype first); v1's Ctrl-K command palette and drag-in import (`Palette.svelte`, `DropZone.svelte` on `main`), found missing by the merge-readiness review 2026-11-23. The Connect wizard and RECENT
   EXPORTS are built ([Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md), on
   [P7 API gaps 2](superpowers/plans/2026-11-21-v2-p7-api-gaps-2.md)); the pack browser's folders,
   paging, type marks and picture preview, the typed sync result and Stats' Tag Graph are
