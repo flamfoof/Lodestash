@@ -235,6 +235,75 @@ pub struct QueryAssetsArgs {
     pub limit: Option<usize>,
     /// `next_cursor` from the previous page of the same query.
     pub cursor: Option<String>,
+    /// The Folders view: only assets in this folder of the one library `library_ids` names — a
+    /// `library_folders` path, `""` for the library's top. Refused without exactly one library.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// With `folder`: every asset at any depth under it, not only those directly in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtree: Option<bool>,
+}
+
+/// `library_folders` — one level of the Folders view's tree, counted under the Library's facets
+/// (the same names and values as `query_assets`; no sort and no cursor).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryFoldersArgs {
+    /// The library to look inside; absent: the libraries themselves.
+    pub library_id: Option<i64>,
+    /// A folder of that library, `/`-separated, as a `FolderNode.path`; absent or `""`: its top.
+    pub path: Option<String>,
+    /// Folders per answer (default 200, maximum 1000).
+    pub limit: Option<usize>,
+    /// Skip this many of the level's folders (`next_offset` of the previous answer).
+    pub offset: Option<usize>,
+    pub text: Option<String>,
+    pub mode: Option<String>,
+    pub media_types: Option<Vec<String>>,
+    pub statuses: Option<Vec<String>>,
+    pub package_id: Option<i64>,
+    pub collection_id: Option<i64>,
+    pub tags: Option<Vec<String>>,
+    pub tri_buckets: Option<Vec<String>>,
+    pub sizes: Option<Vec<String>>,
+    pub favorites: Option<bool>,
+    pub failed: Option<bool>,
+}
+
+/// One folder of the Folders view's tree — or, at the top, one library.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FolderNode {
+    pub library_id: i64,
+    /// Its path in the library (`""`: the library itself) — what `library_folders` and
+    /// `query_assets`' `folder` take.
+    pub path: String,
+    /// Its last segment; the library's name for a library.
+    pub name: String,
+    /// Matching assets directly in it.
+    pub direct: usize,
+    /// Matching assets at or under it.
+    pub recursive: usize,
+    /// A folder under it holds a matching asset (the tree draws a chevron).
+    pub has_children: bool,
+}
+
+/// One level of `library_folders`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LibraryFolders {
+    /// The library looked inside; `null` at the top.
+    pub library_id: Option<i64>,
+    /// The folder looked inside, as it was understood.
+    pub path: String,
+    /// Matching assets directly in it — none at the top, where every asset is in a library.
+    pub direct: usize,
+    /// Matching assets at or under it.
+    pub recursive: usize,
+    /// This answer's folders, in name order — at the top, every library holding a match, in id
+    /// order.
+    pub folders: Vec<FolderNode>,
+    /// The level's folders in all.
+    pub total: usize,
+    /// The `offset` of the rest of the level; `null` when this answer ends it.
+    pub next_offset: Option<usize>,
 }
 
 /// One page of `query_assets`.

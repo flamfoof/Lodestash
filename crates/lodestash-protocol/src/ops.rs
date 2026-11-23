@@ -49,6 +49,7 @@ macro_rules! json_answers {
 
 json_answers!(
     AssetPage,
+    LibraryFolders,
     LibraryCounts,
     AssetDetail,
     StagingTray,
@@ -361,6 +362,9 @@ operations! {
     query_assets: GET "/v1/library/assets" (QueryAssetsArgs) -> AssetPage, Ui, Read,
         "The Library grid: the live library (or the Trash) filtered, sorted and paged by cursor, \
          with the total.";
+    library_folders: GET "/v1/library/folders" (LibraryFoldersArgs) -> LibraryFolders, Ui, Read,
+        "One level of the Folders view: the libraries, or the folders of one library's folder, \
+         each counted under the Library's filters, a page at a time.";
     library_counts: GET "/v1/library/counts" (NoInput) -> LibraryCounts, Ui, Read,
         "The status, library and type facets and the nav badges.";
     asset_detail: GET "/v1/assets/{id}/detail" (AssetArgs) -> AssetDetail, Ui, Read,

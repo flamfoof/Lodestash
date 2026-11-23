@@ -68,13 +68,23 @@ pub struct ProjectArgs {
 // ---------------------------------------------------------------------------------------------
 // View preferences
 
-/// How the Library's result is laid out.
+/// How the Library's result is laid out — the view toggle's three stops: a grid of cards, a list
+/// of rows, or the Folders view (the libraries' folder tree beside the chosen folder's assets).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum UiLayout {
     #[default]
     Grid,
     List,
+    Folders,
+}
+
+/// Where the Folders view is: a library and a folder in it, or the top (`library_id` `null`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UiFolder {
+    pub library_id: Option<i64>,
+    /// `/`-separated, as `library_folders` answers it; `""` for the library's top.
+    pub path: String,
 }
 
 /// The grid's card size: the stops of the zoom control.
@@ -128,6 +138,9 @@ pub struct UiPrefs {
     /// existed still fits; always sent.)
     #[serde(default = "page_size_default")]
     pub page_size: u32,
+    /// The Folders view's place. (Optional in the schema, like `page_size`; always sent.)
+    #[serde(default)]
+    pub folder: UiFolder,
 }
 
 impl Default for UiPrefs {
@@ -138,6 +151,7 @@ impl Default for UiPrefs {
             grid_size: UiGridSize::default(),
             sort: UiSort::default(),
             page_size: PAGE_SIZE_DEFAULT,
+            folder: UiFolder::default(),
         }
     }
 }
@@ -154,6 +168,8 @@ pub struct UiPrefsPatch {
     pub sort: Option<UiSort>,
     /// Assets per page; stored within 1–500 whatever is sent.
     pub page_size: Option<u32>,
+    /// The Folders view's place; `{library_id: null, path: ""}` is the top.
+    pub folder: Option<UiFolder>,
 }
 
 // ---------------------------------------------------------------------------------------------

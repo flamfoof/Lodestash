@@ -44,6 +44,8 @@ mod tests_connect;
 #[cfg(test)]
 mod tests_entries;
 #[cfg(test)]
+mod tests_folders;
+#[cfg(test)]
 mod tests_pack_import;
 #[cfg(test)]
 mod tests_pack_previews;
@@ -773,6 +775,14 @@ impl Operations for Engine {
 
     fn query_assets(&self, _: &Caller, input: QueryAssetsArgs) -> Result<AssetPage, ApiError> {
         self.library_query(input)
+    }
+
+    fn library_folders(
+        &self,
+        _: &Caller,
+        input: LibraryFoldersArgs,
+    ) -> Result<LibraryFolders, ApiError> {
+        self.folder_level(input)
     }
 
     fn library_counts(&self, _: &Caller, _: NoInput) -> Result<LibraryCounts, ApiError> {

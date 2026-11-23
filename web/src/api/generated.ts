@@ -738,6 +738,24 @@ export interface FileOutcome {
   result: string;
 }
 
+/** One folder of the Folders view's tree — or, at the top, one library. */
+export interface FolderNode {
+  /** Matching assets directly in it. */
+  direct: number;
+  /** A folder under it holds a matching asset (the tree draws a chevron). */
+  has_children: boolean;
+  library_id: number;
+  /** Its last segment; the library's name for a library. */
+  name: string;
+  /**
+   * Its path in the library (`""`: the library itself) — what `library_folders` and
+   * `query_assets`' `folder` take.
+   */
+  path: string;
+  /** Matching assets at or under it. */
+  recursive: number;
+}
+
 /** `get_assets` (ENGINE-API §8.1). Read-only, though it travels as a POST body. */
 export interface GetAssetsArgs {
   /** 1 to 100 distinct asset ids. */
@@ -1086,6 +1104,53 @@ export interface LibraryCounts {
   /** Removed assets (the Trash screen). */
   trashed: number;
   unidentified: number;
+}
+
+/** One level of `library_folders`. */
+export interface LibraryFolders {
+  /** Matching assets directly in it — none at the top, where every asset is in a library. */
+  direct: number;
+  /**
+   * This answer's folders, in name order — at the top, every library holding a match, in id
+   * order.
+   */
+  folders: FolderNode[];
+  /** The library looked inside; `null` at the top. */
+  library_id?: number | null;
+  /** The `offset` of the rest of the level; `null` when this answer ends it. */
+  next_offset?: number | null;
+  /** The folder looked inside, as it was understood. */
+  path: string;
+  /** Matching assets at or under it. */
+  recursive: number;
+  /** The level's folders in all. */
+  total: number;
+}
+
+/**
+ * `library_folders` — one level of the Folders view's tree, counted under the Library's facets
+ * (the same names and values as `query_assets`; no sort and no cursor).
+ */
+export interface LibraryFoldersArgs {
+  collection_id?: number | null;
+  failed?: boolean | null;
+  favorites?: boolean | null;
+  /** The library to look inside; absent: the libraries themselves. */
+  library_id?: number | null;
+  /** Folders per answer (default 200, maximum 1000). */
+  limit?: number | null;
+  media_types?: string[] | null;
+  mode?: string | null;
+  /** Skip this many of the level's folders (`next_offset` of the previous answer). */
+  offset?: number | null;
+  package_id?: number | null;
+  /** A folder of that library, `/`-separated, as a `FolderNode.path`; absent or `""`: its top. */
+  path?: string | null;
+  sizes?: string[] | null;
+  statuses?: string[] | null;
+  tags?: string[] | null;
+  text?: string | null;
+  tri_buckets?: string[] | null;
 }
 
 /** The library (source) an asset came from. */
@@ -1681,6 +1746,11 @@ export interface QueryAssetsArgs {
   failed?: boolean | null;
   /** Favourites only. */
   favorites?: boolean | null;
+  /**
+   * The Folders view: only assets in this folder of the one library `library_ids` names — a
+   * `library_folders` path, `""` for the library's top. Refused without exactly one library.
+   */
+  folder?: string | null;
   /** Only these libraries (`library_counts` ids). */
   library_ids?: number[] | null;
   /** Page size (default 100, maximum 500). */
@@ -1696,6 +1766,8 @@ export interface QueryAssetsArgs {
   sort?: string | null;
   /** Only these statuses: unidentified | identified | confirmed (or the lifecycle codes). */
   statuses?: string[] | null;
+  /** With `folder`: every asset at any depth under it, not only those directly in it. */
+  subtree?: boolean | null;
   /** Assets carrying any one of these tag values (UI-SPEC §2.3: chips within a group widen). */
   tags?: string[] | null;
   /** Words to match (name, tags, description). */
@@ -2305,17 +2377,29 @@ export interface TypeStat {
   triangles: number;
 }
 
+/** Where the Folders view is: a library and a folder in it, or the top (`library_id` `null`). */
+export interface UiFolder {
+  library_id?: number | null;
+  /** `/`-separated, as `library_folders` answers it; `""` for the library's top. */
+  path: string;
+}
+
 /** The grid's card size: the stops of the zoom control. */
 export type UiGridSize = "compact" | "cozy" | "large";
 
-/** How the Library's result is laid out. */
-export type UiLayout = "grid" | "list";
+/**
+ * How the Library's result is laid out — the view toggle's three stops: a grid of cards, a list
+ * of rows, or the Folders view (the libraries' folder tree beside the chosen folder's assets).
+ */
+export type UiLayout = "grid" | "list" | "folders";
 
 /**
  * The window's view preferences, kept by the engine: the window's origin has a new port on
  * every launch, and browser storage is per origin.
  */
 export interface UiPrefs {
+  /** The Folders view's place. (Optional in the schema, like `page_size`; always sent.) */
+  folder?: UiFolder;
   grid_size: UiGridSize;
   /** The inspector's width in CSS pixels, 260–520. */
   inspector_width: number;
@@ -2334,6 +2418,8 @@ export interface UiPrefs {
  * value: a write never resets what it does not name. A field this type does not have is refused.
  */
 export interface UiPrefsPatch {
+  /** The Folders view's place; `{library_id: null, path: ""}` is the top. */
+  folder?: UiFolder | null;
   grid_size?: UiGridSize | null;
   /** CSS pixels; stored within 260–520 whatever is sent. */
   inspector_width?: number | null;
@@ -2513,6 +2599,8 @@ export interface Operations {
   dismiss_config_recovered: { input: NoInput; output: StatusReport };
   /** The Library grid: the live library (or the Trash) filtered, sorted and paged by cursor, with the total. */
   query_assets: { input: QueryAssetsArgs; output: AssetPage };
+  /** One level of the Folders view: the libraries, or the folders of one library's folder, each counted under the Library's filters, a page at a time. */
+  library_folders: { input: LibraryFoldersArgs; output: LibraryFolders };
   /** The status, library and type facets and the nav badges. */
   library_counts: { input: NoInput; output: LibraryCounts };
   /** Everything the inspector shows for one asset: links, collections, licence, library. */
@@ -2799,6 +2887,7 @@ export const OPERATIONS = {
   asset_slot_texture: { method: "GET", path: "/v1/assets/{id}/slottex/{slot}", audience: "engine", effect: "read", bytes: true },
   dismiss_config_recovered: { method: "POST", path: "/v1/status/dismiss-config-recovered", audience: "ui", effect: "write", bytes: false },
   query_assets: { method: "GET", path: "/v1/library/assets", audience: "ui", effect: "read", bytes: false },
+  library_folders: { method: "GET", path: "/v1/library/folders", audience: "ui", effect: "read", bytes: false },
   library_counts: { method: "GET", path: "/v1/library/counts", audience: "ui", effect: "read", bytes: false },
   asset_detail: { method: "GET", path: "/v1/assets/{id}/detail", audience: "ui", effect: "read", bytes: false },
   staging_tray: { method: "GET", path: "/v1/stage/tray", audience: "ui", effect: "read", bytes: false },

@@ -179,6 +179,8 @@ fn random_args(rng: &mut Rng, synth: &synthetic::Synth) -> QueryAssetsArgs {
         sort: rng.pct(80).then(|| rng.pick(&sorts).clone()),
         limit: Some(1 + rng.below(40) as usize),
         cursor: None,
+        folder: None,
+        subtree: None,
     }
 }
 

@@ -72,6 +72,71 @@ pub struct ListingFilter {
     pub tri_ranges: Vec<(i64, Option<i64>)>,
     /// A search: rows whose stored name key contains `needle`, or whose id is in `hits`.
     pub text: Option<TextMatch>,
+    /// A folder of the library: rows whose browse path ([`BROWSE_PATH`]) lies in it, or at any
+    /// depth under it. Meaningful with one library in `source_ids`; the Folders view asks so.
+    pub folder: Option<FolderScope>,
+}
+
+/// One folder of a library as the Folders view browses it (UI-SPEC §2, DESIGN-GUIDELINES §7
+/// "Browse views"): a `/`-separated browse path, `""` for the library's top.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderScope {
+    pub path: String,
+    /// Everything at any depth under `path`; otherwise only what lies directly in it.
+    pub subtree: bool,
+}
+
+/// Where a library row is in its library's folders: a loose file's path in its library; an
+/// in-pack or extracted asset's path in its pack under a first segment that is the pack's name —
+/// every `.unitypackage` lays its contents out under `Assets/…`, so the stored path alone would
+/// merge every pack of a library into one `Assets` folder (DESIGN-GUIDELINES §7). Paths are stored
+/// `/`-separated (`scan.rs`).
+pub const BROWSE_PATH: &str =
+    "(CASE WHEN p.id IS NOT NULL THEN p.name || '/' || af.rel_path ELSE af.rel_path END)";
+
+/// One folder of a level, counted ([`Catalog::library_folder_level`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderCount {
+    /// Its last segment: the folder is `<parent>/<name>`.
+    pub name: String,
+    /// Rows directly in it.
+    pub direct: usize,
+    /// Rows at or under it.
+    pub recursive: usize,
+    /// Some row lies in a folder under it (the tree draws a chevron).
+    pub has_children: bool,
+}
+
+/// One level of a library's folders ([`Catalog::library_folder_level`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderLevel {
+    /// Rows directly in the folder asked about.
+    pub direct: usize,
+    /// Rows at or under it.
+    pub recursive: usize,
+    /// Its folders, every one, in name order (Unicode-lowercased, then as written).
+    pub folders: Vec<FolderCount>,
+}
+
+/// One library at the Folders view's top ([`Catalog::library_folder_roots`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderRoot {
+    pub source_id: i64,
+    /// Rows at its top, in no folder.
+    pub direct: usize,
+    pub recursive: usize,
+    pub has_children: bool,
+}
+
+/// `path` as a browse path's prefix: `"a/b"` → `"a/b/"`, and its length in characters (SQLite's
+/// `substr` counts characters). `None` for the library's top.
+fn folder_prefix(path: &str) -> Option<(String, i64)> {
+    if path.is_empty() {
+        return None;
+    }
+    let prefix = format!("{path}/");
+    let chars = prefix.chars().count() as i64;
+    Some((prefix, chars))
 }
 
 /// The SQL half of a Library search ([`ListingFilter::text`]).
@@ -328,6 +393,20 @@ impl Catalog {
             }
             sql.push(')');
         }
+        if let Some(folder) = &f.folder {
+            match folder_prefix(&folder.path) {
+                None if folder.subtree => {}
+                None => sql.push_str(&format!(" AND instr({BROWSE_PATH}, '/') = 0")),
+                Some((prefix, chars)) => {
+                    sql.push_str(&format!(" AND substr({BROWSE_PATH}, 1, ?) = ?"));
+                    params.extend([SqlValue::from(chars), SqlValue::from(prefix)]);
+                    if !folder.subtree {
+                        sql.push_str(&format!(" AND instr(substr({BROWSE_PATH}, ?), '/') = 0"));
+                        params.push(SqlValue::from(chars + 1));
+                    }
+                }
+            }
+        }
         (sql, params)
     }
 
@@ -450,6 +529,107 @@ impl Catalog {
             })
             .map(|n| n.max(0) as usize)
             .map_err(|e| CoreError::Catalog(format!("listing count: {e}")))
+    }
+
+    /// One level of a library's folders under `parent` (`""`: the library's top), counted under
+    /// `f` (whose own `folder` is ignored): how many rows `f` keeps directly in `parent` and at
+    /// or under it, and each folder in it with its `direct (recursive)` counts and whether a
+    /// folder nests under it.
+    ///
+    /// One grouped scan of the rows under `parent` — what a level costs is its subtree's rows,
+    /// read once, and the answer is one row per folder of the level, never per asset. Every
+    /// folder is answered; the caller pages them.
+    pub fn library_folder_level(&self, f: &ListingFilter, parent: &str) -> Result<FolderLevel> {
+        let scoped = ListingFilter {
+            folder: Some(FolderScope {
+                path: parent.to_string(),
+                subtree: true,
+            }),
+            ..f.clone()
+        };
+        let (filter, mut params) = Self::listing_where(&scoped);
+        let start = folder_prefix(parent).map_or(1, |(_, chars)| chars + 1);
+        // `rest` is the path below `parent`; `k` where its first segment ends (0: a file in
+        // `parent` itself). A folder's own rows are those whose `rest` has one more `/`.
+        let sql = format!(
+            "SELECT name, SUM(here), COUNT(*), MAX(deeper) FROM (
+               SELECT CASE WHEN k = 0 THEN NULL ELSE substr(rest, 1, k - 1) END AS name,
+                      CASE WHEN k = 0 THEN 1 ELSE instr(substr(rest, k + 1), '/') = 0 END AS here,
+                      CASE WHEN k = 0 THEN 0 ELSE instr(substr(rest, k + 1), '/') > 0 END AS deeper
+                 FROM (SELECT rest, instr(rest, '/') AS k
+                         FROM (SELECT substr({BROWSE_PATH}, ?) AS rest
+                                 FROM {ROWS} WHERE {IN_LIBRARY}{filter})))
+             GROUP BY name"
+        );
+        params.insert(0, SqlValue::from(start));
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("folder level prep: {e}")))?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, i64>(3)?,
+                ))
+            })
+            .map_err(|e| CoreError::Catalog(format!("folder level query: {e}")))?;
+        let mut level = FolderLevel::default();
+        for row in rows {
+            let (name, here, all, deeper) =
+                row.map_err(|e| CoreError::Catalog(format!("folder level row: {e}")))?;
+            let all = all.max(0) as usize;
+            level.recursive += all;
+            match name {
+                None => level.direct = all,
+                Some(name) => level.folders.push(FolderCount {
+                    name,
+                    direct: here.max(0) as usize,
+                    recursive: all,
+                    has_children: deeper > 0,
+                }),
+            }
+        }
+        level
+            .folders
+            .sort_by_cached_key(|c| (c.name.to_lowercase(), c.name.clone()));
+        Ok(level)
+    }
+
+    /// The Folders view's top: each library `f` keeps rows of (its `source_ids` and `folder` are
+    /// ignored), with how many it keeps at the library's top and in all, and whether any of them
+    /// lies in a folder. A library `f` keeps nothing of is absent. One grouped scan.
+    pub fn library_folder_roots(&self, f: &ListingFilter) -> Result<Vec<FolderRoot>> {
+        let every = ListingFilter {
+            source_ids: Vec::new(),
+            folder: None,
+            ..f.clone()
+        };
+        let (filter, params) = Self::listing_where(&every);
+        let sql = format!(
+            "SELECT a.source_id, SUM(instr({BROWSE_PATH}, '/') = 0), COUNT(*),
+                    MAX(instr({BROWSE_PATH}, '/') > 0)
+               FROM {ROWS} WHERE {IN_LIBRARY}{filter}
+              GROUP BY a.source_id ORDER BY a.source_id"
+        );
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("folder roots prep: {e}")))?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                Ok(FolderRoot {
+                    source_id: r.get(0)?,
+                    direct: r.get::<_, i64>(1)?.max(0) as usize,
+                    recursive: r.get::<_, i64>(2)?.max(0) as usize,
+                    has_children: r.get::<_, i64>(3)? > 0,
+                })
+            })
+            .map_err(|e| CoreError::Catalog(format!("folder roots query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("folder roots row: {e}")))
     }
 
     /// Does every library row carry its stored name key (M41)? Not while the idle lane's backfill
