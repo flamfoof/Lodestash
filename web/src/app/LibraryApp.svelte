@@ -15,6 +15,7 @@
   import { NO_FILTERS, type LibraryFilters } from "../features/filters/filters";
   import { aiUnavailable, askAi, entered, NO_SEARCH, queryOf, searchFor, searchView, switched, typed, type SearchState } from "../features/library/search";
   import Inspector from "../features/inspector/Inspector.svelte";
+  import { engineMeshes } from "../features/viewer3d/source";
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
   import StagingTray from "../features/staging/StagingTray.svelte";
@@ -57,6 +58,8 @@
   // svelte-ignore state_referenced_locally
   const { client, cache, mutations, toasts, prefs } = services;
   const reads = libraryResources(client);
+  /** Quick Look's orbit viewport reads a model's mesh and slot textures from the engine. */
+  const meshes = engineMeshes(client);
   const writes = libraryMutations(client);
   const jobs = frameMutations(client);
   // The view preferences are the engine's to keep: read once, then local state leads.
@@ -674,6 +677,7 @@
       {quickLook}
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
+      {meshes}
       pager={{ page: at.index + 1, pages: paged.pages, more: paged.more, perPage, busy: page.data === undefined }}
       loading={result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : null}
@@ -709,6 +713,7 @@
       {quickLook}
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
+      {meshes}
       pager={{ page: at.index + 1, pages: paged.pages, more: paged.more, perPage, busy: page.data === undefined }}
       loading={result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : identify.failure}
@@ -752,6 +757,7 @@
       {quickLook}
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
+      {meshes}
       pager={{ page: at.index + 1, pages: paged.pages, more: paged.more, perPage, busy: base !== null && page.data === undefined }}
       loading={base !== null && result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : null}

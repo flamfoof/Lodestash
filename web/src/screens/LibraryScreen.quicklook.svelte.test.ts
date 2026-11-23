@@ -254,12 +254,13 @@ describe("Quick Look — keys", () => {
 });
 
 describe("Quick Look — what it shows", () => {
-  it("a model: its pre-render and the caption that says what will replace it", () => {
+  it("a model with nowhere to read its mesh: its pre-render, captioned as one (the orbit viewport: LibraryScreen.orbit)", () => {
     render();
     quickLook(1);
     const stage = dialog()!.querySelector('[data-media="model_3d"]')!;
     expect(stage.querySelector("img")).not.toBeNull();
-    expect(stage.textContent).toContain("low-res pre-render · orbit viewport in app");
+    expect(stage.querySelector("canvas")).toBeNull();
+    expect(stage.textContent?.trim()).toBe("low-res pre-render");
     expect(dialog()!.textContent).toContain("Model — low-res pre-render");
     expect(dialog()!.querySelector('input[type="range"]')).toBeNull();
   });
