@@ -11,22 +11,75 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha512};
 
 use crate::jobs::JobProgress;
 
 /// One downloadable file, **pinned** (review B14): where it is — at an address that cannot come
-/// to name other bytes — how long it is, and the SHA-256 it must have. A file that is not these
+/// to name other bytes — how long it is, and the digest it must have. A file that is not these
 /// bytes is never installed.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pin<'a> {
-    /// An immutable address: a Hugging Face *revision* (a commit), never `main`.
+    /// An immutable address: a Hugging Face *revision* (a commit), never `main`; a NuGet package
+    /// *version*, whose bytes the registry never lets be replaced.
     pub url: &'a str,
     /// The name it is installed under.
     pub dest: &'a str,
     pub size: u64,
+    pub hash: Hash<'a>,
+}
+
+/// The digest a pinned file must have, in the algorithm its publisher states it in — Hugging
+/// Face's LFS object ids are SHA-256, NuGet's package hash is SHA-512. Lowercase hex.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Hash<'a> {
+    Sha256(&'a str),
+    Sha512(&'a str),
+}
+
+impl Hash<'_> {
+    fn hex(&self) -> &str {
+        match self {
+            Hash::Sha256(hex) | Hash::Sha512(hex) => hex,
+        }
+    }
+
+    fn algorithm(&self) -> &'static str {
+        match self {
+            Hash::Sha256(_) => "sha256",
+            Hash::Sha512(_) => "sha512",
+        }
+    }
+
+    fn hashing(&self) -> Hashing {
+        match self {
+            Hash::Sha256(_) => Hashing::Sha256(Sha256::new()),
+            Hash::Sha512(_) => Hashing::Sha512(Sha512::new()),
+        }
+    }
+}
+
+/// A digest being computed in a [`Hash`]'s algorithm.
+enum Hashing {
+    Sha256(Sha256),
+    Sha512(Sha512),
+}
+
+impl Hashing {
+    fn update(&mut self, bytes: &[u8]) {
+        match self {
+            Hashing::Sha256(h) => h.update(bytes),
+            Hashing::Sha512(h) => h.update(bytes),
+        }
+    }
+
     /// Lowercase hex.
-    pub sha256: &'a str,
+    fn finish(self) -> String {
+        match self {
+            Hashing::Sha256(h) => hex(&h.finalize()),
+            Hashing::Sha512(h) => hex(&h.finalize()),
+        }
+    }
 }
 
 /// A file of a Hugging Face repository at one revision.
@@ -59,7 +112,7 @@ const SIGLIP: &[Pin<'static>] = &[
         ),
         dest: "vision.onnx",
         size: 94_737_653,
-        sha256: "f2eb8ccfa3dc0b3761d9ea9a39554fe0f2be71b247ad7f68a80720ec88895650",
+        hash: Hash::Sha256("f2eb8ccfa3dc0b3761d9ea9a39554fe0f2be71b247ad7f68a80720ec88895650"),
     },
     Pin {
         url: hf!(
@@ -69,7 +122,7 @@ const SIGLIP: &[Pin<'static>] = &[
         ),
         dest: "text.onnx",
         size: 283_438_275,
-        sha256: "8c6d2827118d6d0e50db7392588d73133c7d2147997da522a1b2d144df535aed",
+        hash: Hash::Sha256("8c6d2827118d6d0e50db7392588d73133c7d2147997da522a1b2d144df535aed"),
     },
     Pin {
         url: hf!(
@@ -79,7 +132,7 @@ const SIGLIP: &[Pin<'static>] = &[
         ),
         dest: "tokenizer.json",
         size: 34_363_039,
-        sha256: "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322",
+        hash: Hash::Sha256("cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322"),
     },
 ];
 
@@ -176,7 +229,7 @@ const CLAP: &[Pin<'static>] = &[
         ),
         dest: "audio.onnx",
         size: 34_301_667,
-        sha256: "3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f",
+        hash: Hash::Sha256("3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f"),
     },
     Pin {
         url: hf!(
@@ -186,7 +239,7 @@ const CLAP: &[Pin<'static>] = &[
         ),
         dest: "text.onnx",
         size: 126_603_263,
-        sha256: "1a3df8b197e249816e08415fd040434c44762b2eea7eb7bf8a48a0f0bf3c14e5",
+        hash: Hash::Sha256("1a3df8b197e249816e08415fd040434c44762b2eea7eb7bf8a48a0f0bf3c14e5"),
     },
     Pin {
         url: hf!(
@@ -196,7 +249,7 @@ const CLAP: &[Pin<'static>] = &[
         ),
         dest: "tokenizer.json",
         size: 2_108_774,
-        sha256: "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
+        hash: Hash::Sha256("dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5"),
     },
 ];
 
@@ -223,27 +276,70 @@ pub fn download_clap_into(root: &Path, progress: Arc<JobProgress>) -> Result<(),
 
 // ── ONNX Runtime (the native dll `ort` dlopens) ─────────────────────────────────────────────
 //
-// The version is *strict*: `ort 2.0.0-rc.10` binds ORT **1.22.x** — a mismatch makes ort panic
-// (caught in `*::load`). The runtime lives in a writable data dir and `ORT_DYLIB_PATH` points at
-// it (set in main), so a stock install needs neither a system-wide runtime nor a bundled one.
+// The version is *strict*: `ort 2.0.0-rc.10` binds ORT **1.22.x** (`ort_sys::ORT_API_VERSION` is
+// 22; an older minor makes ort panic, caught in `*::load`). The runtime lives in a writable data
+// dir and `ORT_DYLIB_PATH` points at it (set in main), so a stock install needs neither a
+// system-wide runtime nor a bundled one.
 
-const ORT_VERSION: &str = "1.22.0";
+const ORT_VERSION: &str = "1.22.1";
 
-/// The runtime's release archive, pinned — **or nothing, and then it is not downloaded.**
+/// Microsoft's `Microsoft.ML.OnnxRuntime` 1.22.1 package from NuGet (owner decision 2026-11-23),
+/// at the registry's flat-container address: a published version's bytes can never be replaced,
+/// so the address is immutable. The package carries every platform (121 MB for a 12 MB DLL) —
+/// the accepted cost of a source with a publisher's digest.
 ///
-/// This is code that is loaded into the process, so of everything here it is the file that most
-/// needs a pin (review B14), and it has none: on 2026-11-20 the archive this build used to fetch
-/// (`github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip`)
-/// answered 404, as did the repository, so there was no file to take a digest of and no publisher
-/// digest to copy. A download that cannot be checked is not made: [`download_ort`] refuses and
-/// says how to install the runtime by hand. Filling this in — the archive's address, size and
-/// SHA-256, and [`ORT_DLLS`]' digests — switches the download back on.
-const ORT_ARCHIVE: Option<Pin<'static>> = None;
+/// The SHA-512 is the registry's own `packageHash` (catalog entry
+/// `catalog0/data/2025.07.01.16.38.17/microsoft.ml.onnxruntime.1.22.1.json`, read 2026-11-23),
+/// stated there in base64 (`ORT_NUGET_PACKAGE_HASH`, verbatim) and written here in hex; a test holds the
+/// two to each other. `packageSize` is the size. `AI-MODELS-BY-GPU.md` records how to check them.
+const ORT_ARCHIVE: Pin<'static> = Pin {
+    url: "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.22.1/microsoft.ml.onnxruntime.1.22.1.nupkg",
+    dest: "microsoft.ml.onnxruntime.1.22.1.nupkg",
+    size: 121_496_950,
+    hash: Hash::Sha512(
+        "79ac46790976666ac2cc05ee2297555400f7b8b6185fb7dbb2776b0d86fb0a08\
+         928531dda92a39e9efda2081568937c1fe6f5495bc45bba9529e0b470c92980e",
+    ),
+};
 
-/// The files taken out of the archive, each with the SHA-256 it must have: `(name, sha256)`.
-/// Checked again after extraction — the archive's digest says the archive is the published one,
-/// these say the right members were taken from it.
-const ORT_DLLS: &[(&str, &str)] = &[];
+/// The registry's `packageHash` for [`ORT_ARCHIVE`], verbatim (base64 of the SHA-512).
+#[cfg(test)]
+const ORT_NUGET_PACKAGE_HASH: &str =
+    "eaxGeQl2ZmrCzAXuIpdVVAD3uLYYX7fbsndrDYb7CgiShTHdqSo56e/aIIFWiTfB/m9UlbxFu6lSngtHDJKYDg==";
+
+/// One file taken out of a pinned archive: its path inside the archive, its length and the SHA-256
+/// it must have. It is installed under the path's last segment.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Member<'a> {
+    pub path: &'a str,
+    pub size: u64,
+    pub sha256: &'a str,
+}
+
+impl Member<'_> {
+    fn name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or(self.path)
+    }
+}
+
+/// The files taken out of the package for win-x64. Checked again after extraction — the archive's
+/// digest says the archive is the published one, these say the right members were taken from it.
+/// Matched by their **whole path**: the package holds an `onnxruntime.dll` for win-arm64 and
+/// win-x86 too. The digests were computed from the members of the package downloaded once
+/// (2026-11-23) and verified against [`ORT_ARCHIVE`]'s SHA-512; both DLLs carry Microsoft's
+/// Authenticode signature, and the runtime reports version `1.22.20250627.2.89746dc`.
+const ORT_DLLS: &[Member<'static>] = &[
+    Member {
+        path: "runtimes/win-x64/native/onnxruntime.dll",
+        size: 12_416_032,
+        sha256: "7788f3f38e9a339003f7d7e1bf47f928287cf409bb5273273149e1282fbf503f",
+    },
+    Member {
+        path: "runtimes/win-x64/native/onnxruntime_providers_shared.dll",
+        size: 22_048,
+        sha256: "7a71dbee513692aeb0bd2346a50ae0edd28c8b34defc17254605a29e81c60569",
+    },
+];
 
 pub fn runtime_dir() -> Option<PathBuf> {
     Some(dirs::data_dir()?.join("Lodestash").join("runtime"))
@@ -258,55 +354,101 @@ pub fn ort_installed() -> bool {
     ort_dll_path().is_some_and(|p| p.exists())
 }
 
-/// Download + extract the ONNX Runtime dll — when this build has a pin for it ([`ORT_ARCHIVE`]).
-/// Windows-x64 only (the release archive is platform-specific); other platforms get an
-/// instructive error and use the manual path.
-pub fn download_ort(progress: Arc<JobProgress>) -> Result<(), String> {
-    if std::env::consts::OS != "windows" || std::env::consts::ARCH != "x86_64" {
+/// Where this process may install the runtime: the person's own profile's runtime folder, on
+/// win-x64. The package pinned here holds other platforms' runtimes too, but this app is built
+/// and tested for win-x64 only (its DLL names, `ORT_DYLIB_PATH`); elsewhere the runtime is
+/// installed by hand. A process on another profile (a test, the web gate, a fixture) never
+/// writes into the person's.
+fn ort_target(
+    os: &str,
+    arch: &str,
+    overridden: bool,
+    runtime_dir: Option<PathBuf>,
+) -> Result<PathBuf, String> {
+    if os != "windows" || arch != "x86_64" {
         return Err(format!(
-            "auto-download is win-x64 only; install ONNX Runtime {ORT_VERSION} manually (AI-MODELS-BY-GPU.md)"
+            "auto-download is win-x64 only; install ONNX Runtime {ORT_VERSION} manually \
+             (AI-MODELS-BY-GPU.md, \"ONNX Runtime\") or point ORT_DYLIB_PATH at one you trust"
         ));
     }
-    let Some(archive) = ORT_ARCHIVE else {
-        return Err(format!(
-            "this build has no verified source for ONNX Runtime {ORT_VERSION}, and it does not \
-             download code it cannot check — install it manually (AI-MODELS-BY-GPU.md, \
-             \"ONNX Runtime\") or point ORT_DYLIB_PATH at an onnxruntime.dll you trust"
-        ));
-    };
-    let dir = runtime_dir().ok_or("no data directory")?;
-    install_runtime(&dir, archive, ORT_DLLS, Patience::DOWNLOAD, &progress)?;
-    if !ort_installed() {
-        return Err("onnxruntime.dll not found in the release archive".into());
+    if overridden {
+        return Err(
+            "this profile is not the app's own, and the runtime is installed only into \
+                    the person's own profile"
+                .into(),
+        );
     }
-    Ok(())
+    runtime_dir.ok_or_else(|| "no data directory".to_string())
 }
 
-/// Fetch the pinned `archive` into `dir` and take `dlls` out of it, each checked against its
+/// Download the pinned NuGet package ([`ORT_ARCHIVE`]) and install the runtime's DLLs from it
+/// ([`ORT_DLLS`]): the package's SHA-512 first, then each DLL's SHA-256, and nothing gets the
+/// name that is loaded until every one has passed.
+pub fn download_ort(progress: Arc<JobProgress>) -> Result<(), String> {
+    let dir = ort_target(
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        profile_overridden(),
+        runtime_dir(),
+    )?;
+    install_runtime(&dir, ORT_ARCHIVE, ORT_DLLS, Patience::DOWNLOAD, &progress)
+}
+
+/// Fetch the pinned `archive` into `dir` and take `members` out of it, each checked against its
 /// own digest before it is given its name. Nothing unverified is left under a name anything
 /// loads: the archive and every member land as `.part` first.
+///
+/// A member already in `dir` counts as installed **only if it is the pinned one**; one that is
+/// not (a runtime the person put there by hand, say) is reported and left alone. When every
+/// member is already there and pinned, nothing is downloaded.
 fn install_runtime(
     dir: &Path,
     archive: Pin<'_>,
-    dlls: &[(&str, &str)],
+    members: &[Member<'_>],
     patience: Patience,
     progress: &Arc<JobProgress>,
 ) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("create runtime dir: {e}"))?;
+    let mut missing = Vec::new();
+    for member in members {
+        let path = dir.join(member.name());
+        if !path.exists() {
+            missing.push(*member);
+            continue;
+        }
+        let got = sha256_of(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        if got != member.sha256 {
+            return Err(format!(
+                "{} is already there and is not the ONNX Runtime {ORT_VERSION} this build \
+                 installs (sha256 {got}) — it was left alone; remove it to download the pinned \
+                 one, or keep using it",
+                path.display()
+            ));
+        }
+    }
     progress.total.fetch_add(archive.size, Ordering::Relaxed);
+    if missing.is_empty() {
+        progress.done.fetch_add(archive.size, Ordering::Relaxed);
+        return Ok(());
+    }
     // The archive is only ever a `.part`: it is deleted once its members are out.
     let zip_path = dir.join(format!("{}.part", archive.dest));
     fetch_pinned(&archive, &zip_path, patience, progress)?;
-    let result = extract_pinned(dir, &zip_path, dlls);
+    let result = extract_pinned(dir, &zip_path, &missing, progress);
     let _ = std::fs::remove_file(&zip_path);
     result
 }
 
-/// Take `dlls` out of the archive at `zip_path` by basename (ignoring the archive's directory
-/// prefix), refusing any whose bytes are not the pinned ones.
-fn extract_pinned(dir: &Path, zip_path: &Path, dlls: &[(&str, &str)]) -> Result<(), String> {
+/// Take `members` out of the archive at `zip_path` by their whole path, refusing any whose bytes
+/// are not the pinned ones.
+fn extract_pinned(
+    dir: &Path,
+    zip_path: &Path,
+    members: &[Member<'_>],
+    progress: &JobProgress,
+) -> Result<(), String> {
     let mut taken = Vec::new();
-    let verified = take_pinned(dir, zip_path, dlls, &mut taken);
+    let verified = take_pinned(dir, zip_path, members, progress, &mut taken);
     if verified.is_err() {
         // One member failed: the ones already taken out go too. Nothing half-installed.
         for (tmp, _) in &taken {
@@ -321,34 +463,51 @@ fn extract_pinned(dir: &Path, zip_path: &Path, dlls: &[(&str, &str)]) -> Result<
     Ok(())
 }
 
-/// Write each of `dlls` found in the archive to a `.part` beside its name, verified, and list
-/// them in `taken` as `(part, name)`. `Err` on the first that is not its pinned bytes, or when
-/// one is missing.
+/// Write each of `members` found in the archive to a `.part` beside its name, verified, and list
+/// them in `taken` as `(part, name)`. `Err` on the first that is not its pinned bytes (or longer
+/// than them), on a member the archive holds twice, and when one is missing.
 fn take_pinned(
     dir: &Path,
     zip_path: &Path,
-    dlls: &[(&str, &str)],
+    members: &[Member<'_>],
+    progress: &JobProgress,
     taken: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), String> {
     let zf = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
     let mut archive = zip::ZipArchive::new(zf).map_err(|e| format!("open zip: {e}"))?;
+    let mut found = vec![false; members.len()];
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().rsplit('/').next().unwrap_or("").to_string();
-        let Some((_, sha256)) = dlls.iter().find(|(dll, _)| *dll == name) else {
+        let Some(at) = members.iter().position(|m| m.path == entry.name()) else {
             continue;
         };
+        let member = members[at];
+        let name = member.name();
+        if std::mem::replace(&mut found[at], true) {
+            return Err(format!("the runtime archive holds {} twice", member.path));
+        }
         let tmp = dir.join(format!("{name}.part"));
         let mut w = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        taken.push((tmp.clone(), dir.join(&name)));
+        taken.push((tmp.clone(), dir.join(name)));
         let mut hasher = Sha256::new();
         let mut buf = [0u8; 64 * 1024];
+        let mut written: u64 = 0;
         loop {
+            if progress.is_cancelled() {
+                return Err("cancelled".into());
+            }
             let n = entry
                 .read(&mut buf)
                 .map_err(|e| format!("extract {name}: {e}"))?;
             if n == 0 {
                 break;
+            }
+            written += n as u64;
+            if written > member.size {
+                return Err(format!(
+                    "{name} in the runtime archive is longer than the pinned file; nothing was \
+                     installed"
+                ));
             }
             hasher.update(&buf[..n]);
             w.write_all(&buf[..n])
@@ -356,14 +515,14 @@ fn take_pinned(
         }
         drop(w);
         let got = hex(&hasher.finalize());
-        if got != *sha256 {
+        if written != member.size || got != member.sha256 {
             return Err(format!(
                 "{name} in the runtime archive is not the pinned file (sha256 {got}); nothing \
                  was installed"
             ));
         }
     }
-    if taken.len() != dlls.len() {
+    if found.contains(&false) {
         return Err("the runtime archive does not hold every pinned file".into());
     }
     Ok(())
@@ -415,8 +574,13 @@ fn hex(bytes: &[u8]) -> String {
 
 /// The SHA-256 of the file at `path`, lowercase hex.
 fn sha256_of(path: &Path) -> std::io::Result<String> {
+    digest_of(path, Hash::Sha256(""))
+}
+
+/// The digest of the file at `path` in `like`'s algorithm, lowercase hex.
+fn digest_of(path: &Path, like: Hash<'_>) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
+    let mut hasher = like.hashing();
     let mut buf = [0u8; 64 * 1024];
     loop {
         let n = file.read(&mut buf)?;
@@ -425,7 +589,7 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
         }
         hasher.update(&buf[..n]);
     }
-    Ok(hex(&hasher.finalize()))
+    Ok(hasher.finish())
 }
 
 /// Install each pinned file into `dir`. A file already there counts as installed **only if it is
@@ -446,12 +610,14 @@ fn fetch_all(
         }
         let final_path = dir.join(pin.dest);
         if final_path.exists() {
-            let got = sha256_of(&final_path).map_err(|e| format!("read {}: {e}", pin.dest))?;
-            if got != pin.sha256 {
+            let got =
+                digest_of(&final_path, pin.hash).map_err(|e| format!("read {}: {e}", pin.dest))?;
+            if got != pin.hash.hex() {
                 return Err(format!(
-                    "{} is already there and is not the file this build downloads (sha256 \
-                     {got}) — remove the models and download again",
-                    final_path.display()
+                    "{} is already there and is not the file this build downloads ({} {got}) — \
+                     remove the models and download again",
+                    final_path.display(),
+                    pin.hash.algorithm()
                 ));
             }
             progress.done.fetch_add(pin.size, Ordering::Relaxed);
@@ -465,7 +631,7 @@ fn fetch_all(
 }
 
 /// Stream `pin` to `tmp`, hashing as it goes, and keep the file **only if it is the pinned one**:
-/// the right length and the right SHA-256. Anything else — other bytes at the address, a
+/// the right length and the right digest. Anything else — other bytes at the address, a
 /// truncated transfer, a server that stops sending — deletes `tmp` and is an error. The caller
 /// renames a file that passed.
 fn fetch_pinned(
@@ -490,7 +656,7 @@ fn fetch_pinned(
         Err(why)
     };
     let mut reader = resp.into_reader();
-    let mut hasher = Sha256::new();
+    let mut hasher = pin.hash.hashing();
     let mut buf = [0u8; 64 * 1024];
     let mut written: u64 = 0;
     loop {
@@ -535,11 +701,12 @@ fn fetch_pinned(
             pin.size
         ));
     }
-    let got = hex(&hasher.finalize());
-    if got != pin.sha256 {
+    let got = hasher.finish();
+    if got != pin.hash.hex() {
         return refuse(format!(
-            "{dest} is not the pinned file: its sha256 is {got}, not {} — nothing was installed",
-            pin.sha256
+            "{dest} is not the pinned file: its {} is {got}, not {} — nothing was installed",
+            pin.hash.algorithm(),
+            pin.hash.hex()
         ));
     }
     Ok(())
@@ -566,369 +733,4 @@ pub fn remove_models_in(root: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::ffi::OsString;
-
-    use super::*;
-
-    /// A loopback server: every request is handed, with its path, to `respond`, which writes
-    /// what it likes to the connection. Returns the server's base URL and how many requests it
-    /// has seen. Its thread ends with the test process.
-    fn serve(
-        respond: impl Fn(&str, &mut std::net::TcpStream) + Send + 'static,
-    ) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-        let base = format!("http://{}", listener.local_addr().expect("addr"));
-        let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let count = seen.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { break };
-                let mut head = Vec::new();
-                let mut byte = [0u8; 1];
-                while !head.ends_with(b"\r\n\r\n") {
-                    match stream.read(&mut byte) {
-                        Ok(1) => head.push(byte[0]),
-                        _ => break,
-                    }
-                }
-                count.fetch_add(1, Ordering::SeqCst);
-                let request = String::from_utf8_lossy(&head).into_owned();
-                let path = request.split_whitespace().nth(1).unwrap_or("/").to_string();
-                respond(&path, &mut stream);
-                let _ = stream.flush();
-            }
-        });
-        (base, seen)
-    }
-
-    /// A whole `200` answer carrying `body`.
-    fn ok(body: &[u8]) -> Vec<u8> {
-        let mut out = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        )
-        .into_bytes();
-        out.extend_from_slice(body);
-        out
-    }
-
-    /// A server that answers every request with `body`.
-    fn serving(body: &'static [u8]) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
-        serve(move |_, stream| {
-            let _ = stream.write_all(&ok(body));
-        })
-    }
-
-    fn sha256(bytes: &[u8]) -> String {
-        hex(&Sha256::digest(bytes))
-    }
-
-    const QUICK: Patience = Patience {
-        connect: std::time::Duration::from_secs(2),
-        read: std::time::Duration::from_millis(400),
-    };
-
-    const MODEL: &[u8] = b"the model its publisher released";
-
-    fn progress() -> Arc<JobProgress> {
-        Arc::new(JobProgress::default())
-    }
-
-    /// What is in `dir`, by name.
-    fn files(dir: &Path) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(dir)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        names
-    }
-
-    /// Review B14. Whatever bytes the address served were installed as the model and loaded.
-    /// Only the pinned bytes are: anything else is refused, and nothing is left behind — no
-    /// model, and no `.part` that a later run could mistake for one.
-    #[test]
-    fn bytes_that_are_not_the_pinned_ones_are_refused_and_nothing_is_installed() {
-        let dir = tempfile::tempdir().expect("tmp");
-        let (base, _) = serving(b"not the model anyone published!!");
-        let url = format!("{base}/m.onnx");
-        let pin = Pin {
-            url: &url,
-            dest: "m.onnx",
-            size: MODEL.len() as u64,
-            sha256: &sha256(MODEL),
-        };
-        assert_eq!(pin.size, 32, "same length, so only the digest can tell");
-
-        let refused = fetch_all(dir.path(), &[pin], QUICK, &progress()).unwrap_err();
-
-        assert!(refused.contains("not the pinned file"), "{refused}");
-        assert_eq!(files(dir.path()), Vec::<String>::new());
-    }
-
-    #[test]
-    fn the_pinned_bytes_are_installed_and_a_second_run_downloads_nothing() {
-        let dir = tempfile::tempdir().expect("tmp");
-        let (base, requests) = serving(MODEL);
-        let url = format!("{base}/m.onnx");
-        let digest = sha256(MODEL);
-        let pin = Pin {
-            url: &url,
-            dest: "m.onnx",
-            size: MODEL.len() as u64,
-            sha256: &digest,
-        };
-        let p = progress();
-
-        fetch_all(dir.path(), &[pin], QUICK, &p).expect("install");
-
-        assert_eq!(
-            std::fs::read(dir.path().join("m.onnx")).expect("model"),
-            MODEL
-        );
-        assert_eq!(files(dir.path()), ["m.onnx"]);
-        assert_eq!(p.done.load(Ordering::Relaxed), MODEL.len() as u64);
-        // Already there and verified: no request, and it still counts toward the bar.
-        fetch_all(dir.path(), &[pin], QUICK, &p).expect("resume");
-        assert_eq!(requests.load(Ordering::SeqCst), 1);
-    }
-
-    /// A file that is already there is trusted only if it is the pinned one — and one that is
-    /// not is reported, never deleted: it may be a model the person put there on purpose.
-    #[test]
-    fn a_file_already_there_that_is_not_the_pinned_one_is_reported_and_left_alone() {
-        let dir = tempfile::tempdir().expect("tmp");
-        std::fs::write(dir.path().join("m.onnx"), b"someone else's model").expect("write");
-        let (base, requests) = serving(MODEL);
-        let url = format!("{base}/m.onnx");
-        let digest = sha256(MODEL);
-        let pin = Pin {
-            url: &url,
-            dest: "m.onnx",
-            size: MODEL.len() as u64,
-            sha256: &digest,
-        };
-
-        let refused = fetch_all(dir.path(), &[pin], QUICK, &progress()).unwrap_err();
-
-        assert!(refused.contains("remove the models"), "{refused}");
-        assert_eq!(
-            std::fs::read(dir.path().join("m.onnx")).expect("still there"),
-            b"someone else's model"
-        );
-        assert_eq!(
-            requests.load(Ordering::SeqCst),
-            0,
-            "nothing was fetched over it"
-        );
-    }
-
-    #[test]
-    fn a_short_or_a_long_transfer_is_refused() {
-        let digest = sha256(MODEL);
-        for (body, why) in [
-            (&MODEL[..10], "truncated"),
-            (
-                b"the model its publisher released, and then some".as_slice(),
-                "longer",
-            ),
-        ] {
-            let dir = tempfile::tempdir().expect("tmp");
-            let body = body.to_vec();
-            let (base, _) = serve(move |_, stream| {
-                let _ = stream.write_all(&ok(&body));
-            });
-            let url = format!("{base}/m.onnx");
-            let pin = Pin {
-                url: &url,
-                dest: "m.onnx",
-                size: MODEL.len() as u64,
-                sha256: &digest,
-            };
-            let refused = fetch_all(dir.path(), &[pin], QUICK, &progress()).unwrap_err();
-            assert!(refused.contains(why), "{refused}");
-            assert_eq!(files(dir.path()), Vec::<String>::new(), "{why}");
-        }
-    }
-
-    /// A server that stops sending ends the download as an error inside the read timeout — it
-    /// used to hold the download, and its row in the tray, for as long as the server liked.
-    #[test]
-    fn a_server_that_stops_sending_ends_in_an_error_not_a_hang() {
-        let dir = tempfile::tempdir().expect("tmp");
-        let (base, _) = serve(|_, stream| {
-            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 32\r\n\r\nthe mod");
-            let _ = stream.flush();
-            // Hold the connection open and say nothing more.
-            std::thread::sleep(std::time::Duration::from_secs(3));
-        });
-        let url = format!("{base}/m.onnx");
-        let digest = sha256(MODEL);
-        let pin = Pin {
-            url: &url,
-            dest: "m.onnx",
-            size: MODEL.len() as u64,
-            sha256: &digest,
-        };
-        let started = std::time::Instant::now();
-
-        let refused = fetch_all(dir.path(), &[pin], QUICK, &progress()).unwrap_err();
-
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "the download waited {:?} on a silent server",
-            started.elapsed()
-        );
-        assert!(refused.starts_with("read m.onnx"), "{refused}");
-        assert_eq!(files(dir.path()), Vec::<String>::new());
-    }
-
-    /// A release archive holding `members`, built with the crate that reads it.
-    fn archive(members: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let options = zip::write::SimpleFileOptions::default();
-        for (name, bytes) in members {
-            zip.start_file(*name, options).expect("member");
-            zip.write_all(bytes).expect("bytes");
-        }
-        zip.finish().expect("zip").into_inner()
-    }
-
-    /// The runtime is code loaded into the process, so it is pinned twice: the archive, and each
-    /// dll taken out of it. A dll that is not its pinned bytes installs nothing at all.
-    #[test]
-    fn the_runtime_is_installed_only_from_the_pinned_archive_and_the_pinned_dlls() {
-        let zip = archive(&[
-            ("onnxruntime-win-x64/lib/onnxruntime.dll", b"the runtime"),
-            (
-                "onnxruntime-win-x64/lib/onnxruntime_providers_shared.dll",
-                b"its providers",
-            ),
-            ("onnxruntime-win-x64/README.md", b"read me"),
-        ]);
-        let leaked: &'static [u8] = Box::leak(zip.clone().into_boxed_slice());
-        let (base, _) = serving(leaked);
-        let url = format!("{base}/ort.zip");
-        let digest = sha256(&zip);
-        let pin = Pin {
-            url: &url,
-            dest: "onnxruntime.zip",
-            size: zip.len() as u64,
-            sha256: &digest,
-        };
-        let (runtime, providers) = (sha256(b"the runtime"), sha256(b"its providers"));
-        let good = [
-            ("onnxruntime.dll", runtime.as_str()),
-            ("onnxruntime_providers_shared.dll", providers.as_str()),
-        ];
-
-        // One dll is not what was pinned: neither is installed.
-        let dir = tempfile::tempdir().expect("tmp");
-        let tampered = [
-            good[0],
-            ("onnxruntime_providers_shared.dll", runtime.as_str()),
-        ];
-        let refused = install_runtime(dir.path(), pin, &tampered, QUICK, &progress()).unwrap_err();
-        assert!(refused.contains("not the pinned file"), "{refused}");
-        assert_eq!(files(dir.path()), Vec::<String>::new());
-
-        // The archive is not what was pinned: it is not even opened.
-        let other = sha256(b"another archive");
-        let wrong = Pin {
-            sha256: &other,
-            ..pin
-        };
-        let refused = install_runtime(dir.path(), wrong, &good, QUICK, &progress()).unwrap_err();
-        assert!(refused.contains("not the pinned file"), "{refused}");
-        assert_eq!(files(dir.path()), Vec::<String>::new());
-
-        // Both as pinned: the two dlls, and nothing else — not the archive, not the README.
-        install_runtime(dir.path(), pin, &good, QUICK, &progress()).expect("install");
-        assert_eq!(
-            files(dir.path()),
-            ["onnxruntime.dll", "onnxruntime_providers_shared.dll"]
-        );
-        assert_eq!(
-            std::fs::read(dir.path().join("onnxruntime.dll")).expect("dll"),
-            b"the runtime"
-        );
-    }
-
-    /// The pins this build ships: every address names a revision (never a branch), every digest
-    /// is a SHA-256 — and a runtime with no pin is refused before anything is asked of anyone.
-    #[test]
-    fn every_shipped_pin_names_an_immutable_address_and_a_digest() {
-        for pin in SIGLIP.iter().chain(CLAP) {
-            let (_, rest) = pin.url.split_once("/resolve/").expect("a resolve URL");
-            let revision = rest.split('/').next().expect("revision");
-            assert!(
-                revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()),
-                "{} is not pinned to a commit: {revision}",
-                pin.dest
-            );
-            assert!(pin.url.starts_with("https://"), "{}", pin.url);
-            assert!(
-                pin.sha256.len() == 64
-                    && pin
-                        .sha256
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
-                "{}: {}",
-                pin.dest,
-                pin.sha256
-            );
-            assert!(pin.size > 0);
-        }
-        assert_eq!(total(SIGLIP), 412_538_967);
-        assert_eq!(total(CLAP), 163_013_704);
-        if ORT_ARCHIVE.is_none() {
-            let refused = download_ort(progress()).unwrap_err();
-            assert!(refused.contains("manually"), "{refused}");
-        }
-    }
-
-    fn root(env: &[(&str, &str)]) -> Option<PathBuf> {
-        models_root_from(
-            |name| {
-                env.iter()
-                    .find(|(k, _)| *k == name)
-                    .map(|(_, v)| OsString::from(v))
-            },
-            Some(PathBuf::from("D:/data")),
-        )
-    }
-
-    /// The person's own profile reads its own models; a process pointed at another catalog,
-    /// config or cache reads none — unless it is told where they are.
-    #[test]
-    fn an_overridden_profile_has_no_models_unless_told_where_they_are() {
-        assert_eq!(root(&[]), Some(PathBuf::from("D:/data/Lodestash/models")));
-        for name in [
-            "LODESTASH_CATALOG",
-            "LODESTASH_CONFIG_DIR",
-            "LODESTASH_CACHE_DIR",
-        ] {
-            assert_eq!(root(&[(name, "T:/tmp/x")]), None, "{name}");
-            assert_eq!(
-                root(&[(name, "T:/tmp/x"), (MODELS_DIR_ENV, "T:/models")]),
-                Some(PathBuf::from("T:/models")),
-                "{name}, with the models named"
-            );
-            assert_eq!(
-                root(&[(name, "")]),
-                Some(PathBuf::from("D:/data/Lodestash/models")),
-                "an empty {name} is not an override"
-            );
-        }
-        assert_eq!(
-            root(&[(MODELS_DIR_ENV, "E:/models")]),
-            Some(PathBuf::from("E:/models"))
-        );
-        assert_eq!(models_root_from(|_| None, None), None, "no data directory");
-    }
-}
+mod tests;

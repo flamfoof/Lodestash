@@ -74,7 +74,9 @@ impl Engine {
                     "ort",
                     "ONNX Runtime (native library)",
                     self.own_profile() && models::ort_installed(),
-                    70,
+                    // What the download costs: NuGet's package carries every platform (~12 MB
+                    // of it is installed).
+                    121,
                 ),
             ],
             models_dir: dir.map(|d| d.to_string_lossy().into_owned()),

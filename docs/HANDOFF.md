@@ -58,9 +58,10 @@ All of it on branch `rewrite/v2`, **not merged to `main`**, and pushed only when
 - **A fixture catalog** — the prototype's 19 assets — for looking at the app or driving it:
   `cargo run -p lodestash-engine --bin fixture-catalog -- <empty dir>` prints the environment to run
   `--serve` with (`crates/lodestash-engine/fixture/fixture-catalog.rs`).
-- **The AI parts** need an ONNX Runtime 1.22.x the person installs by hand — this build downloads
-  none ([`AI-MODELS-BY-GPU.md`](AI-MODELS-BY-GPU.md)). The traps around it are still
-  [`HANDOFF-V1.md`](HANDOFF-V1.md) §4.
+- **The AI parts** need ONNX Runtime 1.22.x: on win-x64 Settings downloads Microsoft's NuGet
+  package (1.22.1, pinned by its SHA-512 and each DLL's SHA-256) into the person's runtime folder;
+  elsewhere it is installed by hand ([`AI-MODELS-BY-GPU.md`](AI-MODELS-BY-GPU.md), "ONNX Runtime —
+  from NuGet"). The traps around it are still [`HANDOFF-V1.md`](HANDOFF-V1.md) §4.
 
 ## 4. The gates
 
@@ -156,7 +157,8 @@ confirm its claim against the code (CLAUDE.md rule 9).
 - **The ONNX Runtime comes from NuGet** — Microsoft's `Microsoft.ML.OnnxRuntime` 1.22.x package
   from `api.nuget.org`, pinned by the registry's SHA-512 and each DLL's own digest, then
   extracted by the existing verify-and-install path (P8 plan, Task 4). Cost accepted: a ~121 MB
-  download for a ~12 MB DLL.
+  download for a ~12 MB DLL. *Built 2026-11-23* (1.22.1, win-x64; other platforms stay manual —
+  P8 plan, *As built*, "The ONNX Runtime from NuGet").
 - **The MCP token is kept until ↻ Regenerate** (as built). Revisit only if MCP over HTTP ever
   listens beyond this machine (a home lab or local server), where per-start or shorter-lived
   tokens would matter more.

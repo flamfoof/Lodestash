@@ -651,7 +651,8 @@ phase 8 and is fixed with the plan — §4.6.)
 
 *As built (P8 engine half, 2026-11-21; [plan](../plans/2026-11-19-v2-p8-integrity.md)):* B6/R8
 and B9 by per-stage failure state (M34, ADR-0028), B7 by the content stamp, B14 by digest pins on
-every model file — the ONNX Runtime's download is off until its source is decided — and B15 by
+every model file — and, since 2026-11-23, the ONNX Runtime from NuGet's package by its SHA-512 and
+each DLL's SHA-256 — and B15 by
 comparing resolved paths. MCP streamable HTTP: the transport and the app's toggle that runs it are
 built (§7 *As built*, 2026-11-22); the SQL-backed read model is in progress (§4.3).
 

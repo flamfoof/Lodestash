@@ -306,10 +306,13 @@ each, the first one first.
 - [x] `docs-conformance` pass over the branch's diff
 - [x] Commit `docs: P8 engine half — as built`
 
-## Needs the owner — where the ONNX Runtime comes from
+## ~~Needs the owner~~ Decided — where the ONNX Runtime comes from
 
-The download is off (Task 4): it refuses with the manual-install steps, and stays that way until
-this is decided. `install_runtime` (archive digest, then each DLL's digest, nothing renamed until
+**Decided 2026-11-23: NuGet** (the first row below), built the same day — *As built*, "The ONNX
+Runtime from NuGet". What follows is the write-up the decision was made on.
+
+~~The download is off (Task 4): it refuses with the manual-install steps, and stays that way until
+this is decided.~~ `install_runtime` (archive digest, then each DLL's digest, nothing renamed until
 all pass) is written and tested, so any option below that has a digest is "fill in `ORT_ARCHIVE`
 and `ORT_DLLS`". The runtime is loaded in-process, so whatever is chosen is code the app runs.
 
@@ -322,6 +325,43 @@ and `ORT_DLLS`". The runtime is loaded in-process, so whatever is chosen is code
 
 
 ## As built
+
+### The ONNX Runtime from NuGet (2026-11-23, branch `v2/p8-ort-nuget`)
+
+The owner chose NuGet; `download_ort` is on again, through the `install_runtime` path Task 4 built
+and tested. **Pinned:** `Microsoft.ML.OnnxRuntime` **1.22.1** — `ort 2.0.0-rc.10` asks for API
+22 (`ort_sys::ORT_API_VERSION`), and 1.22.1 is the newest 1.22 the registry lists — at its
+flat-container address, 121,496,950 bytes, by the **SHA-512 the registry's catalog entry states**
+(copied verbatim, base64, and kept beside its hex so a test holds the two together); then
+`runtimes/win-x64/native/onnxruntime.dll` and `onnxruntime_providers_shared.dll` by SHA-256. The
+package was downloaded once into a scratch folder outside the repository to compute the DLLs'
+digests and confirm their paths, and deleted after. Values and where each came from:
+[`AI-MODELS-BY-GPU.md`](../../AI-MODELS-BY-GPU.md), "ONNX Runtime — from NuGet".
+
+- **`Pin` states its algorithm** (`Hash::Sha256` / `Hash::Sha512`; `sha2` has both, no new
+  dependency), and a present file is checked in its pin's algorithm.
+- **Members are matched by their whole path, not their file name.** Found by the test's
+  package-shaped zip: the real package holds an `onnxruntime.dll` for win-arm64 and win-x86 too,
+  and the old match by name would take whichever came first (win-arm64 does) and refuse the
+  install. A member is also refused if it is longer than its pin, or held twice.
+- **A runtime already there** is kept if it is the pinned one (nothing is downloaded; if only one
+  DLL is missing, only it is extracted — nothing is renamed over a DLL that may be loaded) and
+  otherwise reported and **left alone** (a hand-installed runtime is the person's).
+- **Only the person's own profile on win-x64** installs it (`ort_target`): any `LODESTASH_*`
+  profile override is refused in `download_ort` itself, not only in `download_model`. Other
+  platforms stay refused with the manual steps — the package holds them, but the app builds and
+  tests win-x64 only and its runtime path is Windows'; pinning one later is a row in `ORT_DLLS`
+  plus the platform's file names.
+- The Models row says what the download costs (121 MB, was 70). The web needed no change: no text
+  said the download was off.
+
+Tests (`models::tests`, all on loopback): the package pinned by SHA-512 and the DLLs by path and
+SHA-256 against a `.nupkg`-shaped zip carrying decoy same-named DLLs for other architectures;
+a wrong package not opened; a missing member; a present runtime kept, reported or completed; a
+cancel leaving nothing; the shipped pin's shape (flat-container URL of `ORT_VERSION`, 128-hex
+SHA-512 equal to the registry's base64, win-x64 members); the profile and platform rule.
+
+**Still not done:** verifying the runtime each time it loads (it is checked when installed).
 
 ### Task 10 — close-out (2026-11-21)
 
@@ -341,8 +381,8 @@ and the snapshot's deletion, remain*), MCP streamable HTTP (*the transport built
 [its plan](2026-11-22-v2-p8-mcp-settings.md); the card's per-tool ALLOWED ACTIONS too,
 [its plan](2026-11-22-v2-p8-mcp-allowed.md)*), ~~the prose rewrites
 (`ARCHITECTURE.md`, `ENGINE-API.md` §1, `UI-SPEC.md` shell sections, `HANDOFF.md`)~~ *(done
-2026-11-21, branch `v2/p8-prose`)*, the ONNX
-Runtime source (above), and ~~two facets (`bones`, `color_space`)~~ *(built 2026-11-22, M39,
+2026-11-21, branch `v2/p8-prose`)*, ~~the ONNX
+Runtime source (above)~~ *(NuGet, built 2026-11-23, above)*, and ~~two facets (`bones`, `color_space`)~~ *(built 2026-11-22, M39,
 [its plan](2026-11-22-v2-p8-bones-colorspace.md))*. For the web: Keep both can send
 `asset_ids` beside `{kind, key}` to have a stale group refused; `failed_stages` and the
 `failed` filter are there for a card marker and a "failed" view; `throughput_per_min` and
