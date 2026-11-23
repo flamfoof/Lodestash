@@ -1,7 +1,8 @@
 # v2 P8 — The SQL-Backed Read Model
 
 > 2026-11-22 — written, and steps 1–4 built, on `v2/p8-read-model`; steps 5–7 built on
-> `v2/p8-read-model-2` (the snapshot is gone). Step 8 is not built — see *As built*, steps 5–8.
+> `v2/p8-read-model-2` (the snapshot is gone). 2026-11-23 — step 8 built on `v2/p8-read-model-3`
+> (M41, the stored name key; totals capped) — see *As built, step 8*.
 
 **Goal:** the last engine item of P8 that the rewrite plan names, "SQL-backed read model": the
 Library's reads answered by SQL against the catalog instead of from a whole-catalog snapshot
@@ -132,7 +133,11 @@ none of the ~97 MB the snapshot holds once nothing reads it, and reads that no l
 one lock. What it makes harder later: the order is still computed in Rust over every matching
 row (the name key is not in SQL), so a whole-library page stays O(library); getting it to O(page)
 means storing the name key — a column every path that writes `rel_path` keeps, or a generated
-column over a Unicode-aware SQL function every connection registers.
+column over a Unicode-aware SQL function every connection registers. *(Step 8 took the first:
+a column the writers keep. What that makes harder: a new writer of a primary file's path must
+call `set_name_key`. A row it inserts without a key only sends the Library back to Rust order
+until the backfill keys it; a path it *changes* without one leaves a stale key that the order
+trusts — `tests_name_key.rs` holds today's four writers to it. See As built, step 8.)*
 
 ## Migration steps
 
@@ -160,8 +165,8 @@ column over a Unicode-aware SQL function every connection registers.
    path if nothing calls it by then (the appraise focus is set from the web's own page today), and
    the oracles with them — the equivalence tests are then rewritten as fixed expectations on the
    fixture catalog. ARCHITECTURE §5 and the v2 spec §4.3 lose the snapshot.
-8. *Not built — see As built, steps 5–8.* **If warm latency matters at 100k+:** the stored name key (above), then `ORDER BY … LIMIT`
-   in SQL for the unfiltered sorts.
+8. ~~**If warm latency matters at 100k+:** the stored name key (above), then `ORDER BY … LIMIT`
+   in SQL for the unfiltered sorts.~~ *Done 2026-11-23* — see *As built, step 8*.
 
 ## As built (2026-11-22)
 
@@ -272,7 +277,7 @@ libraries' counts). Every other screen is faster even warm (the snapshot's dupli
 paths rebuilt the staged set or the status per call), and after any write every screen is 7–23×
 faster with no ~100 MB peak. Nothing is held between reads.
 
-**Step 8 — not built.** Where a quiet whole-library page's ~60 ms goes at 100k assets
+**Step 8 — not built (then; built 2026-11-23, see *As built, step 8* below).** Where a quiet whole-library page's ~60 ms goes at 100k assets
 (`where_the_sql_read_spends_its_time`, median of 5): the listing scan, 89k narrow rows
 materialised, **44 ms**; the name keys and selecting the page in Rust, **13 ms**; and inside the
 first, the exact `total` every page answers — counted alone, **19 ms**. A stored name key with
@@ -303,3 +308,97 @@ change to a recorded answer, the Tag Graph's asset nodes, is recorded as a quest
 the new field's values are held by API gaps 4's own test
 (`the_tag_graph_places_each_asset_with_its_type_and_its_tags`). On the merged tree: 847
 passed, 0 failed; the app gate 473 checks, 0 failed (the Identify-job check included).
+
+## As built, step 8 (2026-11-23, branch `v2/p8-read-model-3`)
+
+**A Library page costs about its own size.** Owner decision 2026-11-23 (HANDOFF §6): a total
+past some size may be approximate.
+
+- **The key, stored (M41).** `asset.name_key` — `catalog::name_key(rel_path)`, the stem (the
+  whole path when there is none) lowercased by `str::to_lowercase`, the function the engine's
+  card name was already lowercased with — and `idx_asset_name_key` (DATA-MODEL §2, §13). Written
+  by every writer of a primary file's path through `set_name_key`: `record_crawl`'s insert (from
+  v41 on), `mint_in_pack_assets`, and `moves.rs`'s repoint and supersede. Backfilled by the
+  writer: one slice of 5,000 (`Catalog::backfill_name_keys`, ~31 ms at 100k) per quiet second,
+  ahead of the idle lane and under its escape hatch too, without moving the generation (no
+  answer changes). Resumable — `NULL` is the bookmark — and never at startup: the migration adds
+  a column and an index only. `name_keys_complete` (the same index) decides the path per page:
+  until every library row is keyed, `read_sql::query_in_rust` — the step-1 path, unchanged —
+  answers. A catalog whose version says 41 without the column has it re-added, with its index
+  (`EXPECTED_COLUMNS`).
+- **The page in SQL.** `Catalog::listing_page` / `listing_count` over the same `ROWS` +
+  `IN_LIBRARY` and the same filter half, which now also holds the size tiers
+  (`SizeTiers::byte_range`, `MAX(COALESCE(size, 0), 0)`), the triangle buckets
+  (`TriBucket::range`, `MAX(tri_count, 0) & 0xFFFFFFFF` — the snapshot's `as u32`) and, for a
+  search, the name half (`instr(name_key, needle)`, a byte search like `str::contains`) or the
+  full-text hits (`json_each`). Without text the order and the cut are SQL: `(primary, name_key,
+  id)` with the row-value cursor, `limit + 1` rows saying whether another page follows. A search
+  keeps Rust's rank order over the rows SQL kept. Facets no caller sets (a minimum rating, a link
+  constraint) keep nothing, as `ContentFilter::passes` read them.
+- **The total.** Without text, counted to 10,000 and stopped one past (`read_sql::TOTAL_CAP`;
+  `LibraryQuery::exact_total` counts all — the Identify backlog does). Wire: `AssetPage.total`
+  plus `total_is_lower_bound`, omitted when false — every exact answer is the shape it was, and
+  the recordings did not move (ENGINE-API §2). `query_assets` is `Ui`-only; the agents' search
+  (`search_assets`) does not read it, so MCP ↔ REST is unchanged. The web draws a lower bound as
+  `10000+ assets · …`, `10000+ of N shown` and `Page x / y+` (UI-SPEC §2 "Pagination";
+  DEVIATIONS: the prototype's count is always exact).
+- **Indexes measured.** Only `idx_asset_name_key`. At 100k: a name-order page off it 0.1 ms, page
+  500 by cursor 0.1 ms, the capped count 2.2 ms against 24 ms exact. Tried and not added: an
+  expression index for the triangle order (first page 0.2 ms, but a cursor page needed a seek
+  rewrite and a deep page in the no-count run still scanned, 46 ms — worse than the 33 ms scan);
+  for the size orders, an index on the size and on `asset.primary_file_id` (the planner without
+  statistics kept scanning `asset`, 39 ms; forcing `asset_file` first was fast with a cursor and
+  pathological under a type filter). The size and triangle orders are one bounded scan with a
+  top-`limit` sorter, ~31–34 ms. Favourites in name order (18 ms) is the planner preferring
+  `idx_asset_favorite` without statistics; the app never runs `ANALYZE`.
+
+**Proof.** (1) `tests_read_sql::the_sql_order_answers_as_the_rust_order_{1..4,at_2000}`: on the
+four synthetic seeds (300 assets) and a 2,000-asset one — with triangle counts negative, past
+`u32` and at `u32::MAX` added — 60 (12 at 2,000) random questions, every sort walked at 13 and
+50, each triangle bucket and size tier alone; every page from both paths equal (ids, cursor,
+total), from five made-up cursors too; each first page again cut at caps 1, 7 and 60 (total
+`min(n, cap)` and the flag; a search's exact) and counted exactly; again after the screens'
+writes. (2) The recordings (`tests/golden/read_model/`) are answered by the SQL path now (each
+test asserts it) and did not move — `synthetic-1..4.json` are the snapshot's answers, so the SQL
+path matches the snapshot there byte for byte. (3) `the_idle_writer_backfills_a_catalog_from_before_m41`:
+keys cleared, the writer refills them unasked, the keys and every page as before.
+(4) `catalog/tests_name_key.rs`: every writer keeps the key (crawl, mint, repoint, supersede of a
+stem-less file) over names built to break a non-Unicode lowercase (İ, final Σ, ß/ẞ, ǅ, the Kelvin
+and Ångström signs, decomposed accents, non-BMP scripts, dotfiles, `..`, trailing dots); `name_key`
+equals the engine's old formula written out; SQLite's `ORDER BY` and `instr` over the stored keys
+equal Rust's `Ord` and `contains`; the backfill fills bounded slices to the writers' keys; M41
+backs up, adds unfilled, and is repaired; the name-order page plans on the index with no sort
+(and sorts without it). **Mutations: 14 of 14 fail a test** — an ASCII lowercase; each of the
+four writers not keeping the key (the supersede one only after the test parked a stem-less file:
+any other parked file keeps its stem, so its key); the `u32` cut (only after the odd counts were
+added); `>=` for `>` in the cursor; a constant-primary cursor at the constant read as past it;
+missing triangles first; negative sizes unclamped; the full-text hits dropped; `>=` for `>` at
+the cap; no `limit + 1`; the writer never backfilling.
+
+**Measured** (`read_model_bench`, 100k assets, median of 9 — 3 after a write — release, this
+machine; before is `rewrite/v2` 971853a with the same bench, two runs each):
+
+| read, 100k assets | before (Rust order) | after (step 8) |
+|---|---|---|
+| `query_assets`, first page | 66–82 ms, 10.4 MB peak | **4.3–4.4 ms**, 0.2 MB |
+| `query_assets`, third page (cursor) | 65–111 ms | **4.4–4.5 ms** |
+| `query_assets`, `size_desc` | 66–72 ms | 31–34 ms |
+| `query_assets`, text "rock" | 91–92 ms | 53–54 ms |
+| `query_assets`, models ≥6k tris | 21 ms | 11 ms |
+| `query_assets`, tag "stone" by name | 55–64 ms | 28–32 ms |
+| **after a write:** `query_assets`, first page | 89–94 ms | **7.8–7.9 ms** |
+
+`library_counts` (~105 ms warm, ~136 ms after a write) and the other screens are unchanged:
+they are aggregates over every row, which this step does not touch.
+
+**Tests and gates.** `cargo test --workspace` 921 passed, 0 failed (907 before: six
+`tests_name_key`, six step-8 engine tests, two range unit tests); `cargo clippy --workspace
+--tests -- -D warnings` and `cargo fmt --check` clean; `protocol-schema --check` and
+`gen-api-types --check` current (the one field added); `bun run web:check` 0 errors; vitest 623
+passed; `bun run design:check` 27 states; `node web/e2e/gate.mjs --gallery` 545 checks and
+`--app` 496 checks, 0 failed each; `check-docs` 0 dead, `check-board` 0 stale.
+
+**What remains.** The size and triangle orders and a search still read every match (no index
+measured to help them without `ANALYZE`); `library_counts` and Stats remain whole-library
+aggregates. A catalog moved between operating systems keeps keys computed with the first one's
+path rules (`Path::file_stem` on a `\` in a path), as the Rust key always was.

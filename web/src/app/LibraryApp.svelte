@@ -3,7 +3,7 @@
   import type { ExportResult } from "../api/generated";
   import { frameMutations } from "../data/frame";
   import { exportLine } from "../features/jobs/jobs";
-  import { firstPage, libraryMutations, libraryResources, nextPage, pageCount, pageFor, prevPage, queryArgs, tagFacet, type PageState } from "../data/library";
+  import { firstPage, libraryMutations, libraryResources, nextPage, pageFor, pagesOf, prevPage, queryArgs, tagFacet, type PageState } from "../data/library";
   import { useResource } from "../data/query.svelte";
   import { stableKey } from "../data/resources";
   import type { AssetIntent } from "../features/asset/actions";
@@ -148,7 +148,8 @@
     const here = new Set(listed.map((a) => a.id));
     return [...listed, ...identify.flipped.filter((a) => !here.has(a.id))];
   });
-  const pages = $derived(pageCount(result?.total ?? 0, perPage));
+  // A total past the engine's count is a lower bound: so is the page count then ("Page 3 / 100+").
+  const paged = $derived(pagesOf(result, at, perPage));
 
   $effect(() => {
     // A cursor the engine no longer accepts, or a page emptied by a Remove: start again / step back.
@@ -673,7 +674,7 @@
       {quickLook}
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
-      pager={{ page: at.index + 1, pages, perPage, busy: page.data === undefined }}
+      pager={{ page: at.index + 1, pages: paged.pages, more: paged.more, perPage, busy: page.data === undefined }}
       loading={result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : null}
       onretry={() => void page.refetch()}
@@ -708,7 +709,7 @@
       {quickLook}
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
-      pager={{ page: at.index + 1, pages, perPage, busy: page.data === undefined }}
+      pager={{ page: at.index + 1, pages: paged.pages, more: paged.more, perPage, busy: page.data === undefined }}
       loading={result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : identify.failure}
       onretry={() => void page.refetch()}
@@ -734,6 +735,7 @@
     <LibraryScreen
       {assets}
       count={result?.total ?? 0}
+      countAtLeast={result?.total_is_lower_bound ?? false}
       total={counts.data?.total ?? 0}
       scope={collection?.name ?? pack?.name ?? libraryChoice?.label ?? "all libraries"}
       unidentified={counts.data?.unidentified ?? 0}
@@ -750,7 +752,7 @@
       {quickLook}
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
-      pager={{ page: at.index + 1, pages, perPage, busy: base !== null && page.data === undefined }}
+      pager={{ page: at.index + 1, pages: paged.pages, more: paged.more, perPage, busy: base !== null && page.data === undefined }}
       loading={base !== null && result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : null}
       search={searching}

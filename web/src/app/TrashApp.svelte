@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ApiError } from "../api/client";
-  import { firstPage, libraryMutations, libraryResources, nextPage, pageCount, pageFor, prevPage, type PageState } from "../data/library";
+  import { firstPage, libraryMutations, libraryResources, nextPage, pageFor, pagesOf, prevPage, type PageState } from "../data/library";
   import { useResource } from "../data/query.svelte";
   import { stableKey } from "../data/resources";
   import type { AssetSummary } from "../features/asset/model";
@@ -63,7 +63,7 @@
   loading={result === undefined && page.error === null}
   failure={result === undefined ? (page.error?.message ?? null) : null}
   {busy}
-  pager={{ page: at.index + 1, pages: pageCount(result?.total ?? 0, perPage), perPage, busy: page.data === undefined }}
+  pager={{ ...pagesOf(result, at, perPage), page: at.index + 1, perPage, busy: page.data === undefined }}
   anchored
   onrestore={restore}
   ondelete={(asset) => ondelete([asset])}

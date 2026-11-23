@@ -188,8 +188,8 @@ impl Facts {
 }
 
 /// A `query_assets` request, checked: the parts both read paths take.
-struct Parsed {
-    query: LibraryQuery,
+pub(crate) struct Parsed {
+    pub(crate) query: LibraryQuery,
     sig: String,
 }
 
@@ -331,7 +331,7 @@ impl Engine {
     }
 
     /// A `query_assets` request, checked — what both read paths take.
-    fn parse_query(&self, args: &QueryAssetsArgs) -> Result<Parsed, ApiError> {
+    pub(crate) fn parse_query(&self, args: &QueryAssetsArgs) -> Result<Parsed, ApiError> {
         let sort = match args.sort.as_deref() {
             None => LibrarySort::Default,
             Some(s) => LibrarySort::parse(s).ok_or_else(|| {
@@ -406,6 +406,7 @@ impl Engine {
             sort,
             after,
             limit,
+            exact_total: false,
         };
         Ok(Parsed { query, sig })
     }
@@ -424,6 +425,7 @@ impl Engine {
                 Ok(AssetPage {
                     assets: self.ui_summaries(&facts, cat, &page.ids)?,
                     total: page.total,
+                    total_is_lower_bound: page.total_is_lower_bound,
                     next_cursor: page.next.map(|at| encode_cursor(&at, &sig)),
                 })
             })

@@ -191,8 +191,13 @@ export interface AssetPage {
   assets: AssetSummary[];
   /** Pass back for the next page; `null` on the last. */
   next_cursor?: string | null;
-  /** Every match, not only this page. */
+  /** Every match, not only this page — exactly, unless `total_is_lower_bound`. */
   total: number;
+  /**
+   * Present (and `true`) when there are more matches than the engine counts for a page:
+   * `total` is then a lower bound ("10,000+"). Absent means `total` is exact.
+   */
+  total_is_lower_bound?: boolean;
 }
 
 /** Modality-specific metrics. A field that is absent is "not known yet". */

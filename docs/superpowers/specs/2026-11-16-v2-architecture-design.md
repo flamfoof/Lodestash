@@ -686,8 +686,9 @@ it is a schema and UX change of its own); a hosted inference provider.
   need. §6 is the full list; a security review runs on P3.
 - **The snapshot read model** kept whole-library memory and rebuild cost until P8 (measured at
   100k assets: ~0.4 s and ~97 MB per rebuild). *Retired in P8* (§4.3 *As built*): reads are SQL
-  with nothing held; what remains is that a whole-library page still orders every matching row
-  in Rust (the read-model plan's step 8).
+  with nothing held. *And step 8 (2026-11-23):* a Library page is ordered and cut in SQL over a
+  stored name key (M41), so it costs about its own size; its total is exact to 10,000 and a
+  lower bound past that (owner decision 2026-11-23).
 - **Contract anchors located by text in the prototype** break if the canvas changes copy. The
   extractor fails loudly on a missing anchor; re-import is a deliberate step.
 - **The app has no UI between P5 and the first P7 screen** on this branch. Acceptable on a branch;

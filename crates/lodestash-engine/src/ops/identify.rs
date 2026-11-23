@@ -49,6 +49,8 @@ fn backlog(
             source_ids: library_id.into_iter().collect(),
             sort: LibrarySort::Default,
             limit,
+            // The backlog is a count the Identify screen states: never a lower bound.
+            exact_total: true,
             ..Default::default()
         },
         &Default::default(),

@@ -534,6 +534,7 @@ fn the_fixture_catalog_answers_as_recorded() {
     let dir = tempfile::tempdir().expect("tmp");
     let built = fixture::build_with(dir.path(), true).expect("fixture");
     let engine = start(&built.cfg);
+    assert!(keyed(&engine), "the recording is asked of the SQL path");
     let mut every: Vec<i64> = built.ids.values().copied().collect();
     every.extend(built.loose.iter().map(|(id, _, _)| *id));
     every.sort_unstable();
@@ -576,6 +577,7 @@ fn the_fixture_catalog_answers_as_recorded() {
 fn synthetic_answers(seed: u64) {
     let dir = tempfile::tempdir().expect("tmp");
     let (engine, synth) = synthetic_engine(dir.path(), 300, seed);
+    assert!(keyed(&engine), "the recording is asked of the SQL path");
     let mut rng = Rng::new(seed * 31 + 7);
     let asks: Vec<QueryAssetsArgs> = (0..30).map(|_| random_args(&mut rng, &synth)).collect();
     let mut got = Default::default();
@@ -620,6 +622,221 @@ fn a_synthetic_catalog_answers_as_recorded_3() {
 #[test]
 fn a_synthetic_catalog_answers_as_recorded_4() {
     synthetic_answers(4);
+}
+
+// ── Step 8: the order in SQL, against the order in Rust ──────────────────────────────────────
+//
+// With the name key stored (M41), `query_assets` orders, filters and cuts its page in SQL. The
+// Rust path it replaced — every matching row's key computed and the page selected in Rust — still
+// answers while a catalog from before M41 is being backfilled, so it is kept, and here it is the
+// oracle: every page of every question, on catalogs built to disagree where the two could, must be
+// the same page (ids, the cursor that ends it, the total). Then the recordings above, which the
+// SQL path now answers, hold both to what the snapshot answered.
+
+/// Is the SQL path the one the engine is answering from?
+fn keyed(engine: &Engine) -> bool {
+    engine
+        .with_library_reader(|cat| Ok(cat.name_keys_complete().expect("keys")))
+        .expect("reader")
+}
+
+/// Every page of each of `asks` from both paths, and from some cursors no walk produces; and the
+/// first page again with its total cut at a few small caps, and counted exactly. Answers how many
+/// pages were compared.
+fn both_paths_agree(engine: &Engine, asks: &[QueryAssetsArgs], phase: &str) -> usize {
+    use crate::read_sql::{listing_filter, query_in_rust, query_in_sql, TOTAL_CAP};
+    assert!(
+        keyed(engine),
+        "{phase}: every row is keyed, so `query` takes the SQL path"
+    );
+    let tiers = engine.config_store().read(|c| c.size_tiers.normalized());
+    engine
+        .with_library_reader(|cat| {
+            let mut pages = 0;
+            for args in asks {
+                let mut q = engine.parse_query(args).expect("parses").query;
+                let Some(filter) = listing_filter(cat, &q).expect("filter") else {
+                    continue; // no stored code matches: both answer the empty page before this
+                };
+                let search = !q.text.trim().is_empty();
+                // A cursor before everything, past everything, and inside the name order.
+                let mut cursors: Vec<Option<crate::read_sql::SortPosition>> = vec![
+                    None,
+                    Some((i64::MIN, String::new(), 0)),
+                    Some((-1, "m".into(), 0)),
+                    Some((0, "m".into(), i64::MAX)),
+                    Some((i64::MAX, "m".into(), 0)),
+                    Some((i64::MAX, "\u{10FFFF}".into(), i64::MAX)),
+                ];
+                while let Some(after) = cursors.pop() {
+                    q.after = after;
+                    let rust = query_in_rust(cat, &q, &tiers, filter.clone()).expect("rust");
+                    let sql =
+                        query_in_sql(cat, &q, &tiers, filter.clone(), TOTAL_CAP).expect("sql");
+                    assert_eq!(sql, rust, "{phase}: {args:?} after {:?}", q.after);
+                    // A total does not depend on the cursor: cut it on the first page only.
+                    let caps: &[usize] = if q.after.is_none() { &[1, 7, 60] } else { &[] };
+                    for &cap in caps {
+                        let cut = query_in_sql(cat, &q, &tiers, filter.clone(), cap).expect("cut");
+                        assert_eq!((&cut.ids, &cut.next), (&rust.ids, &rust.next), "cap {cap}");
+                        let want = if search {
+                            (rust.total, false) // a search counts every hit
+                        } else {
+                            (rust.total.min(cap), rust.total > cap)
+                        };
+                        assert_eq!(
+                            (cut.total, cut.total_is_lower_bound),
+                            want,
+                            "{phase}: {args:?} cut at {cap}"
+                        );
+                        q.exact_total = true;
+                        let exact =
+                            query_in_sql(cat, &q, &tiers, filter.clone(), cap).expect("exact");
+                        q.exact_total = false;
+                        assert_eq!(exact, rust, "{phase}: {args:?} counted exactly");
+                    }
+                    pages += 1;
+                    // Walk on from the first page only; the made-up cursors are one page each.
+                    if cursors.is_empty() {
+                        if let Some(next) = rust.next {
+                            cursors.push(Some(next));
+                        }
+                    }
+                }
+            }
+            Ok(pages)
+        })
+        .expect("reader")
+}
+
+/// The questions both paths are asked of a synthetic catalog: random ones, each sort walked
+/// whole, and the ⚑ facets alone.
+fn step8_asks(rng: &mut Rng, synth: &synthetic::Synth, random: usize) -> Vec<QueryAssetsArgs> {
+    let mut asks: Vec<QueryAssetsArgs> = (0..random).map(|_| random_args(rng, synth)).collect();
+    for sort in ["default", "name", "size_desc", "size_asc", "tris"] {
+        for limit in [13, 50] {
+            asks.push(QueryAssetsArgs {
+                sort: Some(sort.into()),
+                limit: Some(limit),
+                ..Default::default()
+            });
+        }
+    }
+    let one = |v: &str| Some(vec![v.to_string()]);
+    for b in ["le1k", "k1to3", "k3to6", "ge6k"] {
+        asks.push(QueryAssetsArgs {
+            tri_buckets: one(b),
+            sort: Some("tris".into()),
+            limit: Some(17),
+            ..Default::default()
+        });
+    }
+    for s in ["s", "m", "l", "xl"] {
+        asks.push(QueryAssetsArgs {
+            sizes: one(s),
+            sort: Some("size_asc".into()),
+            limit: Some(17),
+            ..Default::default()
+        });
+    }
+    asks
+}
+
+fn the_sql_order_answers_as_the_rust_order(seed: u64, n: usize, random: usize) {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, synth) = synthetic_engine(dir.path(), n, seed);
+    // Triangle counts no measurement writes, which the Rust path reads through `max(0) as u32`:
+    // negative, past `u32` (cut to its low 32 bits — into each bucket), and one at `u32::MAX`.
+    // Only here: the recordings above are of the catalog as built.
+    rusqlite::Connection::open(&EngineConfig::under(dir.path()).catalog)
+        .expect("raw")
+        .execute_batch(
+            "UPDATE asset SET tri_count = CASE id % 7
+                 WHEN 0 THEN -id
+                 WHEN 1 THEN 4294967296 + id % 1000
+                 WHEN 2 THEN 4294967296 + 2000 + id % 2000
+                 WHEN 3 THEN 8589934592 + 5000
+                 WHEN 4 THEN 4294967295
+                 ELSE tri_count END
+              WHERE id % 5 = 0",
+        )
+        .expect("odd triangle counts");
+    let mut rng = Rng::new(seed * 131 + 3);
+    let asks = step8_asks(&mut rng, &synth, random);
+    let before = both_paths_agree(&engine, &asks, "as built");
+    write_some(&engine, &synth);
+    let after = both_paths_agree(&engine, &asks, "after writes");
+    assert!(
+        before > asks.len() && after > asks.len(),
+        "{before} / {after} pages"
+    );
+}
+
+#[test]
+fn the_sql_order_answers_as_the_rust_order_1() {
+    the_sql_order_answers_as_the_rust_order(1, 300, 60);
+}
+
+#[test]
+fn the_sql_order_answers_as_the_rust_order_2() {
+    the_sql_order_answers_as_the_rust_order(2, 300, 60);
+}
+
+#[test]
+fn the_sql_order_answers_as_the_rust_order_3() {
+    the_sql_order_answers_as_the_rust_order(3, 300, 60);
+}
+
+#[test]
+fn the_sql_order_answers_as_the_rust_order_4() {
+    the_sql_order_answers_as_the_rust_order(4, 300, 60);
+}
+
+/// A larger catalog: many rows to one name key, pages that end inside a run of ties.
+#[test]
+fn the_sql_order_answers_as_the_rust_order_at_2000() {
+    the_sql_order_answers_as_the_rust_order(5, 2_000, 12);
+}
+
+/// A catalog from before M41 — every key missing — is backfilled by the idle writer within
+/// seconds, unasked, and every page is then the same, read from SQL. The keys it writes are the
+/// ones the writers wrote. (Until then the Rust path answers: `query` checks before each page.)
+#[test]
+fn the_idle_writer_backfills_a_catalog_from_before_m41() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, synth) = synthetic_engine(dir.path(), 300, 6);
+    let mut rng = Rng::new(61);
+    let asks: Vec<QueryAssetsArgs> = (0..30).map(|_| random_args(&mut rng, &synth)).collect();
+    let walk_all = || -> Vec<Value> { asks.iter().map(|q| walk(&engine, q)).collect() };
+    let keys = || -> Vec<(i64, Option<String>)> {
+        let raw =
+            rusqlite::Connection::open(&EngineConfig::under(dir.path()).catalog).expect("raw");
+        let mut stmt = raw
+            .prepare("SELECT id, name_key FROM asset ORDER BY id")
+            .expect("prep");
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .expect("keys")
+            .map(|r| r.expect("key"))
+            .collect();
+        rows
+    };
+    let from_sql = walk_all();
+    let written = keys();
+    rusqlite::Connection::open(&EngineConfig::under(dir.path()).catalog)
+        .expect("raw")
+        .execute_batch("UPDATE asset SET name_key = NULL")
+        .expect("as M41 leaves a catalog");
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    while !keyed(&engine) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the idle writer never backfilled"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(keys(), written, "the backfill writes the writers' keys");
+    assert_eq!(walk_all(), from_sql, "every page, from SQL again");
 }
 
 /// Two packs of one name are two packs: the Packages screen's figures, the pack browser's tree and

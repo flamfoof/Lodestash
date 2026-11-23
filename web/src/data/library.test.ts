@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ApiError, createClient, type Client } from "../api/client";
 import { FakeFetch } from "../api/test/fakes";
 import { NO_FILTERS } from "../features/filters/filters";
-import { firstPage, libraryMutations, libraryResources, nextPage, pageCount, pageFor, prevPage, queryArgs, tagFacet, type LibraryQueryState } from "./library";
+import { firstPage, libraryMutations, libraryResources, nextPage, pageCount, pageFor, pagesOf, prevPage, queryArgs, tagFacet, type LibraryQueryState } from "./library";
 import { QueryCache } from "./query.svelte";
 
 const NOTHING: LibraryQueryState = { query: "", mode: "tags", category: "all", status: "all", library: "all", packageId: null, filters: NO_FILTERS, favoritesOnly: false, sort: "default" };
@@ -72,6 +72,17 @@ describe("queryArgs — the view's state as query_assets' input", () => {
 describe("paging over keyset cursors", () => {
   it("counts pages, never fewer than one", () => {
     expect([pageCount(0, 50), pageCount(19, 50), pageCount(19, 8), pageCount(16, 8), pageCount(5, 0)]).toEqual([1, 1, 3, 2, 5]);
+  });
+
+  it("reads a lower-bound total as at least that many pages, and never fewer than the pages walked", () => {
+    const exact = { total: 250, total_is_lower_bound: false, next_cursor: "c" };
+    expect(pagesOf(exact, { index: 0 }, 100)).toEqual({ pages: 3, more: false });
+    expect(pagesOf(undefined, { index: 0 }, 100)).toEqual({ pages: 1, more: false });
+    const atLeast = { total: 10_000, total_is_lower_bound: true, next_cursor: "c" };
+    expect(pagesOf(atLeast, { index: 0 }, 100)).toEqual({ pages: 100, more: true });
+    // On the hundredth page another still follows; on the 150th, the last, none does.
+    expect(pagesOf(atLeast, { index: 99 }, 100)).toEqual({ pages: 101, more: true });
+    expect(pagesOf({ ...atLeast, next_cursor: null }, { index: 149 }, 100)).toEqual({ pages: 150, more: true });
   });
 
   it("walks forward on the cursor each page answered, and back along the ones it kept", () => {

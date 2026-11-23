@@ -1102,11 +1102,12 @@ fn a_catalog_at_v39_without_m39s_columns_is_repaired_on_open() {
     Catalog::open_reader(&db).expect("a repaired catalog reads");
 }
 
-/// The same guard for M40's columns: a catalog whose version says 40 without them is refused by
-/// a reader, naming both, and repaired by the writing open — every pack then reads as behind on
-/// its entries' `.meta`s, which is what it is.
+/// The same guard for M40's and M41's columns: a catalog whose version says it is current without
+/// them is refused by a reader, naming them, and repaired by the writing open — every pack then
+/// reads as behind on its entries' `.meta`s, and every asset as not keyed yet, which is what they
+/// are.
 #[test]
-fn a_catalog_at_v40_without_m40s_columns_is_repaired_on_open() {
+fn a_current_catalog_without_m40s_and_m41s_columns_is_repaired_on_open() {
     let dir = tempfile::tempdir().expect("tmp");
     let db = dir.path().join("catalog.db");
     file_catalog_at(&db, 39);
@@ -1117,20 +1118,20 @@ fn a_catalog_at_v40_without_m40s_columns_is_repaired_on_open() {
              VALUES ('u', (SELECT id FROM import_source LIMIT 1), 'P', 'C:/p.unitypackage');
              INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes)
              VALUES ((SELECT id FROM package), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Assets/T.png', 512, 9);
-             PRAGMA user_version = 40;",
+             PRAGMA user_version = 41;",
         )
-        .expect("v40 without M40");
+        .expect("v41 without M40 or M41");
     }
     let err = Catalog::open_reader(&db)
         .err()
         .expect("a reader must refuse a catalog missing columns");
     assert!(
-        matches!(err, CoreError::SchemaIncomplete { version: 40, .. }),
+        matches!(err, CoreError::SchemaIncomplete { version: 41, .. }),
         "{err}"
     );
     assert!(
         err.to_string()
-            .contains("package_entry.color_space, package.entry_meta_version"),
+            .contains("package_entry.color_space, package.entry_meta_version, asset.name_key"),
         "the refusal names what is missing: {err}"
     );
     let c = Catalog::open(&db).expect("the writing open repairs it");
@@ -1139,6 +1140,7 @@ fn a_catalog_at_v40_without_m40s_columns_is_repaired_on_open() {
         None
     );
     assert_eq!(c.packages_behind_entry_meta(10).expect("queue").len(), 1);
+    assert!(c.name_keys_complete().expect("keys"), "no asset to key");
     drop(c);
     Catalog::open_reader(&db).expect("a repaired catalog reads");
 }

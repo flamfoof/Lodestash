@@ -109,8 +109,10 @@ CREATE TABLE asset (
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
   deleted_at      INTEGER,                -- soft delete
-  file_deleted_at INTEGER                 -- M33: the file went to the recycle bin (§9, ADR-0027)
+  file_deleted_at INTEGER,                -- M33: the file went to the recycle bin (§9, ADR-0027)
+  name_key        TEXT                    -- M41: the primary file's stem, Unicode-lowercased — the Library's name order and search; NULL = not keyed yet
 );
+CREATE INDEX idx_asset_name_key ON asset(name_key);  -- M41: a Library page in name order is read off it
 CREATE INDEX idx_asset_source ON asset(source_id);
 CREATE INDEX idx_asset_media  ON asset(media_type_id);
 CREATE INDEX idx_asset_hash   ON asset(content_hash);
@@ -1248,11 +1250,12 @@ transaction, in order, on open.
   before it became M38, so a catalog that reached v39 under that build has neither M38 nor this
   build's M39. After migrating, `open` checks the columns a version promises (`EXPECTED_COLUMNS`
   in `catalog/mod.rs` — M39's `bone_count` and `color_space`, M40's `package_entry.color_space`
-  and `package.entry_meta_version`) with `pragma_table_info` and adds any that are missing exactly
-  as the step declares them, under the write lock. Only nullable or defaulted columns are listed,
-  so the repair changes no row's data and takes no backup; the rows it leaves behind are still
-  behind `METRICS_VERSION` (re-measured as M39 describes) or at `entry_meta_version` `0` (caught
-  up as M40 describes).
+  and `package.entry_meta_version`, M41's `asset.name_key`) with `pragma_table_info` and adds any
+  that are missing exactly as the step declares them (M41's with its index), under the write lock.
+  Only nullable or defaulted columns are listed, so the repair changes no row's data and takes no
+  backup; the rows it leaves behind are still behind `METRICS_VERSION` (re-measured as M39
+  describes), at `entry_meta_version` `0` (caught up as M40 describes) or without a name key
+  (backfilled as M41 describes).
 - `open_reader` never migrates: it refuses an older catalog (`SchemaTooOld`, "open the Lodestash
   app once"), a newer one (`SchemaTooNew`), and one whose version promises columns it lacks
   (`SchemaIncomplete`, "open the Lodestash app once to repair it").
@@ -1270,6 +1273,7 @@ Shipped so far:
 | **M35** | Four more measured facets (v2 P8 Task 6; §14): `asset.material_count`, `sample_rate_hz`, `channels` (INTEGER), `pixel_format` (TEXT) — typed columns, so they can be filtered and sorted in SQL — and `asset.metrics_version` (`0` on every existing row: measured before these existed). **Columns only; no row is changed and nothing is re-queued.** Assets measured earlier are measured again lazily by the background lane's re-measure queue (`Catalog::assets_needing_remeasure_within`), never by a pass someone is waiting on, and never by pulling a payload out of its package. Backed up before migrating |
 | **M39** | Two more measured facets ([bones & colour space plan](superpowers/plans/2026-11-22-v2-p8-bones-colorspace.md); §14): `asset.bone_count` (INTEGER) and `asset.color_space` (TEXT, `CHECK` `srgb` \| `linear`). **Columns only; no row is changed and nothing is re-queued.** `METRICS_VERSION` becomes `2`, so every asset measured earlier is behind; the background lane's re-measure queue reads the **models and pictures** among them again (a sound has nothing new and is not listed), a batch at a time, never by a pass someone is waiting on, never out of a package. Backed up before migrating |
 | **M40** | A pack entry's import colour space ([pack previews plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md); §7 "An entry's colour space", §14): `package_entry.color_space` (TEXT, `CHECK` `srgb` \| `linear`) — what the entry's `asset.meta` in the archive says, kept when the manifest is read — and `package.entry_meta_version` (INTEGER, default `0`). **Columns only; no row changes.** Every pack recorded before is `0`, and the background lane re-reads its archive once (one at a time, off the writer; a pack with no picture entry is stamped without a read). Backed up before migrating |
+| **M41** | The Library's name key, stored ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md), step 8): `asset.name_key` (TEXT) — the primary file's stem (the whole path when it has none) lowercased by Unicode's rules (`catalog::name_key`; SQLite's `lower()` folds ASCII only, so the key is computed in Rust) — and `idx_asset_name_key`. Written by every writer of a primary file's path: `record_crawl`'s insert, the in-pack mint, and `moves.rs`'s repoint and supersede (`set_name_key`). **A column and an index; no row changes.** Every asset existing before is `NULL`, and the writer backfills 5,000 keys per quiet second (`Catalog::backfill_name_keys`, resumable: `NULL` is the bookmark; it moves no generation, since no answer changes); until no library row is left without a key (`name_keys_complete`, answered by the same index) the Library's reads order in Rust as before. Backed up before migrating |
 | **M38** | `exact_tag` patterns carry their namespace (v2 P7 API gaps 3; §4; ENGINE-API §2 `add_rule`). An `exact_tag` rule is compared with `tag.norm_name` (`free:rock`), and the Mapping tab used to store the bare value (`rock`), which never matched. **Data step only, in Rust** (`m38_exact_tag_namespaces`, inside the step's transaction): every `exact_tag` pattern is rewritten by the same function `Catalog::add_rule` uses, so the two cannot disagree — normalised as a tag is (`normalize_tag`: Unicode lower case, `_`/`.` as spaces, any run of whitespace as one space); a namespaced pattern has both halves normalised (`Material:Metal_Plate` → `material:metal plate`), and a bare one is given the namespace of the tag stored under that value — the most used when several namespaces carry it, then by name — or `free` when none does. A pattern that normalises to nothing is left as it was; no other column and no assignment changes (the next Apply uses the new form). The step was SQL until review-fixes-1 (ASCII-only `lower()`, tabs kept, namespaced patterns skipped); it had run on test catalogs only, so it was corrected in place rather than followed by a corrective step. Backed up before migrating |
 | **M37** | "Nothing to draw" is not a failure (v2 P8; §8.1): `asset_stage_failure.kind` gains `nothing_to_draw`. SQLite cannot widen a `CHECK`, so the table is rebuilt — same columns, key and index. **Data step:** the preview and visual-embed rows a model with no mesh produced — `failed` "the model has no geometry to draw", or `unreadable` "the model could not be loaded: no triangle meshes in file" — become `nothing_to_draw`; the metrics row for that load error is dropped (the asset is measured again: no triangles). Every other row is kept as it was. Backed up before migrating |
 | **M36** | Duplicate groups the person kept (v2 P8 Task 8; §5 "Keep both"): `duplicate_dismissal(kind, member_key, dismissed_at)`, primary key `(kind, member_key)` — `member_key` is the group's asset ids, sorted. A new table; no row changes. Backed up before migrating |

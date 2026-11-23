@@ -103,7 +103,20 @@ export const prevPage = (at: PageState): PageState => (at.index === 0 ? at : { .
 export interface LibraryPage {
   assets: AssetSummary[];
   total: number;
+  /** `total` is a lower bound: the engine stopped counting past it (ENGINE-API `query_assets`). */
+  total_is_lower_bound: boolean;
   next_cursor: string | null;
+}
+
+/**
+ * The pages a result makes, and whether that is a lower bound. With an exact total it is
+ * `pageCount`. With a lower bound ("10,000+") there may be more pages than it makes, and the page
+ * shown can be past them: never fewer than the pages walked, plus one while another follows.
+ */
+export function pagesOf(result: Pick<LibraryPage, "total" | "total_is_lower_bound" | "next_cursor"> | undefined, at: Pick<PageState, "index">, perPage: number): { pages: number; more: boolean } {
+  const counted = pageCount(result?.total ?? 0, perPage);
+  if (!result?.total_is_lower_bound) return { pages: counted, more: false };
+  return { pages: Math.max(counted, at.index + 1 + (result.next_cursor ? 1 : 0)), more: true };
 }
 
 /** The staging tray, its assets narrowed. */
@@ -132,7 +145,7 @@ export function libraryResources(client: Client) {
     /** The person's named collections — not the staging tray, which `list_collections` also lists. */
     collections: (): ResourceSpec<CollectionCard[]> => through(opResource(client, "list_collections", {}, ["catalog"]), (d) => d.collections.filter((c) => !c.is_staging)),
     page: (args: QueryAssetsArgs): ResourceSpec<LibraryPage> =>
-      through(opResource(client, "query_assets", args, ["catalog", "config"]), (p) => ({ assets: p.assets.map(asSummary), total: p.total, next_cursor: p.next_cursor ?? null })),
+      through(opResource(client, "query_assets", args, ["catalog", "config"]), (p) => ({ assets: p.assets.map(asSummary), total: p.total, total_is_lower_bound: p.total_is_lower_bound ?? false, next_cursor: p.next_cursor ?? null })),
     detail: (id: number): ResourceSpec<AssetDetail> => through(opResource(client, "asset_detail", { id }, ["catalog"]), asDetail),
     tray: (): ResourceSpec<Tray> =>
       through(opResource(client, "staging_tray", {}, ["catalog"]), (t) => ({ assets: t.assets.map(asSummary), closure: t.closure, project: t.project ?? null })),

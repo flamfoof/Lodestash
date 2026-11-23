@@ -551,6 +551,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (38, MIGRATION_38_EXACT_TAG_NAMESPACES),
     (39, MIGRATION_39_BONES_AND_COLOR_SPACE),
     (40, MIGRATION_40_ENTRY_COLOR_SPACE),
+    (41, MIGRATION_41_NAME_KEY),
 ];
 
 /// The data steps written in Rust, by version: each runs after its version's SQL, inside the same
@@ -563,7 +564,7 @@ type DataStep = fn(&Connection) -> Result<()>;
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 40;
+pub const SCHEMA_VERSION: u32 = 41;
 
 /// Columns a catalog at or past a version must have, as `(version, table, column, definition)`,
 /// the definition exactly as that version's step declares it. `user_version` alone cannot prove a
@@ -593,6 +594,9 @@ const EXPECTED_COLUMNS: &[(u32, &str, &str, &str)] = &[
         "entry_meta_version",
         "INTEGER NOT NULL DEFAULT 0",
     ),
+    // A re-added key is NULL everywhere, which is what a catalog that never ran M41 is — the
+    // idle lane backfills it, and the reads take the Rust path until it has.
+    (41, "asset", "name_key", "TEXT"),
 ];
 
 /// The [`EXPECTED_COLUMNS`] entries the catalog on `conn` should have, by its version, and lacks.
@@ -883,6 +887,12 @@ impl Catalog {
                 "ALTER TABLE {table} ADD COLUMN {column} {definition};"
             ))
             .map_err(|e| CoreError::Catalog(format!("schema repair {table}.{column}: {e}")))?;
+            if (table, column) == ("asset", "name_key") {
+                tx.execute_batch(
+                    "CREATE INDEX IF NOT EXISTS idx_asset_name_key ON asset(name_key);",
+                )
+                .map_err(|e| CoreError::Catalog(format!("schema repair name key index: {e}")))?;
+            }
         }
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("schema repair commit: {e}")))
@@ -1300,11 +1310,15 @@ impl Catalog {
                             ],
                         )
                         .map_err(|e| CoreError::Catalog(format!("asset_file insert: {e}")))?;
+                        let file_id = tx.last_insert_rowid();
                         tx.execute(
                             "UPDATE asset SET primary_file_id = ?2, content_hash = ?3 WHERE id = ?1",
-                            params![asset_id, tx.last_insert_rowid(), rec.content_hash],
+                            params![asset_id, file_id, rec.content_hash],
                         )
                         .map_err(|e| CoreError::Catalog(format!("primary_file: {e}")))?;
+                        if version >= 41 {
+                            set_name_key(&tx, asset_id, file_id, &rec.rel_path)?;
+                        }
                         stats.inserted += 1;
                     }
                     // Unchanged: the `(size, mtime)` gate passes **and** nothing the crawl read
@@ -1525,11 +1539,13 @@ impl Catalog {
                         params![asset_id, rel_path, ext, size_bytes, entry_id],
                     )
                     .map_err(|e| CoreError::Catalog(format!("in-pack asset_file insert: {e}")))?;
+                    let file_id = tx.last_insert_rowid();
                     tx.execute(
                         "UPDATE asset SET primary_file_id = ?2 WHERE id = ?1",
-                        params![asset_id, tx.last_insert_rowid()],
+                        params![asset_id, file_id],
                     )
                     .map_err(|e| CoreError::Catalog(format!("in-pack primary_file: {e}")))?;
+                    set_name_key(&tx, asset_id, file_id, &rel_path)?;
                     stats.inserted += 1;
                 }
             }
@@ -2104,6 +2120,23 @@ fn refuse_newer(found: u32) -> Result<()> {
             supported: SCHEMA_VERSION,
         });
     }
+    Ok(())
+}
+
+/// Keep `asset_id`'s stored name key (M41) in step with its primary file's path: called by every
+/// writer that gives file `file_id` the path `rel_path`. A file that is not the asset's primary
+/// changes nothing — the key is the primary file's.
+pub(crate) fn set_name_key(
+    conn: &Connection,
+    asset_id: i64,
+    file_id: i64,
+    rel_path: &str,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE asset SET name_key = ?3 WHERE id = ?1 AND primary_file_id = ?2",
+        params![asset_id, file_id, name_key(rel_path)],
+    )
+    .map_err(|e| CoreError::Catalog(format!("name key of {asset_id}: {e}")))?;
     Ok(())
 }
 
@@ -2888,6 +2921,22 @@ CREATE TABLE duplicate_dismissal (
     dismissed_at INTEGER NOT NULL,
     PRIMARY KEY (kind, member_key)
 ) WITHOUT ROWID;
+";
+
+/// M41 — the Library's name key, stored (v2 P8 read model, step 8; DATA-MODEL §2).
+///
+/// `asset.name_key` is the name a Library row is ordered and searched by — its primary file's
+/// stem, lowercased by Unicode's rules ([`name_key`]). SQLite's `lower()` folds ASCII only, so the
+/// key is computed in Rust and written by every writer of a primary file's path (`record_crawl`,
+/// `mint_in_pack_assets`, and `moves.rs`'s repoint and supersede). With it a Library page in name
+/// order is read off `idx_asset_name_key` and costs its own size. `NULL` is "not keyed yet": a
+/// column and an index only, so opening a large catalog does not wait on a pass over it — the
+/// idle lane backfills a slice at a time ([`Catalog::backfill_name_keys`]), and the reads take
+/// the Rust path until no library row is left without a key ([`Catalog::name_keys_complete`],
+/// which the same index answers).
+const MIGRATION_41_NAME_KEY: &str = "
+ALTER TABLE asset ADD COLUMN name_key TEXT;
+CREATE INDEX idx_asset_name_key ON asset(name_key);
 ";
 
 /// M40 — a pack entry's import colour space (v2 P7 pack previews; DATA-MODEL §7, §14).
@@ -7436,6 +7485,8 @@ mod tests_material_inputs;
 #[cfg(test)]
 mod tests_moves;
 #[cfg(test)]
+mod tests_name_key;
+#[cfg(test)]
 mod tests_slices;
 #[cfg(test)]
 mod tests_snapshots;
@@ -7447,7 +7498,10 @@ pub use dismissals::duplicate_member_key;
 pub use failures::{FailureKind, StageFailure, StageKey};
 pub use library_ui::check_project_prefs;
 pub use library_ui::ImportRecordRow;
-pub use listing::{LibraryRowFacts, LibraryTally, ListingFilter, ListingKey, PackTally, TypeTally};
+pub use listing::{
+    name_key, LibraryRowFacts, LibraryTally, ListingFilter, ListingKey, ListingSort, PackTally,
+    TextMatch, TypeTally,
+};
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
 pub use moves::{Reconciled, SUPERSEDED_DIR};
 pub use prefab::{PrefabBindingRow, PrefabFileScan, LEGACY_PREFAB_SCOPE};
