@@ -80,12 +80,14 @@ Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The f
   before its first paint — on the shell's own start-up page: *Lodestash is starting*, *Updating
   your library* (a migration, with the two schema versions), or a failure with its title, the
   engine's sentence and its code. Three failures carry their own title: another instance holds the
-  catalog (`catalog_locked`, *Lodestash is already open* — if no window is open, an agent started
-  Lodestash in the background and it closes 30 minutes after its last request), the local server
+  catalog (`catalog_locked`, *Lodestash is already open* — if no window is open, a Lodestash
+  without one has it: a `--serve`, or a background one where no window can open; a background one
+  closes 30 minutes after its last request), the local server
   could not start (`api_unavailable`), and a build with no web UI (`ui_missing`)
   (`crates/lodestash-desktop/src/landing.rs`). Once the engine is ready the window signs in with a one-time code
   (`/session?code=`) and lands on the Library. Its size and position are remembered; a second
-  launch focuses it.
+  launch focuses it. While an agent's background Lodestash runs, launching the app opens *that*
+  one's window, signed in by it (ADR-0034) — so a request waiting for approval can be approved.
 - **The engine screen.** Inside the UI, while the engine is not serving a library — connecting,
   starting, migrating, failed, unreachable (the app closed or restarting), this window signed out,
   or the window refused (wrong address or origin) — the whole window is the engine screen

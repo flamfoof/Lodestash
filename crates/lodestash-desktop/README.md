@@ -15,7 +15,8 @@ The UI lives in [`web/`](../../web); the operations it calls are `/v1`
 ```
 crates/lodestash-desktop/
   src/lib.rs        run(): tracing, the ONNX Runtime path, the mode
-  src/window.rs     the window: single instance, the navigation rule, start-up
+  src/window.rs     the window: single instance, the navigation rule, start-up, sign-in
+  src/background.rs --background on the person's profile: a windowless loop holding the lock
   src/landing.rs    the URLs the window opens, the notices it shows, where it may go (no I/O)
   src/boot.rs       starting the engine and the server (all three modes); which profile this is
   src/headless.rs   --serve / --background
@@ -32,7 +33,7 @@ crates/lodestash-desktop/
 |---|---|
 | *(no flag)* | **The window.** It opens at once on the shell's page ("Lodestash is starting"); the engine starts, the server binds, and the window signs in at `/session?code=<one-time code>` and lands on the UI. |
 | `--serve` | Engine + server, **no window**. Prints one line, `http://127.0.0.1:<port>/session?code=…` — open it in a browser. Ends on Ctrl-C or when stdin closes. |
-| `--background` | `--serve` without the line; what `lodestash-mcp` launches. Ends after 30 idle minutes. |
+| `--background` | `--serve` without the line; what `lodestash-mcp` launches. Ends after 30 idle minutes. On the person's own profile it holds the single-instance lock with no window: opening Lodestash normally wakes it into its window (and then it ends when the window closes). |
 | `--mcp` | Removed (ADR-0022): exits 2 with a pointer to `lodestash-mcp`. |
 
 **When there is no UI to show**, the window says why instead of staying blank: the catalog is
@@ -40,9 +41,16 @@ being upgraded; another Lodestash holds the catalog (`catalog_locked` — nothin
 instance's `engine.json` is left alone); the start failed (the engine's own sentence and code); the
 local server could not bind; this build has no web UI.
 
-**One window.** A second launch focuses the first one's window and exits. A process pointed at
-another profile by an override (below) is a different app: no single-instance, no remembered
-window geometry, its own webview store.
+**One window.** A second launch focuses the first one's window and exits. While a
+`--background` instance runs (an agent started it), a normal launch opens **its** window: the OS
+hands the launch over (`tauri-plugin-single-instance`), and the background instance signs its new
+window in with a code it mints itself and stops its idle exit
+([ADR-0034](../../docs/decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md)). A second `--background` or
+`--serve` launch never raises a window. A process pointed at another profile by an override
+(below) is a different app: no single-instance, no remembered window geometry, its own webview
+store — and its `--background` stays plain headless. (`LODESTASH_ENGINE_JSON` naming the
+platform's own `engine.json` is not an override; `LODESTASH_INSTANCE_ID`, on a fully private
+profile only, gives the background instance a lock of its own for tests.)
 
 **Where the window may go.** Its own page and the one origin the shell opened. A link or script
 that points anywhere else is refused, and `window.open` opens nothing. A capability the UI needs
@@ -106,8 +114,9 @@ nothing of yours is read or written:
 ## Tests
 
 `cargo test -p lodestash-desktop` covers the pieces — URL construction, the navigation rule, the
-notices, profiles, the flags — and, through the real binary on temp dirs, `--serve`,
-`--background` (launched by `lodestash-mcp`) and the `--mcp` refusal. The tests that open a real
+notices, profiles, the flags, who a second launch is and what it does — and, through the real
+binary on temp dirs, `--serve`, `--background` (launched by `lodestash-mcp`; and holding a sandbox
+lock under its windowless loop, Windows), and the `--mcp` refusal. The tests that open a real
 window are ignored by default (no display on CI):
 
 ```sh

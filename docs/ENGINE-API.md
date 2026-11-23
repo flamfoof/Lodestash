@@ -52,8 +52,9 @@ pointer to it.
   reason instead (`crates/lodestash-desktop/src/landing.rs`, `Notice`). On the person's own profile
   a second launch focuses the first window and exits before an engine starts
   (`tauri-plugin-single-instance`); a launch while a `--background` instance holds the catalog
-  shows `catalog_locked` rather than that instance's window (v2 spec §8, an open owner
-  decision). A debug build loads the UI through the Vite dev server it starts itself, whose proxy
+  opens **that** instance's window, which mints its own sign-in code in-process — woken over the
+  OS's single-instance channel only, never over this API
+  ([ADR-0034](decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md)). A debug build loads the UI through the Vite dev server it starts itself, whose proxy
   applies the `Origin` rule below and then presents the request as this server's origin — the
   rule here is not relaxed (`scripts/dev-proxy.mjs`).
 - **`--serve`**: engine + server, **no window**. It prints exactly one line to stdout,
@@ -62,7 +63,9 @@ pointer to it.
   stdout reaches a pipe or a redirect, not an interactive console.)
 - **`--background`**: `--serve` without the line — what `lodestash-mcp` launches when no app
   answers. It exits after **30 minutes with no request and no open event stream**
-  (`ServerState::idle_for`), or on Ctrl-C.
+  (`ServerState::idle_for`), or on Ctrl-C. On the person's own profile it holds the
+  single-instance lock under a windowless event loop: a normal launch wakes it into its window,
+  and from then on it has no idle exit — it ends when the window closes (ADR-0034).
 - **Who acts on the desktop.** The folder and file dialogs, reveal, open and external links
   (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`, §2) are the shell's
   actions on the person's screen, and so is what is dropped on its window (`dropped_paths`,

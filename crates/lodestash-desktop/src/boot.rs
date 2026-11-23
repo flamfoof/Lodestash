@@ -159,6 +159,11 @@ pub struct Profile {
     /// Both the config and the handshake file are overridden: whatever this process keeps or
     /// publishes is its own, never the person's (`mcp_launch`).
     pub private: bool,
+    /// `LODESTASH_INSTANCE_ID`, read **only on a private profile**: the name of a single-instance
+    /// lock of the profile's own, so a test can run the background instance's event loop and its
+    /// lock (`background.rs`) without ever touching the person's. Letters, digits and `-`, at most
+    /// 64; anything else is ignored. Never read on the person's profile — it cannot rename theirs.
+    pub instance: Option<String>,
 }
 
 impl Profile {
@@ -171,11 +176,30 @@ impl Profile {
     ];
 
     pub fn from_env() -> Self {
-        Self::from(|name| std::env::var_os(name))
+        Self::from_with(
+            |name| std::env::var_os(name),
+            lodestash_api::handshake_path().as_deref(),
+        )
     }
 
+    /// The profile `var` describes, with no platform handshake file to compare against.
     pub fn from(var: impl Fn(&str) -> Option<OsString>) -> Self {
-        let set = |name: &str| var(name).filter(|v| !v.is_empty());
+        Self::from_with(var, None)
+    }
+
+    /// The profile `var` describes. `LODESTASH_ENGINE_JSON` naming `platform_handshake` — the
+    /// file the person's app publishes to anyway — is not an override: `lodestash-mcp` names the
+    /// handshake it waits on to every app it launches, and with no override of its own that is
+    /// this file.
+    pub fn from_with(
+        var: impl Fn(&str) -> Option<OsString>,
+        platform_handshake: Option<&Path>,
+    ) -> Self {
+        let set = |name: &str| {
+            var(name).filter(|v| !v.is_empty()).filter(|v| {
+                name != "LODESTASH_ENGINE_JSON" || platform_handshake != Some(Path::new(v))
+            })
+        };
         let own = Self::OVERRIDES.iter().all(|name| set(name).is_none());
         // A private process keeps its webview store with its other disposable files; with only
         // the catalog or the handshake overridden there is no such place, and it gets none
@@ -185,10 +209,19 @@ impl Profile {
             .map(|dir| PathBuf::from(dir).join("webview"));
         let private =
             set("LODESTASH_CONFIG_DIR").is_some() && set("LODESTASH_ENGINE_JSON").is_some();
+        let instance = set("LODESTASH_INSTANCE_ID")
+            .filter(|_| private)
+            .and_then(|v| v.into_string().ok())
+            .filter(|id| {
+                !id.is_empty()
+                    && id.len() <= 64
+                    && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            });
         Self {
             webview_dir,
             own,
             private,
+            instance,
         }
     }
 }
@@ -316,6 +349,57 @@ mod tests {
         assert_eq!(p.webview_dir, None);
         // An override that is set but empty is not an override (`handshake_file` reads it so).
         assert!(profile(&[("LODESTASH_ENGINE_JSON", "")]).own);
+    }
+
+    /// `lodestash-mcp` always names the handshake it waits on, and with no override of its own
+    /// that is the platform file — the person's. Naming the person's own file is not another
+    /// profile: an app it launched is the person's app (single instance, desktop, models).
+    #[test]
+    fn a_handshake_override_naming_the_platform_file_is_not_an_override() {
+        let platform = PathBuf::from("data").join("Lodestash").join("engine.json");
+        let with = |value: &Path| {
+            let value = value.as_os_str().to_owned();
+            Profile::from_with(
+                |name| (name == "LODESTASH_ENGINE_JSON").then(|| value.clone()),
+                Some(&platform),
+            )
+        };
+        let p = with(&platform);
+        assert!(p.own, "the platform file named explicitly");
+        assert!(!p.private);
+        let other = with(Path::new("elsewhere.json"));
+        assert!(!other.own, "another file is another profile");
+        // No platform file to compare with: any value is an override, as before.
+        let value = platform.as_os_str().to_owned();
+        assert!(
+            !Profile::from_with(
+                |name| (name == "LODESTASH_ENGINE_JSON").then(|| value.clone()),
+                None
+            )
+            .own
+        );
+    }
+
+    /// A lock name of its own is a private profile's only — never the person's, never a profile
+    /// that shares their config or handshake — and only a plain name.
+    #[test]
+    fn only_a_private_profile_names_a_lock_of_its_own() {
+        let private = [
+            ("LODESTASH_CONFIG_DIR", "cfg"),
+            ("LODESTASH_ENGINE_JSON", "e.json"),
+        ];
+        let with = |extra: &[(&'static str, &'static str)], id: &'static str| {
+            let mut all: Vec<(&str, &str)> = extra.to_vec();
+            all.push(("LODESTASH_INSTANCE_ID", id));
+            profile(&all).instance
+        };
+        assert_eq!(with(&private, "test-42"), Some("test-42".to_string()));
+        assert_eq!(with(&[], "test-42"), None, "the person's own profile");
+        assert_eq!(with(&[("LODESTASH_CONFIG_DIR", "cfg")], "test-42"), None);
+        for bad in ["", "a b", "../x", "x|y", &"a".repeat(65)] {
+            let bad: &'static str = Box::leak(bad.to_string().into_boxed_str());
+            assert_eq!(with(&private, bad), None, "{bad:?}");
+        }
     }
 
     #[test]

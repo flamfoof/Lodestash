@@ -145,8 +145,9 @@ against the `claude-api` skill before implementing.
   with the host — `codex mcp add …` / `claude mcp add …` and a generic stdio config are in
   [`crates/lodestash-mcp/README.md`](../crates/lodestash-mcp/README.md); see also
   [USER-GUIDE](USER-GUIDE.md#using-an-llm-through-mcp). Do not configure Vite's port as an MCP
-  endpoint. **Until v2 plan P5** the desktop does not implement `--background`: a launch opens the
-  normal window, which serves `/v1` as usual.
+  endpoint. The app the server launches runs `--background`; on the person's own profile,
+  opening Lodestash normally while it runs opens its window (ADR-0034), so a request waiting for
+  approval can be approved.
 
 > **Implementation status (v2 plan P4, 2026-11-16).** The 27 tools are the catalog's `Agent`
 > operations, listed over stdio by the built binary and compared with the catalog in

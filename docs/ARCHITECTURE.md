@@ -197,7 +197,9 @@ engine is ready and the server bound, it mints a one-time code in-process and na
 (`landing::Gate`), and never opens a second window. Single instance and remembered geometry apply
 to the person's own profile only; a process under a `LODESTASH_*` override is another app
 (`boot::Profile`). `--serve` and `--background` run the same start with no window
-(`headless.rs`). A debug build starts the Vite dev server of `web/` after the server binds and
+(`headless.rs`); on the person's own profile `--background` does so under a windowless event loop
+that holds the single-instance lock, and a normal launch wakes it into its window
+(`background.rs`, [ADR-0034](decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md)). A debug build starts the Vite dev server of `web/` after the server binds and
 loads the UI through its proxy (`devserver.rs`, `scripts/dev-proxy.mjs`). How to run it, the
 modes and the overrides: [`crates/lodestash-desktop/README.md`](../crates/lodestash-desktop/README.md).
 

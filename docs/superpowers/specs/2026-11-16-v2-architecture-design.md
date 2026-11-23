@@ -61,7 +61,8 @@ Product behaviour — what a screen does, what an operation means — is unchang
 - `--serve` runs engine + server without a window (headless; dev, e2e, CI) and prints a one-time
   UI URL. `--background` is `--serve` started by the MCP binary; it exits after 30 minutes with no
   request and no window. A normal launch while a background instance runs focuses or opens its
-  window instead (single-instance).
+  window instead (single-instance) — as built 2026-11-23 on the person's own profile (§8,
+  [ADR-0034](../../decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md)).
 
 ## 3. Crates
 
@@ -494,10 +495,23 @@ REST paths under the same conventions.
     location override is another app (`boot::Profile`): no single-instance, no remembered
     geometry, its own webview store — so a test or a fixture run can never focus the real window
     in place of opening. Two launches on one overridden catalog meet at the catalog lock.
-  - **A normal launch while a `--background` instance runs** (§2) shows `catalog_locked` with the
-    reason; it does not open that instance's window. A sign-in code can be minted only inside the
-    process that serves it, and letting a bearer holder mint one would make an agent the person.
-    Open (P8, owner decision).
+    `LODESTASH_ENGINE_JSON` naming the platform's own `engine.json` is not an override (2026-11-23:
+    `lodestash-mcp` always names the file it waits on, and the app it launched was otherwise never
+    the person's).
+  - **A normal launch while a `--background` instance runs** (§2) opens that instance's window
+    *(owner decision and as built, 2026-11-23,
+    [ADR-0034](../../decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md),
+    [plan](../plans/2026-11-23-v2-policy-handoff.md))*. On the person's own profile `--background`
+    runs a **windowless Tauri event loop holding the single-instance lock** (`background.rs`); the
+    normal launch is a second instance, handed over by `tauri-plugin-single-instance` (the OS's
+    channel — never the HTTP API, a bearer token or an MCP tool), and the background instance opens
+    its window, mints its own one-time sign-in code for it in-process (`window::sign_in`) and stops
+    its idle exit. A second headless launch is ignored (`window::on_second_launch`), in either
+    instance. Under a location override, and on a Linux session with no display, `--background`
+    stays headless as before and a normal launch beside it still meets `catalog_locked`; a private
+    profile may name a lock of its own (`LODESTASH_INSTANCE_ID`) so a test can run the loop on a
+    sandbox lock. Before this, the launch showed `catalog_locked`, and an agent's job waiting for
+    approval could not be approved.
   - **Debug.** Vite is started *after* the server binds (it needs the engine's origin,
     `LODESTASH_ENGINE`), on `:5180`. The server's `Origin` rule is unchanged: the proxy applies it
     one hop out and only then presents a request as the engine's origin (`scripts/dev-proxy.mjs`).
