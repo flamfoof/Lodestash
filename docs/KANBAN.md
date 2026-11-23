@@ -776,7 +776,16 @@ tracking; these cards track phases).
   the unreachable-file plate and Quick Look's panel — each with contract states (51 states, 682
   anchors), their anchors deferred in the gallery gate until the app conforms, and screenshots in
   `docs/design/screenshots/2026-11-23/`. Open: the app's conformance slice (the plan's *App must
-  change* per surface); not drawn: the pack browser and the onboarding steps as built)*
+  change* per surface — §1 and §2 done by V2-C1, below); not drawn: the pack browser and the
+  onboarding steps as built)*
+- [ ] **V2-C1** Conform 1 — the Duplicates review queue (UI-SPEC §5), Compare for 2–4 picks and
+  SIMILAR IN YOUR HOARD (§13) built to the 2026-11-23 drawings *(2026-11-23, branch `v2/conform-1`,
+  [plan](superpowers/plans/2026-11-23-v2-conform-1.md); awaiting merge)*: Keep both on one member
+  of a larger group kept by the engine (`dismiss_duplicate_group` `member_id`, a pair), a score per
+  neighbour (`similar_assets` `scores`), `fixture-catalog --duplicates`; contract states
+  `duplicates`, `duplicates+three`, `duplicates+done`, `library+compare`, `library+compare+4` and
+  the redrawn `library+inspector` measured by both gates, none deferred. *Not done:* a near
+  group's percentage; Compare off the Library
 
 
 - [x] **V2-PH** Policy and handoff — three owner decisions of 2026-11-23 *(branch

@@ -108,6 +108,12 @@ confirm its claim against the code (CLAUDE.md rule 9).
   `v2/designs-1`, [its plan](superpowers/plans/2026-11-23-v2-designs-1.md): per surface, what the
   app must change (the next slice), and which surfaces are still undrawn.
 
+- **Built, awaiting merge: conform 1** — the Duplicates review queue (UI-SPEC §5), Compare for
+  two to four picks and SIMILAR IN YOUR HOARD (§13) built to the designs-1 drawings, measured by
+  both gates; Keep both on one member of a larger group is the engine's (`dismiss_duplicate_group`
+  `member_id`) — branch `v2/conform-1`, [its plan](superpowers/plans/2026-11-23-v2-conform-1.md)
+  (*Not done*). The designs-1 surfaces still to conform: the MCP card (§3) and wave B.
+
 - **Built: three owner decisions** — the vocabulary policy decided once (an
   upgraded config keeps `open`, a new one `extend_with_approval`; `add_tag` held to it; Settings'
   **Agent vocabulary**), a normal launch waking an agent's `--background` instance into its window,
@@ -141,12 +147,12 @@ confirm its claim against the code (CLAUDE.md rule 9).
   Settings' typed library relink — branch `v2/unreachable-audio`,
   [its plan](superpowers/plans/2026-11-23-v2-unreachable-audio.md) (*What remains*).
 
-- **P7:** compare (UI-SPEC §13, two picked) and the inspector's SIMILAR IN YOUR HOARD — both to
-  draw in the prototype first. **Edit tags…, Add to collection… and Find similar** are built
+- **P7:** compare (UI-SPEC §13) and the inspector's SIMILAR IN YOUR HOARD — drawn and built
+  (conform 1, above). **Edit tags…, Add to collection… and Find similar** are built
   (UI-SPEC §2 items 4a, 4b, 8; the UI's `similar_assets`; `gaps.ts` is empty) — branch
   `v2/tags-collections-similar`,
   [its plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md); UI-SPEC
-  §5's Duplicates queue (a design to draw in the prototype first); the command palette and the
+  §5's Duplicates queue (drawn and built, conform 1); the command palette and the
   drop overlay drawn in the prototype (both built — branch `v2/palette-dropin`,
   [its plan](superpowers/plans/2026-11-23-v2-palette-dropin.md), UI-SPEC §0.6 — and listed in
   `DEVIATIONS.md` until drawn). The Connect wizard and RECENT

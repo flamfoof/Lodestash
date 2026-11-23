@@ -851,7 +851,7 @@ that are not the same members again). **Merge tags** writes each tag the keeper 
 `trash_assets` on the members that are not the keeper, through confirm-before-Trash, with Undo;
 **Keep both** is `dismiss_duplicate_group` with the members drawn (a group that
 changed since is refused, and said), undoable (2026-11-21). A line above the groups says
-`n / N groups reviewed` once something was decided. **Not built: the queue layout above** — the
+`n / N groups reviewed` once something was decided. **Not built then: the queue layout above** (built 2026-11-23, below) — the
 280 px group list with `↑ ↓`, the header's progress bar, the §13 compare pane with its
 differ-is-gold stat table, and the `2 of 3 ›` cycle for larger groups. Pixels follow the
 prototype (ADR-0023); the queue is a design to draw there first.
@@ -879,6 +879,21 @@ points above that were open:
   Trash."*
 - **Done:** the list keeps every row (dimmed, with its outcome) and the pane shows the empty state;
   with no groups at all the empty state takes the whole body.
+
+*(Built to the drawing 2026-11-23 — plan [v2 conform 1](superpowers/plans/2026-11-23-v2-conform-1.md)
+§1; the contract states measured in the gallery and on the app, the latter on `fixture-catalog
+--duplicates`.)* Every decision is the engine's, so it survives a reload and reaches another window
+through the change feed: **Keep both** is `dismiss_duplicate_group` with the member shown
+(`member_id`: the pair is kept, the group is listed without it — DATA-MODEL §5 "Keep one member");
+**Remove duplicate** is the `trash` intent (`actions.ts`) on that member, through confirm-before-Trash,
+with Undo; **Merge tags** writes the member's tags the keeper lacks. What the session keeps is only
+the queue's memory: a row decided here stays with its outcome until the screen is left; one that
+leaves the engine's list with no decision made here (another window) goes. The pane's Library row is
+each side's `asset_detail`. As built beyond the drawing: the queue lists byte-identical groups first,
+then near ones, each by the bytes a removal would free; a near row says `near-identical` without a
+percentage (the engine answers a group, not its distance); `‹ k of N ›` counts the members listed
+now, so a member kept is no longer among them; a decided row under the cursor says the group is
+reviewed and points at the open ones.
 
 ---
 
@@ -1436,7 +1451,7 @@ on both sides; rows where they agree stay dim — the eye lands on the facts tha
 **Keep left** / **Keep right**. Entered by check-picking exactly two cards, or `C` on a duplicate
 group (§5); three or more falls back to the bulk bar. This is the pane §5 reviews groups in.
 
-*(v2 web UI, 2026-11-23.)* **Not built in v2** — v1 had it (`CompareRows`); the prototype does not
+*(v2 web UI, 2026-11-23; built since — below.)* **Not built in v2** — v1 had it (`CompareRows`); the prototype does not
 draw it, so it waits to be drawn there first (ADR-0023), as §5's queue does. The v2 inspector
 describes the lead whatever is picked. Nor is item 8's SIMILAR IN YOUR HOARD built: the prototype
 draws it, ranked by shared tags; the engine's `similar_assets` is what would answer it.
@@ -1461,7 +1476,20 @@ end (its tooltip: the asset's own embedding — how it looks or sounds, not its 
 each ending in its **match %** in arcane mono instead of `→`, then **⌕ Find similar →** (§2 item
 8's screen, ranked against this asset). An Unidentified asset shows the heading and *"Not encoded
 yet — similar assets appear once it is appraised."* Models and pictures share one space, sounds
-their own. The app does not draw the section yet (DEVIATIONS `library+inspector`).
+their own.
+
+*(Built to the drawing 2026-11-23 — plan [v2 conform 1](superpowers/plans/2026-11-23-v2-conform-1.md)
+§2.)* **Compare** is the inspector's column on the Library: two picks open it, ⇔ Compare 3 / 4 in the
+bulk bar opens it for more (asked once per set; a fifth pick, or fewer than three, asks again); the
+columns are in the order the assets were picked. Its width is a floor over the person's stored width
+(the Shell's `inspectorMin`), never stored itself. Each pick's Library row comes from its
+`asset_detail`; the other rows from its summary (`AssetSummary.stats` carries the §13.4 rows).
+**Keep** sends the `trash` intent for the other picks — the path every Remove takes, so it asks first
+and offers Undo — and makes the kept pick the lead; the removed picks leave the page, and with one
+pick left Compare gives way to the inspector. **SIMILAR IN YOUR HOARD** is `similar_assets` with
+`limit` 3; its `scores` (cosine) are the match %; a row selects that asset; ⌕ Find similar → is the
+Find similar screen (an Unidentified asset's opens it on *Not encoded yet*). With an embedding and no
+neighbour the section is not drawn.
 
 Selected, one asset — top→bottom:
 

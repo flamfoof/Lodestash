@@ -731,6 +731,17 @@ mod tests {
                 .duplicate_groups
         };
         assert_eq!(counts(), 3, "the badge counts exact groups");
+        let all = engine.library_counts(&ui, dto::NoInput {}).expect("counts");
+        assert_eq!(
+            (all.total, all.unidentified),
+            (23, 6),
+            "the copies are identified as the prototype's are, Grass_Ground_D not"
+        );
+        assert_eq!(
+            names(grass)[1..],
+            ["grass_tile_02_old", "Grass_Ground_D"],
+            "the identified copy before the Unidentified one"
+        );
 
         // Keep both on the second member: the pair is kept, the group is listed without it.
         let (first, second) = (grass.assets[1].id, grass.assets[2].id);

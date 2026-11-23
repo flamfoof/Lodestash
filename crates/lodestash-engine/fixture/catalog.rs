@@ -780,7 +780,7 @@ const COPIES: &[Copy] = &[
     ),
     (
         "Grass_Ground_D",
-        "tga",
+        "png",
         "image",
         2,
         "grass_tile_02",
@@ -841,10 +841,13 @@ fn add_duplicate_copies(
         if let Some(dir) = file.parent() {
             io(dir, std::fs::create_dir_all(dir))?;
         }
-        io(
-            &file,
-            std::fs::write(&file, format!("fixture copy of {of}\n")),
-        )?;
+        // A picture is a picture (its thumbnail is drawn from it); anything else a stand-in.
+        let bytes = match *media {
+            "image" => png(tint(112.0, 45.0))?,
+            "audio" => wav(1.2),
+            _ => format!("fixture copy of {of}\n").into_bytes(),
+        };
+        io(&file, std::fs::write(&file, &bytes))?;
         let hash = match near {
             Some(_) => format!("fixture-copy-{name}"),
             None => format!("fixture-{of}"),
@@ -875,7 +878,23 @@ fn add_duplicate_copies(
             cat.set_measured(id, metrics(), &prototype_facts(of)),
         )?;
         core("copy tags", cat.set_tags(id, "manual", None, &[]))?;
-        core("copy tags", cat.set_tags(id, "ai", Some("fixture"), &[]))?;
+        // An identified copy carries the model's tags the prototype gives it (an asset is identified
+        // once it is embedded and tagged, DATA-MODEL §8); the Unidentified one none.
+        let ai: &[(&str, f64)] = match (*name, *identified) {
+            (_, false) => &[],
+            ("Sword_Iron_02", _) => &[("sword", 0.95), ("weapon", 0.90)],
+            ("grass_tile_02_old", _) => &[("grass", 0.91), ("ground", 0.77)],
+            _ => &[("rock", 0.88), ("stone", 0.71)],
+        };
+        let ai: Vec<TagAssignment> = ai
+            .iter()
+            .map(|(value, confidence)| TagAssignment {
+                namespace: "free".into(),
+                value: (*value).into(),
+                confidence: Some(*confidence),
+            })
+            .collect();
+        core("copy tags", cat.set_tags(id, "ai", Some("fixture"), &ai))?;
         core(
             "copy guid",
             cat.record_dependencies(id, Some(&guid(&rel)), "uses_texture", &[]),
