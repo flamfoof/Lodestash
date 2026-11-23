@@ -13,8 +13,9 @@
 //! §8.4's, and the adapter maps each to its status.
 //!
 //! **Who is asking** ([`Caller`]) decides three things here and nothing else: an agent's gated
-//! operation parks on the person's approval and a person's runs; an agent receives bytes only when
-//! `mcp_bytes_enabled` releases them; and a write is reported to the shell under the caller's
+//! operation parks on the person's approval and a person's runs; an agent receives bytes only as
+//! far as the person's byte consent releases them (`egress::agent_may_receive`, ADR-0032); and a
+//! write is reported to the shell under the caller's
 //! origin (ADR-0016). The per-tool allow-list is the adapter's (it gates a request before it
 //! reaches the engine).
 
@@ -310,6 +311,16 @@ pub(crate) fn is_person(caller: &Caller) -> bool {
     matches!(caller, Caller::Ui)
 }
 
+/// An agent's byte refusal (ADR-0032): `bytes_not_released` (403), the sentence naming what is
+/// missing, and `detail.missing_consent` — `mcp_bytes_enabled`, `agent_destination`,
+/// `visual_bytes`, `audio_bytes`, `remote_audio` or `modality` — for a client to act on.
+fn bytes_refusal(denied: &crate::egress::Denied, media_type: Option<&str>) -> ApiError {
+    ApiError::new("bytes_not_released", denied.to_string()).with_detail(json!({
+        "missing_consent": denied.missing_consent(),
+        "media_type": media_type,
+    }))
+}
+
 /// Who a write is reported as (ADR-0016).
 pub(crate) fn origin_of(caller: &Caller) -> Origin {
     if is_person(caller) {
@@ -419,10 +430,46 @@ impl Engine {
         f(slot.as_ref().expect("opened above"))
     }
 
-    /// May `caller` receive asset bytes? The person always may; an agent when Settings releases
-    /// them (`mcp_bytes_enabled`, v1 plan S10).
-    pub(crate) fn bytes_released_to(&self, caller: &Caller) -> bool {
-        is_person(caller) || self.config_store().read(|c| c.mcp_bytes_enabled)
+    /// May `caller` receive the bytes of a `media_type` asset? The person always may; an agent as
+    /// far as the person's byte consent releases them — the master switch, then the most
+    /// restrictive per-modality consent among the agent destinations (ADR-0032). Read from the
+    /// config on every call, so a Settings change applies to the next request. The refusal is
+    /// `bytes_not_released`, naming the missing consent in its message and `detail`.
+    pub(crate) fn agent_bytes(&self, caller: &Caller, media_type: &str) -> Result<(), ApiError> {
+        if is_person(caller) {
+            return Ok(());
+        }
+        self.config_store()
+            .read(|c| crate::egress::agent_may_receive(c, media_type))
+            .map_err(|denied| bytes_refusal(&denied, Some(media_type)))
+    }
+
+    /// [`Self::agent_bytes`] for the asset `id`. With nothing released at all it refuses before
+    /// the asset is looked up; otherwise its media type is read from the catalog — metadata, which
+    /// an agent may read; nothing of the file is touched. An id with no live asset has no bytes to
+    /// release: the caller's own not-found answers it.
+    pub(crate) fn agent_bytes_for(&self, caller: &Caller, id: i64) -> Result<(), ApiError> {
+        if is_person(caller) {
+            return Ok(());
+        }
+        self.config_store()
+            .read(crate::egress::agent_may_receive_any)
+            .map_err(|denied| bytes_refusal(&denied, None))?;
+        match self.asset_row(id)? {
+            Some(row) => self.agent_bytes(caller, &row.media_type),
+            None => self
+                .library_row(id, |_, _, _| Ok(()))?
+                .map_or(Ok(()), |(row, ())| {
+                    self.agent_bytes(caller, row.media_type().map_or("", |m| m.code()))
+                }),
+        }
+    }
+
+    /// Does an agent receive any bytes at all now — some modality released (`bytes_released` in
+    /// `server_info` and the bridge status)?
+    pub(crate) fn any_bytes_released(&self) -> bool {
+        self.config_store()
+            .read(|c| !crate::egress::agent_release(c).is_empty())
     }
 
     /// Is the agent tool `name` switched on (UI-SPEC §11.5)? Read from the config on every call,
@@ -487,7 +534,7 @@ impl Engine {
             "catalog_id": catalog_id.map_err(core_err)?,
             "writer": writer,
             "writer_detail": Value::Null,
-            "bytes_released": self.config_store().read(|c| c.mcp_bytes_enabled),
+            "bytes_released": self.any_bytes_released(),
             "enabled_tools": enabled,
         }))
     }
@@ -625,7 +672,10 @@ impl Operations for Engine {
         caller: &Caller,
         input: PreviewArgs,
     ) -> Result<FileAnswer, ApiError> {
-        self.preview_with(caller, input)
+        let id = input.id;
+        let answer = self.preview_with(caller, input)?;
+        self.agent_bytes_for(caller, id)?;
+        Ok(answer)
     }
 
     fn get_asset_evidence(
@@ -791,8 +841,12 @@ impl Operations for Engine {
         self.typed_status(caller)
     }
 
+    // Each byte route asks the consent again once its file is ready (ADR-0032): a render or an
+    // archive pull can take seconds, and a revocation meanwhile is answered before any byte goes.
+
     fn asset_file(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
         let path = self.resolve_file(caller, input.id)?;
+        self.agent_bytes_for(caller, input.id)?;
         Ok(FileAnswer {
             content_type: crate::media::mime_for(&path).into(),
             path,
@@ -800,15 +854,21 @@ impl Operations for Engine {
     }
 
     fn asset_thumb(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
-        self.thumb_answer(caller, input.id)
+        let answer = self.thumb_answer(caller, input.id)?;
+        self.agent_bytes_for(caller, input.id)?;
+        Ok(answer)
     }
 
     fn asset_mesh(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
-        self.mesh_answer(caller, input.id)
+        let answer = self.mesh_answer(caller, input.id)?;
+        self.agent_bytes_for(caller, input.id)?;
+        Ok(answer)
     }
 
     fn asset_slot_texture(&self, caller: &Caller, input: SlotArgs) -> Result<FileAnswer, ApiError> {
-        self.slot_texture_answer(caller, input.id, input.slot)
+        let answer = self.slot_texture_answer(caller, input.id, input.slot)?;
+        self.agent_bytes_for(caller, input.id)?;
+        Ok(answer)
     }
 
     // The Library's operations (v2 plan Task 3.6, `library.rs`): `Ui` audience — the router

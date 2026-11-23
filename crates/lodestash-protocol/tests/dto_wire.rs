@@ -186,6 +186,10 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
         "api_model": "gemini-flash", "api_key": "sk-typed", "clear_api_key": true,
         "api_key_configured": true, "api_max_per_run": 40,
         "remote_image_bytes": true, "mcp_bytes_enabled": true,
+        "agent_destinations": [{"id": "d1", "name": "Codex", "remote": false,
+                                "visual_bytes": true, "audio_bytes": false,
+                                "carried_over": false}],
+        "agent_bytes_released": ["visual"],
         "mcp_http_enabled": true, "mcp_http_port": 4320,
         "mcp_vocabulary_policy": "controlled",
     });
@@ -216,6 +220,7 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
             "api_max_per_run",
             "mcp_http_port",
             "mcp_vocabulary_policy",
+            "agent_destinations",
             // Absent is "no": nothing is removed, enabled, started or released.
             "clear_api_key",
             "api_tagging_enabled",
@@ -228,6 +233,7 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
             "tagger_vision_model",
             // Read-only: ignored on a write.
             "api_key_configured",
+            "agent_bytes_released",
         ]),
         "a Settings field became optional (or required): decide what leaving it out means"
     );
@@ -250,6 +256,10 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
     assert!(!s.agents.mcp_http_enabled, "absent never starts a server");
     assert_eq!(s.agents.mcp_http_port, None, "unchanged");
     assert_eq!(s.agents.mcp_vocabulary_policy, None, "unchanged");
+    assert_eq!(
+        s.agents.agent_destinations, None,
+        "unchanged — never a new consent"
+    );
     assert_eq!(s.cloud.api_model, None);
     assert_eq!(s.identify.tagger_model, None);
     assert_eq!(s.identify.tagger_vision_model, None);
@@ -264,5 +274,23 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
     assert_eq!(
         (s.cloud.api_max_per_run, s.cloud.api_base_url),
         (None, None)
+    );
+}
+
+/// An agent destination a write leaves fields out of is the closed answer (ADR-0032): no consent,
+/// not carried over — and a new one (no id).
+#[test]
+fn an_agent_destination_omitting_a_field_consents_to_nothing() {
+    let d: lodestash_protocol::dto::AgentDestination =
+        serde_json::from_value(json!({"name": "Codex"})).unwrap();
+    assert_eq!(
+        (
+            d.id.as_str(),
+            d.remote,
+            d.visual_bytes,
+            d.audio_bytes,
+            d.carried_over
+        ),
+        ("", false, false, false, false)
     );
 }

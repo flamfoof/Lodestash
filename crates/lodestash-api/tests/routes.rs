@@ -633,6 +633,7 @@ async fn the_agent_surface_follows_settings_changes_live() {
     let mut s = store.settings();
     s.agents.mcp_disabled_tools = vec!["get_server_info".into()];
     s.agents.mcp_bytes_enabled = true;
+    s.agents.agent_destinations = Some(vec![common::test_destination()]);
     store.set_settings(s).expect("settings");
     let (code, body) = f.get("/v1/server-info").await;
     assert_eq!(

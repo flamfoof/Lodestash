@@ -200,8 +200,9 @@ impl Engine {
     }
 
     fn summaries(&self, caller: &Caller, rows: &[AssetSummaryRow]) -> Vec<Value> {
-        let released = self.bytes_released_to(caller);
-        rows.iter().map(|r| self.summary(released, r)).collect()
+        rows.iter()
+            .map(|r| self.summary(self.agent_bytes(caller, &r.media_type).is_ok(), r))
+            .collect()
     }
 
     /// `search_assets` / `semantic_search` — with the §8.1 scope applied before ranking; the
@@ -410,7 +411,6 @@ impl Engine {
     /// ENGINE-API §3 asset detail, carrying each tag's provenance and the `annotation_revision` a
     /// `write_tags` item must name. `None` for an asset that does not exist.
     pub(crate) fn asset_detail(&self, caller: &Caller, id: i64) -> Result<Option<Value>, ApiError> {
-        let released = self.bytes_released_to(caller);
         self.with_reader(|cat| {
             let Some(row) = cat
                 .asset_summaries(&[id])
@@ -423,6 +423,7 @@ impl Engine {
             // The same closure an export with dependencies copies, the asset itself removed.
             let mut deps = cat.dependency_closure(&[id]).unwrap_or_default();
             deps.retain(|&d| d != id);
+            let released = self.agent_bytes(caller, &row.media_type).is_ok();
             let mut body = self.summary(released, &row);
             body["size_bytes"] = json!(row.size_bytes);
             body["stats"] = json!({
