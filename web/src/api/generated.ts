@@ -1984,6 +1984,24 @@ export interface SimilarArgs {
   limit?: number | null;
 }
 
+/** `similar_assets`' answer: the nearest first, the asset itself never among them. */
+export interface SimilarAssets {
+  assets: AssetSummary[];
+  /**
+   * Whether the asset has an embedding to compare with. `false`: it has none yet (no model
+   * encoded it), so `assets` is empty for that reason — not because nothing is close.
+   */
+  embedded: boolean;
+}
+
+/** `similar_assets` — Find similar: the assets nearest one asset in its own embedding space. */
+export interface SimilarAssetsArgs {
+  /** The asset to find neighbours for. */
+  id: number;
+  /** Maximum neighbours (default 50; held to 1–200). */
+  limit?: number | null;
+}
+
 /** One material slot of one model — `asset_slot_texture`. */
 export interface SlotArgs {
   /** The model's catalog id. */
@@ -2586,6 +2604,8 @@ export interface Operations {
   library_counts: { input: NoInput; output: LibraryCounts };
   /** Everything the inspector shows for one asset: links, collections, licence, library. */
   asset_detail: { input: AssetArgs; output: AssetDetail };
+  /** Find similar: the live assets nearest one asset in its own embedding space, nearest first, as the grid draws them — and whether the asset has an embedding at all. */
+  similar_assets: { input: SimilarAssetsArgs; output: SimilarAssets };
   /** The active project's staging tray in staged order, and what importing it would copy. */
   staging_tray: { input: NoInput; output: StagingTray };
   /** A sound's waveform peaks, for Quick Look and playback. */
@@ -2876,6 +2896,7 @@ export const OPERATIONS = {
   query_assets: { method: "GET", path: "/v1/library/assets", audience: "ui", effect: "read", bytes: false },
   library_counts: { method: "GET", path: "/v1/library/counts", audience: "ui", effect: "read", bytes: false },
   asset_detail: { method: "GET", path: "/v1/assets/{id}/detail", audience: "ui", effect: "read", bytes: false },
+  similar_assets: { method: "GET", path: "/v1/library/similar/{id}", audience: "ui", effect: "read", bytes: false },
   staging_tray: { method: "GET", path: "/v1/stage/tray", audience: "ui", effect: "read", bytes: false },
   asset_waveform: { method: "GET", path: "/v1/assets/{id}/waveform", audience: "ui", effect: "read", bytes: false },
   recent_ops: { method: "GET", path: "/v1/history", audience: "ui", effect: "read", bytes: false },

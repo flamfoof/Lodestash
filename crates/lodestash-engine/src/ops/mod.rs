@@ -783,6 +783,14 @@ impl Operations for Engine {
         self.ui_detail(input.id)
     }
 
+    fn similar_assets(
+        &self,
+        _: &Caller,
+        input: SimilarAssetsArgs,
+    ) -> Result<SimilarAssets, ApiError> {
+        self.similar_page(input.id, input.limit.unwrap_or(50).clamp(1, 200))
+    }
+
     fn staging_tray(&self, _: &Caller, _: NoInput) -> Result<StagingTray, ApiError> {
         self.tray()
     }

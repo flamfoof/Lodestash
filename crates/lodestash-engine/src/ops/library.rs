@@ -468,6 +468,60 @@ impl Engine {
 
     /// `asset_detail` — a live or removed asset; a deleted one is `not_found`. Answered from the
     /// catalog in one read transaction (`read_sql`).
+    /// `similar_assets` — Find similar (UI-SPEC §2, IDENTIFICATION-AND-SEARCH §5): cosine KNN in
+    /// the asset's own embedding space, over the assets eligible now (a removed one never spends a
+    /// slot), the asset itself dropped. Its stored vector is the query, so no model has to be
+    /// loaded; an asset with none answers `embedded: false` and nothing else. Bounded by `limit`.
+    pub(crate) fn similar_page(&self, id: i64, limit: usize) -> Result<SimilarAssets, ApiError> {
+        // The ranking reads the resident embedding snapshot on the agents' reader, as
+        // `find_similar` does; the summaries are drawn in one read transaction, as a page's are.
+        let ranked = self.with_reader(|cat| {
+            if cat
+                .asset_summaries_with_trash(&[id])
+                .map_err(core_err)?
+                .is_empty()
+            {
+                return Err(refusal(
+                    codes::NOT_FOUND,
+                    "No such asset.",
+                    "The catalog may have moved on since the id was issued.",
+                ));
+            }
+            let Some((model_id, query)) = cat.embedding_of(id).map_err(core_err)? else {
+                return Ok(None);
+            };
+            let snapshot = cat.embedding_snapshot(&model_id).map_err(core_err)?;
+            let eligible = cat.eligible_for_search(None).map_err(core_err)?;
+            Ok(Some(
+                snapshot
+                    .index
+                    .knn_eligible(&query, limit + 1, &eligible)
+                    .into_iter()
+                    .map(|(other, _)| other)
+                    .filter(|&other| other != id)
+                    .take(limit)
+                    .collect::<Vec<i64>>(),
+            ))
+        })?;
+        let Some(ids) = ranked else {
+            return Ok(SimilarAssets {
+                assets: Vec::new(),
+                embedded: false,
+            });
+        };
+        let workspace = self.config().workspace_dir.clone();
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                let facts = Facts::of_catalog(cat, &ids, &workspace)?;
+                Ok(SimilarAssets {
+                    assets: self.ui_summaries(&facts, cat, &ids)?,
+                    embedded: true,
+                })
+            })
+            .map_err(core_err)?
+        })
+    }
+
     pub(crate) fn ui_detail(&self, id: i64) -> Result<AssetDetail, ApiError> {
         let workspace = self.config().workspace_dir.clone();
         self.with_library_reader(|cat| {

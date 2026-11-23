@@ -52,8 +52,8 @@ pub use library::{
     CollectionAssetsArgs, DeleteAnswer, DeleteFilesArgs, Dependencies, Done, FileOutcome, History,
     HistoryArgs, HistoryEntry, ImportRecord, KeyCount, LibraryCount, LibraryCounts, LibraryRef,
     License, LinkArgs, OpArgs, PackageRef, PickFolderArgs, PickedFolder, ProjectRef,
-    QueryAssetsArgs, SetFavoriteArgs, StagingTray, TagAssetsArgs, TraitDef, Traits,
-    UpdateProjectArgs, Waveform, WaveformArgs, WriteAnswer,
+    QueryAssetsArgs, SetFavoriteArgs, SimilarAssets, SimilarAssetsArgs, StagingTray, TagAssetsArgs,
+    TraitDef, Traits, UpdateProjectArgs, Waveform, WaveformArgs, WriteAnswer,
 };
 pub use mapping::{
     AddCategoryArgs, AddRuleArgs, CategoryArgs, CategoryRow, CreateTaxonomyArgs,

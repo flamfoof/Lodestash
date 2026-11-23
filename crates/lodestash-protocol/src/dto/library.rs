@@ -251,6 +251,25 @@ pub struct AssetPage {
     pub next_cursor: Option<String>,
 }
 
+/// `similar_assets` — Find similar: the assets nearest one asset in its own embedding space.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SimilarAssetsArgs {
+    /// The asset to find neighbours for.
+    pub id: i64,
+    /// Maximum neighbours (default 50; held to 1–200).
+    pub limit: Option<usize>,
+}
+
+/// `similar_assets`' answer: the nearest first, the asset itself never among them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SimilarAssets {
+    pub assets: Vec<AssetSummary>,
+    /// Whether the asset has an embedding to compare with. `false`: it has none yet (no model
+    /// encoded it), so `assets` is empty for that reason — not because nothing is close.
+    pub embedded: bool,
+}
+
 /// A count under a key.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct KeyCount {
