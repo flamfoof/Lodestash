@@ -482,6 +482,32 @@ The browse-everything grid. Composition top→bottom:
    the active-filter bar lists it as `! stage failed`.
 4. **Bulk bar** (when ≥1 card is check-picked): `N selected` + tag-name input + **+ Add tag** /
    **− Remove tag** (skips Unidentified) + **⟡ Stage all** + ✕ Clear. Bulk tag edits are undoable.
+
+   4a. **Edit tags…** (context menu, palette — DESIGN-GUIDELINES §7) opens a dialog on the asset, or
+   on every identified asset of the pick set (Unidentified ones are left out, as above; with only
+   those it is disabled, saying so). It lists each tag **as stored** — `namespace:value`, so
+   `free:rock` and `subject:rock` are two rows — drawn by who wrote it (the person's own, a
+   model's with its confidence, an importer's), and for a set how many carry it (`on 2 of 5`).
+   Per row: **✓ keep** (a tag only a model or importer wrote: written again as the person's,
+   beside theirs), **+ all** (a set: onto the assets that lack it) and **✕** (off every asset that
+   carries it, from every source — the person says it is wrong). A field adds a tag to every
+   target — typed `ns:value` names its namespace, a bare name goes in `free`; a namespace the
+   person may not write in (only the facets `subject style material color mood usage audio free`
+   — `technical` is measured, an importer's is the importer's) is said under the field and nothing
+   is sent — with the vocabulary offered under it as `+ ns:value` chips: the person's traits
+   first, then the tags in use by count, narrowed by what is typed, never what every target
+   carries already nor what the person cannot write; ✓ keep and + all are likewise offered only
+   on a tag the person could write. Every write
+   is the person's (`tag_assets` / `untag_assets`), its toast offers Undo by its op id, and the
+   dialog shows the result as the catalog re-reads it.
+
+   4b. **Add to collection…** opens a dialog of the named collections as membership chips
+   (`+ name` / `✓ name`, gold — §13.7's look). For one asset a chip shows and toggles its
+   membership; for a pick set, `+ name` adds the whole set in one write (one already in stays in
+   once; the toast says how many were) and the chip turns ✓, pressing it again taking the set
+   back out. A field makes a new collection and adds the targets to it (**+ Create & add**); a
+   name the engine refuses (blank, taken — case ignored — or too long) is said under the field,
+   in its words.
 5. **The grid / list** (virtualized):
    - **Card** (DESIGN-GUIDELINES §7 anatomy): **3px** status left-border — the prototype's, which
      is the one visual authority since [ADR-0023](decisions/ADR-0023-one-visual-authority-and-a-contract-gate.md)
@@ -544,6 +570,23 @@ The browse-everything grid. Composition top→bottom:
      collapses into a `+N more ▾` popover rather than wrapping the grid downward; **Clear all** stays
      pinned right.
    - Cost, accepted: one row of vertical space above the grid whenever anything is filtered.
+8. **Find similar** (one identified asset — context menu, palette) shows the Library **ranked by
+   that asset's embedding neighbours**, nearest first (`similar_assets`: cosine in the asset's
+   own embedding space over the live library, itself left out, at most 50) under a head —
+   *Similar to »name«*, the count, **← Library** — in place of the toolbar and the filter bar: a
+   ranking has no sort, page or filter of its own, and the Library's filters wait behind it
+   (← Library, the sidebar, the search box or a facet leaves it). The cards, selection, inspector,
+   Quick Look and menu are the Library's. Nothing listed says why, three ways apart: the asset has
+   no embedding and no model is installed to make one — *"Find similar needs a model"* with
+   **Open Settings**, worded as AI search's (ADR-0029); it has none yet though a model is there —
+   *"Not encoded yet"* with **✦ Identify it**; it has one and nothing sits near —
+   *"Nothing close in your hoard"*. No model has to be loaded to rank: the asset's stored vector
+   is the query.
+
+*(v2 web UI, 2026-11-23 — [plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md).)*
+Items 4a, 4b and 8 are built as written; the prototype draws none of the three, so they are
+behaviour checks (`App.test.ts`, the app gate) and rows in `design/DEVIATIONS.md`, not contract
+states.
 
 Card click = select (inspector opens); second click deselects. All filters compose:
 type ∧ library ∧ status ∧ pack ∧ collection ∧ ⚑ filters ∧ query/AI.
@@ -1288,6 +1331,11 @@ on both sides; rows where they agree stay dim — the eye lands on the facts tha
 **Keep left** / **Keep right**. Entered by check-picking exactly two cards, or `C` on a duplicate
 group (§5); three or more falls back to the bulk bar. This is the pane §5 reviews groups in.
 
+*(v2 web UI, 2026-11-23.)* **Not built in v2** — v1 had it (`CompareRows`); the prototype does not
+draw it, so it waits to be drawn there first (ADR-0023), as §5's queue does. The v2 inspector
+describes the lead whatever is picked. Nor is item 8's SIMILAR IN YOUR HOARD built: the prototype
+draws it, ranked by shared tags; the engine's `similar_assets` is what would answer it.
+
 Selected, one asset — top→bottom:
 
 1. **Preview** (160px): thumbnail (Unidentified: 30% + grayscale + big `?`); sounds show a static
@@ -1646,8 +1694,9 @@ default — where §2 says 50; the engine's stored value is what the pager shows
 | Identify all / a library / selected | `identify_backlog` (all, or `library_id`), `identify_asset` (a selection), `identify_progress`, `list_jobs`, `get_job_status` |
 | Confirm (the person checked these) | `set_confirmed` |
 | Before a cloud run | `cloud_run_estimate` |
-| Trait quick-add, bulk tags | `tag_assets` / `untag_assets` (an agent's is `add_tag`) |
-| Similar in your hoard | `find_similar` |
+| Trait quick-add, bulk tags, Edit tags… (§2 item 4a) | `tag_assets` / `untag_assets` (an agent's is `add_tag`); the editor's vocabulary `list_tags`, `list_traits` |
+| Add to collection… (§2 item 4b) | `list_collections`, `collection_add` / `collection_remove`, `create_collection` |
+| Find similar (§2 item 8); Similar in your hoard | `similar_assets` (the UI's; an agent's is `find_similar`) |
 | Packages browse/extract | `package_overview`, `package_tree`, `unpack_package`, `set_package_pinned`, `set_package_keep_cached` (an agent's list is `list_packages`) |
 | Unity Assets: import packs | `pick_folder`, `discover_packages` → `discovered_packages` → `import_packages`; `unity_cache_candidates`, `sync_unity_cache` |
 | Watched sources (Settings, onboarding) | `list_sources`, `add_source`, `rescan_source`, `refresh_source_health`, `set_source_watch`, `list_source_excludes` / `add_source_exclude` / `remove_source_exclude` |

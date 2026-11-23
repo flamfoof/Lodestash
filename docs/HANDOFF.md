@@ -104,8 +104,11 @@ confirm its claim against the code (CLAUDE.md rule 9).
   `v2/onboarding-relink`, [its plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md) (its
   *Not done* lists what stays open).
 
-- **P7:** the Library's similar and compare; the collection
-  picker and tag editor (`gaps.ts`); a missing file shown in the Library itself (the §11.1 card
+- **P7:** compare (UI-SPEC §13, two picked) and the inspector's SIMILAR IN YOUR HOARD — both to
+  draw in the prototype first. **Edit tags…, Add to collection… and Find similar** are built
+  (UI-SPEC §2 items 4a, 4b, 8; the UI's `similar_assets`; `gaps.ts` is empty) — branch
+  `v2/tags-collections-similar`,
+  [its plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md); a missing file shown in the Library itself (the §11.1 card
   plate and Quick Look panel); UI-SPEC
   §5's Duplicates queue (a design to draw in the prototype first); the command palette and the
   drop overlay drawn in the prototype (both built — branch `v2/palette-dropin`,

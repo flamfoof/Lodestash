@@ -768,6 +768,20 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-TCS** Edit tags…, Add to collection… and Find similar — the three `gaps.ts` entries,
+  HANDOFF §5's missing v2 tag editor, collection picker and similar *(2026-11-23, branch
+  `v2/tags-collections-similar`, [plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md);
+  awaiting merge)*. **Tag editor** (`features/tags/`, `app/TagEditFlow.svelte`): tags as stored
+  (`namespace:value`) by who wrote them, add / ✓ keep / + all / ✕ as the person's
+  `tag_assets` / `untag_assets`, each undoable, the vocabulary (`list_traits`, `list_tags`)
+  offered; one asset or the identified assets of a set. **Collection picker**
+  (`features/collections/CollectionPicker.svelte`, `app/CollectFlow.svelte`): membership chips,
+  a set added in one write, create-and-add with the engine's refusal under the field. **Find
+  similar** (`screens/SimilarScreen.svelte`): the Library ranked by the new UI operation
+  `similar_assets` (`{assets, embedded}`, bounded 1–200), saying why when empty — no model, not
+  encoded yet, nothing close. `ACTION_GAPS` is empty (UI-SPEC §2 items 4a, 4b, 8; ENGINE-API §2;
+  DEVIATIONS rows). Not built: §13's compare pane and SIMILAR IN YOUR HOARD (to draw in the
+  prototype first).
 - [x] **V2-FV** The Library's Folders view and a virtualised list — HANDOFF §5's two P7 items
   *(2026-11-23, branch `v2/folders-view`, [plan](superpowers/plans/2026-11-23-v2-folders-view.md);
   awaiting merge)*. The view toggle's third stop 📁 (`UiLayout::Folders`, kept with its place in
