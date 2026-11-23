@@ -174,7 +174,7 @@ against the `claude-api` skill before implementing.
 | `review_tags` | `request_id`, `vocabulary_revision`, `assets[]` (revision, decisions: namespace/value/source/action/reason) | job `awaiting_approval` → receipt; accept keeps, reject removes that one AI association (§8.5) |
 | `propose_vocabulary_changes` | `request_id`, `expected_revision`, `changes[]` (trait / category) | job `awaiting_approval` → receipt with the real ids (§8.5) |
 | `list_tags` | `prefix?` | tags with counts |
-| `add_tag` / `retag` | `id`, `tags[]` | updated asset *(mutating — confirm)*; written as `ai:legacy-agent` |
+| `add_tag` / `retag` | `id`, `tags[]` | updated asset *(mutating — confirm)*; written as `ai:legacy-agent`; held to the vocabulary policy like `write_tags` ([ENGINE-API §8.5](ENGINE-API.md#85-vocabulary-guided-identification-and-review)) |
 | `write_tags` | `request_id`, `assets[]` (revision, producer, mode, tags, description) | job `awaiting_approval` → receipt; same contract as `POST /v1/tags/batch` ([ENGINE-API §8.3](ENGINE-API.md#83-attributed-result-writes)) |
 | `list_collections` | — | collections (id, name, count) |
 | `apply_mapping` | `taxonomy_id` | what the run did: assets assigned, pinned assignments kept, assets unmatched, rules run / skipped ([ENGINE-API §2](ENGINE-API.md)) |

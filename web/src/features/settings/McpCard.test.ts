@@ -2,7 +2,7 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTool, McpServerStatus } from "../../api/generated";
 import McpCard from "./McpCard.svelte";
-import { agentToolLine, agentToolsCount, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome } from "./settings";
+import { agentToolLine, agentToolsCount, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, vocabularyLine } from "./settings";
 
 let app: ReturnType<typeof mount> | null = null;
 let root: HTMLElement;
@@ -144,5 +144,26 @@ describe("MCP card (UI-SPEC §11.5)", () => {
     expect(card().textContent).toContain("Reading the tools");
     expect(agentToolLine({ summary: "Tag it.", effect: "write" })).toBe("Tag it. · changes the library");
     expect(agentToolsCount([])).toBe("· 0 of 0 on");
+  });
+
+  it("the vocabulary policy is one of three, says what it admits, and a pick is an intent (ENGINE-API §8.5)", () => {
+    const h = { onpolicy: vi.fn() };
+    render({ enabled: false, status: { ...LISTENING, enabled: false, state: "off" }, policy: "extend_with_approval", ...h });
+    const group = card().querySelector<HTMLElement>("[data-mcp-vocabulary]")!;
+    const segments = [...group.querySelectorAll<HTMLButtonElement>("button")];
+    expect(segments.map((b) => [b.textContent?.trim(), b.getAttribute("aria-pressed")])).toEqual([
+      ["Open", "false"],
+      ["Controlled", "false"],
+      ["Extend with approval", "true"],
+    ]);
+    expect(card().textContent).toContain(vocabularyLine("extend_with_approval"));
+    segments[1].click();
+    expect(h.onpolicy).toHaveBeenCalledWith("controlled");
+    for (const p of ["open", "controlled", "extend_with_approval"] as const) expect(vocabularyLine(p)).not.toBe("");
+    expect(vocabularyLine("open")).toContain("any");
+    // Before the settings are read there is nothing to show.
+    if (app) unmount(app);
+    render({ policy: null });
+    expect(card().querySelector("[data-mcp-vocabulary]")).toBeNull();
   });
 });

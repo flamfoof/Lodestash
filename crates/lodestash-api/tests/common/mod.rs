@@ -87,6 +87,15 @@ impl Fixture {
         self.disable(&off);
     }
 
+    /// The `open` vocabulary policy — an upgraded config's (ADR-0033) — for a test of something
+    /// else that tags with `add_tag`: a new config's `extend_with_approval` admits only traits.
+    pub fn open_vocabulary(&self) {
+        self.engine
+            .config_store()
+            .update(|c| c.mcp_vocabulary_policy = "open".into())
+            .unwrap();
+    }
+
     pub fn release_bytes(&self, on: bool) {
         self.engine
             .config_store()

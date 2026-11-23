@@ -64,6 +64,12 @@ fn search_assets_returns_the_seeded_asset() {
 #[test]
 fn add_tag_is_seen_by_a_separate_get_asset() {
     let (app, mut mcp) = connected();
+    // An upgraded config's policy (ADR-0033): `add_tag` writes any in-schema term.
+    app.state
+        .0
+        .config_store()
+        .update(|c| c.mcp_vocabulary_policy = "open".into())
+        .unwrap();
     let before = mcp.call("get_asset", json!({"id": app.asset}));
     assert!(
         !body(&before)["tags"].to_string().contains("rusty"),

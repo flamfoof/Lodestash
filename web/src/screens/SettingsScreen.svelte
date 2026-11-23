@@ -3,7 +3,7 @@
   import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
-  import { ago, endpointLocality, kbToMb, mbToKb, SIZE_DEFAULTS } from "../features/settings/settings";
+  import { ago, endpointLocality, kbToMb, mbToKb, SIZE_DEFAULTS, vocabularyPolicy } from "../features/settings/settings";
   import McpCard from "../features/settings/McpCard.svelte";
   import SourcesCard from "../features/settings/SourcesCard.svelte";
   import { Button, ConfirmDialog, Input, ScreenHead, SectionCard, SegmentedControl, SettingRow, Spinner, Switch, Text } from "../ui";
@@ -284,6 +284,8 @@
           tools={mcpTools}
           toolsBusy={busy.filter((k) => k.startsWith("tool:")).map((k) => k.slice(5))}
           ontool={onmcptool}
+          policy={vocabularyPolicy(settings.mcp_vocabulary_policy)}
+          onpolicy={(p) => onsettings?.({ mcp_vocabulary_policy: p })}
         />
 
         <SectionCard heading="CLOUD TAGGING" description="An OpenAI-compatible vision endpoint that tags what the local models cannot. Off unless you turn it on; each kind of content needs its own permission to leave this machine." data-settings="cloud">

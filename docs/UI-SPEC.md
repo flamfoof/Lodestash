@@ -1208,6 +1208,15 @@ stdio, HTTP or REST alike. The section is shown **whether or not the HTTP server
 the switches govern every agent transport, stdio included. Defaults: every tool on. Where this
 differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 
+**Shipped 2026-11-23 — Agent vocabulary**
+([ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md); not yet drawn in the
+prototype — DEVIATIONS.md). A row above ALLOWED ACTIONS: **Agent vocabulary** and a three-way
+choice — **Open** (any term the schema allows), **Controlled** (only the person's traits for the
+asset's kind; no proposals), **Extend with approval** (those traits, plus proposals the person
+approves) — with a line saying what the chosen one admits. It is `update_settings`'
+`mcp_vocabulary_policy` (ENGINE-API §8.5) and governs every agent plane, like the switches. A new
+install starts on Extend with approval; an install that predates the setting on Open.
+
 **Shipped 2026-11-22 — the server's switch, port and token**
 ([plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)). **Enable MCP server**
 (`mcp_http_enabled`) runs `lodestash-mcp --http <port>` as the app's child and stops it; the port

@@ -668,3 +668,54 @@ async fn evidence_is_denied_then_delivers_the_advertised_views() {
     let original = std::fs::read_to_string(f.dir.path().join("tower.obj")).unwrap();
     assert_eq!(original, CUBE, "the original is never touched");
 }
+
+/// The legacy `add_tag` is held to the same vocabulary policy as `write_tags` (ENGINE-API §8.5,
+/// ADR-0033): under `open` it writes as it always has; under `controlled` and
+/// `extend_with_approval` a term that is not an applicable trait is `vocabulary_term_unknown`
+/// and nothing is written — the one-tag path is not a way around the vocabulary — and a trait
+/// that applies is written at once, still as `ai:legacy-agent`.
+#[tokio::test]
+async fn add_tag_is_held_to_the_vocabulary_policy() {
+    let (f, model, _) = library();
+    let add = |value: &str| json!({"namespace": "subject", "value": value});
+    let tags_of = |v: Value| v["tag_provenance"].to_string();
+    let uri = format!("/v1/assets/{model}/tags");
+
+    f.engine
+        .config_store()
+        .update(|c| c.mcp_vocabulary_policy = "open".into())
+        .unwrap();
+    let (s, r) = f.post(&uri, add("brick")).await;
+    assert_eq!((s, &r["changed"]), (StatusCode::OK, &json!(1)), "{r}");
+    assert!(tags_of(detail(&f, model).await).contains("brick"));
+
+    for policy in ["controlled", "extend_with_approval"] {
+        f.engine
+            .config_store()
+            .update(|c| c.mcp_vocabulary_policy = policy.into())
+            .unwrap();
+        let (s, e) = f.post(&uri, add("slate")).await;
+        assert_eq!(
+            (s, code(&e)),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Some("vocabulary_term_unknown")
+            ),
+            "{policy}: {e}"
+        );
+        assert!(
+            !tags_of(detail(&f, model).await).contains("slate"),
+            "{policy}: refused, yet written"
+        );
+    }
+
+    let (s, r) = f.send_ui_trait("slate").await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (s, r) = f.post(&uri, add("slate")).await;
+    assert_eq!((s, &r["changed"]), (StatusCode::OK, &json!(1)), "{r}");
+    let tags = tags_of(detail(&f, model).await);
+    assert!(
+        tags.contains("slate") && tags.contains("ai:legacy-agent"),
+        "{tags}"
+    );
+}
