@@ -99,7 +99,8 @@ the fixture (19 rows) the app gate checks `aria-rowcount`, the rows drawn and En
 - The prototype does not draw the Folders view; a contract state for it waits on a drawing.
 - What is open in the tree is not kept across reloads (only the place).
 - The tree has no responsive fallback below ~900 px (PACK-DIRECTORY-NAV §2's) — at the icon-rail
-  width it keeps its 244 px.
+  width it keeps its 244 px. *Built 2026-11-23* — [bug sweep 1](2026-11-23-v2-bug-sweep-1.md),
+  item 5.
 - Keyboard navigation still does not cross a page boundary (UI-SPEC §2 *Pagination*); the list is
   not one scroll over every page. *Crossing built 2026-11-23* —
   [bug sweep 1](2026-11-23-v2-bug-sweep-1.md), item 4.

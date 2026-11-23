@@ -1496,6 +1496,50 @@ export async function runApp({ ROOT, WEB }) {
     return `${top.folders.length} libraries; ${lib.name} → ${pack.name} → ${leaf.name} by keyboard lists ${want.length} assets; Backspace, a reload and All libraries land where they say`;
   });
 
+  await behaviour("folders, narrow: under 900 px of its own width the tree folds behind ▤ Folders (DESIGN-GUIDELINES §4 ladder) — opened, it lies over the folder; Escape folds it, focus back on the toggle; wide again, the tree is back", async () => {
+    const wide = page.viewportSize();
+    const pane = page.locator("[data-folder-tree-pane]");
+    const toggle = page.locator("[data-folder-tree-toggle]");
+    const shown = (loc) => loc.evaluate((el) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0);
+    let narrow = 0;
+    await page.getByRole("button", { name: "Folders view" }).click();
+    await page.locator("[data-folder-tree] [role='treeitem']").first().waitFor({ timeout: 4000 });
+    await settled();
+    if (!(await shown(pane))) throw new Error("at the contract's width the tree is not drawn");
+    if (await shown(toggle)) throw new Error("at the contract's width ▤ Folders is drawn");
+    try {
+      await page.setViewportSize({ width: 900, height: 700 });
+      await until("the tree folds", () => {
+        const el = document.querySelector("[data-folder-tree-pane]");
+        return !!el && getComputedStyle(el).display === "none";
+      });
+      if (!(await shown(toggle))) throw new Error("the tree folded but ▤ Folders is not drawn");
+      const view = await page.locator(".folders").evaluate((el) => el.getBoundingClientRect().width);
+      narrow = view;
+      await toggle.click();
+      await until("the tree opens", () => document.querySelector("[data-folder-tree-pane]")?.getAttribute("data-open") === "true");
+      if (!(await shown(pane))) throw new Error("the opened tree is not drawn");
+      const over = await pane.evaluate((el) => getComputedStyle(el).position);
+      if (over !== "absolute") throw new Error(`the opened tree is laid out ${over}, not over the folder`);
+      const after = await page.locator(".folders").evaluate((el) => el.getBoundingClientRect().width);
+      if (Math.abs(after - view) > 1) throw new Error(`opening the tree changed the view's width ${view} → ${after}: the folder must keep it`);
+      const inTree = await page.evaluate(() => document.activeElement?.getAttribute("role"));
+      if (inTree !== "treeitem") throw new Error(`focus is on ${inTree}, not in the tree`);
+      await page.keyboard.press("Escape");
+      await until("Escape folds it", () => document.querySelector("[data-folder-tree-pane]")?.getAttribute("data-open") === "false");
+      const back = await page.evaluate(() => document.activeElement?.hasAttribute("data-folder-tree-toggle"));
+      if (!back) throw new Error("focus did not go back to ▤ Folders");
+    } finally {
+      if (wide) await page.setViewportSize(wide);
+    }
+    await until("wide again, the tree is back", () => {
+      const el = document.querySelector("[data-folder-tree-pane]");
+      return !!el && getComputedStyle(el).display !== "none";
+    });
+    if (await shown(toggle)) throw new Error("wide, ▤ Folders is still drawn");
+    return `folded in a ${Math.round(narrow)} px view (a 900 × 700 window), opened over the folder, Escape, back when wide`;
+  });
+
   await behaviour("list: virtualised, it draws the rows the page holds in view and keeps the keyboard's place (End reaches the last row)", async () => {
     await page.getByRole("button", { name: "List view" }).click();
     await page.locator(q("list")).waitFor({ timeout: 4000 });

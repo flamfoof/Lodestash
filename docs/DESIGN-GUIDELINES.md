@@ -169,6 +169,13 @@ behind a gesture.
 
 **Floor: 900 × 600.** Below that the shell scrolls; the product does not claim to support it.
 
+**The Folders view's tree** (UI-SPEC §2) folds by the view's **own** width, not the window's — the
+inspector pushing at 1280 px and up narrows it as much as a small window does: under **900 px**
+(PACK-DIRECTORY-NAV §2's "~900 px") the 244 px tree folds behind a **▤ Folders** toggle at the
+head of the breadcrumb, the folder keeps the whole width, and the toggle opens the tree over the
+folder's left edge (elevation 2) with focus in it; Escape, a press outside it, or choosing a folder
+folds it again. Built 2026-11-23 ([bug sweep 1](superpowers/plans/2026-11-23-v2-bug-sweep-1.md)).
+
 **Top bar** (ADR-0009 amendment, 2026-11-17): its controls fold to their icon, label kept as
 accessible name and tooltip — the local-inference chip below a 1432 px window, the category tab
 labels below 1232 px, the wordmark's name and the search-mode labels below 1032 px. The search

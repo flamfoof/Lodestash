@@ -643,7 +643,10 @@ decision 2026-11-19: the stop arrives with the view; built 2026-11-23,
   visible row, Home / End; → opens a folder or steps into an open one, ← closes it or steps out to
   its parent; a letter jumps to the next name starting with it; Enter / Space go to the folder, as a
   click does (the chevron only opens and closes). Each item states its level, its place in its
-  level and the level's whole size (`aria-setsize`), loaded or not.
+  level and the level's whole size (`aria-setsize`), loaded or not. In a view under 900 px wide
+  (its own width — DESIGN-GUIDELINES §4, "The Folders view's tree") it folds behind a **▤ Folders**
+  toggle before the breadcrumb, which opens it over the folder; Escape, a press outside or a folder
+  chosen folds it again.
 - **The folder** (right): a breadcrumb (`All libraries / <library> / <folder> / …`, each ancestor a
   link), the folder's own folders as tiles (name and count), then its own assets as cards — the
   grid's cards, selection, inspector, Quick Look and pager (`query_assets` `folder`). At the top the
