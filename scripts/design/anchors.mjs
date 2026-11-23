@@ -761,6 +761,178 @@ const onboarding = {
   "onboarding.skip": { proto: inOnboarding("Don't show this next time"), compare: ["type", "color"] },
 };
 
+// ---- wave B (drawn 2026-11-23, plan 2026-11-23-v2-designs-1): surfaces the app built first ----
+// Interpolated text is a <span> of its own, so a control is one hop above its text.
+
+// The command palette (UI-SPEC §0.6), centred under the top bar over a dimmed window.
+const PALETTE = '[data-screen-label="Command palette"]';
+const inPalette = (text, up = 0) => ({ text, within: PALETTE, ...(up ? { up } : {}) });
+const paletteFrame = {
+  "palette.scrim": { proto: { css: PALETTE }, compare: ["box", "pos", "fill"] },
+  "palette": { proto: { css: PALETTE, child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "palette.field": { proto: { placeholder: "Search assets, tags and commands…" }, compare: ["pos", "type", "color"] },
+  "palette.esc": { proto: inPalette("esc"), compare: ["type", "color", "edge", "space"] },
+  "palette.hint": { proto: inPalette("↑ ↓ move · Enter runs · Esc closes"), compare: ["type", "color"] },
+};
+const palette = {
+  ...paletteFrame,
+  "palette.group": { proto: inPalette("GO TO"), compare: ["pos", "type", "color"] },
+  "palette.row.on": { proto: inPalette("Library", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "palette.row": { proto: inPalette("Favorites", 2), compare: ["box", "pos", "fill", "space"] },
+  "palette.row.label": { proto: inPalette("Favorites"), compare: ["type", "color"] },
+  "palette.key": { proto: inPalette("Ctrl Z", 1), compare: ["type", "color", "edge", "space"] },
+  "palette.status": { proto: inPalette("Type to search assets, tags and commands"), compare: ["type", "color"] },
+};
+const paletteQuery = {
+  ...paletteFrame,
+  "palette.group": { proto: inPalette("ASSETS"), compare: ["pos", "type", "color"] },
+  "palette.row.on": { proto: inPalette("Rock_Mossy_03", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "palette.row.hint": { proto: inPalette("model · Forest Pack"), compare: ["type", "color"] },
+  "palette.tag": { proto: inPalette("subject:rock"), compare: ["type", "color"] },
+};
+const paletteRefused = {
+  ...paletteFrame,
+  "palette.row.off": { proto: inPalette("Stage the selection"), compare: ["type", "color"] },
+  "palette.status.refused": { proto: { ...inPalette("Nothing is picked — pick cards first (their box, or Shift-click)"), nth: 1 }, compare: ["type", "color"] },
+};
+const paletteNone = {
+  ...paletteFrame,
+  "palette.none": { proto: inPalette("Nothing matches — try an asset's name, a tag or a screen."), compare: ["type", "color"] },
+};
+
+// Drag-in (UI-SPEC §0.6): the overlay, and the question after a drop.
+const DROP = '[data-screen-label="Drop overlay"]';
+const ASK = '[data-screen-label="Add to your library"]';
+const inAsk = (text, up = 0) => ({ text, within: ASK, ...(up ? { up } : {}) });
+const dropOver = {
+  "drop.overlay": { proto: { css: DROP }, compare: ["box", "pos", "fill", "edge"] },
+  "drop.panel": { proto: { css: DROP, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "drop.title": { proto: { text: "Drop folders to add them to your library", within: DROP }, compare: ["type", "color"] },
+};
+const dropAsk = {
+  "drop.dialog": { proto: { css: ASK, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "drop.title": { proto: inAsk("Add to your library?"), compare: ["pos", "type", "color"] },
+  "drop.item.add": { proto: inAsk("D:/Downloads/KenneyNature", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "drop.item.path": { proto: inAsk("D:/Downloads/KenneyNature"), compare: ["type", "color"] },
+  "drop.item.verdict": { proto: inAsk("A new library — indexed where it is"), compare: ["type", "color"] },
+  "drop.item": { proto: inAsk("D:/Downloads/rock_diffuse.png", 3), compare: ["fill", "edge"] },
+  "drop.cancel": { proto: inAsk("Cancel"), compare: ["pos", ...control] },
+  "drop.add": { proto: inAsk("Add 1 folder", 1), compare: ["pos", ...control] },
+};
+
+// Edit tags… (UI-SPEC §2 item 4a) and Add to collection… (item 4b): the same md dialog.
+const TAGS = '[data-screen-label="Edit tags"]';
+const inTags = (text, up = 0) => ({ text, within: TAGS, ...(up ? { up } : {}) });
+const tagsFrame = {
+  "tags.dialog": { proto: { css: TAGS, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "tags.title": { proto: inTags("Edit tags"), compare: ["pos", "type", "color"] },
+  "tags.field": { proto: { placeholder: "a name, or namespace:value" }, compare: ["type", "color", "fill", "edge", "space"] },
+  "tags.add": { proto: inTags("Add"), compare: control },
+  "tags.done": { proto: inTags("Done"), compare: control },
+};
+const tags = {
+  ...tagsFrame,
+  "tags.row": { proto: inTags("subject:animal", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "tags.chip.mine": { proto: inTags("subject:animal", 1), compare: ["type", "color", "fill", "edge", "space"] },
+  "tags.chip.ai": { proto: inTags("style:lowpoly", 1), compare: ["type", "color", "fill", "edge", "space"] },
+  "tags.who": { proto: inTags("yours"), compare: ["type", "color"] },
+  "tags.keep": { proto: inTags("✓ keep"), compare: control },
+  "tags.heading": { proto: inTags("SUGGESTIONS"), compare: ["type", "color"] },
+  "tags.offer": { proto: inTags("+ usage:hero-prop", 1), compare: ["type", "color", "edge", "space"] },
+};
+const tagsSet = {
+  ...tagsFrame,
+  "tags.who": { proto: inTags("on 1 of 3"), compare: ["type", "color"] },
+  "tags.all": { proto: inTags("+ all"), compare: control },
+};
+const tagsRefused = {
+  ...tagsFrame,
+  "tags.refusal": { proto: inTags("»colour« is not a namespace you can write in — subject, style, material, mood, usage, audio, free."), compare: ["type", "color"] },
+};
+const COLLECT = '[data-screen-label="Add to collection"]';
+const inCollect = (text, up = 0) => ({ text, within: COLLECT, ...(up ? { up } : {}) });
+const collectFrame = {
+  "collect.dialog": { proto: { css: COLLECT, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "collect.title": { proto: inCollect("Add to collection"), compare: ["pos", "type", "color"] },
+  "collect.chip": { proto: inCollect("+ Dungeon tileset picks", 1), compare: control },
+  "collect.heading": { proto: inCollect("NEW COLLECTION"), compare: ["type", "color"] },
+  "collect.field": { proto: { placeholder: "new collection name…" }, compare: ["type", "color", "fill", "edge", "space"] },
+  "collect.create": { proto: inCollect("+ Create & add"), compare: control },
+};
+const collect = { ...collectFrame };
+const collectRefused = {
+  ...collectFrame,
+  "collect.refusal": { proto: inCollect("A collection named »Forest ambience« exists — press it above to add to it."), compare: ["type", "color"] },
+};
+
+// Find similar (UI-SPEC §2 item 8): the Library's own head in place of its toolbar.
+const SIMILAR = '[data-screen-label="Find similar"]';
+const inSimilar = (text, up = 0) => ({ text, within: SIMILAR, ...(up ? { up } : {}) });
+const similarFrame = {
+  "similar.head": { proto: { css: SIMILAR }, compare: ["box", "pos", "edge", "space"] },
+  "similar.title": { proto: inSimilar("Similar to"), compare: ["pos", "type", "color"] },
+  "similar.line": { proto: inSimilar("Nearest first, by how the asset looks or sounds — its own embedding, compared with every other asset's."), compare: ["type", "color"] },
+  "similar.unit": { proto: inSimilar("SIMILAR"), compare: ["type", "color"] },
+  "similar.back": { proto: inSimilar("← Library"), compare: ["pos", ...control] },
+};
+const similar = {
+  ...similarFrame,
+  "similar.count": { proto: inSimilar("9"), compare: ["type", "color"] },
+  "library.grid": { proto: { text: "Cart_Wooden", within: LIBRARY, up: 5 }, compare: ["pos", "space"] },
+  "card.match": { proto: { text: "✦", within: LIBRARY }, compare: ["type", "color", "fill", "edge", "space"] },
+};
+const similarUnencoded = {
+  ...similarFrame,
+  "similar.empty.title": { proto: { text: "Not encoded yet", within: LIBRARY }, compare: ["type", "color"] },
+  "similar.empty.action": { proto: { text: "✦ Identify now", within: LIBRARY, up: 1 }, compare: control },
+};
+
+// An unreachable file (DESIGN-GUIDELINES "Unreachable file", UI-SPEC §11.1): ui_frame_gold.
+const UNREACHABLE = '[data-screen-label="Unreachable file"]';
+const inUnreachable = (text, up = 0) => ({ text, within: UNREACHABLE, ...(up ? { up } : {}) });
+const libraryMissing = {
+  "card.missing": { proto: { text: "file unavailable", within: LIBRARY, up: 1 }, compare: ["box", "fill"] },
+  "card.missing.mark": { proto: { text: "file unavailable", within: LIBRARY, up: 1, child: 0 }, compare: ["type", "color"] },
+  "card.missing.label": { proto: { text: "file unavailable", within: LIBRARY }, compare: ["type", "color"] },
+};
+const quicklookUnreachable = {
+  "quicklook.unreachable": { proto: { css: UNREACHABLE }, compare: ["box", "pos", "fill", "space"] },
+  "quicklook.unreachable.panel": { proto: { css: UNREACHABLE, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "quicklook.unreachable.title": { proto: inUnreachable("This file isn't reachable"), compare: ["type", "color"] },
+  "quicklook.unreachable.path": { proto: inUnreachable("D:/Downloads/HumbleBundle/FantasyUIKit/Frames/ui_frame_gold.png"), compare: ["type", "color"] },
+  "quicklook.locate": { proto: inUnreachable("⌕ Locate…"), compare: control },
+  "quicklook.relink": { proto: inUnreachable("Relink library…"), compare: control },
+};
+
+// The Folders view (UI-SPEC §2 "Folders view"): the 244 px tree beside the body, the breadcrumb
+// and the folder tiles over the folder's own cards. The view toggle's three stops are measured
+// with it (`library.view`).
+const FOLDER_TREE = '[data-screen-label="Folder tree"]';
+const BREADCRUMB = '[data-screen-label="Breadcrumb"]';
+const inTree = (text, up = 0) => ({ text, within: FOLDER_TREE, ...(up ? { up } : {}) });
+const foldersFrame = {
+  "library.view": library["library.view"],
+  "folders.tree": { proto: { css: FOLDER_TREE }, compare: ["box", "pos", "edge", "space"] },
+  "folders.tree.heading": { proto: inTree("FOLDERS"), compare: ["pos", "type", "color"] },
+  "folders.node": { proto: inTree("Synty", 2), compare: ["box", "pos", "fill", "space"] },
+  "folders.node.count": { proto: inTree("3"), compare: ["type", "color"] },
+  "folders.crumb": { proto: { text: "All libraries", within: BREADCRUMB }, compare: ["pos", "type", "color"] },
+};
+const libraryFolders = {
+  ...foldersFrame,
+  "folders.node.on": { proto: inTree("Asset Store", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "folders.crumb.here": { proto: { text: "Asset Store", within: BREADCRUMB }, compare: ["type", "color"] },
+  "folders.tile": { proto: { text: "Nature Textures", within: LIBRARY, nth: 1, up: 3 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "folders.tile.name": { proto: { text: "Nature Textures", within: LIBRARY, nth: 1 }, compare: ["type", "color"] },
+  "folders.tile.meta": { proto: { text: "3 assets", within: LIBRARY }, compare: ["type", "color"] },
+};
+const libraryFoldersPack = {
+  ...foldersFrame,
+  "folders.node.on": { proto: inTree("RPG SFX", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "folders.crumb.here": { proto: { text: "RPG SFX", within: BREADCRUMB }, compare: ["type", "color"] },
+  "library.grid": { proto: { text: "rock_pickup_01", within: LIBRARY, up: 5 }, compare: ["pos", "space"] },
+};
+
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
 export const FRAME_ANCHORS = Object.keys(frame);
 
@@ -799,4 +971,21 @@ export const ANCHORS = {
   "settings+mcp+nobytes": settingsMcpNoBytes,
   connect,
   "connect+confirm": connectConfirm,
+  palette,
+  "palette+query": paletteQuery,
+  "palette+refused": paletteRefused,
+  "palette+none": paletteNone,
+  "drop+over": dropOver,
+  "drop+ask": dropAsk,
+  tags,
+  "tags+set": tagsSet,
+  "tags+refused": tagsRefused,
+  collect,
+  "collect+refused": collectRefused,
+  similar,
+  "similar+unencoded": similarUnencoded,
+  "library+missing": libraryMissing,
+  "quicklook+unreachable": quicklookUnreachable,
+  "library+folders": libraryFolders,
+  "library+folders+pack": libraryFoldersPack,
 };

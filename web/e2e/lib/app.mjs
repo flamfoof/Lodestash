@@ -128,8 +128,10 @@ const REAL_DATA = {
     "inspector.link.name": { absent: true, why: WHY.links },
     "inspector.link.state": { absent: true, why: WHY.links },
     "inspector.provenance": { ignore: ["h"], why: WHY.importPath },
-    "inspector.stage": { ignore: ["y"], why: WHY.links },
-    "inspector.reidentify": { ignore: ["y"], why: WHY.links },
+    // inspector.stage's and inspector.reidentify's y (no LINKED FILES here, WHY.links) is exempt by
+    // DEVIATIONS.md while the app draws no SIMILAR IN YOUR HOARD (drawn 2026-11-23, plan
+    // 2026-11-23-v2-designs-1 §2): an exemption here would be idle. When that row retires, return
+    //   "inspector.stage": { ignore: ["y"], why: WHY.links }, and the same for inspector.reidentify.
   },
   "library+list": {
     "row.type": { ignore: ["background"], why: WHY.order },

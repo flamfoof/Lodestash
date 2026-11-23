@@ -100,8 +100,9 @@ confirm its claim against the code (CLAUDE.md rule 9).
 ## 5. What is pending
 
 - **Drawn, awaiting merge: designs 1** — the surfaces the prototype did not draw are drawn into it
-  (the Duplicates queue, Compare and SIMILAR, the MCP card's vocabulary and byte consent first),
-  with contract states deferred in the gallery gate until the app builds them — branch
+  (the Duplicates queue, Compare and SIMILAR, the MCP card's vocabulary and byte consent; then the
+  palette, drag-in, Folders, the tag and collection dialogs, Find similar, unreachable files),
+  with contract states deferred in the gallery gate until the app conforms — branch
   `v2/designs-1`, [its plan](superpowers/plans/2026-11-23-v2-designs-1.md): per surface, what the
   app must change (the next slice), and which surfaces are still undrawn.
 

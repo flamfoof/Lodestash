@@ -318,6 +318,7 @@ announced back. `reload` is the same action, always offered.
 
 *(v2 web UI, 2026-11-23 — plan [palette and drag-in](superpowers/plans/2026-11-23-v2-palette-dropin.md).
 The prototype draws neither; `design/DEVIATIONS.md` has both rows.)*
+*(Both drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §4–§5; states `palette`, `palette+query`, `palette+refused`, `palette+none`, `drop+over`, `drop+ask`. The drawing adds an `esc` cap, a status line ending `↑ ↓ move · Enter runs · Esc closes`, a disabled command struck through, and the overlay's 🗀 mark.)*
 
 **The command palette** (`Ctrl/Cmd-K`, §0.4) is one box over the library and the app — v1's
 (`Palette.svelte` on `main`) and what P7's "keyboard-first" card asks for:
@@ -486,6 +487,8 @@ The browse-everything grid. Composition top→bottom:
    trait's own namespace, or a bare name in `free`; a namespace the person may not write in is said
    in a toast and nothing is sent.
 
+   *(4a and 4b drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §7–§8; states `tags`, `tags+set`, `tags+refused`, `collect`, `collect+refused`. Both also open from the inspector — **✎ Edit tags…** at the end of the TRAITS heading, **⟡ Add to collection…** at the end of COLLECTIONS — and from the bulk bar.)*
+
    4a. **Edit tags…** (context menu, palette — DESIGN-GUIDELINES §7) opens a dialog on the asset, or
    on every identified asset of the pick set (Unidentified ones are left out, as above; with only
    those it is disabled, saying so). It lists each tag **as stored** — `namespace:value`, so
@@ -575,6 +578,8 @@ The browse-everything grid. Composition top→bottom:
      collapses into a `+N more ▾` popover rather than wrapping the grid downward; **Clear all** stays
      pinned right.
    - Cost, accepted: one row of vertical space above the grid whenever anything is filtered.
+*(Item 8 drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §9; states `similar`, `similar+unencoded`: the count as the head's figure, each card's `✦ N%` match chip, **✦ Identify now** when the asset is not encoded; reached from SIMILAR IN YOUR HOARD's **⌕ Find similar →**, §13.)*
+
 8. **Find similar** (one identified asset — context menu, palette) shows the Library **ranked by
    that asset's embedding neighbours**, nearest first (`similar_assets`: cosine in the asset's
    own embedding space over the live library, itself left out, at most 50) under a head —
@@ -631,6 +636,8 @@ approximate totals are fine):* past 10,000 matches the engine stops counting and
 (`query_assets` `total_is_lower_bound`); the count reads `10000+ assets · …`, the active-filter
 bar `10000+ of N shown`, and the pager `Page x / y+`, where `y` is never fewer than the pages
 walked plus one while another follows. A search's count is always exact.
+
+*(Drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §6; states `library+folders`, `library+folders+pack`: the third stop is 🗀; the tree, breadcrumb and tiles as below; the narrow fold is not drawn.)*
 
 **Folders view** (the view toggle's third stop, 📁 — DESIGN-GUIDELINES §7 "Browse views"; owner
 decision 2026-11-19: the stop arrives with the view; built 2026-11-23,
@@ -1115,6 +1122,7 @@ traits all still work, which is the point of an index:
   unreachable asset. An inert `⤢` beside a live double-click on the same card is a contradiction,
   and it would leave the panel this section specifies reachable only by accident. The Inspector's
   **⇢ Add to project** follows `⟡`, not `⤢`.
+- *(The plate, the row's ✕ and Quick Look's panel drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §10; states `library+missing`, `quicklook+unreachable`; the stripes are `--grad-hatch`.)*
 - **Quick Look** (§14): an honest panel — *"This file isn't reachable"*, the library and the date it
   was last seen, the declared path, **Relink library…** / **Copy path** — and for a single missing
   file (below) **Locate…** in place of Relink library….

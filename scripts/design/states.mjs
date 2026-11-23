@@ -208,7 +208,120 @@ export const STATES = {
       await clickText(page, "SpaceMiner");
     },
   },
+
+  // ---- wave B (drawn 2026-11-23): surfaces the app built before the prototype drew them ----
+
+  // The command palette (UI-SPEC §0.6), Ctrl-K over the Library: with nothing typed (GO TO,
+  // LIBRARY, APP; the cursor on the first row), "rock" typed (ASSETS and TAGS first), "stage" typed
+  // and Enter on a command that cannot run (struck through, its reason in the status line), and
+  // nothing found.
+  palette: { screen: "Command palette", steps: openPalette },
+  "palette+query": { screen: "Command palette", steps: async (page) => { await openPalette(page); await typeInto(page, "rock"); } },
+  "palette+refused": {
+    screen: "Command palette",
+    steps: async (page) => {
+      await openPalette(page);
+      await typeInto(page, "stage");
+      await page.keyboard.press("Enter");
+      await settle(page, 300);
+    },
+  },
+  "palette+none": { screen: "Command palette", steps: async (page) => { await openPalette(page); await typeInto(page, "xyzzy"); } },
+  // Drag-in (UI-SPEC §0.6): the overlay while something is dragged over the window, then the
+  // question after the drop. The window's own drag events, dispatched.
+  "drop+over": { screen: "Drop overlay", steps: async (page) => { await openLibrary(page); await dragEvent(page, "dragenter"); } },
+  "drop+ask": {
+    screen: "Add to your library",
+    steps: async (page) => {
+      await openLibrary(page);
+      await dragEvent(page, "dragenter");
+      await dragEvent(page, "drop");
+    },
+  },
+  // Edit tags… (UI-SPEC §2 item 4a): from the inspector's TRAITS heading for one asset; from the
+  // bulk bar for three picks (`on 2 of 3`, + all); a namespace that cannot be written, refused.
+  tags: { screen: "Edit tags", steps: async (page) => { await inspect(page, "Beaver_LowPoly"); await clickText(page, "✎ Edit tags…"); } },
+  "tags+set": {
+    screen: "Edit tags",
+    steps: async (page) => {
+      await openLibrary(page);
+      for (const i of [0, 1, 18]) await clickCss(page, `${LIBRARY} [title="Select for bulk actions"]`, i);
+      await clickText(page, "✎ Edit tags…");
+    },
+  },
+  "tags+refused": {
+    screen: "Edit tags",
+    steps: async (page) => {
+      await inspect(page, "Beaver_LowPoly");
+      await clickText(page, "✎ Edit tags…");
+      await page.fill('[data-screen-label="Edit tags"] input', "colour:red");
+      await clickText(page, "Add");
+    },
+  },
+  // Add to collection… (UI-SPEC §2 item 4b): from the inspector's COLLECTIONS heading; a name that
+  // is taken, refused under the field.
+  collect: { screen: "Add to collection", steps: async (page) => { await inspect(page, "Beaver_LowPoly"); await clickText(page, "⟡ Add to collection…"); } },
+  "collect+refused": {
+    screen: "Add to collection",
+    steps: async (page) => {
+      await inspect(page, "Beaver_LowPoly");
+      await clickText(page, "⟡ Add to collection…");
+      await page.fill('[data-screen-label="Add to collection"] input', "forest ambience");
+      await clickText(page, "+ Create & add");
+    },
+  },
+  // Find similar (UI-SPEC §2 item 8): the Library ranked against Beaver_LowPoly under its own
+  // head; and against an Unidentified asset, which has no embedding yet.
+  similar: { screen: "Find similar", steps: async (page) => { await inspect(page, "Beaver_LowPoly"); await clickText(page, "⌕ Find similar →"); } },
+  "similar+unencoded": { screen: "Find similar", steps: async (page) => { await inspect(page, "SM_Asset_0117"); await clickText(page, "⌕ Find similar →"); } },
+  // An unreachable file (DESIGN-GUIDELINES "Unreachable file", UI-SPEC §11.1): the Library on the
+  // Humble library, where ui_frame_gold's card carries the plate; its Quick Look's panel.
+  "library+missing": { screen: "Library", steps: async (page) => { await openLibrary(page); await clickText(page, "Humble"); } },
+  "quicklook+unreachable": { screen: "Unreachable file", steps: quickLook(14) },
+  // The Folders view (UI-SPEC §2 "Folders view"): the view toggle's third stop, then the tree's
+  // Asset Store (its packs as tiles; "Asset Store" is first the sidebar's facet, then the tree's
+  // row); then its RPG SFX (the pack's assets as cards).
+  "library+folders": {
+    screen: "Folder tree",
+    steps: async (page) => {
+      await openLibrary(page);
+      await clickText(page, "🗀");
+      await clickText(page, "Asset Store", 1);
+    },
+  },
+  "library+folders+pack": {
+    screen: "Folder tree",
+    steps: async (page) => {
+      await openLibrary(page);
+      await clickText(page, "🗀");
+      await clickText(page, "Asset Store", 1);
+      await clickText(page, "RPG SFX");
+    },
+  },
 };
+
+async function openPalette(page) {
+  await openLibrary(page);
+  await page.keyboard.press("Control+k");
+  await settle(page, 400);
+}
+
+/** Type into whatever has focus (the palette's field takes it as it opens). */
+async function typeInto(page, text) {
+  await page.keyboard.type(text);
+  await settle(page, 300);
+}
+
+async function dragEvent(page, type) {
+  await page.evaluate((type) => window.dispatchEvent(new Event(type, { cancelable: true })), type);
+  await settle(page, 300);
+}
+
+/** Open the Library and select an asset by its card's name: the inspector describes it. */
+async function inspect(page, name) {
+  await openLibrary(page);
+  await clickText(page, name);
+}
 
 /** Press the switch on the Settings row titled `title`: the row's second child, beside its text. */
 async function switchBeside(page, title) {

@@ -282,9 +282,15 @@
   --grad-gold-fade: linear-gradient(90deg, #e7b765, transparent);
   --grad-gold: linear-gradient(#e7b765, #d9a54e);
   --grad-grid: linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+  /* The "file unavailable" plate (DESIGN-GUIDELINES "Unreachable file"): 6 px 45° stripes of the
+     background and the thumbnail recess. Drawn in the prototype since 2026-11-23. */
+  --grad-hatch: repeating-linear-gradient(45deg, #0e1117 0px, #0e1117 6px, #20293a 6px, #20293a 12px);
   --grad-shimmer: linear-gradient(105deg, transparent, #ffd98a59, transparent);
   --grad-stage: radial-gradient(120% 120% at 50% 20%, #1a2130, #0c1017);
   --grad-success: linear-gradient(#5bd897, #3fbf7e);
+  /* The inspector's status rule for an Identified asset (`--grad-gold-fade` is a Confirmed one's);
+     first rendered in a contract state on 2026-11-23 (`quicklook+unreachable`). */
+  --grad-success-fade: linear-gradient(90deg, #5bd897, transparent);
 
   /* ---- duration ---- */
   --dur-1000: 1000ms;

@@ -140,6 +140,24 @@ const DEFERRED = {
   "settings+mcp+review": defer("settings+mcp+review", `${CONFORM}, §3 (agent vocabulary and file bytes)`),
   "settings+mcp+remote": defer("settings+mcp+remote", `${CONFORM}, §3`),
   "settings+mcp+nobytes": defer("settings+mcp+nobytes", `${CONFORM}, §3`),
+  // Wave B: built before the prototype drew them; each specimen comes with the app's changes.
+  palette: defer("palette", `${CONFORM}, §4 (command palette)`),
+  "palette+query": defer("palette+query", `${CONFORM}, §4`),
+  "palette+refused": defer("palette+refused", `${CONFORM}, §4`),
+  "palette+none": defer("palette+none", `${CONFORM}, §4`),
+  "drop+over": defer("drop+over", `${CONFORM}, §5 (drag-in)`),
+  "drop+ask": defer("drop+ask", `${CONFORM}, §5`),
+  tags: defer("tags", `${CONFORM}, §7 (Edit tags…)`),
+  "tags+set": defer("tags+set", `${CONFORM}, §7`),
+  "tags+refused": defer("tags+refused", `${CONFORM}, §7`),
+  collect: defer("collect", `${CONFORM}, §8 (Add to collection…)`),
+  "collect+refused": defer("collect+refused", `${CONFORM}, §8`),
+  similar: defer("similar", `${CONFORM}, §9 (Find similar)`),
+  "similar+unencoded": defer("similar+unencoded", `${CONFORM}, §9`),
+  "library+missing": defer("library+missing", `${CONFORM}, §10 (unreachable files)`),
+  "quicklook+unreachable": defer("quicklook+unreachable", `${CONFORM}, §10`),
+  "library+folders": defer("library+folders", `${CONFORM}, §6 (the Folders view)`),
+  "library+folders+pack": defer("library+folders+pack", `${CONFORM}, §6`),
 };
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 

@@ -228,6 +228,7 @@ input[type=range]{accent-color:#49C9E0}
                 <div onClick="{{ goIdentify }}" style="cursor:pointer;color:#F2B84B;font-weight:600" style-hover="color:#FFD98A">Open Identify mode →</div>
               </div>
             </sc-if>
+            <sc-if value="{{ notSimilar }}" hint-placeholder-val="{{ true }}">
             <div style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid #2C3547;flex-shrink:0">
               <div style="color:#A7B0C0;font-size:12px">{{ resultLabel }}</div>
               <sc-if value="{{ hasPackF }}" hint-placeholder-val="{{ false }}">
@@ -292,8 +293,24 @@ input[type=range]{accent-color:#49C9E0}
               <div style="display:inline-flex;background:#232C3D;border:1px solid #3A465C;border-radius:6px;padding:2px">
                 <div onClick="{{ setViewGrid }}" title="Grid view" style="cursor:pointer;padding:3px 10px;border-radius:4px;font-size:12px;color:{{ viewGridFg }};background:{{ viewGridBg }}">⊞</div>
                 <div onClick="{{ setViewList }}" title="List view" style="cursor:pointer;padding:3px 10px;border-radius:4px;font-size:12px;color:{{ viewListFg }};background:{{ viewListBg }}">☰</div>
+                <div onClick="{{ setViewFolders }}" title="Folders view" style="cursor:pointer;padding:3px 10px;border-radius:4px;font-size:12px;color:{{ viewFoldersFg }};background:{{ viewFoldersBg }}">🗀</div>
               </div>
             </div>
+            </sc-if>
+            <!-- Find similar (UI-SPEC §2 item 8): the Library ranked against one asset, under its own head -->
+            <sc-if value="{{ isSimilar }}" hint-placeholder-val="{{ false }}">
+              <div data-screen-label="Find similar" style="display:flex;align-items:flex-end;gap:16px;padding:18px 20px;border-bottom:1px solid #2C3547;flex-shrink:0">
+                <div style="flex:1;min-width:0">
+                  <div style="font-family:Cinzel,Georgia,serif;font-size:20px;font-weight:700;letter-spacing:.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Similar to {{ simName }}</div>
+                  <div style="color:#A7B0C0;font-size:12px;margin-top:2px">Nearest first, by how the asset looks or sounds — its own embedding, compared with every other asset's.</div>
+                </div>
+                <div style="text-align:right;flex-shrink:0">
+                  <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:20px;color:#E6E9F0">{{ simCount }}</div>
+                  <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">SIMILAR</div>
+                </div>
+                <div onClick="{{ simBack }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);padding:7px 14px;border-radius:6px;font-size:12px;flex-shrink:0" style-hover="border-color:#E7B765">← Library</div>
+              </div>
+            </sc-if>
             <sc-if value="{{ hasMulti }}" hint-placeholder-val="{{ false }}">
               <div style="display:flex;align-items:center;gap:10px;padding:7px 16px;border-bottom:1px solid rgba(231,183,101,.35);background:rgba(231,183,101,.06);font-size:12px;flex-shrink:0">
                 <span style="color:#FFD98A;font-weight:600;white-space:nowrap">{{ multiLabel }}</span>
@@ -302,15 +319,56 @@ input[type=range]{accent-color:#49C9E0}
                 <div onClick="{{ bulkRemove }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">− Remove tag</div>
                 <div onClick="{{ bulkStage }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">⟡ Stage all</div>
                 <sc-if value="{{ cmpOffer }}" hint-placeholder-val="{{ false }}"><div onClick="{{ cmpOpenIt }}" title="Side by side in the inspector's column" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ cmpOfferLabel }}</div></sc-if>
+                <div onClick="{{ bulkEditTags }}" title="Every tag on the picks, and on how many" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">✎ Edit tags…</div>
+                <div onClick="{{ bulkAddToColl }}" title="Add the picks to a collection" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⟡ Collection…</div>
                 <div onClick="{{ clearMulti }}" style="margin-left:auto;cursor:pointer;color:#6E7689" style-hover="color:#E6E9F0">✕ Clear</div>
               </div>
             </sc-if>
-            <div style="flex:1;overflow-y:auto;padding:{{ libPad }}">
+            <div style="flex:1;min-height:0;display:flex">
+            <!-- Folders view (UI-SPEC §2 "Folders view", PACK-DIRECTORY-NAV §2/§5): the persistent tree -->
+            <sc-if value="{{ viewFolders }}" hint-placeholder-val="{{ false }}">
+              <div data-screen-label="Folder tree" style="width:244px;flex-shrink:0;border-right:1px solid #2C3547;overflow-y:auto;padding:10px 8px;box-sizing:border-box">
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;padding:2px 8px 8px">FOLDERS</div>
+                <sc-for list="{{ fTree }}" as="n" hint-placeholder-count="5">
+                  <div onClick="{{ n.onOpen }}" style="cursor:pointer;display:flex;align-items:center;gap:6px;padding:4px 8px 4px {{ n.indent }};border-radius:4px;border-left:3px solid {{ n.bl }};background:{{ n.bg }};font-size:12px;color:{{ n.fg }}" style-hover="background:#1E2533">
+                    <span style="width:10px;font-size:10px;color:#6E7689;flex-shrink:0">{{ n.caret }}</span>
+                    <span style="color:{{ n.iconFg }};flex-shrink:0">🗀</span>
+                    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ n.name }}</span>
+                    <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689">{{ n.count }}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+            <div style="flex:1;min-width:0;overflow-y:auto;padding:{{ libPad }}">
+              <sc-if value="{{ viewFolders }}" hint-placeholder-val="{{ false }}">
+                <div data-screen-label="Breadcrumb" style="display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:12px">
+                  <sc-for list="{{ fCrumbs }}" as="c" hint-placeholder-count="2">
+                    <span onClick="{{ c.onOpen }}" style="cursor:pointer;color:{{ c.fg }};font-weight:{{ c.fw }}" style-hover="color:#E7B765">{{ c.name }}</span>
+                    <sc-if value="{{ c.sep }}" hint-placeholder-val="{{ false }}"><span style="color:#6E7689">/</span></sc-if>
+                  </sc-for>
+                  <span style="margin-left:auto;font-size:11px;color:#6E7689">Backspace goes up a level</span>
+                </div>
+                <sc-if value="{{ fHasTiles }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:16px">
+                    <sc-for list="{{ fTiles }}" as="t" hint-placeholder-count="3">
+                      <div onClick="{{ t.onOpen }}" style="cursor:pointer;display:flex;align-items:center;gap:10px;background:#161B26;border:1px solid #2C3547;border-radius:8px;padding:10px 12px" style-hover="border-color:#E7B765;background:#1E2533">
+                        <span style="font-size:20px;color:#E7B765;flex-shrink:0">🗀</span>
+                        <div style="flex:1;min-width:0">
+                          <div style="font-size:12px;font-weight:600;color:#E6E9F0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ t.name }}</div>
+                          <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689">{{ t.meta }}</div>
+                        </div>
+                        <span style="color:#6E7689">›</span>
+                      </div>
+                    </sc-for>
+                  </div>
+                </sc-if>
+              </sc-if>
               <sc-if value="{{ noResults }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:80px 20px;color:#6E7689">
                   <div style="font-size:32px">⌕</div>
                   <div style="color:#A7B0C0">{{ noResultsTitle }}</div>
                   <div style="font-size:12px">{{ noResultsHint }}</div>
+                  <sc-if value="{{ noResultsHasAction }}" hint-placeholder-val="{{ false }}"><div onClick="{{ noResultsOnAction }}" style="cursor:pointer;margin-top:6px;background:rgba(73,214,201,.14);border:1px solid #49D6C9;color:#7BF0E5;font-weight:600;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="box-shadow:0 0 14px rgba(73,214,201,.4)">{{ noResultsAction }}</div></sc-if>
                 </div>
               </sc-if>
               <sc-if value="{{ viewGrid }}" hint-placeholder-val="{{ true }}">
@@ -319,6 +377,7 @@ input[type=range]{accent-color:#49C9E0}
                     <div onClick="{{ a.onClick }}" style="position:relative;background:#161B26;border:1px solid #2C3547;border-left:3px solid {{ a.statusColor }};border-radius:10px;overflow:hidden;cursor:pointer;opacity:{{ a.opacity }};box-shadow:{{ a.ring }};transition:transform .12s ease, background .12s ease" style-hover="transform:translateY(-2px);background:#1E2533">
                       <div style="height:104px;position:relative;display:flex;align-items:center;justify-content:center;background:#20293A;overflow:hidden">
                         <sc-if value="{{ a.hasThumb }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-image:{{ a.thumbCss }};background-size:cover;background-position:center;image-rendering:pixelated;opacity:{{ a.thumbOpacity }};filter:{{ a.thumbFilter }}"></div></sc-if>
+                        <sc-if value="{{ a.missing }}" hint-placeholder-val="{{ false }}"><div title="{{ a.missingTip }}" style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,#0E1117 0px,#0E1117 6px,#20293A 6px,#20293A 12px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><span style="color:#F2666E;font-size:18px">✕</span><span style="font-size:11px;color:#A7B0C0">file unavailable</span></div></sc-if>
                         <sc-if value="{{ a.isUnid }}" hint-placeholder-val="{{ false }}"><div style="position:relative;font-size:28px;color:#8A93A6;font-family:JetBrains Mono,ui-monospace,monospace;text-shadow:0 0 10px rgba(14,17,23,.95)">?</div></sc-if>
                         <sc-if value="{{ a.isSound }}" hint-placeholder-val="{{ false }}">
   <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;width:100%;padding:0 14px;box-sizing:border-box">
@@ -340,7 +399,7 @@ input[type=range]{accent-color:#49C9E0}
                         <sc-if value="{{ a.hasMatch }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;top:8px;left:32px;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#7BF0E5;background:rgba(14,17,23,.75);border:1px solid rgba(73,214,201,.45);border-radius:999px;padding:1px 7px">✦ {{ a.match }}</div></sc-if>
                         <div style="position:absolute;bottom:8px;right:8px;display:flex;gap:5px">
                           <div onClick="{{ a.onQl }}" title="Full-size preview" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid #3A465C;color:#A7B0C0;font-size:11px" style-hover="border-color:#49D6C9;color:#7BF0E5">⤢</div>
-                          <div onClick="{{ a.onStage }}" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid {{ a.stageBd }};color:{{ a.stageFg }};font-size:11px" style-hover="border-color:#E7B765;color:#FFD98A">{{ a.stageLabel }}</div>
+                          <div onClick="{{ a.onStage }}" title="{{ a.stageTip }}" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid {{ a.stageBd }};color:{{ a.stageFg }};font-size:11px;text-decoration:{{ a.stageDeco }}" style-hover="border-color:#E7B765;color:#FFD98A">{{ a.stageLabel }}</div>
                         </div>
                         <div style="position:absolute;bottom:8px;left:8px;display:flex;gap:5px;align-items:center">
                           <div title="File size on disk" style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:9px;color:{{ a.sizeFg }};background:rgba(14,17,23,.78);border:1px solid {{ a.sizeBd }};border-radius:4px;padding:2px 6px">{{ a.sizeTier }} · {{ a.sizeLabel }}</div>
@@ -369,6 +428,7 @@ input[type=range]{accent-color:#49C9E0}
                         <sc-if value="{{ a.hasThumb }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-image:{{ a.thumbCss }};background-size:cover;background-position:center;image-rendering:pixelated;opacity:{{ a.thumbOpacity }}"></div></sc-if>
                         <sc-if value="{{ a.isSound }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#49C9E0;font-size:12px">♪</div></sc-if>
                         <sc-if value="{{ a.isUnid }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8A93A6;font-size:12px;background:rgba(14,17,23,.5)">?</div></sc-if>
+                        <sc-if value="{{ a.missing }}" hint-placeholder-val="{{ false }}"><div title="{{ a.missingTip }}" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#F2666E;font-size:12px;background:#0E1117">✕</div></sc-if>
                       </div>
                       <span style="width:8px;height:8px;transform:rotate(45deg);border-radius:2px;background:{{ a.typeColor }};flex-shrink:0"></span>
                       <span style="width:170px;flex-shrink:0;font-weight:600;font-size:12px;color:{{ a.nameColor }};font-style:{{ a.nameStyle }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ a.name }}</span>
@@ -383,6 +443,7 @@ input[type=range]{accent-color:#49C9E0}
                   </sc-for>
                 </div>
               </sc-if>
+            </div>
             </div>
           </div>
         </sc-if>
@@ -411,6 +472,7 @@ input[type=range]{accent-color:#49C9E0}
                   <div onClick="{{ a.onClick }}" style="position:relative;background:#161B26;border:1px solid #2C3547;border-left:3px solid {{ a.statusColor }};border-radius:10px;overflow:hidden;cursor:pointer;opacity:{{ a.opacity }};box-shadow:{{ a.ring }};transition:transform .12s ease, background .12s ease" style-hover="transform:translateY(-2px);background:#1E2533">
                     <div style="height:104px;position:relative;display:flex;align-items:center;justify-content:center;background:#20293A;overflow:hidden">
                       <sc-if value="{{ a.hasThumb }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-image:{{ a.thumbCss }};background-size:cover;background-position:center;image-rendering:pixelated;opacity:{{ a.thumbOpacity }};filter:{{ a.thumbFilter }}"></div></sc-if>
+                        <sc-if value="{{ a.missing }}" hint-placeholder-val="{{ false }}"><div title="{{ a.missingTip }}" style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,#0E1117 0px,#0E1117 6px,#20293A 6px,#20293A 12px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><span style="color:#F2666E;font-size:18px">✕</span><span style="font-size:11px;color:#A7B0C0">file unavailable</span></div></sc-if>
                       <sc-if value="{{ a.isUnid }}" hint-placeholder-val="{{ false }}"><div style="position:relative;font-size:28px;color:#8A93A6;font-family:JetBrains Mono,ui-monospace,monospace;text-shadow:0 0 10px rgba(14,17,23,.95)">?</div></sc-if>
                       <sc-if value="{{ a.isSound }}" hint-placeholder-val="{{ false }}">
                         <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;width:100%;padding:0 14px;box-sizing:border-box">
@@ -430,7 +492,7 @@ input[type=range]{accent-color:#49C9E0}
                       <div style="position:absolute;top:8px;right:8px;width:20px;height:20px;border-radius:4px;background:rgba(14,17,23,.75);display:flex;align-items:center;justify-content:center;color:{{ a.statusColor }};font-size:11px">{{ a.gem }}</div>
                       <div style="position:absolute;bottom:8px;right:8px;display:flex;gap:5px">
                         <div onClick="{{ a.onQl }}" title="Full-size preview" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid #3A465C;color:#A7B0C0;font-size:11px" style-hover="border-color:#49D6C9;color:#7BF0E5">⤢</div>
-                        <div onClick="{{ a.onStage }}" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid {{ a.stageBd }};color:{{ a.stageFg }};font-size:11px" style-hover="border-color:#E7B765;color:#FFD98A">{{ a.stageLabel }}</div>
+                        <div onClick="{{ a.onStage }}" title="{{ a.stageTip }}" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid {{ a.stageBd }};color:{{ a.stageFg }};font-size:11px;text-decoration:{{ a.stageDeco }}" style-hover="border-color:#E7B765;color:#FFD98A">{{ a.stageLabel }}</div>
                       </div>
                       <div style="position:absolute;bottom:8px;left:8px;display:flex;gap:5px;align-items:center">
                         <div title="File size on disk" style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:9px;color:{{ a.sizeFg }};background:rgba(14,17,23,.78);border:1px solid {{ a.sizeBd }};border-radius:4px;padding:2px 6px">{{ a.sizeTier }} · {{ a.sizeLabel }}</div>
@@ -490,6 +552,7 @@ input[type=range]{accent-color:#49C9E0}
                   <div onClick="{{ a.onClick }}" style="position:relative;background:#161B26;border:1px solid #2C3547;border-left:3px solid {{ a.statusColor }};border-radius:10px;overflow:hidden;cursor:pointer;opacity:{{ a.opacity }};box-shadow:{{ a.ring }};transition:transform .12s ease, background .12s ease" style-hover="transform:translateY(-2px);background:#1E2533">
                     <div style="height:104px;position:relative;display:flex;align-items:center;justify-content:center;background:#20293A;overflow:hidden">
                       <sc-if value="{{ a.hasThumb }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-image:{{ a.thumbCss }};background-size:cover;background-position:center;image-rendering:pixelated;opacity:{{ a.thumbOpacity }};filter:{{ a.thumbFilter }}"></div></sc-if>
+                        <sc-if value="{{ a.missing }}" hint-placeholder-val="{{ false }}"><div title="{{ a.missingTip }}" style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,#0E1117 0px,#0E1117 6px,#20293A 6px,#20293A 12px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><span style="color:#F2666E;font-size:18px">✕</span><span style="font-size:11px;color:#A7B0C0">file unavailable</span></div></sc-if>
                       <sc-if value="{{ a.isUnid }}" hint-placeholder-val="{{ false }}"><div style="position:relative;font-size:28px;color:#8A93A6;font-family:JetBrains Mono,ui-monospace,monospace;text-shadow:0 0 10px rgba(14,17,23,.95)">?</div></sc-if>
                       <sc-if value="{{ a.isSound }}" hint-placeholder-val="{{ false }}">
   <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;width:100%;padding:0 14px;box-sizing:border-box">
@@ -1438,7 +1501,10 @@ input[type=range]{accent-color:#49C9E0}
             </div>
 
             <div>
-              <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">TRAITS</div>
+              <div style="display:flex;align-items:center;margin-bottom:6px">
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">TRAITS</div>
+                <sc-if value="{{ selIsKnown }}" hint-placeholder-val="{{ false }}"><div onClick="{{ selEditTags }}" title="Every tag as stored, with who wrote it" style="margin-left:auto;cursor:pointer;font-size:10px;color:#A7B0C0" style-hover="color:#E7B765">✎ Edit tags…</div></sc-if>
+              </div>
               <sc-if value="{{ selNoTraits }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:#6E7689;font-style:italic">No traits yet — run Identify.</div></sc-if>
               <div style="display:flex;flex-wrap:wrap;gap:5px">
                 <sc-for list="{{ selChips }}" as="c" hint-placeholder-count="2">
@@ -1500,7 +1566,10 @@ input[type=range]{accent-color:#49C9E0}
 
             <sc-if value="{{ hasSelColls }}" hint-placeholder-val="{{ false }}">
               <div>
-                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">COLLECTIONS</div>
+                <div style="display:flex;align-items:center;margin-bottom:6px">
+                  <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">COLLECTIONS</div>
+                  <div onClick="{{ selAddToColl }}" title="Add it to a collection, or make one" style="margin-left:auto;cursor:pointer;font-size:10px;color:#A7B0C0" style-hover="color:#E7B765">⟡ Add to collection…</div>
+                </div>
                 <div style="display:flex;flex-wrap:wrap;gap:5px">
                   <sc-for list="{{ selColls }}" as="c" hint-placeholder-count="0">
                     <div onClick="{{ c.onToggle }}" style="cursor:pointer;display:inline-flex;align-items:center;white-space:pre;font-size:11px;padding:2px 9px;border-radius:999px;color:{{ c.fg }};border:1px solid {{ c.bd }}" style-hover="border-color:#E7B765">{{ c.mark }}{{ c.name }}</div>
@@ -1536,6 +1605,7 @@ input[type=range]{accent-color:#49C9E0}
               <div>
                 <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">SIMILAR IN YOUR HOARD</div>
                 <div style="font-size:11px;color:#6E7689">Not encoded yet — similar assets appear once it is appraised.</div>
+                <div onClick="{{ onFindSimilar }}" style="cursor:pointer;margin-top:6px;font-size:11px;color:#49D6C9" style-hover="color:#7BF0E5">⌕ Find similar →</div>
               </div>
             </sc-if>
             <div style="font-size:11px;color:#6E7689;border-top:1px solid #2C3547;padding-top:10px;display:flex;flex-direction:column;gap:3px">
@@ -1680,6 +1750,27 @@ input[type=range]{accent-color:#49C9E0}
               <div style="position:absolute;inset:0;background-image:{{ qlThumbCss }};background-size:contain;background-repeat:no-repeat;background-position:center;image-rendering:pixelated;opacity:{{ qlThumbOpacity }};filter:{{ qlThumbFilter }}"></div>
             </sc-if>
             <sc-if value="{{ qlIsUnid }}" hint-placeholder-val="{{ false }}"><div style="position:relative;font-size:64px;color:#8A93A6;font-family:JetBrains Mono,ui-monospace,monospace;text-shadow:0 0 16px rgba(14,17,23,.95)">?</div></sc-if>
+            <!-- An unreachable file (UI-SPEC §11.1, §14): the panel that offers the way back -->
+            <sc-if value="{{ qlMissing }}" hint-placeholder-val="{{ false }}">
+              <div data-screen-label="Unreachable file" style="position:absolute;inset:0;background:repeating-linear-gradient(45deg,#0E1117 0px,#0E1117 6px,#20293A 6px,#20293A 12px);display:flex;align-items:center;justify-content:center;padding:26px">
+                <div style="width:100%;background:#1E2533;border:1px solid #3A465C;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.45);padding:16px 18px;display:flex;flex-direction:column;gap:10px">
+                  <div style="display:flex;align-items:center;gap:8px"><span style="color:#F2666E;font-size:16px">✕</span><span style="font-family:Cinzel,Georgia,serif;font-size:15px;font-weight:700;letter-spacing:.5px">This file isn't reachable</span></div>
+                  <div style="font-size:12px;color:#A7B0C0">{{ qlMissingWhy }}</div>
+                  <div>
+                    <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">DECLARED PATH</div>
+                    <div style="display:flex;align-items:flex-start;gap:8px;background:#0E1117;border:1px solid #2C3547;border-radius:6px;padding:7px 11px">
+                      <span style="flex:1;min-width:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#E6E9F0;word-break:break-all">{{ qlMissingPath }}</span>
+                      <div onClick="{{ qlCopyPath }}" style="cursor:pointer;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⧉ Copy path</div>
+                    </div>
+                  </div>
+                  <div style="display:flex;gap:8px">
+                    <div onClick="{{ qlLocate }}" style="cursor:pointer;flex:1;text-align:center;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:8px 0;border-radius:6px;font-size:12px" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">⌕ Locate…</div>
+                    <div onClick="{{ qlRelinkLib }}" style="cursor:pointer;flex:1;text-align:center;color:#E7B765;border:1px solid rgba(231,183,101,.45);padding:8px 0;border-radius:6px;font-size:12px;font-weight:600" style-hover="border-color:#E7B765;box-shadow:0 0 10px rgba(231,183,101,.25)">Relink library…</div>
+                  </div>
+                  <div style="font-size:10px;color:#6E7689">Locate… relinks this one file when its bytes match; Relink library… when the whole folder moved.</div>
+                </div>
+              </div>
+            </sc-if>
             <sc-if value="{{ qlIsModel }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;bottom:10px;left:12px;font-size:10px;color:#6E7689;background:rgba(14,17,23,.7);border-radius:4px;padding:2px 8px">low-res pre-render · orbit viewport in app</div></sc-if>
             <sc-if value="{{ qlIsSound }}" hint-placeholder-val="{{ false }}">
               <div style="position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:0 26px;box-sizing:border-box">
@@ -1719,8 +1810,8 @@ input[type=range]{accent-color:#49C9E0}
             <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">
               <sc-if value="{{ qlIsKnown }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;gap:8px">
-                  <div onClick="{{ qlStage }}" style="cursor:pointer;flex:1;text-align:center;color:#E7B765;border:1px solid rgba(231,183,101,.45);padding:8px 0;border-radius:6px;font-weight:600" style-hover="border-color:#E7B765">{{ qlStageLabel }}</div>
-                  <div onClick="{{ qlImport }}" style="cursor:pointer;flex:1;text-align:center;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:8px 0;border-radius:6px" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">{{ qlImportLabel }}</div>
+                  <div onClick="{{ qlStage }}" title="{{ qlInertTip }}" style="cursor:pointer;flex:1;text-align:center;color:#E7B765;border:1px solid rgba(231,183,101,.45);padding:8px 0;border-radius:6px;font-weight:600;opacity:{{ qlInertOp }};text-decoration:{{ qlInertDeco }}" style-hover="border-color:#E7B765">{{ qlStageLabel }}</div>
+                  <div onClick="{{ qlImport }}" title="{{ qlInertTip }}" style="cursor:pointer;flex:1;text-align:center;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:8px 0;border-radius:6px;opacity:{{ qlInertOp }};text-decoration:{{ qlInertDeco }}" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">{{ qlImportLabel }}</div>
                 </div>
               </sc-if>
               <div style="display:flex;justify-content:space-between;font-size:10px;color:#6E7689">
@@ -1889,6 +1980,147 @@ input[type=range]{accent-color:#49C9E0}
       </div>
     </sc-if>
 
+    <!-- Command palette (UI-SPEC §0.6): Ctrl/Cmd-K; ↑ ↓ move, Enter runs, Esc closes -->
+    <sc-if value="{{ palOpen }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Command palette" onClick="{{ palClose }}" style="position:fixed;inset:0;background:rgba(10,12,17,.6);backdrop-filter:blur(4px);display:flex;align-items:flex-start;justify-content:center;padding-top:90px;z-index:90">
+        <div onClick="{{ palEat }}" style="width:540px;max-width:92vw;background:#1E2533;border:1px solid #3A465C;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.55);overflow:hidden;animation:lsRise .15s ease">
+          <div style="display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #2C3547">
+            <span style="color:#6E7689;font-size:14px">⌕</span>
+            <input data-palette-field value="{{ palQ }}" onChange="{{ palType }}" placeholder="Search assets, tags and commands…" style="flex:1;min-width:0;background:transparent;border:none;color:#E6E9F0;font-size:14px;outline:none;font-family:Inter,Segoe UI,system-ui,sans-serif">
+            <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;border:1px solid #3A465C;border-radius:4px;padding:1px 6px">esc</span>
+          </div>
+          <div style="max-height:420px;overflow-y:auto;padding:4px 0 8px">
+            <sc-if value="{{ palNothing }}" hint-placeholder-val="{{ false }}">
+              <div style="padding:24px 16px;text-align:center;font-size:12px;color:#6E7689">Nothing matches <span style="color:#A7B0C0">»{{ palQ }}«</span> — try an asset's name, a tag or a screen.</div>
+            </sc-if>
+            <sc-for list="{{ palGroups }}" as="g" hint-placeholder-count="3">
+              <div>
+                <div style="padding:8px 16px 4px;font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">{{ g.label }}</div>
+                <sc-for list="{{ g.rows }}" as="r" hint-placeholder-count="3">
+                  <div onClick="{{ r.onRun }}" title="{{ r.tip }}" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:6px 16px 6px 13px;border-left:3px solid {{ r.bl }};background:{{ r.bg }}" style-hover="background:#232C3D">
+                    <span style="width:16px;text-align:center;color:{{ r.glyphFg }};font-size:12px;flex-shrink:0">{{ r.glyph }}</span>
+                    <span style="font-size:12px;color:{{ r.fg }};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:{{ r.deco }}">{{ r.label }}</span>
+                    <span style="flex:1;min-width:0;font-size:11px;color:#6E7689;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.hint }}</span>
+                    <sc-if value="{{ r.hasKey }}" hint-placeholder-val="{{ false }}"><span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:1px 6px;flex-shrink:0">{{ r.key }}</span></sc-if>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-top:1px solid #2C3547;font-size:11px">
+            <span style="flex:1;min-width:0;color:{{ palStatusFg }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ palStatus }}</span>
+            <span style="color:#6E7689;white-space:nowrap">↑ ↓ move · Enter runs · Esc closes</span>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <!-- Drag-in (UI-SPEC §0.6, DESIGN-GUIDELINES §7): the overlay while files are over the window -->
+    <sc-if value="{{ dropOver }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Drop overlay" style="position:fixed;inset:0;background:rgba(10,12,17,.6);border:3px dashed #E7B765;display:flex;align-items:center;justify-content:center;z-index:95;pointer-events:none">
+        <div style="padding:20px 24px;background:#1E2533;border:1px solid #3A465C;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.6);text-align:center">
+          <div style="font-size:30px;color:#E7B765;margin-bottom:6px">🗀</div>
+          <div style="font-family:Cinzel,Georgia,serif;font-size:17px;font-weight:700;letter-spacing:.5px;margin-bottom:6px">Drop folders to add them to your library</div>
+          <div style="font-size:12px;color:#A7B0C0">Files stay where they are — Lodestash only references them.</div>
+        </div>
+      </div>
+    </sc-if>
+    <!-- …and the question after a drop: nothing is added until it is answered -->
+    <sc-if value="{{ dropAsk }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Add to your library" onClick="{{ dropCancel }}" style="position:fixed;inset:0;background:rgba(10,12,17,.74);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:85">
+        <div onClick="{{ dropEat }}" style="width:540px;max-width:92vw;background:#1E2533;border:1px solid #3A465C;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.6);padding:20px;animation:lsRise .18s ease">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+            <span style="font-family:Cinzel,Georgia,serif;font-size:17px;font-weight:700;letter-spacing:.5px">Add to your library?</span>
+            <div onClick="{{ dropCancel }}" style="margin-left:auto;cursor:pointer;width:22px;height:22px;border-radius:4px;background:#232C3D;display:flex;align-items:center;justify-content:center;color:#A7B0C0;font-size:12px" style-hover="color:#E6E9F0">✕</div>
+          </div>
+          <div style="font-size:12px;color:#A7B0C0;margin-bottom:14px">Each new folder becomes a library, indexed where it is. Nothing is copied, moved or changed.</div>
+          <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px">
+            <sc-for list="{{ dropItems }}" as="d" hint-placeholder-count="3">
+              <div style="display:flex;align-items:center;gap:10px;background:#0E1117;border:1px solid {{ d.bd }};border-radius:7px;padding:8px 12px">
+                <span style="color:{{ d.fg }};font-size:14px;flex-shrink:0">{{ d.glyph }}</span>
+                <div style="flex:1;min-width:0">
+                  <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#E6E9F0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.path }}</div>
+                  <div style="font-size:11px;color:{{ d.fg }}">{{ d.verdict }}</div>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <div onClick="{{ dropCancel }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="color:#E6E9F0;border-color:#6E7689">Cancel</div>
+            <div onClick="{{ dropAdd }}" style="cursor:pointer;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:7px 14px;border-radius:6px;font-size:12px;box-shadow:0 0 0 2px #FFD98A" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">{{ dropAddLabel }}</div>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <!-- Edit tags… (UI-SPEC §2 item 4a): one asset's tags, or a pick set's -->
+    <sc-if value="{{ teOpen }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Edit tags" onClick="{{ teClose }}" style="position:fixed;inset:0;background:rgba(10,12,17,.74);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:85">
+        <div onClick="{{ teEat }}" style="width:540px;max-width:92vw;background:#1E2533;border:1px solid #3A465C;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.6);padding:20px;animation:lsRise .18s ease">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+            <span style="font-family:Cinzel,Georgia,serif;font-size:17px;font-weight:700;letter-spacing:.5px">Edit tags</span>
+            <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ teWho }}</span>
+            <div onClick="{{ teClose }}" style="margin-left:auto;cursor:pointer;width:22px;height:22px;border-radius:4px;background:#232C3D;display:flex;align-items:center;justify-content:center;color:#A7B0C0;font-size:12px;flex-shrink:0" style-hover="color:#E6E9F0">✕</div>
+          </div>
+          <div style="font-size:12px;color:#A7B0C0;margin-bottom:14px">As stored — namespace:value. What you add or keep is written as yours; ✕ takes a tag off for every source.</div>
+          <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:14px">
+            <sc-if value="{{ teNone }}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:#6E7689">No tags yet — add one below.</div></sc-if>
+            <sc-for list="{{ teRows }}" as="t" hint-placeholder-count="4">
+              <div style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;background:#0E1117;border:1px solid #2C3547">
+                <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;padding:1px 9px;border-radius:999px;color:{{ t.fg }};border:1px solid {{ t.bd }};background:{{ t.bg }};white-space:nowrap">{{ t.key }}</span>
+                <span style="flex:1;min-width:0;font-size:11px;color:#6E7689">{{ t.who }}</span>
+                <sc-if value="{{ t.canKeep }}" hint-placeholder-val="{{ false }}"><div onClick="{{ t.onKeep }}" title="Keep it as yours — written beside what the model wrote" style="cursor:pointer;font-size:11px;color:#E7B765;border:1px solid rgba(231,183,101,.45);border-radius:4px;padding:1px 8px" style-hover="border-color:#E7B765">✓ keep</div></sc-if>
+                <sc-if value="{{ t.canAll }}" hint-placeholder-val="{{ false }}"><div onClick="{{ t.onAll }}" title="{{ t.allTip }}" style="cursor:pointer;font-size:11px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:1px 8px" style-hover="color:#E6E9F0;border-color:#6E7689">+ all</div></sc-if>
+                <div onClick="{{ t.onRemove }}" title="{{ t.removeTip }}" style="cursor:pointer;width:20px;height:20px;border-radius:4px;display:flex;align-items:center;justify-content:center;color:#A7B0C0;font-size:11px" style-hover="color:#F2666E">✕</div>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+            <input value="{{ teText }}" onChange="{{ teType }}" placeholder="a name, or namespace:value" style="flex:1;min-width:0;background:#0E1117;border:1px solid {{ teFieldBd }};border-radius:6px;padding:6px 11px;color:#E6E9F0;font-size:12px;outline:none;font-family:Inter,Segoe UI,system-ui,sans-serif">
+            <div onClick="{{ teAdd }}" style="cursor:pointer;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:6px 14px;border-radius:6px;font-size:12px" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">Add</div>
+          </div>
+          <sc-if value="{{ teRefused }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;color:#F2666E;margin-bottom:6px">{{ teRefusal }}</div></sc-if>
+          <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin:10px 0 6px">SUGGESTIONS</div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:16px">
+            <sc-for list="{{ teOffers }}" as="o" hint-placeholder-count="3">
+              <div onClick="{{ o.onAdd }}" title="{{ o.tip }}" style="cursor:pointer;display:inline-flex;align-items:center;white-space:pre;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;padding:1px 9px;border-radius:999px;color:#A7B0C0;border:1px dashed #3A465C" style-hover="border-color:#E7B765;color:#E7B765">{{ o.label }}</div>
+            </sc-for>
+          </div>
+          <div style="display:flex;justify-content:flex-end">
+            <div onClick="{{ teClose }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="color:#E6E9F0;border-color:#6E7689">Done</div>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <!-- Add to collection… (UI-SPEC §2 item 4b) -->
+    <sc-if value="{{ cpOpen }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Add to collection" onClick="{{ cpClose }}" style="position:fixed;inset:0;background:rgba(10,12,17,.74);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:85">
+        <div onClick="{{ cpEat }}" style="width:540px;max-width:92vw;background:#1E2533;border:1px solid #3A465C;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.6);padding:20px;animation:lsRise .18s ease">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+            <span style="font-family:Cinzel,Georgia,serif;font-size:17px;font-weight:700;letter-spacing:.5px">Add to collection</span>
+            <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ cpWho }}</span>
+            <div onClick="{{ cpClose }}" style="margin-left:auto;cursor:pointer;width:22px;height:22px;border-radius:4px;background:#232C3D;display:flex;align-items:center;justify-content:center;color:#A7B0C0;font-size:12px;flex-shrink:0" style-hover="color:#E6E9F0">✕</div>
+          </div>
+          <div style="font-size:12px;color:#A7B0C0;margin-bottom:14px">A collection holds references — the asset stays where it is. Press one to add or take it out.</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px">
+            <sc-for list="{{ cpChips }}" as="c" hint-placeholder-count="2">
+              <div onClick="{{ c.onToggle }}" title="{{ c.tip }}" style="cursor:pointer;display:inline-flex;align-items:center;white-space:pre;font-size:12px;padding:3px 11px;border-radius:999px;color:{{ c.fg }};border:1px solid {{ c.bd }};background:{{ c.bg }}" style-hover="border-color:#E7B765">{{ c.label }}</div>
+            </sc-for>
+          </div>
+          <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">NEW COLLECTION</div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+            <input value="{{ cpName }}" onChange="{{ cpType }}" placeholder="new collection name…" style="flex:1;min-width:0;background:#0E1117;border:1px solid {{ cpFieldBd }};border-radius:6px;padding:6px 11px;color:#E6E9F0;font-size:12px;outline:none;font-family:Inter,Segoe UI,system-ui,sans-serif">
+            <div onClick="{{ cpCreate }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.45);padding:6px 14px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap" style-hover="border-color:#E7B765;box-shadow:0 0 10px rgba(231,183,101,.25)">+ Create &amp; add</div>
+          </div>
+          <sc-if value="{{ cpRefused }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;color:#F2666E;margin-bottom:6px">{{ cpRefusal }}</div></sc-if>
+          <div style="display:flex;justify-content:flex-end;margin-top:10px">
+            <div onClick="{{ cpClose }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="color:#E6E9F0;border-color:#6E7689">Done</div>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
     <!-- Connect Unity project wizard -->
     <sc-if value="{{ wizOpen }}" hint-placeholder-val="{{ false }}">
       <div data-screen-label="Connect Unity project" onClick="{{ wizClose }}" style="position:fixed;inset:0;background:rgba(10,12,17,.74);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:80">
@@ -1994,6 +2226,8 @@ class Component extends DCLogic {
     unityLibOpen: null, unitySel: null, unityPinned: [],
     aiThinking: false, aiResults: null,
     selId: null, trayOpen: false, cmpOpen: false,
+    palOpen: false, palQ: '', palActive: 0, palRefused: null, dropOver: false, dropAsk: false,
+    teOpen: false, teIds: [], teText: '', teRefusal: null, cpOpen: false, cpIds: [], cpName: '', cpRefusal: null, simOf: null,
     projects: this.defaultProjects(),
     activePid: 'p1', stagedBy: { p1: [], p2: [], p3: [] }, projMenuOpen: false, exportRun: null,
     historyBy: { p1: [], p2: [], p3: [] }, wiz: null, relinkKey: null,
@@ -2063,7 +2297,7 @@ class Component extends DCLogic {
       { id: 12, type: 'sound', name: 'sword_swing_02', pack: 'RPG SFX', lib: 'Asset Store', status: 'conf', durS: 0.5, statsShort: '0:00.5 · 44.1 kHz', rows: [['Format','WAV'],['Duration','0:00.5'],['Sample rate','44.1 kHz'],['Channels','mono'],['Size','98 KB']], tags: [{t:'whoosh',p:'manual'},{t:'swing',p:'ai',c:93},{t:'weapon',p:'ai',c:87}], desc: 'sword swing whoosh melee attack weapon', imported: false, license: 'Unity Asset Store' },
       { id: 13, type: 'image', name: 'bark_oak_albedo', pack: 'Nature Textures', lib: 'Asset Store', status: 'conf', hue: 26, sat: 42, statsShort: '2048² · 5.2 MB', rows: [['Format','PNG'],['Resolution','2048 × 2048'],['Channels','RGB'],['Color space','sRGB'],['Size','5.2 MB']], tags: [{t:'albedo',p:'manual'},{t:'bark',p:'ai',c:95},{t:'tileable',p:'ai',c:82}], desc: 'bark tree oak texture wood tileable', imported: true, license: 'Unity Asset Store' },
       { id: 14, type: 'image', name: 'cliff_rock_normal', pack: 'Nature Textures', lib: 'Asset Store', status: 'id', hue: 246, sat: 55, statsShort: '2048² · 4.8 MB', rows: [['Format','PNG'],['Resolution','2048 × 2048'],['Channels','RGB'],['Color space','linear'],['Size','4.8 MB']], tags: [{t:'normalmap',p:'ai',c:93},{t:'cliff',p:'ai',c:90}], desc: 'cliff rock normal map stone', imported: false, license: 'Unity Asset Store' },
-      { id: 15, type: 'image', name: 'ui_frame_gold', pack: 'Fantasy UI Kit', lib: 'Humble', status: 'id', hue: 44, sat: 60, statsShort: '512² · 240 KB', rows: [['Format','PNG'],['Resolution','512 × 512'],['Channels','RGBA'],['Color space','sRGB'],['Size','240 KB']], tags: [{t:'ui',p:'ai',c:96},{t:'frame',p:'ai',c:88},{t:'gold',p:'manual'}], desc: 'ui frame border gold fantasy menu', imported: false, license: 'Humble Bundle' },
+      { id: 15, type: 'image', name: 'ui_frame_gold', missing: { since: '3 days ago', path: 'D:/Downloads/HumbleBundle/FantasyUIKit/Frames/ui_frame_gold.png' }, pack: 'Fantasy UI Kit', lib: 'Humble', status: 'id', hue: 44, sat: 60, statsShort: '512² · 240 KB', rows: [['Format','PNG'],['Resolution','512 × 512'],['Channels','RGBA'],['Color space','sRGB'],['Size','240 KB']], tags: [{t:'ui',p:'ai',c:96},{t:'frame',p:'ai',c:88},{t:'gold',p:'manual'}], desc: 'ui frame border gold fantasy menu', imported: false, license: 'Humble Bundle' },
       { id: 16, type: 'image', name: 'tex_0042', pack: 'POLYGON City', lib: 'Asset Store', status: 'unid', hue: 220, sat: 8, statsShort: '1024² · 1.1 MB', rows: [['Format','PNG'],['Resolution','1024 × 1024'],['Channels','RGB'],['Color space','sRGB'],['Size','1.1 MB']], tags: [], aiTags: [{t:'road',p:'ai',c:87},{t:'asphalt',p:'ai',c:78},{t:'tileable',p:'ai',c:70}], desc: 'road asphalt street texture urban', imported: false, license: 'Unity Asset Store' },
       { id: 17, type: 'image', name: 'grass_tile_02', pack: 'Nature Textures', lib: 'Asset Store', status: 'id', hue: 112, sat: 45, statsShort: '1024² · 2.0 MB', rows: [['Format','PNG'],['Resolution','1024 × 1024'],['Channels','RGB'],['Color space','sRGB'],['Size','2.0 MB']], tags: [{t:'grass',p:'ai',c:94},{t:'tileable',p:'ai',c:90}], desc: 'grass ground tile green terrain', imported: false, license: 'Unity Asset Store' },
       { id: 18, type: 'model', name: 'untitled_scan_08', pack: 'Mega Fantasy Pack', lib: 'Humble', status: 'unid', hue: 30, sat: 40, statsShort: '2.6k tris · 4.9 MB', rows: [['Format','OBJ'],['Tris','2,614'],['Materials','2'],['Size','4.9 MB']], tags: [], aiTags: [{t:'barrel',p:'ai',c:91},{t:'prop',p:'ai',c:85},{t:'wood',p:'ai',c:79}], desc: 'barrel wood container prop storage', deps: [{kind:'mat',name:'barrel_wood (untitled.mtl)',state:'ok'},{kind:'tex',name:'barrel_diff.jpg',state:'ok'},{kind:'mat',name:'barrel_metal (untitled.mtl)',state:'ok'},{kind:'tex',name:'barrel_nrm.jpg',state:'miss'}], imported: false, license: 'Humble Bundle' },
@@ -2202,8 +2436,23 @@ class Component extends DCLogic {
     if (!this.state.projects) this.setState({ projects: this.defaultProjects(), activePid: 'p1', stagedBy: { p1: this.state.staged || [], p2: [], p3: [] }, projMenuOpen: false, exportRun: null });
     if (Object.keys(this.state.shimmer).length) this.setState({ shimmer: {} });
     this.onKey = e => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       const s = this.state;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        this.setState({ palOpen: !s.palOpen, palQ: '', palActive: 0, palRefused: null });
+        setTimeout(() => { const f = document.querySelector('[data-palette-field]'); if (f) f.focus(); }, 30);
+        return;
+      }
+      if (s.palOpen) {
+        const n = (this.palRows || []).length;
+        if (e.key === 'Escape') this.setState({ palOpen: false });
+        else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) this.setState({ palActive: ((s.palActive || 0) + (e.key === 'ArrowDown' ? 1 : -1) + n) % n, palRefused: null });
+        else if (e.key === 'Enter' && this.palRun) this.palRun(s.palActive || 0);
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (e.key === ' ') {
         e.preventDefault();
         if (s.qlId != null) this.closeQl();
@@ -2212,6 +2461,9 @@ class Component extends DCLogic {
         if (s.qlId != null) this.closeQl();
         else if (s.selId != null) this.setState({ selId: null });
         this.stopAudio();
+      } else if (e.key === 'Backspace' && s.view === 'folders' && s.screen === 'library' && (s.fPath || []).length) {
+        e.preventDefault();
+        this.setState({ fPath: s.fPath.slice(0, -1) });
       } else if (s.screen === 'dups' && s.qlId == null && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         e.preventDefault();
         const n = (s.dupGroups || []).length;
@@ -2222,6 +2474,14 @@ class Component extends DCLogic {
       }
     };
     window.addEventListener('keydown', this.onKey);
+    // drag-in (UI-SPEC §0.6): the overlay while something is dragged over the window, the question after a drop
+    this.onDragIn = e => { e.preventDefault(); if (!this.state.dropOver) this.setState({ dropOver: true }); };
+    this.onDragOut = e => { if (!e.relatedTarget) this.setState({ dropOver: false }); };
+    this.onDropIn = e => { e.preventDefault(); this.setState({ dropOver: false, dropAsk: true }); };
+    window.addEventListener('dragenter', this.onDragIn);
+    window.addEventListener('dragover', this.onDragIn);
+    window.addEventListener('dragleave', this.onDragOut);
+    window.addEventListener('drop', this.onDropIn);
   }
 
   componentWillUnmount() {
@@ -3197,7 +3457,13 @@ class Component extends DCLogic {
       shimmer: !!this.state.shimmer[a.id],
       onClick: () => { this.resetAudio(); this.setState({ selId: this.state.selId === a.id ? null : a.id }); },
       onStage: e => { e.stopPropagation(); this.stageAsset(a.id); },
-      onQl: e => { e.stopPropagation(); this.setState({ selId: a.id }); this.openQl(a.id); }
+      onQl: e => { e.stopPropagation(); this.setState({ selId: a.id }); this.openQl(a.id); },
+      // unreachable: the plate over the artwork; the actions that need the bytes inert, with the reason
+      missing: !!a.missing,
+      missingTip: a.missing ? 'File unavailable — not where the library last saw it, ' + a.missing.since + '. ⤢ to locate it.' : '',
+      ...(a.missing ? { hasThumb: false, stageBd: '#2C3547', stageFg: '#6E7689', onStage: e => { e.stopPropagation(); this.toast('Can\u2019t stage ' + a.name + ' — its file isn\u2019t reachable. ⤢ shows where it was.', '#F2B84B'); } } : {}),
+      stageDeco: a.missing ? 'line-through' : 'none',
+      stageTip: a.missing ? 'The file isn\u2019t reachable — ⤢ to locate it' : ''
     };
   }
 
@@ -3471,6 +3737,246 @@ class Component extends DCLogic {
     };
   }
 
+  // ── by embedding (UI-SPEC §13 item 8, §2 item 8): models and pictures share the visual space,
+  // sounds their own; the prototype stands in hue and shared tags for the cosine ──
+  simRank(src, n) {
+    const s = this.state;
+    const space = t => t === 'sound' ? 'audio' : 'visual';
+    return s.assets
+      .filter(a => a.id !== src.id && a.status !== 'unid' && space(a.type) === space(src.type))
+      .map(a => {
+        const dh = Math.abs((a.hue ?? 200) - (src.hue ?? 200));
+        const gap = Math.min(dh, 360 - dh);
+        const shared = a.tags.filter(t => src.tags.some(x => x.t === t.t)).length;
+        const score = 0.93 - gap / 400 + shared * 0.03 - (a.type === src.type ? 0 : 0.08) - ((a.id * 7 + src.id * 3) % 5) / 100;
+        return { a, score: Math.max(0.5, Math.min(0.97, score)) };
+      })
+      .sort((p, q2) => q2.score - p.score)
+      .slice(0, n);
+  }
+
+  // ── namespaces as stored (UI-SPEC §2 item 4a); the prototype's sample tags carry none ──
+  tagNs(t) {
+    const ns = {
+      animal: 'subject', creature: 'subject', rock: 'subject', sword: 'subject', weapon: 'subject', building: 'subject', tavern: 'subject', plant: 'subject', well: 'subject', barrel: 'subject', pickup: 'subject', footstep: 'subject', bark: 'subject', cliff: 'subject', frame: 'subject', road: 'subject', grass: 'subject', cart: 'subject', prop: 'usage', 'hero-prop': 'usage', environment: 'usage', ui: 'usage', sfx: 'usage',
+      lowpoly: 'style', medieval: 'style', fantasy: 'style', tileable: 'style', 'trim-sheet': 'style',
+      moss: 'material', wood: 'material', stone: 'material', gold: 'material', albedo: 'material', normalmap: 'material', asphalt: 'material',
+      forest: 'mood', cave: 'mood', ambience: 'audio', loop: 'audio', loopable: 'audio', whoosh: 'audio', swing: 'audio', chime: 'audio', confirm: 'audio'
+    };
+    return (ns[t] || 'free') + ':' + t;
+  }
+
+  // ── the command palette, the drop, the tag editor and the collection picker ──
+  overlayVals(sel) {
+    const s = this.state;
+    const typeColor = t => ({ model: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' })[t] || '#8A93A6';
+    // command palette (UI-SPEC §0.6)
+    const q = (s.palQ || '').trim().toLowerCase();
+    const close = patch => this.setState({ palOpen: false, ...patch });
+    const nav = [['library', '⊞', 'Library', ''], ['favorites', '★', 'Favorites', ''], ['identify', '✦', 'Identify', s.assets.filter(a => a.status === 'unid').length + ' Unidentified'], ['collections', '⟡', 'Collections', ''], ['packages', '▤', 'Packages', ''], ['dups', '⧉', 'Duplicates', (s.dupGroups || []).filter(g => this.dqOpen(g)).length + ' groups to review'], ['trash', '⊘', 'Trash', ''], ['settings', '⚙', 'Settings', '']];
+    const picks = (s.multi || []).length;
+    const noPicks = picks === 0 ? 'Nothing is picked — pick cards first (their box, or Shift-click)' : null;
+    let cmds = [
+      ...nav.map(([k, glyph, label, hint]) => ({ group: 'GO TO', glyph, label, hint, run: () => close({ screen: k }) })),
+      { group: 'SELECTION', glyph: '⟡', label: 'Stage the selection', hint: picks ? picks + ' picked' : '', disabled: noPicks, run: () => close({}) },
+      { group: 'SELECTION', glyph: '✎', label: 'Edit tags of the selection…', hint: picks ? picks + ' picked' : '', disabled: noPicks, run: () => close({ teOpen: true, teIds: s.multi, teText: '', teRefusal: null }) },
+      { group: 'LIBRARY', glyph: '⊞', label: 'Grid view', hint: s.view === 'grid' ? 'on' : '', run: () => close({ screen: 'library', view: 'grid' }) },
+      { group: 'LIBRARY', glyph: '☰', label: 'List view', hint: s.view === 'list' ? 'on' : '', run: () => close({ screen: 'library', view: 'list' }) },
+      { group: 'LIBRARY', glyph: '★', label: 'Show only Favorites', hint: '', run: () => close({ screen: 'library', favOnly: true }) },
+      { group: 'LIBRARY', glyph: '✕', label: 'Clear all filters', hint: '', run: () => close({ fTags: [], fSizes: [], fTris: [], query: '' }) },
+      { group: 'LIBRARY', glyph: '⌕', label: 'Search the library', hint: '', key: '/', run: () => close({}) },
+      { group: 'SETTINGS', glyph: '⚙', label: 'Settings › Watched sources', hint: '', run: () => close({ screen: 'settings' }) },
+      { group: 'SETTINGS', glyph: '⚙', label: 'Settings › Model Context Protocol', hint: '', run: () => close({ screen: 'settings' }) },
+      { group: 'APP', glyph: '🗀', label: 'Add a folder to the library…', hint: '', run: () => close({ asOpen: true }) },
+      { group: 'APP', glyph: '↩', label: 'Undo', hint: '', key: 'Ctrl Z', run: () => close({}) },
+      { group: 'APP', glyph: '↪', label: 'Redo', hint: '', key: 'Ctrl Shift Z', run: () => close({}) }
+    ];
+    if (q) {
+      const assets = s.assets.filter(a => a.name.toLowerCase().includes(q)).slice(0, 4).map(a => ({ group: 'ASSETS', glyph: '◆', glyphFg: typeColor(a.type), label: a.name, hint: a.type + ' · ' + a.pack, run: () => close({ screen: 'library', selId: a.id }) }));
+      const tagN = {};
+      s.assets.forEach(a => (a.tags || []).forEach(t => { if (t.t.includes(q)) tagN[t.t] = (tagN[t.t] || 0) + 1; }));
+      const tags = Object.keys(tagN).sort((a, b) => tagN[b] - tagN[a]).slice(0, 3).map(t => ({ group: 'TAGS', glyph: '⟡', label: this.tagNs(t), hint: tagN[t] + (tagN[t] === 1 ? ' asset' : ' assets'), run: () => close({ screen: 'library', mode: 'tags', query: t }) }));
+      cmds = [...assets, ...tags, ...cmds.filter(c => c.label.toLowerCase().includes(q))];
+    } else {
+      // with nothing typed: what is always useful, a few of each, nothing disabled
+      const seen = {};
+      cmds = cmds.filter(c => !c.disabled && c.group !== 'SELECTION' && (seen[c.group] = (seen[c.group] || 0) + 1) <= ({ 'GO TO': 6, LIBRARY: 4, SETTINGS: 0, APP: 3 })[c.group]);
+    }
+    const order = ['ASSETS', 'TAGS', 'SELECTION', 'GO TO', 'LIBRARY', 'SETTINGS', 'APP'];
+    cmds.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
+    const active = Math.min(s.palActive || 0, Math.max(0, cmds.length - 1));
+    this.palRows = cmds.map((c, i) => ({ ...c, i }));
+    const runAt = i => {
+      const c = this.palRows[i];
+      if (!c) return;
+      if (c.disabled) this.setState({ palActive: i, palRefused: c.disabled });
+      else c.run();
+    };
+    this.palRun = runAt;
+    const groups = [];
+    this.palRows.forEach(c => {
+      const on = c.i === active;
+      const row = {
+        glyph: c.glyph, glyphFg: c.disabled ? '#6E7689' : (c.glyphFg || '#A7B0C0'),
+        label: c.label, hint: c.disabled ? c.disabled : c.hint, tip: c.disabled || '',
+        fg: c.disabled ? '#6E7689' : '#E6E9F0', deco: c.disabled ? 'line-through' : 'none',
+        hasKey: !!c.key, key: c.key || '',
+        bg: on ? '#232C3D' : 'transparent', bl: on ? '#E7B765' : 'transparent',
+        onRun: () => runAt(c.i)
+      };
+      const last = groups[groups.length - 1];
+      if (last && last.label === c.group) last.rows.push(row);
+      else groups.push({ label: c.group, rows: [row] });
+    });
+    // drag-in (UI-SPEC §0.6)
+    const dropItems = [
+      { glyph: '+', path: 'D:/Downloads/KenneyNature', verdict: 'A new library — indexed where it is', fg: '#E7B765', bd: 'rgba(231,183,101,.45)' },
+      { glyph: '⊘', path: 'G:/GameDev/AssetLibrary/Synty', verdict: 'Already inside the library “Asset library folder” — nothing to add', fg: '#6E7689', bd: '#2C3547' },
+      { glyph: '⊘', path: 'D:/Downloads/rock_diffuse.png', verdict: 'A file, not a folder — drop the folder that holds it', fg: '#6E7689', bd: '#2C3547' }
+    ];
+    // the tag editor (UI-SPEC §2 item 4a)
+    const teTargets = (s.teIds || []).map(id => s.assets.find(a => a.id === id)).filter(Boolean);
+    const many = teTargets.length > 1;
+    const teKeys = [];
+    teTargets.forEach(a => (a.tags || []).forEach(t => { if (!teKeys.includes(t.t)) teKeys.push(t.t); }));
+    const teRows = teKeys.map(k => {
+      const on = teTargets.filter(a => a.tags.some(t => t.t === k));
+      const t1 = on[0].tags.find(t => t.t === k);
+      const mine = on.every(a => a.tags.find(t => t.t === k).p === 'manual');
+      return {
+        key: this.tagNs(k),
+        who: many ? 'on ' + on.length + ' of ' + teTargets.length : (t1.p === 'manual' ? 'yours' : 'AI ' + t1.c + '%'),
+        fg: mine ? '#E7B765' : '#7BF0E5', bd: mine ? 'rgba(231,183,101,.45)' : 'rgba(73,214,201,.4)', bg: mine ? 'rgba(231,183,101,.1)' : 'transparent',
+        canKeep: !many && t1.p !== 'manual', canAll: many && on.length < teTargets.length,
+        allTip: 'Add it to the ' + (teTargets.length - on.length) + ' that lack it',
+        removeTip: 'Remove ' + this.tagNs(k) + (many ? ' from all ' + on.length : ''),
+        onKeep: () => { this.setState(x => ({ assets: x.assets.map(a => a.id === on[0].id ? { ...a, tags: a.tags.map(t => t.t === k ? { t: k, p: 'manual' } : t) } : a) })); this.toast('✓ Kept ' + this.tagNs(k) + ' as yours', '#E7B765'); },
+        onAll: () => { this.setState(x => ({ assets: x.assets.map(a => teTargets.some(tt => tt.id === a.id) && !a.tags.some(t => t.t === k) ? { ...a, tags: [...a.tags, { t: k, p: 'manual' }] } : a) })); },
+        onRemove: () => { this.setState(x => ({ assets: x.assets.map(a => teTargets.some(tt => tt.id === a.id) ? { ...a, tags: a.tags.filter(t => t.t !== k) } : a) })); this.toast('Removed ' + this.tagNs(k) + ' · Ctrl Z undoes', '#F2B84B'); }
+      };
+    });
+    const writable = ['subject', 'style', 'material', 'mood', 'usage', 'audio', 'free'];
+    const teAdd = () => {
+      const text = (s.teText || '').trim().toLowerCase();
+      if (!text) return this.setState({ teRefusal: 'Type a tag first — a name, or namespace:value.' });
+      const [ns, val] = text.includes(':') ? text.split(':') : [null, text];
+      if (ns !== null && !writable.includes(ns)) return this.setState({ teRefusal: '»' + ns + '« is not a namespace you can write in — ' + writable.join(', ') + '.' });
+      if (!val) return this.setState({ teRefusal: 'Say the value after »' + ns + ':«.' });
+      this.setState(x => ({ teText: '', teRefusal: null, assets: x.assets.map(a => teTargets.some(tt => tt.id === a.id) && !a.tags.some(t => t.t === val) ? { ...a, tags: [...a.tags, { t: val, p: 'manual' }] } : a) }));
+    };
+    const offers = [
+      ...s.userTraits.filter(t => teTargets.every(a => t.scope === 'any' || t.scope === a.type) && !teKeys.includes(t.name)).map(t => ({ label: '+ ' + this.tagNs(t.name), tip: 'One of your traits', name: t.name })),
+      ...['rock', 'prop', 'medieval', 'stone'].filter(t => !teKeys.includes(t)).map(t => ({ label: '+ ' + this.tagNs(t), tip: 'On ' + s.assets.filter(a => a.tags.some(x => x.t === t)).length + ' assets', name: t }))
+    ].slice(0, 5).map(o => ({ ...o, onAdd: () => this.setState(x => ({ assets: x.assets.map(a => teTargets.some(tt => tt.id === a.id) && !a.tags.some(t => t.t === o.name) ? { ...a, tags: [...a.tags, { t: o.name, p: 'manual' }] } : a) })) }));
+    // the collection picker (UI-SPEC §2 item 4b)
+    const cpTargets = (s.cpIds || []).map(id => s.assets.find(a => a.id === id)).filter(Boolean);
+    const cpChips = s.collections.map(c => {
+      const on = cpTargets.length > 0 && cpTargets.every(a => c.items.includes(a.id));
+      return {
+        label: (on ? '✓ ' : '+ ') + c.name,
+        tip: c.items.length + (c.items.length === 1 ? ' asset' : ' assets'),
+        fg: on ? '#E7B765' : '#A7B0C0', bd: on ? '#E7B765' : '#3A465C', bg: on ? 'rgba(231,183,101,.1)' : 'transparent',
+        onToggle: () => this.setState(x => ({ collections: x.collections.map(cc => cc.cid !== c.cid ? cc : { ...cc, items: on ? cc.items.filter(id => !cpTargets.some(a => a.id === id)) : [...new Set([...cc.items, ...cpTargets.map(a => a.id)])] }) }))
+      };
+    });
+    const cpCreate = () => {
+      const name = (s.cpName || '').trim();
+      if (!name) return this.setState({ cpRefusal: 'Type a name first.' });
+      const taken = s.collections.find(c => c.name.toLowerCase() === name.toLowerCase());
+      if (taken) return this.setState({ cpRefusal: 'A collection named »' + taken.name + '« exists — press it above to add to it.' });
+      this.setState(x => ({ cpName: '', cpRefusal: null, collections: [...x.collections, { cid: Date.now(), name, items: cpTargets.map(a => a.id) }] }));
+      this.toast('⟡ Created "' + name + '" with ' + cpTargets.length + (cpTargets.length === 1 ? ' asset' : ' assets'), '#E7B765');
+    };
+    return {
+      palOpen: !!s.palOpen,
+      palQ: s.palQ || '',
+      palType: e => this.setState({ palQ: e.target.value, palActive: 0, palRefused: null }),
+      palClose: () => this.setState({ palOpen: false }),
+      palEat: e => e.stopPropagation(),
+      palGroups: groups,
+      palNothing: !!q && cmds.length === 0,
+      palStatus: s.palRefused ? s.palRefused : (q ? cmds.length + (cmds.length === 1 ? ' result' : ' results') + ' for »' + (s.palQ || '').trim() + '«' : 'Type to search assets, tags and commands'),
+      palStatusFg: s.palRefused ? '#F2B84B' : '#6E7689',
+      dropOver: !!s.dropOver,
+      dropAsk: !!s.dropAsk,
+      dropItems,
+      dropAddLabel: 'Add 1 folder',
+      dropEat: e => e.stopPropagation(),
+      dropCancel: () => this.setState({ dropAsk: false }),
+      dropAdd: () => { this.setState({ dropAsk: false }); this.toast('⌕ Adding KenneyNature as a library — its scan is in the jobs tray', '#49D6C9'); },
+      teOpen: !!s.teOpen && teTargets.length > 0,
+      teWho: many ? teTargets.length + ' assets' : (teTargets[0] ? teTargets[0].name : ''),
+      teClose: () => this.setState({ teOpen: false, teRefusal: null }),
+      teEat: e => e.stopPropagation(),
+      teRows, teNone: teRows.length === 0,
+      teText: s.teText || '',
+      teType: e => this.setState({ teText: e.target.value, teRefusal: null }),
+      teAdd,
+      teRefused: !!s.teRefusal, teRefusal: s.teRefusal || '',
+      teFieldBd: s.teRefusal ? '#F2666E' : '#3A465C',
+      teOffers: offers,
+      cpOpen: !!s.cpOpen && cpTargets.length > 0,
+      cpWho: cpTargets.length > 1 ? cpTargets.length + ' assets' : (cpTargets[0] ? cpTargets[0].name : ''),
+      cpClose: () => this.setState({ cpOpen: false, cpRefusal: null }),
+      cpEat: e => e.stopPropagation(),
+      cpChips,
+      cpName: s.cpName || '',
+      cpType: e => this.setState({ cpName: e.target.value, cpRefusal: null }),
+      cpCreate,
+      cpRefused: !!s.cpRefusal, cpRefusal: s.cpRefusal || '',
+      cpFieldBd: s.cpRefusal ? '#F2666E' : '#3A465C',
+      // where they open from
+      selEditTags: () => sel && this.setState({ teOpen: true, teIds: [sel.id], teText: '', teRefusal: null }),
+      selAddToColl: () => sel && this.setState({ cpOpen: true, cpIds: [sel.id], cpName: '', cpRefusal: null }),
+      bulkEditTags: () => this.setState({ teOpen: true, teIds: s.multi, teText: '', teRefusal: null }),
+      bulkAddToColl: () => this.setState({ cpOpen: true, cpIds: s.multi, cpName: '', cpRefusal: null })
+    };
+  }
+
+  // ── the Library's Folders view (UI-SPEC §2 "Folders view"): libraries → packs → assets ──
+  folderVals(fPath, shown) {
+    const s = this.state;
+    const on = !!fPath;
+    const path = fPath || [];
+    const libs = ['Synty', 'Human3', 'Asset Store', 'Humble'];
+    const n = (lib, pack) => s.assets.filter(a => a.lib === lib && (!pack || a.pack === pack)).length;
+    const packsOf = lib => [...new Set(s.assets.filter(a => a.lib === lib).map(a => a.pack))].sort();
+    const go = p => () => this.setState({ fPath: p });
+    const row = (name, count, indent, caret, isOn, p) => ({
+      name, count: String(count), indent, caret,
+      bg: isOn ? '#1E2533' : 'transparent', bl: isOn ? '#E7B765' : 'transparent',
+      fg: isOn ? '#E6E9F0' : '#A7B0C0', iconFg: isOn ? '#E7B765' : '#6E7689',
+      onOpen: go(p)
+    });
+    const tree = [row('All libraries', s.assets.length, '8px', '▾', path.length === 0, [])];
+    libs.forEach(lib => {
+      const open = path[0] === lib;
+      tree.push(row(lib, n(lib), '20px', open ? '▾' : '▸', open && path.length === 1, [lib]));
+      if (open) packsOf(lib).forEach(p => tree.push(row(p, n(lib, p), '32px', '', path[1] === p, [lib, p])));
+    });
+    const crumbs = ['All libraries', ...path].map((name, i, all) => ({
+      name, sep: i < all.length - 1,
+      fg: i === all.length - 1 ? '#E6E9F0' : '#A7B0C0', fw: i === all.length - 1 ? '600' : '400',
+      onOpen: go(path.slice(0, i))
+    }));
+    const tiles = path.length === 0
+      ? libs.map(lib => ({ name: lib, meta: packsOf(lib).length + (packsOf(lib).length === 1 ? ' folder · ' : ' folders · ') + n(lib) + ' assets', onOpen: go([lib]) }))
+      : path.length === 1 ? packsOf(path[0]).map(p => ({ name: p, meta: n(path[0], p) + (n(path[0], p) === 1 ? ' asset' : ' assets'), onOpen: go([path[0], p]) })) : [];
+    const grid = s.view !== 'list';
+    return {
+      viewFolders: on,
+      setViewFolders: () => this.setState({ view: 'folders', fPath: s.fPath || [] }),
+      viewFoldersFg: s.view === 'folders' ? '#E7B765' : '#A7B0C0',
+      viewFoldersBg: s.view === 'folders' ? 'rgba(231,183,101,.15)' : 'transparent',
+      viewGrid: grid, viewList: !grid,
+      viewGridFg: s.view === 'grid' ? '#E7B765' : '#A7B0C0', viewGridBg: s.view === 'grid' ? 'rgba(231,183,101,.15)' : 'transparent',
+      viewListFg: s.view === 'list' ? '#E7B765' : '#A7B0C0', viewListBg: s.view === 'list' ? 'rgba(231,183,101,.15)' : 'transparent',
+      libPad: grid ? '16px' : '12px 16px',
+      fTree: tree, fCrumbs: crumbs, fTiles: tiles, fHasTiles: tiles.length > 0,
+      ...(on && tiles.length > 0 && shown === 0 ? { noResults: false } : {})
+    };
+  }
+
   settingsVals() {
     const s = this.state, st = s.settings;
     const tog = (on, onToggle) => ({ on, onToggle, trackBg: on ? 'rgba(231,183,101,.5)' : '#2C3547', knobBg: on ? '#E7B765' : '#6E7689', knobML: on ? '18px' : '2px' });
@@ -3650,13 +4156,38 @@ class Component extends DCLogic {
     const unid = s.assets.filter(a => a.status === 'unid');
     const identified = total - unid.length;
 
-    const list = this.filteredList();
+    let list = this.filteredList();
     let scoreById = null;
     if (s.mode === 'ai' && s.aiResults) {
       scoreById = {};
       s.aiResults.forEach(r => { scoreById[r.id] = r.score; });
     }
+    // Folders view: the folder shown holds the assets of one pack; a library's level holds folders
+    const fPath = s.view === 'folders' && s.screen === 'library' ? (s.fPath || []) : null;
+    if (fPath) list = fPath.length === 2 ? list.filter(a => a.lib === fPath[0] && a.pack === fPath[1]) : [];
+    // Find similar (UI-SPEC §2 item 8): the Library, ranked against one asset by its embedding
+    const simSrc = s.screen === 'library' && s.simOf != null ? s.assets.find(a => a.id === s.simOf) || null : null;
+    if (simSrc) {
+      const ranked = simSrc.status === 'unid' ? [] : this.simRank(simSrc, 50);
+      list = ranked.map(r => r.a);
+      scoreById = {};
+      ranked.forEach(r => { scoreById[r.a.id] = r.score; });
+    }
     const cards = list.map((a, i) => this.mapCard(a, scoreById, i));
+    const simVals = {
+      isSimilar: !!simSrc, notSimilar: !simSrc,
+      simName: simSrc ? simSrc.name : '',
+      simCount: String(list.length),
+      simBack: () => this.setState({ simOf: null }),
+      noResultsHasAction: false, noResultsAction: '', noResultsOnAction: () => {},
+      ...(simSrc ? {
+        noResultsTitle: simSrc.status === 'unid' ? 'Not encoded yet' : 'Nothing close in your hoard',
+        noResultsHint: simSrc.status === 'unid' ? simSrc.name + ' has no embedding yet. Identifying it encodes it; its neighbours can be found after.' : 'No other asset sits near ' + simSrc.name + ' in its embedding space.',
+        noResultsHasAction: simSrc.status === 'unid',
+        noResultsAction: '✦ Identify now',
+        noResultsOnAction: () => { this.setState({ simOf: null }); this.identifyOne(simSrc.id); }
+      } : {})
+    };
 
     const idList = s.assets.filter(a => a.status === 'unid' || s.session.includes(a.id));
     const identifyCards = idList.map((a, i) => this.mapCard(a, null, i));
@@ -3801,18 +4332,7 @@ class Component extends DCLogic {
     // and shared tags for the cosine
     let selSims = [];
     if (sel && !selUnid) {
-      const space = t => t === 'sound' ? 'audio' : 'visual';
-      selSims = s.assets
-        .filter(a => a.id !== sel.id && a.status !== 'unid' && space(a.type) === space(sel.type))
-        .map(a => {
-          const dh = Math.abs((a.hue ?? 200) - (sel.hue ?? 200));
-          const gap = Math.min(dh, 360 - dh);
-          const shared = a.tags.filter(t => sel.tags.some(x => x.t === t.t)).length;
-          const score = 0.93 - gap / 400 + shared * 0.03 - (a.type === sel.type ? 0 : 0.08) - ((a.id * 7 + sel.id * 3) % 5) / 100;
-          return { a, score: Math.max(0.5, Math.min(0.97, score)) };
-        })
-        .sort((p, q2) => q2.score - p.score)
-        .slice(0, 3)
+      selSims = this.simRank(sel, 3)
         .map(r => {
           const th = (this.thumbs && this.thumbs[r.a.id]) || '';
           return {
@@ -4279,7 +4799,7 @@ class Component extends DCLogic {
       goLibrary: () => this.setState({ screen: 'library' }),
       goIdentify: () => this.setState({ screen: 'identify' }),
       // library
-      showNudge: unid.length > 0,
+      showNudge: unid.length > 0 && !simSrc,
       unidCount: String(unid.length),
       resultLabel: (s.mode === 'ai' && s.aiResults)
         ? '✦ ' + cards.length + ' ranked matches for "' + s.query.trim() + '"'
@@ -4365,12 +4885,13 @@ class Component extends DCLogic {
       selSims,
       hasSims: selSims.length > 0,
       simsPending: !!sel && selUnid,
-      onFindSimilar: () => this.toast('⌕ Find similar opens the Library ranked against ' + (sel ? sel.name : 'this asset'), '#49D6C9'),
+      onFindSimilar: () => sel && this.setState({ simOf: sel.id, screen: 'library', selId: null, multi: [], cmpOpen: false }),
       ...cmp,
+      ...this.overlayVals(sel),
       selLinks, hasSelLinks: selLinks.length > 0, selLinksVia, selHasMissing,
       selIsUnid: selUnid,
       selIsKnown: !!sel && !selUnid,
-      selHasThumb: !!sel && sel.type !== 'sound' && !!selThumb,
+      selHasThumb: !!sel && sel.type !== 'sound' && !!selThumb && !sel.missing,
       selThumb,
       selThumbCss: selThumb ? "url('" + selThumb + "')" : 'none',
       selThumbOpacity: selUnid ? '.3' : '1',
@@ -4414,20 +4935,30 @@ class Component extends DCLogic {
       qlGem: ql ? { unid: '?', id: '✓', conf: '◆' }[ql.status] : '',
       qlRows: ql ? ql.rows.map(r => ({ k: r[0], v: r[1] })) : [],
       qlChips: ql && !qlUnid ? ql.tags.map(t => this.chipOf(t)) : [],
-      qlHasThumb: !!ql && ql.type !== 'sound' && !!qlThumb,
+      qlHasThumb: !!ql && ql.type !== 'sound' && !!qlThumb && !ql.missing,
       qlThumb,
       qlThumbCss: qlThumb ? "url('" + qlThumb + "')" : 'none',
       qlThumbOpacity: qlUnid ? '.3' : '1',
       qlThumbFilter: qlUnid ? 'grayscale(.8)' : 'none',
       qlIsUnid: qlUnid,
+      qlMissing: !!(ql && ql.missing),
+      // the actions that need the bytes: inert, never hidden — the reason as the tooltip, struck through
+      qlInertOp: ql && ql.missing ? '.35' : '1',
+      qlInertDeco: ql && ql.missing ? 'line-through' : 'none',
+      qlInertTip: ql && ql.missing ? 'The file isn\u2019t reachable — Locate… it first' : '',
+      qlMissingWhy: ql && ql.missing ? ql.lib + ' · ' + ql.pack + ' — not found where the library last saw it, ' + ql.missing.since + '.' : '',
+      qlMissingPath: ql && ql.missing ? ql.missing.path : '',
+      qlCopyPath: () => this.toast('⧉ Path copied', '#49D6C9'),
+      qlLocate: () => this.toast('⌕ Locate… — pick the file; it is relinked only if its bytes match', '#49D6C9'),
+      qlRelinkLib: () => this.toast('Relink library… — point Humble at its new folder', '#49D6C9'),
       qlIsModel: !!ql && ql.type === 'model' && !qlUnid,
       qlIsSound: !!ql && ql.type === 'sound',
       qlIsKnown: !!ql && !qlUnid,
       qlWave,
-      qlStage: () => ql && this.stageAsset(ql.id),
+      qlStage: () => ql && !ql.missing && this.stageAsset(ql.id),
       qlStageLabel: qlStaged ? '✓ Staged' : '⟡ Stage',
       qlImport: () => {
-        if (!ql) return;
+        if (!ql || ql.missing) return;
         if (this.isImported(ql)) { this.toast('Already in ' + proj.name + ' → ' + proj.dest + ' — skipped duplicate', '#F2B84B'); return; }
         this.markImported([ql.id]);
         this.toast('✓ Imported ' + ql.name + ' + linked files → ' + proj.name + '/' + proj.dest, '#5BD897');
@@ -4477,6 +5008,10 @@ class Component extends DCLogic {
       conflictSkip: () => this.runExport('skip'),
       conflictCancel: () => this.setState({ exportRun: null }),
       importAll: () => this.runExport(),
+      // Find similar's head and empty states
+      ...simVals,
+      // the Folders view
+      ...this.folderVals(fPath, cards.length),
       // toasts
       toasts: s.toasts
     };
