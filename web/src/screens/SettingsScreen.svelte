@@ -295,6 +295,10 @@
           ontool={onmcptool}
           policy={vocabularyPolicy(settings.mcp_vocabulary_policy)}
           onpolicy={(p) => onsettings?.({ mcp_vocabulary_policy: p })}
+          destinations={settings.agent_destinations ?? null}
+          released={settings.agent_bytes_released ?? []}
+          bytesOn={settings.mcp_bytes_enabled ?? false}
+          ondestinations={(list) => onsettings?.({ agent_destinations: list })}
         />
 
         <SectionCard heading="CLOUD TAGGING" description="An OpenAI-compatible vision endpoint that tags what the local models cannot. Off unless you turn it on; each kind of content needs its own permission to leave this machine." data-settings="cloud">
@@ -371,7 +375,7 @@
             <SettingRow title="Show the first-run setup screen" titleId="set-onboarding" line="The welcome panel, at a launch while the catalog has no library. Dismissing it turns this off.">
               {#snippet control()}<Switch checked={!settings.skip_onboarding} labelledby="set-onboarding" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ skip_onboarding: !on })} />{/snippet}
             </SettingRow>
-            <SettingRow title="Agents may receive asset bytes" titleId="set-bytes" line="Off: an agent sees metadata and links only. On: previews and files too — a local agent process can still forward them to a remote model.">
+            <SettingRow title="Agents may receive asset bytes" titleId="set-bytes" line="Off: an agent sees metadata and links only. On: previews and files too, as far as each agent destination allows (Model Context Protocol) — a local agent process can still forward them to a remote model.">
               {#snippet control()}<Switch checked={settings.mcp_bytes_enabled ?? false} labelledby="set-bytes" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ mcp_bytes_enabled: on })} />{/snippet}
             </SettingRow>
           </div>

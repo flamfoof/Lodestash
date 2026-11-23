@@ -1,7 +1,7 @@
 // The Settings screen's view model (UI-SPEC §11): a source's row, where an endpoint is, sizes in
 // the units the fields show, and when something happened. Pure.
 
-import type { AgentTool, McpServerStatus, Settings, SourceRow } from "../../api/generated";
+import type { AgentDestination, AgentTool, McpServerStatus, Settings, SourceRow } from "../../api/generated";
 import { plural } from "../packages/packages";
 
 /** A source's dot: the cache's gold, a folder's violet, dimmed while paused, red while away. */
@@ -171,6 +171,36 @@ export function vocabularyLine(policy: VocabularyPolicy): string {
 /** The stored word as a policy; a word this UI does not know is the closed one, as the engine reads it. */
 export const vocabularyPolicy = (stored: string | null | undefined): VocabularyPolicy | null =>
   stored == null ? null : stored === "open" || stored === "extend_with_approval" ? stored : "controlled";
+
+/**
+ * What an agent receives now (ADR-0032), from the engine's own answer (`agent_bytes_released`) —
+ * the card never works out the most restrictive consent itself.
+ */
+export function releasedLine(released: readonly string[] | null | undefined, master: boolean, destinations: number): string {
+  if (!master) return "Agents receive metadata and links only: “Agents may receive asset bytes” is off (Engine bridge).";
+  if (destinations === 0) return "Agents receive metadata and links only: no destination is set up.";
+  const got = released ?? [];
+  const words = [got.includes("visual") ? "pictures" : null, got.includes("audio") ? "sound" : null].filter(Boolean);
+  return words.length ? `Agents receive ${words.join(" and ")}, besides metadata and links.` : "Agents receive metadata and links only: no modality has every destination’s consent.";
+}
+
+/** A destination list with one entry changed — a remote destination never keeps sound consent. */
+export function destinationEdit(list: readonly AgentDestination[], index: number, patch: Partial<AgentDestination>): AgentDestination[] {
+  return list.map((d, i) => {
+    if (i !== index) return d;
+    const next = { ...d, ...patch };
+    // Changing a carried-over destination is answering its notice.
+    next.carried_over = false;
+    if (next.remote) next.audio_bytes = false;
+    return next;
+  });
+}
+
+/** A new, unnamed destination with no consent — the engine names its id. */
+export const destinationAdded = (list: readonly AgentDestination[]): AgentDestination[] => [...list, { id: "", name: "", remote: false, visual_bytes: false, audio_bytes: false, carried_over: false }];
+
+/** The carried-over notice answered: every destination as it is, reviewed. */
+export const destinationsReviewed = (list: readonly AgentDestination[]): AgentDestination[] => list.map((d) => ({ ...d, carried_over: false }));
 
 /** "· 25 of 27 on" — beside ALLOWED ACTIONS. */
 export const agentToolsCount = (tools: Pick<AgentTool, "enabled">[]): string => `· ${tools.filter((t) => t.enabled).length} of ${tools.length} on`;
