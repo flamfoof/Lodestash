@@ -5,7 +5,9 @@
   import { intentFor, whyNot, type AssetActionId, type AssetIntent } from "../asset/actions";
   import type { AssetSummary, ProjectRef, TraitDef } from "../asset/model";
   import { chipOf, formatClock, importedState, peekLabel, statRows, typeTone, userStatus } from "../asset/present";
+  import type { Locator } from "../relink/locate.svelte";
   import type { MeshSource, ViewerStatus } from "../viewer3d/source";
+  import Unreachable from "./Unreachable.svelte";
 
   /**
    * Quick Look (UI-SPEC §14, FEATURES §7.3): a closer look at one asset without leaving where you
@@ -15,7 +17,9 @@
    * **Left**, what is being looked at, by type: a picture whole (never cropped, always at full
    * detail); an identified model in the orbit viewport (`features/viewer3d`), its pre-render showing
    * while the mesh loads and staying, with the reason in its caption, when there is no 3D view; a
-   * sound's waveform over the transport. **Right**, what it is: name, status,
+   * sound's waveform over the transport; an asset whose file cannot be reached (UI-SPEC §11.1), the
+   * honest panel instead (`Unreachable`: why, the declared path, Locate… / Relink library… / Copy
+   * path). **Right**, what it is: name, status,
    * the stat block, its traits (read-only here), and **Stage / Import** for an identified asset,
    * through `actions.ts` like every other place that offers them.
    *
@@ -35,6 +39,9 @@
     playback = null,
     peaks = null,
     meshes = null,
+    locator = null,
+    onrelinklibrary,
+    oncopypath,
     onintent,
     onstep,
     onseek,
@@ -50,6 +57,12 @@
     peaks?: readonly number[] | null;
     /** Where a model's mesh and slot textures are read; null draws the pre-render alone. */
     meshes?: MeshSource | null;
+    /** The one-file relink, for an unreachable asset's **Locate…**; null offers none. */
+    locator?: Locator | null;
+    /** An unreachable library's **Relink library…** — Settings → WATCHED SOURCES. */
+    onrelinklibrary?: () => void;
+    /** An unreachable asset's **Copy path**: the path the catalog has. */
+    oncopypath?: (path: string) => void;
     onintent?: (intent: AssetIntent) => void;
     /** Show the previous (-1) or the next (1) asset of the visible set. */
     onstep?: (dir: 1 | -1) => void;
@@ -60,14 +73,16 @@
 
   const status = $derived(asset ? userStatus(asset.status) : "unidentified");
   const unidentified = $derived(status === "unidentified");
-  const sound = $derived(asset?.media_type === "audio");
+  /** Its file cannot be reached: the panel says so, and nothing reads the file. */
+  const unreachable = $derived(asset?.unreachable ?? null);
+  const sound = $derived(asset?.media_type === "audio" && !unreachable);
   const ctx = $derived({ targets: asset ? [asset] : [], project });
   const imported = $derived(asset ? importedState(asset, project) : null);
   /** This asset's playback: someone else's sound playing is not this one's state. */
   const mine = $derived(asset && playback?.id === asset.id ? playback : null);
   const duration = $derived(asset?.stats.duration_s ?? 0);
   /** An identified model with somewhere to read it from: shown in the orbit viewport. */
-  const orbitable = $derived(asset?.media_type === "model_3d" && !unidentified && meshes !== null);
+  const orbitable = $derived(asset?.media_type === "model_3d" && !unidentified && meshes !== null && !unreachable);
   /** What the viewport last reported, and for which asset — a report about the last one is stale. */
   let reported = $state<{ id: number; status: ViewerStatus } | null>(null);
   /** The viewport's chunk failed to load (the app was replaced under the window, say). */
@@ -102,7 +117,8 @@
     if (intent) onintent?.(intent);
   }
 
-  const scrubbing = (event: KeyboardEvent) => event.target instanceof HTMLInputElement && event.target.type === "range";
+  // The scrubber keeps the arrows, and so does a typed path (the unreachable panel's Locate…).
+  const scrubbing = (event: KeyboardEvent) => event.target instanceof HTMLInputElement;
   const step =
     (dir: 1 | -1): KeyHandler =>
     (event) =>
@@ -126,8 +142,10 @@
   panelAttrs={{ "data-anchor": "quicklook" }}
 >
   {#if asset}
-    <Thumb size="quicklook" src={sound || (orbitable && view.state === "ready") ? null : asset.preview_url} unknown={unidentified} data-anchor="quicklook.preview" data-media={asset.media_type}>
-      {#if sound}
+    <Thumb size="quicklook" src={sound || unreachable || (orbitable && view.state === "ready") ? null : asset.preview_url} unknown={unidentified && !unreachable} data-anchor="quicklook.preview" data-media={asset.media_type}>
+      {#if unreachable}
+        <Unreachable name={asset.name} assetId={asset.id} {unreachable} {locator} {onrelinklibrary} oncopy={(path) => oncopypath?.(path)} />
+      {:else if sound}
         <div class="sound">
           <Waveform
             peaks={peaks ?? []}

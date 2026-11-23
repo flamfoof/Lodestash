@@ -2,6 +2,7 @@
   import type { CacheCandidate, DiscoveredPackage, PackageRow, PackDirNode, PackEntries, PackEntry, PackEntryDependencies, SourceRow, Waveform } from "../api/generated";
   import { plural } from "../features/packages/packages";
   import ImportPacks from "../features/unity/ImportPacks.svelte";
+  import type { Playback } from "../state/playback";
   import PackBrowser from "../features/unity/PackBrowser.svelte";
   import { stateLine, unityCards, type EntryRead } from "../features/unity/unity";
   import { Button, EmptyState, ScreenHead, SectionCard, SettingRow, SourceCard, Spinner, Text } from "../ui";
@@ -41,6 +42,8 @@
     previewOf,
     onshowentry,
     onaddtoproject,
+    onplayentry,
+    onseekentry,
     onsync,
     onsynccache,
     onusecache,
@@ -76,7 +79,12 @@
       wave?: EntryRead<Waveform> | null;
       /** An ⇢ Add to project is being asked for. */
       adding?: boolean;
+      /** What is playing (a shown sound entry's ▶ plays it out of the archive). */
+      playback?: Playback | null;
     } | null;
+    /** ▶ / ⏸ on the browser's shown sound entry, and a move of its position. */
+    onplayentry?: (entry: PackEntry) => void;
+    onseekentry?: (entry: PackEntry, seconds: number) => void;
     onadd?: () => void;
     /** **Open →**: the pack's browser. */
     onopen?: (pack: PackageRow) => void;
@@ -134,6 +142,9 @@
         dependencies={browsing.dependencies ?? null}
         wave={browsing.wave ?? null}
         adding={browsing.adding ?? false}
+        playback={browsing.playback ?? null}
+        onplay={(entry) => onplayentry?.(entry)}
+        onseek={(entry, seconds) => onseekentry?.(entry, seconds)}
         onshow={(entry) => onshowentry?.(entry)}
         onaddtoproject={(pack, entry) => onaddtoproject?.(pack, entry)}
         onback={() => onclosepack?.()}

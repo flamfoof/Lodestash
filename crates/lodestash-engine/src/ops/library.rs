@@ -346,7 +346,10 @@ impl Engine {
                 publisher: publishers.get(&id).cloned().flatten(),
             }),
             tags,
-            preview_url: item.and_then(|d| preview_url_of(row.id, &d.media_type, d.has_preview)),
+            // A file that cannot be reached has no picture to draw: the card says so (§11.1).
+            preview_url: item
+                .filter(|d| d.unreachable.is_none())
+                .and_then(|d| preview_url_of(row.id, &d.media_type, d.has_preview)),
             file_url: format!("/v1/assets/{}/file", row.id),
             source_id: row.source_id,
             package_id: row.package_id,

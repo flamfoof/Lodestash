@@ -26,6 +26,8 @@
     onunexclude,
     onrescan,
     onrelink,
+    relinkTypingFor = null,
+    onrelinkpath,
     onretry,
     missing = null,
     onmissing,
@@ -45,6 +47,10 @@
     onunexclude?: (source: SourceRow, row: SourceExcludeRow) => void;
     onrescan?: (source: SourceRow) => void;
     onrelink?: (source: SourceRow) => void;
+    /** The library whose new folder is being typed — the app has no folder dialog (`503`). */
+    relinkTypingFor?: number | null;
+    /** The folder typed for a library's relink: its count is asked for before anything moves. */
+    onrelinkpath?: (source: SourceRow, path: string) => void;
     onretry?: () => void;
     /** The open source's missing files: its id, the rows, and a verdict waiting; null while none is open. */
     missing?: {
@@ -53,6 +59,8 @@
       total: number;
       judged: { asset_id: number; verdict: AssetRelinkVerdict } | null;
       typingFor: number | null;
+      /** A verdict still being worked out (a large file being read). */
+      waiting?: { asset_id: number; path: string; message: string } | null;
       busy: boolean;
     } | null;
     /** Open (or, with null, close) a source's missing files. */
@@ -66,6 +74,13 @@
   } = $props();
 
   let draft = $state("");
+  /** The library relink's typed folder. */
+  let moved = $state("");
+
+  function relinkTo(source: SourceRow) {
+    const path = moved.trim();
+    if (path) onrelinkpath?.(source, path);
+  }
   const second = $derived(sources[1]?.id ?? null);
 </script>
 
@@ -124,9 +139,16 @@
                     <Text variant="warning">This folder cannot be reached — its assets stay listed. Point the library at where it is now; nothing is re-scanned.</Text>
                     <Button size="sm" disabled={waiting} onclick={() => onrelink?.(source)}>Relink…</Button>
                   </div>
+                  {#if relinkTypingFor === source.id}
+                    <div class="line">
+                      <Input label="Where {source.name} is now" hideLabel size="dense" mono fill placeholder="the library's folder, where it is now…" bind:value={moved} onkeydown={(e) => e.key === "Enter" && relinkTo(source)} data-relink-path={source.id} />
+                      <Button size="sm" disabled={waiting || moved.trim() === ""} onclick={() => relinkTo(source)}>Count matches</Button>
+                    </div>
+                    <Text variant="note">The folder dialog is not available here — type the path of the folder the library is in now.</Text>
+                  {/if}
                 {/if}
                 {#if lost && missing}
-                  <MissingFiles rows={missing.rows} total={missing.total} judged={missing.judged} typingFor={missing.typingFor} busy={missing.busy || waiting} {...missingActions} />
+                  <MissingFiles rows={missing.rows} total={missing.total} judged={missing.judged} typingFor={missing.typingFor} waiting={missing.waiting ?? null} busy={missing.busy || waiting} {...missingActions} />
                 {/if}
                 {#if open}
                   {#if excludes?.rows === null}

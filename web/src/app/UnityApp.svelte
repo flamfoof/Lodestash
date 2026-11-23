@@ -9,6 +9,7 @@
   import { plural } from "../features/packages/packages";
   import { addedLine, audible, cacheSources, entryPlace, ENTRY_PAGE, syncLine } from "../features/unity/unity";
   import UnityScreen from "../screens/UnityScreen.svelte";
+  import { entryKey, type Player } from "../state/player.svelte";
   import type { Services } from "./services.svelte";
 
   /**
@@ -62,9 +63,20 @@
    * `extract_package_entries` (a job); its **Browse in Library →** is `onopen`. The entry shown
    * in its preview pane reads `package_entry_dependencies` (⇢ Add to project's count) and, for a
    * sound, `package_entry_waveform`; **⇢ Add to project** is `import_package_entries` into the
-   * active project (`list_projects`), a job the app follows to its typed result.
+   * active project (`list_projects`), a job the app follows to its typed result. A shown sound's
+   * ▶ plays it out of the archive (`package_entry_audio`) on the app's one `player` — one sound at
+   * a time, the Library's included; closing the pane or the pack stops it.
    */
-  let { services, onopen }: { services: Services; onopen: (pack: PackageRow) => void } = $props();
+  let {
+    services,
+    player = null,
+    onopen,
+  }: {
+    services: Services;
+    /** The app's one player (UI-SPEC §13.2); none: the pane's ▶ is not drawn as playing. */
+    player?: Player | null;
+    onopen: (pack: PackageRow) => void;
+  } = $props();
 
   // svelte-ignore state_referenced_locally
   const { client, cache, mutations, toasts, follows } = services;
@@ -114,7 +126,14 @@
     openId = pack?.id ?? null;
     folder = null;
     offset = 0;
-    shown = null;
+    show(null);
+  }
+
+  /** The pane shows `entry` (null: closed): a pack entry's sound playing for another stops. */
+  function show(entry: PackEntry | null) {
+    const playing = player?.current?.id;
+    if (typeof playing === "string" && playing.startsWith("entry:") && (openId === null || entry === null || playing !== entryKey(openId, entry.guid))) player?.stop();
+    shown = entry;
   }
 
   const overview = useResource(cache, () => opResource(client, "package_overview", {}, catalog));
@@ -286,10 +305,13 @@
         dependencies: shown ? { guid: shown.guid, data: deps.data ?? null, error: deps.data === undefined ? (deps.error?.message ?? null) : null } : null,
         wave: shown ? { guid: shown.guid, data: wave.data ?? null, error: wave.data === undefined ? (wave.error?.message ?? null) : null } : null,
         adding,
+        playback: player?.current ?? null,
       }
     : null}
   previewOf={(entry) => (browsingPack ? media.entryPreview(browsingPack.id, entry.guid) : null)}
-  onshowentry={(entry) => (shown = entry)}
+  onshowentry={(entry) => show(entry)}
+  onplayentry={(entry) => browsingPack && player?.toggle(entryKey(browsingPack.id, entry.guid), media.entryAudio(browsingPack.id, entry.guid))}
+  onseekentry={(entry, seconds) => browsingPack && player?.seek(entryKey(browsingPack.id, entry.guid), media.entryAudio(browsingPack.id, entry.guid), seconds)}
   onaddtoproject={(pack, entry) => void addToProject(pack, entry)}
   onopen={(pack) => browse(pack)}
   onclosepack={() => browse(null)}

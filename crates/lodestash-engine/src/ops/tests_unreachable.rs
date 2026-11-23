@@ -109,6 +109,7 @@ fn a_missing_file_and_an_unavailable_librarys_assets_are_listed_and_say_why() {
         "where the catalog has it"
     );
     assert_eq!(u.since, None);
+    assert_eq!(stone.preview_url, None, "nothing to draw: the plate");
 
     let far = named(&assets, "far.png");
     let u = far
