@@ -26,7 +26,7 @@
    * `clear_preview_cache`. The bridge: `bridge_status`. Requests: `list_jobs`' waiting rows,
    * `approve_job` / `deny_job`. History: `recent_imports` / `recent_exports` and their undo.
    */
-  let { services }: { services: Services } = $props();
+  let { services, jump = null }: { services: Services; /** A Settings card to bring into view (the command palette's jumps). */ jump?: { section: string; n: number } | null } = $props();
 
   // svelte-ignore state_referenced_locally
   const { client, cache, mutations, toasts } = services;
@@ -205,6 +205,7 @@
 </script>
 
 <SettingsScreen
+  {jump}
   sources={sources.data?.sources ?? []}
   sourcesLoading={sources.data === undefined && sources.error === null}
   sourcesFailure={sources.data === undefined ? (sources.error?.message ?? null) : null}

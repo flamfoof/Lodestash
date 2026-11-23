@@ -4,6 +4,7 @@
   import { frameMutations } from "../data/frame";
   import { exportLine } from "../features/jobs/jobs";
   import { firstPage, libraryMutations, libraryResources, nextPage, pageFor, pagesOf, prevPage, queryArgs, tagFacet, type PageState } from "../data/library";
+  import { opMutation } from "../data/mutations";
   import { useResource } from "../data/query.svelte";
   import { stableKey } from "../data/resources";
   import type { AssetIntent } from "../features/asset/actions";
@@ -15,6 +16,8 @@
   import { NO_FILTERS, type LibraryFilters } from "../features/filters/filters";
   import { aiUnavailable, askAi, entered, NO_SEARCH, queryOf, searchFor, searchView, switched, typed, type SearchState } from "../features/library/search";
   import Inspector from "../features/inspector/Inspector.svelte";
+  import CommandPalette from "../features/palette/CommandPalette.svelte";
+  import { assetCommand, buildCommands } from "../features/palette/palette";
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
   import StagingTray from "../features/staging/StagingTray.svelte";
@@ -25,6 +28,7 @@
   import { Selection } from "../state/selection.svelte";
   import { ConfirmDialog, EmptyState, Spinner } from "../ui";
   import DeleteFlow from "./DeleteFlow.svelte";
+  import DropFlow from "./DropFlow.svelte";
   import DuplicatesApp from "./DuplicatesApp.svelte";
   import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
@@ -59,6 +63,7 @@
   const reads = libraryResources(client);
   const writes = libraryMutations(client);
   const jobs = frameMutations(client);
+  const addSourceWrite = opMutation(client, "add_source", ["jobs", "catalog"]);
   // The view preferences are the engine's to keep: read once, then local state leads.
   void prefs.hydrate();
   const selection = new Selection();
@@ -88,6 +93,12 @@
   /** The project switcher: whether it is open, and the chip it hangs from. */
   let switcher = $state<{ open: boolean; chip: HTMLElement | null }>({ open: false, chip: null });
 
+  /** The command palette (UI-SPEC §0.6): open, and the text its asset search asks for. */
+  let paletteOpen = $state(false);
+  let paletteText = $state("");
+  /** Which Settings card a palette command jumps to, and a count so the same jump is taken twice. */
+  let settingsJump = $state<{ section: string; n: number } | null>(null);
+
   // ---- server data: resources, nothing kept ----
   const counts = useResource(cache, () => reads.counts());
   const settings = useResource(cache, () => reads.settings());
@@ -95,6 +106,15 @@
   const tray = useResource(cache, () => reads.tray());
   const collections = useResource(cache, () => reads.collections());
   const models = useResource(cache, () => reads.models());
+  // The palette's asset search: the engine's own name search, six at most, asked a moment after
+  // typing stops — never while the palette is closed.
+  let paletteAsk = $state("");
+  $effect(() => {
+    const text = paletteText;
+    const t = setTimeout(() => (paletteAsk = text), 120);
+    return () => clearTimeout(t);
+  });
+  const paletteAssets = useResource(cache, () => (paletteOpen && paletteAsk !== "" ? reads.page({ text: paletteAsk, limit: 6 }) : null));
   const tagCounts = $derived(tagFacet(counts.data));
   /** What the search box shows: a substring result, an AI result, or why AI is not running. */
   const searching = $derived(searchView(search, aiUnavailable(models.data)));
@@ -513,6 +533,90 @@
     return () => off.forEach((unbind) => unbind());
   });
 
+  // Ctrl/Cmd-K (UI-SPEC §0.4): anywhere — the search box too — but never behind an open overlay,
+  // whose blocking scope stops it.
+  $effect(() =>
+    keymap.bind(
+      "Mod+k",
+      () => {
+        paletteText = "";
+        paletteOpen = true;
+      },
+      { inInputs: true },
+    ),
+  );
+
+  /** A folder becomes a library: the folder dialog, then `add_source` (a job the tray shows). */
+  async function addSource() {
+    let path: string | null | undefined;
+    try {
+      path = (await client.call("pick_folder", { title: "Add a folder of assets" }, { signal: new AbortController().signal })).data.path;
+    } catch (e) {
+      return services.report(e as ApiError);
+    }
+    if (!path) return; // cancelled
+    const folder = path;
+    if (await attempt(() => mutations.run(addSourceWrite, { path: folder }))) toasts.show(`Adding ${folder} — the tray shows the scan`);
+  }
+
+  /** The palette's targets: what an action acts on — the pick set, or with none, the lead. */
+  const paletteTargets = $derived(family ? selection.targets().flatMap((id) => assets.find((a) => a.id === id) ?? []) : []);
+
+  const paletteCommands = $derived(
+    buildCommands({
+      route,
+      targets: paletteTargets,
+      project,
+      tags: tagCounts,
+      layout: view.layout,
+      favoritesOnly: view.favoritesOnly,
+      mode: search.mode,
+      without: route === "identify" ? ["stage"] : [],
+      navigate,
+      category: (c) => {
+        category = c;
+        if (route !== "library") navigate("library");
+      },
+      view: (patch) => {
+        setView(patch);
+        if (route !== "library") navigate("library");
+      },
+      searchMode: (m) => (search = switched(search, m)),
+      clearFilters: () => {
+        clearFilters();
+        if (route !== "library") navigate("library");
+      },
+      filterTag: (name) => {
+        // As a Tag Graph tag does: the Library on that tag, every other constraint cleared.
+        clearFilters();
+        filters = { ...NO_FILTERS, traits: [name] };
+        if (route !== "library") navigate("library");
+      },
+      intent: (intent) => void carryOut(intent),
+      settings: (section) => {
+        navigate("settings");
+        settingsJump = { section, n: (settingsJump?.n ?? 0) + 1 };
+      },
+      addSource: () => void addSource(),
+      focusSearch: () => document.querySelector<HTMLInputElement>('[data-anchor="topbar.search"] input')?.focus(),
+      undo: () => void undo(),
+      redo: () => void redo(),
+    }),
+  );
+
+  /** An asset the palette found: the Library searched to its name, it selected — as Stats' heaviest asset does. */
+  function revealAsset(asset: { id: number; name: string }) {
+    clearFilters();
+    findByName(asset.name);
+    // On the Library already, navigating there would clear what was just set.
+    if (route !== "library") navigate("library");
+    leadWhenShown = asset.id;
+  }
+
+  /** The palette's found assets, once the answer is for what is typed now. */
+  const paletteFound = $derived(paletteOpen && paletteAsk !== "" && paletteAsk === paletteText ? (paletteAssets.data?.assets ?? []).map((a) => assetCommand(a, revealAsset)) : []);
+  const paletteSearching = $derived(paletteOpen && paletteText !== "" && (paletteAsk !== paletteText || (paletteAssets.data === undefined && paletteAssets.error === null)));
+
   const here = $derived(NAV.find((n) => n.id === route));
 </script>
 
@@ -560,6 +664,7 @@
   projectOpen={switcher.open}
   onproject={(chip) => (switcher = { open: !switcher.open, chip })}
   onnavigate={navigate}
+  onaddsource={() => void addSource()}
   onmode={(m) => (search = switched(search, m))}
   onquery={(q) => (search = typed(search, q))}
   onsubmit={submit}
@@ -646,7 +751,7 @@
       }}
     />
   {:else if route === "settings"}
-    <SettingsApp {services} />
+    <SettingsApp {services} jump={settingsJump} />
   {:else if route === "unity"}
     <UnityApp
       {services}
@@ -791,6 +896,8 @@
 
 <ProjectMenu {services} bind:open={switcher.open} anchor={switcher.chip} />
 <DeleteFlow bind:this={deletion} {services} />
+<DropFlow {services} />
+<CommandPalette bind:open={paletteOpen} commands={paletteCommands} assets={paletteFound} searching={paletteSearching} onquery={(text) => (paletteText = text)} />
 
 <ConfirmDialog
   open={identify.asking !== null}

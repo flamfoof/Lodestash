@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
@@ -64,6 +65,7 @@
     onmcpcopytoken,
     onmcpregenerate,
     onmcptool,
+    jump = null,
   }: {
     sources?: readonly SourceRow[];
     sourcesLoading?: boolean;
@@ -115,10 +117,29 @@
     onmcpregenerate?: () => void;
     /** Switch an agent tool on or off (`set_agent_tool`). */
     onmcptool?: (name: string, on: boolean) => void;
+    /** Bring a card into view and move focus to it — `section` is its `data-settings`; `n` makes the same jump twice a new one. */
+    jump?: { section: string; n: number } | null;
   } = $props();
 
   type Ask = { kind: "models" } | { kind: "reclaim" } | { kind: "import"; batch: ImportBatch } | { kind: "export"; batch: ExportBatch } | { kind: "mcp-token" };
   let asking = $state<Ask | null>(null);
+
+  // A jump (the command palette's "Settings › …"): the card into view, focus on it. Some cards
+  // are drawn only once the settings are read, so a jump waits for them, and is taken once.
+  let jumped = 0;
+  $effect(() => {
+    const to = jump;
+    void settings;
+    if (!to || to.n === jumped) return;
+    void tick().then(() => {
+      const card = document.querySelector<HTMLElement>(`[data-screen="settings"] [data-settings="${to.section}"]`);
+      if (!card || to.n === jumped) return;
+      jumped = to.n;
+      card.setAttribute("tabindex", "-1");
+      card.scrollIntoView?.({ block: "start" });
+      card.focus({ preventScroll: true });
+    });
+  });
   let endpoint = $state({ url: "", model: "", key: "", cap: "" });
   let sizes = $state({ m: "", l: "", xl: "", cap: "" });
   let seeded = $state(false);
