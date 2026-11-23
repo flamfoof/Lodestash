@@ -359,6 +359,73 @@ fn where_the_sql_read_spends_its_time() {
             .ids
             .len()
     });
+    // Step 8 (M41): the same page with the name key stored — read off the index in name order,
+    // one bounded scan in the others — and the total, capped and exact.
+    use lodestash_core::catalog::ListingSort;
+    let complete = cat.name_keys_complete().expect("keys");
+    println!("| (name keys complete: {complete}) | | |");
+    for (what, sort) in [
+        (
+            "listing_page, name order, 101 rows",
+            ListingSort::Constant(0),
+        ),
+        ("listing_page, size_desc, 101 rows", ListingSort::SizeDesc),
+        ("listing_page, size_asc, 101 rows", ListingSort::SizeAsc),
+        ("listing_page, tris, 101 rows", ListingSort::TrisDesc),
+    ] {
+        time(what, &mut || {
+            cat.listing_page(&live, sort, None, 101)
+                .expect("page")
+                .len()
+        });
+    }
+    let deep = cat
+        .listing_page(&live, ListingSort::Constant(0), None, 50_001)
+        .expect("deep")
+        .pop();
+    time("listing_page, name order, page 500 (cursor)", &mut || {
+        cat.listing_page(&live, ListingSort::Constant(0), deep.as_ref(), 101)
+            .expect("page")
+            .len()
+    });
+    let models_ge6k = lodestash_core::catalog::ListingFilter {
+        media_types: vec!["model_3d".into()],
+        tri_ranges: vec![(6001, None)],
+        ..Default::default()
+    };
+    time("listing_page, models ≥6k, name order", &mut || {
+        cat.listing_page(&models_ge6k, ListingSort::Constant(0), None, 101)
+            .expect("page")
+            .len()
+    });
+    time("listing_count, capped at 10,000", &mut || {
+        cat.listing_count(&live, Some(10_000)).expect("count")
+    });
+    time("listing_count, exact", &mut || {
+        cat.listing_count(&live, None).expect("count")
+    });
+    {
+        // The backfill's slice, on a writing connection: 5,000 keys taken away, then put back.
+        let mut w = lodestash_core::catalog::Catalog::open(&catalog).expect("writer");
+        let unkey = rusqlite::Connection::open(&catalog).expect("raw");
+        let mut ts = Vec::new();
+        for _ in 0..5 {
+            unkey
+                .execute_batch(
+                    "UPDATE asset SET name_key = NULL
+                      WHERE id IN (SELECT id FROM asset ORDER BY id LIMIT 5000)",
+                )
+                .expect("unkey");
+            let t = Instant::now();
+            assert_eq!(w.backfill_name_keys(5_000).expect("backfill"), 5_000);
+            ts.push(t.elapsed());
+        }
+        ts.sort();
+        println!(
+            "| backfill_name_keys(5,000), on the writer | {:.1} ms | 5000 |",
+            ts[2].as_secs_f64() * 1000.0
+        );
+    }
     let trash = lodestash_core::catalog::ListingFilter {
         trashed: true,
         ..Default::default()

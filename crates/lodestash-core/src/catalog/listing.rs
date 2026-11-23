@@ -12,9 +12,13 @@
 //! predicate; every query here is over it, so none of them can disagree about whether an asset is
 //! there. It was proven to hold the snapshot's row set before the snapshot went.
 //!
-//! What stays in the engine: the name key (a file stem, Unicode-lowercased), the triangle buckets
-//! and size tiers, and the order. Those are Rust functions SQLite does not have; computing them in
-//! Rust over narrow rows is what makes the two paths agree byte for byte.
+//! **Step 8 (M41).** The name key — a file stem, Unicode-lowercased, which SQLite has no function
+//! for — is computed in Rust ([`name_key`]) but stored, as `asset.name_key`, by every writer of a
+//! primary file's path. With it the order, the triangle buckets, the size tiers and the name half
+//! of a search are SQL too ([`Catalog::listing_page`], [`Catalog::listing_count`]), and a page
+//! in name order reads its own rows off an index. A catalog from before M41 is backfilled by the
+//! idle lane ([`Catalog::backfill_name_keys`]); until it is, [`Catalog::name_keys_complete`] says
+//! so and the engine answers from [`Catalog::listing_keys`] and Rust, as before.
 
 use rusqlite::types::Value as SqlValue;
 
@@ -59,6 +63,98 @@ pub struct ListingFilter {
     pub favorites_only: bool,
     /// Live assets carrying any one of these tag values (`tag.name`, exactly).
     pub tag_values: Vec<String>,
+    /// Primary-file sizes in any of these byte ranges `[lo, hi)` (`hi` `None`: no end), the size
+    /// read as the snapshot read it — a missing one as 0, a negative one as 0. Empty: any size.
+    pub size_ranges: Vec<(i64, Option<i64>)>,
+    /// Triangle counts in any of these ranges `[lo, hi)`, the count read as the snapshot read it —
+    /// a negative one as 0, and cut to its low 32 bits (`as u32`). An asset with no count is in
+    /// none of them. Empty: any count, or none.
+    pub tri_ranges: Vec<(i64, Option<i64>)>,
+    /// A search: rows whose stored name key contains `needle`, or whose id is in `hits`.
+    pub text: Option<TextMatch>,
+}
+
+/// The SQL half of a Library search ([`ListingFilter::text`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TextMatch {
+    /// Lowercased as [`name_key`] lowercases, so a substring of a key is a match.
+    pub needle: String,
+    /// The full-text (or AI) hits, matched whatever their names.
+    pub hits: Vec<i64>,
+}
+
+/// A Library order's primary key, in SQL ([`Catalog::listing_page`]). Ties fall to the name key,
+/// then the id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListingSort {
+    /// Every row the same: name order.
+    Constant(i64),
+    /// `-size` (a missing size as 0): largest first.
+    SizeDesc,
+    /// `size` (a missing size as 0): smallest first.
+    SizeAsc,
+    /// `-triangles`, a missing count `i64::MAX`: most first, none last.
+    TrisDesc,
+}
+
+impl ListingSort {
+    /// The primary as an SQL expression over [`ROWS`].
+    fn sql(self) -> String {
+        match self {
+            Self::Constant(c) => c.to_string(),
+            Self::SizeDesc => "-COALESCE(af.size_bytes, 0)".into(),
+            Self::SizeAsc => "COALESCE(af.size_bytes, 0)".into(),
+            Self::TrisDesc => {
+                "(CASE WHEN a.tri_count IS NULL THEN 9223372036854775807 ELSE -a.tri_count END)"
+                    .into()
+            }
+        }
+    }
+}
+
+/// The size a size range reads (see [`ListingFilter::size_ranges`]).
+const LISTING_SIZE: &str = "MAX(COALESCE(af.size_bytes, 0), 0)";
+/// The triangle count a triangle range reads (see [`ListingFilter::tri_ranges`]): `NULL` stays
+/// `NULL`, so it is in no range.
+const LISTING_TRIS: &str = "(MAX(a.tri_count, 0) & 4294967295)";
+
+/// `AND (expr in any of ranges)`, nothing when there are none.
+fn ranges(sql: &mut String, params: &mut Vec<SqlValue>, expr: &str, ranges: &[(i64, Option<i64>)]) {
+    if ranges.is_empty() {
+        return;
+    }
+    let any: Vec<String> = ranges
+        .iter()
+        .map(|&(lo, hi)| {
+            params.push(lo.into());
+            match hi {
+                Some(hi) => {
+                    params.push(hi.into());
+                    format!("({expr} >= ? AND {expr} < ?)")
+                }
+                None => format!("{expr} >= ?"),
+            }
+        })
+        .collect();
+    sql.push_str(&format!(" AND ({})", any.join(" OR ")));
+}
+
+/// A row count as SQLite takes it.
+fn sql_count(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// The name a Library row is ordered and searched by: its file's stem, lowercased by Unicode's
+/// rules (`str::to_lowercase` — SQLite's `lower()` folds ASCII only), or the whole path lowercased
+/// when it has no stem. Stored as `asset.name_key` (M41) by every writer of a primary file's
+/// path, and by the backfill — this one function, so the stored key and the key Rust would
+/// compute cannot differ.
+pub fn name_key(rel_path: &str) -> String {
+    std::path::Path::new(rel_path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| rel_path.to_string())
+        .to_lowercase()
 }
 
 /// One row a Library query keeps, with what its order and the caller's own filters need.
@@ -71,6 +167,8 @@ pub struct ListingKey {
     pub tri_count: Option<i64>,
     /// Starred and live.
     pub favorite: bool,
+    /// The stored name key (M41); `None` until the backfill reaches the row.
+    pub name_key: Option<String>,
 }
 
 /// Everything the engine draws one library row from — the snapshot's row, read for one asset.
@@ -149,13 +247,10 @@ fn placeholders(n: usize) -> String {
 }
 
 impl Catalog {
-    /// The rows a Library query keeps, unordered: the filter's SQL half (see [`ListingFilter`]).
-    pub fn listing_keys(&self, f: &ListingFilter) -> Result<Vec<ListingKey>> {
-        let mut sql = format!(
-            "SELECT a.id, af.rel_path, af.size_bytes, a.tri_count,
-                    a.favorite = 1 AND a.deleted_at IS NULL
-               FROM {ROWS} WHERE {IN_LIBRARY}"
-        );
+    /// The `WHERE` clause after [`IN_LIBRARY`] that `f` narrows to, and its parameters — one
+    /// definition for the listing, the page and the count.
+    fn listing_where(f: &ListingFilter) -> (String, Vec<SqlValue>) {
+        let mut sql = String::new();
         let mut params: Vec<SqlValue> = Vec::new();
         sql.push_str(if f.trashed {
             " AND a.deleted_at IS NOT NULL"
@@ -219,6 +314,31 @@ impl Catalog {
             ));
             params.extend(f.tag_values.iter().map(|v| SqlValue::from(v.clone())));
         }
+        ranges(&mut sql, &mut params, LISTING_SIZE, &f.size_ranges);
+        ranges(&mut sql, &mut params, LISTING_TRIS, &f.tri_ranges);
+        if let Some(t) = &f.text {
+            // The name half of a search: the stored key holds the stem lowercased as Rust does,
+            // so `instr` on it is `str::contains` on that key (a byte search either way).
+            sql.push_str(" AND (instr(a.name_key, ?) > 0");
+            params.push(SqlValue::from(t.needle.clone()));
+            if !t.hits.is_empty() {
+                sql.push_str(" OR a.id IN (SELECT value FROM json_each(?))");
+                let ids: Vec<String> = t.hits.iter().map(i64::to_string).collect();
+                params.push(SqlValue::from(format!("[{}]", ids.join(","))));
+            }
+            sql.push(')');
+        }
+        (sql, params)
+    }
+
+    /// The rows a Library query keeps, unordered: the filter's SQL half (see [`ListingFilter`]).
+    pub fn listing_keys(&self, f: &ListingFilter) -> Result<Vec<ListingKey>> {
+        let (filter, params) = Self::listing_where(f);
+        let sql = format!(
+            "SELECT a.id, af.rel_path, af.size_bytes, a.tri_count,
+                    a.favorite = 1 AND a.deleted_at IS NULL, a.name_key
+               FROM {ROWS} WHERE {IN_LIBRARY}{filter}"
+        );
         let mut stmt = self
             .conn
             .prepare(&sql)
@@ -231,11 +351,165 @@ impl Catalog {
                     size_bytes: r.get::<_, Option<i64>>(2)?.unwrap_or(0),
                     tri_count: r.get(3)?,
                     favorite: r.get(4)?,
+                    name_key: r.get(5)?,
                 })
             })
             .map_err(|e| CoreError::Catalog(format!("listing query: {e}")))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Catalog(format!("listing row: {e}")))
+    }
+
+    /// One page of the rows `f` keeps, in `sort`'s order after `after`, at most `limit`: each
+    /// row's place `(primary, name key, id)` — a total order, so a keyset page is stable. Reads
+    /// the stored name keys: a caller checks [`Self::name_keys_complete`] first.
+    ///
+    /// Ordered and cut by SQLite. In name order the page is read off `idx_asset_name_key` and
+    /// stops after `limit` rows, whatever the library's size (M41); in the other orders SQLite
+    /// reads the matches once and keeps only the best `limit`.
+    pub fn listing_page(
+        &self,
+        f: &ListingFilter,
+        sort: ListingSort,
+        after: Option<&(i64, String, i64)>,
+        limit: usize,
+    ) -> Result<Vec<(i64, String, i64)>> {
+        let Some((sql, params)) = Self::listing_page_sql(f, sort, after, limit) else {
+            return Ok(Vec::new());
+        };
+        let mut stmt = self
+            .conn
+            .prepare(&sql)
+            .map_err(|e| CoreError::Catalog(format!("listing page prep: {e}")))?;
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .map_err(|e| CoreError::Catalog(format!("listing page query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("listing page row: {e}")))
+    }
+
+    /// [`Self::listing_page`]'s statement and parameters; `None` when the cursor is past every row.
+    pub(crate) fn listing_page_sql(
+        f: &ListingFilter,
+        sort: ListingSort,
+        after: Option<&(i64, String, i64)>,
+        limit: usize,
+    ) -> Option<(String, Vec<SqlValue>)> {
+        let (filter, mut params) = Self::listing_where(f);
+        let primary = sort.sql();
+        let mut sql =
+            format!("SELECT {primary}, a.name_key, a.id FROM {ROWS} WHERE {IN_LIBRARY}{filter}");
+        let constant = matches!(sort, ListingSort::Constant(_));
+        if let Some((p, name, id)) = after {
+            match sort {
+                // Every row shares one primary: a cursor past it ends the walk, one before it
+                // starts it, and one at it leaves the name and the id to compare.
+                ListingSort::Constant(c) if *p > c => return None,
+                ListingSort::Constant(c) if *p < c => {}
+                ListingSort::Constant(_) => {
+                    sql.push_str(" AND (a.name_key, a.id) > (?, ?)");
+                    params.extend([SqlValue::from(name.clone()), SqlValue::from(*id)]);
+                }
+                _ => {
+                    sql.push_str(&format!(" AND ({primary}, a.name_key, a.id) > (?, ?, ?)"));
+                    params.extend([
+                        SqlValue::from(*p),
+                        SqlValue::from(name.clone()),
+                        SqlValue::from(*id),
+                    ]);
+                }
+            }
+        }
+        if constant {
+            sql.push_str(" ORDER BY a.name_key, a.id LIMIT ?");
+        } else {
+            sql.push_str(&format!(" ORDER BY {primary}, a.name_key, a.id LIMIT ?"));
+        }
+        params.push(SqlValue::from(sql_count(limit)));
+        Some((sql, params))
+    }
+
+    /// How many rows `f` keeps — all of them, or with `cap` at most `cap + 1`: the count stops one
+    /// past the cap, so an answer above `cap` means "more than `cap`", and costs no more than
+    /// reading that many rows.
+    pub fn listing_count(&self, f: &ListingFilter, cap: Option<usize>) -> Result<usize> {
+        let (filter, mut params) = Self::listing_where(f);
+        let sql = match cap {
+            None => format!("SELECT COUNT(*) FROM {ROWS} WHERE {IN_LIBRARY}{filter}"),
+            Some(cap) => {
+                params.push(SqlValue::from(sql_count(cap.saturating_add(1))));
+                format!(
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM {ROWS} WHERE {IN_LIBRARY}{filter} LIMIT ?)"
+                )
+            }
+        };
+        self.conn
+            .query_row(&sql, rusqlite::params_from_iter(params), |r| {
+                r.get::<_, i64>(0)
+            })
+            .map(|n| n.max(0) as usize)
+            .map_err(|e| CoreError::Catalog(format!("listing count: {e}")))
+    }
+
+    /// Does every library row carry its stored name key (M41)? Not while the idle lane's backfill
+    /// is still filling a catalog that existed before M41, nor after a writer that does not keep
+    /// the key (a test's raw insert): the reads that order by it take the Rust path until then.
+    /// Answered from `idx_asset_name_key_pending`, which is empty once the keys are in.
+    pub fn name_keys_complete(&self) -> Result<bool> {
+        self.conn
+            .query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM asset a
+                                      JOIN asset_file af ON af.id = a.primary_file_id
+                                     WHERE a.name_key IS NULL)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("name keys complete: {e}")))
+    }
+
+    /// M41's backfill: store the name key of up to `limit` assets that lack one, in one
+    /// transaction, and answer how many were filled. Bounded and resumable — a `NULL` key is the
+    /// bookmark — so the idle lane catches a large catalog up a slice at a time, never at startup.
+    /// The key is [`name_key`], the one Rust definition every writer uses: SQLite's `lower()` is
+    /// ASCII-only.
+    pub fn backfill_name_keys(&mut self, limit: usize) -> Result<usize> {
+        // Read and written under the write lock, so no writer can move a path in between.
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| CoreError::Catalog(format!("name key backfill begin: {e}")))?;
+        let pending: Vec<(i64, String)> = {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT a.id, af.rel_path FROM asset a
+                       JOIN asset_file af ON af.id = a.primary_file_id
+                      WHERE a.name_key IS NULL
+                      LIMIT ?1",
+                )
+                .map_err(|e| CoreError::Catalog(format!("name key backfill prep: {e}")))?;
+            let rows = stmt
+                .query_map(params![sql_count(limit)], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(|e| CoreError::Catalog(format!("name key backfill query: {e}")))?;
+            rows.collect::<std::result::Result<_, _>>()
+                .map_err(|e| CoreError::Catalog(format!("name key backfill row: {e}")))?
+        };
+        if pending.is_empty() {
+            return Ok(0);
+        }
+        {
+            let mut update = tx
+                .prepare("UPDATE asset SET name_key = ?2 WHERE id = ?1")
+                .map_err(|e| CoreError::Catalog(format!("name key backfill update: {e}")))?;
+            for (id, rel_path) in &pending {
+                update
+                    .execute(params![id, name_key(rel_path)])
+                    .map_err(|e| CoreError::Catalog(format!("name key backfill {id}: {e}")))?;
+            }
+        }
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("name key backfill commit: {e}")))?;
+        Ok(pending.len())
     }
 
     /// The library rows of `ids`, in no particular order; an id that is not a library row is

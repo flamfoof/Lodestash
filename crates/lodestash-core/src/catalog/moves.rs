@@ -276,14 +276,13 @@ impl Catalog {
         for &i in &parked {
             let row = &rows[i];
             let file_name = row.path.rsplit('/').next().unwrap_or(&row.path);
+            let parked_at = format!("{SUPERSEDED_DIR}/{}/{file_name}", row.asset_id);
             tx.execute(
                 "UPDATE asset_file SET rel_path = ?2, missing = 1 WHERE id = ?1",
-                params![
-                    row.file_id,
-                    format!("{SUPERSEDED_DIR}/{}/{file_name}", row.asset_id)
-                ],
+                params![row.file_id, parked_at],
             )
             .map_err(|e| CoreError::Catalog(format!("moves supersede: {e}")))?;
+            set_name_key(&tx, row.asset_id, row.file_id, &parked_at)?;
             out.superseded += 1;
         }
         tx.commit()
@@ -357,7 +356,8 @@ fn repoint(tx: &Connection, row: &Row, rec: &CrawlRecord, now: i64) -> Result<()
         params![row.asset_id, rec.name, now],
     )
     .map_err(|e| CoreError::Catalog(format!("moves asset update: {e}")))?;
-    Ok(())
+    // So does the stored name key (M41), which the Library orders by.
+    set_name_key(tx, row.asset_id, row.file_id, &rec.rel_path)
 }
 
 /// Pair rows with places of **one content hash**, one to one, by evidence alone

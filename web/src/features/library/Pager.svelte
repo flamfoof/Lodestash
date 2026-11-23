@@ -13,6 +13,7 @@
   let {
     page,
     pages,
+    more = false,
     perPage,
     busy = false,
     onstep,
@@ -21,6 +22,8 @@
     /** The page shown, from 1. */
     page: number;
     pages: number;
+    /** `pages` is a lower bound (the engine stopped counting the result): drawn `y+`. */
+    more?: boolean;
     perPage: number;
     /** The page asked for is still on its way: both steps wait for it. */
     busy?: boolean;
@@ -54,7 +57,7 @@
 
 <Toolbar label="Pages" edge="top" data-pager>
   <Button size="sm" disabled={busy || page <= 1} title="Previous page" onclick={() => onstep?.(-1)} data-pager-prev>‹ Prev</Button>
-  <Text variant="count" aria-live="polite" data-pager-page>Page {page} / {pages}</Text>
+  <Text variant="count" aria-live="polite" data-pager-page>Page {page} / {pages}{more ? "+" : ""}</Text>
   <Button size="sm" disabled={busy || page >= pages} title="Next page" onclick={() => onstep?.(1)} data-pager-next>Next ›</Button>
   <span class="grow"></span>
   {#if custom}

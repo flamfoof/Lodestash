@@ -41,7 +41,7 @@
     /** Ids of assets a Restore or a Delete is under way for: their buttons wait. */
     busy?: readonly number[];
     /** Present when the Trash is longer than a page. */
-    pager?: { page: number; pages: number; perPage: number; busy: boolean };
+    pager?: { page: number; pages: number; more?: boolean; perPage: number; busy: boolean };
     /** Mark the parts the contract gate measures. */
     anchored?: boolean;
     onrestore?: (asset: AssetSummary) => void;
@@ -103,7 +103,7 @@
     {/if}
   </div>
   {#if pager && pager.pages > 1}
-    <Pager page={pager.page} pages={pager.pages} perPage={pager.perPage} busy={pager.busy} onstep={(dir) => onpage?.(dir)} onperpage={(n) => onperpage?.(n)} />
+    <Pager page={pager.page} pages={pager.pages} more={pager.more} perPage={pager.perPage} busy={pager.busy} onstep={(dir) => onpage?.(dir)} onperpage={(n) => onperpage?.(n)} />
   {/if}
 </section>
 

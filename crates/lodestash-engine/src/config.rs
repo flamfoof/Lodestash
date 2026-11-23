@@ -285,6 +285,18 @@ impl SizeTiers {
         }
     }
 
+    /// The byte sizes [`Self::tier_of`] puts in `tier`, as a range `[lo, hi)` (`hi` `None`: no
+    /// end) — how the Library's SQL compares them (`ListingFilter::size_ranges`).
+    pub fn byte_range(&self, tier: SizeTier) -> (i64, Option<i64>) {
+        let b = |kb: u32| i64::from(kb) * 1024;
+        match tier {
+            SizeTier::S => (0, Some(b(self.m_kb))),
+            SizeTier::M => (b(self.m_kb), Some(b(self.l_kb))),
+            SizeTier::L => (b(self.l_kb), Some(b(self.xl_kb))),
+            SizeTier::Xl => (b(self.xl_kb), None),
+        }
+    }
+
     /// Return a copy with the ascending / min-gap / bounds invariant enforced. Each boundary is
     /// clamped to at least `MIN_GAP_KB` above the previous one (pushing larger boundaries up), and
     /// the cap sits at least `MIN_GAP_KB` above XL — so ranges never overlap and the cap can never
@@ -956,6 +968,36 @@ mod tests {
             "way over cap is still XL"
         );
         assert_eq!(t.tier_of(0), SizeTier::S, "zero bytes is S");
+    }
+
+    /// The SQL byte ranges hold exactly what `tier_of` puts in each tier — at every boundary, a
+    /// byte either side, and the KB rounding `tier_of` does — for the default and an edited set.
+    #[test]
+    fn each_tier_byte_range_holds_what_tier_of_puts_in_it() {
+        let edited = SizeTiers {
+            m_kb: 300,
+            l_kb: 700,
+            xl_kb: 2000,
+            cap_kb: 9000,
+        }
+        .normalized();
+        for t in [SizeTiers::default(), edited] {
+            let mut probes: Vec<u64> = vec![0, 1, 1023, 1024, u64::from(u32::MAX) * 1024];
+            for kb in [t.m_kb, t.l_kb, t.xl_kb] {
+                let b = u64::from(kb) * 1024;
+                probes.extend([b - 1025, b - 1024, b - 1, b, b + 1, b + 1023, b + 1024]);
+            }
+            for bytes in probes {
+                let holding: Vec<SizeTier> = SizeTier::ALL
+                    .into_iter()
+                    .filter(|&tier| {
+                        let (lo, hi) = t.byte_range(tier);
+                        bytes as i64 >= lo && hi.is_none_or(|hi| (bytes as i64) < hi)
+                    })
+                    .collect();
+                assert_eq!(holding, [t.tier_of(bytes)], "{bytes} bytes under {t:?}");
+            }
+        }
     }
 
     #[test]

@@ -115,13 +115,12 @@ confirm its claim against the code (CLAUDE.md rule 9).
   block (branch `v2/p8-bones-colorspace`,
   [its plan](superpowers/plans/2026-11-22-v2-p8-bones-colorspace.md)); a catalog measured before M39 catches up
   in the idle lane, models and pictures only; an extracted or in-pack picture's colour space is
-  its pack entry's (M40, above). Packages'
-
-  figures are keyed by pack id (same merge). The read
+  its pack entry's (M40, above). Packages' figures are keyed by pack id (same merge). The read
   model is SQL and the snapshot is gone (merged into `rewrite/v2` at 8b2833f); its plan's
-  step 8 — a stored name key (a migration after M39) — is not built, and a page costs its size only if its total
-  may be approximate ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md),
-  *As built, steps 5–8*).
+  step 8 is built on branch `v2/p8-read-model-3`: the name key stored (M41, backfilled by the
+  writer in quiet seconds), a Library page ordered and cut in SQL — about its own size at 100k
+  assets — and its total a lower bound past 10,000 (`total_is_lower_bound`;
+  [read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md), *As built, step 8*).
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are not
   built (spec §10.4 *As built*).
 - **Out of scope for v2** (spec §14): the Unity UPM plugin, Godot and Unreal.
@@ -140,7 +139,8 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 - **Approximate totals are fine.** A Library page past some size may answer an approximate total
   ("1–100 of 100,000+"), so read-model step 8 (a stored name key) can make a page cost its own
-  size ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md)).
+  size ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md)). *Built
+  2026-11-23:* past 10,000 matches a page's total is a lower bound, drawn `10000+`.
 - **MCP over HTTP stays on this machine (loopback only) for now.** Listening on a LAN — for a home
   lab or a local server — may become an option later; it would need TLS and stronger auth and is
   a future decision, not a flag.

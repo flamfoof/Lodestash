@@ -39,6 +39,9 @@ interface Options {
   filters?: LibraryFilters;
   constraints?: Constraints;
   total?: number;
+  count?: number;
+  countAtLeast?: boolean;
+  pager?: { page: number; pages: number; more?: boolean; perPage: number } | null;
 }
 
 function render(options: Options = {}) {
@@ -55,6 +58,9 @@ function render(options: Options = {}) {
     props: {
       assets: options.assets ?? ASSETS,
       total: options.total ?? ASSETS.length,
+      ...(options.count === undefined ? {} : { count: options.count }),
+      countAtLeast: options.countAtLeast ?? false,
+      pager: options.pager ?? null,
       unidentified: options.unidentified ?? 5,
       nudgeDismissed: options.nudgeDismissed ?? false,
       view: options.view ?? DEFAULT_VIEW,
@@ -107,6 +113,20 @@ describe("LibraryScreen — composition", () => {
     expect(document.querySelector('[role="status"]')?.textContent).toMatch(/5\s+assets are Unidentified/);
     expect(document.querySelector('[role="toolbar"]')?.textContent).toContain("19 assets · all libraries");
     expect(document.querySelectorAll('[role="gridcell"]').length).toBe(19);
+  });
+
+  it("says a total the engine stopped counting is a lower bound — in the label, the bar and the pager", () => {
+    render({
+      count: 10_000,
+      countAtLeast: true,
+      total: 100_000,
+      constraints: { query: "rock" },
+      pager: { page: 1, pages: 100, more: true, perPage: 100 },
+    });
+    expect(document.querySelector('[role="toolbar"]')?.textContent).toContain("10000+ assets · all libraries");
+    expect(document.querySelector("[data-active-filters]")?.textContent).toContain("10000+ of 100000 shown");
+    expect(document.querySelector("[data-pager-page]")?.textContent).toBe("Page 1 / 100+");
+    expect(document.querySelector<HTMLButtonElement>("[data-pager-next]")?.disabled).toBe(false);
   });
 
   it("drops the nudge when nothing is unidentified, or when it was dismissed", () => {

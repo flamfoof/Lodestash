@@ -202,6 +202,15 @@ reads! {
 
     // The Library's reads as SQL (`listing.rs`, v2 P8): what replaces the snapshot.
     fn listing_keys(&self, filter: &ListingFilter) -> Result<Vec<ListingKey>>;
+    fn listing_page(
+        &self,
+        filter: &ListingFilter,
+        sort: ListingSort,
+        after: Option<&(i64, String, i64)>,
+        limit: usize,
+    ) -> Result<Vec<(i64, String, i64)>>;
+    fn listing_count(&self, filter: &ListingFilter, cap: Option<usize>) -> Result<usize>;
+    fn name_keys_complete(&self) -> Result<bool>;
     fn library_rows(&self, ids: &[i64]) -> Result<Vec<LibraryRowFacts>>;
     fn library_tallies(&self) -> Result<Vec<LibraryTally>>;
     fn library_duplicate_members(&self) -> Result<Vec<(String, i64)>>;

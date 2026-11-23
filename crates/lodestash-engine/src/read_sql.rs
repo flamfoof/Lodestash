@@ -14,7 +14,9 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use lodestash_core::catalog::{CatalogReader, LibraryRowFacts, ListingFilter};
+use lodestash_core::catalog::{
+    name_key, CatalogReader, LibraryRowFacts, ListingFilter, ListingSort, TextMatch,
+};
 use lodestash_core::error::CoreError;
 use lodestash_core::types::{AssetStatus, MediaType};
 
@@ -106,7 +108,15 @@ pub struct LibraryQuery {
     /// Start after this place (the previous page's last).
     pub after: Option<SortPosition>,
     pub limit: usize,
+    /// Count every match, however many. Otherwise the total is exact up to [`TOTAL_CAP`] and a
+    /// lower bound past it ([`IdPage::total_is_lower_bound`]).
+    pub exact_total: bool,
 }
+
+/// How many matches a page counts before its total becomes a lower bound (owner decision
+/// 2026-11-23: "1–100 of 10,000+" is fine). Counting stops one past it, so a page's total costs at
+/// most this many rows read, whatever the library's size — about 2 ms at 100k assets.
+pub const TOTAL_CAP: usize = 10_000;
 
 /// What a [`LibraryQuery`] is scoped to beyond its facets. Each narrows to live assets.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -194,8 +204,8 @@ pub struct TypeStat {
 
 // ── Rows and order ─────────────────────────────────────────────────────────────────────────────
 
-/// The name a card shows for a file — its stem — and, lowercased, the key name order and the
-/// substring search use. One function for both read paths.
+/// The name a card shows for a file — its stem. Lowercased it is the key name order and the
+/// substring search use, [`lodestash_core::catalog::name_key`], which the catalog stores (M41).
 pub fn grid_name(rel_path: &str) -> String {
     Path::new(rel_path)
         .file_stem()
@@ -269,10 +279,12 @@ pub fn sort_position(
 }
 
 /// A page of a query's ids, before anything is drawn for them.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct IdPage {
     pub ids: Vec<i64>,
     pub total: usize,
+    /// `total` is [`TOTAL_CAP`] and there are more matches than that.
+    pub total_is_lower_bound: bool,
     /// The last id's place, when more follow.
     pub next: Option<SortPosition>,
 }
@@ -304,50 +316,75 @@ pub fn keyset_page(
     IdPage {
         ids: matched.into_iter().map(|(_, id)| id).collect(),
         total,
+        total_is_lower_bound: false,
         next,
     }
 }
 
 /// Which stored codes parse into one of `wanted` — so SQL compares the codes the catalog really
 /// holds, and an unknown code is treated as the snapshot treats it. `None` when nothing is wanted
-/// (no constraint); `Some(empty)` when nothing stored can match.
+/// (no constraint); `Some(empty)` when nothing stored can match. The stored codes are read only
+/// when something is wanted (the statuses are a scan of every asset).
 fn codes_matching<T: PartialEq>(
-    stored: Vec<String>,
+    stored: impl FnOnce() -> Result<Vec<String>, CoreError>,
     wanted: &[T],
     parse: impl Fn(&str) -> Option<T>,
-) -> Option<Vec<String>> {
-    (!wanted.is_empty()).then(|| {
-        stored
+) -> Result<Option<Vec<String>>, CoreError> {
+    if wanted.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(
+        stored()?
             .into_iter()
             .filter(|c| parse(c).is_some_and(|v| wanted.contains(&v)))
-            .collect()
-    })
+            .collect(),
+    ))
 }
 
 /// [`LibraryQuery`] answered from the catalog.
+///
+/// In SQL, once every library row carries its stored name key (M41): the filters, the order and
+/// the page cut, so a page in name order reads about its own rows, and a total that stops
+/// counting at [`TOTAL_CAP`] unless the query asks for an exact one. A search ranks its hits in
+/// Rust (the full-text ranks are Rust's) over the rows SQL kept, and counts them all. While the
+/// idle lane is still backfilling the keys, [`query_in_rust`] answers — the step-1 path, which
+/// the SQL path was proven against, page for page.
 pub fn query(
     cat: &CatalogReader,
     q: &LibraryQuery,
     tiers: &SizeTiers,
 ) -> Result<IdPage, CoreError> {
-    let empty = IdPage {
-        ids: Vec::new(),
-        total: 0,
-        next: None,
+    let Some(filter) = listing_filter(cat, q)? else {
+        return Ok(IdPage::default());
     };
-    let media_types = codes_matching(cat.media_type_codes()?, &q.media_types, |c| {
-        MediaType::from_code(c)
-    });
+    if !cat.name_keys_complete()? {
+        return query_in_rust(cat, q, tiers, filter);
+    }
+    query_in_sql(cat, q, tiers, filter, TOTAL_CAP)
+}
+
+/// The SQL half of `q` that both paths share — `None` when no stored code can match it.
+pub(crate) fn listing_filter(
+    cat: &CatalogReader,
+    q: &LibraryQuery,
+) -> Result<Option<ListingFilter>, CoreError> {
+    let media_types = codes_matching(
+        || cat.media_type_codes(),
+        &q.media_types,
+        MediaType::from_code,
+    )?;
     // An unknown status reads as the earliest state, as the snapshot hydrates it.
-    let statuses = codes_matching(cat.status_codes()?, &q.statuses, |c| {
-        Some(AssetStatus::from_code(c).unwrap_or(AssetStatus::Discovered))
-    });
+    let statuses = codes_matching(
+        || cat.status_codes(),
+        &q.statuses,
+        |c| Some(AssetStatus::from_code(c).unwrap_or(AssetStatus::Discovered)),
+    )?;
     if media_types.as_ref().is_some_and(Vec::is_empty)
         || statuses.as_ref().is_some_and(Vec::is_empty)
     {
-        return Ok(empty);
+        return Ok(None);
     }
-    let filter = ListingFilter {
+    Ok(Some(ListingFilter {
         trashed: q.trashed_only,
         media_types: media_types.unwrap_or_default(),
         statuses: statuses.unwrap_or_default(),
@@ -357,7 +394,100 @@ pub fn query(
         failed_only: q.scope.failed,
         favorites_only: q.favorites_only || q.filter.favorites_only,
         tag_values: q.filter.traits.iter().cloned().collect(),
+        ..Default::default()
+    }))
+}
+
+/// `q` with the order, the triangle buckets, the size tiers and the name search in SQL over the
+/// stored name keys (see [`query`]). Without a search, the total stops counting past `cap` unless
+/// the query asks for an exact one.
+pub(crate) fn query_in_sql(
+    cat: &CatalogReader,
+    q: &LibraryQuery,
+    tiers: &SizeTiers,
+    mut filter: ListingFilter,
+    cap: usize,
+) -> Result<IdPage, CoreError> {
+    // The facets no caller sets today, as `ContentFilter::passes` reads them for a row with no
+    // rating and no links: a minimum rating or a link constraint keeps nothing.
+    if q.filter.min_rating.is_some_and(|m| m > 0) || q.filter.link.is_some() {
+        return Ok(IdPage::default());
+    }
+    filter.size_ranges = q
+        .filter
+        .sizes
+        .iter()
+        .map(|&t| tiers.byte_range(t))
+        .collect();
+    filter.tri_ranges = q.filter.tri_buckets.iter().map(|b| b.range()).collect();
+    let limit = q.limit.max(1);
+    let needle = q.text.trim().to_lowercase();
+    if !needle.is_empty() {
+        // A search: SQL keeps the rows whose name holds the text or that the full-text search
+        // hit; their order is by rank, which is Rust's.
+        let ranks = ranks_for(cat, &needle, q.ai);
+        filter.text = Some(TextMatch {
+            needle,
+            hits: ranks
+                .as_ref()
+                .map(|m| m.keys().copied().collect())
+                .unwrap_or_default(),
+        });
+        let matched: Vec<(SortPosition, i64)> = cat
+            .listing_keys(&filter)?
+            .into_iter()
+            .map(|k| {
+                let key = k.name_key.unwrap_or_default();
+                let at = sort_position(
+                    q.sort,
+                    ranks.as_ref(),
+                    k.asset_id,
+                    key,
+                    k.size_bytes,
+                    k.tri_count,
+                );
+                (at, k.asset_id)
+            })
+            .collect();
+        return Ok(keyset_page(matched, q.after.as_ref(), limit));
+    }
+    let sort = match q.sort {
+        // With no text every row ranks last: name order.
+        LibrarySort::Default => ListingSort::Constant(i64::MAX),
+        LibrarySort::Name => ListingSort::Constant(0),
+        LibrarySort::SizeDesc => ListingSort::SizeDesc,
+        LibrarySort::SizeAsc => ListingSort::SizeAsc,
+        LibrarySort::Tris => ListingSort::TrisDesc,
     };
+    // One row past the page says whether another follows.
+    let mut rows = cat.listing_page(&filter, sort, q.after.as_ref(), limit + 1)?;
+    let more = rows.len() > limit;
+    rows.truncate(limit);
+    let next = more.then(|| rows.last().cloned()).flatten();
+    let (total, total_is_lower_bound) = if q.exact_total {
+        (cat.listing_count(&filter, None)?, false)
+    } else {
+        let n = cat.listing_count(&filter, Some(cap))?;
+        (n.min(cap), n > cap)
+    };
+    Ok(IdPage {
+        ids: rows.into_iter().map(|(_, _, id)| id).collect(),
+        total,
+        total_is_lower_bound,
+        next,
+    })
+}
+
+/// `q` with the order, the triangle buckets and the size tiers in Rust over every row the SQL
+/// filter keeps, each row's name key computed from its path: the read model's path before M41,
+/// and its answer while the keys are being backfilled. The SQL path is held to it, query for
+/// query (`tests_read_sql`).
+pub fn query_in_rust(
+    cat: &CatalogReader,
+    q: &LibraryQuery,
+    tiers: &SizeTiers,
+    filter: ListingFilter,
+) -> Result<IdPage, CoreError> {
     let keys = cat.listing_keys(&filter)?;
     // The filter's Rust half: triangle buckets, size tiers (and the facets no caller sets today,
     // which the snapshot evaluated the same way). Traits were SQL's.
@@ -379,7 +509,7 @@ pub fn query(
             )
         })
         .filter_map(|k| {
-            let search_key = grid_name(&k.rel_path).to_lowercase();
+            let search_key = name_key(&k.rel_path);
             let hit = needle.is_empty()
                 || ranks.as_ref().is_some_and(|m| m.contains_key(&k.asset_id))
                 || search_key.contains(&needle);
@@ -742,7 +872,7 @@ pub fn near_groups(cat: &CatalogReader) -> Result<Vec<DupGroup>, CoreError> {
     let mut rows: Vec<((String, i64), [u8; 8])> = cat
         .library_perceptual_rows()?
         .into_iter()
-        .map(|(id, rel, h)| ((grid_name(&rel).to_lowercase(), id), h))
+        .map(|(id, rel, h)| ((name_key(&rel), id), h))
         .collect();
     rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     rows.truncate(NEAR_CAP);
@@ -1016,7 +1146,7 @@ pub fn overview(cat: &CatalogReader) -> Result<Overview, CoreError> {
             })?;
             let least = keys
                 .iter()
-                .map(|k| (grid_name(&k.rel_path).to_lowercase(), k.asset_id))
+                .map(|k| (name_key(&k.rel_path), k.asset_id))
                 .min();
             if let Some(k) = least {
                 if first.as_ref().is_none_or(|(f, _)| &k < f) {

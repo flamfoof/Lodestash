@@ -151,6 +151,17 @@ impl TriBucket {
         }
     }
 
+    /// The counts [`Self::of`] puts in this bucket, as a range `[lo, hi)` (`hi` `None`: no end) —
+    /// how the Library's SQL compares them (`ListingFilter::tri_ranges`).
+    pub fn range(self) -> (i64, Option<i64>) {
+        match self {
+            TriBucket::Le1k => (0, Some(1001)),
+            TriBucket::K1to3 => (1001, Some(3001)),
+            TriBucket::K3to6 => (3001, Some(6001)),
+            TriBucket::Ge6k => (6001, None),
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             TriBucket::Le1k => "\u{2264} 1k",
@@ -294,6 +305,26 @@ impl StatusFilter {
 #[cfg(test)]
 mod facet_tests {
     use super::*;
+
+    /// The SQL ranges hold exactly what `of` buckets: every boundary and its neighbours, both
+    /// ends of `u32`.
+    #[test]
+    fn each_triangle_bucket_range_holds_what_of_puts_in_it() {
+        let mut probes: Vec<u32> = vec![0, 1, u32::MAX - 1, u32::MAX];
+        for edge in [1000u32, 1001, 3000, 3001, 6000, 6001] {
+            probes.extend([edge - 1, edge, edge + 1]);
+        }
+        for n in probes {
+            let holding: Vec<TriBucket> = TriBucket::ALL
+                .into_iter()
+                .filter(|b| {
+                    let (lo, hi) = b.range();
+                    i64::from(n) >= lo && hi.is_none_or(|hi| i64::from(n) < hi)
+                })
+                .collect();
+            assert_eq!(holding, [TriBucket::of(n)], "{n} triangles");
+        }
+    }
 
     /// Every `media_type` reaches a tab. A type that falls through every arm is invisible in the
     /// grid unless the user is on All — which reads as a missing asset, not a missing tab.

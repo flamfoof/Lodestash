@@ -1592,6 +1592,14 @@ fn writer_main(
                 // viewer; housekeeping does not get half the machine. Op latency is unaffected:
                 // a skipped tick still waits on the channel, so a user write is picked up the
                 // moment it arrives (the point of 147d4b5).
+                //
+                // First M41's catch-up — a schema step's, not the backlog lane's, so it runs
+                // under the e2e escape hatch too: one bounded slice of name keys per quiet second
+                // until none is missing (then one empty index probe). It changes no answer (the
+                // reads take the Rust path until the keys are in), so it moves no generation.
+                if !inbox.waiting() {
+                    backfill_name_keys(&mut catalog);
+                }
                 if !drain_enabled {
                     continue;
                 }
@@ -1635,6 +1643,21 @@ fn writer_main(
         }
     }
     tracing::debug!("writer: stopped, thread exiting");
+}
+
+/// How many assets one quiet second's backfill keys (M41). Measured at 100k assets: a slice of
+/// 5,000 is ~30 ms of the writer, so the 100k catch up in twenty quiet seconds and a write never
+/// waits behind one long.
+const NAME_KEY_SLICE: usize = 5_000;
+
+/// One slice of M41's name-key backfill ([`Catalog::backfill_name_keys`]). A failure is logged
+/// and tried again next second: until the keys are in, the Library reads take the Rust path.
+pub(crate) fn backfill_name_keys(catalog: &mut Catalog) {
+    match catalog.backfill_name_keys(NAME_KEY_SLICE) {
+        Ok(0) => {}
+        Ok(n) => tracing::debug!(n, "stored the name keys of a slice of assets (M41)"),
+        Err(e) => tracing::warn!(%e, "the name-key backfill failed; it is tried again"),
+    }
 }
 
 /// (Re)build the notify watch over the catalog's watched source roots (DATA-MODEL §6). `None`

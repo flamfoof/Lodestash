@@ -328,8 +328,14 @@ the person's Pause before each asset.
   library's rows; every screen's read — the Library's pages and counts, the byte routes, asset
   detail, the tray, Delete's targets, collections, Packages, Duplicates, Stats, the tag graph,
   the libraries, storage, a rescan's known sizes — is queries over it, with the parts SQLite has
-  no function for (the name key, the size and triangle buckets, the order, the duplicate groups'
-  union-find, a pack's folder tree) computed in Rust over narrow rows. One read transaction per
+  no function for (the duplicate groups' union-find, a pack's folder tree, a search's full-text
+  ranks) computed in Rust over narrow rows. The Library's page is SQL end to end: the name key it
+  orders and searches by — a stem lowercased by Unicode's rules, which SQLite's `lower()` is not —
+  is computed in Rust but stored (`asset.name_key`, M41) by every writer of a path, so the
+  filters, the size and triangle buckets, the order and the page cut are SQL and a page in name
+  order is read off an index (~0.1 ms at 100k assets); its total is exact up to 10,000 and a
+  lower bound past it (`total_is_lower_bound`). A catalog from before M41 is backfilled by the
+  writer in quiet seconds, and is ordered in Rust until it is. One read transaction per
   answer, nothing cached: a write costs the next read nothing, and no read waits for another.
   A read that cannot be answered is an error, never an empty library. Every successful answer
   carries the generation it reflects (`X-Lodestash-Gen`, taken before the read). The snapshot
