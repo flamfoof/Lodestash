@@ -202,7 +202,7 @@ pip install -U "huggingface_hub[cli]"      # the `huggingface-cli download` tool
 # Ollama (only needed for optional vision-LLM captions): install from https://ollama.com/download
 
 > Last reviewed: 2026-08-11 (check-docs verified every citation resolves)
-# ONNX Runtime is bundled in the app (Rust `ort`); GPU acceleration (CUDA / DirectML) is auto-selected.
+# ONNX Runtime: Settings downloads Microsoft's pinned NuGet package (ADR-0030); GPU acceleration (CUDA / DirectML) is auto-selected.
 
 > Last reviewed: 2026-08-11 (check-docs verified every citation resolves)
 ```

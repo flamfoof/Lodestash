@@ -154,7 +154,7 @@ confirm its claim against the code (CLAUDE.md rule 9).
   empty Tags result offers "✦ Ask AI for »query«" as its main action, and switching modes keeps
   each mode's results. [ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md)
   supersedes ADR-0007.
-- **The ONNX Runtime comes from NuGet** — Microsoft's `Microsoft.ML.OnnxRuntime` 1.22.x package
+- **The ONNX Runtime comes from NuGet** ([ADR-0030](decisions/ADR-0030-the-onnx-runtime-comes-from-nuget.md)) — Microsoft's `Microsoft.ML.OnnxRuntime` 1.22.x package
   from `api.nuget.org`, pinned by the registry's SHA-512 and each DLL's own digest, then
   extracted by the existing verify-and-install path (P8 plan, Task 4). Cost accepted: a ~121 MB
   download for a ~12 MB DLL. *Built 2026-11-23* (1.22.1, win-x64; other platforms stay manual —
