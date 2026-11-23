@@ -147,5 +147,30 @@ const EFFECT_WORDS: Record<AgentTool["effect"], string> = {
 /** An ALLOWED ACTIONS row's line: the tool's own description, then what it does to the library. */
 export const agentToolLine = (tool: Pick<AgentTool, "summary" | "effect">): string => `${tool.summary} · ${EFFECT_WORDS[tool.effect]}`;
 
+/** `mcp_vocabulary_policy` (ENGINE-API §8.5): how an agent's tag terms are admitted. */
+export type VocabularyPolicy = "open" | "controlled" | "extend_with_approval";
+
+export const VOCABULARY_POLICIES: { value: VocabularyPolicy; label: string }[] = [
+  { value: "open", label: "Open" },
+  { value: "controlled", label: "Controlled" },
+  { value: "extend_with_approval", label: "Extend with approval" },
+];
+
+/** What each policy admits, in the card's words. */
+export function vocabularyLine(policy: VocabularyPolicy): string {
+  switch (policy) {
+    case "open":
+      return "An agent may tag with any term the schema allows — what every agent could do before this setting existed.";
+    case "controlled":
+      return "An agent may tag only with your traits for the asset's kind, and cannot propose new ones.";
+    case "extend_with_approval":
+      return "An agent tags with your traits for the asset's kind, and may propose a missing one — added only when you approve it.";
+  }
+}
+
+/** The stored word as a policy; a word this UI does not know is the closed one, as the engine reads it. */
+export const vocabularyPolicy = (stored: string | null | undefined): VocabularyPolicy | null =>
+  stored == null ? null : stored === "open" || stored === "extend_with_approval" ? stored : "controlled";
+
 /** "· 25 of 27 on" — beside ALLOWED ACTIONS. */
 export const agentToolsCount = (tools: Pick<AgentTool, "enabled">[]): string => `· ${tools.filter((t) => t.enabled).length} of ${tools.length} on`;

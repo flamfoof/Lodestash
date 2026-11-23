@@ -2929,7 +2929,7 @@ export interface Operations {
   suggest_tags: { input: AssetArgs; output: unknown };
   /** List the tag vocabulary with asset counts, most-used first. */
   list_tags: { input: TagsArgs; output: TagList };
-  /** Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. */
+  /** Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. Held to the vocabulary policy (get_vocabulary): unless it is 'open', the term must be a trait that applies to the asset, or the answer is vocabulary_term_unknown. */
   add_tag: { input: AddTagArgs; output: unknown };
   /** Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Each term must be admissible under the vocabulary policy (get_vocabulary); carrying its revision is recommended, so a vocabulary that changed meanwhile refuses the write instead of judging it by rules you did not read. Never confirms an asset. */
   write_tags: { input: TagBatchRequest; output: unknown };

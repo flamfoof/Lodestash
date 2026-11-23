@@ -139,4 +139,26 @@ describe("Settings", () => {
     press(screen(), "Relink…");
     expect(h.onrelink).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
   });
+
+  it("Approve ignores a click in the first second after the window gains focus or becomes visible", () => {
+    vi.useFakeTimers();
+    try {
+      const h = render();
+      const requests = screen().querySelector<HTMLElement>('[data-settings="requests"]')!;
+      window.dispatchEvent(new Event("focus"));
+      press(requests, "Approve");
+      expect(h.onapprove).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      press(requests, "Approve");
+      expect(h.onapprove).toHaveBeenCalledTimes(1);
+      document.dispatchEvent(new Event("visibilitychange"));
+      press(requests, "Approve");
+      expect(h.onapprove).toHaveBeenCalledTimes(1);
+      // Deny is never held back: saying no cannot be stolen into anything.
+      press(requests, "Deny");
+      expect(h.ondeny).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

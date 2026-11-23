@@ -177,6 +177,57 @@ async fn the_test_engine_never_reaches_the_real_recycle_bin() {
     );
 }
 
+/// The vocabulary policy is the person's Settings field (ENGINE-API §2, §8.5): a new config reads
+/// `extend_with_approval`; the person sets another of the three; a word that is not one is `400`
+/// and changes nothing; a write that leaves it out keeps it; and an agent's bearer cannot set it.
+#[tokio::test]
+async fn the_vocabulary_policy_is_the_persons_setting() {
+    let l = Lib::new().await;
+    let (s, settings) = l.get("/v1/settings").await;
+    assert_eq!(s, StatusCode::OK, "{settings}");
+    assert_eq!(settings["mcp_vocabulary_policy"], "extend_with_approval");
+
+    let mut change = settings.clone();
+    change["mcp_vocabulary_policy"] = json!("controlled");
+    let (s, stored) = l.put("/v1/settings", change).await;
+    assert_eq!(s, StatusCode::OK, "{stored}");
+    assert_eq!(stored["mcp_vocabulary_policy"], "controlled");
+
+    let mut bad = settings.clone();
+    bad["mcp_vocabulary_policy"] = json!("loose");
+    let (s, e) = l.put("/v1/settings", bad).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert_eq!(e["error"]["code"], "invalid_argument", "{e}");
+
+    let mut without = settings.clone();
+    without
+        .as_object_mut()
+        .unwrap()
+        .remove("mcp_vocabulary_policy");
+    let (s, stored) = l.put("/v1/settings", without).await;
+    assert_eq!(s, StatusCode::OK, "{stored}");
+    assert_eq!(
+        stored["mcp_vocabulary_policy"], "controlled",
+        "absent keeps it"
+    );
+
+    let mut agent = settings;
+    agent["mcp_vocabulary_policy"] = json!("open");
+    let bearer = axum::http::Request::put("/v1/settings")
+        .header(axum::http::header::HOST, common::HOST)
+        .header(axum::http::header::CONTENT_TYPE, "application/json")
+        .header(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {}", l.f.token()),
+        )
+        .body(axum::body::Body::from(agent.to_string()))
+        .unwrap();
+    let (s, _) = send(l.f.app(), bearer).await;
+    assert!(s.is_client_error(), "a bearer set the policy: {s}");
+    let (_, again) = l.get("/v1/settings").await;
+    assert_eq!(again["mcp_vocabulary_policy"], "controlled");
+}
+
 /// The five sort keys are total orders over the snapshot; filters narrow; counts agree.
 #[tokio::test]
 async fn query_sorts_filters_and_counts() {
@@ -517,6 +568,7 @@ async fn each_write_reads_back() {
 #[tokio::test]
 async fn undo_by_op_id_reverts_that_op_not_a_newer_agent_op() {
     let l = Lib::new().await;
+    l.f.open_vocabulary();
     let acorn = l.id("acorn.png");
     let (_, w) = l
         .post(

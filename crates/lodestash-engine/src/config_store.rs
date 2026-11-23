@@ -139,8 +139,12 @@ pub struct ConfigStore {
 impl ConfigStore {
     /// Open the config at `path`. Never fails: a missing file is the defaults; a file that does not
     /// parse is quarantined and reported ([`Self::recovered`]); a file that cannot be read leaves
-    /// the store blocked ([`Self::unreadable`]). Nothing is written until the first
-    /// [`Self::update`].
+    /// the store blocked ([`Self::unreadable`]).
+    ///
+    /// A missing file is the one thing written here: the defaults, at once, so what a new config
+    /// decided — `mcp_vocabulary_policy: extend_with_approval`, where a config that predates the
+    /// setting reads as `open` (ADR-0033) — is on disk before anything could read the file as
+    /// older than it is. A file that is there is never written until the first [`Self::update`].
     pub fn open(path: impl Into<PathBuf>, keychain: bool) -> Self {
         let secrets = keychain.then(|| Box::new(OsCredential::API_KEY) as Box<dyn SecretStore>);
         Self::open_with(path.into(), secrets, None)
@@ -172,6 +176,17 @@ impl ConfigStore {
         };
         let (config, recovered, blocked) = match loaded {
             Loaded::Config(config) => (*config, None, None),
+            Loaded::Missing => {
+                let config = AppConfig::default();
+                if read_only.is_none() {
+                    // The key never goes in the file; a stored one is still found below.
+                    if let Err(e) = write_config(&path, &config, false) {
+                        // Still decided the same way next time: a missing file is a new config.
+                        tracing::warn!(%e, "a new config could not be written yet");
+                    }
+                }
+                (config, None, None)
+            }
             Loaded::Quarantined(to) => (AppConfig::default(), Some(to), None),
             Loaded::Blocked(reason) => (fallback(), None, Some(reason)),
         };
@@ -298,6 +313,7 @@ impl ConfigStore {
                 return ConfigError::Unreadable { path, reason };
             }
             Loaded::Config(config) => (*config, None),
+            Loaded::Missing => (AppConfig::default(), None),
             Loaded::Quarantined(to) => (AppConfig::default(), Some(to)),
         };
         let (config, key_in_keychain) = match &self.secrets {
@@ -488,8 +504,10 @@ impl Drop for Turn<'_> {
 
 /// What reading the config file came to.
 enum Loaded {
-    /// The file's config — or the defaults, when there is no file.
+    /// The file's config.
     Config(Box<AppConfig>),
+    /// There is no file: a new config.
+    Missing,
     /// The file did not parse and was moved aside, to here. The store runs on defaults.
     Quarantined(PathBuf),
     /// The file is there and was not loaded: it could not be read, or it does not parse and could
@@ -503,7 +521,7 @@ enum Loaded {
 fn load(path: &Path, move_aside: bool) -> Loaded {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Loaded::Config(Box::default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Loaded::Missing,
         Err(e) => {
             tracing::error!(%e, path = %path.display(), "config unreadable; it is left as it is");
             return Loaded::Blocked(format!("it could not be read: {e}"));
@@ -1439,6 +1457,88 @@ mod tests {
         assert!(store.recovered().is_none());
         assert_eq!(std::fs::read(&path).unwrap(), b"{ not json", "it was moved");
         assert_eq!(corrupt_copies(dir.path()), Vec::<String>::new());
+    }
+
+    /// The vocabulary policy is decided once (ENGINE-API §8.5): a config written before the setting
+    /// existed loads as `open` — an upgrade changes nothing an agent could do — and the first save
+    /// writes that answer down, so it is never decided again.
+    #[test]
+    fn a_config_that_predates_the_vocabulary_policy_keeps_the_open_policy() {
+        use lodestash_core::catalog::VocabularyPolicy;
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("config.json");
+        // A whole config as a build before the setting wrote it: every field but this one.
+        let mut older = serde_json::to_value(AppConfig::default()).unwrap();
+        older
+            .as_object_mut()
+            .unwrap()
+            .remove("mcp_vocabulary_policy");
+        let older = serde_json::to_vec_pretty(&older).unwrap();
+        std::fs::write(&path, &older).unwrap();
+
+        let store = ConfigStore::open(&path, false);
+        assert!(store.recovered().is_none(), "the older file parses");
+        assert_eq!(
+            store.read(|c| c.vocabulary_policy()),
+            VocabularyPolicy::Open
+        );
+        assert_eq!(
+            store.settings().agents.mcp_vocabulary_policy.as_deref(),
+            Some("open")
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            older,
+            "loading it rewrote it"
+        );
+        store.update(|c| c.volume = 0.5).expect("an unrelated save");
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            saved["mcp_vocabulary_policy"], "open",
+            "the answer is written down"
+        );
+        let again = ConfigStore::open(&path, false);
+        assert_eq!(
+            again.read(|c| c.vocabulary_policy()),
+            VocabularyPolicy::Open
+        );
+    }
+
+    /// A brand-new config is `extend_with_approval`, and is written at once with that answer: a
+    /// fresh install that never saved a setting would otherwise read as a config that predates
+    /// the policy on its next start.
+    #[test]
+    fn a_new_config_is_written_with_extend_with_approval_and_keeps_it() {
+        use lodestash_core::catalog::VocabularyPolicy;
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("config").join("config.json");
+
+        let store = ConfigStore::open(&path, false);
+        assert_eq!(
+            store.read(|c| c.vocabulary_policy()),
+            VocabularyPolicy::ExtendWithApproval
+        );
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("written at first open")).unwrap();
+        assert_eq!(written["mcp_vocabulary_policy"], "extend_with_approval");
+        drop(store);
+        for _ in 0..3 {
+            let again = ConfigStore::open(&path, false);
+            assert_eq!(
+                again.read(|c| c.vocabulary_policy()),
+                VocabularyPolicy::ExtendWithApproval
+            );
+        }
+
+        // A read-only store (a second instance) decides nothing and writes nothing.
+        let other = dir.path().join("other").join("config.json");
+        let ro = ConfigStore::open_read_only(&other, false, "another Lodestash has the catalog");
+        assert_eq!(
+            ro.read(|c| c.vocabulary_policy()),
+            VocabularyPolicy::ExtendWithApproval
+        );
+        assert!(!other.exists(), "a read-only store wrote the file");
     }
 
     /// The config can hold the API key in plain text wherever no credential store is wired, so

@@ -37,6 +37,9 @@ desktop.ini
 # Claudenator isolate worktrees (ephemeral, agent-owned)
 .claudenator-wt-*/
 
+# Claude Code agent worktrees (nested git checkouts; committing one would embed a repo)
+.claude/worktrees/
+
 # Node deps: the UI has its own rule, but tooling run from the repo root (reasonix, MCP
 # helpers) installs here too — without a root rule a single `git add .` stages tens of
 # thousands of dependency files onto main.

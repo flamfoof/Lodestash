@@ -7,7 +7,10 @@
 //!   Nothing else is ever written to stdout; logs go to stderr.
 //! - **`--background`** is `--serve` without the line: what `lodestash-mcp` launches when no app
 //!   answers. It has no stdin to watch (the launch is detached), so it ends on Ctrl-C or after
-//!   [`IDLE_EXIT`] with no request and no open event stream.
+//!   [`IDLE_EXIT`] with no request and no open event stream. On the person's own profile it runs
+//!   in `background.rs` instead — the same start under a windowless event loop holding the
+//!   single-instance lock, so a normal launch can wake it into a window (ADR-0034); this one is
+//!   `--background` under a profile override, or on a Linux session with no display.
 //!
 //! The window is the third mode (`window.rs`); all three start the engine and the server the same
 //! way (`boot.rs`).
@@ -29,7 +32,7 @@ use crate::{boot, landing};
 /// How long `--background` stays up with nothing asked of it.
 pub const IDLE_EXIT: Duration = Duration::from_secs(30 * 60);
 /// How often `--background` looks at how idle it is.
-const IDLE_POLL: Duration = Duration::from_secs(30);
+pub(crate) const IDLE_POLL: Duration = Duration::from_secs(30);
 
 /// How the process was asked to run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -564,9 +564,14 @@ pub struct AppConfig {
     #[serde(default = "default_mcp_http_port")]
     pub mcp_http_port: u16,
     /// How an agent's tag terms are admitted (ENGINE-API §8.5): `open`, `controlled` or
-    /// `extend_with_approval` (the default). Read through [`AppConfig::vocabulary_policy`], which
-    /// takes a value it does not know as `controlled` — the closed direction (ADR-0024).
-    #[serde(default = "default_mcp_vocabulary_policy")]
+    /// `extend_with_approval`. Read through [`AppConfig::vocabulary_policy`], which takes a value
+    /// it does not know as `controlled` — the closed direction (ADR-0024).
+    ///
+    /// **Decided once** (ADR-0033): a new config is `extend_with_approval` and is written at
+    /// once ([`crate::ConfigStore::open`]); a config saved before this field existed has no key and
+    /// loads as `open`, so an upgrade changes nothing an agent could do (`/v1` only grows). Every
+    /// save writes the field, so neither answer is ever made again.
+    #[serde(default = "legacy_mcp_vocabulary_policy")]
     pub mcp_vocabulary_policy: String,
 }
 
@@ -574,8 +579,17 @@ fn default_mcp_http_port() -> u16 {
     lodestash_protocol::dto::MCP_HTTP_PORT_DEFAULT
 }
 
+/// A new config's policy: the protocol's default, `extend_with_approval`.
 fn default_mcp_vocabulary_policy() -> String {
     lodestash_core::catalog::VocabularyPolicy::default()
+        .as_str()
+        .to_string()
+}
+
+/// The policy of a config saved before the setting existed: `open`, which is what every agent
+/// write was held to then.
+fn legacy_mcp_vocabulary_policy() -> String {
+    lodestash_core::catalog::VocabularyPolicy::Open
         .as_str()
         .to_string()
 }

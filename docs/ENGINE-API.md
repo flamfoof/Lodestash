@@ -52,8 +52,9 @@ pointer to it.
   reason instead (`crates/lodestash-desktop/src/landing.rs`, `Notice`). On the person's own profile
   a second launch focuses the first window and exits before an engine starts
   (`tauri-plugin-single-instance`); a launch while a `--background` instance holds the catalog
-  shows `catalog_locked` rather than that instance's window (v2 spec §8, an open owner
-  decision). A debug build loads the UI through the Vite dev server it starts itself, whose proxy
+  opens **that** instance's window, which mints its own sign-in code in-process — woken over the
+  OS's single-instance channel only, never over this API
+  ([ADR-0034](decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md)). A debug build loads the UI through the Vite dev server it starts itself, whose proxy
   applies the `Origin` rule below and then presents the request as this server's origin — the
   rule here is not relaxed (`scripts/dev-proxy.mjs`).
 - **`--serve`**: engine + server, **no window**. It prints exactly one line to stdout,
@@ -62,7 +63,9 @@ pointer to it.
   stdout reaches a pipe or a redirect, not an interactive console.)
 - **`--background`**: `--serve` without the line — what `lodestash-mcp` launches when no app
   answers. It exits after **30 minutes with no request and no open event stream**
-  (`ServerState::idle_for`), or on Ctrl-C.
+  (`ServerState::idle_for`), or on Ctrl-C. On the person's own profile it holds the
+  single-instance lock under a windowless event loop: a normal launch wakes it into its window,
+  and from then on it has no idle exit — it ends when the window closes (ADR-0034).
 - **Who acts on the desktop.** The folder and file dialogs, reveal, open and external links
   (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`, §2) are the shell's
   actions on the person's screen, and so is what is dropped on its window (`dropped_paths`,
@@ -234,7 +237,7 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 > Trash still draws it (`thumb`, `mesh`, `slottex`). The
 > four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
 | `list_tags` | `GET /v1/tags?prefix=` | typed: `{tags: [{namespace, value, count}]}` — live-asset counts, most used first; `limit` (default 500) |
-| `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
+| `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05); held to the vocabulary policy (§8.5, [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)): under `open` as before, under `controlled` and `extend_with_approval` a term that is not an applicable trait is `vocabulary_term_unknown` (422) and nothing is written |
 | `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3); held to the vocabulary policy (§8.5); `vocabulary_revision` recommended — sent, a stale one is `vocabulary_conflict`; absent, it is still a valid request |
 | `get_vocabulary` | `GET /v1/vocabulary` | read-only; typed `Vocabulary`: the traits, the taxonomy's categories, aliases and rules, paged together, one `revision` for the whole vocabulary, the `policy`, and `writable_namespaces` `{person, agent}` — the one list of the namespaces each author may write, which the web's tag editor reads (§8.5) |
 | `review_tags` | `POST /v1/tags/review` | *mutating, approval-gated* → `202` job; accept/reject named AI associations with reasons (§8.5) |
@@ -352,7 +355,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `inspect_project_folder` | `GET /v1/projects/inspect?path=` | a folder the person chose (step 2) → one `ProjectFolder`; `path` absolute (`422`), a folder that exists (`404`). Read under any profile: the path came from the person |
 | `approve_job` / `deny_job` | `POST /v1/jobs/{job_id}/approve` / `…/deny` | the person's answer to a job in `awaiting_approval` (the tray's rows carry its `detail`) → the job. Approving starts the parked work; denying cancels it for good. A job that is not waiting is `409 conflict`, an unknown one `404 job_not_found`. **Never an agent operation**: a bearer holder would be approving its own request |
 | `bridge_status` | `GET /v1/bridge` | `{live, port, token_set, tools_enabled, tools_total, bytes_released, agent_producer}` — what an agent or the Unity plugin can reach; the token itself is never in an answer |
-| `mcp_server_status` | `GET /v1/settings/mcp` | the app's MCP server over HTTP (UI-SPEC §11.5): `{enabled, port, state, endpoint, error, token_kept, restart?}` — `state` `off`\|`starting`\|`listening`\|`restarting`\|`failed`\|`unavailable`, `error` why it failed or cannot run here (or, `restarting`, why it stopped), `token_kept` whether the access token survives a restart (the OS credential store) or is held for this run; `restart` (optional, 2026-11-23) the automatic restart under way after it stopped by itself — `{attempt, max_attempts, in_ms?}`, `in_ms` while it waits — absent once it has stayed up long enough or when none is under way. Its changes are announced as a `config_gen` on the feed. Never the token. Switched with `get_settings`/`update_settings`' `mcp_http_enabled` and `mcp_http_port` (absent keeps the port; outside 1024–65535 is `400 invalid_argument`). The same Settings carry `mcp_vocabulary_policy` (`open`\|`controlled`\|`extend_with_approval`, §8.5; absent keeps it, another word is `400`) — no Settings control draws it yet |
+| `mcp_server_status` | `GET /v1/settings/mcp` | the app's MCP server over HTTP (UI-SPEC §11.5): `{enabled, port, state, endpoint, error, token_kept, restart?}` — `state` `off`\|`starting`\|`listening`\|`restarting`\|`failed`\|`unavailable`, `error` why it failed or cannot run here (or, `restarting`, why it stopped), `token_kept` whether the access token survives a restart (the OS credential store) or is held for this run; `restart` (optional, 2026-11-23) the automatic restart under way after it stopped by itself — `{attempt, max_attempts, in_ms?}`, `in_ms` while it waits — absent once it has stayed up long enough or when none is under way. Its changes are announced as a `config_gen` on the feed. Never the token. Switched with `get_settings`/`update_settings`' `mcp_http_enabled` and `mcp_http_port` (absent keeps the port; outside 1024–65535 is `400 invalid_argument`). The same Settings carry `mcp_vocabulary_policy` (`open`\|`controlled`\|`extend_with_approval`, §8.5; absent keeps it, another word is `400`; a new config is `extend_with_approval`, one that predates the setting `open` — [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)), drawn as Settings → MODEL CONTEXT PROTOCOL's **Agent vocabulary** (UI-SPEC §11.5) |
 | `reveal_mcp_token` | `POST /v1/settings/mcp/token` | `{token}` — the MCP server's access token, for the person to paste into a host; minted on first need, kept until regenerated. The only answer that carries it; refused to an agent twice over (`Ui` audience at the adapter, and the engine) — a bearer holder must not be able to open itself a second door |
 | `regenerate_mcp_token` | `POST /v1/settings/mcp/token/regenerate` | a new token; a running server restarts on it and the old one is refused → `mcp_server_status`'s answer |
 | `list_agent_tools` | `GET /v1/settings/mcp/tools` | ALLOWED ACTIONS (UI-SPEC §11.5): `{tools: [{name, summary, effect, enabled}]}` — every `Agent` operation in catalog order, its MCP description, its effect (`read`\|`write`\|`job`\|`gated`) and whether the per-tool allow-list (§8.4) lets an agent call it. A fresh profile has every tool on |
@@ -1263,8 +1266,13 @@ not rolled back when a later review batch fails; report the completed and failed
 `catalog/vocabulary.rs` and `tagbatch.rs`
 ([ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md)):
 
-- **Policy** is the person's setting `mcp_vocabulary_policy` (Settings; default
-  `extend_with_approval`). A stored word this build does not know reads as `controlled`.
+- **Policy** is the person's setting `mcp_vocabulary_policy` (Settings → MODEL CONTEXT
+  PROTOCOL's **Agent vocabulary**; `update_settings` only, never an agent). **Decided once**
+  ([ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)): a new config is
+  `extend_with_approval` and is written at first start; a config saved before the setting existed
+  (no key) is `open` — an upgrade changes nothing an agent could do — and the next save writes
+  that down. A stored word this build does not know reads as `controlled`. `add_tag` is held to
+  the same policy (§2).
 - **One revision** (`v2-…`) hashes every trait (id, key, namespace, scope, usage note, teach), every
   taxonomy with its categories, aliases and rules, and the policy — never a read's filters, page or
   usage counts. Every guarded write checks it **inside its writer transaction**; a mismatch is
@@ -1283,9 +1291,9 @@ not rolled back when a later review batch fails; report the completed and failed
   `vocabulary_conflict`; absent, the terms are judged by the vocabulary as it stands at the
   request and at the write, and only that stale-revision protection is skipped; sent blank,
   `invalid_argument`. (`review_tags` and `propose_vocabulary_changes` are new and require theirs.)
-  Note that the policy itself applies to every request: under the default `extend_with_approval`
-  a term that is not an applicable trait is `vocabulary_term_unknown`, where before §8.5 any
-  in-schema term was written. A committed request still replays from its receipt whatever the
+  Note that the policy itself applies to every request: under `extend_with_approval` (a new
+  config's) a term that is not an applicable trait is `vocabulary_term_unknown`, where before §8.5
+  any in-schema term was written — which is why a config that predates the setting keeps `open`. A committed request still replays from its receipt whatever the
   vocabulary is now. A guarded write also refuses an asset removed to the
   Trash or left without a file since it was approved. The annotation revision includes the
   primary file's catalogued identity (size, mtime, content hash, pack entry, extracted path,

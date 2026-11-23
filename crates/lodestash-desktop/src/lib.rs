@@ -7,8 +7,10 @@
 //! and one that needs the desktop is backed by [`system`] through the engine's `Desktop` seam.
 //!
 //! Three ways to run, one way to start ([`boot`]): the window ([`window`], the default), and
-//! `--serve` / `--background` with no window ([`headless`]).
+//! `--serve` / `--background` with no window ([`headless`]) — `--background` on the person's own
+//! profile under a windowless event loop a normal launch can wake ([`background`]).
 
+pub mod background;
 pub mod boot;
 #[cfg(debug_assertions)]
 mod devserver;
@@ -48,11 +50,19 @@ pub fn run() {
         std::process::exit(2);
     }
 
-    // No window: the engine and its UI on a loopback port (v2 spec §2).
+    // No window: the engine and its UI on a loopback port (v2 spec §2). `--background` as the
+    // person's own app holds their single-instance lock under a windowless event loop, so a
+    // normal launch can wake it into a window (ADR-0034); anywhere else it is plain headless.
     let mode = headless::Mode::from_args(std::env::args());
-    if mode != headless::Mode::Window {
-        std::process::exit(headless::run(mode));
+    match mode {
+        headless::Mode::Window => window::run(),
+        headless::Mode::Background
+            if background::holds_the_instance(&boot::Profile::from_env(), |name| {
+                std::env::var_os(name)
+            }) =>
+        {
+            std::process::exit(background::run())
+        }
+        _ => std::process::exit(headless::run(mode)),
     }
-
-    window::run();
 }

@@ -47,9 +47,13 @@ impl Notice {
         };
         let message = match code {
             // The engine's sentence names the catalog; this adds the case a person cannot see.
+            // A background instance of the person's own app opens its window instead of this
+            // (`background.rs`); what is left holding the catalog with no window is a `--serve`,
+            // or a background one where no window could open (a Linux session with no display).
             "catalog_locked" => format!(
-                "{message}. If no window is open, an agent started Lodestash in the background: \
-                 it closes by itself 30 minutes after its last request."
+                "{message}. If no window is open, a Lodestash without one has it — started with \
+                 --serve, or in the background by an agent; a background one closes by itself 30 \
+                 minutes after its last request."
             ),
             _ => message.to_string(),
         };

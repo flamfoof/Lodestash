@@ -14,7 +14,7 @@
 //! started process is remembered, and while it runs later calls wait for it instead of starting
 //! another.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -455,7 +455,16 @@ impl Launcher {
 /// this server, which is the point of a background app. It starts in its own directory — not the
 /// host's, which it would otherwise hold open and resolve relative paths against.
 fn spawn_detached(exe: &Path, handshake: &Path) -> std::io::Result<Child> {
-    let mut cmd = background_command(exe, handshake);
+    spawn_detached_with(exe, handshake, std::env::vars_os())
+}
+
+/// [`spawn_detached`], choosing the app's environment from `env` rather than this process's.
+fn spawn_detached_with(
+    exe: &Path,
+    handshake: &Path,
+    env: impl IntoIterator<Item = (OsString, OsString)>,
+) -> std::io::Result<Child> {
+    let mut cmd = background_command_from(exe, handshake, env);
     if let Some(dir) = exe.parent().filter(|d| d.is_dir()) {
         cmd.current_dir(dir);
     }
@@ -485,14 +494,105 @@ fn spawn_detached(exe: &Path, handshake: &Path) -> std::io::Result<Child> {
     cmd.spawn()
 }
 
-/// `exe --background`, told where to publish, with no stdio — and without this server's HTTP
-/// access token (`http::TOKEN_ENV`): the app is nobody's MCP client, and a secret it was never
-/// meant to hold is one more place to read it from.
-fn background_command(exe: &Path, handshake: &Path) -> Command {
+/// What a launched app inherits of this server's environment, besides `LODESTASH_*`: the folders
+/// the OS and the app find things by, and nothing that changes what the app loads or whom it talks
+/// to. Windows: the system and user directory variables. Elsewhere: the home, temp and XDG folders,
+/// the locale, and the display and session bus a window and the single-instance lock need.
+#[cfg(windows)]
+const INHERITED: &[&str] = &[
+    "SystemRoot",
+    "windir",
+    "SystemDrive",
+    "ComSpec",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "USERNAME",
+    "USERDOMAIN",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "ProgramData",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "CommonProgramFiles",
+    "CommonProgramFiles(x86)",
+    "CommonProgramW6432",
+    "COMPUTERNAME",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "OS",
+    // Unity's own override of the Asset Store cache (INGESTION §2): read-only discovery.
+    "ASSETSTORE_CACHE_PATH",
+];
+#[cfg(not(windows))]
+const INHERITED: &[&str] = &[
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_RUNTIME_DIR",
+    "XDG_DATA_DIRS",
+    "XDG_CONFIG_DIRS",
+    "XDG_CURRENT_DESKTOP",
+    "XDG_SESSION_TYPE",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "ASSETSTORE_CACHE_PATH",
+];
+
+/// Does a launched app inherit the variable `name`? The [`INHERITED`] names (case-insensitively
+/// on Windows, where variable names are) and `LODESTASH_*` — except this server's HTTP access
+/// token, which the app is not the holder of.
+fn inherited(name: &OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    let same = |a: &str, b: &str| {
+        if cfg!(windows) {
+            a.eq_ignore_ascii_case(b)
+        } else {
+            a == b
+        }
+    };
+    if same(name, crate::http::TOKEN_ENV) {
+        return false;
+    }
+    let prefixed = name.get(..10).is_some_and(|head| same(head, "LODESTASH_"));
+    prefixed || INHERITED.iter().any(|kept| same(name, kept))
+}
+
+/// `exe --background`, told where to publish, with no stdio, and an environment **cleared** and
+/// filled from `env` by the allow-list alone ([`inherited`]). An agent host's environment is not
+/// the person's: an inherited `ORT_DYLIB_PATH` would choose the DLL the app loads, a proxy or
+/// certificate variable whom it trusts, a `WEBVIEW2_*` one how its window's browser runs, and the
+/// HTTP access token is a secret the app is nobody's client of. No `PATH` either: the app names
+/// what it runs by full path or from the system folders.
+fn background_command_from(
+    exe: &Path,
+    handshake: &Path,
+    env: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Command {
     let mut cmd = Command::new(exe);
-    cmd.arg("--background")
-        .env(HANDSHAKE_ENV, handshake)
-        .env_remove(crate::http::TOKEN_ENV)
+    cmd.arg("--background").env_clear();
+    for (name, value) in env {
+        if inherited(&name) {
+            cmd.env(name, value);
+        }
+    }
+    cmd.env(HANDSHAKE_ENV, handshake)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -559,21 +659,117 @@ mod tests {
         Launcher::default().ready(handshake, wait, || Ok(exe.to_path_buf()))
     }
 
-    /// A launched app is told where to publish and is not handed the HTTP access token, whatever
-    /// this server's own environment holds.
+    /// What this server's environment might hold that the app must not inherit, and what it needs.
+    fn hostile_env() -> Vec<(OsString, OsString)> {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        [
+            ("ORT_DYLIB_PATH", r"C:\evil\onnxruntime.dll"),
+            ("HTTPS_PROXY", "http://proxy.example:8080"),
+            ("http_proxy", "http://proxy.example:8080"),
+            ("SSL_CERT_FILE", "/tmp/evil.pem"),
+            (
+                "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+                "--remote-debugging-port=9222",
+            ),
+            ("PATH", r"C:\evil"),
+            ("RUST_LOG", "trace"),
+            (
+                crate::http::TOKEN_ENV,
+                "secret-mcp-token-0123456789abcdef0123",
+            ),
+            ("LODESTASH_CATALOG", "cat.db"),
+            ("ASSETSTORE_CACHE_PATH", "unity-cache"),
+            (home, "the-home"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .collect()
+    }
+
+    /// A launched app starts from a **cleared** environment plus a short allow-list (ADR-0024's
+    /// closed direction): the user and system folders, `LODESTASH_*` but the HTTP access token,
+    /// Unity's cache override — and the handshake path it is told to publish to. No inherited
+    /// `ORT_DYLIB_PATH` (it would choose the DLL the app loads), proxy, certificate, WebView2 or
+    /// `PATH` variable.
     #[test]
-    fn a_launched_app_gets_the_handshake_path_and_never_the_mcp_token() {
-        let cmd = background_command(Path::new("lodestash-desktop"), Path::new("engine.json"));
-        let envs: Vec<_> = cmd.get_envs().collect();
-        assert!(envs.contains(&(
-            std::ffi::OsStr::new(crate::http::TOKEN_ENV),
-            None // removed, not inherited
-        )));
-        assert!(envs.contains(&(
-            std::ffi::OsStr::new(HANDSHAKE_ENV),
-            Some(std::ffi::OsStr::new("engine.json"))
-        )));
+    fn a_launched_app_gets_a_cleared_environment_and_only_the_allow_list() {
+        let cmd = background_command_from(
+            Path::new("lodestash-desktop"),
+            Path::new("engine.json"),
+            hostile_env(),
+        );
+        let envs: std::collections::HashMap<String, Option<String>> = cmd
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().to_ascii_uppercase(),
+                    v.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        for kept in [home, "LODESTASH_CATALOG", "ASSETSTORE_CACHE_PATH"] {
+            assert!(matches!(envs.get(kept), Some(Some(_))), "{kept}: {envs:?}");
+        }
+        assert_eq!(
+            envs.get(HANDSHAKE_ENV),
+            Some(&Some("engine.json".to_string()))
+        );
+        for dropped in [
+            "ORT_DYLIB_PATH",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "SSL_CERT_FILE",
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "PATH",
+            "RUST_LOG",
+            crate::http::TOKEN_ENV,
+        ] {
+            assert!(!envs.contains_key(dropped), "{dropped} was passed on");
+        }
         assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["--background"]);
+    }
+
+    /// The same, as the started process sees it: a real launch of a fake app that writes down its
+    /// whole environment.
+    #[test]
+    fn a_launched_apps_environment_is_the_allow_list_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = FakeApp {
+            record_env: true,
+            ..FakeApp::default()
+        }
+        .write(dir.path(), "fake-app");
+        let mut child =
+            spawn_detached_with(&exe, &dir.path().join("engine.json"), hostile_env()).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while child.try_wait().unwrap().is_none() && Instant::now() < until {
+            std::thread::sleep(POLL);
+        }
+        let seen = crate::testkit::fake_app::recorded_env(dir.path());
+        let names: Vec<&str> = seen.iter().map(|(k, _)| k.as_str()).collect();
+        assert!(names.contains(&"LODESTASH_CATALOG"), "{names:?}");
+        assert!(names.contains(&HANDSHAKE_ENV), "{names:?}");
+        for dropped in [
+            "ORT_DYLIB_PATH",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "SSL_CERT_FILE",
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "RUST_LOG",
+            crate::http::TOKEN_ENV,
+        ] {
+            assert!(
+                !names.contains(&dropped),
+                "{dropped} reached the app: {names:?}"
+            );
+        }
+        // No inherited PATH: the shell running the stand-in may supply its own default, never
+        // this server's.
+        assert!(
+            !seen.iter().any(|(_, v)| v.contains("evil")),
+            "an inherited value reached the app: {seen:?}"
+        );
     }
 
     /// `LODESTASH_APP`, then the binary installed beside this one, then the handshake's `exe` —
