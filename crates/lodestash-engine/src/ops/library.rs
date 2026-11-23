@@ -164,6 +164,37 @@ struct Drawn {
     in_pack: bool,
     /// Its bytes on this machine, when it has its own (`delete_blocked`).
     path: Option<PathBuf>,
+    /// Why its file cannot be reached now, if the catalog knows (`AssetSummary.unreachable`).
+    unreachable: Option<Unreachable>,
+}
+
+/// Why `row`'s file cannot be reached, from what the catalog knows — a scan's missing mark, the
+/// library's checked state (UI-SPEC §11.1) — never a look at the disk per asset. A pack's
+/// extracted copy is in the workspace, so its library being away does not reach it.
+pub(super) fn unreachable_of(row: &crate::read_sql::Row) -> Option<Unreachable> {
+    let f = &row.facts;
+    let why = if f.package.is_none() && f.missing {
+        "missing"
+    } else if f.source_state == "unavailable" && f.workspace_rel.is_none() {
+        "library_unavailable"
+    } else {
+        return None;
+    };
+    let path = match (&row.path, &f.locator) {
+        (Some(p), _) if f.package.is_none() => p.to_string_lossy().into_owned(),
+        (_, Some((archive, _, _))) => archive.clone(),
+        _ => crate::paths::under(Path::new(&f.source_root), &f.rel_path)
+            .to_string_lossy()
+            .into_owned(),
+    };
+    Some(Unreachable {
+        why: why.into(),
+        path,
+        library: f.source_name.clone(),
+        since: (why == "library_unavailable")
+            .then_some(f.source_last_seen_at)
+            .flatten(),
+    })
 }
 
 /// The library rows a set of summaries is drawn from, and the staging tray's live members.
@@ -190,9 +221,11 @@ impl Facts {
                 .into_iter()
                 .map(|(id, r)| {
                     let in_pack = r.in_pack();
+                    let unreachable = unreachable_of(&r);
                     (
                         id,
                         Drawn {
+                            unreachable,
                             media_type: r.facts.media_type,
                             has_preview: r.facts.has_preview,
                             favorite: r.facts.favorite,
@@ -344,6 +377,7 @@ impl Engine {
             in_pack: item.is_some_and(|d| d.in_pack),
             delete_blocked: self.delete_blocked(item.and_then(|d| d.path.as_deref())),
             failed_stages,
+            unreachable: item.and_then(|d| d.unreachable.clone()),
         }
     }
 

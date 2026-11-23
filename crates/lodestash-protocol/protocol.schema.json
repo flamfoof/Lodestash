@@ -2684,6 +2684,17 @@
                 "description": "Removed (in the Trash).",
                 "type": "boolean"
               },
+              "unreachable": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Unreachable"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+              },
               "uuid": {
                 "type": "string"
               }
@@ -2794,6 +2805,37 @@
             "required": [
               "id",
               "name"
+            ],
+            "type": "object"
+          },
+          "Unreachable": {
+            "description": "Why an asset's file cannot be reached, and where the catalog has it (UI-SPEC §11.1).",
+            "properties": {
+              "library": {
+                "description": "Its library's name.",
+                "type": "string"
+              },
+              "path": {
+                "description": "Where the catalog has the file, absolute: the library's folder joined with its path, or\nthe archive of an asset still inside a pack.",
+                "type": "string"
+              },
+              "since": {
+                "description": "Unix seconds its library's folder last resolved — for `library_unavailable`; `null` for\na missing file (a scan does not record when it last saw one) or a folder never seen.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "why": {
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "why",
+              "path",
+              "library"
             ],
             "type": "object"
           }
@@ -3561,6 +3603,37 @@
               "failed_at"
             ],
             "type": "object"
+          },
+          "Unreachable": {
+            "description": "Why an asset's file cannot be reached, and where the catalog has it (UI-SPEC §11.1).",
+            "properties": {
+              "library": {
+                "description": "Its library's name.",
+                "type": "string"
+              },
+              "path": {
+                "description": "Where the catalog has the file, absolute: the library's folder joined with its path, or\nthe archive of an asset still inside a pack.",
+                "type": "string"
+              },
+              "since": {
+                "description": "Unix seconds its library's folder last resolved — for `library_unavailable`; `null` for\na missing file (a scan does not record when it last saw one) or a folder never seen.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "why": {
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "why",
+              "path",
+              "library"
+            ],
+            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3713,6 +3786,17 @@
           "trashed": {
             "description": "Removed (in the Trash).",
             "type": "boolean"
+          },
+          "unreachable": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Unreachable"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
           },
           "uuid": {
             "type": "string"
@@ -3923,6 +4007,17 @@
                 "description": "Removed (in the Trash).",
                 "type": "boolean"
               },
+              "unreachable": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Unreachable"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+              },
               "uuid": {
                 "type": "string"
               }
@@ -4102,6 +4197,37 @@
               "name",
               "engine",
               "is_active"
+            ],
+            "type": "object"
+          },
+          "Unreachable": {
+            "description": "Why an asset's file cannot be reached, and where the catalog has it (UI-SPEC §11.1).",
+            "properties": {
+              "library": {
+                "description": "Its library's name.",
+                "type": "string"
+              },
+              "path": {
+                "description": "Where the catalog has the file, absolute: the library's folder joined with its path, or\nthe archive of an asset still inside a pack.",
+                "type": "string"
+              },
+              "since": {
+                "description": "Unix seconds its library's folder last resolved — for `library_unavailable`; `null` for\na missing file (a scan does not record when it last saw one) or a folder never seen.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "why": {
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "why",
+              "path",
+              "library"
             ],
             "type": "object"
           }
@@ -8015,6 +8141,17 @@
                 "description": "Removed (in the Trash).",
                 "type": "boolean"
               },
+              "unreachable": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Unreachable"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+              },
               "uuid": {
                 "type": "string"
               }
@@ -8178,6 +8315,37 @@
             "required": [
               "id",
               "name"
+            ],
+            "type": "object"
+          },
+          "Unreachable": {
+            "description": "Why an asset's file cannot be reached, and where the catalog has it (UI-SPEC §11.1).",
+            "properties": {
+              "library": {
+                "description": "Its library's name.",
+                "type": "string"
+              },
+              "path": {
+                "description": "Where the catalog has the file, absolute: the library's folder joined with its path, or\nthe archive of an asset still inside a pack.",
+                "type": "string"
+              },
+              "since": {
+                "description": "Unix seconds its library's folder last resolved — for `library_unavailable`; `null` for\na missing file (a scan does not record when it last saw one) or a folder never seen.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "why": {
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "why",
+              "path",
+              "library"
             ],
             "type": "object"
           }
@@ -8522,6 +8690,17 @@
                 "description": "Removed (in the Trash).",
                 "type": "boolean"
               },
+              "unreachable": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Unreachable"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+              },
               "uuid": {
                 "type": "string"
               }
@@ -8696,6 +8875,37 @@
               "bytes",
               "triangles",
               "duration_ms"
+            ],
+            "type": "object"
+          },
+          "Unreachable": {
+            "description": "Why an asset's file cannot be reached, and where the catalog has it (UI-SPEC §11.1).",
+            "properties": {
+              "library": {
+                "description": "Its library's name.",
+                "type": "string"
+              },
+              "path": {
+                "description": "Where the catalog has the file, absolute: the library's folder joined with its path, or\nthe archive of an asset still inside a pack.",
+                "type": "string"
+              },
+              "since": {
+                "description": "Unix seconds its library's folder last resolved — for `library_unavailable`; `null` for\na missing file (a scan does not record when it last saw one) or a folder never seen.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "why": {
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "why",
+              "path",
+              "library"
             ],
             "type": "object"
           }
@@ -10081,6 +10291,17 @@
                 "description": "Removed (in the Trash).",
                 "type": "boolean"
               },
+              "unreachable": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Unreachable"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+              },
               "uuid": {
                 "type": "string"
               }
@@ -10209,6 +10430,37 @@
             "required": [
               "id",
               "name"
+            ],
+            "type": "object"
+          },
+          "Unreachable": {
+            "description": "Why an asset's file cannot be reached, and where the catalog has it (UI-SPEC §11.1).",
+            "properties": {
+              "library": {
+                "description": "Its library's name.",
+                "type": "string"
+              },
+              "path": {
+                "description": "Where the catalog has the file, absolute: the library's folder joined with its path, or\nthe archive of an asset still inside a pack.",
+                "type": "string"
+              },
+              "since": {
+                "description": "Unix seconds its library's folder last resolved — for `library_unavailable`; `null` for\na missing file (a scan does not record when it last saw one) or a folder never seen.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "why": {
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "why",
+              "path",
+              "library"
             ],
             "type": "object"
           }
@@ -10705,6 +10957,55 @@
       },
       "path": "/v1/packages/{package_id}/entries/{guid}/waveform",
       "summary": "A sound entry's waveform peaks, read before it is extracted. The archive is only read, and only within fixed bounds."
+    },
+    {
+      "audience": "ui",
+      "bytes": true,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One entry of one pack — `package_entry_preview`.",
+        "properties": {
+          "guid": {
+            "description": "A `PackEntry.guid` of that pack.",
+            "type": "string"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "guid"
+        ],
+        "title": "PackEntryArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "package_entry_audio",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer of an operation whose HTTP body is bytes, not JSON — the `/v1/assets/{id}/…` byte\nroutes. The engine names a file on its own disk and its type; the HTTP adapter streams it, with\n`Range` and an `ETag` taken from the file's stamp (length and modification time). It never\ntravels as JSON: `path` is a location on the app's own disk.\n\nGenerated media (a thumbnail, a viewer mesh, a slot texture) is a file in the engine's cache;\nan in-pack payload is its verified scratch copy (ENGINE-API §8.2) — a `.unitypackage` is gzip,\nwhich has no random access, so a range is served from that copy, never by re-inflating the\narchive per request.",
+        "properties": {
+          "content_type": {
+            "description": "The body's media type, e.g. `image/png`.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file whose bytes are the answer.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content_type"
+        ],
+        "title": "FileAnswer",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/entries/{guid}/audio",
+      "summary": "A sound entry's own bytes, read out of a pack's archive before it is extracted, to be          played. The archive is only read, and only within fixed bounds."
     },
     {
       "audience": "ui",

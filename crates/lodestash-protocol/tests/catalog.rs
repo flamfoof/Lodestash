@@ -121,6 +121,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "open_external",
             "package_details",
             "package_entries",
+            "package_entry_audio",
             "package_entry_dependencies",
             "package_entry_preview",
             "package_entry_waveform",
@@ -249,7 +250,7 @@ fn effects_name_the_approval_gate_and_the_jobs() {
 }
 
 /// The operations whose answer is bytes are named by their output type, and they are exactly the
-/// `/v1/assets/{id}/…` byte routes ENGINE-API §2 lists, and the preview of a pack's archive entry
+/// `/v1/assets/{id}/…` byte routes ENGINE-API §2 lists, and a pack archive entry's preview and sound
 /// — all GETs, so an adapter never has a body to stream into.
 #[test]
 fn the_byte_answers_are_the_asset_byte_routes() {
@@ -261,6 +262,7 @@ fn the_byte_answers_are_the_asset_byte_routes() {
             "asset_slot_texture",
             "asset_thumb",
             "get_asset_preview",
+            "package_entry_audio",
             "package_entry_preview"
         ])
     );

@@ -468,8 +468,9 @@ mod tests {
         );
     }
 
-    /// `--missing-file`: the 19 as they were, and one asset whose file is missing — not drawn,
-    /// listed by `missing_files`, judged and relinked to where its bytes went.
+    /// `--missing-file`: the 19 as they were, and one asset whose file is missing — drawn as
+    /// unreachable (`AssetSummary.unreachable`), listed by `missing_files`, judged and relinked to
+    /// where its bytes went.
     #[test]
     fn with_a_missing_file_the_asset_is_relinked_to_its_bytes_and_the_19_are_unchanged() {
         let dir = tempfile::tempdir().expect("tmp");
@@ -480,7 +481,29 @@ mod tests {
             engine.wait_settled(Duration::from_secs(5)),
             EngineStatus::Ready
         );
-        assert_eq!(total(&engine), 19, "a missing file is not drawn");
+        assert_eq!(total(&engine), 20, "a missing file is drawn, unreachable");
+        let unreachable = |engine: &Engine| {
+            engine
+                .query_assets(
+                    &Caller::Ui,
+                    dto::QueryAssetsArgs {
+                        limit: Some(100),
+                        ..Default::default()
+                    },
+                )
+                .expect("query")
+                .assets
+                .into_iter()
+                .find(|a| a.id == m.asset_id)
+                .expect("listed")
+                .unreachable
+        };
+        let why = unreachable(&engine).expect("it says why");
+        assert_eq!(
+            (why.why.as_str(), why.library.as_str()),
+            ("missing", "Moved files")
+        );
+        assert_eq!(std::path::PathBuf::from(&why.path), m.was);
         let sources = engine
             .list_sources(&Caller::Ui, dto::NoInput {})
             .expect("sources");
@@ -513,7 +536,8 @@ mod tests {
                 },
             )
             .expect("relink");
-        assert_eq!(total(&engine), 20, "it is drawn again, the same asset");
+        assert_eq!(total(&engine), 20, "the same asset");
+        assert_eq!(unreachable(&engine), None, "reachable again");
         assert!(!m.was.exists() && m.moved_to.exists() && m.edited.exists());
     }
 
