@@ -2801,10 +2801,14 @@
             ]
           },
           "total": {
-            "description": "Every match, not only this page.",
+            "description": "Every match, not only this page — exactly, unless `total_is_lower_bound`.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"
+          },
+          "total_is_lower_bound": {
+            "description": "Present (and `true`) when there are more matches than the engine counts for a page:\n`total` is then a lower bound (\"10,000+\"). Absent means `total` is exact.",
+            "type": "boolean"
           }
         },
         "required": [

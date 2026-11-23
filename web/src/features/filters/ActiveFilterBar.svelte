@@ -18,13 +18,15 @@
   let {
     filters,
     shown,
+    shownAtLeast = false,
     total,
     onremove,
     onclear,
   }: {
     filters: readonly ActiveFilter[];
-    /** Assets in the result. */
+    /** Assets in the result — or, with `shownAtLeast`, at least that many (the engine stopped counting). */
     shown: number;
+    shownAtLeast?: boolean;
     /** Assets with no constraint at all. */
     total: number;
     onremove?: (filter: ActiveFilter) => void;
@@ -108,7 +110,7 @@
       </span>
     {/if}
     <span class="tail">
-      <Text variant="hint">{shown} of {total} shown</Text>
+      <Text variant="hint">{shown}{shownAtLeast ? "+" : ""} of {total} shown</Text>
       <TextLink tone="muted" hover="danger" size="11" onclick={() => onclear?.()}>Clear all</TextLink>
     </span>
   </Toolbar>

@@ -241,8 +241,12 @@ pub struct QueryAssetsArgs {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AssetPage {
     pub assets: Vec<AssetSummary>,
-    /// Every match, not only this page.
+    /// Every match, not only this page — exactly, unless `total_is_lower_bound`.
     pub total: usize,
+    /// Present (and `true`) when there are more matches than the engine counts for a page:
+    /// `total` is then a lower bound ("10,000+"). Absent means `total` is exact.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub total_is_lower_bound: bool,
     /// Pass back for the next page; `null` on the last.
     pub next_cursor: Option<String>,
 }

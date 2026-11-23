@@ -53,6 +53,7 @@
   let {
     assets,
     count = assets.length,
+    countAtLeast = false,
     total = count,
     scope = "all libraries",
     unidentified = 0,
@@ -96,6 +97,8 @@
     assets: readonly AssetSummary[];
     /** Assets in the whole result (the page may be a part of it). */
     count?: number;
+    /** `count` is a lower bound — the engine stopped counting past it: drawn `N+`. */
+    countAtLeast?: boolean;
     /** Assets with no constraint at all — the "N" of the bar's `n of N shown`. */
     total?: number;
     /** What the result is drawn from: "all libraries", or a library's name. */
@@ -126,7 +129,7 @@
      * size. `busy`: that page has not answered yet, and what is drawn is the answer before it —
      * the result says so (`aria-busy`) and the steps wait.
      */
-    pager?: { page: number; pages: number; perPage: number; busy?: boolean } | null;
+    pager?: { page: number; pages: number; more?: boolean; perPage: number; busy?: boolean } | null;
     /**
      * A Library-family screen's own head (Favorites): drawn in place of the nudge, the toolbar
      * and the active-filter bar — such a screen has one fixed question, so nothing to filter by.
@@ -268,7 +271,7 @@
     <UnidentifiedBanner count={unidentified} {onidentify} ondismiss={ondismissnudge} />
   {/if}
   <LibraryToolbar
-    label="{count} {count === 1 ? 'asset' : 'assets'} · {scope}"
+    label="{count}{countAtLeast ? '+' : ''} {count === 1 && !countAtLeast ? 'asset' : 'assets'} · {scope}"
     {view}
     {favoriteCount}
     filterCount={filterCount(filters)}
@@ -280,7 +283,7 @@
       filtersOpen = !filtersOpen;
     }}
   />
-  <ActiveFilterBar filters={active} shown={count} {total} onremove={removeFilter} onclear={() => onclearfilters?.()} />
+  <ActiveFilterBar filters={active} shown={count} shownAtLeast={countAtLeast} {total} onremove={removeFilter} onclear={() => onclearfilters?.()} />
   {/if}
   <BulkBar targets={picked} {project} onintent={dispatch} onclear={() => selection.picks.clear()} />
   <div class="body" class:list={view.layout === "list" && assets.length > 0} aria-busy={pager?.busy ?? loading}>
@@ -327,7 +330,7 @@
     {/if}
   </div>
   {#if pager && (!head || pager.pages > 1)}
-    <Pager page={pager.page} pages={pager.pages} perPage={pager.perPage} busy={pager.busy} onstep={onpage} {onperpage} />
+    <Pager page={pager.page} pages={pager.pages} more={pager.more} perPage={pager.perPage} busy={pager.busy} onstep={onpage} {onperpage} />
   {/if}
 </section>
 
