@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { Button, Chip, IconButton, MiniWave, PanelTitle, Provenance, SectionHeading, SidePanel, StatList, StatusLine, Text, Thumb, TraitChip, TypeMark, type ProvenanceLine } from "../../ui";
+  import { Button, Chip, IconButton, MiniWave, PanelTitle, Provenance, SectionHeading, SidePanel, SimilarRow, StatList, StatusLine, Text, TextLink, Thumb, TraitChip, TypeMark, type ProvenanceLine } from "../../ui";
   import { intentFor, whyNot, type AssetActionId, type AssetIntent } from "../asset/actions";
-  import type { AssetDetail, Collection, PackageRef, ProjectRef, TraitDef } from "../asset/model";
+  import type { AssetDetail, AssetSummary, Collection, PackageRef, ProjectRef, TraitDef } from "../asset/model";
   import { chipOf, importedState, quickAddTraits, statRows, typeLabel, typeTone, userStatus } from "../asset/present";
   import { failureLine } from "../identify/failures";
   import { traitTag, type TagName, type Writable } from "../tags/tags";
@@ -36,7 +36,17 @@
     onexternal,
     onretrystages,
     retrying = false,
+    similar = null,
+    onfindsimilar,
   }: {
+    /**
+     * SIMILAR IN YOUR HOARD (§13 item 8): the nearest few by the asset's own embedding
+     * (`similar_assets`), each with its score; `embedded: false` — not encoded yet. Null: not
+     * answered yet, and the section is not drawn.
+     */
+    similar?: { assets: readonly AssetSummary[]; scores: readonly number[]; embedded: boolean } | null;
+    /** ⌕ Find similar →: the Library ranked against this asset (§2 item 8). */
+    onfindsimilar?: () => void;
     asset: AssetDetail;
     /** Every collection, to offer membership in. */
     collections?: readonly Collection[];
@@ -184,6 +194,34 @@
       <CollectionsPicker {collections} memberOf={asset.collection_ids} {anchored} ontoggle={oncollection} />
     {/if}
 
+    {#if similar && (!similar.embedded || similar.assets.length > 0)}
+      <section aria-label="Similar in your hoard" data-similar-section={similar.embedded ? "ranked" : "unencoded"}>
+        <div class="similar-head">
+          <SectionHeading text="SIMILAR IN YOUR HOARD" flush />
+          {#if similar.embedded}<span class="by" title="Ranked by the asset's own embedding — how it looks or sounds, not its tags"><Text variant="note">by look</Text></span>{/if}
+        </div>
+        {#if similar.embedded}
+          <div class="similar">
+            {#each similar.assets as near, i (near.id)}
+              <SimilarRow
+                name={near.name}
+                pack={near.package?.name ?? ""}
+                match="{Math.round(Math.max(0, Math.min(1, similar.scores[i] ?? 0)) * 100)}%"
+                src={near.preview_url}
+                sound={near.media_type === "audio"}
+                title="Open {near.name}"
+                onclick={() => onopenasset?.(near.id)}
+                data-similar={near.id}
+              />
+            {/each}
+          </div>
+        {:else}
+          <div class="unencoded"><Text variant="hint">Not encoded yet — similar assets appear once it is appraised.</Text></div>
+        {/if}
+        <div class="find"><TextLink tone="arcane" hover="bright" size="11" onclick={() => onfindsimilar?.()}>⌕ Find similar →</TextLink></div>
+      </section>
+    {/if}
+
     <Provenance lines={provenance} data-anchor={anchor("inspector.provenance")} />
 
     <div class="actions">
@@ -283,6 +321,33 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: var(--space-8);
+  }
+
+  .similar-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin-bottom: var(--space-6);
+  }
+
+  .by {
+    display: flex;
+    margin-left: auto;
+  }
+
+  .similar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+  }
+
+  .unencoded {
+    display: flex;
+  }
+
+  .find {
+    display: flex;
+    margin-top: var(--space-6);
   }
 
   .failures {

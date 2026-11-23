@@ -17,12 +17,17 @@
    * The tag name is the bar's own draft: it is nobody else's business until a button sends it.
    * A button that cannot run says why beside itself and puts focus in the field — it is never
    * greyed out for an empty name, because the name is typed *after* the picks are made.
+   *
+   * With three or four picked it offers **⇔ Compare N** (`compare`; UI-SPEC §13): two picks open
+   * Compare by themselves, more only when asked, so picking for a bulk action never reflows the grid.
    */
   let {
     targets,
     project,
     onintent,
     onclear,
+    compare = null,
+    oncompare,
   }: {
     /** The pick set, in the page's order. With none the bar is not rendered. */
     targets: readonly AssetSummary[];
@@ -30,6 +35,9 @@
     onintent?: (intent: AssetIntent) => void;
     /** Empty the pick set (the lead stays). */
     onclear?: () => void;
+    /** How many Compare would show, when it is offered (three or four picks, not open yet). */
+    compare?: number | null;
+    oncompare?: () => void;
   } = $props();
 
   let tag = $state("");
@@ -73,6 +81,9 @@
     <Button variant="quiet-gold" size="bar" icon="action-stage" iconBox="8" onclick={() => run("stage")} data-anchor="bulk.stage">
       {staged ? "Unstage all" : "Stage all"}
     </Button>
+    {#if compare}
+      <Button size="bar" title="Side by side in the inspector's column" onclick={() => oncompare?.()} data-bulk-compare>⇔ Compare {compare}</Button>
+    {/if}
     {#if reason}<Text variant="warning" role="status">{reason}</Text>{/if}
     <span class="clear">
       <TextLink tone="dim" hover="text" size="12" title="Clear the selection" onclick={() => onclear?.()} data-anchor="bulk.clear">

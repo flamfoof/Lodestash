@@ -81,6 +81,9 @@ const PAGES = [
   // The Library's overlays (plan P7b), each page the whole of its state, with positions.
   screen("filters", "#library-filters", "library+filters"),
   screen("picks", "#library-picks", "library+picks"),
+  // Compare in the inspector's column (drawn 2026-11-23; plan 2026-11-23-v2-conform-1 §2).
+  screen("compare", "#library-compare", "library+compare"),
+  screen("compare-4", "#library-compare-4", "library+compare+4"),
   screen("list", "#library-list", "library+list"),
   screen("quicklook", "#quicklook", "quicklook"),
   screen("quicklook-sound", "#quicklook-sound", "quicklook+sound"),
@@ -94,8 +97,10 @@ const PAGES = [
   screen("favorites-empty", "#favorites-empty", "favorites+empty"),
   screen("collections", "#collections", "collections"),
   screen("identify", "#identify", "identify"),
-  // (Duplicates: the prototype draws the review queue since 2026-11-23, the app the stacked cards
-  // — its specimen, gallery.html#duplicates, returns with the queue; DEFERRED below.)
+  // The duplicate review's queue (drawn 2026-11-23; plan 2026-11-23-v2-conform-1 §1).
+  screen("duplicates", "#duplicates", "duplicates"),
+  screen("duplicates-three", "#duplicates-three", "duplicates+three"),
+  screen("duplicates-done", "#duplicates-done", "duplicates+done"),
   screen("stats", "#stats", "stats"),
   // The last screens (plan P7 Screens B).
   screen("packages", "#packages", "packages"),
@@ -132,11 +137,6 @@ const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).ma
 const CONFORM = "app conformance to the 2026-11-23 drawings — plan 2026-11-23-v2-designs-1";
 const DEFERRED = {
   // Wave A: not built yet.
-  duplicates: defer("duplicates", `${CONFORM}, §1 (the review queue)`),
-  "duplicates+three": defer("duplicates+three", `${CONFORM}, §1`),
-  "duplicates+done": defer("duplicates+done", `${CONFORM}, §1`),
-  "library+compare": defer("library+compare", `${CONFORM}, §2 (compare)`),
-  "library+compare+4": defer("library+compare+4", `${CONFORM}, §2`),
   "settings+mcp+review": defer("settings+mcp+review", `${CONFORM}, §3 (agent vocabulary and file bytes)`),
   "settings+mcp+remote": defer("settings+mcp+remote", `${CONFORM}, §3`),
   "settings+mcp+nobytes": defer("settings+mcp+nobytes", `${CONFORM}, §3`),

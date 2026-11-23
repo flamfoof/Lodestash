@@ -313,6 +313,45 @@ export const ASSETS: AssetDetail[] = ROWS.map(build);
  * library's name, as the prototype's Packages screen groups them. Every archive is present and
  * extracted, and nothing is pinned or kept: the prototype's fresh page.
  */
+/**
+ * The other packs' copies the duplicate review compares with (the prototype's `dupExtras`): not in
+ * the library's 19, drawn with the look of the asset each copies. The engine's fixture builds the
+ * same with `fixture-catalog --duplicates`.
+ */
+export const COPIES: AssetDetail[] = (
+  [
+    { id: 101, media: "model_3d", name: "Sword_Iron_02", pack: "fantasy", status: "identified", format: "fbx", size: mb(3.2), stats: { tris: 2104, materials: 1 }, hue: [212, 18], tags: [ai("sword", 95), ai("weapon", 90)] },
+    { id: 102, media: "image", name: "Grass_Ground_D", pack: "city", status: "indexed", format: "tga", size: mb(1.4), stats: { width: 1024, height: 1024, pixel_format: "rgb8", color_space: "srgb" }, hue: [112, 45] },
+    { id: 103, media: "image", name: "grass_tile_02_old", pack: "fantasy", status: "identified", format: "png", size: mb(0.6), stats: { width: 512, height: 512, pixel_format: "rgb8", color_space: "srgb" }, hue: [112, 45], tags: [ai("grass", 91), ai("ground", 77)] },
+    { id: 104, media: "audio", name: "rock_pickup_01", pack: "ambience", status: "identified", format: "wav", size: kb(210), stats: { duration_s: 1.2, sample_rate_hz: 44100, channels: 1 }, tags: [ai("rock", 88), ai("stone", 71)] },
+  ] satisfies Row[]
+).map(build);
+
+/** The prototype's four duplicate groups (`dupGroups`): members keeper first, as the engine answers them. */
+export const DUPLICATE_GROUPS: { kind: "exact" | "near"; key: string; reason: string; members: number[] }[] = [
+  { kind: "near", key: "g1", reason: "perceptual hash · 96% similar · different packs", members: [2, 19] },
+  { kind: "exact", key: "g2", reason: "BLAKE3 · byte-identical · 2 libraries", members: [3, 101] },
+  { kind: "near", key: "g3", reason: "perceptual hash · 94% similar · 3 packs", members: [17, 102, 103] },
+  { kind: "exact", key: "g4", reason: "BLAKE3 · byte-identical · 2 libraries", members: [8, 104] },
+];
+
+/**
+ * SIMILAR IN YOUR HOARD's stand-in for `similar_assets` (limit 3): the prototype ranks by hue and
+ * shared tags (its `simRank`); Beaver_LowPoly's three are drawn as the prototype draws them. Any
+ * other asset gets the first three identified assets in its embedding space; an Unidentified one
+ * is not encoded.
+ */
+export function nearestTo(id: number): { assets: AssetDetail[]; scores: number[]; embedded: boolean } {
+  const self = ASSETS.find((a) => a.id === id);
+  if (!self || self.status === "indexed" || self.status === "discovered") return { assets: [], scores: [], embedded: false };
+  const space = (a: AssetDetail) => (a.media_type === "audio" ? "audio" : "visual");
+  const drawn: Record<number, [string, number][]> = { 1: [["Cart_Wooden", 0.91], ["bark_oak_albedo", 0.84], ["Rock_Mossy_03", 0.79]] };
+  const named = drawn[id];
+  if (named) return { assets: named.map(([n]) => ASSETS.find((a) => a.name === n)!), scores: named.map(([, s]) => s), embedded: true };
+  const near = ASSETS.filter((a) => a.id !== id && space(a) === space(self) && (a.status === "identified" || a.status === "confirmed")).slice(0, 3);
+  return { assets: near, scores: near.map((_, i) => 0.9 - i * 0.05), embedded: true };
+}
+
 export const PACKAGE_ROWS: PackageRow[] = Object.values(PACKS).map((p) => {
   const of = ASSETS.filter((a) => a.package?.id === p.id);
   const sum = (list: readonly AssetDetail[], f: (a: AssetDetail) => number) => list.reduce((n, a) => n + f(a), 0);

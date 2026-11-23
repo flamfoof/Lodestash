@@ -9,6 +9,7 @@
    * - `tile` — the 20 px tile on a thumbnail (☆ favourite), on the translucent backdrop;
    * - `plain` — the 22 px dialog close / row action, on the overlay surface;
    * - `media` — the 22 px close on a preview, on the translucent backdrop;
+   * - `pick` — the 18 px ✕ that takes a pick out of the compare pane, on its preview;
    * - `round` — the 30 px arcane play button of a sound; `size="lg"` is the transport's 40 px one.
    * `pressed` makes it a toggle (`aria-pressed`) drawn gold when on.
    */
@@ -24,7 +25,7 @@
   }: HTMLButtonAttributes & {
     icon: IconName;
     label: string;
-    variant?: "tile" | "plain" | "media" | "round";
+    variant?: "tile" | "plain" | "media" | "round" | "pick";
     /** `round` only. */
     size?: "md" | "lg";
     iconSize?: IconSize;
@@ -77,6 +78,14 @@
     background: var(--ls-bg-a75);
     color: var(--ls-text-muted);
     font-size: var(--fs-12);
+  }
+
+  .pick {
+    width: var(--space-18);
+    height: var(--space-18);
+    background: var(--ls-bg-a80);
+    color: var(--ls-text-muted);
+    font-size: var(--fs-11);
   }
 
   .round {

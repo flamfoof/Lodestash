@@ -16,7 +16,7 @@
     | "favorite"
     | "success"
     | "success-line";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "block-xs";
 </script>
 
 <script lang="ts">
@@ -54,7 +54,8 @@
    * `md` is the toolbar size (5/11 px padding, 12 px type); `xs` the on-thumbnail size (2/8, 11 px);
    * `sm` the settings-row size (2/9, 10 px); `lg` the screen-header size (7/16, 13 px); `pill` the
    * rounded "⤢ full size" on a preview (4/12, 11 px); `block` / `block-sm` fill their column (8 px
-   * and 7 px tall padding, 13 and 12 px type).
+   * and 7 px tall padding, 13 and 12 px type); `block-xs` the compare pane's Keep under a column
+   * (6 px tall padding, 12 px type).
    * `onMedia` puts the translucent backdrop behind it that keeps it legible over a thumbnail;
    * `accent` is what an asset's own action turns under the pointer (gold: stage; arcane: looking
    * closer) — on a thumbnail (gold unless said), and in a list row, where it is given without
@@ -202,7 +203,8 @@
   }
 
   .block,
-  .block-sm {
+  .block-sm,
+  .block-xs {
     display: flex;
     justify-content: center;
     width: 100%;
@@ -268,7 +270,8 @@
 
   /* A label longer than its column is cut, not spilled (a long project name in "Import all → …"). */
   .block .label,
-  .block-sm .label {
+  .block-sm .label,
+  .block-xs .label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -281,6 +284,11 @@
 
   .block-sm {
     padding: var(--space-7) 0;
+    font-size: var(--fs-12);
+  }
+
+  .block-xs {
+    padding: var(--space-6) 0;
     font-size: var(--fs-12);
   }
 

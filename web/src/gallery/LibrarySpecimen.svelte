@@ -9,9 +9,11 @@
   import { NO_FILTERS, passes, traitCounts, type LibraryFilters } from "../features/filters/filters";
   import Inspector from "../features/inspector/Inspector.svelte";
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
+  import Compare, { compareWidth } from "../features/library/Compare.svelte";
+  import { intentFor } from "../features/asset/actions";
   import StagingTray from "../features/staging/StagingTray.svelte";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
-  import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, nearestTo, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
   import { FIXTURE_MESHES } from "../fixtures/mesh";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import IdentifyScreen from "../screens/IdentifyScreen.svelte";
@@ -28,7 +30,8 @@
    * cards picked: the bulk bar), `#library-list` (the ☰ stop), `#quicklook`,
    * `#quicklook-sound` and `#quicklook-image` (Quick Look on a model, a sound, an image),
    * `#staging` (two models and a sound staged: the tray), `#staging-empty` (nothing staged and the
-   * tray's tab pressed: the empty tray).
+   * tray's tab pressed: the empty tray), `#library-compare` (two picked: Compare in the inspector's
+   * column) and `#library-compare-4` (four picked and ⇔ Compare 4 pressed).
    *
    * This is the only owner of data on the page: it stands in for what `app/LibraryApp.svelte`
    * does on the engine — the resource cache, the library query and the mutations. Intents change
@@ -49,7 +52,10 @@
     oninspectorwidth,
     screen = "library",
     favorites = [],
+    compare: startCompare = false,
   }: {
+    /** With three or four picked: ⇔ Compare N pressed when the page loads. */
+    compare?: boolean;
     /** Which Library-family screen the page shows: the Library, or Favorites (`#favorites`). */
     screen?: "library" | "favorites" | "identify";
     /** Assets starred when the page loads. */
@@ -119,6 +125,14 @@
 
   // The inspector describes the lead — looked up in the data every time, never kept.
   const inspected = $derived(assets.find((a) => a.id === selection.lead) ?? null);
+
+  // Compare (UI-SPEC §13): two picks open it; three or four once ⇔ Compare N is pressed.
+  let compareAsked = $state(untrack(() => startCompare));
+  const picked = $derived(shell.route === "library" ? [...selection.picks].flatMap((id) => assets.filter((a) => a.id === id)) : []);
+  const comparing = $derived(picked.length === 2 || (picked.length >= 3 && picked.length <= 4 && compareAsked));
+  $effect(() => {
+    if (picked.length < 3 || picked.length > 4) compareAsked = false;
+  });
 
   // View state the frame's owner keeps: whether the empty tray is open, and which asset the
   // inspector last described — what its edge tab reopens (UI-SPEC §13), while the page shows it.
@@ -251,7 +265,18 @@
 </script>
 
 {#snippet panel()}
-  {#if inspected}
+  {#if comparing}
+    <Compare
+      picks={picked.map((asset) => ({ asset, library: asset.library.name }))}
+      onclose={() => selection.picks.clear()}
+      onunpick={(id) => selection.picks.delete(id)}
+      onkeep={(id) => {
+        const intent = intentFor("trash", { targets: picked.filter((a) => a.id !== id), project });
+        selection.moveTo(id);
+        if (intent) carryOut(intent);
+      }}
+    />
+  {:else if inspected}
     <Inspector
       asset={inspected}
       collections={COLLECTIONS}
@@ -265,6 +290,8 @@
       onopenasset={openAsset}
       onsearchtag={(tag) => (shell.query = tag)}
       onpack={(pack) => say(`Pack stats · ${pack.name}`)}
+      similar={nearestTo(inspected.id)}
+      onfindsimilar={() => say(`Find similar · ${inspected.name}`)}
     />
   {:else}
     <InspectorTab last={reopenable} anchored onreopen={() => reopenable && selection.moveTo(reopenable.id)} />
@@ -275,7 +302,8 @@
   data={shell}
   gridSize={view.size}
   inspector={panel}
-  inspectorOpen={inspected !== null}
+  inspectorOpen={inspected !== null || comparing}
+  inspectorMin={comparing ? compareWidth(picked.length) : 0}
   {inspectorWidth}
   oninspectorwidth={(width) => {
     inspectorWidth = width;
@@ -361,6 +389,8 @@
     ondismissnudge={() => (nudgeDismissed = true)}
     onpack={(pack) => say(`Pack stats · ${pack.name}`)}
     onsearchtag={(tag) => (shell.query = tag)}
+    compareOffer={picked.length >= 3 && picked.length <= 4 && !compareAsked ? picked.length : null}
+    oncompare={() => (compareAsked = true)}
   />
   {/if}
 </Shell>

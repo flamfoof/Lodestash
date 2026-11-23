@@ -16,6 +16,7 @@
   import { NO_FILTERS, type LibraryFilters } from "../features/filters/filters";
   import { aiUnavailable, askAi, entered, NO_SEARCH, queryOf, searchFor, searchView, switched, typed, type SearchState } from "../features/library/search";
   import Inspector from "../features/inspector/Inspector.svelte";
+  import Compare, { compareWidth } from "../features/library/Compare.svelte";
   import CommandPalette from "../features/palette/CommandPalette.svelte";
   import { assetCommand, buildCommands } from "../features/palette/palette";
   import { engineMeshes } from "../features/viewer3d/source";
@@ -242,6 +243,37 @@
   });
 
   const detail = useResource(cache, () => (selection.lead === null ? null : reads.detail(selection.lead)));
+  /** SIMILAR IN YOUR HOARD (UI-SPEC §13 item 8): the lead's three nearest, by its own embedding. */
+  const nearest = useResource(cache, () => (selection.lead === null ? null : reads.nearest(selection.lead)));
+
+  // ---- Compare (UI-SPEC §13): two picks open it; three or four when the bulk bar is asked ----
+  /** ⇔ Compare N was pressed for the picks there are now. */
+  let compareAsked = $state(false);
+  // In the order they were picked: the columns stay where they were put.
+  const picked = $derived(route === "library" ? [...selection.picks].flatMap((id) => assets.filter((a) => a.id === id)) : []);
+  const comparing = $derived(picked.length === 2 || (picked.length >= 3 && picked.length <= 4 && compareAsked));
+  $effect(() => {
+    // Asked for these three or four: fewer or more, and the next three ask again.
+    if (picked.length < 3 || picked.length > 4) compareAsked = false;
+  });
+  // Each pick's library name (`asset_detail`: the summary names none) — up to four reads.
+  const pickDetails = [0, 1, 2, 3].map((i) => useResource(cache, () => (comparing && picked[i] ? reads.detail(picked[i].id) : null)));
+  const sides = $derived(
+    comparing
+      ? picked.map((asset, i) => {
+          const d = pickDetails[i].data;
+          return { asset, library: d && d.id === asset.id ? d.library.name : null };
+        })
+      : [],
+  );
+
+  /** Keep one pick: the others go the way every Remove goes — the `trash` intent, asked first, with Undo. */
+  function keepPick(id: number) {
+    const intent = intentFor("trash", { targets: picked.filter((a) => a.id !== id), project });
+    if (!intent) return;
+    selection.moveTo(id);
+    void carryOut(intent);
+  }
   /** The inspector describes the lead — and only once its own detail has answered. */
   const inspected = $derived(detail.data && detail.data.id === selection.lead ? detail.data : null);
 
@@ -702,7 +734,9 @@
 </script>
 
 {#snippet panel()}
-  {#if inspected}
+  {#if comparing}
+    <Compare picks={sides} onclose={() => selection.picks.clear()} onunpick={(id) => selection.picks.delete(id)} onkeep={keepPick} />
+  {:else if inspected}
     <Inspector
       asset={inspected}
       collections={collections.data ?? []}
@@ -719,6 +753,18 @@
       onpack={(p) => (pack = p)}
       onexternal={openExternal}
       onretrystages={() => void identify.retry([inspected.id])}
+      similar={nearest.data?.of === inspected.id ? nearest.data : null}
+      onfindsimilar={() => {
+        const intent = intentFor("find-similar", { targets: [inspected], project });
+        if (intent) void carryOut(intent);
+        else {
+          // An Unidentified asset: Find similar says it is not encoded, with Identify now (UI-SPEC §2 item 8).
+          selection.clear();
+          showQuickLook(null);
+          route = "library";
+          similarTo = inspected;
+        }
+      }}
       retrying={identify.retrying}
     />
   {:else if selection.lead === null}
@@ -738,7 +784,8 @@
   data={shell}
   gridSize={view.size}
   inspector={family ? panel : undefined}
-  inspectorOpen={selection.lead !== null}
+  inspectorOpen={selection.lead !== null || comparing}
+  inspectorMin={comparing ? compareWidth(picked.length) : 0}
   inspectorWidth={prefs.inspectorWidth}
   oninspectorwidth={(width) => prefs.setInspectorWidth(width)}
   {notice}
@@ -1007,6 +1054,8 @@
       ondismissnudge={() => (nudgeDismissed = true)}
       onpack={(p: PackageRef) => (pack = p)}
       onsearchtag={findByName}
+      compareOffer={route === "library" && picked.length >= 3 && picked.length <= 4 && !compareAsked ? picked.length : null}
+      oncompare={() => (compareAsked = true)}
     />
   {/if}
 </Shell>
