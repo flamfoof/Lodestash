@@ -130,7 +130,6 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 | Question | Where it is written up |
 |---|---|
-| Where the ONNX Runtime comes from now that its download is off | P8 plan, Task 4 |
 | Whether a normal launch takes over a `--background` instance's window (today it shows `catalog_locked`) | spec §8 *As built* |
 | An Identify tier setting and GPU model sets | P7 API gaps plan |
 | When `rewrite/v2` merges to `main` | — |
@@ -153,4 +152,8 @@ confirm its claim against the code (CLAUDE.md rule 9).
 - **The Tags / AI toggle stays** (as the prototype draws it), with ADR-0007's failure fixes: an
   empty Tags result offers "✦ Ask AI for »query«" as its main action, and switching modes keeps
   each mode's results. A new ADR supersedes ADR-0007.
+- **The ONNX Runtime comes from NuGet** — Microsoft's `Microsoft.ML.OnnxRuntime` 1.22.x package
+  from `api.nuget.org`, pinned by the registry's SHA-512 and each DLL's own digest, then
+  extracted by the existing verify-and-install path (P8 plan, Task 4). Cost accepted: a ~121 MB
+  download for a ~12 MB DLL.
 
