@@ -247,7 +247,7 @@ Library with that filter.
 | `← →` | Quick Look open | step prev/next within the visible set |
 | `Backspace` | Folders view | up one level |
 | `Ctrl/Cmd-A` | grid | pick every card on the **current page** |
-| `← → ↑ ↓` | grid | move the lead selection (↑↓ by one row); focus follows it |
+| `← → ↑ ↓` | grid | move the lead selection (↑↓ by one row); focus follows it — off the page's edge onto the next page's first card or the previous page's last (§2 *Pagination*) |
 | `Shift` + arrow / click | grid | extend the **pick set** (what the bulk bar acts on) from the lead |
 | `Home` / `End` | grid | first / last of the visible page |
 | `Enter` | grid, focus on a card | open it: the card becomes the lead (the inspector describes it) |
@@ -616,7 +616,11 @@ total that may be a lower bound would have to accumulate pages client-side, whic
 not need.
 *As built in the web UI (v2 plan P6 Task 6.8):* pages are `query_assets`' keyset cursors — Prev
 walks back along the cursors of the pages already seen — and Custom… is a number field in the
-bar (1–500). Keyboard navigation does not yet cross a page boundary. *The list is virtualised
+bar (1–500). Keyboard navigation crosses a page boundary *(2026-11-23,
+[bug sweep 1](superpowers/plans/2026-11-23-v2-bug-sweep-1.md))*: → on the page's last card or ↓
+on its last row steps to the next page and the lead (and focus) lands on its first card; ← on the
+first card or ↑ on the first row steps back and lands on the last. Only when the pager has that
+page and none is on its way; Shift (extending the pick set) and Home/End stay on the page. *The list is virtualised
 (2026-11-23, [Folders view plan](superpowers/plans/2026-11-23-v2-folders-view.md)):* it draws
 only the rows in view of its scroller, eight rows either side, each at its own place on a track as
 tall as the page — plus the tab stop and the row focus is on, wherever they are — so the keyboard

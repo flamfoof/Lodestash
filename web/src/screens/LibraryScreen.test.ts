@@ -41,7 +41,8 @@ interface Options {
   total?: number;
   count?: number;
   countAtLeast?: boolean;
-  pager?: { page: number; pages: number; more?: boolean; perPage: number } | null;
+  pager?: { page: number; pages: number; more?: boolean; perPage: number; busy?: boolean } | null;
+  onpage?: (dir: 1 | -1) => void;
 }
 
 function render(options: Options = {}) {
@@ -61,6 +62,7 @@ function render(options: Options = {}) {
       ...(options.count === undefined ? {} : { count: options.count }),
       countAtLeast: options.countAtLeast ?? false,
       pager: options.pager ?? null,
+      ...(options.onpage ? { onpage: options.onpage } : {}),
       unidentified: options.unidentified ?? 5,
       nudgeDismissed: options.nudgeDismissed ?? false,
       view: options.view ?? DEFAULT_VIEW,
@@ -106,6 +108,43 @@ function choose(id: string) {
   item(id).click();
   flushSync();
 }
+
+describe("LibraryScreen — the arrows step the pager at the grid's edge (UI-SPEC §2 Pagination; bug sweep 1, item 4)", () => {
+  const last = ASSETS[ASSETS.length - 1].id;
+  const atLast = (pager: Options["pager"]) => {
+    // One screen at a time: each call stands alone.
+    if (app) unmount(app);
+    document.body.innerHTML = "";
+    const onpage = vi.fn();
+    const { selection } = render({ pager, onpage });
+    selection.moveTo(last);
+    flushSync();
+    cell(last).focus();
+    press("ArrowRight");
+    return onpage;
+  };
+
+  it("→ on the last card asks for the next page when there is one — a counted one, or one past a lower bound", () => {
+    expect(atLast({ page: 1, pages: 2, perPage: 50 })).toHaveBeenCalledWith(1);
+    expect(atLast({ page: 1, pages: 1, more: true, perPage: 50 })).toHaveBeenCalledWith(1);
+  });
+
+  it("asks nothing on the last page, without a pager, or while a page is on its way", () => {
+    expect(atLast({ page: 2, pages: 2, perPage: 50 })).not.toHaveBeenCalled();
+    expect(atLast(null)).not.toHaveBeenCalled();
+    expect(atLast({ page: 1, pages: 2, perPage: 50, busy: true })).not.toHaveBeenCalled();
+  });
+
+  it("← on the first card asks for the previous page past the first", () => {
+    const onpage = vi.fn();
+    const { selection } = render({ pager: { page: 2, pages: 2, perPage: 50 }, onpage });
+    selection.moveTo(ASSETS[0].id);
+    flushSync();
+    cell(ASSETS[0].id).focus();
+    press("ArrowLeft");
+    expect(onpage).toHaveBeenCalledWith(-1);
+  });
+});
 
 describe("LibraryScreen — composition", () => {
   it("shows the nudge, the result label and one card per asset", () => {

@@ -101,6 +101,7 @@ the fixture (19 rows) the app gate checks `aria-rowcount`, the rows drawn and En
 - The tree has no responsive fallback below ~900 px (PACK-DIRECTORY-NAV §2's) — at the icon-rail
   width it keeps its 244 px.
 - Keyboard navigation still does not cross a page boundary (UI-SPEC §2 *Pagination*); the list is
-  not one scroll over every page.
+  not one scroll over every page. *Crossing built 2026-11-23* —
+  [bug sweep 1](2026-11-23-v2-bug-sweep-1.md), item 4.
 - A search's folder counts during M41's name-key backfill find names not yet keyed by their
   full-text hits only (`counted_filter`).

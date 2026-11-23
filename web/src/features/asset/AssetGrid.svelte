@@ -5,7 +5,7 @@
   import { RowFrame } from "../../ui";
   import AssetCard from "./AssetCard.svelte";
   import AssetRow from "./AssetRow.svelte";
-  import { columnsFor, listWindow, moveIndex } from "./grid";
+  import { columnsFor, leavesPage, listWindow, moveIndex } from "./grid";
   import type { AssetSummary, PackageRef, ProjectRef, SizeThresholds, TraitDef } from "./model";
   import { userStatus } from "./present";
 
@@ -72,6 +72,7 @@
     onmenu,
     onpack,
     ontag,
+    onedge,
   }: {
     assets: readonly AssetSummary[];
     selection: Selection;
@@ -92,6 +93,13 @@
     onmenu?: (asset: AssetSummary, at: { event?: MouseEvent; anchor?: HTMLElement }) => void;
     onpack?: (pack: PackageRef) => void;
     ontag?: (value: string) => void;
+    /**
+     * An arrow key left the page at its edge (`leavesPage`): show the next (`1`) or previous
+     * (`-1`) page, answering whether there is one. When it answers true, the page's arrival takes
+     * the lead and focus to its first card (`1`) or its last (`-1`); false, the key does what it
+     * does inside the page.
+     */
+    onedge?: (dir: 1 | -1) => boolean;
   } = $props();
 
   let grid = $state<HTMLElement>();
@@ -196,6 +204,9 @@
   let hadFocus = false;
   let lastOrder: readonly number[] = [];
   let lostAt = -1;
+  /** An arrow key that left the page, waiting for the page it asked for (`onedge`). */
+  let crossing: { dir: 1 | -1; from: readonly number[] } | null = null;
+  const sameIds = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((id, i) => id === b[i]);
   $effect.pre(() => {
     void order;
     hadFocus = !!grid && grid.contains(document.activeElement);
@@ -205,6 +216,17 @@
   });
   $effect(() => {
     const shown = order;
+    // An arrow key stepped off the page: the page that arrives — another set of ids, not the same
+    // page drawn again — gives the lead and focus its first card (→ ↓) or its last (← ↑).
+    if (crossing && shown.length > 0 && !sameIds(shown, crossing.from)) {
+      const next = crossing.dir === 1 ? shown[0] : shown[shown.length - 1];
+      crossing = null;
+      untrack(() => selection.moveTo(next));
+      focusId(next);
+      hadFocus = false;
+      lastOrder = shown;
+      return;
+    }
     if (hadFocus && grid && !grid.contains(document.activeElement) && shown.length > 0) {
       // Only the page changing is a reason to move focus: nothing else is read reactively here.
       const next = lostAt >= 0 ? shown[Math.min(lostAt, shown.length - 1)] : untrack(() => tabStop);
@@ -238,6 +260,7 @@
   }
 
   function open(asset: AssetSummary, event: MouseEvent) {
+    crossing = null; // a click says where the lead goes, whatever page is on its way
     if (event.shiftKey) selection.extendTo(asset.id, order);
     else if (event.ctrlKey || event.metaKey) selection.toggle(asset.id);
     else selection.open(asset.id);
@@ -282,6 +305,16 @@
         interacting = id;
         first.focus();
       }
+      done();
+      return;
+    }
+
+    // Past the page's edge the selection follows onto the next or previous page, when there is one
+    // (UI-SPEC §2 *Pagination*); the page that arrives takes the lead and focus (the effect above).
+    // Shift extends the pick set, which stays on its page.
+    const edge = event.altKey || event.shiftKey ? null : leavesPage(index, event.key, cols ?? 1, order.length);
+    if (edge !== null && onedge?.(edge)) {
+      crossing = { dir: edge, from: order };
       done();
       return;
     }

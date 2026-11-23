@@ -49,7 +49,8 @@
    *
    * **Pages.** With `pager` the strip under the result steps through the pages and sets how many
    * assets one holds (UI-SPEC §2 "Pagination"); the owner holds the page, the screen reports the
-   * step. Without it the result is one page, as on the specimens. `loading` is the first answer of
+   * step — an arrow key off the grid's edge steps it too, and the lead follows onto the page that
+   * arrives. Without it the result is one page, as on the specimens. `loading` is the first answer of
    * a result still on its way, and `failure` a result that could not be read: in neither case is
    * anything claimed about what matches.
    *
@@ -286,6 +287,18 @@
   });
 
   /** A chip's ✕: each axis has one owner, and it is told. */
+  /**
+   * An arrow key stepped off the grid's page (UI-SPEC §2 *Pagination*): to the next or the
+   * previous page, when the pager has one and is not already fetching — the owner steps it, the
+   * grid moves the lead once it arrives.
+   */
+  function crossPage(dir: 1 | -1): boolean {
+    if (!pager || pager.busy || !onpage) return false;
+    const there = dir === 1 ? pager.page < pager.pages || !!pager.more : pager.page > 1;
+    if (there) onpage(dir);
+    return there;
+  }
+
   function removeFilter(filter: ActiveFilter) {
     if (filter.axis === "trait") onfilterschange?.(toggleFilter(filters, "traits", filter.value!));
     else if (filter.axis === "tris") onfilterschange?.(toggleFilter(filters, "tris", filter.value as TriBucket));
@@ -453,6 +466,7 @@
         }}
         {onpack}
         ontag={onsearchtag}
+        onedge={crossPage}
       />
     {/if}
 {/snippet}
