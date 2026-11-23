@@ -391,7 +391,10 @@ export async function runApp({ ROOT, WEB }) {
   const fenced = [];
   const errors = [];
   /** Requests the gate expects to fail, by a substring of the URL (each said where it is added). */
-  const expected = [];
+  // `/mesh`: the fixture's models are stand-in text, so Quick Look's orbit viewport asks the engine
+  // for each one's mesh and is answered 404 "Nothing to show" — and keeps the pre-render, which is
+  // what state `quicklook` measures ("quick look: …" below checks both paths).
+  const expected = ["/mesh"];
   await need(
     "launch the browser and follow the sign-in URL",
     async () => {
@@ -829,6 +832,188 @@ export async function runApp({ ROOT, WEB }) {
 
   const count = () => text(q("library.toolbar.count"));
   const badge = (label) => page.locator(`nav[aria-label="Main"] button`, { hasText: label }).locator(q("sidebar.nav.badge")).count();
+
+  // ---- Quick Look's orbit viewport (plan 2026-11-23-v2-orbit-viewport) ----
+
+  /**
+   * Watch the page's WebGL: every webgl2 context made (to ask, after, whether each was given back)
+   * and every animation frame asked for (to tell "drawn on change" from a loop). `__lsNoWebgl`
+   * makes the page a browser without WebGL2. Installed once; the page is reloaded to take it.
+   */
+  let glWatched = false;
+  async function watchGl() {
+    if (!glWatched) {
+      await context.addInitScript(() => {
+        const get = HTMLCanvasElement.prototype.getContext;
+        window.__lsGl = [];
+        window.__lsRaf = 0;
+        HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+          if (window.__lsNoWebgl && String(type).startsWith("webgl")) return null;
+          const made = get.call(this, type, ...rest);
+          if (type === "webgl2" && made && !window.__lsGl.includes(made)) window.__lsGl.push(made);
+          return made;
+        };
+        const raf = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (cb) => {
+          window.__lsRaf++;
+          return raf(cb);
+        };
+      });
+      glWatched = true;
+    }
+    await page.reload({ waitUntil: "load" });
+    await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 6000 });
+  }
+
+  /** An `LSM1` cube (lodestash_ingest::mesh::encode_meshes' layout), no slot trailer. */
+  function lsm1Cube() {
+    const pos = [];
+    const nor = [];
+    const faces = [
+      [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+      [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+      [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+      [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
+      [[0, 0, -1], [0, 1, 0], [1, 0, 0]],
+    ];
+    for (const [n, u, v] of faces) {
+      const at = (a, b) => [0, 1, 2].map((i) => n[i] + u[i] * a + v[i] * b);
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+        pos.push(...at(a, b));
+        nor.push(...n);
+      }
+    }
+    const verts = pos.length / 3;
+    const name = Buffer.from("cube");
+    const u32 = (v) => {
+      const b = Buffer.alloc(4);
+      b.writeUInt32LE(v);
+      return b;
+    };
+    const f32 = (a) => {
+      const b = Buffer.alloc(a.length * 4);
+      a.forEach((v, i) => b.writeFloatLE(v, i * 4));
+      return b;
+    };
+    const idx = Buffer.alloc(verts * 4);
+    for (let i = 0; i < verts; i++) idx.writeUInt32LE(i, i * 4);
+    return Buffer.concat([Buffer.from("LSM1"), u32(1), u32(name.length), name, u32(verts), f32(pos), Buffer.from([1]), u32(verts), f32(nor), Buffer.from([0]), u32(verts), idx, Buffer.from([176, 124, 82, 255])]);
+  }
+
+  const viewerState = () => page.locator("[data-viewer]").getAttribute("data-viewer").catch(() => null);
+  const caption = () => text(q("quicklook.caption"));
+  /** What the viewport's canvas holds: how many pixels are drawn, and a fingerprint of them. */
+  const pixels = () =>
+    page.locator("[data-viewer] canvas").evaluate((c) => {
+      const gl = c.getContext("webgl2");
+      const px = new Uint8Array(4 * c.width * c.height);
+      gl.readPixels(0, 0, c.width, c.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let drawn = 0;
+      let hash = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] > 0) drawn++;
+        hash = (hash * 31 + px[i] + px[i + 1] * 7 + px[i + 2] * 13) | 0;
+      }
+      return { drawn, hash };
+    });
+
+  await behaviour("quick look: the orbit viewport on the engine's own answer — a stand-in model has no mesh (asset_mesh 404), so its pre-render stays and the caption says why", async () => {
+    const beaver = (await api("GET", "/v1/library/assets?limit=500")).assets.find((a) => a.name === "Beaver_LowPoly");
+    const answered = await fetch(`${origin}/v1/assets/${beaver.id}/mesh`, { headers: { cookie, origin } });
+    if (answered.status !== 404) throw new Error(`the engine answered the stand-in's mesh ${answered.status}, not 404 — this check has nothing to read`);
+    await quickLook("Beaver_LowPoly");
+    await until("the viewport gives up on the stand-in", () => document.querySelector("[data-viewer]")?.getAttribute("data-viewer") === "failed");
+    const said = await caption();
+    if (said !== "low-res pre-render · no 3D view: no mesh could be read from this file") throw new Error(`the caption reads "${said}"`);
+    if ((await page.locator(`${q("quicklook.preview")} img`).count()) !== 1) throw new Error("the pre-render is not shown");
+    return `asset_mesh ${answered.status}; "${said}"; the pre-render stays`;
+  });
+
+  await behaviour("quick look: the orbit viewport draws a mesh on the GPU, on demand — drag, keys, wheel and F move it; twenty-five opens give every context back; with no WebGL2 the pre-render stays and nothing is asked", async () => {
+    await watchGl();
+    // Asked of a throwaway canvas, whose context is given back at once (it is watched like any other).
+    const webgl2 = await page.evaluate(() => {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      return !!gl;
+    });
+    const cube = lsm1Cube();
+    let meshAsks = 0;
+    await page.route(/\/v1\/assets\/\d+\/mesh$/, (route) => {
+      meshAsks++;
+      return route.fulfill({ status: 200, contentType: "application/octet-stream", body: cube });
+    });
+    try {
+      // A browser without WebGL2: no context, nothing asked of the engine, the still picture.
+      await page.evaluate(() => (window.__lsNoWebgl = true));
+      await quickLook("Beaver_LowPoly");
+      await until("the viewport says there is no WebGL2", () => document.querySelector("[data-viewer]")?.getAttribute("data-viewer") === "failed");
+      const noGl = await caption();
+      if (noGl !== "low-res pre-render · no 3D view: WebGL2 is unavailable here") throw new Error(`with no WebGL2 the caption reads "${noGl}"`);
+      if (meshAsks !== 0) throw new Error(`with no WebGL2 the mesh was asked for ${meshAsks} time(s)`);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => (window.__lsNoWebgl = false));
+      if (!webgl2) return `this browser has no WebGL2: only the fallback was checked ("${noGl}")`;
+
+      await quickLook("Beaver_LowPoly");
+      await until("the cube is drawn", () => document.querySelector("[data-viewer]")?.getAttribute("data-viewer") === "ready");
+      await page.waitForTimeout(100);
+      const home = await pixels();
+      if (home.drawn < 2000) throw new Error(`the viewport drew ${home.drawn} pixels of the cube`);
+      const said = await caption();
+      if (said !== "drag to orbit · right-drag pans · scroll zooms · F fits") throw new Error(`the caption reads "${said}"`);
+      if ((await page.locator(`${q("quicklook.preview")} img`).count()) !== 0) throw new Error("the pre-render is still drawn under the live model");
+
+      // Idle: no frame is asked for while nothing moves.
+      const idle = await page.evaluate(() => window.__lsRaf);
+      await page.waitForTimeout(500);
+      const idleAfter = await page.evaluate(() => window.__lsRaf);
+      if (idleAfter !== idle) throw new Error(`${idleAfter - idle} animation frame(s) asked for in 500 ms with nothing moving — a render loop`);
+
+      const box = await page.locator("[data-viewer] canvas").boundingBox();
+      await page.mouse.move(box.x + 200, box.y + 200);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + 160, { steps: 10 });
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+      const turned = await pixels();
+      if (turned.hash === home.hash) throw new Error("a drag did not turn the model");
+      // The focused viewport keeps → (it orbits); Quick Look stays on the same asset.
+      await page.locator("[data-viewer] canvas").focus();
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(100);
+      const keyed = await pixels();
+      if (keyed.hash === turned.hash) throw new Error("→ on the focused viewport did not orbit");
+      if ((await text(q("quicklook.name"))) !== "Beaver_LowPoly") throw new Error("→ on the focused viewport stepped to the next asset");
+      await page.mouse.move(box.x + 220, box.y + 210);
+      await page.mouse.wheel(0, -400);
+      await page.waitForTimeout(100);
+      const nearer = await pixels();
+      if (nearer.drawn <= keyed.drawn) throw new Error(`the wheel did not bring the model nearer (${keyed.drawn} → ${nearer.drawn} pixels)`);
+      await page.keyboard.press("f");
+      await page.waitForTimeout(100);
+      const fitted = await pixels();
+      if (fitted.hash !== home.hash) throw new Error("F did not return to the home view");
+      await page.keyboard.press("Escape");
+
+      // Open and close it many times: each open is one context, and each is given back.
+      const before = await page.evaluate(() => window.__lsGl.length);
+      const OPENS = 25; // inside the check's 20 s budget: ~0.3 s an open on a debug build
+      for (let i = 0; i < OPENS; i++) {
+        await quickLook("Beaver_LowPoly");
+        await until("the cube is drawn again", () => document.querySelector("[data-viewer]")?.getAttribute("data-viewer") === "ready");
+        await page.keyboard.press("Escape");
+        await page.locator(q("quicklook")).waitFor({ state: "detached" });
+      }
+      const gl = await page.evaluate(() => ({ made: window.__lsGl.length, live: window.__lsGl.filter((g) => !g.isContextLost()).length }));
+      if (gl.made - before !== OPENS) throw new Error(`${OPENS} opens made ${gl.made - before} contexts`);
+      if (gl.live !== 0) throw new Error(`${gl.live} context(s) still live after Quick Look closed`);
+      return `${home.drawn} px drawn; drag, →, wheel and F each redraw; idle: no frame in 500 ms; ${OPENS} opens, 0 contexts live; no WebGL2 → "${noGl}", nothing asked`;
+    } finally {
+      await page.unroute(/\/v1\/assets\/\d+\/mesh$/);
+    }
+  });
 
   await behaviour("favourite: ★ on a card is stored, counted in the toolbar, and comes off again", async () => {
     const cell = card("Fern_Cluster_01");
