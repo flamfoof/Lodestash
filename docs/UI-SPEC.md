@@ -1136,7 +1136,9 @@ refused with its reason — other bytes ("a different file is a different asset"
 outside every library, a path held by an asset with data of its own, an asset never read, one in
 the Trash or a pack, a library that is itself unreachable (relink the library above). A folder
 moved as a whole is the library relink above, or a Rescan when it moved inside the library.
-Non-destructive: no file is moved, renamed or written.
+Non-destructive: no file is moved, renamed or written. Neither relink offers **Undo** — each
+records where the files are, which an undo could only make false again (DATA-MODEL §6.1 "A relink
+is not undoable"); a wrong one is answered by relinking again.
 
 *(Shipped interim: watching is real but **library-wide**, not per source — a **SOURCES ▸ Watch
 sources for changes** checkbox (`AppConfig.watch_sources`, default on) drives one `notify` watcher

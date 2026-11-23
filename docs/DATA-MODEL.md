@@ -540,7 +540,22 @@ ENGINE-API `relink_asset`): pointing a missing row at a file of its own library 
 was catalogued with moves it there — the same `repoint` a scan's match makes — and a path held by
 an untouched duplicate is taken over as in step 6. Other bytes, another library, or a holder that
 carries user data are refused; the rule above is not relaxed, only answered where it declined to
-guess. A missing loose row is still a library row — listed, counted and searched, drawn as
+guess.
+
+**A relink is not undoable — the one-file `relink_asset` nor the library's `relink_source`** —
+and that is the design, not a gap (bug sweep 1, item 3). A relink records a fact the catalog
+has checked — the asset's own bytes are at that path, or the library's files under that folder —
+as a scan's repoint does, and a scan is not an operation and logs nothing (the table below).
+Undo exists to give back what an edit took; a relink takes nothing the person made (id, tags,
+favourite, collections, import records and history stay with the asset), so an undo would only
+write back a location already known to be wrong. That cannot hold: for a file, the next scan
+either repoints the row again (one candidate) or, in the ambiguity that left it missing, makes
+the file a second asset of the same bytes; for a library, a scan after the relink has resolved
+its rows against the new folder (missing flags, moves, new assets), and an old root put back
+would leave those answers measured in a folder the catalog no longer points at. An `absorbs`
+relink also deletes the duplicate's row and its machine-made data, which no `op_log` payload
+restores — as a scan's take-over. A wrong relink is answered by relinking again: a library's
+preview counts the matches first, and a file can only be pointed at the bytes it already is. A missing loose row is still a library row — listed, counted and searched, drawn as
 unreachable (`AssetSummary.unreachable`, since 2026-11-23); only the reads that are about files
 that exist (exact and near duplicates, a rescan's skip list) leave it out.
 
@@ -975,7 +990,8 @@ root that does not exist is refused up front; a root that goes away **after** in
 end state for external drives and moved folders, and is what `unavailable` exists for. Rows are never
 deleted, trashed or purged because their source went away — the catalog stays fully browsable and
 only the file access fails (UI-SPEC §11.1). Relinking rewrites `root_path` and re-resolves
-`asset_file.rel_path` against the new root; the match count is shown before it commits.
+`asset_file.rel_path` against the new root; the match count is shown before it commits. It is
+not undoable — why is §6.1 "A relink is not undoable".
 
 - **`import_source.name`** defaults to the root folder's stem on first add; the user can rename it
   in Project settings without touching the file system.

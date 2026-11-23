@@ -240,6 +240,8 @@ async fn a_moved_library_is_previewed_then_relinked() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{w}");
+    // Not undoable, by design (DATA-MODEL §6.1 "A relink is not undoable"): nothing logged.
+    assert_eq!(w["op_id"], Value::Null, "{w}");
     let src = b.get("/v1/sources").await.1["sources"][0].clone();
     assert_eq!(src["root_path"], text(&moved));
     assert_eq!(
@@ -639,6 +641,8 @@ async fn a_missing_file_is_judged_then_relinked_to_the_same_bytes_only() {
     let (s, w) = post(format!("/v1/assets/{id}/relink"), &lib.join("moved")).await;
     assert_eq!(s, StatusCode::OK, "{w}");
     assert_eq!(w["changed"], 1);
+    // Not undoable, by design (DATA-MODEL §6.1 "A relink is not undoable"): nothing logged.
+    assert_eq!(w["op_id"], Value::Null, "{w}");
     assert_eq!(
         get(format!("/v1/sources/{src}/missing")).await.1["total"],
         0
