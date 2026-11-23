@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { ASSETS } from "../../fixtures/library";
+import type { AssetSummary, AssetTag, TraitDef } from "../asset/model";
+import { parseTag, rowProvenance, suggestions, tagKey, tagRows } from "./tags";
+
+const tag = (namespace: string, value: string, source: string, confidence?: number): AssetTag => ({ namespace, value, source, confidence: confidence ?? null });
+const asset = (id: number, tags: AssetTag[]): AssetSummary => ({ ...(ASSETS[0] as AssetSummary), id, tags });
+const trait = (name: string, count = 0, namespace = "free"): TraitDef => ({ id: name.length, name, namespace, count, scope: "any", usage: "" }) as TraitDef;
+
+describe("parseTag", () => {
+  it("reads a namespace when one is typed, and writes a bare name into free", () => {
+    expect(parseTag("  rock ")).toEqual({ namespace: "free", value: "rock" });
+    expect(parseTag("Style:LowPoly")).toEqual({ namespace: "style", value: "LowPoly" });
+    expect(parseTag("free:rock")).toEqual({ namespace: "free", value: "rock" });
+  });
+
+  it("is nothing for blank text, and a colon with nothing after it is part of the name", () => {
+    expect(parseTag("   ")).toBeNull();
+    expect(parseTag("style:")).toEqual({ namespace: "free", value: "style:" });
+    expect(parseTag("12:30")).toEqual({ namespace: "free", value: "12:30" });
+  });
+});
+
+describe("tagRows", () => {
+  it("is one row per namespace:value — the same value in two namespaces is two tags", () => {
+    const rows = tagRows([asset(1, [tag("free", "rock", "manual"), tag("subject", "rock", "ai:siglip", 0.9)])]);
+    expect(rows.map((r) => r.key)).toEqual(["free:rock", "subject:rock"]);
+  });
+
+  it("keeps who wrote it: the person's own, a model's best confidence, an importer's", () => {
+    const [row] = tagRows([asset(1, [tag("free", "moss", "ai:siglip", 0.6), tag("free", "moss", "manual")]), asset(2, [tag("free", "moss", "ai:clip", 0.8)])]);
+    expect(row).toMatchObject({ key: "free:moss", on: [1, 2], mine: [1], confidence: 0.8 });
+    expect(row.sources.sort()).toEqual(["ai", "human"]);
+    expect(rowProvenance(row)).toBe("human");
+    expect(rowProvenance(tagRows([asset(3, [tag("free", "x", "ai:siglip", 0.5)])])[0])).toBe("ai");
+    expect(rowProvenance(tagRows([asset(3, [tag("unity", "x", "imported")])])[0])).toBe("imported");
+  });
+
+  it("orders the most widely carried first, then by key", () => {
+    const rows = tagRows([asset(1, [tag("free", "b", "manual"), tag("free", "a", "manual")]), asset(2, [tag("free", "b", "manual")])]);
+    expect(rows.map((r) => [r.key, r.on.length])).toEqual([
+      ["free:b", 2],
+      ["free:a", 1],
+    ]);
+  });
+});
+
+describe("suggestions", () => {
+  const vocab = [
+    { namespace: "free", value: "rock", count: 9 },
+    { namespace: "style", value: "lowpoly", count: 7 },
+    { namespace: "free", value: "bedrock", count: 3 },
+    { namespace: "free", value: "mossy", count: 2 },
+  ];
+
+  it("offers the person's traits first, then the tags in use by count, each once", () => {
+    const got = suggestions("", vocab, [trait("mossy"), trait("hero-prop")], new Set());
+    expect(got.map((s) => [s.key, s.trait])).toEqual([
+      ["free:mossy", true],
+      ["free:hero-prop", true],
+      ["free:rock", false],
+      ["style:lowpoly", false],
+      ["free:bedrock", false],
+    ]);
+  });
+
+  it("matches a value that starts with the text ahead of one that only contains it", () => {
+    expect(suggestions("rock", vocab, [], new Set()).map(tagKey)).toEqual(["free:rock", "free:bedrock"]);
+  });
+
+  it("narrows to the namespace typed", () => {
+    expect(suggestions("style:", vocab, [], new Set()).map(tagKey)).toEqual(["style:lowpoly"]);
+    expect(suggestions("free:lo", vocab, [], new Set())).toEqual([]);
+  });
+
+  it("leaves out what every target already carries, and stops at the limit", () => {
+    expect(suggestions("", vocab, [], new Set(["free:rock"]), 2).map(tagKey)).toEqual(["style:lowpoly", "free:bedrock"]);
+  });
+});

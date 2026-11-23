@@ -56,6 +56,9 @@ describe("asset actions", () => {
     expect(intentFor("import", ctx([beaver]))).toEqual({ action: "import", ids: [beaver.id] });
     expect(intentFor("open", ctx([beaver, rock]))).toBeNull();
     expect(intentFor("find-similar", ctx([unidentified]))).toBeNull();
+    // Edit tags… leaves Unidentified assets out, as the bulk bar does; with only those, it cannot run.
+    expect(whyNot("edit-tags", ctx([unidentified]))).toMatch(/identify them first/);
+    expect(intentFor("edit-tags", ctx([unidentified, beaver]))).toEqual({ action: "edit-tags", ids: [beaver.id] });
     expect(intentFor("play", ctx([beaver]))).toBeNull();
     expect(intentFor("play", ctx([sound]))).toEqual({ action: "play", ids: [sound.id] });
     expect(intentFor("trash", ctx([]))).toBeNull();

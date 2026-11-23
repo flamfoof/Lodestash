@@ -163,6 +163,7 @@ describe("answers are narrowed where they enter the UI", () => {
       untag: "untag_assets",
       collect: "collection_add",
       uncollect: "collection_remove",
+      createCollection: "create_collection",
       stage: "stage_assets",
       unstage: "unstage_assets",
       clearStage: "clear_stage",
