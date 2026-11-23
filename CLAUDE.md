@@ -72,7 +72,8 @@ When in doubt, the relevant `docs/` file wins over assumptions.
 
 ## v2 rewrite (2026-11-16)
 
-The app is being restructured on branch `rewrite/v2` (not merged to `main`). The governing design is
+The app was restructured on branch `rewrite/v2`, merged into `main` on 2026-11-23 (tag `v1-final`
+marks the last v1 commit; not pushed). New work branches off `main`. The governing design is
 [`docs/superpowers/specs/2026-11-16-v2-architecture-design.md`](docs/superpowers/specs/2026-11-16-v2-architecture-design.md);
 the phases and their state are in [`docs/superpowers/plans/2026-11-16-v2-rewrite.md`](docs/superpowers/plans/2026-11-16-v2-rewrite.md);
 why, in [`docs/reviews/2026-11-16-architecture-review.md`](docs/reviews/2026-11-16-architecture-review.md).

@@ -1,6 +1,6 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-23**, on `v2/policy-handoff` (off `rewrite/v2` a966338). The state
+> Last updated: **2026-11-23**, on `main` (merged from `rewrite/v2` 9d9488e). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -24,8 +24,10 @@
 
 ## 2. What exists
 
-All of it on branch `rewrite/v2`, **not merged to `main`**, and pushed only when the owner asks (`origin/rewrite/v2` is far behind; owner decision,
-2026-11-16). Work branches off `rewrite/v2` and merges back locally.
+All of it is on `main`: `rewrite/v2` was merged on 2026-11-23 after an independent merge-readiness
+review ("ready with conditions"); the tag `v1-final` marks the last v1 commit. Nothing is pushed
+until the owner asks — the first push to `origin/main` will be CI's first run. Work branches off
+`main` and merges back locally.
 
 - **Two deliverables.** `lodestash-desktop` — the app: a thin Tauri 2 window onto the engine's own
   loopback server, or the same with no window — and `lodestash-mcp`, the MCP server (stdio, or
@@ -99,7 +101,7 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
-- **Built, awaiting merge: three owner decisions** — the vocabulary policy decided once (an
+- **Built: three owner decisions** — the vocabulary policy decided once (an
   upgraded config keeps `open`, a new one `extend_with_approval`; `add_tag` held to it; Settings'
   **Agent vocabulary**), a normal launch waking an agent's `--background` instance into its window,
   and the hardening (an allow-listed environment for the app `lodestash-mcp` launches; Approve's
@@ -107,25 +109,25 @@ confirm its claim against the code (CLAUDE.md rule 9).
   [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md),
   [ADR-0034](decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md).
 
-- **Built, awaiting merge: MCP asset analysis on v2** — `get_asset_evidence`, `get_vocabulary`,
+- **Built: MCP asset analysis on v2** — `get_asset_evidence`, `get_vocabulary`,
   `review_tags`, `propose_vocabulary_changes`, the vocabulary-held `write_tags`, M42 — branch
   `v2/mcp-analysis-port`, [its plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md) (which
   v1-branch work was ported, superseded or deferred; the Codex `enabled_tools` the owner would
   add). Registering a real host and the ten-model pilot stay the owner's
   ([MCP-ASSET-ANALYSIS](MCP-ASSET-ANALYSIS.md)).
 
-- **Built, awaiting merge:** **bug sweep 1** — `similar_page`'s failure inside a consistent read
+- **Built:** **bug sweep 1** — `similar_page`'s failure inside a consistent read
   found (a nested `BEGIN`; reads with their own transaction now join it), a trait written in its
   own namespace from every tag input, why a relink is not undoable (DATA-MODEL §6.1), the arrows
   crossing a page boundary, and the Folders tree's narrow fold — branch `v2/bug-sweep-1`,
   [its plan](superpowers/plans/2026-11-23-v2-bug-sweep-1.md) (*Not done*).
 
-- **Built, awaiting merge:** first-run onboarding (UI-SPEC §1) and relinking one missing file
+- **Built:** first-run onboarding (UI-SPEC §1) and relinking one missing file
   (§11.1 "Missing files"; `missing_files`, `relink_asset_preview`, `relink_asset`) — branch
   `v2/onboarding-relink`, [its plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md) (its
   *Not done* lists what stays open).
 
-- **Built, awaiting merge:** **unreachable files** in the Library and Quick Look (UI-SPEC §11.1:
+- **Built:** **unreachable files** in the Library and Quick Look (UI-SPEC §11.1:
   a missing file is listed again, drawn as the `file unavailable` plate, and Quick Look's panel
   locates it with the one-file relink; an unavailable library's assets get the same), the relink's
   hash as heavy work, a **pack sound played before extraction** (`package_entry_audio`), and
@@ -193,12 +195,19 @@ confirm its claim against the code (CLAUDE.md rule 9).
 | Question | Where it is written up |
 |---|---|
 | An Identify tier setting and GPU model sets | P7 API gaps plan |
-| When `rewrite/v2` merges to `main` — to be assessed by an independent merge-readiness review first | — |
 | MCP over HTTP: browser origins; when to claim MCP 2026-07-28 | MCP HTTP plan, *Open questions* |
 | MCP HTTP: a credential store on Linux/macOS | MCP settings plan, *Open questions* |
 
 **Decided by the owner (2026-11-23):**
 
+- **`rewrite/v2` merged into `main`** (2026-11-23), after the readiness review and a second
+  opinion on the decisions above. **Before the first launch of the v2 build on the real profile**
+  (the owner's steps — agents never touch the real profile): close Lodestash; copy the catalog
+  folder (`%APPDATA%/Lodestash`: the catalog with its `-wal`/`-shm`) and `config.json` somewhere
+  outside the app's backup rotation; keep the current v1 release exe aside; build with
+  `bun run release`; make the first launch the window, so the one-way upgrade (v31 → v42, its
+  `.v31.bak` kept permanently — DATA-MODEL §13) happens in view. Any MCP host registered as
+  `lodestash-desktop --mcp` must be re-registered as `lodestash-mcp`.
 - **A normal launch takes over a `--background` instance** — the review's option (c): on the
   person's own profile `--background` holds the single-instance lock under a windowless event
   loop; a normal launch wakes it through the OS's single-instance channel (never the API, a token
