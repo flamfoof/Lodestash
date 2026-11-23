@@ -386,7 +386,7 @@ asset_viewer/
 │  └─ lodestash-desktop/   # the app: Tauri 2 window, --serve / --background; shell/ start-up page
 ├─ web/                    # the UI (Svelte 5): src/{api,data,state,ui,features,screens,app,gallery}
 │                          #   e2e/gate.mjs — the design-contract gate
-├─ scripts/                # dev.mjs, dev-proxy.mjs, gen-api-types.mjs, check-docs/-board, design/
+├─ scripts/                # dev.mjs, release.mjs, dev-proxy.mjs, gen-api-types.mjs, check-docs/-board, design/
 ├─ tests/corpus/           # small, licence-clean regression samples
 └─ docs/
 ```

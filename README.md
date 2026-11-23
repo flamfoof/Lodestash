@@ -114,7 +114,8 @@ bun run setup   # once — installs the frontend deps into web/
 bun run dev     # the debug app; it starts the Vite dev server of web/ (:5180) itself
 ```
 
-`dev:release`, `build`, `check` and `e2e` are the other root scripts. The sequencing, and the
+`release` (the web UI, the app and `lodestash-mcp`, built together), `dev:release`, `build`,
+`check` and `e2e` are the other root scripts. The sequencing, and the
 manual two-process form, are in
 [`crates/lodestash-desktop/README.md`](crates/lodestash-desktop/README.md).
 

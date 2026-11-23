@@ -58,7 +58,8 @@ Tauri CLI is installed, deliberately.
 bun run setup         # once: bun install into web/
 
 bun run dev           # cargo run -p lodestash-desktop — the debug window
-bun run dev:release   # build web/, then cargo run --release -p lodestash-desktop
+bun run release       # THE release build: web/, then lodestash-desktop + lodestash-mcp (--release)
+bun run dev:release   # bun run release, then run the release app
 bun run build         # build web/ (svelte-check first) into web/dist
 bun run check         # the web gates (types, styles, imports, icons, generated API types)
 bun run e2e           # the browser gate (web/e2e/gate.mjs)
@@ -72,7 +73,14 @@ a dev server **this app started** is used: if something is already on `:5180`, o
 start, the window uses the built `web/dist` and the log says so (`bun run build` first, or the
 window says the build has no interface).
 
-**Release builds** embed `web/dist` at compile time — build `web/` before `cargo build --release`.
+**Release builds** embed `web/dist` at compile time, and a release compiled without it embeds
+nothing and opens on "This build has no interface". So a release is built with one command,
+`bun run release` ([`scripts/release.mjs`](../../scripts/release.mjs)), never with a bare
+`cargo build --release`: it builds `web/` (svelte-check first), refuses to go on if
+`web/dist/index.html` is missing, then runs
+`cargo build --release -p lodestash-desktop -p lodestash-mcp` and prints the two binaries'
+paths. They land side by side in `<target>/release`, which is where `lodestash-mcp` looks for the
+app it launches. No Tauri CLI and no installer: the deliverables are those two files.
 
 **A browser instead of the window** (the web gate does this):
 

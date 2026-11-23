@@ -7,28 +7,23 @@
  * to (`crates/lodestash-desktop/src/devserver.rs`). So this starts no Vite — a server already on
  * :5180 would not be used by the app, which then falls back to the built `web/dist` and says so.
  *
- * `bun run dev:release` — builds `web/` first (the release app embeds `web/dist` at compile time,
+ * `bun run dev:release` — `bun run release` first (`scripts/release.mjs`: `web/`, then the release
+ * app and `lodestash-mcp`; the app embeds `web/dist` at compile time,
  * `crates/lodestash-api/build.rs`), then runs the release app. Nothing listens on :5180.
  *
  * Spawn shapes: `shell: true` resolves to whatever shell *this* process was started from, which
  * hangs under Git Bash without ever launching anything — so Bun goes through `cmd.exe` on
- * Windows, and cargo, a real exe everywhere, is spawned directly (which also keeps Ctrl+C from
- * landing on a `cmd.exe` that would stop to ask "Terminate batch job (Y/N)?").
+ * Windows (in `release.mjs`), and cargo, a real exe everywhere, is spawned directly (which also
+ * keeps Ctrl+C from landing on a `cmd.exe` that would stop to ask "Terminate batch job (Y/N)?").
  */
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildRelease } from "./release.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const WEB_DIR = path.join(REPO, "web");
 const release = process.argv.includes("--release");
-
-/** Bun is a shim rather than a plain exe on most Windows installs, so go through `cmd.exe`. */
-const bun = (args, opts) =>
-  process.platform === "win32"
-    ? spawn("cmd.exe", ["/c", "bun", ...args], { cwd: WEB_DIR, ...opts })
-    : spawn("bun", args, { cwd: WEB_DIR, ...opts });
 
 /** The app's dev server is its grandchild (`cmd.exe` -> `bun` -> `node`): only a tree kill reaches it. */
 function killTree(child) {
@@ -41,10 +36,8 @@ function killTree(child) {
 }
 
 if (release) {
-  // `bun run build` gates on svelte-check, so a type error fails here rather than shipping.
-  const build = bun(["run", "build"], { stdio: "inherit" });
-  const [code] = await once(build, "exit");
-  if (code !== 0) process.exit(code ?? 1);
+  // The web build gates on svelte-check, so a type error fails here rather than shipping.
+  await buildRelease();
 }
 
 const app = spawn("cargo", ["run", ...(release ? ["--release"] : []), "-p", "lodestash-desktop"], {
