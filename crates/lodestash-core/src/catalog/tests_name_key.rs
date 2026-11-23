@@ -150,7 +150,10 @@ fn written(seed: u64) -> (tempfile::TempDir, Catalog) {
     let src = c
         .upsert_import_source("Lib", "C:/lib", "folder")
         .expect("src");
-    let loose = paths(&mut rng, 300);
+    let mut loose = paths(&mut rng, 300);
+    // The row superseded below has no stem: parked under another folder, its key changes (any
+    // other file keeps its stem, and so its key, when it is parked).
+    loose[41] = "Odd/..".into();
     let records: Vec<CrawlRecord> = loose
         .iter()
         .enumerate()

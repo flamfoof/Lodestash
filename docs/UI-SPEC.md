@@ -510,7 +510,11 @@ The future list view is exempt (rows are cheap; it stays a single virtualized sc
 *As built in the web UI (v2 plan P6 Task 6.8):* pages are `query_assets`' keyset cursors — Prev
 walks back along the cursors of the pages already seen — and Custom… is a number field in the
 bar (1–500). The list view is paged like the grid until it is virtualised, and keyboard
-navigation does not yet cross a page boundary.
+navigation does not yet cross a page boundary. *Large results (2026-11-23, owner decision:
+approximate totals are fine):* past 10,000 matches the engine stops counting and says so
+(`query_assets` `total_is_lower_bound`); the count reads `10000+ assets · …`, the active-filter
+bar `10000+ of N shown`, and the pager `Page x / y+`, where `y` is never fewer than the pages
+walked plus one while another follows. A search's count is always exact.
 
 ---
 

@@ -323,18 +323,22 @@ pub fn keyset_page(
 
 /// Which stored codes parse into one of `wanted` — so SQL compares the codes the catalog really
 /// holds, and an unknown code is treated as the snapshot treats it. `None` when nothing is wanted
-/// (no constraint); `Some(empty)` when nothing stored can match.
+/// (no constraint); `Some(empty)` when nothing stored can match. The stored codes are read only
+/// when something is wanted (the statuses are a scan of every asset).
 fn codes_matching<T: PartialEq>(
-    stored: Vec<String>,
+    stored: impl FnOnce() -> Result<Vec<String>, CoreError>,
     wanted: &[T],
     parse: impl Fn(&str) -> Option<T>,
-) -> Option<Vec<String>> {
-    (!wanted.is_empty()).then(|| {
-        stored
+) -> Result<Option<Vec<String>>, CoreError> {
+    if wanted.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(
+        stored()?
             .into_iter()
             .filter(|c| parse(c).is_some_and(|v| wanted.contains(&v)))
-            .collect()
-    })
+            .collect(),
+    ))
 }
 
 /// [`LibraryQuery`] answered from the catalog.
@@ -364,13 +368,17 @@ pub(crate) fn listing_filter(
     cat: &CatalogReader,
     q: &LibraryQuery,
 ) -> Result<Option<ListingFilter>, CoreError> {
-    let media_types = codes_matching(cat.media_type_codes()?, &q.media_types, |c| {
-        MediaType::from_code(c)
-    });
+    let media_types = codes_matching(
+        || cat.media_type_codes(),
+        &q.media_types,
+        MediaType::from_code,
+    )?;
     // An unknown status reads as the earliest state, as the snapshot hydrates it.
-    let statuses = codes_matching(cat.status_codes()?, &q.statuses, |c| {
-        Some(AssetStatus::from_code(c).unwrap_or(AssetStatus::Discovered))
-    });
+    let statuses = codes_matching(
+        || cat.status_codes(),
+        &q.statuses,
+        |c| Some(AssetStatus::from_code(c).unwrap_or(AssetStatus::Discovered)),
+    )?;
     if media_types.as_ref().is_some_and(Vec::is_empty)
         || statuses.as_ref().is_some_and(Vec::is_empty)
     {

@@ -745,6 +745,22 @@ fn step8_asks(rng: &mut Rng, synth: &synthetic::Synth, random: usize) -> Vec<Que
 fn the_sql_order_answers_as_the_rust_order(seed: u64, n: usize, random: usize) {
     let dir = tempfile::tempdir().expect("tmp");
     let (engine, synth) = synthetic_engine(dir.path(), n, seed);
+    // Triangle counts no measurement writes, which the Rust path reads through `max(0) as u32`:
+    // negative, past `u32` (cut to its low 32 bits — into each bucket), and one at `u32::MAX`.
+    // Only here: the recordings above are of the catalog as built.
+    rusqlite::Connection::open(&EngineConfig::under(dir.path()).catalog)
+        .expect("raw")
+        .execute_batch(
+            "UPDATE asset SET tri_count = CASE id % 7
+                 WHEN 0 THEN -id
+                 WHEN 1 THEN 4294967296 + id % 1000
+                 WHEN 2 THEN 4294967296 + 2000 + id % 2000
+                 WHEN 3 THEN 8589934592 + 5000
+                 WHEN 4 THEN 4294967295
+                 ELSE tri_count END
+              WHERE id % 5 = 0",
+        )
+        .expect("odd triangle counts");
     let mut rng = Rng::new(seed * 131 + 3);
     let asks = step8_asks(&mut rng, &synth, random);
     let before = both_paths_agree(&engine, &asks, "as built");
