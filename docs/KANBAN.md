@@ -768,6 +768,22 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-MCP** MCP asset analysis on v2 — the v1 branch `mcp-asset-analysis`'s six commits
+  re-implemented on the operation catalog *(2026-11-23, branch `v2/mcp-analysis-port`,
+  [plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md) — per-commit verdicts, *As built*;
+  awaiting merge)*. Agent operations on REST and MCP together: `get_asset_evidence` (geometry-only
+  model views from the model's own bytes, the preview, or a text file's text; `get_asset_preview`
+  gained `kind`/`view`/`views`/`max_dimension`), `get_vocabulary` (one revision, the policy,
+  `writable_namespaces`), `review_tags`, `propose_vocabulary_changes`; `write_tags` held to the
+  vocabulary; M42 `tag_review` (with `EXPECTED_TABLES`); approval/dispatch/cancel by
+  compare-and-swap; `lodestash-mcp` attaches an answer's `representations` images; the web tag
+  editor reads the person's namespaces from `get_vocabulary` (`PERSON_NAMESPACES` deleted).
+  [ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md);
+  destination consent deferred, [ADR-0032](decisions/ADR-0032-agent-destination-consent.md).
+  Proven over the built binary, stdio and `--http` (`crates/lodestash-mcp/tests/analysis.rs`).
+  *Not done:* Codex registration and the ten-model pilot (the owner's), a Settings control for
+  `mcp_vocabulary_policy`, textured evidence views
+
 - [x] **V2-TCS** Edit tags…, Add to collection… and Find similar — the three `gaps.ts` entries,
   HANDOFF §5's missing v2 tag editor, collection picker and similar *(2026-11-23, branch
   `v2/tags-collections-similar`, [plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md);

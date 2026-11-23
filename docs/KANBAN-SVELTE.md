@@ -135,7 +135,10 @@ this file stays the live board.
       thumbnail scratch still keys on path/size/offset and keeps a replaced pack's old payload —
       re-keying it froze the shell (pulls run on the protocol thread) and was reverted; it belongs
       to S15.
-- [ ] **R5 · S12c — evidence manifest and model views** (MCP handoff Task 3, second half).
+- [x] **R5 · S12c — evidence manifest and model views** (MCP handoff Task 3, second half).
+      *Built on v2 2026-11-23* — `get_asset_evidence` and the vocabulary review/proposal tools —
+      not on this v1 board's code: the V2-MCP card in [`KANBAN.md`](KANBAN.md) and the
+      [MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md).
 - [ ] **R5 · S13 — app-owned bulk runs** (MCP handoff Task 5).
 - [ ] **Proxies/packs · S14–S18 — pre-extraction identity, one cache policy, visual tiers, font
       specimens, batched inflate.**

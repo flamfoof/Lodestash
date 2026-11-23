@@ -212,7 +212,8 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 | `get_assets` | `POST /v1/assets/read` | read-only: detail for 1–100 ids, unavailable ones listed (§8.1) |
 | `find_similar` | `GET /v1/assets/{id}/similar` | `limit`; cosine over `vec_asset` ("more like this") |
 | `get_asset` | `GET /v1/assets/{id}` | full **asset detail** (§3) |
-| `get_asset_preview` | `GET /v1/assets/{id}/preview` | streams a rendered PNG (turntable, texture, waveform) |
+| `get_asset_evidence` | `GET /v1/assets/{id}/evidence` | read-only; `kind` (`auto`\|`thumbnail`\|`model_views`\|`text`), `max_dimension` (512, ≤ 1024), `views` (1, ≤ 4, models only) → typed `AssetEvidence` manifest; `denied` without byte release; over MCP its `representations` arrive as image blocks (§8.2) |
+| `get_asset_preview` | `GET /v1/assets/{id}/preview` | streams a rendered PNG (turntable, texture, waveform). Optional `kind` (`thumbnail`, the default, \| `model_views`), `view`, `views`, `max_dimension`: one of `get_asset_evidence`'s images, the same file (§8.2); with only `id` it answers as it always has |
 | — `asset_file` | `GET /v1/assets/{id}/file` | streams the source bytes (the MCP `resource_link` target); an in-pack payload from its verified scratch copy, never an unpack |
 | — `asset_thumb` | `GET /v1/assets/{id}/thumb` | the grid thumbnail: PNG (image, texture, sprite, material, sound's waveform); a model's traced preview as SVG |
 | — `asset_mesh` | `GET /v1/assets/{id}/mesh` | a model's geometry as `LSM1` for the viewer (a material's: the shader ball) |
@@ -234,7 +235,10 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 > four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
 | `list_tags` | `GET /v1/tags?prefix=` | typed: `{tags: [{namespace, value, count}]}` — live-asset counts, most used first; `limit` (default 500) |
 | `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
-| `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3) |
+| `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3); carries `get_vocabulary`'s revision and is held to its policy (§8.5) |
+| `get_vocabulary` | `GET /v1/vocabulary` | read-only; typed `Vocabulary`: the traits, the taxonomy's categories, aliases and rules, paged together, one `revision` for the whole vocabulary, the `policy`, and `writable_namespaces` `{person, agent}` — the one list of the namespaces each author may write, which the web's tag editor reads (§8.5) |
+| `review_tags` | `POST /v1/tags/review` | *mutating, approval-gated* → `202` job; accept/reject named AI associations with reasons (§8.5) |
+| `propose_vocabulary_changes` | `POST /v1/vocabulary/proposals` | *mutating, approval-gated* → `202` job; new traits / taxonomy categories, all or none (§8.5) |
 | `list_collections` | `GET /v1/collections` | typed: `{collections: [{id, name, is_staging, asset_count, preview}]}` — the named collections by name, then the active staging tray (`is_staging`); `asset_count` is live members; `preview` is the first five members in the order added (`id`, `name`, `media_type`, `preview_url`) |
 | `apply_mapping` | `POST /v1/mapping/apply` | *mutating*; `{taxonomy_id}` — the whole taxonomy; there is no narrower scope → `{op_id: null, changed, gen, assigned, pinned_kept, unassigned, rules_applied, rules_skipped}`: assets a rule assigned (`changed` is the same number), assets whose pinned assignment was left alone, live assets no rule matched, rules evaluated, and enabled rules skipped because their match type (`regex`, `embedding_knn`) is not evaluated yet. Not undoable |
 | `identify_asset` | `POST /v1/identify` | *long-running* → `job_id`; `{asset_ids}` — every tier the appraisal plan has for each asset (ADR-0026); a caller does not pick tiers. While the person has paused identification (`pause_identify`) it is `409 conflict`; the job is cancellable (`cancel_job` ends the pass at its next asset) |
@@ -348,7 +352,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `inspect_project_folder` | `GET /v1/projects/inspect?path=` | a folder the person chose (step 2) → one `ProjectFolder`; `path` absolute (`422`), a folder that exists (`404`). Read under any profile: the path came from the person |
 | `approve_job` / `deny_job` | `POST /v1/jobs/{job_id}/approve` / `…/deny` | the person's answer to a job in `awaiting_approval` (the tray's rows carry its `detail`) → the job. Approving starts the parked work; denying cancels it for good. A job that is not waiting is `409 conflict`, an unknown one `404 job_not_found`. **Never an agent operation**: a bearer holder would be approving its own request |
 | `bridge_status` | `GET /v1/bridge` | `{live, port, token_set, tools_enabled, tools_total, bytes_released, agent_producer}` — what an agent or the Unity plugin can reach; the token itself is never in an answer |
-| `mcp_server_status` | `GET /v1/settings/mcp` | the app's MCP server over HTTP (UI-SPEC §11.5): `{enabled, port, state, endpoint, error, token_kept, restart?}` — `state` `off`\|`starting`\|`listening`\|`restarting`\|`failed`\|`unavailable`, `error` why it failed or cannot run here (or, `restarting`, why it stopped), `token_kept` whether the access token survives a restart (the OS credential store) or is held for this run; `restart` (optional, 2026-11-23) the automatic restart under way after it stopped by itself — `{attempt, max_attempts, in_ms?}`, `in_ms` while it waits — absent once it has stayed up long enough or when none is under way. Its changes are announced as a `config_gen` on the feed. Never the token. Switched with `get_settings`/`update_settings`' `mcp_http_enabled` and `mcp_http_port` (absent keeps the port; outside 1024–65535 is `400 invalid_argument`) |
+| `mcp_server_status` | `GET /v1/settings/mcp` | the app's MCP server over HTTP (UI-SPEC §11.5): `{enabled, port, state, endpoint, error, token_kept, restart?}` — `state` `off`\|`starting`\|`listening`\|`restarting`\|`failed`\|`unavailable`, `error` why it failed or cannot run here (or, `restarting`, why it stopped), `token_kept` whether the access token survives a restart (the OS credential store) or is held for this run; `restart` (optional, 2026-11-23) the automatic restart under way after it stopped by itself — `{attempt, max_attempts, in_ms?}`, `in_ms` while it waits — absent once it has stayed up long enough or when none is under way. Its changes are announced as a `config_gen` on the feed. Never the token. Switched with `get_settings`/`update_settings`' `mcp_http_enabled` and `mcp_http_port` (absent keeps the port; outside 1024–65535 is `400 invalid_argument`). The same Settings carry `mcp_vocabulary_policy` (`open`\|`controlled`\|`extend_with_approval`, §8.5; absent keeps it, another word is `400`) — no Settings control draws it yet |
 | `reveal_mcp_token` | `POST /v1/settings/mcp/token` | `{token}` — the MCP server's access token, for the person to paste into a host; minted on first need, kept until regenerated. The only answer that carries it; refused to an agent twice over (`Ui` audience at the adapter, and the engine) — a bearer holder must not be able to open itself a second door |
 | `regenerate_mcp_token` | `POST /v1/settings/mcp/token/regenerate` | a new token; a running server restarts on it and the old one is refused → `mcp_server_status`'s answer |
 | `list_agent_tools` | `GET /v1/settings/mcp/tools` | ALLOWED ACTIONS (UI-SPEC §11.5): `{tools: [{name, summary, effect, enabled}]}` — every `Agent` operation in catalog order, its MCP description, its effect (`read`\|`write`\|`job`\|`gated`) and whether the per-tool allow-list (§8.4) lets an agent call it. A fresh profile has every tool on |
@@ -865,11 +869,16 @@ Unity panel instantly, and vice-versa.
 ## 8. Proposed asset-analysis contract
 
 Drafted 2026-09-10. **§8.3 `write_tags` shipped 2026-09-11 (v1 plan S05)** — REST, MCP and the
-approval gate, with durable receipts (M27). Still open within it: `vocabulary_revision` is accepted
-and recorded but enforced only once §8.5 lands. The MCP server sends the request to the app that
+approval gate, with durable receipts (M27); since 2026-11-23 its `vocabulary_revision` is required
+and enforced (§8.5). The MCP server sends the request to the app that
 owns the gate (S11, 2026-09-12; every tool since v2 plan P4). **§8.1 discovery shipped 2026-09-12 (v1 plan S12)**,
-with the notes at the end of §8.1; **§8.2's file access shipped with S12b** (notes at its end) —
-the evidence manifest and view parameters have not. The rest of this section is still proposed. This section owns the wire
+with the notes at the end of §8.1; **§8.2's file access shipped with S12b** (notes at its end).
+**§8.2's evidence manifest and view parameters and all of §8.5 — `get_vocabulary`, `review_tags`,
+`propose_vocabulary_changes` and the vocabulary-held `write_tags` — shipped on v2 on 2026-11-23**
+([MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md), re-implementing
+the v1 branch `mcp-asset-analysis` on the operation catalog; the *As shipped on v2* notes in §8.2
+and §8.5). Still proposed: the destination/modality byte consent (§8.2, deferred —
+[ADR-0032](decisions/ADR-0032-agent-destination-consent.md)). This section owns the wire
 contract for [MCP asset analysis](MCP-ASSET-ANALYSIS.md). It refines the v1 architecture plan's
 S04/S05/S10/S11/S12. Existing §2 operations retain their current containers and required parameters;
 the rows below are additive unless explicitly described as an extension. New fields are not evidence
@@ -973,9 +982,9 @@ available raster views and a resource link for file access. REST sends the manif
 authenticated representation URLs for the same bytes. Resource reads revalidate source identity,
 visibility and byte policy; link possession does not bypass these checks. An LLM host must actually
 deliver the image blocks to a vision-capable model; raw FBX/GLB bytes or base64 text are not a substitute.
-*Open since v2 plan P4:* `lodestash-mcp` relays one HTTP answer per tool call with no per-tool code,
-so the image blocks need a generic rule when this ships — e.g. the server fetching a manifest's
-`representations` URLs — rather than an evidence-specific handler.
+*Since 2026-11-23* that is one generic rule in `lodestash-mcp`, not an evidence handler: a JSON
+answer whose top-level `representations` lists images is followed by GETs of their `/v1/` URLs
+(MCP-AND-ENGINES §2, "Images that come with an answer").
 
 Initial ceilings: at most four images and 4 MiB total decoded image-file bytes per evidence call;
 at most 64 KiB UTF-8 extracted text, with `truncated`/original size disclosed. One asset per evidence
@@ -1007,6 +1016,44 @@ metadata only; deny remote audio bytes. Use an app-configured producer profile f
 and authenticated REST policy on the shared server; request arguments cannot widen permission.
 The token protects the API against unauthenticated clients, not malicious software running as the
 same OS user. Hosts remain responsible for what they do with bytes after authorized delivery.
+*Not built on v2:* the destination and per-modality profile is deferred
+([ADR-0032](decisions/ADR-0032-agent-destination-consent.md)); byte release is the one switch
+`mcp_bytes_enabled` (ADR-0020), applied to evidence, previews, files and resource reads alike.
+
+*As shipped on v2 (2026-11-23) — the evidence manifest*
+([ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md);
+`crates/lodestash-engine/src/ops/evidence.rs`):
+
+- **Typed** (`AssetEvidence`): `{asset_id, analysis_revision, media_type, status, representations:
+  [{kind, mime_type, url, width, height, view?}], file_url, file_resource_uri, dependencies: [{slot,
+  material_id, albedo_texture_id, used_for_render}], dependencies_used, limitations: [{code,
+  message}], text?}`. `kind`, `max_dimension` (1–1024) and `views` (1–4) are checked
+  (`invalid_argument`); `model_views` or `views > 1` on anything but a `model_3d` is
+  `unsupported_evidence` (422); an id that is no live asset is `asset_not_found`.
+- **Denied first.** Without byte release the answer is `status: denied` with a
+  `bytes_not_released` limitation, before any file is read or rendered.
+- **Model views** are drawn from the model's own bytes only — `mesh::load_untrusted` (FBX, OBJ,
+  GLB; no `.mtl`, `.fbm`, texture or external buffer opened), collision hulls dropped, decimated to
+  the preview-quality budget, rendered by the CPU rasteriser on the studio backdrop, `views` spread
+  over the four default orbit angles — and say so: a `geometry_only` limitation; every material
+  slot is listed with `used_for_render: false`; `dependencies_used` is empty. A `.gltf`, a model
+  over 64 MiB or past the triangle bound, or one that will not parse, falls back to the preview
+  picture with a `model_views_unavailable` limitation saying why.
+- **The advertised pixels are the delivered ones.** Each image is a file in the preview cache
+  (`evidence/`), keyed on the source file's path, length and modification time and on the view,
+  set and size; its `url` is `get_asset_preview` with `kind`/`view`/`views`/`max_dimension`,
+  which answers that file (rendering it on a miss exactly as the evidence call did). `thumbnail`
+  is the grid's preview fitted within `max_dimension`. An audio asset's picture carries a
+  `waveform_only` limitation.
+- **Text** (`kind: text`): a text format's (OBJ, glTF, Unity YAML, JSON, …) first 64 KiB as UTF-8,
+  with `truncated` and `original_size_bytes`; another format is an `unsupported_evidence`
+  limitation, bytes that are not UTF-8 are `unsupported_evidence` (422).
+- **Bounds:** at most 4 images and 4 MiB per answer (`resource_too_large`); the read and the
+  render share the heavy-work slots (`busy`, `deadline_exceeded`). The source is resolved by the
+  one resolver (`resolve_file`): an in-pack model is the verified surgical pull below.
+- Not built: textured views (bounded dependency resolution, ADR-0031), the views' own cache
+  eviction beyond the preview cache's, and `kind: text` for in-archive YAML the catalog does not
+  list as an asset.
 
 *As shipped (S12b, 2026-09-12) — file access only:*
 
@@ -1108,7 +1155,8 @@ Use §4's error envelope. New errors have stable codes: `invalid_argument`/`inva
 `asset_not_found`/`job_not_found` (404), `revision_conflict`/`request_conflict`/`source_changed` (409),
 `asset_too_large`/`resource_too_large` (413), `unsupported_evidence` (422), `busy` (429),
 `deadline_exceeded` (504), `app_unavailable`/`archive_missing`/`not_local` (503), and
-`evidence_denied` (403). Existing auth and `tool_disabled` behavior stays intact: an `Agent`
+`evidence_denied` (403); §8.5's `vocabulary_conflict` (409), `vocabulary_term_unknown` (422),
+`vocabulary_policy_denied` and `protected_assignment` (403) and `review_target_missing` (400). Existing auth and `tool_disabled` behavior stays intact: an `Agent`
 operation the per-tool allow-list switches off (`set_agent_tool`, §2) answers `403 tool_disabled`
 to a bearer caller before its input is read, and through `lodestash-mcp` — stdio or HTTP — the
 tool stays in `tools/list` and its call is `isError` with that code (MCP-AND-ENGINES §2). MCP exposes domain
@@ -1133,13 +1181,14 @@ separately constrains the LLM's proposed annotations. Revalidate host support du
 Clarified 2026-09-10: the complete workflow includes existing tag/preview reporting, identification,
 then vocabulary-based acceptance/rejection, with approved vocabulary growth. Codex is the first host;
 analysis receives 3D preview images and metadata and may write tags plus a short description.
-These additions are planned; `suggest_tags` still means stored suggestions in the shipped server.
+Shipped on v2 on 2026-11-23 (the *As shipped on v2* notes at the end of this section);
+`suggest_tags` still means stored suggestions.
 
 | MCP tool | REST endpoint | Contract |
 |---|---|---|
-| `get_vocabulary` (new) | `GET /v1/vocabulary` | Optional `media_type`, `taxonomy_id` (active by default), `prefix`, `limit` (25, maximum 200), `cursor`. Returns `{revision,policy,traits,categories,aliases,rules,next_cursor}`. |
-| `review_tags` (new) | `POST /v1/tags/review` | `{request_id,vocabulary_revision,assets:[{asset_id,expected_revision,decisions:[{namespace,value,source,action,reason}]}]}`. Actions: `accept`, `reject`. App-approved job. |
-| `propose_vocabulary_changes` (new) | `POST /v1/vocabulary/proposals` | `{request_id,expected_revision,changes:[...]}`. App-approved job; approved changes update the existing vocabulary tables. |
+| `get_vocabulary` | `GET /v1/vocabulary` | Optional `media_type`, `taxonomy_id` (active by default), `prefix`, `limit` (25, maximum 200), `cursor`. Returns `{revision,policy,writable_namespaces,taxonomy_id,traits,categories,aliases,rules,next_cursor}`. |
+| `review_tags` | `POST /v1/tags/review` | `{request_id,vocabulary_revision,assets:[{asset_id,expected_revision,decisions:[{namespace,value,source,action,reason}]}]}`. Actions: `accept`, `reject`. App-approved job. |
+| `propose_vocabulary_changes` | `POST /v1/vocabulary/proposals` | `{request_id,expected_revision,changes:[...]}`. App-approved job; approved changes update the existing vocabulary tables. |
 
 Vocabulary reads return the canonical tag ID/namespace/value, trait scope/usage note/teach flag;
 categories return ID/taxonomy/parent/path/label; aliases and rules retain their existing taxonomy
@@ -1209,6 +1258,56 @@ written into `tag.parent_id`.
 For the ten-model pilot, save a before-state, call `identify_asset` only on those IDs, poll completion,
 then read new assignments/revisions and perform this review flow. Internal identification writes are
 not rolled back when a later review batch fails; report the completed and failed stages separately.
+
+*As shipped on v2 (2026-11-23)* — `crates/lodestash-engine/src/ops/analysis.rs`, the catalog's
+`catalog/vocabulary.rs` and `tagbatch.rs`
+([ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md)):
+
+- **Policy** is the person's setting `mcp_vocabulary_policy` (Settings; default
+  `extend_with_approval`). A stored word this build does not know reads as `controlled`.
+- **One revision** (`v2-…`) hashes every trait (id, key, namespace, scope, usage note, teach), every
+  taxonomy with its categories, aliases and rules, and the policy — never a read's filters, page or
+  usage counts. Every guarded write checks it **inside its writer transaction**; a mismatch is
+  `vocabulary_conflict` (409).
+- **`get_vocabulary`** pages one combined list — traits, then the taxonomy's categories, aliases and
+  rules, each by id — at most `limit` entries across the four. The cursor (`vc1.…`) pins the
+  revision and the filters; a changed vocabulary or other filters make it `invalid_cursor`. No
+  taxonomy is `categories: []`. `writable_namespaces` is `{person: HUMAN_NAMESPACES, agent:
+  AI_NAMESPACES}` — the namespaces are schema, and the web's tag editor reads `person` from here.
+- **Admissible terms:** under `controlled` and `extend_with_approval`, a trait whose scope is the
+  asset's media type or none; under `open`, any in-schema value except one a trait scopes to
+  another modality. `teach: false` is admissible. Otherwise `vocabulary_term_unknown` (422).
+- **`write_tags`** requires `vocabulary_revision` (absent or blank: `invalid_argument`) and checks
+  every term at the request and again in the transaction; a committed request still replays from
+  its receipt whatever the vocabulary is now. A guarded write also refuses an asset removed to the
+  Trash or left without a file since it was approved. The annotation revision includes the
+  primary file's catalogued identity (size, mtime, content hash, pack entry, extracted path,
+  removal), so a rescan that changed the file invalidates a pending result.
+- **`review_tags`**: the reviewer is `ai:<agent_producer_id>` (`producer_not_configured` without
+  one); a decision on a non-AI source is `protected_assignment` (403), on an association that is
+  not there `review_target_missing` (400); an association named twice, two revisions for one
+  asset, an unknown action or a reason outside 1–2,048 characters is `invalid_argument`. Accepted
+  terms are checked against the vocabulary; rejections never are. Approved, the review commits
+  in one transaction: the rejected associations removed (FTS refreshed), one `tag_batch` history
+  row (undoable — undo restores the associations and hides the decisions), one `tag_review` row per
+  decision (DATA-MODEL M42) with the post-review annotation revision, and the receipt (`result`:
+  `{operation_id, changed_assets, unchanged_assets, asset_ids, reviewed_decisions}`).
+  `get_asset`/`get_assets` read them back as `tag_reviews: [{operation_id, reviewer, namespace,
+  value, source, action, reason, reviewed_revision, reviewed_at, matches_current_revision}]`,
+  newest first.
+- **`propose_vocabulary_changes`**: refused under `controlled` (`vocabulary_policy_denied`, 403),
+  on a stale revision (`vocabulary_conflict`), or for a change that breaks a rule
+  (`invalid_argument` — a namespace a model may not write, an unknown scope, an existing trait with
+  other guidance, a parent from another taxonomy, a label with `/`, no reason). Approved, every
+  change commits in one transaction, each checked again against the ones before it; the result is
+  `{changes: [{kind, id, reused, …}], revision}`.
+- **Gated alike:** both park `awaiting_approval` with a detail the tray shows (each decision with
+  the producer it names; each change and how many are taught), answer a parked or committed
+  `request_id` with its job or receipt, and `request_conflict` for another body. Approval claims
+  the job by compare-and-swap, the worker claims it again (`queued` → `running`), and a cancel in
+  between ends it `cancelled` with nothing written; a tool switched off before approval fails the
+  job `tool_disabled`. The same holds for `write_tags`, `export_asset` and the imports.
+
 **Bytes are their own permission** (v1 plan S10, [ADR-0020](decisions/ADR-0020-egress-is-a-parsed-endpoint-and-a-per-modality-consent.md)). `GET /v1/assets/{id}/preview`
 and `GET /v1/assets/{id}/file` — and MCP's `get_asset_preview` — serve bytes only when the user has
 switched on `mcp_bytes_enabled`; otherwise they answer `403 bytes_not_released` (the MCP tool returns

@@ -13,9 +13,11 @@ integration target;** Unreal editor integration is planned for a later phase (§
 > Reviewed for the analysis workflow 2026-09-10. The proposed
 > [asset-analysis design](MCP-ASSET-ANALYSIS.md) extends the existing server; its exact tool/REST
 > contracts live in [ENGINE-API §8](ENGINE-API.md#8-proposed-asset-analysis-contract).
-> New analysis operations are planned, not enabled by this documentation change.
-> The clarified scope includes vocabulary reads, identification followed by association review,
-> and approved trait/category proposals; ENGINE-API §8.5 owns those additional tool/REST pairs.
+> *Shipped on v2 2026-11-23:* `get_asset_evidence`, `get_vocabulary`, `review_tags` and
+> `propose_vocabulary_changes` are catalog operations — tools and routes together, ENGINE-API
+> §8.2 and §8.5 ([MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md)).
+> The destination/modality byte consent stays deferred
+> ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md)).
 
 Verify MCP protocol specifics against the current spec (revision **2025-11-25**) and Claude specifics
 against the `claude-api` skill before implementing.
@@ -71,6 +73,14 @@ against the `claude-api` skill before implementing.
   Input the operation's type refuses is `isError` with code `invalid`, and nothing is sent; an
   unknown tool name is a JSON-RPC error. `get_server_info` adds `mcp: {version, transport,
   handshake, port}` — this server's version and the handshake file and port it used.
+- **Images that come with an answer** (2026-11-23, `src/tools.rs` `attach_images`). A JSON answer
+  whose top-level `representations` lists images — `{mime_type: "image/…", url: "/v1/…"}`, as
+  `get_asset_evidence` answers (ENGINE-API §8.2) — is followed by a GET of each URL from the same
+  app with the same token, and each image is appended to the result as an image block after the
+  JSON text, so the host's model sees the pixels the manifest names. A rule on the answer's shape,
+  not code per tool: REST clients fetch the same URLs themselves. At most 4 images and 4 MiB; only
+  the app's own `/v1/` paths (no other host, no `..`); an image the app refuses — bytes not
+  released, a render past its deadline — is a text block saying so, never dropped silently.
 - **Finding the app.** `engine.json` is read on **every** call (`LODESTASH_ENGINE_JSON` overrides
   the platform path), so an app started or restarted onto a new port is found. **The file is an
   address only while the process it names is running**
@@ -158,7 +168,11 @@ against the `claude-api` skill before implementing.
 | `get_assets` | `asset_ids` (1–100), `source_id?` | full detail in the order asked, plus the ids that could not be returned (§8.1) |
 | `find_similar` | `id`, `limit?` | ranked summaries most similar to the given asset (cosine over `vec_asset`) — "more like this" for agents |
 | `get_asset` | `id` | full metadata (paths, dims/poly-count/duration, formats, tags, collections, category, license) |
-| `get_asset_preview` | `id`, `kind?` (thumbnail/turntable-frame/waveform) | **image content block** (base64+mimeType); audio → waveform image or `resource_link` |
+| `get_asset_preview` | `id`, `kind?` (thumbnail/model_views), `view?`, `views?`, `max_dimension?` | **image content block** (base64+mimeType); audio → waveform image |
+| `get_asset_evidence` | `id`, `kind?` (auto/thumbnail/model_views/text), `max_dimension?`, `views?` | the evidence manifest ([ENGINE-API §8.2](ENGINE-API.md#82-evidence-and-file-access)) **plus its images as image blocks** (up to 4 geometry views of a model, or the preview picture), and a file link; `denied` without byte release |
+| `get_vocabulary` | `media_type?`, `taxonomy_id?`, `prefix?`, `limit?`, `cursor?` | traits, categories, aliases, rules; one revision; the policy; the namespaces each author may write ([ENGINE-API §8.5](ENGINE-API.md#85-vocabulary-guided-identification-and-review)) |
+| `review_tags` | `request_id`, `vocabulary_revision`, `assets[]` (revision, decisions: namespace/value/source/action/reason) | job `awaiting_approval` → receipt; accept keeps, reject removes that one AI association (§8.5) |
+| `propose_vocabulary_changes` | `request_id`, `expected_revision`, `changes[]` (trait / category) | job `awaiting_approval` → receipt with the real ids (§8.5) |
 | `list_tags` | `prefix?` | tags with counts |
 | `add_tag` / `retag` | `id`, `tags[]` | updated asset *(mutating — confirm)*; written as `ai:legacy-agent` |
 | `write_tags` | `request_id`, `assets[]` (revision, producer, mode, tags, description) | job `awaiting_approval` → receipt; same contract as `POST /v1/tags/batch` ([ENGINE-API §8.3](ENGINE-API.md#83-attributed-result-writes)) |

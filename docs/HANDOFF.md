@@ -99,6 +99,13 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Built, awaiting merge: MCP asset analysis on v2** — `get_asset_evidence`, `get_vocabulary`,
+  `review_tags`, `propose_vocabulary_changes`, the vocabulary-held `write_tags`, M42 — branch
+  `v2/mcp-analysis-port`, [its plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md) (which
+  v1-branch work was ported, superseded or deferred; the Codex `enabled_tools` the owner would
+  add). Registering a real host and the ten-model pilot stay the owner's
+  ([MCP-ASSET-ANALYSIS](MCP-ASSET-ANALYSIS.md)).
+
 - **Built, awaiting merge:** first-run onboarding (UI-SPEC §1) and relinking one missing file
   (§11.1 "Missing files"; `missing_files`, `relink_asset_preview`, `relink_asset`) — branch
   `v2/onboarding-relink`, [its plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md) (its

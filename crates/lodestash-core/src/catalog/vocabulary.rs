@@ -185,12 +185,12 @@ pub(super) fn validate_assignments_in<'a>(
     Ok(())
 }
 
-/// The trait stored under `key` (a normalised `namespace:value`), as `(id, scope, usage_note,
-/// teach)`; `None` when there is none (a plain tag under that key is not a trait).
-fn trait_by_key(
-    conn: &Connection,
-    key: &str,
-) -> Result<Option<(i64, Option<String>, Option<String>, bool)>> {
+/// A stored trait as a proposal compares it: `(id, scope, usage_note, teach)`.
+type StoredTrait = (i64, Option<String>, Option<String>, bool);
+
+/// The trait stored under `key` (a normalised `namespace:value`); `None` when there is none (a
+/// plain tag under that key is not a trait).
+fn trait_by_key(conn: &Connection, key: &str) -> Result<Option<StoredTrait>> {
     conn.query_row(
         "SELECT id, scope, usage_note, teach FROM tag WHERE norm_name = ?1 AND is_trait = 1",
         params![key],
