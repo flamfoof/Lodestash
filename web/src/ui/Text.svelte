@@ -19,7 +19,9 @@
    *   pre-render · orbit viewport in app"): 10 px, dim;
    * - `lead` — the sentence that opens a dialog's step ("Pick the project folder — …"): 12 px,
    *   muted, a block;
-   * - `code` — a file name or path inside running text: mono, in the text colour, at its line's size.
+   * - `code` — a file name or path inside running text: mono, in the text colour, at its line's size;
+   * - `state` / `state-on` — what a group of settings comes to, under it ("Agents get metadata
+   *   only…"): 11 px, dim — arcane when it lets something happen.
    * `center` centres a block variant in its container (a caption under a full-width button).
    */
   let {
@@ -28,7 +30,7 @@
     children,
     ...rest
   }: HTMLAttributes<HTMLSpanElement> & {
-    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "empty" | "nothing" | "warning" | "caption" | "lead" | "code";
+    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "empty" | "nothing" | "warning" | "caption" | "lead" | "code" | "state" | "state-on";
     center?: boolean;
     children: Snippet;
   } = $props();
@@ -113,6 +115,16 @@
   .code {
     font-family: var(--ff-mono);
     color: var(--ls-text);
+  }
+
+  .state {
+    font-size: var(--fs-11);
+    color: var(--ls-text-dim);
+  }
+
+  .state-on {
+    font-size: var(--fs-11);
+    color: var(--ls-arcane);
   }
 
   .caption {

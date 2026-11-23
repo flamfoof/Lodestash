@@ -84,6 +84,11 @@ function page() {
   if (location.hash === "#settings") return mount(SettingsSpecimen, { target: target! });
   // contract state `settings+mcp`: MODEL CONTEXT PROTOCOL switched on and listening
   if (location.hash === "#settings-mcp") return mount(SettingsSpecimen, { target: target!, props: { mcp: true } });
+  // contract states `settings+mcp+review`, `+remote`, `+nobytes`: FILE BYTES TO AGENTS (ADR-0032) on the
+  // prototype's upgraded profile — Review → pressed, the destination marked remote, the master off
+  if (location.hash === "#settings-mcp-review") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "review" } });
+  if (location.hash === "#settings-mcp-remote") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "remote" } });
+  if (location.hash === "#settings-mcp-nobytes") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "nobytes" } });
   // contract states `connect` and `connect+confirm`: the wizard's two steps; and step 1 with no candidates
   if (location.hash === "#connect") return mount(ConnectSpecimen, { target: target! });
   if (location.hash === "#connect-confirm") return mount(ConnectSpecimen, { target: target!, props: { step: "confirm" } });

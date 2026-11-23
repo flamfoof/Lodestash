@@ -13,6 +13,8 @@
    *   stronger edge, a 6 px corner): Collections' new-collection name.
    * - `form` — a field in a dialog's form, the Connect wizard's destination (5/9 px, 11 px, the
    *   stronger edge, a 4 px corner).
+   * - `row` — a field inside a setting's box, the MCP card's destination name (3/9 px, 11 px, the
+   *   stronger edge, a gold edge while it has focus).
    * `sm`, `bar`, `dense`, `head` and `form` have a stated height: the prototype drew them as unstyled inputs, whose height
    * came from the browser's default font rather than from the type the app sets.
    * `fill` makes the field take its container's width (the container is the layout's to size).
@@ -31,7 +33,7 @@
     label: string;
     hideLabel?: boolean;
     value?: string;
-    size?: "sm" | "md" | "bar" | "dense" | "head" | "form";
+    size?: "sm" | "md" | "bar" | "dense" | "head" | "form" | "row";
     mono?: boolean;
     fill?: boolean;
     /** On a card rather than a screen's head: the field is the recess colour (Traits' NEW TRAIT). */
@@ -121,6 +123,17 @@
     border-color: var(--ls-border-strong);
     border-radius: var(--r-4);
     font-size: var(--fs-11);
+  }
+
+  .row {
+    height: var(--field-h-sm);
+    padding: var(--space-3) var(--space-9);
+    border-color: var(--ls-border-strong);
+    font-size: var(--fs-11);
+  }
+
+  .row:focus {
+    border-color: var(--ls-gold);
   }
 
   .recessed {

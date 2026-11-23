@@ -150,21 +150,22 @@ export const agentToolLine = (tool: Pick<AgentTool, "summary" | "effect">): stri
 /** `mcp_vocabulary_policy` (ENGINE-API §8.5): how an agent's tag terms are admitted. */
 export type VocabularyPolicy = "open" | "controlled" | "extend_with_approval";
 
-export const VOCABULARY_POLICIES: { value: VocabularyPolicy; label: string }[] = [
-  { value: "open", label: "Open" },
-  { value: "controlled", label: "Controlled" },
-  { value: "extend_with_approval", label: "Extend with approval" },
+/** The stops in the drawn order: from the most an agent may write to the least. */
+export const VOCABULARY_POLICIES: { value: VocabularyPolicy; label: string; title: string }[] = [
+  { value: "open", label: "Open", title: "Any in-schema tag" },
+  { value: "extend_with_approval", label: "Extend with approval", title: "Your traits, plus proposals you approve" },
+  { value: "controlled", label: "Controlled", title: "Your traits only" },
 ];
 
-/** What each policy admits, in the card's words. */
+/** What each policy admits, in the card's words (the prototype's, UI-SPEC §11.5). */
 export function vocabularyLine(policy: VocabularyPolicy): string {
   switch (policy) {
     case "open":
-      return "An agent may tag with any term the schema allows — what every agent could do before this setting existed.";
+      return "An agent may write any in-schema tag, new words included. A trait scoped to another media type is still refused.";
     case "controlled":
-      return "An agent may tag only with your traits for the asset's kind, and cannot propose new ones.";
+      return "An agent tags only with your traits that apply to the asset. Proposals for new ones are refused.";
     case "extend_with_approval":
-      return "An agent tags with your traits for the asset's kind, and may propose a missing one — added only when you approve it.";
+      return "An agent tags with your traits that apply to the asset; a new trait or category is a proposal you approve first. The default.";
   }
 }
 
@@ -173,15 +174,18 @@ export const vocabularyPolicy = (stored: string | null | undefined): VocabularyP
   stored == null ? null : stored === "open" || stored === "extend_with_approval" ? stored : "controlled";
 
 /**
- * What an agent receives now (ADR-0032), from the engine's own answer (`agent_bytes_released`) —
- * the card never works out the most restrictive consent itself.
+ * What FILE BYTES TO AGENTS comes to (ADR-0032), from the engine's own answer
+ * (`agent_bytes_released`) — the card never works out the most restrictive consent itself. Named
+ * for the one destination there is; with several, for every agent. `on`: something may be sent.
  */
-export function releasedLine(released: readonly string[] | null | undefined, master: boolean, destinations: number): string {
-  if (!master) return "Agents receive metadata and links only: “Agents may receive asset bytes” is off (Engine bridge).";
-  if (destinations === 0) return "Agents receive metadata and links only: no destination is set up.";
-  const got = released ?? [];
-  const words = [got.includes("visual") ? "pictures" : null, got.includes("audio") ? "sound" : null].filter(Boolean);
-  return words.length ? `Agents receive ${words.join(" and ")}, besides metadata and links.` : "Agents receive metadata and links only: no modality has every destination’s consent.";
+export function bytesSummary(released: readonly string[] | null | undefined, master: boolean, destinations: readonly Pick<AgentDestination, "name" | "remote">[]): { text: string; on: boolean } {
+  const got = master && destinations.length > 0 ? (released ?? []) : [];
+  const words = [got.includes("visual") ? "images" : null, got.includes("audio") ? "audio" : null].filter(Boolean);
+  if (words.length === 0) return { text: "Agents get metadata only — never a preview or a file.", on: false };
+  const one = destinations.length === 1 ? destinations[0] : null;
+  const where = (d: Pick<AgentDestination, "remote">) => (d.remote ? "remote" : "local");
+  const who = !one ? "Every agent" : one.name.trim() ? `${one.name.trim()} (${where(one)})` : `An unnamed ${where(one)} host`;
+  return { text: `${who} may receive ${words.join(" and ")}.`, on: true };
 }
 
 /** A destination list with one entry changed — a remote destination never keeps sound consent. */
@@ -196,11 +200,11 @@ export function destinationEdit(list: readonly AgentDestination[], index: number
   });
 }
 
-/** A new, unnamed destination with no consent — the engine names its id. */
-export const destinationAdded = (list: readonly AgentDestination[]): AgentDestination[] => [...list, { id: "", name: "", remote: false, visual_bytes: false, audio_bytes: false, carried_over: false }];
+/** A new, unnamed local destination with no consent — the engine names its id. */
+export const NEW_DESTINATION: AgentDestination = { id: "", name: "", remote: false, visual_bytes: false, audio_bytes: false, carried_over: false };
 
-/** The carried-over notice answered: every destination as it is, reviewed. */
-export const destinationsReviewed = (list: readonly AgentDestination[]): AgentDestination[] => list.map((d) => ({ ...d, carried_over: false }));
+/** The list with a new destination at its end. */
+export const destinationAdded = (list: readonly AgentDestination[]): AgentDestination[] => [...list, { ...NEW_DESTINATION }];
 
 /** "· 25 of 27 on" — beside ALLOWED ACTIONS. */
 export const agentToolsCount = (tools: Pick<AgentTool, "enabled">[]): string => `· ${tools.filter((t) => t.enabled).length} of ${tools.length} on`;

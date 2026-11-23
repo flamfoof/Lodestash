@@ -9,7 +9,9 @@
    * (a text button in the band's colour). `actionAttrs` reaches the action button. `figure` is a
    * count that opens the message, in mono bold ("**5** assets are Unidentified…"). With `ondismiss`
    * a small ✕ closes the band (the nudge is dismissed for the session — UI-SPEC §2.1); it is no
-   * taller than the text, so the band keeps its height.
+   * taller than the text, so the band keeps its height. `boxed` is the same notice inside a card
+   * rather than across a screen: a hairline all round, rounded, at 11 px (the MCP card's
+   * carried-over notice); its mark is bold.
    */
   let {
     tone = "warning",
@@ -18,6 +20,7 @@
     action,
     actionAttrs = {},
     ondismiss,
+    boxed = false,
     children,
     ...rest
   }: HTMLAttributes<HTMLDivElement> & {
@@ -28,11 +31,12 @@
     action?: { label: string; onclick: () => void };
     actionAttrs?: Record<string, string | undefined>;
     ondismiss?: () => void;
+    boxed?: boolean;
     children: Snippet;
   } = $props();
 </script>
 
-<div class="banner {tone}" role="status" {...rest}>
+<div class="banner {tone}" class:boxed role="status" {...rest}>
   <span class="mark" aria-hidden="true">{mark}</span>
   <span class="msg">{#if figure !== undefined}<b class="figure">{figure}</b>{" "}{/if}{@render children()}</span>
   {#if action}
@@ -69,6 +73,20 @@
     --banner-accent: var(--ls-danger);
     background: var(--ls-danger-a18);
     border-bottom: 1px solid var(--ls-danger-a35);
+  }
+
+  .boxed {
+    padding: var(--space-8) var(--space-12);
+    font-size: var(--fs-11);
+    border-radius: var(--r-7);
+  }
+
+  .boxed.warning {
+    border: 1px solid var(--ls-warning-a30);
+  }
+
+  .boxed .mark {
+    font-weight: var(--fw-600);
   }
 
   .mark {

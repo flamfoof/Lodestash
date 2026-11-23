@@ -49,6 +49,7 @@ or take them into the canvas first — and the hash below is the file with them 
 | 2026-11-23 | **Edit tags…** (`Edit tags`) and **Add to collection…** (`Add to collection`) dialogs, opened from the inspector's TRAITS and COLLECTIONS headings and the bulk bar; tags shown as `namespace:value` (`tagNs`) | UI-SPEC §2 items 4a, 4b; plan designs 1 §7–§8 |
 | 2026-11-23 | **Find similar** (`Find similar`): the Library's head and ranking against one asset (`simRank`, `simOf`), its not-encoded empty state with ✦ Identify now | UI-SPEC §2 item 8; plan designs 1 §9 |
 | 2026-11-23 | **An unreachable file**: ui_frame_gold's `missing`; the card's hatched plate, the row's ✕, inert struck-through actions, Quick Look's panel (`Unreachable file`) | UI-SPEC §11.1, §14; DESIGN-GUIDELINES "Unreachable file"; plan designs 1 §10 |
+| 2026-11-23 | **FILE BYTES TO AGENTS corrected to ADR-0032 as accepted** (a drawing error: the section was drawn while the ADR was proposed, and followed v1's rule that any change to the destination clears both consents): marking it ☁ Remote now withholds only audio — images are kept — and naming it clears nothing; either still answers the carried-over notice (`moveTo`). The destination's line reads *…Marked remote, it is never sent audio.* (was *…Changing it clears both consents below.*). `settings+mcp+remote` now draws images on and *An unnamed remote host may receive images.* in arcane; its screenshot, and the line in `settings_mcp_review.png` / `settings_mcp_nobytes.png`, re-rendered | [ADR-0032](../decisions/ADR-0032-agent-destination-consent.md) "How this differs from v1's"; plan [conform 2](../superpowers/plans/2026-11-23-v2-conform-2.md) §1 |
 
 Every value the 2026-11-19 rows draw was already in the prototype's vocabulary: no token was added
 for them. Nor for the 2026-11-23 rows above, with two exceptions: the focus ring they draw
@@ -57,7 +58,7 @@ app-only; and two gradients got tokens — `--grad-hatch` (the unreachable plate
 `--grad-success-fade` (an Identified asset's status rule, drawn before but first rendered in a
 contract state here).
 
-Result: `70a2dead1a0dffcc` (was `fb114f9b81326448` before the 2026-11-23 drawings,
+Result: `aff12186fa921b04` (was `70a2dead1a0dffcc` before the FILE BYTES TO AGENTS correction, `fb114f9b81326448` before the 2026-11-23 drawings,
 `ad7a2659abe13ede` after the 2026-11-19 design decisions, `aa58c48ec649d282` as merged). Checked
 by re-extracting the contract — 51 states, 682 anchors — and by looking at every new state, and
 `trash` and `library+inspector`, rendered headless (`scripts/design/render-states.mjs`; the

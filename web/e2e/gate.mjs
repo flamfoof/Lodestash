@@ -104,6 +104,10 @@ const PAGES = [
   screen("settings", "#settings", "settings"),
   // Settings → MCP switched on (plan 2026-11-22-v2-p8-mcp-settings).
   screen("settings-mcp", "#settings-mcp", "settings+mcp"),
+  // …and its lower half, FILE BYTES TO AGENTS (plan 2026-11-23-v2-conform-2 §1).
+  screen("settings-mcp-review", "#settings-mcp-review", "settings+mcp+review"),
+  screen("settings-mcp-remote", "#settings-mcp-remote", "settings+mcp+remote"),
+  screen("settings-mcp-nobytes", "#settings-mcp-nobytes", "settings+mcp+nobytes"),
   // The Connect wizard (plan P7 Screens C), each step the whole of its state.
   screen("connect", "#connect", "connect"),
   screen("connect-confirm", "#connect-confirm", "connect+confirm"),
@@ -137,9 +141,6 @@ const DEFERRED = {
   "duplicates+done": defer("duplicates+done", `${CONFORM}, §1`),
   "library+compare": defer("library+compare", `${CONFORM}, §2 (compare)`),
   "library+compare+4": defer("library+compare+4", `${CONFORM}, §2`),
-  "settings+mcp+review": defer("settings+mcp+review", `${CONFORM}, §3 (agent vocabulary and file bytes)`),
-  "settings+mcp+remote": defer("settings+mcp+remote", `${CONFORM}, §3`),
-  "settings+mcp+nobytes": defer("settings+mcp+nobytes", `${CONFORM}, §3`),
   // Wave B: built before the prototype drew them; each specimen comes with the app's changes.
   palette: defer("palette", `${CONFORM}, §4 (command palette)`),
   "palette+query": defer("palette+query", `${CONFORM}, §4`),

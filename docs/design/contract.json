@@ -2,7 +2,7 @@
   "generatedBy": "scripts/design/extract-contract.mjs",
   "prototype": {
     "file": "Lodestash Prototype.dc.html",
-    "sha256": "70a2dead1a0dffcc",
+    "sha256": "aff12186fa921b04",
     "runtime": "5de6a1b840537ef0"
   },
   "viewport": {
@@ -16492,7 +16492,7 @@
             "letterSpacing": "normal",
             "textTransform": "none",
             "color": "#e6e9f0",
-            "background": "#2c3547",
+            "background": "#e7b76580",
             "backgroundImage": null,
             "borderWidth": 0,
             "borderColor": null,
@@ -16545,7 +16545,7 @@
           "box": {
             "x": 264,
             "y": 518.5,
-            "w": 278,
+            "w": 240.5,
             "h": 14
           },
           "style": {
@@ -16555,7 +16555,7 @@
             "lineHeight": 16,
             "letterSpacing": "normal",
             "textTransform": "none",
-            "color": "#6e7689",
+            "color": "#49d6c9",
             "background": "transparent",
             "backgroundImage": null,
             "borderWidth": 0,

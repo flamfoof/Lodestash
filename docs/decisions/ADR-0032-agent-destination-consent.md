@@ -73,8 +73,10 @@ carries them. MCP↔REST stays 1:1 for the agent tools — no tool was added or 
 everything off; an existing `mcp_bytes_enabled: true` carries over as images and audio for an
 unnamed destination under a *carried over — review* notice; remote is a label, not a security
 boundary). Where the drawing followed v1 instead of this decision — naming or re-marking the
-destination cleared both consents — this decision governs; the app conforms to the drawing
-otherwise (plan [conform 2](../superpowers/plans/2026-11-23-v2-conform-2.md)).
+destination cleared both consents — this decision governs: the prototype was corrected (marked
+remote, only audio goes; [PROVENANCE](../design/PROVENANCE.md)), and the app's card is built to the
+corrected drawing (plan [conform 2](../superpowers/plans/2026-11-23-v2-conform-2.md) §1). The
+master switch moved there from ENGINE BRIDGE.
 
 ## How this differs from v1's
 
@@ -94,8 +96,9 @@ destination changed; v2 clears only what a change makes impossible (audio, when 
   (`/v1` grows only).
 - A config edited by an older build that does not know the key loses it, and is settled again from
   `mcp_bytes_enabled` on the next load — carried over, flagged again.
-- The MCP card's destination rows are a minimal control, listed in `docs/design/DEVIATIONS.md`
-  until the designer's drawing lands.
+- The MCP card's FILE BYTES TO AGENTS is drawn in the prototype and measured by the contract gate
+  (since 2026-11-23); what the app adds to the one-destination drawing (several destinations) is a
+  `docs/design/DEVIATIONS.md` row.
 
 ## Verification
 

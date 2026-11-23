@@ -7,6 +7,10 @@
    * end — a `Switch` named by this row's title (`titleId` is the title's id, for `labelledby`).
    * `lead` sits before the text (a source's state dot); `extra` between the text and the control.
    * `code` is a title that is a name in code — an MCP tool in ALLOWED ACTIONS: mono, 11 px.
+   * `term` follows the title in dim mono, the setting's own name (FILE BYTES TO AGENTS'
+   * `visual_bytes`); `lineTone="muted"` is a line that says why the control is locked. `single` is
+   * the row as one box — the recess, its padding and the gap in one element, as the prototype draws
+   * a row with nothing under it (the `row` anchor then measures all three).
    */
   let {
     title,
@@ -15,6 +19,9 @@
     dot,
     mono = false,
     code = false,
+    term,
+    lineTone = "dim",
+    single = false,
     lead,
     extra,
     control,
@@ -30,22 +37,26 @@
     mono?: boolean;
     /** The title is a name in code (a tool): mono. */
     code?: boolean;
+    /** The setting's name in code, after the title. */
+    term?: string;
+    lineTone?: "dim" | "muted";
+    single?: boolean;
     lead?: Snippet;
     extra?: Snippet;
     control?: Snippet;
     /** Under the row, inside its box (an expanded panel). */
     below?: Snippet;
-    attrs?: Partial<Record<"row" | "main" | "dot" | "title" | "line", string | undefined>>;
+    attrs?: Partial<Record<"row" | "main" | "dot" | "title" | "term" | "line", string | undefined>>;
   } = $props();
 </script>
 
-<div class="setting" data-anchor={attrs.row}>
+<div class="setting" class:single data-anchor={attrs.row}>
   <div class="main" data-anchor={attrs.main}>
     {#if dot}<span class="dot" style:--dot={dot} data-anchor={attrs.dot}></span>{/if}
     {@render lead?.()}
     <div class="text">
-      <div class="title" class:code id={titleId}><span data-anchor={attrs.title}>{title}</span></div>
-      {#if line}<div class="line" class:mono><span data-anchor={attrs.line}>{line}</span></div>{/if}
+      <div class="title" class:code id={titleId}><span data-anchor={attrs.title}>{title}</span>{#if term}{" "}<span class="term" data-anchor={attrs.term}>{term}</span>{/if}</div>
+      {#if line}<div class="line {lineTone}" class:mono><span data-anchor={attrs.line}>{line}</span></div>{/if}
     </div>
     {@render extra?.()}
     {@render control?.()}
@@ -58,6 +69,17 @@
     background: var(--ls-bg);
     border: 1px solid var(--ls-border);
     border-radius: var(--r-7);
+  }
+
+  .single {
+    display: flex;
+    align-items: center;
+    gap: var(--space-11);
+    padding: var(--space-9) var(--space-12);
+  }
+
+  .single > .main {
+    display: contents;
   }
 
   .main {
@@ -83,9 +105,20 @@
     font-size: var(--fs-11);
   }
 
+  .term {
+    font-family: var(--ff-mono);
+    font-size: var(--fs-10);
+    font-weight: var(--fw-400);
+    color: var(--ls-text-dim);
+  }
+
   .line {
     font-size: var(--fs-10);
     color: var(--ls-text-dim);
+  }
+
+  .line.muted {
+    color: var(--ls-text-muted);
   }
 
   .mono {

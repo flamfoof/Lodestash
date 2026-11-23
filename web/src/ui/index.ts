@@ -37,6 +37,7 @@ export { default as InsetRow } from "./InsetRow.svelte";
 export { default as PillButton } from "./PillButton.svelte";
 export { default as TraitCard } from "./TraitCard.svelte";
 export { default as SettingRow } from "./SettingRow.svelte";
+export { default as SettingWell } from "./SettingWell.svelte";
 export { default as SourceCard } from "./SourceCard.svelte";
 export { default as ItemCard } from "./ItemCard.svelte";
 export { default as ItemRow } from "./ItemRow.svelte";

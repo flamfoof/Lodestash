@@ -1363,7 +1363,7 @@ input[type=range]{accent-color:#49C9E0}
                             </sc-for>
                           </div>
                         </div>
-                        <div style="font-size:10px;color:#6E7689">A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Changing it clears both consents below.</div>
+                        <div style="font-size:10px;color:#6E7689">A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Marked remote, it is never sent audio.</div>
                       </div>
                       <sc-for list="{{ bytesMods }}" as="m" hint-placeholder-count="2">
                         <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
@@ -4091,8 +4091,8 @@ class Component extends DCLogic {
         const b = mc.bytes || { master: false, host: '', where: 'local', visual: false, audio: false, carried: false };
         const setB = patch => this.setMcp({ bytes: { ...b, ...patch } });
         const remote = b.where === 'remote';
-        // A changed destination clears both consents (ADR-0032) — and answers the carried-over review.
-        const moveTo = patch => setB({ ...patch, visual: false, audio: false, carried: false, focus: false });
+        // A changed destination answers the carried-over review; marked remote, it loses audio (ADR-0032).
+        const moveTo = patch => setB({ ...patch, ...(patch.where === 'remote' ? { audio: false } : {}), carried: false, focus: false });
         const mods = [
           ['visual', 'Images & 3D previews', 'visual_bytes', 'Preview renders, textures and sprites — as MCP images, resource reads, REST previews and files.'],
           ['audio', 'Audio', 'audio_bytes', 'Sound files and their waveforms.']

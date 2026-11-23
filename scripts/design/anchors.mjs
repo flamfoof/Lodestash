@@ -662,7 +662,7 @@ const mcpVocab = {
   "settings.mcp.bytes.master": { proto: inMcp("Send file bytes to agents", 2), compare: ["fill", "edge", "space"] },
   "settings.mcp.dest": { proto: inMcp("Destination", 2), compare: ["fill", "edge", "space"] },
   "settings.mcp.dest.field": { proto: { placeholder: "where the agent runs — e.g. Codex on this PC" }, compare: ["type", "color", "fill", "edge", "space"] },
-  "settings.mcp.dest.line": { proto: inMcp("A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Changing it clears both consents below."), compare: ["type", "color"] },
+  "settings.mcp.dest.line": { proto: inMcp("A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Marked remote, it is never sent audio."), compare: ["type", "color"] },
   "settings.mcp.consent": { proto: inMcp("Images & 3D previews", 3), compare: ["fill", "edge", "space"] },
   "settings.mcp.consent.key": { proto: inMcp("visual_bytes"), compare: ["type", "color"] },
 };
@@ -679,7 +679,7 @@ const settingsMcpRemote = {
   "settings.mcp.dest.where.on": { proto: inMcp("☁ Remote", 1), compare: ["type", "color", "fill", "space"] },
   "settings.mcp.consent.switch": { proto: { ...inMcp("Images & 3D previews", 3), child: 1 }, compare: ["box", "fill"] },
   "settings.mcp.consent.locked": { proto: inMcp("⊘ Never sent to a destination you marked remote."), compare: ["type", "color"] },
-  "settings.mcp.bytes.summary": { proto: inMcp("Agents get metadata only — never a preview or a file."), compare: ["type", "color"] },
+  "settings.mcp.bytes.summary": { proto: inMcp("An unnamed remote host may receive images."), compare: ["type", "color"] },
 };
 const settingsMcpNoBytes = {
   ...mcpVocab,

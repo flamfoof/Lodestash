@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { AgentTool, McpServerStatus, Settings, SourceRow } from "../api/generated";
+  import { onMount } from "svelte";
+  import type { AgentDestination, AgentTool, McpServerStatus, Settings, SourceRow } from "../api/generated";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
   import { shellData } from "../fixtures/library";
@@ -12,8 +13,16 @@
    * one starts. With `mcp` (`gallery.html#settings-mcp`, contract state `settings+mcp`) the MODEL
    * CONTEXT PROTOCOL card is switched on and listening on the prototype's port. ALLOWED ACTIONS
    * lists the catalog's first agent tools (with their real summaries) and one switched off.
+   *
+   * The profile is the prototype's sample, an upgraded one: the one old byte switch was on, so its
+   * destination is carried over (ADR-0032) — unnamed, local, images and audio, under the notice.
+   * `bytes` starts the card's lower half in one of its drawn states (contract states
+   * `settings+mcp+review`, `+remote`, `+nobytes`): **Review →** pressed (the focus on the name), the
+   * destination marked ☁ Remote, or the master switch off. What agents receive is worked out here
+   * as the engine does it (`egress::agent_may_receive`: every destination's consent, no audio
+   * while one is remote).
    */
-  let { mcp = false }: { mcp?: boolean } = $props();
+  let { mcp = false, bytes }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes" } = $props();
 
   const shell: ShellData = { ...shellData(), route: "settings" };
   let sources = $state<SourceRow[]>([
@@ -22,7 +31,21 @@
     { id: 3, name: "Humble Bundle downloads", kind: "folder", state: "paused", root_path: "D:/Downloads/HumbleBundle", asset_count: 6, watch_enabled: false },
   ]);
   // svelte-ignore state_referenced_locally
-  let settings = $state<Settings>({ auto_identify: true, auto_purge_preview_cache: true, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 6, preview_quality: "medium", skip_onboarding: true, watch_sources: true, api_base_url: "", api_key_configured: false, api_max_per_run: 0, api_tagging_enabled: false, remote_image_bytes: false, mcp_bytes_enabled: false, mcp_http_enabled: mcp, mcp_http_port: 4319 });
+  const CARRIED: AgentDestination = { id: "carried-over", name: "", remote: false, visual_bytes: true, audio_bytes: true, carried_over: true };
+  // svelte-ignore state_referenced_locally
+  const destinations: AgentDestination[] = bytes === "remote" ? [{ ...CARRIED, remote: true, audio_bytes: false, carried_over: false }] : [CARRIED];
+  // svelte-ignore state_referenced_locally
+  let settings = $state<Settings>({ auto_identify: true, auto_purge_preview_cache: true, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 6, preview_quality: "medium", skip_onboarding: true, watch_sources: true, api_base_url: "", api_key_configured: false, api_max_per_run: 0, api_tagging_enabled: false, remote_image_bytes: false, mcp_bytes_enabled: bytes !== "nobytes", mcp_http_enabled: mcp, mcp_http_port: 4319, mcp_vocabulary_policy: "extend_with_approval", agent_destinations: destinations });
+  /** The engine's answer, `agent_bytes_released`. */
+  const released = $derived.by(() => {
+    const list = settings.agent_destinations ?? [];
+    if (!settings.mcp_bytes_enabled || list.length === 0) return [];
+    return [list.every((d) => d.visual_bytes) ? "visual" : null, list.every((d) => d.audio_bytes && !d.remote) ? "audio" : null].filter((m): m is string => m !== null);
+  });
+  // Review → pressed, as the person does it.
+  onMount(() => {
+    if (bytes === "review") [...document.querySelectorAll<HTMLButtonElement>("[data-mcp-carried] button")].find((b) => b.textContent?.trim() === "Review →")?.click();
+  });
   const models = { device: "cpu", models_dir: "C:/Users/you/AppData/Roaming/Lodestash/models", models: [{ id: "siglip", label: "Image model (SigLIP)", installed: true, size_mb: 380 }, { id: "clap", label: "Sound model (CLAP)", installed: false, size_mb: 620 }] };
   const storage = { kept_folders: 12, packs: [], preview_cache_bytes: 3_221_225_472, preview_cache_files: 1904, reclaimable_bytes: 0, reclaimable_files: 0, reclaimable_folders: 0 };
   let tools = $state<AgentTool[]>([
@@ -39,7 +62,7 @@
   <SettingsScreen
     {sources}
     {models}
-    {settings}
+    settings={{ ...settings, agent_bytes_released: released }}
     {storage}
     mcp={status}
     mcpTools={tools}

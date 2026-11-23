@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AgentDestination, AgentTool, McpServerStatus } from "../../api/generated";
-  import { Button, Checkbox, CopyField, Input, SectionCard, SectionHeading, SegmentedControl, SettingRow, StatePill, Switch, Text } from "../../ui";
-  import { agentToolLine, agentToolsCount, destinationAdded, destinationEdit, destinationsReviewed, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, releasedLine, VOCABULARY_POLICIES, vocabularyLine, type VocabularyPolicy } from "./settings";
+  import { Banner, Button, CopyField, Input, SectionCard, SectionHeading, SegmentedControl, SettingRow, SettingWell, StatePill, Switch, Text } from "../../ui";
+  import { agentToolLine, agentToolsCount, bytesSummary, destinationAdded, destinationEdit, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, NEW_DESTINATION, VOCABULARY_POLICIES, vocabularyLine, type VocabularyPolicy } from "./settings";
 
   /**
    * MODEL CONTEXT PROTOCOL (UI-SPEC §11.5): the app's MCP server over HTTP. The pill and the line
@@ -16,17 +16,24 @@
    * the operation catalog's order). It is shown whether or not the HTTP server is on: the switches
    * decide what every agent caller may call — this server, a host's own stdio server, the REST API.
    *
-   * **Agent vocabulary** (ENGINE-API §8.5) is the person's `mcp_vocabulary_policy`: open, controlled
-   * or extend with approval — for every agent plane, like the switches. Not yet drawn in the
-   * prototype (`docs/design/DEVIATIONS.md`): a `SegmentedControl` in a `SettingRow` until it is.
+   * After them, as the prototype draws the card (UI-SPEC §11.5):
    *
-   * **AGENT DESTINATIONS** (ADR-0032) are the hosts the person names and what each may receive
-   * besides metadata and links — pictures, sound — with a **Remote** label of the person's own.
-   * The engine cannot tell which host is asking, so every agent gets only what every destination
-   * allows (the line under the heading is the engine's answer, `agent_bytes_released`). A
-   * destination carried over from the one old switch shows a notice until it is answered: kept
-   * as it is (**Reviewed**), changed or removed. Not yet drawn in the prototype
-   * (`docs/design/DEVIATIONS.md`): plain rows of a name field and three checkboxes until it is.
+   * **AGENT VOCABULARY** (ENGINE-API §8.5) is the person's `mcp_vocabulary_policy` — Open · Extend
+   * with approval · Controlled, for every agent plane like the switches — with a line per stop.
+   *
+   * **FILE BYTES TO AGENTS** (ADR-0032): **Send file bytes to agents** is the master switch
+   * (`mcp_bytes_enabled`); off, everything under it is inert and agents get metadata only. Then
+   * each destination the person names — **Destination**: a name and ◉ Local · ☁ Remote, a label
+   * of theirs, not something Lodestash can check — with its **Images & 3D previews**
+   * (`visual_bytes`) and **Audio** (`audio_bytes`) consents. Marked remote, a destination's audio
+   * is withheld and locked off; nothing else changes. With none set up, one blank destination is
+   * shown, and changing it creates it. The engine cannot tell which host is asking, so every agent
+   * gets only what every destination allows: the summary line is the engine's own answer
+   * (`agent_bytes_released`). A destination carried over from the one old switch shows a notice;
+   * **Review →** puts the focus on its name, and the notice is answered by changing it — or by
+   * leaving the name as it is (kept as it is) — or removing it. Several destinations are the
+   * app's own (the drawing has one): each is drawn the same way, with **Remove**, and
+   * **+ Add destination** after them (`docs/design/DEVIATIONS.md`).
    *
    * It holds what is typed in the port field; the token it is handed is shown only while `token` is
    * set (the screen forgets it on Hide, a regenerate and leaving the screen).
@@ -51,6 +58,7 @@
     destinations = null,
     released = [],
     bytesOn = false,
+    onbytes,
     ondestinations,
   }: {
     /** The toggle as stored. */
@@ -80,17 +88,45 @@
     destinations?: AgentDestination[] | null;
     /** What an agent receives now, as the engine answers it (`agent_bytes_released`). */
     released?: string[];
-    /** The master switch, `mcp_bytes_enabled` (ENGINE BRIDGE). */
+    /** The master switch, `mcp_bytes_enabled`. */
     bytesOn?: boolean;
+    onbytes?: (on: boolean) => void;
     /** Store this destination list — the whole list, as the person left it. */
     ondestinations?: (list: AgentDestination[]) => void;
   } = $props();
 
-  const carried = $derived((destinations ?? []).some((d) => d.carried_over));
+  const uid = $props.id();
+  /** What is drawn: the stored destinations, or one blank one to set up. */
+  const shown = $derived(destinations && destinations.length > 0 ? destinations : [NEW_DESTINATION]);
+  const stored = (i: number) => !!destinations && i < destinations.length;
+  const carried = $derived(shown.findIndex((d) => d.carried_over));
+  const summary = $derived(bytesSummary(released, bytesOn, destinations ?? []));
+  const inert = $derived(busy || !bytesOn);
+  const WHERE = [
+    { value: "local", label: "◉ Local", title: "The agent runs on this machine" },
+    { value: "remote", label: "☁ Remote", title: "The agent sends what it reads to another machine" },
+  ] as const;
+  /** The carried-over destination whose name Review → put the focus on. */
+  let reviewing = $state<number | null>(null);
+
   const save = (list: AgentDestination[]) => ondestinations?.(list);
-  function rename(index: number, event: Event) {
+  /** Destination `i` changed — the blank one becomes the first stored. */
+  function edit(i: number, patch: Partial<AgentDestination>) {
+    save(stored(i) ? destinationEdit(destinations!, i, patch) : destinationEdit([NEW_DESTINATION], 0, patch));
+  }
+  function rename(i: number, event: Event) {
     const name = (event.currentTarget as HTMLInputElement).value.trim();
-    if (destinations && name !== destinations[index].name) save(destinationEdit(destinations, index, { name }));
+    if (name !== shown[i].name) edit(i, { name });
+  }
+  /** Leaving the name Review → focused, unchanged, keeps the destination as it is: answered. */
+  function left(i: number, event: Event) {
+    const name = (event.currentTarget as HTMLInputElement).value.trim();
+    if (reviewing === i && name === shown[i].name && shown[i].carried_over) edit(i, {});
+    reviewing = null;
+  }
+  function review() {
+    reviewing = carried;
+    document.getElementById(`${uid}-dest-${carried}`)?.focus();
   }
 
   let typed = $state("");
@@ -151,34 +187,6 @@
       {/each}
       <Text variant="note">Each command reads the token from LODESTASH_MCP_TOKEN — set it to the copied token first. Lodestash registers nothing itself.</Text>
     {/if}
-    {#if policy}
-      <SettingRow title="Agent vocabulary" titleId="set-mcp-vocabulary" line={vocabularyLine(policy)}>
-        {#snippet control()}<SegmentedControl size="sm" label="Agent vocabulary" options={VOCABULARY_POLICIES} value={policy} onchange={(v) => onpolicy?.(v)} data-mcp-vocabulary />{/snippet}
-      </SettingRow>
-    {/if}
-    {#if destinations}
-      <div class="tools" data-mcp-destinations>
-        <SectionHeading text="AGENT DESTINATIONS" size="sm" flush />
-        <Text variant="note">What an agent may receive besides metadata and links. Lodestash cannot tell which host is asking, so every agent gets only what every destination here allows. “Remote” is your label, not something Lodestash can check: a host on this machine may still send what it receives to a cloud model. A remote destination never receives sound.</Text>
-        <Text variant="label" data-mcp-released>{releasedLine(released, bytesOn, destinations.length)}</Text>
-        {#if carried}
-          <div class="line" data-mcp-carried>
-            <Text variant="warning">Carried over — review: before destinations existed, “Agents may receive asset bytes” was on, so one unnamed destination receives pictures and sound. Name it, change it or remove it.</Text>
-            <Button size="sm" disabled={busy} onclick={() => save(destinationsReviewed(destinations))}>Reviewed</Button>
-          </div>
-        {/if}
-        {#each destinations as d, i (d.id || `new-${i}`)}
-          <div class="line" data-mcp-destination={d.id}>
-            <Input label="Destination name" hideLabel size="dense" placeholder="Unnamed destination" value={d.name} disabled={busy} onchange={(e: Event) => rename(i, e)} />
-            <Checkbox label="Remote" checked={d.remote} disabled={busy} onchange={(on) => save(destinationEdit(destinations, i, { remote: on }))} data-mcp-remote />
-            <Checkbox label="Pictures" checked={d.visual_bytes} disabled={busy} onchange={(on) => save(destinationEdit(destinations, i, { visual_bytes: on }))} data-mcp-visual />
-            <Checkbox label="Sound" checked={d.audio_bytes} disabled={busy || d.remote} onchange={(on) => save(destinationEdit(destinations, i, { audio_bytes: on }))} data-mcp-audio />
-            <Button size="sm" disabled={busy} aria-label="Remove the destination {d.name || 'unnamed'}" onclick={() => save(destinations.filter((_, j) => j !== i))}>Remove</Button>
-          </div>
-        {/each}
-        <span class="line"><Button size="sm" disabled={busy} onclick={() => save(destinationAdded(destinations))} data-mcp-add-destination>+ Add destination</Button></span>
-      </div>
-    {/if}
     <div class="tools" data-mcp-tools>
       <SectionHeading text="ALLOWED ACTIONS" size="sm" note={count} flush textAttrs={{ "data-anchor": "settings.mcp.tools.label" }} />
       <Text variant="note">What any agent may call — through this server, a host's own stdio server or the app's API alike. A tool switched off answers that it is disabled.</Text>
@@ -193,6 +201,49 @@
         {/each}
       {/if}
     </div>
+    {#if policy}
+      <div class="tools" data-mcp-vocabulary>
+        <SectionHeading text="AGENT VOCABULARY" size="sm" flush textAttrs={{ "data-anchor": "settings.mcp.vocab.label" }} />
+        <SettingWell title="Tags an agent may write" titleId="{uid}-vocab" line={vocabularyLine(policy)} attrs={{ well: "settings.mcp.vocab", title: "settings.mcp.vocab.title", line: "settings.mcp.vocab.line" }}>
+          {#snippet control()}<span class="end"><SegmentedControl size="xs" label="Tags an agent may write" options={VOCABULARY_POLICIES} value={policy} onchange={(v) => onpolicy?.(v)} anchors={{ on: "settings.mcp.vocab.on", off: "settings.mcp.vocab.off" }} /></span>{/snippet}
+        </SettingWell>
+      </div>
+    {/if}
+    {#if destinations}
+      <div class="tools" data-mcp-destinations>
+        <SectionHeading text="FILE BYTES TO AGENTS" size="sm" flush textAttrs={{ "data-anchor": "settings.mcp.bytes.label" }} />
+        {#if carried >= 0}
+          <Banner boxed mark="!" action={{ label: "Review →", onclick: review }} actionAttrs={{ "data-anchor": "settings.mcp.carried.action" }} data-anchor="settings.mcp.carried" data-mcp-carried>
+            Carried over — this profile sent bytes to agents before destinations existed, so images and audio stay on for an unnamed host. Review: say where the agent runs.
+          </Banner>
+        {/if}
+        <SettingRow single title="Send file bytes to agents" titleId="{uid}-bytes" line="Off: an agent gets metadata only — names, tags and sizes, never a preview or a file." attrs={{ row: "settings.mcp.bytes.master" }}>
+          {#snippet control()}<Switch checked={bytesOn} labelledby="{uid}-bytes" disabled={busy} onchange={(on) => onbytes?.(on)} data-mcp-bytes data-anchor="settings.mcp.bytes.switch" />{/snippet}
+        </SettingRow>
+        <div class="tools" class:inert={!bytesOn} title={bytesOn ? undefined : "Switch on Send file bytes to agents first"}>
+          {#each shown as d, i (d.id || `new-${i}`)}
+            {@const first = i === 0}
+            <div class="tools" data-mcp-destination={d.id}>
+              <SettingWell title="Destination" titleId="{uid}-where-{i}" line="A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Marked remote, it is never sent audio." attrs={first ? { well: "settings.mcp.dest", line: "settings.mcp.dest.line" } : {}}>
+                {#snippet control()}
+                  <Input id="{uid}-dest-{i}" label="Destination name" hideLabel size="row" fill placeholder="where the agent runs — e.g. Codex on this PC" value={d.name} disabled={inert} onchange={(e: Event) => rename(i, e)} onblur={(e: Event) => left(i, e)} data-anchor={first ? "settings.mcp.dest.field" : undefined} />
+                  <SegmentedControl size="xs" label="Where the agent runs" options={[...WHERE]} value={d.remote ? "remote" : "local"} disabled={inert} onchange={(v) => edit(i, { remote: v === "remote" })} anchors={first ? { on: "settings.mcp.dest.where.on" } : {}} data-mcp-where />
+                  {#if stored(i)}<Button size="sm" disabled={inert} aria-label="Remove the destination {d.name || 'unnamed'}" onclick={() => save(destinations!.filter((_, j) => j !== i))}>Remove</Button>{/if}
+                {/snippet}
+              </SettingWell>
+              <SettingRow single title="Images & 3D previews" term="visual_bytes" titleId="{uid}-visual-{i}" line="Preview renders, textures and sprites — as MCP images, resource reads, REST previews and files." attrs={first ? { row: "settings.mcp.consent", term: "settings.mcp.consent.key" } : {}}>
+                {#snippet control()}<Switch checked={d.visual_bytes ?? false} labelledby="{uid}-visual-{i}" disabled={inert} onchange={(on) => edit(i, { visual_bytes: on })} data-mcp-visual data-anchor={first ? "settings.mcp.consent.switch" : undefined} />{/snippet}
+              </SettingRow>
+              <SettingRow single title="Audio" term="audio_bytes" titleId="{uid}-audio-{i}" line={d.remote ? "⊘ Never sent to a destination you marked remote." : "Sound files and their waveforms."} lineTone={d.remote ? "muted" : "dim"} attrs={first && d.remote ? { line: "settings.mcp.consent.locked" } : {}}>
+                {#snippet control()}<Switch checked={!d.remote && (d.audio_bytes ?? false)} labelledby="{uid}-audio-{i}" disabled={inert || d.remote} title={d.remote ? "Audio never goes to a remote destination" : undefined} onchange={(on) => edit(i, { audio_bytes: on })} data-mcp-audio />{/snippet}
+              </SettingRow>
+            </div>
+          {/each}
+          {#if destinations.length > 0}<span class="line"><Button size="sm" disabled={inert} onclick={() => save(destinationAdded(destinations))} data-mcp-add-destination>+ Add destination</Button></span>{/if}
+        </div>
+        <span class="line" data-mcp-released><Text variant={summary.on ? "state-on" : "state"} aria-hidden="true">{summary.on ? "●" : "○"}</Text><Text variant={summary.on ? "state-on" : "state"} data-anchor="settings.mcp.bytes.summary">{summary.text}</Text></span>
+      </div>
+    {/if}
   </div>
 </SectionCard>
 
@@ -215,5 +266,13 @@
     flex-wrap: wrap;
     align-items: flex-end;
     gap: var(--space-8);
+  }
+
+  .end {
+    margin-left: auto;
+  }
+
+  .inert {
+    opacity: var(--op-60);
   }
 </style>

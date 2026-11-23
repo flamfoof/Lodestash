@@ -26,7 +26,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const SETTINGS: Settings = { auto_identify: false, auto_purge_preview_cache: false, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 6, preview_quality: "medium", skip_onboarding: true, watch_sources: false, api_base_url: "", api_key_configured: true, api_tagging_enabled: false, remote_image_bytes: false, mcp_bytes_enabled: false };
+const SETTINGS: Settings = { auto_identify: false, auto_purge_preview_cache: false, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 6, preview_quality: "medium", skip_onboarding: true, watch_sources: false, api_base_url: "", api_key_configured: true, api_tagging_enabled: false, remote_image_bytes: false, mcp_bytes_enabled: false, agent_destinations: [] };
 const SOURCES = [{ id: 1, name: "Synty", kind: "folder", state: "unavailable", root_path: "D:/Synty", asset_count: 3, watch_enabled: true }];
 
 function render(props: Record<string, unknown> = {}) {
@@ -61,8 +61,12 @@ describe("Settings", () => {
     expect(images.getAttribute("aria-checked")).toBe("false");
     images.click();
     expect(h.onsettings).toHaveBeenCalledWith({ remote_image_bytes: true });
-    const bytes = screen().querySelector<HTMLButtonElement>('[aria-labelledby="set-bytes"]')!;
+    // Bytes to agents: the MCP card's master switch (FILE BYTES TO AGENTS), no longer ENGINE BRIDGE's.
+    expect(screen().querySelector('[data-settings="bridge"]')!.textContent).not.toContain("asset bytes");
+    const bytes = screen().querySelector<HTMLButtonElement>('[data-settings="mcp"] [data-mcp-bytes]')!;
     expect(bytes.getAttribute("aria-checked")).toBe("false");
+    bytes.click();
+    expect(h.onsettings).toHaveBeenCalledWith({ mcp_bytes_enabled: true });
   });
 
   it("says where an endpoint is before Test sends anything there", () => {

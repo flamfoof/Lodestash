@@ -16,7 +16,8 @@
    * the endpoint, its presets, a test, and the per-modality consent
    * (ADR-0020: image bytes leave only with their switch on, audio never, a loopback endpoint needs
    * none); STORAGE — the preview cache and the workspace; ENGINE BRIDGE — what agents can reach,
-   * confirm before Remove, the first-run screen, bytes to agents; AGENT REQUESTS waiting for the
+   * confirm before Remove, the first-run screen (bytes to agents are the MCP card's FILE BYTES TO
+   * AGENTS since 2026-11-23); AGENT REQUESTS waiting for the
    * person; RECENT IMPORTS AND EXPORTS with their undo.
    *
    * It holds what is being typed and which question is open; every value is the engine's and every
@@ -298,6 +299,7 @@
           destinations={settings.agent_destinations ?? null}
           released={settings.agent_bytes_released ?? []}
           bytesOn={settings.mcp_bytes_enabled ?? false}
+          onbytes={(on) => onsettings?.({ mcp_bytes_enabled: on })}
           ondestinations={(list) => onsettings?.({ agent_destinations: list })}
         />
 
@@ -374,9 +376,6 @@
             </SettingRow>
             <SettingRow title="Show the first-run setup screen" titleId="set-onboarding" line="The welcome panel, at a launch while the catalog has no library. Dismissing it turns this off.">
               {#snippet control()}<Switch checked={!settings.skip_onboarding} labelledby="set-onboarding" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ skip_onboarding: !on })} />{/snippet}
-            </SettingRow>
-            <SettingRow title="Agents may receive asset bytes" titleId="set-bytes" line="Off: an agent sees metadata and links only. On: previews and files too, as far as each agent destination allows (Model Context Protocol) — a local agent process can still forward them to a remote model.">
-              {#snippet control()}<Switch checked={settings.mcp_bytes_enabled ?? false} labelledby="set-bytes" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ mcp_bytes_enabled: on })} />{/snippet}
             </SettingRow>
           </div>
         </SectionCard>

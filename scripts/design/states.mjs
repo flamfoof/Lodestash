@@ -179,8 +179,8 @@ export const STATES = {
       await scrollToText(page, "AGENT VOCABULARY");
     },
   },
-  // The destination marked remote: both consents cleared (the destination changed), audio locked
-  // off, the carried-over notice answered.
+  // The destination marked remote: audio withheld and locked off, images kept (ADR-0032 clears only
+  // what remote makes impossible), the carried-over notice answered.
   "settings+mcp+remote": {
     screen: "Settings",
     steps: async (page) => {
