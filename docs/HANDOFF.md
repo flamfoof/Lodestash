@@ -132,12 +132,10 @@ confirm its claim against the code (CLAUDE.md rule 9).
 |---|---|
 | Where the ONNX Runtime comes from now that its download is off | P8 plan, Task 4 |
 | Whether a normal launch takes over a `--background` instance's window (today it shows `catalog_locked`) | spec §8 *As built* |
-| The top bar's Tags / AI toggle: the prototype and the app have it, UI-SPEC §0.1 and ADR-0007 say it was removed | rewrite plan, "Owner decisions" |
 | An Identify tier setting and GPU model sets | P7 API gaps plan |
 | When `rewrite/v2` merges to `main` | — |
 | MCP over HTTP: browser origins; when to claim MCP 2026-07-28 | MCP HTTP plan, *Open questions* |
 | The MCP token kept until regenerated (built) or one per start; a credential store on Linux/macOS; restarting a server that died | MCP settings plan, *Open questions* |
-| Whether a switched-off agent tool should also leave `tools/list` (built: listed, refused at the call) | MCP allowed-actions plan, *Open questions* |
 
 **Decided by the owner (2026-11-23):**
 
@@ -150,4 +148,9 @@ confirm its claim against the code (CLAUDE.md rule 9).
 - **An animation-only clip stays open** (it still cannot count as Identified). Direction for later:
   play the clip on an existing low-poly proxy model in the preview frame, so the clip can be
   seen and identified like a model.
+- **A switched-off agent tool stays listed** in `tools/list` and is refused at the call with
+  `tool_disabled` (as built), so an agent can say why it can't do something.
+- **The Tags / AI toggle stays** (as the prototype draws it), with ADR-0007's failure fixes: an
+  empty Tags result offers "✦ Ask AI for »query«" as its main action, and switching modes keeps
+  each mode's results. A new ADR supersedes ADR-0007.
 
