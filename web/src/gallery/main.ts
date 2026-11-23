@@ -2,11 +2,13 @@ import "../styles/app.css";
 import { mount, type ComponentProps } from "svelte";
 import CollectionsSpecimen from "./CollectionsSpecimen.svelte";
 import ConnectSpecimen from "./ConnectSpecimen.svelte";
+import DropSpecimen from "./DropSpecimen.svelte";
 import DuplicatesSpecimen from "./DuplicatesSpecimen.svelte";
 import Gallery from "./Gallery.svelte";
 import LibrarySpecimen from "./LibrarySpecimen.svelte";
 import OnboardingSpecimen from "./OnboardingSpecimen.svelte";
 import PackagesSpecimen from "./PackagesSpecimen.svelte";
+import PaletteSpecimen from "./PaletteSpecimen.svelte";
 import SettingsSpecimen from "./SettingsSpecimen.svelte";
 import ShellSpecimen from "./ShellSpecimen.svelte";
 import StatsSpecimen from "./StatsSpecimen.svelte";
@@ -95,6 +97,14 @@ function page() {
   if (location.hash === "#connect-none") return mount(ConnectSpecimen, { target: target!, props: { none: true } });
   // contract state `onboarding`: the first-run panel, step 1, on the prototype's two sources
   if (location.hash === "#onboarding") return mount(OnboardingSpecimen, { target: target! });
+  // contract states `palette`, `palette+query`, `palette+refused`, `palette+none`: the command palette over the Library
+  if (location.hash === "#palette") return mount(PaletteSpecimen, { target: target! });
+  if (location.hash === "#palette-query") return mount(PaletteSpecimen, { target: target!, props: { query: "rock" } });
+  if (location.hash === "#palette-refused") return mount(PaletteSpecimen, { target: target!, props: { query: "stage", enter: true } });
+  if (location.hash === "#palette-none") return mount(PaletteSpecimen, { target: target!, props: { query: "xyzzy" } });
+  // contract states `drop+over` and `drop+ask`: drag-in over the Library
+  if (location.hash === "#drop-over") return mount(DropSpecimen, { target: target!, props: { step: "over" } });
+  if (location.hash === "#drop-ask") return mount(DropSpecimen, { target: target!, props: { step: "ask" } });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

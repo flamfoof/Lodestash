@@ -184,7 +184,7 @@ export function bytesSummary(released: readonly string[] | null | undefined, mas
   if (words.length === 0) return { text: "Agents get metadata only — never a preview or a file.", on: false };
   const one = destinations.length === 1 ? destinations[0] : null;
   const where = (d: Pick<AgentDestination, "remote">) => (d.remote ? "remote" : "local");
-  const who = !one ? "Every agent" : one.name.trim() ? `${one.name.trim()} (${where(one)})` : `An unnamed ${where(one)} host`;
+  const who = !one ? "Every agent" : one.name?.trim() ? `${one.name.trim()} (${where(one)})` : `An unnamed ${where(one)} host`;
   return { text: `${who} may receive ${words.join(" and ")}.`, on: true };
 }
 

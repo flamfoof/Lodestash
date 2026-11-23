@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ASSETS } from "../../fixtures/library";
 import { asSummary } from "../asset/model";
-import { assetCommand, buildCommands, listFor, score, type PaletteHost } from "./palette";
+import { assetCommand, buildCommands, listFor, NOTHING_SELECTED, score, type PaletteHost } from "./palette";
 
 function host(over: Partial<PaletteHost> = {}): PaletteHost {
   return {
@@ -89,9 +89,17 @@ describe("the command palette's model (UI-SPEC §0.6)", () => {
     const found = assetCommand(rock, reveal);
     const shown = listFor([...buildCommands(host()), found], "rock");
     expect(shown[0]).toBe(found);
-    expect(found.hint).toBe("model 3d");
+    // What it is and its pack, as the drawing hints a found asset (UI-SPEC §0.6).
+    expect(found.hint).toBe(`model 3d · ${rock.package?.name}`);
     found.run();
     expect(reveal).toHaveBeenCalledWith(rock);
+  });
+
+  it("with nothing selected, a selection's action is found when typed for — struck through, saying why", () => {
+    expect(listFor(buildCommands(host()), "").some((c) => c.group === "selection")).toBe(false);
+    const stage = listFor(buildCommands(host()), "stage");
+    expect(stage.map((c) => [c.id, c.label, c.disabled])).toEqual([["action:stage", "Stage", NOTHING_SELECTED]]);
+    stage[0].run();
   });
 
   it("jumps to a Settings card by its data-settings name, and words the mode switch by the mode", () => {

@@ -16,7 +16,7 @@
     | "favorite"
     | "success"
     | "success-line";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog";
 </script>
 
 <script lang="ts">
@@ -254,6 +254,12 @@
   .form {
     padding: var(--space-6) var(--space-16);
     font-size: var(--fs-13);
+  }
+
+  /* A question's answers, at the foot of a dialog ("Cancel", "Add 1 folder"). */
+  .dialog {
+    padding: var(--space-7) var(--space-14);
+    font-size: var(--fs-12);
   }
 
   /* A step back in a wizard, beside its full-width call to action ("← Back"). */

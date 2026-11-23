@@ -113,6 +113,13 @@ const PAGES = [
   screen("connect-confirm", "#connect-confirm", "connect+confirm"),
   // First-run onboarding (plan 2026-11-23-v2-onboarding-relink): step 1, the whole of its state.
   screen("onboarding", "#onboarding", "onboarding"),
+  // The command palette and drag-in over the Library (plan 2026-11-23-v2-conform-2 §2–§3).
+  screen("palette", "#palette", "palette"),
+  screen("palette-query", "#palette-query", "palette+query"),
+  screen("palette-refused", "#palette-refused", "palette+refused"),
+  screen("palette-none", "#palette-none", "palette+none"),
+  screen("drop-over", "#drop-over", "drop+over"),
+  screen("drop-ask", "#drop-ask", "drop+ask"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */
@@ -142,12 +149,6 @@ const DEFERRED = {
   "library+compare": defer("library+compare", `${CONFORM}, §2 (compare)`),
   "library+compare+4": defer("library+compare+4", `${CONFORM}, §2`),
   // Wave B: built before the prototype drew them; each specimen comes with the app's changes.
-  palette: defer("palette", `${CONFORM}, §4 (command palette)`),
-  "palette+query": defer("palette+query", `${CONFORM}, §4`),
-  "palette+refused": defer("palette+refused", `${CONFORM}, §4`),
-  "palette+none": defer("palette+none", `${CONFORM}, §4`),
-  "drop+over": defer("drop+over", `${CONFORM}, §5 (drag-in)`),
-  "drop+ask": defer("drop+ask", `${CONFORM}, §5`),
   tags: defer("tags", `${CONFORM}, §7 (Edit tags…)`),
   "tags+set": defer("tags+set", `${CONFORM}, §7`),
   "tags+refused": defer("tags+refused", `${CONFORM}, §7`),

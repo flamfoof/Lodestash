@@ -77,7 +77,7 @@ export interface ActionDef {
 
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const one = (ctx: ActionContext) => (ctx.targets.length === 1 ? undefined : "Select a single asset");
-const every = (ctx: ActionContext, flag: "favorite" | "staged") => ctx.targets.every((a) => a[flag]);
+const every = (ctx: ActionContext, flag: "favorite" | "staged") => ctx.targets.length > 0 && ctx.targets.every((a) => a[flag]);
 const unidentified = (a: AssetSummary) => userStatus(a.status) === "unidentified";
 const identified = (a: AssetSummary) => !unidentified(a);
 const plural = (ctx: ActionContext, singular: string) => (ctx.targets.length > 1 ? `${singular}s` : singular);

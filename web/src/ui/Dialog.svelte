@@ -27,6 +27,11 @@
    * size: 540 px of content inside 22 px of padding and the hairline (the prototype's box).
    * `frame` is the first-run panel's (UI-SPEC §1): 640 px, a gold hairline, the JRPG frame's
    * clipped corners (DESIGN-GUIDELINES §4) and 32 px of padding, over a lighter scrim.
+   * `palette` is the command palette's (UI-SPEC §0.6): 540 px of content inside the hairline, hung
+   * 90 px under the top of the window rather than centred, clipped to its corners, over the lighter
+   * scrim — a bare frame, its height the content's. `ask` is a question over the app (the drop's
+   * "Add to your library?"): 540 px of content inside 20 px of padding and the hairline, its title
+   * row close over the line under it.
    *
    * `keys` are bound in the dialog's own keymap scope for as long as it is open (Quick Look's
    * Space and ← →): a handler that returns `false` leaves the key to whatever has focus.
@@ -42,6 +47,7 @@
     keys = {},
     scrimAttrs = {},
     panelAttrs = {},
+    titleAttrs = {},
     onclose,
     children,
     footer,
@@ -50,12 +56,13 @@
     open?: boolean;
     title: string;
     description?: string;
-    size?: "sm" | "md" | "wide" | "wizard" | "frame";
+    size?: "sm" | "md" | "wide" | "wizard" | "frame" | "palette" | "ask";
     bare?: boolean;
     dismissable?: boolean;
     keys?: Record<string, KeyHandler>;
     scrimAttrs?: Record<`data-${string}`, string | undefined>;
     panelAttrs?: Record<`data-${string}`, string | undefined>;
+    titleAttrs?: Record<`data-${string}`, string | undefined>;
     onclose?: () => void;
     children?: Snippet;
     footer?: Snippet;
@@ -98,10 +105,10 @@
 </script>
 
 {#if open}
-  <div class="layer" {@attach modal}>
+  <div class="layer" class:top={size === "palette"} {@attach modal}>
     <!-- The scrim is a pointer target only; Escape is its keyboard equivalent. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="scrim" class:frame={size === "frame"} onclick={() => dismissable && close()} {...scrimAttrs}></div>
+    <div class="scrim" class:frame={size === "frame"} class:light={size === "palette"} onclick={() => dismissable && close()} {...scrimAttrs}></div>
     <div
       class="panel {size}"
       class:bare
@@ -121,7 +128,7 @@
           {@render head({ titleId: `${uid}-title`, close })}
         {:else}
           <header class="head">
-            <h2 id="{uid}-title" class="title">{title}</h2>
+            <h2 id="{uid}-title" class="title" {...titleAttrs}>{title}</h2>
             {#if dismissable}<IconButton icon="action-clear" label="Close" onclick={close} />{/if}
           </header>
         {/if}
@@ -192,6 +199,38 @@
     box-sizing: content-box;
     width: var(--dialog-w-wide);
     max-width: 94vw;
+  }
+
+  .top {
+    align-items: flex-start;
+    padding-top: var(--space-90);
+  }
+
+  .scrim.light {
+    background: var(--ls-backdrop-a60);
+  }
+
+  /* The width is the content's, inside the hairline (the prototype's 540 px panel). */
+  .panel.palette {
+    box-sizing: content-box;
+    width: var(--dialog-w-md);
+    max-height: none;
+    box-shadow: var(--shadow-12-32-a55);
+    animation-duration: var(--dur-150);
+  }
+
+  .ask {
+    box-sizing: content-box;
+    width: var(--dialog-w-md);
+    max-height: none;
+  }
+
+  .ask .head {
+    margin-bottom: var(--space-6);
+  }
+
+  .ask .foot {
+    margin-top: var(--space-16);
   }
 
   .scrim.frame {

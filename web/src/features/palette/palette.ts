@@ -106,6 +106,9 @@ export const SELECTION_ACTIONS: readonly AssetActionId[] = [
   "delete",
 ];
 
+/** Why a selection's action cannot run with nothing selected. */
+export const NOTHING_SELECTED = "Nothing is selected — select a card, or pick several (their box, or Shift-click)";
+
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const mod = (key: string) => `${isMac() ? "⌘" : "Ctrl+"}${key}`;
 
@@ -113,25 +116,24 @@ const mod = (key: string) => `${isMac() ? "⌘" : "Ctrl+"}${key}`;
 export function buildCommands(host: PaletteHost): PaletteCommand[] {
   const out: PaletteCommand[] = [];
   const ctx = { targets: host.targets, project: host.project };
-  if (host.targets.length > 0) {
-    const on = host.targets.length === 1 ? host.targets[0].name : `${host.targets.length} selected`;
-    for (const id of SELECTION_ACTIONS) {
-      if (host.without?.includes(id)) continue;
-      const def = ACTIONS[id];
-      out.push({
-        id: `action:${id}`,
-        group: "selection",
-        label: def.label(ctx),
-        hint: on,
-        shortcut: def.shortcut,
-        icon: def.icon,
-        disabled: whyNot(id, ctx),
-        run: () => {
-          const intent = intentFor(id, ctx);
-          if (intent) host.intent(intent);
-        },
-      });
-    }
+  // With nothing selected the actions are still found when typed for — struck through, saying why.
+  const on = host.targets.length === 0 ? undefined : host.targets.length === 1 ? host.targets[0].name : `${host.targets.length} selected`;
+  for (const id of SELECTION_ACTIONS) {
+    if (host.without?.includes(id)) continue;
+    const def = ACTIONS[id];
+    out.push({
+      id: `action:${id}`,
+      group: "selection",
+      label: def.label(ctx),
+      hint: on,
+      shortcut: def.shortcut,
+      icon: def.icon,
+      disabled: host.targets.length === 0 ? NOTHING_SELECTED : whyNot(id, ctx),
+      run: () => {
+        const intent = intentFor(id, ctx);
+        if (intent) host.intent(intent);
+      },
+    });
   }
   for (const n of NAV)
     out.push({
@@ -166,9 +168,10 @@ export function buildCommands(host: PaletteHost): PaletteCommand[] {
   return out;
 }
 
-/** An asset found by name: chosen, the Library shows it selected. */
-export function assetCommand(asset: Pick<AssetSummary, "id" | "name" | "media_type">, reveal: (asset: Pick<AssetSummary, "id" | "name">) => void): PaletteCommand {
-  return { id: `asset:${asset.id}`, group: "assets", label: asset.name, hint: asset.media_type.replace("_", " "), run: () => reveal(asset) };
+/** An asset found by name: chosen, the Library shows it selected. Its hint: what it is, and its pack. */
+export function assetCommand(asset: Pick<AssetSummary, "id" | "name" | "media_type" | "package">, reveal: (asset: Pick<AssetSummary, "id" | "name">) => void): PaletteCommand {
+  const kind = asset.media_type.replace("_", " ");
+  return { id: `asset:${asset.id}`, group: "assets", label: asset.name, hint: asset.package?.name ? `${kind} · ${asset.package.name}` : kind, run: () => reveal(asset) };
 }
 
 /**

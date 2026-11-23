@@ -364,7 +364,16 @@ export async function runApp({ ROOT, WEB }) {
       for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
         if (!env[key] || !inside(sandbox, env[key])) throw new Error(`${key} (${env[key]}) is not inside the gate's temp directory — refusing to start the app`);
       }
-      return "19 assets; catalog, config, cache, handshake and (absent) models inside the temp directory";
+      // An upgraded profile, as the prototype's sample is: the one old byte switch on and no agent
+      // destinations yet, so the engine carries it over flagged for review (ADR-0032) — what states
+      // settings+mcp+review, +nobytes and +remote measure. Only the gate's own temp config is written.
+      const cfgFile = path.join(env.LODESTASH_CONFIG_DIR, "config.json");
+      if (!inside(sandbox, cfgFile)) throw new Error(`${cfgFile} is not inside the gate's temp directory`);
+      const cfg = JSON.parse(fs.readFileSync(cfgFile, "utf8"));
+      delete cfg.agent_destinations;
+      cfg.mcp_bytes_enabled = true;
+      fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+      return "19 assets; catalog, config, cache, handshake and (absent) models inside the temp directory; bytes to agents carried over";
     },
     20_000, // creating a catalog runs every migration
   );
@@ -479,11 +488,14 @@ export async function runApp({ ROOT, WEB }) {
     for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate")) await api("DELETE", `/v1/taxonomies/${t.id}`);    // A source a check paused; Settings' confirm-before-Remove, which a check turns off and on.
     for (const s of (await api("GET", "/v1/sources")).sources) if (!s.watch_enabled) await api("PUT", `/v1/sources/${s.id}/watch`, { watch: true });
     const kept = await api("GET", "/v1/settings");
-    if (!kept.confirm_before_trash || kept.mcp_http_enabled || kept.mcp_disabled_tools.length) {
+    if (!kept.confirm_before_trash || kept.mcp_http_enabled || kept.mcp_disabled_tools.length || !kept.mcp_bytes_enabled) {
       // Settings → MCP, which a state and a check switch on, goes off again: its child leaves;
-      // every agent tool a check switched off is on again (ALLOWED ACTIONS' default).
-      const { api_key_configured: _read, ...write } = kept;
-      await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true, mcp_http_enabled: false, mcp_disabled_tools: [] });
+      // every agent tool a check switched off is on again (ALLOWED ACTIONS' default); the byte
+      // switch a state turned off is on again (the profile's carried-over destination stays as a
+      // write leaves it — a carried-over flag cannot be raised again, so the state that answers it
+      // is measured last).
+      const { api_key_configured: _read, agent_bytes_released: _released, ...write } = kept;
+      await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true, mcp_http_enabled: false, mcp_disabled_tools: [], mcp_bytes_enabled: true });
     }    // Duplicate groups a check kept.
     for (const kind of ["exact", "near"]) for (const g of (await api("GET", `/v1/duplicates?kind=${kind}&dismissed=only`)).groups) await api("POST", "/v1/duplicates/restore", { kind: g.kind ?? kind, key: g.key });
     // Packs a check pinned or kept: a new profile has neither.
@@ -673,6 +685,49 @@ export async function runApp({ ROOT, WEB }) {
         await page.mouse.move(0, 0);
       },
     },
+    // MODEL CONTEXT PROTOCOL's lower half (plan 2026-11-23-v2-conform-2 §1) on the gate's upgraded
+    // profile: Review → pressed; the master switch off; then ☁ Remote — last, since marking the
+    // destination answers the carried-over notice for good.
+    {
+      state: "settings+mcp+review",
+      reach: async () => {
+        await goTo("Settings");
+        const notice = page.locator("[data-mcp-carried]");
+        await notice.getByRole("button", { name: "Review →" }).click();
+        await page.locator('[data-anchor="settings.mcp.dest.field"]:focus').waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "settings+mcp+nobytes",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator("[data-mcp-bytes]").click();
+        await page.locator('[data-mcp-bytes][aria-checked="false"]').waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "settings+mcp+remote",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator("[data-mcp-where]").getByRole("button", { name: "☁ Remote" }).click();
+        await page.locator("[data-mcp-audio]:disabled").waitFor({ timeout: 4000 });
+        await page.locator("[data-mcp-carried]").waitFor({ state: "detached", timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    // ---- the command palette (plan 2026-11-23-v2-conform-2 §2), over the Library ----
+    { state: "palette", reach: () => openPalette("") },
+    { state: "palette+query", reach: () => openPalette("rock", () => page.locator('[data-palette] [data-command^="asset:"]').first().waitFor({ timeout: 4000 })) },
+    {
+      state: "palette+refused",
+      reach: () =>
+        openPalette("stage", async () => {
+          await page.keyboard.press("Enter");
+          await page.locator('[data-anchor="palette.status.refused"]').waitFor({ timeout: 4000 });
+        }),
+    },
+    { state: "palette+none", reach: () => openPalette("xyzzy", () => page.locator('[data-anchor="palette.none"]').waitFor({ timeout: 4000 })) },
     // ---- the Connect wizard (plan P7 Screens C) — step 1; step 2 starts at the folder dialog,
     // which this profile refuses (503), so `connect+confirm` is measured in the gallery only ----
     {
@@ -695,6 +750,17 @@ export async function runApp({ ROOT, WEB }) {
     await afterFeedOf(() => toggle.click());
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached", timeout: 4000 });
+  }
+
+  /** Ctrl+K over the Library, `typed` into its field, then `then` — the palette as a person opens it. */
+  async function openPalette(typed, then) {
+    await page.locator(`${q("topbar.search")} input`).focus();
+    await page.keyboard.press("Control+k");
+    await page.locator("[data-palette]").waitFor({ timeout: 4000 });
+    if (typed) await page.locator("[data-palette]").getByRole("combobox").fill(typed);
+    await then?.();
+    await page.waitForTimeout(200); // the panel's rise
+    await page.mouse.move(0, 0);
   }
 
   /** `afterFeed`, for the states (it is declared with the behaviours, below). */
