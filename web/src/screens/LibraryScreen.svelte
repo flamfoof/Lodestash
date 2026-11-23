@@ -10,6 +10,9 @@
   import FilterPanel from "../features/filters/FilterPanel.svelte";
   import { filterCount, NO_FILTERS, toggleFilter, type LibraryFilters, type TraitCount, type TriBucket } from "../features/filters/filters";
   import BulkBar from "../features/library/BulkBar.svelte";
+  import { nodePlace, placeKey, samePlace, type Crumb, type FolderPlace, type TreeRow } from "../features/library/folders";
+  import FolderTree from "../features/library/FolderTree.svelte";
+  import type { FolderNode } from "../api/generated";
   import type { SearchView } from "../features/library/search";
   import LibraryToolbar from "../features/library/LibraryToolbar.svelte";
   import Pager from "../features/library/Pager.svelte";
@@ -20,11 +23,16 @@
   import type { MeshSource } from "../features/viewer3d/source";
   import type { Playback } from "../state/playback";
   import type { Selection } from "../state/selection.svelte";
-  import { Button, EmptyState, Popover, Spinner, type Tier } from "../ui";
+  import { Button, EmptyState, FolderTile, Popover, Spinner, Text, TextLink, type Tier } from "../ui";
 
   /**
    * The Library: the Unidentified nudge, the toolbar, the active-filter bar, and one page of the
-   * result as a grid of cards or a list of rows — the view toggle's two stops (UI-SPEC §2). A thin composition — it places features and wires them; every
+   * result as a grid of cards or a list of rows — the view toggle's first two stops (UI-SPEC §2).
+   *
+   * **The third stop, Folders** (`view.layout === "folders"`, with `folders`): the tree of the
+   * libraries' folders (`FolderTree`) beside the folder the view is in — its breadcrumb, its
+   * folders as tiles, then the page of its own assets as cards. At the top the tiles are the
+   * libraries and there are no assets: every asset is in one. Backspace is up one level. A thin composition — it places features and wires them; every
    * look is a primitive's and nothing here fetches. Data comes in as props (the page, already
    * filtered and sorted by whoever owns the query); what the person asks for goes out as intents
    * and as changes to the view and the filters. The one state it shares is the `selection`, which
@@ -98,7 +106,31 @@
     ondismissnudge,
     onpack,
     onsearchtag,
+    folders = null,
+    onfolder,
+    ontogglefolder,
+    onmorefolders,
+    onup,
   }: {
+    /**
+     * The Folders view's tree and place (`app/folders.svelte.ts`): drawn while the layout is
+     * `folders`. `tiles` are the folders of the one the view is in (`tilesMore`: there are more).
+     */
+    folders?: {
+      rows: readonly TreeRow[];
+      here: FolderPlace;
+      crumbs: readonly Crumb[];
+      tiles: readonly FolderNode[];
+      tilesMore: boolean;
+      loading: boolean;
+    } | null;
+    /** Go to a folder (a tree item, a tile, a breadcrumb). */
+    onfolder?: (place: FolderPlace) => void;
+    ontogglefolder?: (key: string, open: boolean) => void;
+    /** Read the next page of a level's folders, by the level's key. */
+    onmorefolders?: (level: string) => void;
+    /** Up one level (Backspace). */
+    onup?: () => void;
     /** The current page of the result. */
     assets: readonly AssetSummary[];
     /** Assets in the whole result (the page may be a part of it). */
@@ -278,6 +310,19 @@
       unbindEscape();
     };
   });
+
+  /** The Folders view is drawn: the third stop, with its tree. */
+  const inFolders = $derived(view.layout === "folders" && folders !== null);
+  /** At the top of the Folders view the tiles are the libraries, and no asset is listed. */
+  const atTop = $derived(inFolders && folders?.here.libraryId === null);
+  // Backspace is up one level in the Folders view (UI-SPEC §0.4); never in a text field.
+  $effect(() => {
+    if (!inFolders) return;
+    return keymap.bind("Backspace", () => {
+      onup?.();
+      return true;
+    });
+  });
 </script>
 
 <section class="screen" aria-label={label} data-screen={screen}>
@@ -303,7 +348,52 @@
   <ActiveFilterBar filters={active} shown={count} shownAtLeast={countAtLeast} {total} onremove={removeFilter} onclear={() => onclearfilters?.()} />
   {/if}
   <BulkBar targets={picked} {project} onintent={dispatch} onclear={() => selection.picks.clear()} />
-  <div class="body" class:list={view.layout === "list" && assets.length > 0} aria-busy={pager?.busy ?? loading}>
+  {#if inFolders && folders}
+    {@const here = folders.here}
+    <!-- What the folder holds is shown unless its folders say it all: no asset of its own, and nothing still on its way. -->
+    {@const showResult = atTop ? folders.tiles.length === 0 && !folders.loading : folders.tiles.length === 0 || assets.length > 0 || loading || !!failure}
+    <div class="folders">
+      <nav class="tree-pane" aria-label="Library folders">
+        <FolderTree rows={folders.rows} current={placeKey(here)} onchoose={onfolder} ontoggle={ontogglefolder} onmore={onmorefolders} />
+      </nav>
+      <div class="pane">
+        <div class="body" aria-busy={pager?.busy ?? loading}>
+          <nav class="crumbs" aria-label="Folder path" data-folder-crumbs>
+            {#each folders.crumbs as crumb, i (placeKey(crumb.place))}
+              {#if i > 0}<Text variant="hint" aria-hidden="true">/</Text>{/if}
+              {#if samePlace(crumb.place, here)}
+                <span aria-current="location"><Text>{crumb.label}</Text></span>
+              {:else}
+                <TextLink onclick={() => onfolder?.(crumb.place)}>{crumb.label}</TextLink>
+              {/if}
+            {/each}
+          </nav>
+          {#if folders.tiles.length > 0}
+            <div class="tiles" role="group" aria-label={atTop ? "Libraries" : "Folders here"} data-folder-tiles>
+              {#each folders.tiles as tile (placeKey(nodePlace(tile)))}
+                <FolderTile name={tile.name} count={tile.recursive} onclick={() => onfolder?.(nodePlace(tile))} data-folder-tile={tile.path || tile.name} />
+              {/each}
+              {#if folders.tilesMore}<Button onclick={() => onmorefolders?.(placeKey(here))}>More folders…</Button>{/if}
+            </div>
+          {/if}
+          {#if showResult}{@render result()}{/if}
+        </div>
+        {#if pager && !atTop}
+          <Pager page={pager.page} pages={pager.pages} more={pager.more} perPage={pager.perPage} busy={pager.busy} onstep={onpage} {onperpage} />
+        {/if}
+      </div>
+    </div>
+  {:else}
+    <div class="body" class:list={view.layout === "list" && assets.length > 0} aria-busy={pager?.busy ?? loading}>
+      {@render result()}
+    </div>
+    {#if pager && (!head || pager.pages > 1)}
+      <Pager page={pager.page} pages={pager.pages} more={pager.more} perPage={pager.perPage} busy={pager.busy} onstep={onpage} {onperpage} />
+    {/if}
+  {/if}
+</section>
+
+{#snippet result()}
     {#if assets.length === 0 && failure}
       <!-- Not "nothing matches": nothing is known about what matches. -->
       <EmptyState icon="search" title="The library could not be listed" line={failure}>
@@ -346,7 +436,7 @@
         {traits}
         {thresholds}
         size={view.size}
-        layout={view.layout}
+        layout={view.layout === "list" ? "list" : "grid"}
         {stageable}
         anchored
         onintent={dispatch}
@@ -358,11 +448,7 @@
         ontag={onsearchtag}
       />
     {/if}
-  </div>
-  {#if pager && (!head || pager.pages > 1)}
-    <Pager page={pager.page} pages={pager.pages} more={pager.more} perPage={pager.perPage} busy={pager.busy} onstep={onpage} {onperpage} />
-  {/if}
-</section>
+{/snippet}
 
 <AssetContextMenu bind:at={menuAt} targets={menuTargets} {project} without={stageable ? [] : ["stage"]} onintent={dispatch} />
 
@@ -387,6 +473,44 @@
     min-height: 0;
     overflow-y: auto;
     padding: var(--space-16);
+  }
+
+  /* The Folders view: the tree, then the folder it is in (the pager under that, not the tree). */
+  .folders {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .tree-pane {
+    flex: none;
+    width: var(--folder-tree-w);
+    overflow-y: auto;
+    padding: var(--space-8) 0;
+    border-right: 1px solid var(--ls-border);
+  }
+
+  .pane {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .crumbs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+    margin-bottom: var(--space-12);
+  }
+
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--folder-tile-min), 1fr));
+    gap: var(--space-8);
+    margin-bottom: var(--space-16);
   }
 
   .waiting {

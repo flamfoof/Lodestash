@@ -6,6 +6,7 @@
 // across launches. The engine stores it within 1–500 and starts a new profile at 100.
 
 import type { UiPrefs, UiPrefsPatch } from "../api/generated";
+import { TOP, type FolderPlace } from "../features/library/folders";
 import { DEFAULT_VIEW, SORT_OPTIONS, type LibraryView } from "../features/library/view";
 
 /** UI-SPEC §2: "50 default / 75 / 100 / Custom…". */
@@ -33,9 +34,19 @@ export function viewOf(stored: UiPrefs): KeptView {
       DEFAULT_VIEW.sort,
     ),
     size: oneOf(stored.grid_size, ["compact", "cozy", "large"] as const, DEFAULT_VIEW.size),
-    layout: oneOf(stored.layout, ["grid", "list"] as const, DEFAULT_VIEW.layout),
+    layout: oneOf(stored.layout, ["grid", "list", "folders"] as const, DEFAULT_VIEW.layout),
   };
 }
+
+/** The Folders view's place as the view reads it: the top when the engine names no library. */
+export function folderOf(stored: UiPrefs): FolderPlace {
+  const id = stored.folder?.library_id;
+  if (typeof id !== "number" || !Number.isSafeInteger(id)) return TOP;
+  return { libraryId: id, path: typeof stored.folder?.path === "string" ? stored.folder.path : "" };
+}
+
+/** A place as `update_ui_prefs` takes it. */
+export const folderPatch = (place: FolderPlace): UiPrefsPatch => ({ folder: { library_id: place.libraryId, path: place.path } });
 
 /** A change to the view as `update_ui_prefs` takes it: only the fields named. */
 export function patchOf(change: Partial<KeptView>): UiPrefsPatch {

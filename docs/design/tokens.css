@@ -376,6 +376,8 @@
   --source-mark: 42px; /* an archive card's recessed mark: 40 px inside its hairline (Unity Assets) */
   --source-card-min: 310px; /* an archive card's minimum width in its grid (Unity Assets) */
   --pack-rail-w: 290px; /* the pack browser's folder rail (the prototype's Unity browse view) */
+  --folder-tree-w: 244px; /* the Library Folders view's tree (PACK-DIRECTORY-NAV §2's 244 px; app-drawn: the prototype has no Folders view) */
+  --folder-tile-min: 180px; /* a folder tile's minimum width in the Folders view's grid of tiles (app-drawn) */
   --pack-preview-w: 300px; /* the pack browser's entry preview (app-drawn: the prototype's pane fills the rest) */
   --pack-size-w: 92px; /* the pack browser's Size column (PACK-DIRECTORY-NAV §6) */
   --pack-third-w: 64px; /* its third column, `2048×2048` or `12:41` in 11 px mono (the design's 128 px also holds folder rows' counts, which this list does not draw) */

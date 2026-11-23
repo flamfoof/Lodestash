@@ -1,5 +1,24 @@
 // Grid math, kept out of the component so it can be tested without a layout engine.
 
+/** Rows drawn beyond each edge of the list's view, so a scroll does not uncover blank track. */
+export const OVERSCAN = 8;
+
+/** Rows drawn when the view's height is not known (nothing is laid out yet, or no layout engine). */
+export const UNMEASURED_ROWS = 40;
+
+/**
+ * Which of `count` rows of `rowHeight` a list draws when `height` pixels of it are in view,
+ * starting `top` pixels down its track: `[start, end)`, `overscan` rows wider at each end. With no
+ * height to go on it draws the first `UNMEASURED_ROWS`.
+ */
+export function listWindow(top: number, height: number, rowHeight: number, count: number, overscan = OVERSCAN): [number, number] {
+  if (count <= 0) return [0, 0];
+  if (!(height > 0) || !(rowHeight > 0)) return [0, Math.min(count, UNMEASURED_ROWS)];
+  const first = Math.floor(Math.max(0, top) / rowHeight);
+  const last = Math.ceil((Math.max(0, top) + height) / rowHeight);
+  return [Math.max(0, Math.min(first, count) - overscan), Math.min(count, last + overscan)];
+}
+
 /**
  * How many columns `repeat(auto-fill, minmax(minCard, 1fr))` makes in `width` — the same
  * arithmetic the browser does, so the grid's keyboard rows are its drawn rows.

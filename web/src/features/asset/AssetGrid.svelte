@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { Selection } from "../../state/selection.svelte";
   import { intentFor, type AssetActionId, type AssetIntent } from "./actions";
   import { RowFrame } from "../../ui";
   import AssetCard from "./AssetCard.svelte";
   import AssetRow from "./AssetRow.svelte";
-  import { columnsFor, moveIndex } from "./grid";
+  import { columnsFor, listWindow, moveIndex } from "./grid";
   import type { AssetSummary, PackageRef, ProjectRef, SizeThresholds, TraitDef } from "./model";
   import { userStatus } from "./present";
 
@@ -46,8 +46,15 @@
    * selection, the one tab stop, every key above (← → then step by one, as ↑ ↓ do), F2 into a
    * row's buttons, and the focus hand-over — it is this code, not a copy of it.
    *
-   * One page is rendered (UI-SPEC §2 pagination bounds it), so the grid is not virtualised; the
-   * list renders the rows it is handed, and windowing joins it with paged data (plan P6b).
+   * **The list is virtualised; the grid is not.** A grid draws one page of cards (UI-SPEC §2
+   * pagination bounds it, and only that page decodes thumbnails). The list draws only the rows in
+   * view of its scroller (`listWindow`, `OVERSCAN` rows either side), each at its own place
+   * (`top = index × row height`) in a track as tall as every row — so the scrollbar is the whole
+   * page's — plus the tab stop and the row focus is on, wherever they are, so the keyboard never
+   * loses its place: an arrow moves the lead, the lead's row is drawn, and focus moving to it
+   * scrolls it into view. Every row still states `aria-rowindex` and the grid `aria-rowcount`, so
+   * assistive technology hears the page's real length. The row height is measured from the first
+   * row drawn (the `--list-row-h` 38 px until then).
    */
   let {
     assets,
@@ -126,6 +133,64 @@
     return () => observer.disconnect();
   });
 
+  // ---- the list's window (virtualisation) ----
+
+  /** A list row's height in px: `--list-row-h` until a drawn row is measured. */
+  let rowHeight = $state(38);
+  /** The part of the track in view of the scroller: how far down it starts, and how tall it is. */
+  let view = $state({ top: 0, height: 0 });
+  const span = $derived(list ? listWindow(view.top, view.height, rowHeight, assets.length) : [0, assets.length]);
+  /** The rows drawn: the window, and the tab stop and the row focus is on, wherever they are. */
+  const drawn = $derived.by(() => {
+    if (!list) return assets.map((asset, i) => ({ asset, i }));
+    const [start, end] = span;
+    const rows = assets.slice(start, end).map((asset, k) => ({ asset, i: start + k }));
+    for (const id of new Set([tabStop, cursor])) {
+      const i = id === null ? -1 : order.indexOf(id);
+      if (i >= 0 && (i < start || i >= end)) rows.push({ asset: assets[i], i });
+    }
+    return rows.sort((a, b) => a.i - b.i);
+  });
+
+  /** The nearest ancestor that scrolls the list. */
+  function scrollerOf(el: HTMLElement): HTMLElement | null {
+    for (let at = el.parentElement; at; at = at.parentElement) {
+      const y = getComputedStyle(at).overflowY;
+      if (y === "auto" || y === "scroll") return at;
+    }
+    return null;
+  }
+
+  $effect(() => {
+    if (!list || !grid) return;
+    const el = grid;
+    const scroller = scrollerOf(el);
+    const measure = () => {
+      const height = scroller ? scroller.clientHeight : window.innerHeight;
+      const top = scroller ? scroller.scrollTop - (el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop) : -el.getBoundingClientRect().top;
+      if (top !== view.top || height !== view.height) view = { top, height };
+      const row = el.querySelector<HTMLElement>('[role="gridcell"]');
+      if (row && row.offsetHeight > 0 && row.offsetHeight !== rowHeight) rowHeight = row.offsetHeight;
+    };
+    untrack(measure);
+    const target: HTMLElement | Window = scroller ?? window;
+    target.addEventListener("scroll", measure, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (scroller) observer?.observe(scroller);
+    return () => {
+      target.removeEventListener("scroll", measure);
+      observer?.disconnect();
+    };
+  });
+
+  /** Focus `id`'s cell, drawing it first if the list's window does not hold it. */
+  function focusId(id: number) {
+    const cell = cellOf(id);
+    if (cell) return cell.focus();
+    cursor = id;
+    void tick().then(() => cellOf(id)?.focus());
+  }
+
   // A card that had focus can leave the page (trashed, filtered out, another page). Focus must not
   // fall to the document: it goes to the card now in that place, so the keyboard carries on there.
   let hadFocus = false;
@@ -143,7 +208,7 @@
     if (hadFocus && grid && !grid.contains(document.activeElement) && shown.length > 0) {
       // Only the page changing is a reason to move focus: nothing else is read reactively here.
       const next = lostAt >= 0 ? shown[Math.min(lostAt, shown.length - 1)] : untrack(() => tabStop);
-      if (next !== null) cellOf(next)?.focus();
+      if (next !== null) focusId(next);
     }
     hadFocus = false;
     lastOrder = shown;
@@ -157,9 +222,9 @@
    * showing. False when that asset is not on the page.
    */
   export function focusCell(id: number): boolean {
-    const cell = cellOf(id);
-    cell?.focus();
-    return cell !== null;
+    if (!order.includes(id)) return false;
+    focusId(id);
+    return true;
   }
 
   /** Is `node` this grid, or inside it? */
@@ -226,7 +291,7 @@
       const next = order[to];
       if (event.shiftKey) selection.extendTo(next, order);
       else selection.moveTo(next);
-      cellOf(next)?.focus();
+      focusId(next);
       done();
       return;
     }
@@ -269,10 +334,12 @@
 </script>
 
 {#snippet cells()}
-  {#each assets as asset, i (asset.id)}
+  {#each drawn as { asset, i } (asset.id)}
     {#if list}
+      <!-- A row's place on the track is its own: the rows not drawn leave their space. -->
       <AssetRow
         {asset}
+        top={i * rowHeight}
         row={i + 1}
         col={1}
         alt={i % 2 === 1}
@@ -331,7 +398,10 @@
   {onfocusout}
 >
   {#if list}
-    <RowFrame role="row" data-anchor={anchored ? "list" : undefined}>{@render cells()}</RowFrame>
+    <!-- The frame is the track: every row tall inside its hairline, each drawn row at its place. -->
+    <RowFrame role="row" data-anchor={anchored ? "list" : undefined} style="position: relative; box-sizing: content-box; height: {assets.length * rowHeight}px" data-rows-drawn={drawn.length}>
+      {@render cells()}
+    </RowFrame>
   {:else}
     <div class="row" role="row">{@render cells()}</div>
   {/if}

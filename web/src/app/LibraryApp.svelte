@@ -19,6 +19,8 @@
   import CommandPalette from "../features/palette/CommandPalette.svelte";
   import { assetCommand, buildCommands } from "../features/palette/palette";
   import { engineMeshes } from "../features/viewer3d/source";
+  import { folderFacets } from "../features/library/folders";
+  import { useFolders } from "./folders.svelte";
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
   import StagingTray from "../features/staging/StagingTray.svelte";
@@ -129,14 +131,29 @@
   // Favorites and Identify each ask one fixed question — what is starred, what is still
   // Unidentified — whatever the Library is filtered by.
   // The Library asks nothing while AI search waits for Enter or has no model to run on (ADR-0029).
+  const libraryState = $derived(asking === null ? null : { query: asking.query, mode: asking.mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort });
+  // The Folders view (the view toggle's third stop): its tree counts by the Library's facets, and
+  // its folder narrows the page — at the top no asset is listed, every one being in a library.
+  const inFolders = $derived(route === "library" && view.layout === "folders");
+  const folders = useFolders(cache, reads, {
+    active: () => inFolders,
+    facets: () => (libraryState === null ? null : folderFacets(queryArgs(libraryState))),
+    place: () => prefs.folder,
+    only: () => (library === "all" ? null : Number(library)),
+    move: (place) => prefs.setFolder(place),
+  });
   const base = $derived(
     route === "favorites"
       ? { favorites: true }
       : route === "identify"
         ? { statuses: ["unidentified"] }
-        : asking === null
+        : libraryState === null
           ? null
-          : queryArgs({ query: asking.query, mode: asking.mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }),
+          : !inFolders
+            ? queryArgs(libraryState)
+            : folders.here.libraryId === null
+              ? null
+              : queryArgs({ ...libraryState, folder: { libraryId: folders.here.libraryId, path: folders.here.path, subtree: libraryState.query.trim() !== "" } }),
   );
   /** Names the result being paged: a cursor belongs to one query at one page size. */
   const resultKey = $derived(base === null ? "" : stableKey({ ...base, limit: perPage }));
@@ -844,10 +861,15 @@
   {:else}
     <LibraryScreen
       {assets}
-      count={result?.total ?? 0}
+      count={inFolders && base === null ? folders.recursive : (result?.total ?? 0)}
       countAtLeast={result?.total_is_lower_bound ?? false}
       total={counts.data?.total ?? 0}
-      scope={collection?.name ?? pack?.name ?? libraryChoice?.label ?? "all libraries"}
+      scope={inFolders ? folders.label : (collection?.name ?? pack?.name ?? libraryChoice?.label ?? "all libraries")}
+      folders={inFolders ? folders : null}
+      onfolder={folders.choose}
+      ontogglefolder={folders.toggle}
+      onmorefolders={folders.more}
+      onup={folders.up}
       unidentified={counts.data?.unidentified ?? 0}
       {nudgeDismissed}
       {view}

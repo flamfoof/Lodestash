@@ -362,3 +362,39 @@ export function useResource<T>(cache: QueryCache, spec: () => ResourceSpec<T> | 
     refetch: () => current?.revalidate() ?? Promise.resolve(),
   };
 }
+
+/** One of `useResources`' resources, by key. */
+export interface ResourceSet<T> {
+  /** The answer held for `key`; undefined while it has none (or `key` is not shown). */
+  data(key: string): T | undefined;
+  error(key: string): ApiError | null;
+}
+
+/**
+ * `useResource` for a set that changes: every spec `specs()` names is shown, each as its own
+ * resource. A key that joins the set is acquired and one that leaves is released — the others are
+ * left alone, so opening one more level of a tree refetches none of the levels already open.
+ */
+export function useResources<T>(cache: QueryCache, specs: () => readonly ResourceSpec<T>[]): ResourceSet<T> {
+  const current = $derived.by(() => new Map(specs().map((s) => [s.key, cache.resource(s)] as const)));
+  const held = new Map<string, () => void>();
+  $effect(() => {
+    const now = current;
+    untrack(() => {
+      for (const [key, release] of held)
+        if (!now.has(key)) {
+          release();
+          held.delete(key);
+        }
+      for (const [key, res] of now) if (!held.has(key)) held.set(key, cache.acquire(res as Resource<unknown>));
+    });
+  });
+  $effect(() => () => {
+    for (const release of held.values()) release();
+    held.clear();
+  });
+  return {
+    data: (key) => current.get(key)?.data,
+    error: (key) => current.get(key)?.error ?? null,
+  };
+}

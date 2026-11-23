@@ -5,8 +5,11 @@
 /** Grid size: the discrete stops of a zoom slider. Card min-widths 150 / 205 / 288 px. */
 export type GridSize = "compact" | "cozy" | "large";
 
-/** How the result is laid out. Folders (DESIGN-GUIDELINES "Browse views") joins with its view. */
-export type Layout = "grid" | "list";
+/**
+ * How the result is laid out — the view toggle's three stops (UI-SPEC §2 item 2): cards, rows, or
+ * the Folders view (DESIGN-GUIDELINES §7 "Browse views"), whose folder's assets are cards.
+ */
+export type Layout = "grid" | "list" | "folders";
 
 /**
  * The sort the toolbar offers: the prototype's five, which are `query_assets`' five — the values

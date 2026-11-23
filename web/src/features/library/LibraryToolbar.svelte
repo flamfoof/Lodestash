@@ -51,7 +51,7 @@
   const check = (on: boolean, text: string) => (on ? `✓ ${text}` : text);
   const more = $derived<MenuEntry[]>([
     ...SORT_OPTIONS.map((o) => ({ id: `sort:${o.value}`, label: check(o.value === view.sort, o.label), disabled: sortDisabled })),
-    ...(view.layout === "grid"
+    ...(view.layout !== "list"
       ? [{ separator: true as const }, ...SIZES.map((s) => ({ id: `size:${s.value}`, label: check(s.value === view.size, `grid · ${s.title.toLowerCase()}`) }))]
       : []),
   ]);
@@ -112,7 +112,7 @@
       {/snippet}
     </Button>
   </span>
-  {#if view.layout === "grid"}
+  {#if view.layout !== "list"}
     <span class="fold">
       <SegmentedControl
         label="Grid size"
@@ -142,6 +142,7 @@
     options={[
       { value: "grid", title: "Grid view", icon: "view-grid", iconBox: "12" },
       { value: "list", title: "List view", icon: "view-list", iconBox: "11" },
+      { value: "folders", title: "Folders view", icon: "folder", iconBox: "12" },
     ]}
   />
 </Toolbar>

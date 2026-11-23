@@ -19,7 +19,8 @@
 import type { UiPrefs, UiPrefsPatch } from "../api/generated";
 import { clampInspectorWidth, INSPECTOR_WIDTH } from "../app/inspectorWidth";
 import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
-import { clampPerPage, patchOf, PER_PAGE, viewOf, type KeptView } from "./prefs";
+import { TOP, type FolderPlace } from "../features/library/folders";
+import { clampPerPage, folderOf, folderPatch, patchOf, PER_PAGE, viewOf, type KeptView } from "./prefs";
 
 /** How long a change waits for the next one before it is written. */
 export const PREFS_WRITE_DELAY_MS = 400;
@@ -39,6 +40,8 @@ export class ViewPrefs {
   view = $state.raw<LibraryView>(DEFAULT_VIEW);
   inspectorWidth = $state<number>(INSPECTOR_WIDTH.default);
   perPage = $state<number>(PER_PAGE.default);
+  /** Where the Folders view is: a library and a folder in it, or the top. */
+  folder = $state.raw<FolderPlace>(TOP);
   /** The stored values have been read (or could not be): a screen may draw without a flash of defaults. */
   hydrated = $state(false);
   #hydrating: Promise<void> | null = null;
@@ -84,6 +87,7 @@ export class ViewPrefs {
     this.view = view;
     if (!this.#touched.has("inspector_width")) this.inspectorWidth = clampInspectorWidth(stored.inspector_width);
     if (!this.#touched.has("page_size") && stored.page_size !== undefined) this.perPage = clampPerPage(stored.page_size);
+    if (!this.#touched.has("folder")) this.folder = folderOf(stored);
     return true;
   }
 
@@ -97,6 +101,13 @@ export class ViewPrefs {
   setInspectorWidth(width: number): void {
     this.inspectorWidth = clampInspectorWidth(width);
     this.#queue({ inspector_width: this.inspectorWidth });
+  }
+
+  /** Move the Folders view to `place`. */
+  setFolder(place: FolderPlace): void {
+    if (place.libraryId === this.folder.libraryId && place.path === this.folder.path) return;
+    this.folder = place;
+    this.#queue(folderPatch(place));
   }
 
   setPerPage(perPage: number): void {
