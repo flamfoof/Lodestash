@@ -13,6 +13,7 @@
   import ConfigNotice from "../features/engine/ConfigNotice.svelte";
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, type LibraryFilters } from "../features/filters/filters";
+  import { aiUnavailable, askAi, entered, NO_SEARCH, queryOf, searchFor, searchView, switched, typed, type SearchState } from "../features/library/search";
   import Inspector from "../features/inspector/Inspector.svelte";
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
@@ -37,7 +38,7 @@
   import Shell from "./Shell.svelte";
   import StatsApp from "./StatsApp.svelte";
   import TrashApp from "./TrashApp.svelte";
-  import { CATEGORIES, NAV, type Category, type NavId, type SearchMode, type ShellData, type StatusFacet } from "./shell";
+  import { CATEGORIES, NAV, type Category, type NavId, type ShellData, type StatusFacet } from "./shell";
 
   /*
    * The Library on the engine (plan P6 Task 6.8) — what `gallery/LibrarySpecimen.svelte` is on the
@@ -65,8 +66,8 @@
 
   // ---- view state ----
   let route = $state<NavId>("library");
-  let mode = $state<SearchMode>("tags");
-  let query = $state("");
+  /** The search box: its mode, its text, and what AI was asked for (`features/library/search.ts`). */
+  let search = $state.raw<SearchState>(NO_SEARCH);
   let category = $state<Category>("all");
   let status = $state<StatusFacet>("all");
   let library = $state("all");
@@ -95,19 +96,30 @@
   const collections = useResource(cache, () => reads.collections());
   const models = useResource(cache, () => reads.models());
   const tagCounts = $derived(tagFacet(counts.data));
+  /** What the search box shows: a substring result, an AI result, or why AI is not running. */
+  const searching = $derived(searchView(search, aiUnavailable(models.data)));
+  /** The text and mode the Library's query asks with; null while AI waits for Enter or cannot run. */
+  const asking = $derived(queryOf(searching));
 
   /** The Library-family screens: the same cards, inspector, Quick Look and tray (UI-SPEC §16.2). */
   const family = $derived(route === "library" || route === "favorites" || route === "identify");
   // Favorites and Identify each ask one fixed question — what is starred, what is still
   // Unidentified — whatever the Library is filtered by.
+  // The Library asks nothing while AI search waits for Enter or has no model to run on (ADR-0029).
   const base = $derived(
-    route === "favorites" ? { favorites: true } : route === "identify" ? { statuses: ["unidentified"] } : queryArgs({ query, mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }),
+    route === "favorites"
+      ? { favorites: true }
+      : route === "identify"
+        ? { statuses: ["unidentified"] }
+        : asking === null
+          ? null
+          : queryArgs({ query: asking.query, mode: asking.mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort }),
   );
   /** Names the result being paged: a cursor belongs to one query at one page size. */
-  const resultKey = $derived(stableKey({ ...base, limit: perPage }));
+  const resultKey = $derived(base === null ? "" : stableKey({ ...base, limit: perPage }));
   const at = $derived(pageFor(paging, resultKey));
   // Nothing is asked until the stored preferences are in: the first question is the right one.
-  const page = useResource(cache, () => (prefs.hydrated ? reads.page({ ...base, limit: perPage, cursor: at.cursors[at.index] ?? undefined }) : null));
+  const page = useResource(cache, () => (prefs.hydrated && base !== null ? reads.page({ ...base, limit: perPage, cursor: at.cursors[at.index] ?? undefined }) : null));
 
   // While the next page (or the next query) is on its way the grid keeps showing the last answer
   // rather than blinking empty. It is only ever a stand-in for an answer not here yet: the moment
@@ -117,7 +129,12 @@
     if (page.data) previous = page.data;
   });
   // A result that failed has no stand-in: an older answer under a newer question would be a lie.
-  const result = $derived(page.data ?? (page.error ? undefined : previous));
+  // While nothing is asked there is no result, and no stand-in for one either.
+  const result = $derived(base === null ? undefined : (page.data ?? (page.error ? undefined : previous)));
+  /** An AI search is on its way: the box says "✦ sieving…". */
+  const sieving = $derived(route === "library" && searching.kind === "ai" && (page.data === undefined || page.fetching) && page.error === null);
+  /** The substring result for the text in the box answered, and holds nothing: Enter escalates. */
+  const tagsEmpty = $derived(route === "library" && searching.kind === "tags" && searching.text !== "" && page.data !== undefined && page.data.assets.length === 0);
   // svelte-ignore state_referenced_locally
   const identify = useIdentify(
     services,
@@ -178,8 +195,9 @@
     return {
       route,
       badges: { identify: c?.unidentified ?? 0, duplicates: c?.duplicate_groups ?? 0, trash: c?.trashed ?? 0 },
-      mode,
-      query,
+      mode: search.mode,
+      query: search.query,
+      sieving,
       category,
       health: { identified: (c?.identified ?? 0) + (c?.confirmed ?? 0), total },
       project: project ? { name: project.name, engine: engineLabel(project.engine, project.engine_version), color: project.color ?? undefined } : null,
@@ -196,7 +214,7 @@
   const libraryChoice = $derived(shell.libraries.options.find((o) => o.id === library && o.id !== "all"));
   const tab = $derived(CATEGORIES.find((c) => c.value === category && c.value !== "all"));
   const constraints = $derived<Constraints>({
-    query,
+    query: search.query,
     category: tab ? { id: tab.value as Exclude<Category, "all">, label: tab.label } : undefined,
     status: status === "all" ? undefined : status,
     library: libraryChoice ? { id: libraryChoice.id, name: libraryChoice.label } : undefined,
@@ -205,7 +223,7 @@
   });
 
   function unconstrain(axis: ShellAxis) {
-    if (axis === "query") query = "";
+    if (axis === "query") search = typed(search, "");
     else if (axis === "type") category = "all";
     else if (axis === "status") status = "all";
     else if (axis === "library") library = "all";
@@ -215,7 +233,7 @@
 
   /** The reset the sidebar's Library row performs (UI-SPEC §0.2). */
   function clearFilters() {
-    query = "";
+    search = typed(search, "");
     category = "all";
     status = "all";
     library = "all";
@@ -234,6 +252,17 @@
     }
     route = id;
   }
+
+  /** Enter in the box: AI mode asks; an empty Tags result escalates. Asking shows the Library. */
+  function submit() {
+    const next = entered(search, tagsEmpty);
+    if (next === search) return;
+    search = next;
+    if (route !== "library") navigate("library");
+  }
+
+  /** Search for `text` by name (a tag chip, a trait's ⌕ find tagged, a Stats asset). */
+  const findByName = (text: string) => (search = searchFor(text));
 
   const setView = (patch: Partial<LibraryView>) => prefs.setView(patch);
   const setPerPage = (next: number) => prefs.setPerPage(next);
@@ -499,7 +528,7 @@
       oncollection={setCollection}
       onaddtag={(name) => selection.lead !== null && void tagWrite([selection.lead], name, true)}
       onopenasset={openAsset}
-      onsearchtag={(tag) => (query = tag)}
+      onsearchtag={findByName}
       onpack={(p) => (pack = p)}
       onexternal={openExternal}
       onretrystages={() => void identify.retry([inspected.id])}
@@ -530,8 +559,9 @@
   projectOpen={switcher.open}
   onproject={(chip) => (switcher = { open: !switcher.open, chip })}
   onnavigate={navigate}
-  onmode={(m) => (mode = m)}
-  onquery={(q) => (query = q)}
+  onmode={(m) => (search = switched(search, m))}
+  onquery={(q) => (search = typed(search, q))}
+  onsubmit={submit}
   oncategory={(c) => (category = c)}
   onstatus={(s) => {
     // A facet is a Library filter: choosing one on any screen goes there (UI-SPEC §0.2).
@@ -573,7 +603,7 @@
       onasset={(asset) => {
         // The Library, searched to that asset's name, with it selected: "click selects in Library".
         clearFilters();
-        query = asset.name;
+        findByName(asset.name);
         navigate("library");
         leadWhenShown = asset.id;
       }}
@@ -598,7 +628,7 @@
         // HEAVIEST IN PACK: "click → select in Library" — the pack, searched to the asset's name, it selected.
         clearFilters();
         pack = { id: p.id, name: p.name };
-        query = asset.name;
+        findByName(asset.name);
         navigate("library");
         leadWhenShown = asset.id;
       }}
@@ -610,7 +640,7 @@
       onfind={(t) => {
         // ⌕ find tagged: the Library searched to the trait's name.
         clearFilters();
-        query = t.name;
+        findByName(t.name);
         navigate("library");
       }}
     />
@@ -658,7 +688,7 @@
         navigate("library");
       }}
       onsearchtag={(tag) => {
-        query = tag;
+        findByName(tag);
         navigate("library");
       }}
     />
@@ -720,9 +750,12 @@
       {quickLook}
       playback={player.current}
       peaks={wave.data?.peaks ?? null}
-      pager={{ page: at.index + 1, pages, perPage, busy: page.data === undefined }}
-      loading={result === undefined && page.error === null}
+      pager={{ page: at.index + 1, pages, perPage, busy: base !== null && page.data === undefined }}
+      loading={base !== null && result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : null}
+      search={searching}
+      onaskai={() => (search = askAi(search))}
+      onsettings={() => navigate("settings")}
       onretry={() => void page.refetch()}
       onpage={step}
       onperpage={setPerPage}
@@ -736,7 +769,7 @@
       onidentify={() => navigate("identify")}
       ondismissnudge={() => (nudgeDismissed = true)}
       onpack={(p: PackageRef) => (pack = p)}
-      onsearchtag={(tag) => (query = tag)}
+      onsearchtag={findByName}
     />
   {/if}
 </Shell>

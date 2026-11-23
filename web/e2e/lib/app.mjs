@@ -926,6 +926,39 @@ export async function runApp({ ROOT, WEB }) {
     return "Models (9) · name, size ↓, size ↑, tris · Unidentified (3) · cleared (19)";
   });
 
+  await behaviour("search: an empty Tags result escalates to AI on Enter; with no model AI says why and asks nothing (ADR-0029)", async () => {
+    // The gate's profile has no models: AI search cannot run, and the engine would answer a name
+    // search under the AI label. The app must say so rather than ask — and never on a keystroke.
+    const aiAsks = [];
+    const watch = (r) => {
+      if (r.url().includes("/v1/library/assets") && new URL(r.url()).searchParams.get("mode") === "ai") aiAsks.push(r.url());
+    };
+    page.on("request", watch);
+    try {
+      const box = page.locator(`${q("topbar.search")} input`);
+      const words = "something to light a dungeon corridor";
+      await box.fill(words);
+      const ask = `✦ Ask AI for »${words}«`;
+      await until("the empty Tags result offers the escalation first", (label) => document.querySelector('[data-search="tags"] .action button')?.textContent?.trim() === label, ask);
+      if (!(await page.locator('[data-search="tags"]').textContent()).includes("Nothing matches")) throw new Error("the empty Tags result does not say nothing matches");
+      await box.press("Enter");
+      await until("AI mode, saying why it cannot run", (on) => /AI/.test(document.querySelector(on)?.textContent ?? "") && !!document.querySelector('[data-search="ai-unavailable"]'), q("topbar.mode.on"));
+      const said = await page.locator('[data-search="ai-unavailable"]').textContent();
+      if (!said.includes("No search model is installed")) throw new Error(`AI with no model says "${said}"`);
+      if (said.includes("Nothing matches")) throw new Error("AI with no model says nothing matches");
+      await box.fill("rock");
+      await page.locator(q("topbar.mode")).getByRole("button", { name: /Tags/ }).click();
+      await until("Tags mode lists the rocks again", () => [...document.querySelectorAll('[role="gridcell"] .open')].some((e) => e.textContent === "Rock_Mossy_03"));
+      await page.locator(q("topbar.mode")).getByRole("button", { name: /AI/ }).click();
+      await page.locator('[data-search="ai-unavailable"]').getByRole("button", { name: "Open Settings" }).click();
+      await page.locator('[data-screen="settings"]').waitFor({ timeout: 4000 });
+      if (aiAsks.length) throw new Error(`the engine was asked an AI search with no model to run it: ${aiAsks.join(", ")}`);
+    } finally {
+      page.off("request", watch);
+    }
+    return "Tags: nothing matches → ✦ Ask AI first; Enter → AI, \"No search model is installed\"; Tags lists Rock_Mossy_03 again; Open Settings; no mode=ai request";
+  });
+
   await behaviour("paging: at 8 per page the 19 assets are three pages, each asset once, and Prev returns", async () => {
     await page.locator("[data-pager-size]").selectOption("custom");
     await page.locator("[data-pager-custom]").fill("8");

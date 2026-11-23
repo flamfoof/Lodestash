@@ -70,6 +70,8 @@ export interface ShellData {
   badges: BadgeCounts;
   mode: SearchMode;
   query: string;
+  /** An AI search is on its way (the box's "✦ sieving…"). */
+  sieving?: boolean;
   category: Category;
   health: { identified: number; total: number };
   project: Project | null;
@@ -86,6 +88,8 @@ export interface ShellEvents {
   onnavigate?: (id: NavId) => void;
   onmode?: (mode: SearchMode) => void;
   onquery?: (query: string) => void;
+  /** Enter in the search box: AI mode asks; an empty Tags result escalates (ADR-0029). */
+  onsubmit?: () => void;
   oncategory?: (category: Category) => void;
   onstatus?: (value: StatusFacet) => void;
   onlibrary?: (id: string) => void;

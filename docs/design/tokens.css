@@ -343,6 +343,7 @@
   --card-min-cozy: 205px;
   --card-min-large: 288px;
   --gray-80: 0.8; /* how far an unidentified asset's thumbnail is desaturated */
+  --op-45: 0.45; /* the low of the prototype's lsPulse ("✦ sieving…"): a keyframe, which the vocabulary does not collect */
   /* A focused card that is also selected: the focus ring stacks outside the selection ring
      (DESIGN-GUIDELINES §9); the prototype is mouse-only. */
   --ring-focus-selected: 0 0 0 2px #e7b765, 0 0 0 4px #ffd98a;

@@ -66,6 +66,8 @@ const ENTRY_FOLDERS = [
   { path: "Assets/Forest/Rocks", name: "Rocks", depth: 3, direct: 2, recursive: 2, has_children: false },
 ];
 let ENTRY_PAGE_CUT = 500;
+/** The models `models_status` answers as installed (none: AI search has nothing to run on). */
+let installed: string[] = [];
 const STAGE = OPERATIONS.stage_assets.path;
 
 function respond(req: Sent): Reply | undefined {
@@ -83,7 +85,7 @@ function respond(req: Sent): Reply | undefined {
   if (path === "/v1/jobs") return { json: server.jobs };
   if (path === "/v1/jobs/x1")
     return { json: { job_id: "x1", kind: "export", state: "done", progress: 1, summary: "Export 1 asset(s)", result: { written: 3, in_pack: 1, unreachable: 1, missing: 2, dest_path: "D:/Exports/Forest", dependencies_added: 2, dependencies_included: true, requested_dependencies: true } } };
-  if (path === MODELS) return { json: { device: "cpu", models: [], models_dir: null }, gen };
+  if (path === MODELS) return { json: { device: "cpu", models: installed.map((id) => ({ id, label: id, installed: true, size_mb: 1 })), models_dir: null }, gen };
   if (path === "/v1/system/pick-folder") return typeof server.picked === "object" && server.picked !== null ? server.picked : { json: { path: server.picked } };
   if (path === "/v1/export") return { status: 202, json: { job_id: "x1", kind: "export", state: "queued", progress: 0, summary: "Export 1 asset" } };
   if (path === "/v1/identify") {
@@ -128,6 +130,11 @@ function respond(req: Sent): Reply | undefined {
   }
   if (path === "/v1/identify/cloud-estimate") return { json: server.estimate, gen };
   if (path === "/v1/identify/backlog") return { status: 202, json: { job_id: "b1", kind: "identify", state: "queued", progress: 0, summary: "Identify the backlog" } };
+  if (path === "/v1/library/assets" && new URL(req.url, "http://x").searchParams.get("text") === "lantern") {
+    // No name holds "lantern"; by meaning, the mossy rock is the nearest thing in the hoard.
+    const assets = req.url.includes("mode=ai") ? page([2]) : [];
+    return { json: { assets, total: assets.length, next_cursor: null }, gen };
+  }
   if (path === "/v1/library/assets") {
     const assets = page([1, 2, 3]);
     return { json: { assets, total: assets.length, next_cursor: null }, gen };
@@ -277,6 +284,7 @@ function respond(req: Sent): Reply | undefined {
 
 beforeEach(() => {
   ENTRY_PAGE_CUT = 500;
+  installed = [];
   FakeEventSource.reset();
   keymap.reset();
   detachKeys = keymap.attach(window); // as `main.ts` does: the keys are the app's
@@ -700,6 +708,103 @@ describe("the app", () => {
     flushSync();
     expect(document.querySelector('[data-screen="library"]')).toBeNull();
     expect(document.querySelector("[data-engine]")?.textContent).toContain("The library file cannot be read. (catalog_unreadable)");
+  });
+});
+
+describe("the search box — the Tags / AI toggle with escalation (ADR-0029)", () => {
+  const box = () => document.querySelector<HTMLInputElement>('[data-anchor="topbar.search"] input')!;
+  async function type(text: string) {
+    box().value = text;
+    box().dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    await settle();
+    flushSync();
+  }
+  async function press(what: () => void) {
+    what();
+    flushSync();
+    await settle();
+    flushSync();
+  }
+  const enter = () => press(() => box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  const mode = (label: "Tags" | "AI") => [...document.querySelectorAll<HTMLButtonElement>('[data-anchor="topbar.mode"] button')].find((b) => b.textContent?.trim() === label)!;
+  const pressed = () => [...document.querySelectorAll<HTMLButtonElement>('[data-anchor="topbar.mode"] button')].find((b) => b.getAttribute("aria-pressed") === "true")?.textContent?.trim();
+  const screen = () => document.querySelector('[data-screen="library"]')!;
+  const button = (text: string) => [...screen().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
+  const asked = (m: "ai" | "tags") => net.to("/v1/library/assets").filter((s) => s.url.includes("text=lantern") && s.url.includes("mode=ai") === (m === "ai"));
+
+  it("an empty Tags result offers ✦ Ask AI as its main action; pressed, AI runs once and its result shows", async () => {
+    installed = ["siglip", "ort"];
+    await ready();
+    await type("lantern");
+    expect(names()).toEqual([]);
+    expect(screen().textContent).toContain("Nothing matches");
+    const ask = button("✦ Ask AI for »lantern«")!;
+    // The first action in the empty state is the escalation.
+    expect(screen().querySelector("[data-search] .action button")).toBe(ask);
+    await press(() => ask.click());
+    expect(pressed()).toBe("AI");
+    expect(asked("ai")).toHaveLength(1);
+    expect(names()).toEqual(["Rock_Mossy_03"]);
+  });
+
+  it("Enter in the box escalates an empty Tags result; it does nothing to a result that has assets", async () => {
+    installed = ["siglip", "ort"];
+    await ready();
+    await type("rock");
+    await enter();
+    expect(pressed()).toBe("Tags");
+    expect(net.to("/v1/library/assets").some((s) => s.url.includes("mode=ai"))).toBe(false);
+    await type("lantern");
+    await enter();
+    expect(pressed()).toBe("AI");
+    expect(asked("ai")).toHaveLength(1);
+    expect(names()).toEqual(["Rock_Mossy_03"]);
+  });
+
+  it("switching modes keeps each mode's result: Tags → AI → Tags → AI asks each question once", async () => {
+    installed = ["clap", "ort"];
+    await ready();
+    await type("lantern");
+    await press(() => mode("AI").click());
+    await enter();
+    expect(names()).toEqual(["Rock_Mossy_03"]);
+    await press(() => mode("Tags").click());
+    expect(screen().textContent).toContain("Nothing matches");
+    await press(() => mode("AI").click());
+    expect(names()).toEqual(["Rock_Mossy_03"]);
+    expect(document.querySelector('[data-anchor="topbar.search"]')?.textContent).not.toContain("sieving");
+    expect(asked("tags")).toHaveLength(1);
+    expect(asked("ai")).toHaveLength(1);
+  });
+
+  it("AI never runs on a keystroke: typing waits for Enter, and a changed query is asked again", async () => {
+    installed = ["siglip", "ort"];
+    await ready();
+    await press(() => mode("AI").click());
+    for (const text of ["l", "lan", "lantern"]) await type(text);
+    expect(net.to("/v1/library/assets").some((s) => s.url.includes("mode=ai"))).toBe(false);
+    expect(screen().textContent).toContain("Press Enter to ask AI");
+    expect(names()).toEqual([]);
+    await enter();
+    expect(asked("ai")).toHaveLength(1);
+    await type("lanterns");
+    expect(screen().textContent).toContain("Press Enter to ask AI");
+    expect(net.to("/v1/library/assets").filter((s) => s.url.includes("mode=ai"))).toHaveLength(1);
+  });
+
+  it("with no search model installed, AI says why instead of 'Nothing matches', and asks the engine nothing", async () => {
+    await ready();
+    await type("lantern");
+    await press(() => button("✦ Ask AI for »lantern«")!.click());
+    expect(pressed()).toBe("AI");
+    const said = screen().textContent!;
+    expect(said).toContain("AI search needs a model");
+    expect(said).toContain("No search model is installed");
+    expect(said).not.toContain("Nothing matches");
+    expect(asked("ai")).toHaveLength(0);
+    await press(() => button("Open Settings")!.click());
+    expect(document.querySelector('[data-screen="settings"]')).not.toBeNull();
   });
 });
 
