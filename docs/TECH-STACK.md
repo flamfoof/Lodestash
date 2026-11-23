@@ -46,7 +46,7 @@ flagged.
 | Concern | Choice | Notes |
 |---|---|---|
 | **DB / search** | SQLite (WAL) via `rusqlite` (bundled) + **FTS5**; vectors are BLOBs scanned by `BruteForceIndex` behind the `VectorIndex` trait | one file. **`sqlite-vec` is deferred, not shipped** — measured 2026-07-20 (`perf_probe_knn_scaling`): at 50k×768-d a query is 212ms, of which the BLOB reload+decode is ~5.6× the cosine scan, so an ANN index would optimise the cheap half *and* reintroduce a native loadable-extension to bundle. AI search is submit-driven (once per Enter), so this is fine to ~100k. Swap in `sqlite-vec` (or LanceDB past ~500k–1M) behind the trait when a real library shows it's needed |
-| **3D render** | **hand-rolled WebGL2** in the webview — `viewer3d.ts`, **no dependency** (§5.3) | FBX flattens in-process via `ufbx`; glTF/GLB/OBJ load via `three-d-asset` (the loader crate only — the `three-d` *renderer* and eframe's shared Glow context went with the egui shell at the B7 cutover, and three.js was rejected at ~150 KB gzipped against a 62 KB bundle). Card/grid previews are CPU-rasterised (`render3d`) or traced to SVG, never live GL — Quick Look is the only live viewport |
+| **3D render** | **hand-rolled WebGL2** in the webview — `web/src/features/viewer3d`, **no dependency** (§5.3) | FBX flattens in-process via `ufbx`; glTF/GLB/OBJ load via `three-d-asset` (the loader crate only — the `three-d` *renderer* and eframe's shared Glow context went with the egui shell at the B7 cutover, and three.js was rejected at ~150 KB gzipped against a 62 KB bundle). Card/grid previews are CPU-rasterised (`render3d`) or traced to SVG, never live GL — Quick Look is the only live viewport |
 | **Audio** | `symphonia` + `rodio` — **decode only**; playback is the browser's own `<audio>` over `GET /v1/assets/{id}/file` | `rodio` survives the egui shell as the decoder behind `audio::load_waveform` (peaks for the thumbnail waveform, `GET /v1/assets/{id}/thumb`), **not** as a player — its sink was `!Send` and belonged to the retired UI crate. One `<audio>` element for the whole app, which is what makes UI-SPEC §13.2's "one asset plays at a time" true by construction |
 | **Images** | `image` + `image_dds` (BCn/DDS) + `psd` + EXR/HDR via `image` | dominant color via `color-thief`/k-means → `dominant_color` |
 | **2D-authoring** | `.aseprite`/`.kra` = zip → embedded composite + frames; `.pdn` via parser; `.blend` embedded thumbnail / Blender headless | see [`INGESTION.md`](INGESTION.md) §4 |
@@ -135,10 +135,17 @@ release.
 
 ### 5.3 Quick Look 3D viewer — hand-rolled WebGL2, no dependency
 
-> **State (v2 plan P5, 2026-11-19):** the viewer described here (`viewer3d.ts`, ~300 lines) lived
-> in the old `crates/lodestash-desktop/ui/` and was deleted with it. The decisions below stand for
-> its rebuild in `web/` (P7, `features/viewer3d`); the server half is unchanged and is `/v1` now —
-> `GET /v1/assets/{id}/mesh` and `/slottex/{slot}`.
+> **State (2026-11-23):** rebuilt in `web/src/features/viewer3d` — Quick Look's orbit viewport
+> ([plan](superpowers/plans/2026-11-23-v2-orbit-viewport.md)). Still no dependency: the viewer
+> (`Viewer3D.svelte` with `renderer.ts`, `camera.ts`, `lsm1.ts`) is one lazily loaded chunk of
+> ~14 KB (~6 KB gzipped), fetched the first time Quick Look shows a model. The server half is
+> unchanged: `GET /v1/assets/{id}/mesh` and `/slottex/{slot}` (ENGINE-API §2). Added in the
+> rebuild: frames are drawn on demand (one animation frame per change, never a loop); every GPU
+> object is freed and the context given back (`WEBGL_lose_context`) when the viewport closes; the
+> `LSM1` answer is checked before it is uploaded (counts against the buffer, indices against the
+> vertices, at most `MESH_DECIMATE_ABOVE` triangles); shading is two-sided rather than culled, and
+> the canvas is transparent over the stage's own colour. The v1 viewer (deleted with the old
+> `crates/lodestash-desktop/ui/` in v2 plan P5) is the behaviour it was rebuilt from.
 
 One Lambert program, an orbit camera and one optional albedo texture. **three.js was evaluated and
 rejected** — it would have added ~150 KB gzipped and another runtime package, to supply a scene

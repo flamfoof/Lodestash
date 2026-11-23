@@ -5,6 +5,7 @@
   import { intentFor, whyNot, type AssetActionId, type AssetIntent } from "../asset/actions";
   import type { AssetSummary, ProjectRef, TraitDef } from "../asset/model";
   import { chipOf, formatClock, importedState, peekLabel, statRows, typeTone, userStatus } from "../asset/present";
+  import type { MeshSource, ViewerStatus } from "../viewer3d/source";
 
   /**
    * Quick Look (UI-SPEC §14, FEATURES §7.3): a closer look at one asset without leaving where you
@@ -12,18 +13,20 @@
    * focus are the dialog's; what is here is what it shows and which keys it adds.
    *
    * **Left**, what is being looked at, by type: a picture whole (never cropped, always at full
-   * detail); a model's pre-render with its caption — the surface `features/viewer3d`'s orbit
-   * viewport will fill; a sound's waveform over the transport. **Right**, what it is: name, status,
+   * detail); an identified model in the orbit viewport (`features/viewer3d`), its pre-render showing
+   * while the mesh loads and staying, with the reason in its caption, when there is no 3D view; a
+   * sound's waveform over the transport. **Right**, what it is: name, status,
    * the stat block, its traits (read-only here), and **Stage / Import** for an identified asset,
    * through `actions.ts` like every other place that offers them.
    *
    * **Keys**, bound in the dialog's scope so nothing global answers behind it: `Esc` closes (the
    * dialog's own), `Space` closes — Space is the toggle that opened it — and `←` `→` step. Each is
-   * left to a control that uses it: Space to a focused button, the arrows to the scrubber.
+   * left to a control that uses it: Space to a focused button, the arrows to the scrubber and to
+   * the focused viewport (which orbits with them). `F` fits the model back in view.
    *
    * It holds nothing: `asset` is what to show (null: closed), `playback` and `peaks` come from
-   * whoever owns playback, and stepping, seeking and closing are reported. The owner decides what
-   * "next" is.
+   * whoever owns playback, `meshes` is where a model's bytes are read, and stepping, seeking and
+   * closing are reported. The owner decides what "next" is.
    */
   let {
     asset,
@@ -31,6 +34,7 @@
     traits = [],
     playback = null,
     peaks = null,
+    meshes = null,
     onintent,
     onstep,
     onseek,
@@ -44,6 +48,8 @@
     playback?: Playback | null;
     /** This sound's waveform, as shares of the band's height; null while not known. */
     peaks?: readonly number[] | null;
+    /** Where a model's mesh and slot textures are read; null draws the pre-render alone. */
+    meshes?: MeshSource | null;
     onintent?: (intent: AssetIntent) => void;
     /** Show the previous (-1) or the next (1) asset of the visible set. */
     onstep?: (dir: 1 | -1) => void;
@@ -60,6 +66,36 @@
   /** This asset's playback: someone else's sound playing is not this one's state. */
   const mine = $derived(asset && playback?.id === asset.id ? playback : null);
   const duration = $derived(asset?.stats.duration_s ?? 0);
+  /** An identified model with somewhere to read it from: shown in the orbit viewport. */
+  const orbitable = $derived(asset?.media_type === "model_3d" && !unidentified && meshes !== null);
+  /** What the viewport last reported, and for which asset — a report about the last one is stale. */
+  let reported = $state<{ id: number; status: ViewerStatus } | null>(null);
+  /** The viewport's chunk failed to load (the app was replaced under the window, say). */
+  let unloadable = $state(false);
+  const view: ViewerStatus = $derived(
+    unloadable ? { state: "failed", why: "the 3D view could not be loaded" } : reported && reported.id === asset?.id ? reported.status : { state: "loading" },
+  );
+  /**
+   * The viewport — renderer, camera, parser — is its own chunk, fetched the first time a model is
+   * shown, so the Library's bundle does not carry it.
+   */
+  let Viewer3D = $state.raw<typeof import("../viewer3d/Viewer3D.svelte").default | null>(null);
+  let fetching = false;
+  $effect(() => {
+    if (!orbitable || Viewer3D || fetching) return;
+    fetching = true;
+    import("../viewer3d/Viewer3D.svelte").then(
+      (m) => (Viewer3D = m.default),
+      () => (unloadable = true),
+    );
+  });
+  let viewer = $state<{ fit(): boolean }>();
+  const caption = $derived.by(() => {
+    if (!orbitable) return "low-res pre-render";
+    if (view.state === "ready") return "drag to orbit · right-drag pans · scroll zooms · F fits";
+    if (view.state === "failed") return `low-res pre-render · no 3D view: ${view.why}`;
+    return "low-res pre-render · loading the 3D view";
+  });
 
   function run(id: AssetActionId) {
     const intent = intentFor(id, ctx);
@@ -75,6 +111,7 @@
     Space: (event) => (isControl(event.target) ? false : onclose?.()),
     ArrowLeft: step(-1),
     ArrowRight: step(1),
+    f: () => (viewer?.fit() ? undefined : false),
   };
 </script>
 
@@ -89,7 +126,7 @@
   panelAttrs={{ "data-anchor": "quicklook" }}
 >
   {#if asset}
-    <Thumb size="quicklook" src={sound ? null : asset.preview_url} unknown={unidentified} data-anchor="quicklook.preview" data-media={asset.media_type}>
+    <Thumb size="quicklook" src={sound || (orbitable && view.state === "ready") ? null : asset.preview_url} unknown={unidentified} data-anchor="quicklook.preview" data-media={asset.media_type}>
       {#if sound}
         <div class="sound">
           <Waveform
@@ -111,7 +148,10 @@
           />
         </div>
       {:else if asset.media_type === "model_3d" && !unidentified}
-        <span class="caption"><Text variant="caption" data-anchor="quicklook.caption">low-res pre-render · orbit viewport in app</Text></span>
+        {#if orbitable && meshes && Viewer3D}
+          <Viewer3D bind:this={viewer} assetId={asset.id} source={meshes} label={asset.name} onstatus={(status) => (reported = { id: asset.id, status })} />
+        {/if}
+        <span class="caption"><Text variant="caption" data-anchor="quicklook.caption">{caption}</Text></span>
       {/if}
     </Thumb>
 
@@ -126,7 +166,7 @@
         </div>
         <StatusLine
           {status}
-          suffix={peekLabel(asset.media_type)}
+          suffix={peekLabel(asset.media_type, orbitable && view.state === "ready")}
           rule
           data-anchor="quicklook.status"
           suffixAttrs={{ "data-anchor": "quicklook.status.type" }}
@@ -210,6 +250,7 @@
 
   .caption {
     position: absolute;
+    pointer-events: none;
     left: var(--space-12);
     bottom: var(--space-10);
     display: flex;

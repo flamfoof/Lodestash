@@ -67,9 +67,12 @@ export function formatClock(seconds: number): string {
   return `${Math.floor(tenths / 600)}:${pad2(Math.floor((tenths % 600) / 10))}.${tenths % 10}`;
 }
 
-/** What a media type is called in Quick Look, with what is being shown of it (UI-SPEC §14). */
-export function peekLabel(media: MediaType): string {
-  if (media === "model_3d") return "Model — low-res pre-render";
+/**
+ * What a media type is called in Quick Look, with what is being shown of it (UI-SPEC §14): a
+ * model is its pre-render until the orbit viewport draws it (`live`).
+ */
+export function peekLabel(media: MediaType, live = false): string {
+  if (media === "model_3d") return live ? "Model — 3D view" : "Model — low-res pre-render";
   if (isPicture(media)) return `${TYPE[media].label} — full preview`;
   return TYPE[media].label;
 }

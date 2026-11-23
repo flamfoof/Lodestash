@@ -17,6 +17,7 @@
   import type { LibraryView } from "../features/library/view";
   import QuickLook from "../features/quicklook/QuickLook.svelte";
   import { stepId } from "../features/quicklook/step";
+  import type { MeshSource } from "../features/viewer3d/source";
   import type { Playback } from "../state/playback";
   import type { Selection } from "../state/selection.svelte";
   import { Button, EmptyState, Popover, Spinner, type Tier } from "../ui";
@@ -71,6 +72,7 @@
     quickLook = null,
     playback = null,
     peaks = null,
+    meshes = null,
     pager = null,
     head,
     nothing,
@@ -128,6 +130,8 @@
     playback?: Playback | null;
     /** The waveform of the sound Quick Look is showing. */
     peaks?: readonly number[] | null;
+    /** Where Quick Look reads a model's mesh for the orbit viewport (null: the pre-render alone). */
+    meshes?: MeshSource | null;
     /**
      * Where the result is paged: the page asked for (from 1), how many there are, and the page
      * size. `busy`: that page has not answered yet, and what is drawn is the answer before it —
@@ -362,7 +366,7 @@
 
 <AssetContextMenu bind:at={menuAt} targets={menuTargets} {project} without={stageable ? [] : ["stage"]} onintent={dispatch} />
 
-<QuickLook asset={peeked} {project} {traits} {playback} {peaks} onintent={dispatch} onstep={stepQuickLook} {onseek} onclose={() => onquicklook?.(null)} />
+<QuickLook asset={peeked} {project} {traits} {playback} {peaks} {meshes} onintent={dispatch} onstep={stepQuickLook} {onseek} onclose={() => onquicklook?.(null)} />
 
 <Popover bind:open={filtersOpen} anchor={filtersAnchor} id={filtersId} label="Filter library" data-anchor="filters">
   <FilterPanel {filters} traits={traitOptions} {thresholds} anchored onchange={(next) => onfilterschange?.(next)} />

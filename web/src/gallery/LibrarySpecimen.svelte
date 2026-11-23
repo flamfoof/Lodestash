@@ -12,6 +12,7 @@
   import StagingTray from "../features/staging/StagingTray.svelte";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
   import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import { FIXTURE_MESHES } from "../fixtures/mesh";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import IdentifyScreen from "../screens/IdentifyScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
@@ -300,6 +301,7 @@
       {quickLook}
       {playback}
       peaks={peeked?.media_type === "audio" ? wavePeaks(peeked.id) : null}
+      meshes={FIXTURE_MESHES}
       onintent={carryOut}
       onquicklook={showQuickLook}
       onseek={(position) => quickLook !== null && (playback = { id: quickLook, playing: playback?.playing ?? false, position })}
@@ -322,6 +324,7 @@
       {quickLook}
       {playback}
       peaks={peeked?.media_type === "audio" ? wavePeaks(peeked.id) : null}
+      meshes={FIXTURE_MESHES}
       onintent={carryOut}
       onquicklook={showQuickLook}
       onidentifyall={() => say(`✦ Appraising ${backlog.length} — it runs in the background in the app`)}
@@ -348,6 +351,7 @@
     {quickLook}
     {playback}
     peaks={peeked?.media_type === "audio" ? wavePeaks(peeked.id) : null}
+    meshes={FIXTURE_MESHES}
     onintent={carryOut}
     onquicklook={showQuickLook}
     onseek={(position) => quickLook !== null && (playback = { id: quickLook, playing: playback?.playing ?? false, position })}

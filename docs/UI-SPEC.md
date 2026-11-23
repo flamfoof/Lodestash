@@ -1346,7 +1346,7 @@ Selected, one asset — top→bottom:
 Centered modal (780×420, elevation 2, blur scrim; click-outside/Esc/Space closes; ←/→ step through
 the current visible set, syncing selection). Left pane (440px): image/texture full preview;
 models: the pre-render + caption *"low-res pre-render · orbit viewport in app"* (the real orbit
-viewport per INGESTION §5 replaces it); sounds: large 30-bar waveform with played-portion coloring +
+viewport per INGESTION §5 replaces it — built, below); sounds: large 30-bar waveform with played-portion coloring +
 transport. **Always renders full detail** regardless of §11.3. Right pane: identity + stat block +
 chips (as inspector §13.3–5, read-only) and **Stage / Import** for identified assets; footer
 `← prev · Esc closes · ← → step · next →`.
@@ -1355,8 +1355,33 @@ chips (as inspector §13.3–5, read-only) and **Stage / Import** for identified
 **wraps** at the ends of the visible page (the prototype's behaviour; this section did not say).
 Closing puts focus on the card or row of the asset last shown when Quick Look was opened from the
 grid, and back on the opener otherwise. Opening is an asset intent (`quick-look`), so a card, a
-row, the menu, the inspector and `Space` all reach one owner. The orbit viewport and real playback
-are not built: the pane draws the pre-render and the transport, which report what was asked.
+row, the menu, the inspector and `Space` all reach one owner. Real playback is not built: the
+pane draws the transport, which reports what was asked.
+
+*(v2 web UI, 2026-11-23 — plan [orbit viewport](superpowers/plans/2026-11-23-v2-orbit-viewport.md).)*
+**The orbit viewport** is built: an identified model (the prototype draws no viewport for an
+Unidentified one, which keeps its `?` picture) is drawn live in the left pane from the engine's
+`asset_mesh`, each material slot painted from `asset_slot_texture` (ENGINE-API §2) — served whole
+up to the engine's 300,000-triangle ceiling, so Quick Look's "always full detail" holds and §11.3's
+on-screen quality does not apply to it.
+
+- **Mouse:** drag orbits; right-, middle- or Shift-drag pans; the wheel zooms; double-click fits.
+- **Keys:** `F` fits the model back in view from anywhere in Quick Look (a dialog-scope binding).
+  While the viewport has focus (Tab, or a click on it) it keeps `← → ↑ ↓` (orbit — so they no
+  longer step, as the scrubber keeps them), `Shift` with them pans, `+` / `−` zoom; `Esc` and
+  `Space` still close.
+- **Caption** (the prototype's "low-res pre-render · orbit viewport in app"), in the same place:
+  *"drag to orbit · right-drag pans · scroll zooms · F fits"* over the live model; *"low-res
+  pre-render · loading the 3D view"* while its mesh loads, the pre-render showing; *"low-res
+  pre-render · no 3D view: …"* with the reason when it cannot be drawn — no WebGL2 in this
+  browser, no mesh in the file (the engine's 404), the file not on this machine (`not_local`), or
+  a mesh the viewer refuses (malformed, or over the ceiling). The pre-render then stays. The status
+  line's suffix reads *Model — 3D view* while the model is live.
+- **Cost:** drawn on demand — a frame per change, nothing while still; one GPU context per open
+  Quick Look, reused while stepping between models and given back when it closes; the viewer is
+  its own chunk, loaded the first time a model is looked at. Materials keep their shader-ball
+  picture (the viewport would draw the ball untextured: no operation names a material's albedo).
+  `DEVIATIONS.md` records the caption.
 
 ---
 
