@@ -377,79 +377,70 @@ feed tells the UI session (`drop`, ENGINE-API §2 "The change feed").
 Modal over the dimmed Library (scrim `rgba(10,12,17,.6)` + blur; Library renders behind it).
 Panel: 640px, `--ls-surface-raised`, 1px gold border, **clipped corners** (JRPG frame, §4 of
 DESIGN-GUIDELINES), `lsRise` entry. Header: large logo diamond + `LODESTASH` Cinzel 24px.
-Shown when `skip_onboarding` is false (Settings §11.7 toggles it; the panel's **"Don't show this
-next time"** checkbox writes the same flag).
+
+**When it shows** (v2, owner rule 2026-11-23). At launch, when the engine's Settings say
+`skip_onboarding` is false **and** the catalog has no library — decided once, when both are read,
+so a library added in the session does not close the panel. Dismissing it in any way —
+**Open library →**, **Watch progress**, **Skip setup**, Escape — writes `skip_onboarding: true`
+to the engine's Settings (never the browser's storage), so it never opens again; once a library
+exists it does not open either. Settings §11.7's "Show the first-run setup screen" turns the flag
+back off: the panel then opens at the next launch whose catalog has no library.
 
 **Step 1 — "Point it at your hoard."**
 - Subtitle: *"Lodestash indexes everything you own — packs, folders, loose files — so you can find
   the one asset you need. Nothing leaves this machine."*
-- **Detected/added source rows**: diamond dot (source accent) + name + mono path + pack count +
-  outline tag pill (`auto-detected` arcane / `folder` slate). The Unity **Asset Store cache** is
-  auto-detected via the discovery order in INGESTION §2 and listed first when present; caption
-  "Unity cache auto-detected" bottom-right.
-- **Existing-index banner** (returning users): verdant info row — *"Existing index found — N assets,
-  last scanned X. **M new files** on disk aren't indexed yet."*
-- Actions: **Open library →** (gold primary) · **⌕ Scan N new assets** (arcane outline; → step 2) ·
-  **+ Add another folder…** (neutral outline; OS folder picker, appends a source row).
+- **Source rows**: diamond dot (source accent) + name + mono path + count + outline tag pill
+  (`auto-detected` arcane / `folder` slate). The Unity **Asset Store cache** is auto-detected via the
+  discovery order in INGESTION §2 (`unity_cache_candidates`: an `is_dir` per candidate root, never a
+  crawl; nothing on a profile override) and listed first when present; caption "Unity cache
+  auto-detected" (or "No Unity cache found") at the end of the actions. Then the libraries there
+  are, then each folder chosen here, `not scanned yet`, with a ✕ to drop it.
+- **+ Add another folder…** (neutral outline) asks the app for a folder (`pick_folder`). An app with
+  no folder dialog — `503 unavailable`, any process under a `LODESTASH_*` override — gets a field
+  for the folder's path instead. Choosing writes nothing.
+- **⌕ Scan N new sources** (arcane outline; → step 2): each chosen folder is `add_source` (a job: its
+  own incremental scan, nothing copied or moved) and the detected cache `sync_unity_cache`. The
+  files are not counted first — that would cost the scan (the narrowing below).
+- **Open library →** (gold primary) closes it for good.
+- Under the actions (v2 additions, DEVIATIONS.md): **Appraise new assets on this machine** — a
+  switch on Settings' `auto_identify`, local only — with a line on the local models
+  (`models_status`) and one saying cloud tagging is off. The cloud is **not** offered here: it is
+  strictly opt-in, in Settings, per kind of file (the local-first invariant). Then **+ Connect a
+  Unity project…** — the Connect wizard (§17), optional; the panel steps aside while it is open —
+  and **Skip setup — add folders later in Settings**, where the prototype draws "Don't show this
+  next time" (dismissing is for good, so there is nothing to tick).
+- The prototype's **existing-index banner** (returning users: *"Existing index found — N assets…"*)
+  is not drawn in v2: the panel only opens on a catalog with no library.
 
 **Step 2 — scan progress.**
 - Subtitle: *"Only new and changed files are scanned — the existing index is untouched. Non-content
   junk (scripts, DLLs, editor tools) is hidden automatically."* (INGESTION §3.)
-- Gold progress bar + a mono log line per pipeline stage (diff → per-source discoveries → hashing/
-  thumbnails/non-content count → summary line with totals and flagged duplicates).
-- **On completion**, if new assets exist: an **arcane** callout — *"✦ Appraisal has started. All N
-  assets begin Unidentified. They are being appraised in the background, whatever you are looking at
-  first — search gets better as it goes, and you do not have to wait here."* with **Open library →**
-  (gold primary) and **Watch progress** (→ Identify §3).
+- Gold progress bar + a mono log line per source scanned (`⟡ Scan <folder>…`, then `✓ … — N assets
+  indexed` or `✕ … — <why>`), then a summary line with the totals.
+- **On completion**: an **arcane** callout — *"✦ Appraisal has started. All N assets begin
+  Unidentified. They are being appraised in the background, whatever you are looking at first —
+  search gets better as it goes, and you do not have to wait here."* (amber, and saying appraisal is
+  off, when `auto_identify` is off) with **Open library →** (gold primary) and **Watch progress**
+  (→ Identify §3).
   *(ADR-0008: the old amber copy — "AI search can't see them until you run identification" — and its
   **✦ Run identification now** / **Skip to Library** fork are gone. The fork asked a new user to
   choose between two things they cannot yet evaluate; under ADR-0008 there is nothing to choose. The
   honest statement that assets start Unidentified is kept — softening it would hide why early AI
   searches come back thin.)*
 
-**Shipped 2026-08-28**, and it replaces a **static explainer**: three numbered sentences and a
-"Get started" that described the app instead of setting it up — and whose third sentence promised
-you could *"pull the right asset into Unity in one step"*, which nothing in the app can do until
-the plugin exists. Step 1 now lists the sources actually indexed and the Asset Store cache detected
-on disk but not yet added (read-only detection: `unity_cache_candidates`, an `is_dir` per candidate
-root, never a crawl — running the importing version to find out whether there was anything to find
-would index the machine to answer a question). Step 2 runs the scan.
+**Two narrowings, both forced by what the backend can honestly report** (v1, 2026-08-28; v2 keeps
+them):
 
-**Two narrowings, both forced by what the backend can honestly report:**
+- **No "M new files" count.** Counting un-indexed files means walking every source root, which costs
+  the same as the scan the number is advertising; the button names the sources it will scan.
+- **The progress bar measures sources completed, not files.** A scan reports nothing mid-crawl, and
+  a fake bar that jumps 0 → 100 is worse than an honest one: each source is a job, the bar is jobs
+  ended over jobs started, and each mono line is a source that genuinely finished, with the count
+  it returned. A source that fails is logged and the others go on.
 
-- **No "M new files" count** in the returning-user banner. Counting un-indexed files means walking
-  every source root, which costs the same as the scan the number is advertising. The banner states
-  what it knows — assets indexed, sources, when the last crawl finished — and the button reads
-  **⌘ Scan sources** rather than naming a size it would have to do the work twice to learn.
-- **The progress bar measures sources completed, not files.** `add_source` is a synchronous disk
-  walk that reports nothing mid-crawl; its own doc comment says *"a fake bar that jumps 0 → 100 is
-  worse than an honest spinner"*, and that is still true. Sources are scanned one at a time —
-  sequential because they contend on the same disk — so the bar and each mono log line correspond
-  to a source that genuinely finished, with the count it returned. A source that fails is logged
-  and the run continues: one unplugged drive must not stop the others. A per-file bar needs the
-  crawl to report progress, which is the job-tray work in ROADMAP, not this screen's.
-
-**Shipped 2026-08-28**, and it replaces a **static explainer**: three numbered sentences and a
-"Get started" that described the app instead of setting it up — and whose third sentence promised
-you could *"pull the right asset into Unity in one step"*, which nothing in the app can do until
-the plugin exists. Step 1 now lists the sources actually indexed and the Asset Store cache detected
-on disk but not yet added (read-only detection: `unity_cache_candidates`, an `is_dir` per candidate
-root, never a crawl — running the importing version to find out whether there was anything to find
-would index the machine to answer a question). Step 2 runs the scan.
-
-**Two narrowings, both forced by what the backend can honestly report:**
-
-- **No "M new files" count** in the returning-user banner. Counting un-indexed files means walking
-  every source root, which costs the same as the scan the number is advertising. The banner states
-  what it knows — assets indexed, sources, when the last crawl finished — and the button reads
-  **⌘ Scan sources** rather than naming a size it would have to do the work twice to learn.
-- **The progress bar measures sources completed, not files.** `add_source` is a synchronous disk
-  walk that reports nothing mid-crawl; its own doc comment says *"a fake bar that jumps 0 → 100 is
-  worse than an honest spinner"*, and that is still true. Sources are scanned one at a time —
-  sequential because they contend on the same disk — so the bar and each mono log line correspond
-  to a source that genuinely finished, with the count it returned. A source that fails is logged
-  and the run continues: one unplugged drive must not stop the others. A per-file bar needs the
-  crawl to report progress, which is the job-tray work in ROADMAP, not this screen's.
+*As built (v2, 2026-11-23):* `web/src/app/OnboardingFlow.svelte` on
+`web/src/features/onboarding/` — [plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md).
+v1's panel (shipped 2026-08-28) replaced a static explainer of three numbered sentences.
 
 ---
 
@@ -1035,6 +1026,25 @@ the workspace cache are outside both numbers: moving the root does not move them
 The Library banner's **Relink…** and Quick Look's **Relink library…** both navigate *here* rather
 than opening a second copy of the panel — one place commits the change.
 
+**Missing files** (v2, 2026-11-23). A single file a scan could not find is a per-asset fact
+(`asset_file.missing`, DATA-MODEL §6.1): the row stays — tags, history and all — and is not drawn
+in the Library. A scan follows a moved file by itself when its bytes single out where it went; what
+it leaves missing is what it could not decide (byte-identical files moved together, a new place
+that became an asset of its own, a move nobody scanned). The source's line says how many
+(`SourceRow.missing`) in an amber **`N missing`** chip that opens them, by path (`missing_files`),
+each with **Locate…** — the file dialog (`pick_file`), or where the app has none (`503`) a field
+for the path of the file or the folder it is in now. The engine's **verdict is shown before
+anything is written** (`relink_asset_preview`): the file must be inside the asset's own library and
+hold **the bytes it was catalogued with** — identity follows content (ADR-0025). Only then is
+**Relink** offered (`relink_asset`, judged again as it writes): the same asset at the new path,
+keeping its id, tags, favourite, collections, import records and history. A path an untouched
+duplicate holds is taken over (its entry removed, as a scan's take-over does); anything else is
+refused with its reason — other bytes ("a different file is a different asset"), another library,
+outside every library, a path held by an asset with data of its own, an asset never read, one in
+the Trash or a pack, a library that is itself unreachable (relink the library above). A folder
+moved as a whole is the library relink above, or a Rescan when it moved inside the library.
+Non-destructive: no file is moved, renamed or written.
+
 *(Shipped interim: watching is real but **library-wide**, not per source — a **SOURCES ▸ Watch
 sources for changes** checkbox (`AppConfig.watch_sources`, default on) drives one `notify` watcher
 over every open root, debounced 1 s, rescanning only while the library is idle and at most once
@@ -1174,7 +1184,8 @@ person approves what will actually be written. Approving never confirms an asset
 Live status row (verdant dot glow when bridged): `Live — bridged to <project>` / `Bridge paused`,
 sub-line `<engine> · imports sync to <dest> as you stage them`; enable toggle (paused ⇒ staged
 items queue). Plus: **Confirm before moving to Trash** toggle; **Show the first-run setup screen**
-toggle (binds `skip_onboarding`, same flag as §1).
+toggle (binds `skip_onboarding`, same flag as §1; on, the panel opens at the next launch whose
+catalog has no library — dismissing the panel turns it off).
 
 **Shipped (interim).** The card shows what actually exists: `Listening on 127.0.0.1:<port> · API v1`
 with a **Copy** button for the session token (the manual-paste flow of ENGINE-API §1), or
@@ -1623,6 +1634,8 @@ default — where §2 says 50; the engine's stored value is what the pager shows
 | Jobs tray, and the agent approval prompt (§11.6b) | `list_jobs`, `cancel_job`, `approve_job`, `deny_job` |
 | Settings → Engine bridge, Connect | `bridge_status`, `list_projects`, `register_project` |
 | Relink a library / retarget a pack | `relink_preview` → `relink_source`; `pick_file` → `retarget_preview` → `retarget_package` |
+| Relink one missing file (§11.1) | `missing_files`; `pick_file` → `relink_asset_preview` → `relink_asset` |
+| First-run onboarding (§1) | `get_settings` / `library_counts` (whether), `unity_cache_candidates`, `list_sources`, `pick_folder`, `add_source`, `sync_unity_cache`, `update_settings` (`skip_onboarding`, `auto_identify`), `models_status` |
 | Recent exports (project switcher) and their undo | `recent_imports`, `undo_import`, `recent_exports`, `undo_export` |
 | Collections | `list_collections`, `create_collection`, `rename_collection`, `delete_collection`, `collection_add` / `collection_remove`; a card's **Browse →** is `query_assets` with `collection_id` |
 | Trash | `query_assets` with `trash` (each row's `delete_blocked`), `restore_assets`, `delete_asset_files` |
