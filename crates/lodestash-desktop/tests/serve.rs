@@ -204,6 +204,14 @@ fn serve_prints_a_url_that_signs_in_and_ends_when_stdin_closes() {
             "{path}: {body}"
         );
     }
+    // No window, no drag-in: the drop the window would hand over is the desktop's too.
+    let (status, _, body) = http(port, "GET", "/v1/system/drop", &[("Cookie", &cookie)]);
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+    assert_eq!(
+        (status, body["error"]["code"].as_str()),
+        (503, Some("unavailable")),
+        "/v1/system/drop: {body}"
+    );
 
     let hs = read_handshake(&sandbox.handshake());
     assert_eq!(hs["port"], port);

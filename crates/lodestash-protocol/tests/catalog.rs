@@ -68,6 +68,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "add_rule",
             "add_source",
             "add_source_exclude",
+            "answer_drop",
             "api_presets",
             "approve_job",
             "asset_detail",
@@ -92,6 +93,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "dismiss_config_recovered",
             "dismiss_duplicate_group",
             "download_model",
+            "dropped_paths",
             "duplicate_groups",
             "extract_package_entries",
             "get_settings",
@@ -217,6 +219,7 @@ fn effects_name_the_approval_gate_and_the_jobs() {
         names(|o| o.effect == Effect::Job),
         BTreeSet::from([
             "add_source",
+            "answer_drop",
             "discover_packages",
             "download_model",
             "extract_package_entries",
