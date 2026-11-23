@@ -1,15 +1,27 @@
 {
   "name": "lodestash",
   "private": true,
-  "description": "Root task runner — the app and its gates, runnable from the repo root. Frontend deps live in crates/lodestash-desktop/ui.",
+  "description": "Root task runner — the app and its gates, runnable from the repo root. Frontend deps live in web/.",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:release": "node scripts/dev.mjs --release",
-    "setup": "bun install --cwd crates/lodestash-desktop/ui",
-    "build": "bun run --cwd crates/lodestash-desktop/ui build",
-    "check": "bun run --cwd crates/lodestash-desktop/ui check",
-    "e2e": "bun run --cwd crates/lodestash-desktop/ui e2e",
+    "release": "node scripts/release.mjs",
+    "setup": "bun install --cwd web",
+    "web:dev": "bun run --cwd web dev",
+    "web:build": "bun run --cwd web build",
+    "web:check": "bun run --cwd web check && node scripts/design/check-styles.mjs && node scripts/design/check-imports.mjs && node scripts/design/gen-icons.mjs --check && node scripts/gen-api-types.mjs --check",
+    "web:test": "bun run --cwd web test",
+    "web:gate": "node web/e2e/gate.mjs",
+    "build": "bun run --cwd web build",
+    "check": "bun run web:check",
+    "e2e": "node web/e2e/gate.mjs",
     "check-docs": "node scripts/check-docs.mjs",
+    "design:contract": "node scripts/design/extract-contract.mjs",
+    "design:check": "node scripts/design/extract-contract.mjs --check",
+    "design:tokens": "node scripts/design/check-tokens.mjs",
+    "design:test": "node --test \"scripts/design/**/*.test.mjs\"",
+    "api:types": "node scripts/gen-api-types.mjs",
+    "scripts:test": "node --test \"scripts/**/*.test.mjs\"",
     "check-board": "node scripts/check-board.mjs"
   }
 }

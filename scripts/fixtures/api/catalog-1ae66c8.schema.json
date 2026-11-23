@@ -1,0 +1,1243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "operations": [
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get_server_info",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/server-info",
+      "summary": "App, schema and API versions."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`search_assets` and `semantic_search` — the text, a limit and the §8.1 scope.",
+        "properties": {
+          "limit": {
+            "description": "Maximum results (default 50, maximum 500).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "media_type": {
+            "description": "Restrict to one media type: model_3d | texture | audio | image | sprite | material | font.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "package_id": {
+            "description": "Restrict to one package; it must belong to `source_id` when both are given.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "query": {
+            "default": "",
+            "description": "Words to match against asset names, descriptions and tags. Empty returns the most\nrecently catalogued assets.",
+            "type": "string"
+          },
+          "source_id": {
+            "description": "Restrict to one library (`list_libraries` ids).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tags": {
+            "description": "Canonical `namespace:value` tags, all of which must be present.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "title": "SearchArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "search_assets",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/search",
+      "summary": "Search the asset catalog by text; returns asset summaries."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`search_assets` and `semantic_search` — the text, a limit and the §8.1 scope.",
+        "properties": {
+          "limit": {
+            "description": "Maximum results (default 50, maximum 500).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "media_type": {
+            "description": "Restrict to one media type: model_3d | texture | audio | image | sprite | material | font.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "package_id": {
+            "description": "Restrict to one package; it must belong to `source_id` when both are given.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "query": {
+            "default": "",
+            "description": "Words to match against asset names, descriptions and tags. Empty returns the most\nrecently catalogued assets.",
+            "type": "string"
+          },
+          "source_id": {
+            "description": "Restrict to one library (`list_libraries` ids).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tags": {
+            "description": "Canonical `namespace:value` tags, all of which must be present.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "title": "SearchArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "semantic_search",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/search?mode=ai",
+      "summary": "Find assets by description (\"mossy stone wall\", \"metallic clang\"). Ranks by meaning, not filename. Errors if no embedding model is loaded."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_libraries` (ENGINE-API §8.1).",
+        "properties": {
+          "cursor": {
+            "description": "`next_cursor` from the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Page size (default 25, maximum 200).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "ListLibrariesArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_libraries",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/libraries",
+      "summary": "The libraries in this catalog (id, name, kind, asset_count), paged by cursor. Use an id as source_id for list_assets and the search tools."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_assets` (ENGINE-API §8.1).",
+        "properties": {
+          "cursor": {
+            "description": "`next_cursor` from the previous page of the same walk.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Page size (default 25, maximum 200).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "media_type": {
+            "description": "model_3d | texture | audio | image | sprite | material | font.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "package_id": {
+            "description": "Only this package's assets; it must belong to the library.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "selection": {
+            "description": "ordered (default): an id-order walk you page with `cursor`. random: a fresh sample; no cursor.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_id": {
+            "description": "The library to walk (`list_libraries` ids). Required.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "discovered | indexed | identified | confirmed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tag_state": {
+            "description": "any (default) | tagged | untagged.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source_id"
+        ],
+        "title": "ListAssetsArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_assets",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/assets",
+      "summary": "Walk one library completely: selection 'ordered' pages in id order — pass next_cursor back until it is null; assets added after the walk began wait for the next walk. selection 'random' returns a fresh sample without replacement. Filter by package, media_type, status and tag_state. Search ranks; this visits."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`get_assets` (ENGINE-API §8.1). Read-only, though it travels as a POST body.",
+        "properties": {
+          "asset_ids": {
+            "description": "1 to 100 distinct asset ids.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "source_id": {
+            "description": "When given, assets outside this library are reported unavailable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "asset_ids"
+        ],
+        "title": "GetAssetsArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "get_assets",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/assets/read",
+      "summary": "Full detail for 1-100 assets in the order given, with the ids that could not be returned listed under 'unavailable'. Read each asset's revisions here before writing tags."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`.",
+        "properties": {
+          "id": {
+            "description": "The asset's catalog id.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AssetArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get_asset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/assets/{id}",
+      "summary": "Full metadata for one asset, including technical facets."
+    },
+    {
+      "audience": "agent",
+      "bytes": true,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`.",
+        "properties": {
+          "id": {
+            "description": "The asset's catalog id.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AssetArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get_asset_preview",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer of an operation whose HTTP body is bytes, not JSON — `get_asset_preview`,\n`asset_file`. The engine names the file and its type; the HTTP adapter streams it. It never\ntravels as JSON: `path` is a location on the app's own disk.",
+        "properties": {
+          "content_type": {
+            "description": "The body's media type, e.g. `image/png`.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file whose bytes are the answer.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content_type"
+        ],
+        "title": "FileAnswer",
+        "type": "object"
+      },
+      "path": "/v1/assets/{id}/preview",
+      "summary": "A rendered preview image of the asset (3D turntable, texture, or audio waveform). The answer is the image alone; the source file's link is file_resource_uri in get_asset."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`find_similar` (ENGINE-API §2).",
+        "properties": {
+          "id": {
+            "description": "The asset to find neighbours for.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "limit": {
+            "description": "Maximum neighbours (default 20, maximum 200).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SimilarArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "find_similar",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/assets/{id}/similar",
+      "summary": "Assets most visually (or sonically) similar to the given one. Empty if the library has not been embedded yet."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`.",
+        "properties": {
+          "id": {
+            "description": "The asset's catalog id.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AssetArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "suggest_tags",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/assets/{id}/suggest-tags",
+      "summary": "Read the tags proposed for an asset, with AI confidences. Empty for an untagged asset."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`list_tags` ↔ `GET /v1/tags`.",
+        "properties": {
+          "limit": {
+            "description": "Maximum rows (default 500).",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "prefix": {
+            "description": "Only tags whose namespace or value starts with this (optional).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "TagsArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_tags",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/tags",
+      "summary": "List the tag vocabulary with asset counts, most-used first."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`add_tag` ↔ `POST /v1/assets/{asset_id}/tags`.",
+        "properties": {
+          "asset_id": {
+            "description": "The asset to tag.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "namespace": {
+            "default": "free",
+            "description": "Namespace (default \"free\").",
+            "type": "string"
+          },
+          "value": {
+            "description": "The tag value, e.g. \"rusty\".",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "value"
+        ],
+        "title": "AddTagArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "add_tag",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/assets/{asset_id}/tags",
+      "summary": "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "gated",
+      "input": {
+        "$defs": {
+          "TagBatchAsset": {
+            "additionalProperties": false,
+            "description": "One asset's part of a `write_tags` request.",
+            "properties": {
+              "asset_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "description": {
+                "default": null,
+                "description": "A short description; omit to leave the caption as it is.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expected_revision": {
+                "description": "The `annotation_revision` get_asset reported. If anything changed since, the batch is refused.",
+                "type": "string"
+              },
+              "mode": {
+                "description": "`append` (add to this producer's tags) or `replace_producer` (replace them).",
+                "type": "string"
+              },
+              "model_id": {
+                "default": null,
+                "description": "The model you are, when you know it; null otherwise. Never guess.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "producer_id": {
+                "description": "The producer id configured for this host in Lodestash.",
+                "type": "string"
+              },
+              "tags": {
+                "default": [],
+                "items": {
+                  "$ref": "#/$defs/TagIn"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "asset_id",
+              "expected_revision",
+              "producer_id",
+              "mode"
+            ],
+            "type": "object"
+          },
+          "TagIn": {
+            "additionalProperties": false,
+            "description": "One proposed assignment.",
+            "properties": {
+              "confidence": {
+                "default": null,
+                "description": "Your confidence in [0, 1], or null.",
+                "format": "double",
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "namespace": {
+                "description": "A facet a model may write: subject | style | material | mood | usage | free.",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "namespace",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "`write_tags` ↔ `POST /v1/tags/batch`.",
+        "properties": {
+          "assets": {
+            "description": "1 to 100 assets.",
+            "items": {
+              "$ref": "#/$defs/TagBatchAsset"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "A fresh UUID per request. Reuse it only to retry the same body after a lost response.",
+            "type": "string"
+          },
+          "vocabulary_revision": {
+            "default": null,
+            "description": "The vocabulary revision the proposals were checked against (enforced once review lands).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "request_id",
+          "assets"
+        ],
+        "title": "TagBatchRequest",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "write_tags",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/tags/batch",
+      "summary": "Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Never confirms an asset."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_collections",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/collections",
+      "summary": "List the user's collections (and the active project's staging tray, flagged is_staging)."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`apply_mapping` ↔ `POST /v1/mapping/apply`.",
+        "properties": {
+          "taxonomy_id": {
+            "description": "Taxonomy to run the deterministic mapping engine over.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "taxonomy_id"
+        ],
+        "title": "MappingArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "apply_mapping",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/mapping/apply",
+      "summary": "Run the deterministic mapping engine over one taxonomy, writing category assignments. Mutating."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`identify_asset` ↔ `POST /v1/identify`.",
+        "properties": {
+          "asset_ids": {
+            "description": "Assets to flag + appraise.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset_ids"
+        ],
+        "title": "IdentifyArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "identify_asset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/identify",
+      "summary": "Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_packages",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/packages",
+      "summary": "Asset Store packages in the library (publisher, category, asset count)."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`unpack_package`.",
+        "properties": {
+          "package_id": {
+            "description": "The pack to extract into the workspace.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id"
+        ],
+        "title": "UnpackArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "unpack_package",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/packages/unpack",
+      "summary": "Extract a .unitypackage into the workspace so its assets become local files. Long-running: returns a job id."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "gated",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`export_asset` ↔ `POST /v1/export`.",
+        "properties": {
+          "asset_ids": {
+            "description": "Assets to copy out.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "dest_path": {
+            "description": "Absolute destination folder. Must be outside every library source root.",
+            "type": "string"
+          },
+          "with_dependencies": {
+            "default": false,
+            "description": "Also copy each asset's dependency closure — its materials and their textures (default\nfalse).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset_ids",
+          "dest_path"
+        ],
+        "title": "ExportArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "export_asset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/export",
+      "summary": "Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`register_project` ↔ `POST /v1/projects/register` (ENGINE-API §5.1).\n\nThe plugin also sends `can_execute_main_thread`; it is read and ignored, as v1 does, until the\nimport-queue drain uses it — so it is not offered to agents as an argument.",
+        "properties": {
+          "pipeline": {
+            "description": "Render pipeline: \"built_in\" | \"urp\" | \"hdrp\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_path": {
+            "description": "Absolute path to the Unity project root.",
+            "type": "string"
+          },
+          "unity_version": {
+            "description": "Editor version, e.g. \"6000.0.23f1\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "project_path"
+        ],
+        "title": "RegisterProjectArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "register_project",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/projects/register",
+      "summary": "Register the open Unity editor as the active import target. Idempotent per project path; returns { project_id, is_active }."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_projects",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/projects",
+      "summary": "Registered Unity editors (path, version, pipeline) and which is active."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "gated",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`import_to_project` ↔ `POST /v1/import` (ENGINE-API §5.2). `project_id` omitted ⇒ the active\neditor.",
+        "properties": {
+          "asset_ids": {
+            "description": "Assets to import into the project.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "dest_subfolder": {
+            "description": "Subfolder under `Assets/` to import into (default \"Lodestash\").",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "project_id": {
+            "description": "Target project id; omit to use the active editor.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "with_dependencies": {
+            "default": true,
+            "description": "Bring each asset's dependency closure — materials, textures (default true).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asset_ids"
+        ],
+        "title": "ImportRequest",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "import_to_project",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/import",
+      "summary": "Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), reports assets already imported, or errors if no editor is registered."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`stage_asset` ↔ `POST /v1/stage` (ENGINE-API §6).",
+        "properties": {
+          "asset_id": {
+            "description": "The asset to add to the active project's staging tray.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "title": "StageArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "stage_asset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/stage",
+      "summary": "Add an asset to the active project's staging tray (per-project shortlist). Requires a registered editor."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "list_staged",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/stage",
+      "summary": "List the active project's staged assets (the shortlist before import)."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "gated",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "import_staged",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/stage/import",
+      "summary": "Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job by id — `get_job_status`, `cancel_job`.",
+        "properties": {
+          "job_id": {
+            "description": "Job id returned by a long-running tool.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "JobArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get_job_status",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/jobs/{job_id}",
+      "summary": "State and progress of a job (awaiting_approval | queued | running | done | error | cancelled)."
+    },
+    {
+      "audience": "agent",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One job by id — `get_job_status`, `cancel_job`.",
+        "properties": {
+          "job_id": {
+            "description": "Job id returned by a long-running tool.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ],
+        "title": "JobArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "cancel_job",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/jobs/{job_id}/cancel",
+      "summary": "Request cancellation of a job. Idempotent; finished jobs are unaffected."
+    },
+    {
+      "audience": "engine",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`import_queue` ↔ `GET /v1/import-queue` — the Unity plugin's poll (ENGINE-API §5.3).",
+        "properties": {
+          "project_id": {
+            "description": "The registered project whose pending imports to hand out.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "ImportQueueArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "import_queue",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/import-queue",
+      "summary": "The Unity plugin's poll: one project's approved imports, each with its assets' file URLs. A polled request is not handed out again until its lease lapses or it is acked."
+    },
+    {
+      "audience": "engine",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$defs": {
+          "AckAsset": {
+            "description": "One asset the Unity plugin reports it imported (ENGINE-API §5.3 ack) — the real in-project path\nand GUID Unity assigned, from which the durable `import_record` is written.",
+            "properties": {
+              "asset_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "dest_path": {
+                "type": "string"
+              },
+              "unity_guid": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "asset_id",
+              "dest_path"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`import_queue_ack` ↔ `POST /v1/import-queue/{request_id}/ack` (ENGINE-API §5.3).",
+        "properties": {
+          "imported": {
+            "description": "What was imported; empty when nothing was.",
+            "items": {
+              "$ref": "#/$defs/AckAsset"
+            },
+            "type": "array"
+          },
+          "request_id": {
+            "description": "The `request_id` the poll handed out (a path field).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "imported"
+        ],
+        "title": "AckRequest",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "import_queue_ack",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/import-queue/{request_id}/ack",
+      "summary": "The Unity plugin reports what it imported for one polled request: the import records are written with Unity's real paths and GUIDs, and the import job finishes."
+    },
+    {
+      "audience": "engine",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "get_status",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/status",
+      "summary": "What the engine is doing — starting, migrating, ready or failed (with a code and what to do) — and whether the config was set aside or cannot be read. Answers while the library cannot be read: that is what it is for."
+    },
+    {
+      "audience": "engine",
+      "bytes": true,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`.",
+        "properties": {
+          "id": {
+            "description": "The asset's catalog id.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AssetArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "asset_file",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The answer of an operation whose HTTP body is bytes, not JSON — `get_asset_preview`,\n`asset_file`. The engine names the file and its type; the HTTP adapter streams it. It never\ntravels as JSON: `path` is a location on the app's own disk.",
+        "properties": {
+          "content_type": {
+            "description": "The body's media type, e.g. `image/png`.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file whose bytes are the answer.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "content_type"
+        ],
+        "title": "FileAnswer",
+        "type": "object"
+      },
+      "path": "/v1/assets/{id}/file",
+      "summary": "An asset's source bytes — an in-pack payload pulled and verified — when this catalog releases bytes. The target of an MCP resource link and of the plugin's file URLs."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "dismiss_config_recovered",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "AnyValue"
+      },
+      "path": "/v1/status/dismiss-config-recovered",
+      "summary": "The person has seen that their unreadable config was set aside and the app started on defaults; stop reporting it. Answers the engine's status."
+    }
+  ],
+  "title": "Lodestash protocol"
+}

@@ -1,12 +1,15 @@
 # Engine API — the loopback HTTP/JSON contract
 
-> Last reviewed: 2026-08-11 (check-docs verified every citation resolves)
+> Last reviewed: 2026-11-21 — §1 checked against the code on `rewrite/v2` (v2 plan P8); §2–§4 are
+> kept as built by each operation's own change (P3, [P7 API ops](superpowers/plans/2026-11-19-v2-p7-api-ops.md),
+> P8). Design rationale: [v2 spec](superpowers/specs/2026-11-16-v2-architecture-design.md) §5–§6.
 
-The **deterministic integration plane**: the loopback HTTP/JSON API that the **Unity editor plugin**
-(and any scripting/CI) speaks. This is the load-bearing interface between the Lodestash core and the
-engine — specified **once, here** — so the GUI, the MCP server, and the Unity plugin are provably
-three presentations of the **same** `lodestash-core` operations (see
-[`ARCHITECTURE.md`](ARCHITECTURE.md) §2).
+The loopback HTTP/JSON API every client of the app speaks: the app's **own web UI** (a cookie
+session), and with the bearer token the **MCP server** (`lodestash-mcp`), the **Unity editor
+plugin** and any script. **The operations are declared once**, in `lodestash-protocol`'s catalog
+(`OPERATIONS`); the engine implements each (`impl Operations for Engine`), the HTTP router and the
+MCP tools are derived from that one list, and `crates/lodestash-protocol/protocol.schema.json` is
+its export, from which the web client's types are generated (§2 "The routes are the catalog").
 
 > **Relationship to MCP.** [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) is the **AI control plane** (for
 > LLM clients that *reason* about which assets to pull). This doc is the **deterministic plane** (for
@@ -14,29 +17,107 @@ three presentations of the **same** `lodestash-core` operations (see
 > endpoint here (§2) — neither plane has an operation the other can't reach, so they can never drift.
 > Plugins do **not** speak MCP; they speak this REST API.
 
-Verify HTTP/security specifics against [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §5 before
-implementing — the loopback/token/sandbox rules there govern this API too.
+[`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §5 states the security principles (loopback only, a
+token, `Origin`/`Host` checks, sandboxed paths, server-side confirmation); §1 below is how this
+server carries them out, and wins on any detail.
 
 ---
 
-## 1. Lifecycle & the token handshake
+## 1. Lifecycle, the two callers & the handshake
 
-The API is **loopback-only** and **per-session token-gated**. The GUI is the server; the plugin is a
-client. Startup sequence:
+The API is **loopback-only**. It runs inside the app process (`lodestash-desktop`), which owns
+the engine; there is no separate daemon. One server, three paths:
 
-1. On launch, `lodestash-core` binds an HTTP listener to **`127.0.0.1:<port>`** (ephemeral port; never
-   `0.0.0.0`).
-2. It generates a **per-session bearer token** and writes a **handshake file** the plugin can read:
+| Path | What | Who may call |
+|---|---|---|
+| `/v1/…` | the operations (§2), the byte routes, the change feed | an **agent** (bearer token) or **the person** (session cookie) |
+| `/session?code=` | the person's sign-in | anyone holding a one-time code |
+| everything else | the app's own web UI (`web/dist`; `crates/lodestash-api/src/static_ui.rs`) | anyone — the page needs no credential to load, only to call `/v1` |
+
+Every request, on all three, first passes the `Host`/`Origin` checks (item 4 below). The engine's
+status (`GET /v1/status`) and the change feed (`GET /v1/events`) are routes like the others (§2).
+There is no other channel: the app's window has no Tauri command and no custom scheme (the v1
+`lodestash://` scheme and the 108 commands were deleted in v2 plan P5), and the MCP server is a
+separate binary that calls these routes (ADR-0022) — `lodestash-desktop --mcp` only exits with a
+pointer to it.
+
+**How the app runs** (`crates/lodestash-desktop/src/{lib.rs,window.rs,headless.rs,boot.rs}`):
+
+- **The window** (no flag; as built, v2 plan P5): the window opens at once on the shell's own page,
+  the engine starts, the server binds, and the window goes to `/session?code=<a code minted
+  in-process>` and lands on the UI. It is a client like any other — a cookie session over HTTP; the
+  shell has no Tauri command and no custom scheme, and the window may navigate only to this origin.
+  Until the engine is `ready` — starting, migrating, failed, the catalog held by another instance,
+  the server unable to bind, a build with no UI — the window shows the shell's own page with the
+  reason instead (`crates/lodestash-desktop/src/landing.rs`, `Notice`). On the person's own profile
+  a second launch focuses the first window and exits before an engine starts
+  (`tauri-plugin-single-instance`); a launch while a `--background` instance holds the catalog
+  opens **that** instance's window, which mints its own sign-in code in-process — woken over the
+  OS's single-instance channel only, never over this API
+  ([ADR-0034](decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md)). A debug build loads the UI through the Vite dev server it starts itself, whose proxy
+  applies the `Origin` rule below and then presents the request as this server's origin — the
+  rule here is not relaxed (`scripts/dev-proxy.mjs`).
+- **`--serve`**: engine + server, **no window**. It prints exactly one line to stdout,
+  `http://127.0.0.1:<port>/session?code=<code>` — the person's way in — and exits on Ctrl-C or when
+  its stdin closes. Logs go to stderr. (A release build is a Windows GUI-subsystem process: its
+  stdout reaches a pipe or a redirect, not an interactive console.)
+- **`--background`**: `--serve` without the line — what `lodestash-mcp` launches when no app
+  answers. It exits after **30 minutes with no request and no open event stream**
+  (`ServerState::idle_for`), or on Ctrl-C. On the person's own profile it holds the
+  single-instance lock under a windowless event loop: a normal launch wakes it into its window,
+  and from then on it has no idle exit — it ends when the window closes (ADR-0034).
+- **Who acts on the desktop.** The folder and file dialogs, reveal, open and external links
+  (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`, §2) are the shell's
+  actions on the person's screen, and so is what is dropped on its window (`dropped_paths`,
+  `answer_drop`: the shell hands the window's own drag-and-drop events to the engine —
+  `Engine::drag_over`, `Engine::take_drop` — since the page has no IPC and a DOM drop has no path). A process **with a window** has them. A **window-less** one
+  (`--serve`, `--background`) has them only as the person's own app; under any profile override
+  (`LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`, `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`) it
+  is a test, a gate run or a fixture, nobody is in front of it, and it has none: those
+  operations answer `503 unavailable` and nothing is launched
+  (`boot::acts_on_the_desktop` in `crates/lodestash-desktop/src/boot.rs`). Plain `--serve` and
+  `--background` on the person's own profile keep them — the only caller is the person's own UI
+  session, in their browser on this machine.
+- A catalog another running instance holds (`catalog_locked`) is not served: a headless start
+  exits with code 3 rather than write over that instance's handshake, and the window shows the
+  reason on its own page and binds nothing. Any other start failure is served, so a client can
+  read it (`GET /v1/status`); the window shows it too.
+- **Overrides** (tests, the web gate): `LODESTASH_CATALOG` (the catalog file),
+  `LODESTASH_CONFIG_DIR` (a private config — its cloud key stays in its file and Delete uses a
+  folder, never the OS keychain or recycle bin), `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`
+  (the handshake file), `LODESTASH_WEB_DIST` (the UI's files). A window started under any of the
+  first four is not the person's app: it takes no single-instance lock, keeps no window geometry
+  and stores its webview data under its own cache or config directory.
+  **Models follow the profile.** The AI models are read from `<data>/Lodestash/models` only by
+  the person's own profile. A process under `LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR` or
+  `LODESTASH_CACHE_DIR` has **no** models — it neither loads, downloads into nor removes the real
+  ones — unless `LODESTASH_MODELS_DIR` names a folder (which also works on its own, to keep
+  models elsewhere). So a test's result never depends on what the machine has installed
+  (`lodestash_engine::models::models_root_from`). The ONNX Runtime library is a program file, not
+  profile data, and stays where it is. **So does the Unity Asset Store cache:** only the person's
+  own profile looks for one (`ASSETSTORE_CACHE_PATH`, then where Unity keeps it); any other
+  profile finds none (`unity_cache_candidates`, `sync_unity_cache`).
+
+Startup sequence:
+
+1. The app binds an HTTP listener to **`127.0.0.1:<port>`** (ephemeral port; never `0.0.0.0`).
+2. It generates a **per-session bearer token** and writes a **handshake file** an agent client
+   reads — to `LODESTASH_ENGINE_JSON` when set, else the platform path below:
 
    ```json
    // engine.json
    { "version": 1, "port": 51731, "token": "b3f1…", "pid": 8123, "api_version": "v1",
-     "catalog_id": "e5406dff133f7c9196a15354e6dbbb71" }
+     "catalog_id": "e5406dff133f7c9196a15354e6dbbb71",
+     "exe": "C:\\Program Files\\Lodestash\\lodestash-desktop.exe" }
    ```
 
-   `catalog_id` names the catalog the app has open (M31, v1 plan S11). It is how a headless MCP
-   server knows the app it would forward to is serving *its* library; a file without it is treated
-   as a different catalog.
+   `catalog_id` names the catalog the app has open (M31, v1 plan S11). The v1 headless MCP server
+   compared it with its own catalog before forwarding; the v2 `lodestash-mcp` has no catalog of its
+   own and does not. An optional `exe` (v2 spec §6) names the app binary, which `lodestash-mcp`
+   may launch again when the app is gone — its last resort, after `LODESTASH_APP` and the binary
+   installed beside it, and only as an absolute local path to a file named `lodestash-desktop`
+   ([ADR-0024](decisions/ADR-0024-the-boundary-fails-closed.md)). The app writes it from v2 plan
+   Task 3.5 (`std::env::current_exe`), in every mode — the window, `--serve` and `--background`.
 
    | OS | Handshake file |
    |---|---|
@@ -44,8 +125,12 @@ client. Startup sequence:
    | **macOS** | `~/Library/Application Support/Lodestash/engine.json` |
    | **Linux** | `~/.local/share/lodestash/engine.json` |
 
-   The file is **rewritten each session** (token rotates) and removed on clean shutdown. A stale
-   file (dead `pid`) is ignored by clients.
+   The file is **rewritten each session** (token rotates) and removed on clean shutdown — by the
+   process it names only, so an instance started since keeps its own (`remove_handshake`). A crash
+   removes nothing, so a stale file (dead `pid`) **must** be ignored by clients: the port in it may
+   by then belong to another program, and a request sent there hands over the token.
+   `lodestash-mcp` checks that `pid` is a running process before the version and before it
+   connects (ADR-0024).
 
    **Permissions, precisely** (`handshake.rs`): on Unix the file is `chmod 0600` after writing. On
    **Windows there is no explicit mode set** — the protection is the per-user ACL that
@@ -53,27 +138,73 @@ client. Startup sequence:
    That is adequate, and it is not the same guarantee, so it is written down rather than implied by
    "user-only permissions": anything running **as this user** can read the token, and the loopback +
    `Origin` checks in §4 are what stand between that and a hostile local process.
-3. The plugin reads `engine.json`, then sends every request with
-   `Authorization: Bearer <token>` and a loopback `Origin`/`Host`.
-4. The server **validates token + `Origin`/host** on every request:
-   - missing/!= token → **`401 Unauthorized`**;
-   - non-loopback `Origin`/`Host` → **`403 Forbidden`** (blocks other local processes and
-     DNS-rebinding-style attacks).
+3. An agent client reads `engine.json`, then sends every request with
+   `Authorization: Bearer <token>` and a loopback `Host` (an `Origin`, if it sends one, must be
+   the same loopback origin). The person signs in once through `/session` (below).
+4. The server **validates `Host`, `Origin` and the caller** on every request (as built, v2 plan
+   Task 3.2, `crates/lodestash-api/src/auth.rs`):
+   - `Host` other than `127.0.0.1:<port>` or `localhost:<port>` — another name that resolves
+     here (DNS rebinding), another port, none — → **`421 misdirected_request`**;
+   - an `Origin` that is not this server's own origin as the request addressed it
+     (`http://<Host>`) → **`403 forbidden_origin`**;
+   - then, on `/v1`: `Authorization: Bearer <token>` is an **agent**; a bearer that is not the
+     token is **`401 unauthorized`** whatever else is sent. Without one, the UI's session cookie
+     is **the person**; with neither, `401`. A cookie-authenticated request other than GET/HEAD
+     must carry a (same-origin) `Origin`, else `403 forbidden_origin` (CSRF). Token, code and
+     session comparisons are constant-time in the secret's length.
 
-> The GUI can also **display** the token/port for a manual paste flow when a plugin can't read the
-> file (sandboxed editors, remote-ish setups). stdio MCP has no network surface and needs no token;
-> this token applies only to the HTTP plane (and to Streamable-HTTP MCP if ever enabled).
+   **The UI's session.** The app mints a one-time code in-process (`ServerState::mint_ui_code`:
+   60 s, single use — redeeming spends it, valid or not) and opens `GET /session?code=<code>`,
+   which answers `303` to `/` with `Set-Cookie: lodestash_session=<244 random bits>; HttpOnly;
+   SameSite=Strict; Path=/` (no `Max-Age`: good until the app exits), or `401 unauthorized` for a
+   code that is unknown, used or expired. The cookie is never in a response body or a log line.
+   **The person is not an agent:** no tool switch (§8.4) and no approval gate (§2) applies to a
+   cookie caller, and bytes are theirs without `mcp_bytes_enabled`; the UI's own operations
+   (`Audience::Ui`) refuse a bearer caller, **`403 denied`**.
+
+   **Who may call what** is the operation's audience in the catalog: `Agent` — an MCP tool and a
+   route, either caller, agents through the tool switch; `Engine` — a route only, either caller,
+   no tool switch (the plugin's import queue, `get_status`, the byte routes); `Ui` — a route
+   only, the person only. **What an agent reads of the status** is redacted: `GET /v1/status` and
+   the feed's `status` event name a set-aside config by its file name and write the home
+   directory as `~` (`Engine::status_for`).
+
+5. **The UI** is the built `web/dist`: embedded in a release build (`crates/lodestash-api/build.rs`,
+   one `include_bytes!` per file), read from `web/dist` on disk in a debug build, and from
+   `LODESTASH_WEB_DIST` in either when it is set (`UiSource::for_build`).
+   A request path is percent-decoded and must be plain segments (no `.`/`..`, empty, backslash,
+   drive or NUL), so it names only files under the UI's root. A path with no file and no extension
+   is a client-side route and answers `index.html`; a missing file is `404`; a build with no UI is
+   `503` saying so. Every UI answer carries a CSP — scripts only from this origin and never inline,
+   nothing remote (inline styles allowed) — plus `nosniff`, `no-referrer` and `X-Frame-Options:
+   DENY`.
+
+> The stdio MCP server opens no network surface of its own; it is a client of this API and reads
+> the token from `engine.json` like the plugin (v2 plan P4). Its optional Streamable-HTTP mode
+> (`lodestash-mcp --http`, P8) listens on `127.0.0.1` with its own access token and the same
+> `Host`/`Origin` rules as item 4 — [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2 — and is still a
+> client of this API with this token. The app runs that mode as its own child when Settings → MCP
+> is on, with its own access token in the child's environment and this process's handshake as
+> `LODESTASH_ENGINE_JSON` (`mcp_server_status`, `reveal_mcp_token`, `regenerate_mcp_token` in §2;
+> the person's own profile, or one whose config and handshake are both overridden — never a partial
+> override).
 
 All endpoints are versioned under **`/v1/`**. Content type is `application/json` unless noted
-(previews/files stream bytes).
+(the byte routes stream bytes, §2).
 
 ---
 
-## 2. Endpoint catalog — 1:1 with the MCP surface
+## 2. Endpoint catalog — the operation catalog as routes
 
-Each row is the **same core operation** as the matching MCP tool in
-[`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2. Mutating/side-effecting routes are flagged; the server
-**confirms/sandboxes them regardless of client** (§4).
+**The catalog is the source.** Every row below is an entry in `lodestash-protocol`'s `OPERATIONS`
+(`crates/lodestash-protocol/src/ops.rs`) — name, method, path, audience, effect, input and output
+types. The router, the MCP tool list and `protocol.schema.json` (the web client's generated types;
+`cargo run -p lodestash-protocol --bin protocol-schema [-- --check]`) are derived from it; nothing
+keeps a second list. The first table is the **agent surface**: each row is an MCP tool and a route
+— the 1:1 invariant, by construction — described in [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2.
+Rows marked "—" are `Engine` routes (no MCP tool); the second table is the UI's own. Mutating and
+side-effecting routes are flagged; the server **confirms and sandboxes them regardless of client**
+(§4).
 
 | MCP tool | REST endpoint | Notes |
 |---|---|---|
@@ -84,45 +215,242 @@ Each row is the **same core operation** as the matching MCP tool in
 | `get_assets` | `POST /v1/assets/read` | read-only: detail for 1–100 ids, unavailable ones listed (§8.1) |
 | `find_similar` | `GET /v1/assets/{id}/similar` | `limit`; cosine over `vec_asset` ("more like this") |
 | `get_asset` | `GET /v1/assets/{id}` | full **asset detail** (§3) |
-| `get_asset_preview` | `GET /v1/assets/{id}/preview?kind=` | streams PNG/JPEG (thumbnail/turntable/waveform) |
-| — | `GET /v1/assets/{id}/file` | streams the on-disk source bytes (the MCP `resource_link` target) |
-| `list_tags` | `GET /v1/tags?prefix=` | tags + counts |
-| `add_tag` / `retag` | `POST /v1/assets/{id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05) |
-| `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3) |
-| `list_collections` | `GET /v1/collections` | incl. the staging collection (§staging) |
-| `apply_mapping` | `POST /v1/mapping/apply` | *mutating*; `{scope, taxonomy_id}` |
-| `identify_asset` | `POST /v1/identify` | *long-running* → `job_id`; `{asset_ids, tiers?}` |
+| `get_asset_evidence` | `GET /v1/assets/{id}/evidence` | read-only; `kind` (`auto`\|`thumbnail`\|`model_views`\|`text`), `max_dimension` (512, ≤ 1024), `views` (1, ≤ 4, models only) → typed `AssetEvidence` manifest; `denied` without byte release; over MCP its `representations` arrive as image blocks (§8.2) |
+| `get_asset_preview` | `GET /v1/assets/{id}/preview` | streams a rendered PNG (turntable, texture, waveform). Optional `kind` (`thumbnail`, the default, \| `model_views`), `view`, `views`, `max_dimension`: one of `get_asset_evidence`'s images, the same file (§8.2); with only `id` it answers as it always has |
+| — `asset_file` | `GET /v1/assets/{id}/file` | streams the source bytes (the MCP `resource_link` target); an in-pack payload from its verified scratch copy, never an unpack |
+| — `asset_thumb` | `GET /v1/assets/{id}/thumb` | the grid thumbnail: PNG (image, texture, sprite, material, sound's waveform); a model's traced preview as SVG |
+| — `asset_mesh` | `GET /v1/assets/{id}/mesh` | a model's geometry as `LSM1` for the viewer (a material's: the shader ball) |
+| — `asset_slot_texture` | `GET /v1/assets/{id}/slottex/{slot}` | the PNG one material slot of a model is painted with |
+
+> **The byte routes** (v2 plan Task 3.4, `routes::file`). The five rows above (and the UI's
+> `package_entry_preview` and `package_entry_audio`, below) answer bytes, not
+> JSON, and share one transport: the body is streamed from a file (generated media is cached by the
+> engine, keyed on its source's stamp); no `Range` is `200` with the whole file; one
+> `Range: bytes=…` range is `206` with `Content-Range` (`bytes=a-b`, `a-`, `-n`), one past the end
+> `416`; several ranges, or an `If-Range` that does not match, get the whole file. `ETag` is the
+> served file's stamp (path, length, mtime) and `If-None-Match` naming it is `304`. Every answer
+> carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` with `sandbox`, so an
+> asset's SVG or HTML opened as a page cannot run as this origin. An agent passes the byte-release
+> gate on each (`403 bytes_not_released` without `mcp_bytes_enabled`); the person does not. A
+> **Removed** asset (the Trash, ADR-0027) is no longer listed, so to an agent with bytes released
+> every byte route answers it `404 not_found`, as for an id that never existed; the person's
+> Trash still draws it (`thumb`, `mesh`, `slottex`). The
+> four rows marked "—" are `Engine`-audience: HTTP only, either caller, no tool switch.
+| `list_tags` | `GET /v1/tags?prefix=` | typed: `{tags: [{namespace, value, count}]}` — live-asset counts, most used first; `limit` (default 500) |
+| `add_tag` | `POST /v1/assets/{asset_id}/tags` | *mutating*; writes as `ai:legacy-agent`, never as the person (S05); held to the vocabulary policy (§8.5, [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)): under `open` as before, under `controlled` and `extend_with_approval` a term that is not an applicable trait is `vocabulary_term_unknown` (422) and nothing is written |
+| `write_tags` | `POST /v1/tags/batch` | *mutating, approval-gated* → `202` job; attributed batch of tags + caption (§8.3); held to the vocabulary policy (§8.5); `vocabulary_revision` recommended — sent, a stale one is `vocabulary_conflict`; absent, it is still a valid request |
+| `get_vocabulary` | `GET /v1/vocabulary` | read-only; typed `Vocabulary`: the traits, the taxonomy's categories, aliases and rules, paged together, one `revision` for the whole vocabulary, the `policy`, and `writable_namespaces` `{person, agent}` — the one list of the namespaces each author may write, which the web's tag editor reads (§8.5) |
+| `review_tags` | `POST /v1/tags/review` | *mutating, approval-gated* → `202` job; accept/reject named AI associations with reasons (§8.5) |
+| `propose_vocabulary_changes` | `POST /v1/vocabulary/proposals` | *mutating, approval-gated* → `202` job; new traits / taxonomy categories, all or none (§8.5) |
+| `list_collections` | `GET /v1/collections` | typed: `{collections: [{id, name, is_staging, asset_count, preview}]}` — the named collections by name, then the active staging tray (`is_staging`); `asset_count` is live members; `preview` is the first five members in the order added (`id`, `name`, `media_type`, `preview_url`) |
+| `apply_mapping` | `POST /v1/mapping/apply` | *mutating*; `{taxonomy_id}` — the whole taxonomy; there is no narrower scope → `{op_id: null, changed, gen, assigned, pinned_kept, unassigned, rules_applied, rules_skipped}`: assets a rule assigned (`changed` is the same number), assets whose pinned assignment was left alone, live assets no rule matched, rules evaluated, and enabled rules skipped because their match type (`regex`, `embedding_knn`) is not evaluated yet. Not undoable |
+| `identify_asset` | `POST /v1/identify` | *long-running* → `job_id`; `{asset_ids}` — every tier the appraisal plan has for each asset (ADR-0026); a caller does not pick tiers. While the person has paused identification (`pause_identify`) it is `409 conflict`; the job is cancellable (`cancel_job` ends the pass at its next asset) |
 | `suggest_tags` | `GET /v1/assets/{id}/suggest-tags` | read-only tag proposals + confidences |
-| `list_packages` | `GET /v1/packages` | filters: `publisher`, `category`; `cursor` |
+| `list_packages` | `GET /v1/packages` | every pack, unfiltered and unpaged |
 | `unpack_package` | `POST /v1/packages/unpack` | *long-running* → returns `job_id` |
-| `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path` |
-| `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5) |
-| `register_project` | `POST /v1/projects/register` | plugin announces the open editor (§5) |
-| `list_projects` / `get_active_project` | `GET /v1/projects` | registered/active editors |
-| `stage_asset` / `list_staged` / `import_staged` | `GET/POST/DELETE /v1/stage`, `POST /v1/stage/import` | the shortlist (§6) |
+| `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path`. Typed (`ExportJob`): the export's job — §3 `Job` — whose `result`, once `done`, is `{written, missing, in_pack, unreachable, dest_path, dependencies_included, requested_dependencies, dependencies_added}`. The two skip reasons are apart because their fixes differ: `in_pack` wants the pack extracted, `unreachable` wants the drive back; `missing` is their sum |
+| `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5). Typed (`ImportAnswer`), one of two bodies told apart by `job_id`: **started** — the job (§3 `Job`: `job_id`, `kind`, `state`, `summary`, `progress`, `result`, `error`, `detail`) plus `pipeline_mismatch` when there is something to advise (§5.4; absent otherwise); or **nothing to do** — `{job_id: null, imported_existing: [ids]}` (plus `pipeline_mismatch`) when every asset asked for is already in the project. `import_staged` answers the same type |
+| `register_project` | `POST /v1/projects/register` | the plugin announces the open editor, or the Connect wizard connects a folder (§5.1) → typed `{project_id, is_active}`. Optional `dest_subfolder` and `color` are set in the same transaction (as `update_project`: absent leaves, `""` clears; a bad one is `invalid_argument` and nothing is registered) |
+| `list_projects` | `GET /v1/projects` | typed: `{projects: [{id, name, project_path, unity_version, pipeline, is_active, last_seen_at, color, dest_subfolder, staged, imported}]}`, active first. `staged` is the live assets in that project's own staging tray; `imported` the live assets that have an import record for it |
+| `stage_asset` / `list_staged` / `import_staged` | `POST` / `GET /v1/stage`, `POST /v1/stage/import` | the shortlist (§6); `stage_asset` answers `{op_id: null, changed, gen}`; removing from it is the UI's (`unstage_assets`, `clear_stage`) |
 | `get_job_status` | `GET /v1/jobs/{id}` | progress/result for long ops |
 | `cancel_job` | `POST /v1/jobs/{id}/cancel` | idempotent; job flips to `cancelled` |
 | `get_server_info` | `GET /v1/server-info` | app + schema + API version |
+| — `get_status` | `GET /v1/status` | the engine's state — `{state: starting\|migrating\|ready\|failed, …, config_recovered, config_unreadable}` (`from`/`to` while migrating, `code`/`message` when failed). Either caller; not a tool and not on the allow-list; answers while the library cannot be read |
+| — (UI) `dismiss_config_recovered` | `POST /v1/status/dismiss-config-recovered` | the person has seen that the config was reset; answers the engine status. The UI session only (§1) |
+| — | `GET /v1/events` | the change feed (SSE) — below. Either caller; the adapter's own route, not a catalog operation |
+
+**The UI's own operations** (`Audience::Ui`, v2 plan Task 3.6; the UI session only — a bearer
+caller is `403 denied`; shapes in §3 "The Library's shapes"):
+
+| Operation | REST endpoint | Notes |
+|---|---|---|
+| `query_assets` | `GET /v1/library/assets` | the grid: `text`, `mode` (`tags`\|`ai`), repeated `media_types`, `statuses` (`unidentified`\|`identified`\|`confirmed` or the lifecycle codes), `library_ids`, `tags`, `tri_buckets`, `sizes`; `package_id`, `collection_id`, `favorites`, `trash`, `failed` (only assets an appraisal stage failed on — a card's `failed_stages`); `folder` — the Folders view: only assets directly in that folder of the one library `library_ids` names (a `library_folders` path, `""` its top; `subtree: true` widens it to everything under the folder); a `folder` without exactly one library, or `subtree` without a `folder`, is `400`; `sort` = `default`\|`name`\|`size_desc`\|`size_asc`\|`tris` (each total, ties by name then id); `limit` (≤ 500), `cursor` → `{assets, total, total_is_lower_bound?, next_cursor}`. `total` is every match, exactly — except that a page without `text` stops counting past 10,000 (owner decision 2026-11-23): it then answers `total: 10000` and `total_is_lower_bound: true` ("10,000+"), so a page costs about its own size however large the library. The field is omitted when the total is exact (every answer the shape had before), and a search's total is always exact. Exact counts per facet are `library_counts`'. Keyset paging: a page starts after the previous page's last place, so a write between pages repeats or skips nothing that was there; a cursor from another query is `400 invalid_cursor` |
+| `library_folders` | `GET /v1/library/folders` | the Folders view's tree (UI-SPEC §2), one level at a time: `library_id` (absent: the top — every library holding a match, in id order, each as a node with `path: ""`) and `path` (a folder of that library, `/`-separated, as a node's `path`; absent or `""`: the library's top), `limit` (default 200, ≤ 1000), `offset`, and `query_assets`' facets read as it reads them (`text`, `mode`, `media_types`, `statuses`, `package_id`, `collection_id`, `tags`, `tri_buckets`, `sizes`, `favorites`, `failed`) → `{library_id, path, direct, recursive, folders: [{library_id, path, name, direct, recursive, has_children}], total, next_offset}`. A folder's place is its asset's path in the library; an in-pack or extracted asset's is its path in the pack under a first segment that is the pack's name (DESIGN-GUIDELINES §7 "Browse views"). `direct` counts the matches directly in a folder, `recursive` those at or under it, `has_children` that a folder under it holds one; a folder holding no match is not listed. Folders are in name order (Unicode-lowercased, then as written); `total` is the level's, and `next_offset` the `offset` of the rest (`null` when this answer ends it). **Bounded:** a level is one grouped SQL scan of the rows under it and answers one row per folder, never per asset (about 100 ms for the top of a 100,000-asset library in a release build, 20 ms for a leaf: the plan's *As built*). Its counts are always exact. An unknown library is `404`; a `path` with no `library_id`, or with an empty, `.` or `..` segment, is `400` |
+| `library_counts` | `GET /v1/library/counts` | status, type, tab and library facets; favourites, Trash, staged, duplicate groups (exact, not kept) |
+| `asset_detail` | `GET /v1/assets/{id}/detail` | the inspector's `AssetDetail` (a removed asset too; a deleted one is `404`) |
+| `similar_assets` | `GET /v1/library/similar/{id}?limit=` | Find similar (UI-SPEC §2 item 8) → `{assets, embedded}`: the live assets nearest the asset in its **own** embedding space (cosine over the resident snapshot, as `find_similar`), nearest first, itself left out, a removed asset never spending a slot, as the grid's `AssetSummary`s. **Bounded:** `limit` defaults to 50 and is held to 1–200. The asset's stored vector is the query, so no model has to be loaded. `embedded: false` — the asset has no embedding yet — answers `assets: []` for that reason, which the UI tells apart from "nothing close" (`embedded: true`, empty). An unknown id is `404`. The UI's, not a tool: an agent's "more like this" is `find_similar`, which answers the agent summary and `[]` for both cases |
+| `staging_tray` | `GET /v1/stage/tray` | the active project's tray in staged order, `{project, assets, closure: {files, missing}}` |
+| `asset_waveform` | `GET /v1/assets/{id}/waveform?bars=` | a sound's normalised peaks and duration |
+| `recent_ops` | `GET /v1/history?limit=` | `{undo, redo}` — op ids, kinds, times |
+| `get_settings` / `update_settings` | `GET` / `PUT /v1/settings` | the `Settings` DTO; the PUT answers what is stored |
+| `list_traits` | `GET /v1/traits` | `{traits, tags}` — the trait vocabulary (name, namespace, scope, usage, colour, icon, `count`, `manual_count`, `ai_count`, `teach`), and under `tags` the tags in use that are not traits (what **promote** offers), most used first |
+| `set_favorite` | `POST /v1/assets/favorite` | `{asset_ids, on}` |
+| `trash_assets` / `restore_assets` | `POST /v1/assets/trash` / `…/restore` | the UI's **Remove** / **Restore** (ADR-0027); undoable |
+| `delete_asset_files` | `POST /v1/assets/delete-files` | the UI's **Delete**: `{asset_ids, confirmed_paths}` → each file to the recycle bin, never unlinked; per file `deleted`/`refused`/`failed` with the reason; not undoable; never an agent operation (ADR-0027, DATA-MODEL §9) |
+| `tag_assets` / `untag_assets` | `POST /v1/tags/assign` / `…/unassign` | one tag on many assets, as the person (`manual`); undoable |
+| `collection_add` / `collection_remove` | `POST /v1/collections/{collection_id}/add` / `…/remove` | `{asset_ids}` |
+| `create_collection` | `POST /v1/collections` | `{name}` → `{op_id, changed, gen, id, name}`; the name is trimmed, 1–80 characters (`422 invalid`) and not another collection's, case ignored (`409 conflict`); undoable by its `op_id` |
+| `rename_collection` | `PUT /v1/collections/{collection_id}` | `{name}`, the same rule; an unknown id is `404`, a staging tray `422` |
+| `identify_backlog` | `POST /v1/identify/backlog` | `{library_id?}` → `202` with a job (kind `identify`): one appraisal pass over everything unidentified, or over one library's backlog. The pass is bounded, so the job ends when the pass does, with `result.changed`; what is left is `identify_progress.remaining`. Asking again while that job waits or runs answers the same job. An unknown library is `404`; while identification is paused (`pause_identify`) it is `409 conflict` and starts nothing. The job is `cancellable`: its cancel ends the pass at the next asset, and the job ends `cancelled` |
+| `identify_progress` | `GET /v1/identify/progress` | `{active, done, total, failed, remaining, libraries: [{id, name, remaining}], failed_assets, stage_failures: [{stage, kind, count}]}` — whether a requested pass is running, its counters, and the live unidentified assets in all and per library. `failed_assets` is how many live assets an appraisal stage has failed on and will not try again by itself (DATA-MODEL §8.1) — they are still in `remaining`; `stage_failures` is the same per stage and kind. (`failed` is older and narrower: assets the cloud tagger could not tag in the running pass). `paused`: the person paused identification in this session. `throughput_per_min`: assets appraised per minute over recent unpaused work, and `eta_seconds`: how long `remaining` would take at that rate, less the assets a stage has stopped on (`failed_assets`, and models with nothing to draw) — both `null` (**unknown**) until there is a basis: at least three assets over at least ten seconds of unpaused work in the last five minutes. Nothing is extrapolated, and pausing forgets what was measured |
+| `pause_identify` | `POST /v1/identify/pause` | `{}` → `identify_progress`'s answer, `paused: true`. For this session only — in memory; a restart is not paused. While paused no model stage starts: a running pass stops at its next asset, a new `identify_backlog` or `identify_asset` is `409 conflict`, and the background lane measures (metrics, dependencies, previews, promotion) but identifies nothing. A backlog pass the pause cuts short is remembered. Pausing twice is pausing once |
+| `resume_identify` | `POST /v1/identify/resume` | `{}` → `identify_progress`'s answer, `paused: false`. A backlog pass the pause cut short starts again as a new job (it queues behind the old one if that is still stopping). Resuming what is not paused changes nothing |
+| `stage_failures` | `GET /v1/identify/failures` | `?stage=&limit=` (default 200, maximum 1000) → `{failed_assets, counts: [{stage, kind, count}], failures: [{asset_id, name, stage, kind, reason, attempts, failed_at}]}` — what appraisal failed on, newest first. `failed_assets` and `counts` are of every failure, not of the rows returned. `stage` is `metrics`\|`dependencies`\|`preview`\|`audio_embed`\|`audio_tags`\|`visual_embed`\|`tags`; `kind` is `unreachable`\|`unreadable`\|`failed`; an unknown stage is `400`. A model with nothing to draw (`nothing_to_draw`, DATA-MODEL §8.1) is not a failure: it is in neither the rows nor the counts, and a retry of `all` leaves it — it shows only in the asset's own `stage_failures`. `Ui`: a reason can name a path on the person's disk |
+| `retry_failed_stages` | `POST /v1/identify/retry-failed` | `{asset_ids}` **or** `{all: true}`, with an optional `stage` → `{op_id: null, changed, gen}` — `changed` is the failure rows forgotten. It only forgets: the assets' queue flags were never cleared, so the next pass (`identify_backlog`, or the background lane) takes them up, and a file that still cannot be read fails again, once. Naming neither `asset_ids` nor `all`, an empty list, or both is `400` — an absent field never means "all" (ADR-0024). Not undoable |
+| `set_confirmed` | `POST /v1/assets/confirm` | `{asset_ids, on}` — the one status a person sets (DATA-MODEL §8); `on: false` returns each asset to the status its appraisal earned. Never an agent operation: `confirmed` is the claim that a person looked |
+| `cloud_run_estimate` | `GET /v1/identify/cloud-estimate` | `{confirm, queued, calls, capped, endpoint, model}` (AI-PIPELINE §5.1) — `confirm` only when cloud tagging is configured at an endpoint not known to be free; `calls` is the queue under the per-run cap. Reads settings and counts a queue; sends nothing |
+| `duplicate_groups` | `GET /v1/duplicates?kind=&dismissed=` | `kind` = `exact` (default: one content hash) \| `near` (perceptual hashes within 6 bits, over the first 4,000 hashed assets); `dismissed` = `hide` (default) \| `include` \| `only` — groups the person kept → `{groups: [{key, kind, reason, size_bytes, keeper_id, cross_pack, assets, dismissed}]}`. Members are full `AssetSummary`s, keeper first — the highest status, then the earliest indexed; the group that would free the most comes first. A review queue: nothing resolves itself, and a removed asset leaves its group. An unknown `kind` or `dismissed` is `400` |
+| `dismiss_duplicate_group` | `POST /v1/duplicates/dismiss` | *Keep both*: `{kind, key, asset_ids?}` — a group as `duplicate_groups` showed it → `{op_id, changed, gen}`. The group is found by kind and key as it is **now** and remembered by its member set (DATA-MODEL §5, M36): it leaves the default list, the `library_counts` badge and `library_stats.duplicate_groups`; a copy joining it, or a member leaving, makes another group, listed again. `asset_ids`, when sent, must be exactly the group's members now. A group no longer there, or whose members are not the ones named, is `409 conflict` — it changed since it was shown — with the current members in `detail`. Keeping a kept group is `changed: 0`. Undoable (`op_id`) |
+| `restore_duplicate_group` | `POST /v1/duplicates/restore` | `{kind, key, asset_ids?}` → `{op_id, changed, gen}` — un-keep: the group is listed for review again. Found as for `dismiss_duplicate_group`, with the same `409`; a group that was not kept is `changed: 0`. Undoable |
+| `library_stats` | `GET /v1/library/stats` | the Stats overview over the live library: `total_assets`, `libraries`, `packs`, `bytes_total`, `triangles_total`, `duration_ms_total`, `models`, `identified`, `unidentified`, `by_type`, `by_pack` (the 12 heaviest packs **by id** — two packs that share a name are two rows — each `{package_id, name, count, bytes}`), `heaviest` (five `AssetSummary`s), `duplicate_groups` (exact groups the person has not kept) |
+| `tag_graph` | `GET /v1/library/tag-graph` | `{tags: [{id, namespace, value, count}], links: [{a, b, weight}], dependency_edges: [{from, to, kind}], asset_count, link_count, unidentified, assets: [{id, name, media_type, tags}]}` (UI-SPEC §8.2). **`assets`** are the asset nodes: tagged live assets with their `media_type` and the `tags` (`TagNode.id`s) they carry — the asset↔tag edges. **Bounded:** at most 400 assets, those carrying the most tags first (then by id), and at most 24 tags each, the most used first (then by id); `asset_count` says how many there are in all, so `assets.length < asset_count` means some were left out. `dependency_edges` whose ends are both among `assets` can be drawn between them. A read that fails is an error, never an empty graph |
+| `list_sources` | `GET /v1/sources` | `{sources: [{id, name, kind, root_path, state, watch_enabled, asset_count, last_seen_at, last_scanned_at, excludes}]}` — `state` is `available`\|`paused`\|`unavailable`; `excludes` is how many entries `list_source_excludes` has for it |
+| `add_source` / `rescan_source` | `POST /v1/sources` `{path}` / `POST /v1/sources/{source_id}/rescan` | `202` with a job (kind `scan`): the folder is walked on the job's own thread and its records handed to the writer — one record for the crawl and its write. Incremental (a file known at the same size and time is not re-hashed), and it honours the config's exclusions **and** the library's own (below). `path` must be an absolute folder (`422 invalid`); a folder with nothing indexable ends the job `error` and adds no library. Asking again while it runs answers the same job. The job is cancellable: the walk hears the cancel at its next directory (or before its next file is hashed), and a cancelled scan writes nothing (INGESTION §1) |
+| `refresh_source_health` | `POST /v1/sources/refresh` | re-derives every library's `state` from disk; a library whose folder is gone keeps every asset |
+| `set_source_watch` | `PUT /v1/sources/{source_id}/watch` | `{watch}`; the derived `state` is refreshed in the same call |
+| `list_source_excludes` / `add_source_exclude` / `remove_source_exclude` | `GET` / `POST` / `DELETE /v1/sources/{source_id}/excludes` | `{excludes: [{kind, value}]}`; a write takes `kind` (`folder`\|`asset`) and `value` (a path relative to the library's root; the DELETE takes them in the query). A scan skips what they name |
+| `unity_cache_candidates` | `GET /v1/unity-cache/candidates` | `{candidates: [{path, packs}]}` — Asset Store cache folders that exist and are not libraries yet; a look, never a crawl |
+| `sync_unity_cache` | `POST /v1/unity-cache/sync` | `202` with a `scan` job over every cache folder; `404` when there is none. Only the person's own profile looks where Unity keeps its cache — a process under a `LODESTASH_*` override looks nowhere (§1) |
+| `package_overview` | `GET /v1/packages/overview` | `{packages: [{id, name, publisher, category, count, unidentified, bytes, triangles, by_type, pinned, keep_cached, package_path, archive_present, extracted, version?, license?, license_url?}]}` — counts are of the pack's own assets in the catalog (by pack id: two packs of one name are counted apart, as are their `package_tree` and `package_details`); `version`, `license` and `license_url` are what the pack states about itself (DATA-MODEL §7), absent when unknown. (`list_packages` stays the agents' shape) |
+| `package_tree` | `GET /v1/packages/{package_id}/tree` | `{folders: [{path, name, depth, direct, recursive, has_children}]}` |
+| `package_details` | `GET /v1/packages/{package_id}/details` | UI-SPEC §15's modal beyond the row → `{package_id, tags: [{tag, count}], heaviest, active_project, imported_to_active, imported_anywhere}`: the twelve tags most of its live assets carry (most used first, then by name), its three largest live assets as `AssetSummary`s, the active project's name (`null`: none) and how many of its live assets were imported there and into any project. `404` for an unknown pack |
+| `sync_package` | `POST /v1/packages/{package_id}/sync` | a Unity card's **↻ Sync**: `202` with a job (kind `sync`, cancellable) that re-reads the pack's archive — **read only**; the archive and every original are never written — then records the entries it holds now, re-harvests what the pack says about itself (version, licence) and mints the in-pack assets that are new. Nothing is removed: an entry the archive no longer has keeps its asset and whatever was extracted. Result — typed in the catalog (`PackSynced`, §3 "A typed result") — `{entries, added, gone}`. An archive that is not there is `409 conflict` (Retarget… it first); an unknown pack `404`; asking again while it runs answers the same job |
+| `package_entries` | `GET /v1/packages/{package_id}/entries?folder=&limit=&offset=` | UI-SPEC §0.2's pack browser: the entries recorded for the pack's archive (its manifest locators), one page → `{package_id, entries: [{guid, pathname, size_bytes, asset_id, extracted, media_type, width_px, height_px, duration_ms, color_space}], total, next_offset, folders}`, in pathname order (then GUID). `folder` is an `Assets/…` pathname prefix (absent: all). **Paging:** `limit` defaults to 500 and is held to 5000 whatever is asked; `offset` (default 0) skips that many; `total` counts the matches before either cut them, and `next_offset` is the `offset` of the next page — `null` on the last. A large pack is read a page at a time, or narrowed to one folder from `folders`. **`folders`** — sent on the first page only (no `offset`, or `0`; empty on later pages, which would repeat it) — is every folder at or under `folder` that holds a matching entry, in path order, as `package_tree`'s `{path, name, depth, direct, recursive, has_children}`, counting **entries** (`direct`: in it; `recursive`: at or under it); an entry at the archive's root or with no pathname is in none. `asset_id` is the live asset for the entry (`null` for one Lodestash does not classify); `extracted`, that its file is in the workspace; `media_type` (DATA-MODEL §2's enum) is its asset's type, else what its pathname's extension says as a scan classifies a file (`detect::by_extension`) — `null` for a file Lodestash does not catalogue (a script, a prefab, a `package.json`). `width_px` / `height_px` (a picture) and `duration_ms` (a sound) are its asset's, once appraisal measured them — `null` otherwise: listing reads nothing from the archive. `color_space` (`srgb` \| `linear`, a picture) is what the entry's own `asset.meta` in the archive says, kept when the pack's manifest was read (DATA-MODEL §7, M40), else its asset's — `null` when not known. A pack whose entries were never recorded lists none — **↻ Sync** records them |
+| `package_entry_preview` | `GET /v1/packages/{package_id}/entries/{guid}/preview` | a PNG thumbnail (512 px on its longer side) of one **image** or **model** entry of the pack's archive, read **before it is extracted** — streamed as the byte routes are (§2 "The byte routes"). Read only, and bounded by this build, **never by what the archive declares**: an entry recorded over 32 MiB is `413 too_large` before the archive is opened; the payload read is verified against its own tar header (`read_entry_payload`) and a mismatch — the archive replaced since it was read — is `409 conflict`, as is an archive that is not there; the decode refuses an image over 8192 px a side or 256 MiB of pixels before allocating it (`422 invalid`, as is bytes that are not a picture). **A model** (`.fbx`, `.obj`, `.glb` — not `.gltf`, whose buffers are other files) is drawn the way an extracted model's thumbnail is — collision hulls dropped, decimated to the person's preview-quality budget, one 3/4 hero view on a transparent background: recorded over 64 MiB it is `413` before the archive is opened; the payload is verified against its tar header as above; it is parsed **from memory only** (`mesh::load_untrusted`: no other file is opened — no `.mtl`, `.fbm` folder, texture or buffer it names; animation and embedded media skipped), with `ufbx`'s allocators held to 512 MiB each and more than 1,000,000 triangles refused before they are flattened (`413`); bytes that are not a model, or a model with no mesh, are `422`. The reads take a heavy-work slot (§8.2: `busy` when both are taken, `deadline_exceeded` past the deadline). Anything else — a prefab, a script or shader, a model in another format, a PSD — or an entry not recorded for the pack is `404`, its message saying why it has no picture; an entry whose locator a Sync cleared (no longer in the archive) is `409`. Cached in the preview cache, keyed on the archive's path, length and time and the entry's locator (a model's also on its proxy budget); nothing is extracted and no asset is minted |
+| `package_entry_waveform` | `GET /v1/packages/{package_id}/entries/{guid}/waveform?bars=` | a **sound** entry's waveform, read **before it is extracted** → `Waveform` (`asset_waveform`'s `{peaks, duration_s}`; `bars` 16–2000, default 200). Bounded as `package_entry_preview` is — an entry recorded over 32 MiB is `413` before the archive is opened, the payload is verified against its own tar header (`409` when the archive was replaced or is gone) — and the decode **streams**: one peak per 64 frames is kept, never the samples, and a sound longer than 15 minutes (at the rate it states, held to 192 kHz) is refused as soon as the decode passes that point. Bytes that are not a sound are `422`; an entry that is not `audio` by its extension, or not recorded, `404`. Cached in the preview cache under the archive's stamp; an uncached read takes a heavy-work slot (§8.2); nothing extracted, nothing minted |
+| `package_entry_audio` | `GET /v1/packages/{package_id}/entries/{guid}/audio` | a **sound** entry's own bytes, read **before it is extracted** — the pack browser's ▶ (UI-SPEC §4) — streamed as the byte routes are (§2 "The byte routes": `Range` → `206`, `ETag`), with the `Content-Type` of its extension (`audio/wav`, `audio/mpeg`, `audio/ogg`, `audio/flac`, `audio/mp4`, `audio/aiff`). Bounded as `package_entry_waveform` is: recorded over 32 MiB it is `413` before the archive is opened; the payload is verified against its own tar header (`409` when the archive was replaced or is gone, or the locator was cleared); under a heavy-work slot (§8.2). A gzip stream cannot seek, so the verified payload is written once into the preview cache under the archive's stamp and that copy is served — the archive is only read, nothing is extracted, no asset is minted, the catalog is not written. An entry that is not `audio` by its extension, or not recorded, is `404`. `Ui` audience: a bearer caller is `403` |
+| `package_entry_dependencies` | `GET /v1/packages/{package_id}/entries/{guid}/dependencies` | what one entry needs from **its own archive** — the count beside ⇢ Add to project → `{package_id, guid, entries: [PackEntry], outside, complete}`. Read off the archive's Unity metadata: every GUID a YAML payload references (`.mat`, `.prefab`, `.asset`, `.controller`, `.anim` and Unity's other YAML formats) and those in a model's `.meta` (its `externalObjects` remaps), followed through the pack — `entries` are the pack's entries reached (the entry itself excluded), in pathname order, as `package_entries` lists them; `outside` counts GUIDs that are no entry of this pack (a shader, a script, Unity's or another pack's), not followed; Unity's built-in resources are not counted. A texture or a sound references nothing and is not read. **Bounded by this build:** one forward pass per level of references, at most 8; at most 512 entries read, a payload only up to 4 MiB, 64 MiB of text in all; a `.meta` only up to 64 KiB and only among the 4 members after its payload. Every payload read is verified against its own tar header (`409` when the archive was replaced or is gone). `complete: false` says a bound was reached or something could not be read (or, inside ⇢ Add to project's job, the job was cancelled part-way) — `entries` is then what was found. Unknown entry `404`. Cached per entry under the archive's stamp — never a cancelled walk; an uncached walk takes a heavy-work slot (§8.2). The archive is only read |
+| `import_package_entries` | `POST /v1/packages/{package_id}/entries/import` | **⇢ Add to project** from the pack browser: `{guids, with_dependencies?, project_id?, dest_subfolder?}` (1–1000 recorded entries; `with_dependencies` defaults to `true`; the active project when `project_id` is absent) → `202` with a job (kind `add_to_project`, cancellable). Checked first: an unknown pack, entry or project is `404`, an archive that is not there `409 conflict`, no project at all `409 project_not_registered`, a bad `dest_subfolder` `422`. The job walks the entries' closure as `package_entry_dependencies` does, **extracts** what of it Lodestash catalogues and is not in the workspace yet — through `extract_package_entries`' own path (its job, kind `unpack`, in the pack's one-at-a-time queue; minting what had no asset) — then hands the assets to `import_to_project`'s import (the person's: not gated; its dup-guard, its queue for the Unity plugin, its ack that writes the import records and the undoable batch). Result — typed (`EntriesImported`, §3 "A typed result") — `{project_id, entries, extracted, queued, already_imported, import_job_id, not_importable, outside, complete}`: `import_job_id` is the import's own job (kind `import`, done when the plugin acks), `null` when the project had everything; `not_importable` names (by pathname) the entries the import cannot carry — nothing Lodestash catalogues, a prefab, a script, an animator. An entry set with nothing importable ends `error`. The archive and the Unity Asset Store cache are only read |
+| `extract_package_entries` | `POST /v1/packages/{package_id}/extract` | surgical extraction: `{guids}` (1–1000 of the pack's recorded entries) → `202` with a job (kind `unpack`) that pulls only those payloads into the workspace, in the same one-at-a-time queue as `unpack_package`. The archive is only read, and each payload's own tar header must confirm its catalogued locator (`<guid>/asset`, its size) before a byte is placed — a pack re-exported since its last Sync fails the job as source-changed ("Sync the pack") instead of placing another entry's bytes. The pack is **not** recorded as unpacked — a selection is not the whole of it.
+ A GUID that is not a recorded entry is `404` (nothing is guessed); an archive that is not there is `409 conflict` |
+| `set_package_pinned` / `set_package_keep_cached` | `PUT /v1/packages/{package_id}/pinned` / `…/keep-cached` | `{pinned}` / `{keep}` |
+| `discover_packages` | `POST /v1/packages/discover` | `{path}` → `202` with a job (kind `discover`) that reads every `.unitypackage` under the folder. Nothing is written to the catalog; what it found, manifest locators included, is kept by the engine for this session |
+| `discovered_packages` | `GET /v1/packages/discovered?path=` | `{path, packages: [{group, publisher, name, abs_path, size_bytes, version, assets, category, duplicate_of}]}` from that folder's last finished discovery; `404` when it has not been searched |
+| `import_packages` | `POST /v1/packages/import` | `{path, packs: [{abs_path, name?, publisher?, category?}]}` — the named packs become pinned libraries in place (nothing copied or unpacked). Packs are named by archive path and their locators come from the engine's own discovery: a folder not searched, or a pack that search did not find, is `409 conflict` |
+| `pick_file` | `POST /v1/system/pick-file` | `{title?, extensions?}` → `{path}` (`null`: cancelled); the native file dialog, owned by the app's window; `extensions` are letters and digits, no dot |
+| `dropped_paths` | `GET /v1/system/drop` | drag-in (UI-SPEC §0.6): `{over, drop}` — `over` while files are dragged over the window; `drop` the one waiting for an answer, `null` when none: `{id, items: [{path, verdict, library}], more}`. The first 64 paths, in the order the shell gave them (`more` counts the rest, never added). `verdict` is judged when read, against the libraries there are: `add` (a folder that is no library and overlaps none), `library` (it is the library `library`), `inside` (inside the library `library`), `contains` (holds the library `library` — added, its assets would be listed twice), `file` (a library is a folder), `missing` (gone, unreadable, not absolute). Comparison is by path components, ignoring case on Windows. A later drop replaces one not answered. `503 unavailable` with no shell attached (§1 "Who acts on the desktop") |
+| `answer_drop` | `POST /v1/system/drop/{id}` | `{add}` → `{jobs: [JobStatus]}`. `add: true`: every path whose verdict — judged again now — is `add` becomes a library through `add_source`'s scan, a job each (a folder with nothing indexable ends its job `error` and adds no library); `false`: the drop is forgotten. Either way nothing dropped is copied, moved or written to, and the drop is gone; an id that is not the waiting drop's is `409 conflict` and adds nothing. `503` with no shell |
+| `upsert_trait` | `POST /v1/traits` | `{namespace?, value, scope?, usage?, teach?}` — creates a trait, or promotes a tag already in use (it keeps its assignments). `scope` is `any`\|`model`\|`sound`\|`image` |
+| `update_trait` | `PUT /v1/traits/{trait_id}` | `{teach?, color?, icon?}` — only what is named; `""` clears a colour or icon. A colour is one of the six palette tokens or `#RRGGBB` (`422` otherwise: it is drawn into CSS) |
+| `demote_trait` | `POST /v1/traits/{trait_id}/demote` | back to a plain tag; assets keep it |
+| `list_taxonomies` / `get_taxonomy` | `GET /v1/taxonomies` / `GET /v1/taxonomies/{taxonomy_id}` | the mapping libraries (active first); one with its `categories` (`{id, label, path}`, by path) and its `rules` (`{id, category_id, category_path, match_type, pattern, priority, enabled}`, in the order they run) |
+| `create_taxonomy` | `POST /v1/taxonomies` | `{name, activate?}`; a name is 1–80 characters and unique ignoring case |
+| `set_active_taxonomy` / `delete_taxonomy` | `POST /v1/taxonomies/{taxonomy_id}/activate` / `DELETE /v1/taxonomies/{taxonomy_id}` | deleting takes its categories, rules and the assignments they made |
+| `add_category` | `POST /v1/taxonomies/{taxonomy_id}/categories` | `{parent_id?, label}` — the path is the parent's plus the label, composed by the engine (a label has no `/`); a path already there is `409` |
+| `rename_category` / `delete_category` | `PUT` / `DELETE /v1/categories/{category_id}` | `{label}` — the paths under it follow; deleting takes its subtree |
+| `add_rule` / `delete_rule` | `POST /v1/taxonomies/{taxonomy_id}/rules` / `DELETE /v1/rules/{rule_id}` | `{category_id, match_type, pattern, priority?}` — `match_type` is `exact_tag`\|`alias`\|`media_type`\|`glob_path`\|`regex`\|`embedding_knn`, `priority` defaults to 100 (lower runs first). **An `exact_tag` pattern is the tag as the catalog stores it, `<namespace>:<value>`** (`tag.norm_name`, DATA-MODEL §4) — what `apply_mapping` compares it with, exactly. The engine stores it in that form: both halves normalised as a tag is (`Material:Metal_Plate` → `material:metal plate`), and a **bare value** given the namespace of the tag stored under that value — the most used one when several namespaces carry it, then by name — or `free` when none does (`rock` → `free:rock`). To match a value in every namespace, use an `alias` rule. A pattern with nothing left once normalised (`""`, `_`, `mood:`) is `422 invalid`. Other match types are stored as given. Deleting a rule removes the assignments it made; a pinned one stays. Apply with `apply_mapping` |
+| `models_status` | `GET /v1/models` | `{device, models_dir, models: [{id, label, installed, size_mb}]}` — `id` is `siglip`\|`clap`\|`ort`; `device` is what inference runs on (`cpu`: the only device this build uses). A profile that is not the person's own has `models_dir: null` and nothing installed unless `LODESTASH_MODELS_DIR` names a folder (§1) |
+| `download_model` | `POST /v1/models/download` | `{model}` → `202` with a job (kind `download`, cancellable) whose counters are bytes; an unknown model is `422`, a profile with nowhere to put it `503`. Every file is fetched from an immutable address and installed only if it is the pinned length and SHA-256 (AI-MODELS-BY-GPU "What the app itself downloads"); a job that met other bytes ends `error` saying so, with nothing installed. **`ort` currently fails**: this build has no verified source for the ONNX Runtime and does not download code it cannot check — the job's error says how to install it by hand. The ONNX Runtime loads at start-up: a newly installed one needs a restart |
+| `remove_models` | `POST /v1/models/remove` | removes the SigLIP and CLAP folders, nothing beside them |
+| `storage_usage` | `GET /v1/storage` | a look, never a sweep: `{preview_cache_bytes, preview_cache_files, reclaimable_bytes, reclaimable_files, reclaimable_folders, kept_folders, packs: [{id, name, package_path, keep_cached, files, archive_present}]}`. `503` when the engine cannot say what is still referenced — never an empty plan |
+| `reclaim_workspace` | `POST /v1/storage/reclaim` | removes the extracted-pack folders no live asset resolves through → `{removed, freed_bytes, log}`. Re-planned on the writer in the turn that deletes; `409 conflict`, nothing removed, while a pack is extracting |
+| `clear_preview_cache` | `POST /v1/storage/clear-previews` | `{removed}`; everything in the cache regenerates |
+| `api_presets` | `GET /v1/settings/api-presets` | `{presets: [{label, base_url, model_hint, free}]}` — the list the budget guard itself reads |
+| `test_tagger` | `POST /v1/settings/test-tagger` | one call to the **saved** cloud endpoint with a generated sample image (never one of the person's assets) → `{ok, endpoint, reply, error}`: the model's raw text, or the raw reason there is none. The key goes to the endpoint and is never in the answer |
+| `relink_preview` / `relink_source` | `GET /v1/sources/{source_id}/relink-preview?path=` / `POST /v1/sources/{source_id}/relink` `{path}` | the preview answers `{matched, total}` — how many of the library's files the folder has, by relative path — and moves nothing. The relink is a rename, not a rescan: every asset keeps its id, tags and history; `state` is re-derived in the same call. `path` is an absolute folder that exists (`422`). Not undoable (`op_id: null`; DATA-MODEL §6.1 "A relink is not undoable") |
+| `missing_files` | `GET /v1/sources/{source_id}/missing?limit=` | a library's assets whose files a scan could not find (`asset_file.missing`), loose and live, by path: `{source_id, total, files: [{asset_id, name, rel_path, media_type, size_bytes}]}` (limit default 50, at most 500). `SourceRow.missing` counts them. Unknown library `404` |
+| `relink_asset_preview` / `relink_asset` | `GET /v1/assets/{asset_id}/relink-preview?path=` / `POST /v1/assets/{asset_id}/relink` `{path}` | one missing file pointed at where it is now (UI-SPEC §11.1 "Missing files"). `path` is absolute (`422`): the file, or a folder holding a file of the asset's file name. The preview answers `{verdict, ok, message, path, rel_path, other_id, other_name}` and writes nothing; the file is read (BLAKE3) as **heavy work** (§8.2: a slot, `busy` when both are taken, `deadline_exceeded` past the deadline while the read runs on) and the hash is kept by the file's path, length and modification time (the last 32), so a retry — and the `relink_asset` that follows a verdict — reads nothing again, and a file rewritten since is read afresh. `ok` — `same` (the bytes it was catalogued with, at a free path in its own library) or `absorbs` (that path is held by an untouched duplicate of the same bytes, whose row the relink removes, as DATA-MODEL §6.1 step 6) — or refused: `different`, `unverified` (never read), `held` (an asset with data of its own), `outside`, `other_library`, `not_found`, `not_missing`, `in_pack`, `trashed`, `library_unavailable`, each with its sentence. The relink judges again — the catalog's half once more in the writer's transaction — and writes only when `ok`; otherwise `409` with the message. A rename of one row, not a rescan: id, tags and history stay; nothing on disk moves. Not undoable (`op_id: null`), as `relink_source` — by design: [DATA-MODEL](DATA-MODEL.md) §6.1 "A relink is not undoable". Unknown asset `404` |
+| `retarget_preview` / `retarget_package` | `GET /v1/packages/{package_id}/retarget-preview?path=` / `POST /v1/packages/{package_id}/retarget` `{path}` | the preview reads the candidate archive's manifest and answers `{matched, total}` by GUID — reported, never a verdict (an updated pack reshuffles GUIDs). The archive is read on a worker, not on the request: the request waits at most 2 s and otherwise answers `busy` (429, "still being read — ask again"); the finished read is kept by the file's path, size and mtime (the last 8), so asking again answers at once, and a changed file is read afresh. Retargeting moves only the pack's path. `path` is an absolute file that exists (`422`) |
+| `recent_imports` / `undo_import` | `GET /v1/history/imports?limit=&project_id=` / `POST /v1/history/imports/undo` `{batch_id}` | import runs into projects, newest first (`{batch_id, project_id, project_name, dest, file_count, imported_at}`; default 4, at most 50); with `project_id`, that project's runs only, and the limit counts them alone (an unknown id answers none). Undo removes the files that run copied into the project and its `import_record`s → `{op_id: null, changed, gen, refused, failed}`; catalog assets are untouched |
+| `recent_exports` / `undo_export` | `GET /v1/history/exports?limit=` / `POST /v1/history/exports/undo` `{batch_id}` | exports to a folder (`{batch_id, dest_path, files, exported_at}`). Undo removes exactly the files the run recorded, under the folder it recorded; originals are never in scope |
+| `delete_collection` | `DELETE /v1/collections/{collection_id}` | the collection and its memberships; assets untouched; an unknown id is `404`, a staging tray `422`; not undoable |
+| `ignore_link` / `restore_link` | `POST /v1/links/{link_id}/ignore` / `…/restore` | one dependency edge |
+| `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |
+| `update_project` | `PUT /v1/projects/{project_id}` | `{color?, dest_subfolder?}` (`""` clears) → the project |
+| — `ProjectFolder` | (shape) | `{name, path, unity, unity_version, pipeline, found_by}` — what a folder's own files say, never written to: `unity` is a `ProjectSettings/` folder; `unity_version` is `m_EditorVersion` in `ProjectSettings/ProjectVersion.txt` (`null` without one); `pipeline` is `hdrp` / `urp` when `Packages/manifest.json` lists that render-pipeline package, else `built_in`, `null` without a readable manifest — a package installed is not proof it is active, so the editor's own report (`register_project`) wins; `found_by` is `unity_hub` \| `beside_project` \| `library` \| `chosen` |
+| `reveal_asset` / `open_asset` | `POST /v1/assets/{id}/reveal` / `…/open` | through the desktop shell; `503 unavailable` with none attached |
+| `pick_folder` | `POST /v1/system/pick-folder` | the native folder dialog, owned by the app's window → `{path}` (`null`: cancelled); `503 unavailable` with no shell attached (§1 "Who acts on the desktop") |
+| `project_candidates` | `GET /v1/projects/candidates` | the Connect wizard's step 1 (UI-SPEC §17): `{candidates: [ProjectFolder], searched}`, most likely first — Unity Hub's recent projects (its `projects-v1.json`, newest first), then folders beside the registered projects, then a library root that is a project or a project directly inside one. Only folders with a `ProjectSettings/`; registered projects and folders that are gone are left out; at most 30, and at most 200 entries of any one folder are looked at. **Read only.** An engine that is not the person's own profile (a `LODESTASH_*` override, a test, the gate's fixture) reads none of their Hub data or folders: `{candidates: [], searched: false}` |
+| `inspect_project_folder` | `GET /v1/projects/inspect?path=` | a folder the person chose (step 2) → one `ProjectFolder`; `path` absolute (`422`), a folder that exists (`404`). Read under any profile: the path came from the person |
+| `approve_job` / `deny_job` | `POST /v1/jobs/{job_id}/approve` / `…/deny` | the person's answer to a job in `awaiting_approval` (the tray's rows carry its `detail`) → the job. Approving starts the parked work; denying cancels it for good. A job that is not waiting is `409 conflict`, an unknown one `404 job_not_found`. **Never an agent operation**: a bearer holder would be approving its own request |
+| `bridge_status` | `GET /v1/bridge` | `{live, port, token_set, tools_enabled, tools_total, bytes_released, agent_producer}` — what an agent or the Unity plugin can reach; the token itself is never in an answer |
+| `mcp_server_status` | `GET /v1/settings/mcp` | the app's MCP server over HTTP (UI-SPEC §11.5): `{enabled, port, state, endpoint, error, token_kept, restart?}` — `state` `off`\|`starting`\|`listening`\|`restarting`\|`failed`\|`unavailable`, `error` why it failed or cannot run here (or, `restarting`, why it stopped), `token_kept` whether the access token survives a restart (the OS credential store) or is held for this run; `restart` (optional, 2026-11-23) the automatic restart under way after it stopped by itself — `{attempt, max_attempts, in_ms?}`, `in_ms` while it waits — absent once it has stayed up long enough or when none is under way. Its changes are announced as a `config_gen` on the feed. Never the token. Switched with `get_settings`/`update_settings`' `mcp_http_enabled` and `mcp_http_port` (absent keeps the port; outside 1024–65535 is `400 invalid_argument`). The same Settings carry `mcp_vocabulary_policy` (`open`\|`controlled`\|`extend_with_approval`, §8.5; absent keeps it, another word is `400`; a new config is `extend_with_approval`, one that predates the setting `open` — [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)), drawn as Settings → MODEL CONTEXT PROTOCOL's **Agent vocabulary** (UI-SPEC §11.5) |
+| `reveal_mcp_token` | `POST /v1/settings/mcp/token` | `{token}` — the MCP server's access token, for the person to paste into a host; minted on first need, kept until regenerated. The only answer that carries it; refused to an agent twice over (`Ui` audience at the adapter, and the engine) — a bearer holder must not be able to open itself a second door |
+| `regenerate_mcp_token` | `POST /v1/settings/mcp/token/regenerate` | a new token; a running server restarts on it and the old one is refused → `mcp_server_status`'s answer |
+| `list_agent_tools` | `GET /v1/settings/mcp/tools` | ALLOWED ACTIONS (UI-SPEC §11.5): `{tools: [{name, summary, effect, enabled}]}` — every `Agent` operation in catalog order, its MCP description, its effect (`read`\|`write`\|`job`\|`gated`) and whether the per-tool allow-list (§8.4) lets an agent call it. A fresh profile has every tool on |
+| `set_agent_tool` | `PUT /v1/settings/mcp/tools/{name}` | `{enabled}` (required) switches one tool → `list_agent_tools`' answer. Saved to `config.mcp_disabled_tools` inside the config store's own update (two switches flipped at once both land), announced as a `config_gen` on the feed, read by the gate from the next request on every agent transport. `name` is the path's, decoded, and must be an agent tool exactly as the catalog spells it (else `404 not_found`, nothing saved); a body's `name` is ignored. Refused to an agent twice over (`Ui` audience at the adapter, and the engine): an agent that could switch tools would set its own permissions |
+| `list_jobs` | `GET /v1/jobs` | the jobs tray: `{active, recent}` — every unfinished job in start order and the last 20 finished, newest first. Each row: `job_id` (what `get_job_status` / `cancel_job` take), `kind`, `label`, `origin` (`user`\|`agent`\|`background`), `state` (as §3 `Job`: `error`, not `failed`), `done`/`total` (`total: 0` = not known; an `identify` job's `total` is the assets in its scope with identification work when the pass began, and `done` how many of those have none left — brought up to date after every asset a model stage stores, so it moves as the pass does; an `identify` or `appraise` job is `cancellable`, and its cancel ends the pass at the next asset), `cancellable`, and for a finished job `error`, `changed`, `finished_at` (Unix seconds). `finished_at_ms` is the same instant to the millisecond (`null` while it runs), and `started_at_ms` when the job was registered, Unix milliseconds — so two jobs that end within one second are told apart; `recent` is ordered by it. `Ui`, not an agent read: a label can name a folder on the person's disk |
+| `set_active_project` | `POST /v1/projects/{project_id}/activate` | which project is active — nothing else about it changes (`register_project` again would overwrite version, pipeline and last-seen); the staging tray follows; an unknown id is `404` and changes nothing |
+| `stage_assets` | `POST /v1/stage/add` | `{asset_ids}` into the active tray in one write, in the order given; `changed` is how many joined it (one already staged is not counted); an empty list is `400`. `stage_asset` is the one-asset agent operation |
+| `unstage_assets` | `POST /v1/stage/remove` | `{asset_ids}` out of the active tray; `changed` is how many left it; an empty or absent list is `400` — it never means "all" |
+| `clear_stage` | `DELETE /v1/stage` | the active tray emptied; `changed` is how many picks it held |
+| `get_ui_prefs` / `update_ui_prefs` | `GET` / `PUT /v1/ui-prefs` | the window's view preferences `{inspector_width, layout: grid\|list\|folders, grid_size: compact\|cozy\|large, sort, page_size, folder: {library_id, path}}` (`sort` is `query_assets`' key; `page_size` is the pager's — what the Library passes as `query_assets`' `limit` — 100 until changed; `layout` is the view toggle's stop, and `folder` the Folders view's place — `library_id` `null` is the top; a path is kept `/`-separated with no `/` at either end, and one of more than 4,096 characters is kept as its library's top). The PUT takes any subset and changes only the fields it names (ADR-0024); a width is stored within 260–520 and a page size within 1–500 (that `limit`'s own bounds); an unknown field or value is `400`; it answers what is stored. Kept in the engine's config because the window's origin has a new port each launch and browser storage is per origin |
+| `open_external` | `POST /v1/system/open-url` | `{url}` opened in the person's browser by the desktop shell. Only an absolute `http`/`https` URL with a host, no credentials and no whitespace, quote or backslash; anything else is `422 invalid` and the shell is never called; `503 unavailable` with no shell attached |
+
+Every write answers `{op_id, changed, gen}` — the undo-log row it recorded (`null` when the write
+is not undoable), the rows it changed, the catalog generation it committed at — except
+`update_settings` (the stored `Settings`) and `delete_asset_files` (`{…, outcomes}`). `op_id` is an
+integer. Favourite, collection, link, staging and active-project writes are not undoable
+(`op_id: null`). `update_ui_prefs` answers the stored preferences.
+
+**Stated limits of this slice:**
+- **`tris` sorts most triangles first**; assets with no triangle count (everything but models,
+  and models the metrics pass has not reached) come last, then by name and id.
+- **`AssetDetail` has no `categories`** — the mapping library's assignments are not read into
+  the detail yet; the field is absent, not empty.
+- **`AssetDetail.links` are the asset's own edges only** (both directions, one level). A model's
+  material's textures — the second level the inspector draws indented — are not listed; the UI
+  reads the material's own detail for them.
+- `default` sorts by search relevance when `text` is given, else it is `name`.
+
+> **The change feed** (v2 plan Task 3.3, `crates/lodestash-api/src/events.rs`). Events:
+> `status` — `GET /v1/status`'s body, first on connect and again whenever it changes;
+> `changed` — `{catalog_gen, jobs_gen, config_gen, origins}`, at most one per 250 ms window
+> (ADR-0016), `origins` ⊆ `user|agent|background`; `drop` — **the UI session's stream only** —
+> `{over, id}`: a drag over the app's window, and the id of the drop waiting for `answer_drop`
+> (`null`: none), first on connect when either is set and on every change, never a path; and a
+> `: heartbeat` comment every 15 s. A payload names no operation, asset or setting — one stream
+> serves both callers. **A slow
+> consumer is dropped:** each connection has a 16-event queue, and when it is full (the client and
+> the socket's buffers have stopped taking events) the stream ends instead of buffering; the client
+> reconnects and re-reads.
+>
+> **Every JSON answer carries `X-Lodestash-Gen`.** On a read it is the catalog generation the
+> read reflects — taken before the read runs, so the read sees at least every write committed by
+> then, and a read after a `changed` event carries a generation at least the event's
+> `catalog_gen`. A client compares the two to know whether what it shows is current. On a write
+> (or a job it started) it is taken after the operation ran: the write is in every read at or
+> past it. That is the floor for a write whose body is not `{op_id, changed, gen}` —
+> `update_settings`, `update_project`, `update_ui_prefs` answer what is stored, and the header
+> says where to re-read from. An error answer carries none.
 
 `export` vs `import`: **`/v1/export`** writes a dependency closure to an arbitrary sandboxed path (no
 editor needed); **`/v1/import`** routes into the **currently open** Unity project and triggers an
 in-editor import (§5). Both reuse the **same dependency-closure resolution** described in
 [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §3.
 
-> **A headless MCP server hands app-owned operations to the running app** ([ADR-0011](decisions/ADR-0011-headless-mcp-forwards-writes.md),
-> amended by v1 plan S11). `lodestash-desktop --mcp` reads through its own read-only catalog
-> connection — WAL admits any number of readers — and forwards every tool the app owns (writes,
-> jobs, approvals, `get_job_status`, `cancel_job`) as the one route in this table, relaying the
-> app's body and status as the tool result. Job ids are the app's own; approvals park in the app's
-> tray. `engine.json` is read again for every call, and a call is forwarded only to an app with the
-> same `catalog_id`. Nothing is retried. With no such app the tool answers `app_unavailable` (503)
-> and reads keep working.
+> **The MCP server is a client of this table** ([ADR-0022](decisions/ADR-0022-mcp-is-a-standalone-thin-client.md),
+> v2 plan P4; superseding ADR-0011's headless forwarder). `lodestash-mcp` sends **every** tool —
+> reads included — as the one route in this table and relays the app's answer as the tool result:
+> the body is the tool's structured content (REST's containers and default limits — there is no
+> second MCP shape), an image body is an image block, and a non-2xx status is `isError` with the §4
+> envelope. Job ids are the app's own; approvals park in the app's tray. `engine.json` is read again
+> for every call and trusted only while the process it names is alive; with no app answering, the
+> MCP server launches one (`--background`, up to 20 s per call, one app at a time) and otherwise
+> answers `app_unavailable` — or `app_starting` while that app is still coming up. Nothing is
+> retried. Details: [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2.
 
-> **Parity scope.** "1:1" covers the **agent-facing** surface. A few routes are **REST-only by
-> design** — `GET /v1/assets/{id}/file` (the MCP `resource_link` target) and the plugin-transport
-> endpoints `GET /v1/import-queue` + `POST /v1/import-queue/{req}/ack` (§5.3) — because they are
-> plugin↔core plumbing, not operations an LLM should call. No *agent* operation is missing from
-> either plane.
+> **Two operations, one route.** `GET /v1/search` is `semantic_search` when the request's `mode`
+> is `ai` and `search_assets` otherwise. The query is percent-decoded first and the **last** `mode`
+> decides — for the dispatch *and* for the per-tool allow-list (§8.4), which ask one function
+> (`routes::operation_for`, reading the operation catalog). They used to decide separately, and
+> `?mode=%61i` ran semantic search under `search_assets`'s permission (fixed 2026-11-17, ADR-0024).
+
+> **The routes are the catalog (v2 plan Task 3.1, 2026-11-19).** Every row above is an operation
+> in `lodestash-protocol`'s `OPERATIONS`; the engine implements each (`impl Operations for Engine`,
+> `crates/lodestash-engine/src/ops/`), and the router is generated from the list — one handler for
+> every route (`crates/lodestash-api/src/routes.rs`). Its input is assembled the same way for all
+> of them: path parameters plus the query (GET) or the JSON body (POST), one object, decoded into
+> the operation's input type. A query value is read as the type the input schema gives its field —
+> a number for an `integer`, `true`/`false` for a `boolean`, and **every** value of a repeated key
+> for an `array` (so `tags=a` is a list of one); a repeated scalar keeps its last value, as v1 did.
+> A query key the operation does not name is ignored. A body must be `application/json` (else `415
+> unsupported_media_type`) and at most 2 MiB (else `413 resource_too_large`); an empty body is `{}`.
+> A job or gated operation answers `202` when it started a job (its answer carries `job_id`) and
+> `200` otherwise — a replayed `write_tags`, an import the dup-guard emptied.
+>
+> **One job per piece of work.** `identify_asset` (kind `identify`) and `unpack_package` (kind
+> `unpack`) answer with a job the writer then runs the work *under* — there is no second
+> `appraise`/`extract` record — and it ends with the work's real outcome: an unpack is `done` when
+> the pack is extracted (its `result` is `{changed}`), `error` with why when it is not, never `done`
+> because the writer accepted it. A job queued behind another unpack is `queued` until its turn.
+
+> **Parity scope.** "1:1" covers the **agent-facing** surface (`Agent` audience). The `Engine`
+> routes — the byte routes other than the preview (`file` is the MCP `resource_link` target), the
+> plugin transport `GET /v1/import-queue` + `POST /v1/import-queue/{req}/ack` (§5.3), `get_status`
+> — and the UI's own operations are REST-only by design: plumbing and the person's own actions,
+> not operations an LLM should call. No *agent* operation is missing from either plane.
 
 > **Server-side confirmation (shipped).** `POST /v1/export` returns `202` with a job in state
 > **`awaiting_approval`** — an extra state beyond the §3 set. Nothing is copied until the person at
@@ -141,9 +469,11 @@ in-editor import (§5). Both reuse the **same dependency-closure resolution** de
 > **Export sandbox (shipped).** `dest_path` must be absolute, free of `..` (`400 path_traversal`),
 > and outside every registered library source root (`400 forbidden_destination`) — the library is
 > read-only by invariant, so an agent can never turn an export into a write into the user's own
-> asset folders.
+> asset folders. The rule is a fence only while the roots are known: when they cannot be read the
+> export is refused (`503 unavailable`, §4) on both paths, before a job exists. A failed roots
+> query used to read as *no roots*, which admits every folder (fixed 2026-11-18).
 
-> **Implementation status (interim).** Until the remaining slices land:
+> **The agent answers' known gaps** (the UI's typed shapes, §3, carry these fields today):
 > `GET /v1/search?mode=ai` answers `501 ai_unavailable` **only while no embedding model is
 > loaded** — with SigLIP/CLAP installed it runs the same RRF-fused hybrid search as the desktop
 > grid. `AssetSummary.tags` **carries the asset's real tags since 2026-08-30** — it answered `[]`
@@ -200,13 +530,65 @@ than redefining, so summaries/details never diverge.
   "license": "Unity Asset Store EULA", "license_url": "https://unity.com/legal/as-terms",
   "attribution": "AcmeArt", "pipeline": "urp" }   // pipeline: built_in|urp|hdrp|mixed|null
 
-// Job — get_job_status (job engine; see ARCHITECTURE.md §3.1)
+// Job — get_job_status (the engine's one job registry; see ARCHITECTURE.md §5)
 { "job_id": "imp_9f…", "kind": "import", "state": "running",   // queued|running|done|error|cancelled
-  "progress": 0.66, "result": null, "error": null,
+  "summary": "3 assets → MyGame", "progress": 0.66, "result": null,
+  "error": null,                    // why it failed — a string exactly when state is "error"
   "detail": null }                  // what an approval shows beyond the summary (write_tags: the diff)
 ```
 
+The job operations answer this shape typed (`JobStatus`): `get_job_status`, `cancel_job`,
+`identify_asset`, `unpack_package`, `identify_backlog`. **A typed result:** a job operation whose
+finished job's `result` has a fixed shape declares it in the catalog (`operations!`'s
+`Ui, Job => PackSynced`; `OpSpec::result_schema`), and `protocol.schema.json` carries it as that
+operation's `result` — the web's generated types read it as `OpResult<"sync_package">`. Two declare
+one: `sync_package` (`PackSynced`) and `import_package_entries` (`EntriesImported`); every other
+job's `result` is untyped in the schema.
+`get_job_status` answers **any job of the app's session** by its id — an agent's own, and the
+app's own (a scan is `import`, an unpack `extract`, an appraisal kick `appraise`, a model download
+`download`): they are one registry (v2 plan Task 2.5). A job that failed says why in `error`; a
+job that was asked to stop and did says `cancelled`, with no `error`. `cancel_job` flips a job
+that has not started straight to `cancelled`; a running one is asked, and flips when its worker
+has stopped — a job whose work cannot be interrupted finishes as `done`. An appraisal pass
+(`identify`, `appraise`) stops at its next asset, keeps what it had stored, and ends `cancelled`.
+
 `media_type`, `status`, and `content_kind` use the exact enums in [`DATA-MODEL.md`](DATA-MODEL.md) §2.
+
+**The Library's shapes** (v2 plan Task 3.6) are typed — `lodestash-protocol`'s `dto/library.rs`,
+exported with every operation in `crates/lodestash-protocol/protocol.schema.json`, from which the
+web client's types are generated. The UI's `AssetSummary` is the summary above (tags as objects)
+plus `source_id`, `package_id`, `package.publisher`, `size_bytes`, `stats` (`tris`, `width`,
+`height`, `duration_s`, since M35 `materials`, `sample_rate_hz`, `channels`, `pixel_format`, and
+since M39 `bones` (the bones that skin a model; `0`: not skinned) and `color_space` (`srgb` or
+`linear`, the Unity `.meta`'s import setting — never read from the pixels; for an extracted or
+in-pack picture, which has no `.meta` beside its file, its pack entry's, read off the archive's
+`asset.meta` (M40)) — each absent when not known, DATA-MODEL §14)
+, `favorite`, `staged`, `trashed`, `in_pack` (the
+asset belongs to a package and has no file of its own: inside the archive, or the pack's
+extracted copy) and
+`imported_in: [{project_id, dest_path, changed_since}]`; its `tags` carry `source`, `model_id`
+and `written_at` (Unix seconds — tags arrive ordered by source then name, and a client orders by
+`written_at` or `confidence` when it wants those),
+and its `preview_url` is the grid thumbnail (`/thumb`; `null` for a sound or a model with no
+traced preview). `delete_blocked` is present only when Delete would refuse the asset before
+looking at the disk — it is inside a package and has no file of its own — and carries the
+sentence `delete_asset_files` answers; the Trash screen is `query_assets` with `trash`, and reads
+it to leave **Delete file…** off a row (UI-SPEC §7). `failed_stages` is present only when an
+appraisal stage failed on the asset — the stages, in stage order — so a card can mark it without a
+detail read; `nothing_to_draw` is not listed (DATA-MODEL §8.1). `unreachable` is present only when
+the catalog knows the asset's file cannot be reached (UI-SPEC §11.1) — `{why, path, library,
+since}`: `why` is `missing` (a loose file a scan flagged missing — such a row **is listed** since
+2026-11-23, and `relink_asset` answers it) or `library_unavailable` (its library's folder is away;
+a pack's extracted copy in the workspace is reachable either way), `path` where the catalog has the
+file (or the archive of an in-pack asset), `library` its library's name, `since` the library's
+`last_seen_at` for `library_unavailable` (`null` otherwise). It is the catalog's knowledge — the
+missing mark, the library's checked state — never a look at the disk per asset; such an asset's
+`preview_url` is `null`. The UI's `AssetDetail` adds `description`, `license: {name, url}`,
+`dependencies`, `library: {id, name}`, `links: [{id, kind, source, state, same_pack, asset_id,
+name, declared_path, outbound}]`, `collection_ids`, `abs_path`, and — only when a stage has failed
+for it — `stage_failures: [{stage, kind, reason, attempts, failed_at}]` (DATA-MODEL §8.1; absent
+otherwise). The agent operations' answers
+are unchanged — the §3 shape plus §8.1's additions — and keep their own fields.
 
 ---
 
@@ -220,26 +602,72 @@ than redefining, so summaries/details never diverge.
                "detail": "Open the Lodestash panel in the Unity editor, then retry." } }
   ```
 
-  Common codes: `unauthorized` (401), `forbidden_origin` (403), `not_found` (404),
-  `path_traversal` (400), `project_not_registered` (409), `editor_unavailable` (409),
-  `job_failed` (500). **`already_imported` is advisory, not an error** — it is a field in the `200`
-  body of `/v1/import` (§5.4), letting callers warn before duplicating rather than fail.
+  **The status is the code's.** An operation answers an `ApiError` (`code`, `message`, optional
+  `detail`) and the router maps the code to its status in one table (`routes::status_for`); a
+  code not in it is `500`. The envelope always carries `detail` (`""` when there is none). As
+  built:
+
+  | Status | Codes |
+  |---|---|
+  | 400 | `invalid_argument`, `invalid_request`, `invalid_cursor`, `path_traversal`, `forbidden_destination`, `write_failed` |
+  | 401 | `unauthorized` (§1) |
+  | 403 | `denied` (a bearer caller on a UI operation), `forbidden_origin`, `tool_disabled`, `bytes_not_released`, `producer_mismatch`, `evidence_denied` |
+  | 404 | `not_found`, `asset_not_found`, `job_not_found` |
+  | 409 | `conflict`, `request_conflict`, `revision_conflict`, `producer_not_configured`, `project_not_registered`, `editor_unavailable`, `source_changed`, `stage_failed` |
+  | 413 | `too_large`, `resource_too_large`, `asset_too_large` |
+  | 415 | `unsupported_media_type` (a request body that is not JSON) |
+  | 421 | `misdirected_request` (§1) |
+  | 422 | `invalid`, `unsupported_evidence` |
+  | 429 | `busy` |
+  | 500 | `internal`, `job_failed` |
+  | 501 | `ai_unavailable` |
+  | 503 | `unavailable`, `not_local`, `archive_missing` |
+  | 504 | `deadline_exceeded` |
+
+  A byte route's `416` (a range past the end) and `304` (`If-None-Match`) are transport answers,
+  not error codes (§2 "The byte routes"). **`already_imported` is advisory, not an error** — it is
+  a field in the `200` body of `/v1/import` (§5.4), letting callers warn before duplicating rather
+  than fail. **A malformed
+  request** — a field missing or of the wrong type, an unknown field where the input refuses one,
+  a path parameter that is not a number — is `400 invalid_argument` before the engine sees it; it
+  used to be axum's plain-text 400/422 for some routes. **A writer refusal** answers by its kind:
+  `busy` (429 — not run and safe to retry, or still running and not to be resent; the message
+  says which), `conflict` (409), `unavailable` (503 — no writer), `internal` (500 — the command
+  panicked; its text is logged, not sent); a command that ran and refused keeps its operation's
+  v1 code (`write_failed`, `stage_failed`, `job_failed`) with the writer's reason as `detail`.
+
+  **A catalog failure answers the status of its kind** (v2 spec §4.4; the engine's `core_err`). Core
+  names the failures a caller can act on, and each maps to one status with core's sentence as
+  the `message`: `not_found` (404), `invalid` (422 — the request breaks a rule and nothing was
+  written), `conflict` (409 — the catalog moved on since the caller's view of it) and
+  `unavailable` (503 — locked, on a disk that is not there, or at a schema this build cannot
+  read). Anything else is a server fault: `job_failed` (500), its text logged and not sent. So
+  an import ack whose `dest_path` is not a path inside the project (§5.6) is `422 invalid`
+  naming the path, and the request stays queued for a corrected ack. `export_asset` answers
+  `503 unavailable` when the library's source roots cannot be read: the sandbox could not judge
+  the destination, which is not the `400` of a destination it judged and refused.
 - **Server-side guards (never trust the client):** validate and **sandbox** every write path
-  (`/v1/export`, `/v1/import`, `apply_mapping`) against traversal; **confirm mutating ops
-  server-side**; rate-limit. Mirrors [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §5.
+  (`/v1/export`, `/v1/import`, `apply_mapping`, a project's `dest_subfolder`, Delete's targets)
+  against traversal; **confirm mutating ops server-side** (the agent approval gate, §2). A path an
+  operation acts on comes from the catalog by id, never from the request — Delete's
+  `confirmed_paths` are only compared with it. Mirrors [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md)
+  §5.
 - **Async:** any long op (`unpack`, `export` batches, re-index/embed) returns a **`job_id`
   immediately**; poll `GET /v1/jobs/{id}`. Keep each request fast.
 - **Versioning:** path-prefixed (`/v1/`); `GET /v1/server-info` reports `{app, schema, api}` versions.
   Additive changes are safe; breaking changes get `/v2/`. Plugins check `server-info` on connect and
   degrade gracefully. The handshake file's `api_version` lets a client pick the right prefix.
 - **Capabilities** (v1 plan S11, §8.4): `server-info` also reports `catalog_id`; `writer` —
-  `in_process` inside the app, `app` or `app_unavailable` (with `writer_detail`) for a headless
-  server asking the app it would forward to, `none` when nothing can write; `bytes_released`
-  (ADR-0020); and `enabled_tools`, the agent operations the allow-list leaves on. A client checks
-  these instead of assuming support.
-- **Handlers never block the runtime** (v1 plan S11). Both planes run on one current-thread runtime
-  and call synchronous state, so every REST handler and MCP tool runs on the blocking pool: a slow
-  preview render or model load does not delay `jobs/{id}` or `cancel`.
+  `in_process` inside the app, `none` when nothing can write (the `app`/`app_unavailable` values
+  belonged to the v1 headless server); `bytes_released` (ADR-0020); and `enabled_tools`, the agent
+  operations the allow-list leaves on. A client checks these instead of assuming support. Through
+  `lodestash-mcp`, `get_server_info` adds `mcp: {version, transport, handshake, port}` — the MCP
+  server's version and the handshake file (home directory shown as `~`) and port it reached (v2
+  plan P4).
+- **Handlers never block the runtime** (v1 plan S11). The REST plane runs on one current-thread
+  runtime and calls synchronous state, so every handler runs on the blocking pool: a slow preview
+  render or model load does not delay `jobs/{id}` or `cancel`. `lodestash-mcp` likewise sends each
+  tool call from its blocking pool.
 
 ---
 
@@ -260,7 +688,9 @@ POST /v1/projects/register
 ```
 
 The core records/updates a `project` row (see [`DATA-MODEL.md`](DATA-MODEL.md) §9) and marks it
-**active**. `GET /v1/projects` lists registered editors and which is active. Registration is
+**active**. The Connect wizard (UI-SPEC §17) registers the same way, adding `dest_subfolder` and
+`color` so that one transaction sets the project up (and the editor and pipeline
+`inspect_project_folder` read, until the plugin reports its own). `GET /v1/projects` lists registered editors and which is active. Registration is
 **heartbeated** (`last_seen_at`); an editor that stops polling is considered closed.
 
 ### 5.2 Enqueue an import
@@ -275,8 +705,21 @@ POST /v1/import
 
 The core resolves the **dependency closure** (mesh + materials + textures — same resolver as
 `export`), stages the bytes into a temp area, and appends an **import request** to that project's
-queue. If `project_id` is omitted it targets the **active** project; if **none is registered** it
+queue. **`with_dependencies` defaults to `true` when omitted, on both planes** — an import brings
+what the asset needs unless told not to; send `false` to import the named assets alone. (The REST
+body alone used to read an absent field as `false`, so the same import differed between REST and
+the MCP tool — fixed 2026-11-17,
+[ADR-0024](decisions/ADR-0024-the-boundary-fails-closed.md).) `export`'s `with_dependencies` is the
+opposite default, `false`, also on both planes: a copy out of the library takes only what was
+named unless asked. If `project_id` is omitted it targets the **active** project; if **none is registered** it
 returns `409 project_not_registered` (the AI/GUI then falls back to `export` to a path).
+
+**An import that has been answered is in the queue.** The person's own import answers `202` with
+its job already `running` and its request already pollable; an agent's is queued by the time
+`approve_job` answers. (The enqueue used to run on a worker thread started after the answer, so a
+plugin poll that followed at once could find nothing — and an approval could answer a job still
+`awaiting_approval`. Fixed 2026-11-20; a job leaves `awaiting_approval` before the approval
+returns, for exports and tag batches too, whose long work still goes to a worker.)
 
 ### 5.3 The plugin drains the queue on Unity's main thread
 The plugin runs a **long-poll** loop (on an `EditorApplication.update` / main-thread pump):
@@ -297,7 +740,7 @@ POST /v1/import-queue/req_3a…/ack
 { "imported": [ { "asset_id": 4821,
                   "dest_path": "Assets/Wildlife/Beaver_LowPoly.fbx",
                   "unity_guid": "8e1c…" } ] }
-→ 200
+→ 200 {}
 ```
 
 On ack the core writes an **`import_record`** per asset (provenance + dup-guard, §dup) and flips the
@@ -358,12 +801,19 @@ Unity's real `dest_path`/`guid` and flips the job `done` — the `UNIQUE(asset_i
 dup-guard applies at that write. This is exercised end-to-end headless by a simulated plugin
 (register → approve → poll → ack → re-import is dup-guarded).
 
+**An acked `dest_path` must be a plain project-relative path** (`Assets/Wildlife/Beaver.fbx`):
+no root (`/x`, `\x`, `\\server\x`), no drive or stream (`C:x`), no `.`/`..` or empty component.
+Batch undo joins that path onto the project root and deletes what it finds
+([`DATA-MODEL.md`](DATA-MODEL.md) §9), so an ack carrying any other shape is refused whole
+(`422 invalid`, the message naming the path — §4) — before the queue entry is taken, so the
+plugin can ack again — and `Catalog::record_imports` refuses it a second time at the write.
+
 Still interim until the real **UPM plugin** lands:
 
 - **The queue poll returns immediately**, not the spec's ~25 s long-poll — a busy-poll cost, not a
   correctness gap (a `tokio::sync::Notify` wait slots in behind the same method).
 - **`get_active_project` is folded into `list_projects`** — active-first, each row carries
-  `is_active`, so no separate call. The §2 row keeps both names; only `list_projects` exists.
+  `is_active`, so no separate call; only `list_projects` exists, and §2 names only it.
 - **Staging (§6) is built** (ADR-0010) and the **`pipeline_mismatch` advisory (§5.4) shipped
   2026-08-28**, alongside the `already_imported` dup-guard. Only a real editor doing
   `AssetDatabase.ImportAsset` remains unbuilt — every step it talks to exists and is tested.
@@ -377,7 +827,8 @@ the picks, then import them together," matching the agent loop in
 [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §2. There is **one staging collection per registered
 project** (`is_staging=1` + `project_id`, [`DATA-MODEL.md`](DATA-MODEL.md) §9) — an import target
 owns its shortlist, and switching projects never mixes picks ([`UI-SPEC.md`](UI-SPEC.md) §16).
-All stage endpoints take an optional `project_id`; omitted ⇒ the **active** project.
+Every stage operation acts on the **active** project's tray; switching the active project
+(`set_active_project`, §2) switches the tray.
 
 **With no project registered there is still a tray** — exactly one, with `project_id IS NULL`
 (M20, [ADR-0010](decisions/ADR-0010-one-staging-tray.md)). These endpoints used to answer `[]` and
@@ -388,12 +839,20 @@ while the user was looking at six picks. Both planes now resolve through
 first `register_project` **adopts** that tray rather than orphaning what it holds.
 
 ```http
-GET    /v1/stage?project_id=2          → AssetSummary[]   (that project's shortlist)
-POST   /v1/stage      { "asset_ids": [4821, 5099], "project_id": 2 }   (add)
-DELETE /v1/stage      { "asset_ids": [5099] }             (remove; empty body clears)
-POST   /v1/stage/import { "project_id": 2, "dest_subfolder": "Staged", "clear": true }
-       → 202 { "job_id": "imp_a1…" }   (imports that tray via §5, optionally clears it)
+GET    /v1/stage                        → the active tray's assets        (list_staged)
+POST   /v1/stage         { "asset_id": 4821 }                             (stage_asset)
+POST   /v1/stage/import                 → 202 { "job_id": "imp_a1…" }     (import_staged, via §5)
+GET    /v1/stage/tray                   → { project, assets, closure }    (staging_tray — UI)
+POST   /v1/stage/add     { "asset_ids": [4821, 5099] }                    (stage_assets — UI)
+POST   /v1/stage/remove  { "asset_ids": [5099] }                          (unstage_assets — UI)
+DELETE /v1/stage                        → the tray emptied                (clear_stage — UI)
 ```
+
+*As built (v2 P7 API plan, slice 1).* An earlier draft of this section had one
+`DELETE /v1/stage` whose missing body cleared the tray, and `project_id`, `dest_subfolder` and
+`clear` parameters; none of those exist. Removing is two operations because an empty list must
+never mean "everything" (ADR-0024), and both are the UI's: an agent adds candidates, the person
+curates the tray.
 
 Because each tray is one collection, an asset Claude stages over MCP appears in the GUI tray and the
 Unity panel instantly, and vice-versa.
@@ -413,11 +872,16 @@ Unity panel instantly, and vice-versa.
 ## 8. Proposed asset-analysis contract
 
 Drafted 2026-09-10. **§8.3 `write_tags` shipped 2026-09-11 (v1 plan S05)** — REST, MCP and the
-approval gate, with durable receipts (M27). Still open within it: `vocabulary_revision` is accepted
-and recorded but enforced only once §8.5 lands. A headless `--mcp` process forwards the request to
-the app that owns the gate (S11, 2026-09-12). **§8.1 discovery shipped 2026-09-12 (v1 plan S12)**,
-with the notes at the end of §8.1; **§8.2's file access shipped with S12b** (notes at its end) —
-the evidence manifest and view parameters have not. The rest of this section is still proposed. This section owns the wire
+approval gate, with durable receipts (M27); since 2026-11-23 its terms are held to the
+vocabulary policy and its `vocabulary_revision`, recommended but optional, is enforced when sent (§8.5). The MCP server sends the request to the app that
+owns the gate (S11, 2026-09-12; every tool since v2 plan P4). **§8.1 discovery shipped 2026-09-12 (v1 plan S12)**,
+with the notes at the end of §8.1; **§8.2's file access shipped with S12b** (notes at its end).
+**§8.2's evidence manifest and view parameters and all of §8.5 — `get_vocabulary`, `review_tags`,
+`propose_vocabulary_changes` and the vocabulary-held `write_tags` — shipped on v2 on 2026-11-23**
+([MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md), re-implementing
+the v1 branch `mcp-asset-analysis` on the operation catalog; the *As shipped on v2* notes in §8.2
+and §8.5). Still proposed: the destination/modality byte consent (§8.2, deferred —
+[ADR-0032](decisions/ADR-0032-agent-destination-consent.md)). This section owns the wire
 contract for [MCP asset analysis](MCP-ASSET-ANALYSIS.md). It refines the v1 architecture plan's
 S04/S05/S10/S11/S12. Existing §2 operations retain their current containers and required parameters;
 the rows below are additive unless explicitly described as an extension. New fields are not evidence
@@ -429,7 +893,7 @@ mapping and behavioral parity check together.
 | MCP tool | REST endpoint | Shared request and response |
 |---|---|---|
 | `list_libraries` (new) | `GET /v1/libraries` | Optional `limit` (25, maximum 200), `cursor`; `{libraries:[{id,name,kind,asset_count}],next_cursor}` ordered by source ID. IDs are `import_source.id`. No root paths needed for discovery. |
-| `search_assets` (extend) | `GET /v1/search` | Existing MCP `query` / REST `q`, `limit`, `media_type`; add optional `source_id`, `package_id`, `tags` (canonical `namespace:value`, AND semantics). Apply all supplied filters before ranking/LIMIT. Keep MCP's array and REST's `{results}` containers. |
+| `search_assets` (extend) | `GET /v1/search` | Existing MCP `query` / REST `q`, `limit`, `media_type`; add optional `source_id`, `package_id`, `tags` (canonical `namespace:value`, AND semantics). Apply all supplied filters before ranking/LIMIT. Both planes answer REST's `{results}` container (the v1 MCP tool's bare array ended with v2 plan P4: the app's answer is the tool's answer). |
 | `semantic_search` (extend) | `GET /v1/search?mode=ai` | Same optional scope filters; apply them before candidate scoring/top-K on both retrieval branches. Missing embedder remains `ai_unavailable`; do not silently substitute keyword search. |
 | `list_assets` (new) | `GET /v1/assets` | `source_id` required, optional `package_id`, `media_type`, `status`, `tag_state` (`any`, `tagged`, `untagged`; default `any`), `selection` (`ordered`, `random`; default `ordered`), `limit` (25, maximum 200), `cursor`. Returns `{assets,next_cursor,selection,upper_id}`. |
 | `get_assets` (new) | `POST /v1/assets/read` | Read-only despite HTTP method: `{asset_ids:[...],source_id?}`, 1–100 unique positive IDs. Returns `{assets,unavailable:[{id,code}]}` in requested order within each array; `source_id` mismatch is unavailable. |
@@ -486,6 +950,8 @@ snapshot. It must change when the evidence or edited annotations change, even wi
   checks.
 - On REST a malformed number (`limit=abc`) is `invalid_argument` in the error envelope. The existing
   search route keeps its historical default of 50 and cap of 500; the new routes use 25 and 200.
+  Since v2 plan P4 the MCP tools have the same defaults — they are these routes (the v1 tools
+  defaulted search to 25 and `find_similar` to 10).
 
 ### 8.2 Evidence and file access
 
@@ -519,6 +985,9 @@ available raster views and a resource link for file access. REST sends the manif
 authenticated representation URLs for the same bytes. Resource reads revalidate source identity,
 visibility and byte policy; link possession does not bypass these checks. An LLM host must actually
 deliver the image blocks to a vision-capable model; raw FBX/GLB bytes or base64 text are not a substitute.
+*Since 2026-11-23* that is one generic rule in `lodestash-mcp`, not an evidence handler: a JSON
+answer whose top-level `representations` lists images is followed by GETs of their `/v1/` URLs
+(MCP-AND-ENGINES §2, "Images that come with an answer").
 
 Initial ceilings: at most four images and 4 MiB total decoded image-file bytes per evidence call;
 at most 64 KiB UTF-8 extracted text, with `truncated`/original size disclosed. One asset per evidence
@@ -550,11 +1019,51 @@ metadata only; deny remote audio bytes. Use an app-configured producer profile f
 and authenticated REST policy on the shared server; request arguments cannot widen permission.
 The token protects the API against unauthenticated clients, not malicious software running as the
 same OS user. Hosts remain responsible for what they do with bytes after authorized delivery.
+*Not built on v2:* the destination and per-modality profile is deferred
+([ADR-0032](decisions/ADR-0032-agent-destination-consent.md)); byte release is the one switch
+`mcp_bytes_enabled` (ADR-0020), applied to evidence, previews, files and resource reads alike.
+
+*As shipped on v2 (2026-11-23) — the evidence manifest*
+([ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md);
+`crates/lodestash-engine/src/ops/evidence.rs`):
+
+- **Typed** (`AssetEvidence`): `{asset_id, analysis_revision, media_type, status, representations:
+  [{kind, mime_type, url, width, height, view?}], file_url, file_resource_uri, dependencies: [{slot,
+  material_id, albedo_texture_id, used_for_render}], dependencies_used, limitations: [{code,
+  message}], text?}`. `kind`, `max_dimension` (1–1024) and `views` (1–4) are checked
+  (`invalid_argument`); `model_views` or `views > 1` on anything but a `model_3d` is
+  `unsupported_evidence` (422); an id that is no live asset is `asset_not_found`.
+- **Denied first.** Without byte release the answer is `status: denied` with a
+  `bytes_not_released` limitation, before any file is read or rendered.
+- **Model views** are drawn from the model's own bytes only — `mesh::load_untrusted` (FBX, OBJ,
+  GLB; no `.mtl`, `.fbm`, texture or external buffer opened), collision hulls dropped, decimated to
+  the preview-quality budget, rendered by the CPU rasteriser on the studio backdrop, `views` spread
+  over the four default orbit angles — and say so: a `geometry_only` limitation; every material
+  slot is listed with `used_for_render: false`; `dependencies_used` is empty. A `.gltf`, a model
+  over 64 MiB or past the triangle bound, or one that will not parse, falls back to the preview
+  picture with a `model_views_unavailable` limitation saying why.
+- **The advertised pixels are the delivered ones.** Each image is a file in the preview cache
+  (`evidence/`), keyed on the source file's path, length and modification time and on the view,
+  set and size; its `url` is `get_asset_preview` with `kind`/`view`/`views`/`max_dimension`,
+  which answers that file (rendering it on a miss exactly as the evidence call did). `thumbnail`
+  is the grid's preview fitted within `max_dimension`. An audio asset's picture carries a
+  `waveform_only` limitation.
+- **Text** (`kind: text`): a text format's (OBJ, glTF, Unity YAML, JSON, …) first 64 KiB as UTF-8,
+  with `truncated` and `original_size_bytes`; another format is an `unsupported_evidence`
+  limitation, bytes that are not UTF-8 are `unsupported_evidence` (422).
+- **Bounds:** at most 4 images and 4 MiB per answer (`resource_too_large`); the read and the
+  render share the heavy-work slots (`busy`, `deadline_exceeded`). The source is resolved by the
+  one resolver (`resolve_file`): an in-pack model is the verified surgical pull below.
+- Not built: textured views (bounded dependency resolution, ADR-0031), the views' own cache
+  eviction beyond the preview cache's, and `kind: text` for in-archive YAML the catalog does not
+  list as an asset.
 
 *As shipped (S12b, 2026-09-12) — file access only:*
 
-- **One resolver** (`ServerState::resolve_file`) behind `GET /v1/assets/{id}/file` and MCP
-  `resources/read` of `asset://{id}/file` (template listed by `resources/templates/list`). Byte
+- **One resolver** (the engine's `resolve_file`, `crates/lodestash-engine/src/ops/files.rs`, since
+  v2 plan Task 3.1) behind `GET /v1/assets/{id}/file` and MCP
+  `resources/read` of `asset://{id}/file` (template listed by `resources/templates/list`; since v2
+  plan P4 `lodestash-mcp` reads it through that route, MIME type `application/octet-stream`). Byte
   release is checked first (`bytes_not_released`, 403); an on-disk file is served in place; an
   in-pack asset is pulled; anything else is `not_local` (503).
 - **An in-pack pull is verified against the archive itself.** There is no stored archive revision:
@@ -594,7 +1103,9 @@ same OS user. Hosts remain responsible for what they do with bytes after authori
 }
 ```
 
-Require 1–100 unique asset IDs, at most 1 MiB serialized UTF-8 request bytes, a UUID `request_id`,
+Require 1–100 unique asset IDs, at most 1 MiB serialized UTF-8 request bytes (measured, since v2
+plan Task 3.1, on the request's canonical serialization — the bytes its receipt digest is taken
+over — so whitespace in the body no longer counts), a UUID `request_id`,
 the applicable `vocabulary_revision` (§8.5),
 nonempty revision and configured producer ID. `mode` is `append` or `replace_producer`; no global
 replace/delete. The submitted producer must match trusted host configuration; the server records
@@ -632,12 +1143,13 @@ result; same ID/different body is `request_conflict`. At least the mutation rece
 so an ambiguous retry cannot apply twice. Uncommitted approvals lost on restart fail visibly and may
 be resubmitted with the same ID for fresh approval. Never automatically replay an unknown write.
 
-The headless bridge re-reads the handshake for each new operation, checks catalog identity/API
-version and forwards to the app. Status/cancel use the app's job identity, not a nested local job;
-completed receipts remain discoverable after restart. An old missing job is `job_not_found`, never
-assumed successful. An app-closed write is `app_unavailable`; catalog reads continue where safe.
-*Shipped with S11 (2026-09-12)* except `job_not_found`: the app still answers a missing job with
-`not_found`.
+The MCP server re-reads the handshake for each operation, checks that the process it names is
+alive, then the API version, and sends the request to the app. Status/cancel use the app's job identity, not a nested local job; completed
+receipts remain discoverable after restart. An old missing job is `job_not_found`, never assumed
+successful. With no app answering, the MCP server launches one, else answers `app_unavailable`.
+*Shipped with S11 (2026-09-12)*; `job_not_found` since v2 plan Task 3.4 (`get_job_status` and
+`cancel_job` answered `not_found` before). *v2 plan P4:* the server is the standalone `lodestash-mcp`; it has no catalog, so the
+v1 catalog-identity check and "reads continue with the app closed" are gone (ADR-0022).
 
 ### 8.4 Failures and parity
 
@@ -646,8 +1158,15 @@ Use §4's error envelope. New errors have stable codes: `invalid_argument`/`inva
 `asset_not_found`/`job_not_found` (404), `revision_conflict`/`request_conflict`/`source_changed` (409),
 `asset_too_large`/`resource_too_large` (413), `unsupported_evidence` (422), `busy` (429),
 `deadline_exceeded` (504), `app_unavailable`/`archive_missing`/`not_local` (503), and
-`evidence_denied` (403). Existing auth and `tool_disabled` behavior stays intact. MCP exposes domain
+`evidence_denied` (403); §8.5's `vocabulary_conflict` (409), `vocabulary_term_unknown` (422),
+`vocabulary_policy_denied` and `protected_assignment` (403) and `review_target_missing` (400). Existing auth and `tool_disabled` behavior stays intact: an `Agent`
+operation the per-tool allow-list switches off (`set_agent_tool`, §2) answers `403 tool_disabled`
+to a bearer caller before its input is read, and through `lodestash-mcp` — stdio or HTTP — the
+tool stays in `tools/list` and its call is `isError` with that code (MCP-AND-ENGINES §2). MCP exposes domain
 failures as `isError=true` with the same code/details; malformed protocol calls remain protocol errors.
+Two codes are `lodestash-mcp`'s own and never an HTTP status: `app_unavailable` (no app answered
+and none could be started; `detail.sent` says whether the request went out) and `app_starting`
+(the app it launched is still coming up — nothing was sent, ask again in a few seconds).
 
 New structured MCP outputs include a JSON-text fallback. Name-set parity is necessary but insufficient:
 compare normalized responses, eligibility, provenance, authorization, cache effects, persistence,
@@ -665,13 +1184,14 @@ separately constrains the LLM's proposed annotations. Revalidate host support du
 Clarified 2026-09-10: the complete workflow includes existing tag/preview reporting, identification,
 then vocabulary-based acceptance/rejection, with approved vocabulary growth. Codex is the first host;
 analysis receives 3D preview images and metadata and may write tags plus a short description.
-These additions are planned; `suggest_tags` still means stored suggestions in the shipped server.
+Shipped on v2 on 2026-11-23 (the *As shipped on v2* notes at the end of this section);
+`suggest_tags` still means stored suggestions.
 
 | MCP tool | REST endpoint | Contract |
 |---|---|---|
-| `get_vocabulary` (new) | `GET /v1/vocabulary` | Optional `media_type`, `taxonomy_id` (active by default), `prefix`, `limit` (25, maximum 200), `cursor`. Returns `{revision,policy,traits,categories,aliases,rules,next_cursor}`. |
-| `review_tags` (new) | `POST /v1/tags/review` | `{request_id,vocabulary_revision,assets:[{asset_id,expected_revision,decisions:[{namespace,value,source,action,reason}]}]}`. Actions: `accept`, `reject`. App-approved job. |
-| `propose_vocabulary_changes` (new) | `POST /v1/vocabulary/proposals` | `{request_id,expected_revision,changes:[...]}`. App-approved job; approved changes update the existing vocabulary tables. |
+| `get_vocabulary` | `GET /v1/vocabulary` | Optional `media_type`, `taxonomy_id` (active by default), `prefix`, `limit` (25, maximum 200), `cursor`. Returns `{revision,policy,writable_namespaces,taxonomy_id,traits,categories,aliases,rules,next_cursor}`. |
+| `review_tags` | `POST /v1/tags/review` | `{request_id,vocabulary_revision,assets:[{asset_id,expected_revision,decisions:[{namespace,value,source,action,reason}]}]}`. Actions: `accept`, `reject`. App-approved job. |
+| `propose_vocabulary_changes` | `POST /v1/vocabulary/proposals` | `{request_id,expected_revision,changes:[...]}`. App-approved job; approved changes update the existing vocabulary tables. |
 
 Vocabulary reads return the canonical tag ID/namespace/value, trait scope/usage note/teach flag;
 categories return ID/taxonomy/parent/path/label; aliases and rules retain their existing taxonomy
@@ -741,10 +1261,73 @@ written into `tag.parent_id`.
 For the ten-model pilot, save a before-state, call `identify_asset` only on those IDs, poll completion,
 then read new assignments/revisions and perform this review flow. Internal identification writes are
 not rolled back when a later review batch fails; report the completed and failed stages separately.
+
+*As shipped on v2 (2026-11-23)* — `crates/lodestash-engine/src/ops/analysis.rs`, the catalog's
+`catalog/vocabulary.rs` and `tagbatch.rs`
+([ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md)):
+
+- **Policy** is the person's setting `mcp_vocabulary_policy` (Settings → MODEL CONTEXT
+  PROTOCOL's **Agent vocabulary**; `update_settings` only, never an agent). **Decided once**
+  ([ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)): a new config is
+  `extend_with_approval` and is written at first start; a config saved before the setting existed
+  (no key) is `open` — an upgrade changes nothing an agent could do — and the next save writes
+  that down. A stored word this build does not know reads as `controlled`. `add_tag` is held to
+  the same policy (§2).
+- **One revision** (`v2-…`) hashes every trait (id, key, namespace, scope, usage note, teach), every
+  taxonomy with its categories, aliases and rules, and the policy — never a read's filters, page or
+  usage counts. Every guarded write checks it **inside its writer transaction**; a mismatch is
+  `vocabulary_conflict` (409).
+- **`get_vocabulary`** pages one combined list — traits, then the taxonomy's categories, aliases and
+  rules, each by id — at most `limit` entries across the four. The cursor (`vc1.…`) pins the
+  revision and the filters; a changed vocabulary or other filters make it `invalid_cursor`. No
+  taxonomy is `categories: []`. `writable_namespaces` is `{person: HUMAN_NAMESPACES, agent:
+  AI_NAMESPACES}` — the namespaces are schema, and the web's tag editor reads `person` from here.
+- **Admissible terms:** under `controlled` and `extend_with_approval`, a trait whose scope is the
+  asset's media type or none; under `open`, any in-schema value except one a trait scopes to
+  another modality. `teach: false` is admissible. Otherwise `vocabulary_term_unknown` (422).
+- **`write_tags`** checks every term against the policy at the request and again in the writer's
+  transaction. `vocabulary_revision` is **recommended, not required** — a request valid before
+  this shipped stays valid (`/v1` only grows): sent, a vocabulary that moved since is
+  `vocabulary_conflict`; absent, the terms are judged by the vocabulary as it stands at the
+  request and at the write, and only that stale-revision protection is skipped; sent blank,
+  `invalid_argument`. (`review_tags` and `propose_vocabulary_changes` are new and require theirs.)
+  Note that the policy itself applies to every request: under `extend_with_approval` (a new
+  config's) a term that is not an applicable trait is `vocabulary_term_unknown`, where before §8.5
+  any in-schema term was written — which is why a config that predates the setting keeps `open`. A committed request still replays from its receipt whatever the
+  vocabulary is now. A guarded write also refuses an asset removed to the
+  Trash or left without a file since it was approved. The annotation revision includes the
+  primary file's catalogued identity (size, mtime, content hash, pack entry, extracted path,
+  removal), so a rescan that changed the file invalidates a pending result.
+- **`review_tags`**: the reviewer is `ai:<agent_producer_id>` (`producer_not_configured` without
+  one); a decision on a non-AI source is `protected_assignment` (403), on an association that is
+  not there `review_target_missing` (400); an association named twice, two revisions for one
+  asset, an unknown action or a reason outside 1–2,048 characters is `invalid_argument`. Accepted
+  terms are checked against the vocabulary; rejections never are. Approved, the review commits
+  in one transaction: the rejected associations removed (FTS refreshed), one `tag_batch` history
+  row (undoable — undo restores the associations and hides the decisions), one `tag_review` row per
+  decision (DATA-MODEL M42) with the post-review annotation revision, and the receipt (`result`:
+  `{operation_id, changed_assets, unchanged_assets, asset_ids, reviewed_decisions}`).
+  `get_asset`/`get_assets` read them back as `tag_reviews: [{operation_id, reviewer, namespace,
+  value, source, action, reason, reviewed_revision, reviewed_at, matches_current_revision}]`,
+  newest first.
+- **`propose_vocabulary_changes`**: refused under `controlled` (`vocabulary_policy_denied`, 403),
+  on a stale revision (`vocabulary_conflict`), or for a change that breaks a rule
+  (`invalid_argument` — a namespace a model may not write, an unknown scope, an existing trait with
+  other guidance, a parent from another taxonomy, a label with `/`, no reason). Approved, every
+  change commits in one transaction, each checked again against the ones before it; the result is
+  `{changes: [{kind, id, reused, …}], revision}`.
+- **Gated alike:** both park `awaiting_approval` with a detail the tray shows (each decision with
+  the producer it names; each change and how many are taught), answer a parked or committed
+  `request_id` with its job or receipt, and `request_conflict` for another body. Approval claims
+  the job by compare-and-swap, the worker claims it again (`queued` → `running`), and a cancel in
+  between ends it `cancelled` with nothing written; a tool switched off before approval fails the
+  job `tool_disabled`. The same holds for `write_tags`, `export_asset` and the imports.
+
 **Bytes are their own permission** (v1 plan S10, [ADR-0020](decisions/ADR-0020-egress-is-a-parsed-endpoint-and-a-per-modality-consent.md)). `GET /v1/assets/{id}/preview`
 and `GET /v1/assets/{id}/file` — and MCP's `get_asset_preview` — serve bytes only when the user has
 switched on `mcp_bytes_enabled`; otherwise they answer `403 bytes_not_released` (the MCP tool returns
-its metadata and links with the image withheld). Metadata access never implied permission to upload
+its metadata and links with the image withheld). A Removed asset's bytes are not an agent's at all:
+every byte route answers it `404 not_found` (§2's byte-route note). Metadata access never implied permission to upload
 files, and a local stdio transport says where the client program runs, not where its model does.
 
 Reuse configured models, privacy/budget controls and app-owned job/cancel handling. The final report

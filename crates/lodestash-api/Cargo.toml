@@ -6,21 +6,35 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Loopback HTTP/JSON API (/v1/) over axum — 1:1 with the MCP surface"
+description = "Loopback HTTP/JSON API (/v1/) over axum — an adapter over the engine, routes derived from the operation catalog"
 
+# An HTTP adapter (v2 spec §3): the engine it serves and the catalog its routes are derived from.
+# No catalog crate — the engine owns the catalog, and this crate never opens it.
 [dependencies]
-lodestash-core = { workspace = true }
+lodestash-engine   = { workspace = true }
+lodestash-protocol = { workspace = true }
 serde          = { workspace = true }
 serde_json     = { workspace = true }
 tracing        = { workspace = true }
 tokio          = { workspace = true }
 axum           = { workspace = true }
 uuid           = { workspace = true }
-blake3         = { workspace = true }
 dirs           = { workspace = true }
+# The change feed's body: `stream::unfold` over its bounded queue (TECH-STACK §1). Already in the
+# tree through axum.
+futures-util   = { workspace = true }
 
 [dev-dependencies]
 tower    = { workspace = true }
 tempfile = { workspace = true }
-# Fixtures only: a test seeds a catalog file directly, since `Catalog::conn` is crate-private.
+# Fixtures only: a test seeds a catalog file before the engine opens it.
+lodestash-core = { workspace = true }
 rusqlite = { workspace = true }
+# One test captures every log line to prove no credential is in one.
+tracing-subscriber = { workspace = true }
+# A real `.unitypackage` for the in-pack byte route: the archive format is the thing under test,
+# built with the crates ingest reads it with.
+tar    = { workspace = true }
+flate2 = { workspace = true }
+# A file's content hash as the crawler writes it, so a fixture's catalogued asset is the file.
+blake3 = { workspace = true }

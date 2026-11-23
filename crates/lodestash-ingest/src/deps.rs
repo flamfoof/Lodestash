@@ -72,6 +72,31 @@ pub fn material_texture_bindings(yaml: &str) -> Vec<(String, String)> {
     out
 }
 
+/// Every GUID a piece of Unity YAML references — `{fileID: …, guid: …, type: …}` anywhere, and
+/// a `.meta`'s own `guid:` line — deduped, in order of appearance, Unity's built-in resources
+/// dropped. What a pack browser's dependency walk reads off a material, a prefab, an animator or
+/// a model's `.meta` (`externalObjects` remaps): the caller keeps the ones that name entries of
+/// the same pack and drops the entry's own.
+///
+/// ponytail: a substring scan, not a YAML parse — the same reasoning as
+/// [`material_texture_bindings`], applied to every key.
+pub fn referenced_guids(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    // A set beside the list: a crafted text of many distinct GUIDs made `Vec::contains`
+    // quadratic. The list keeps the order they were first met in.
+    let mut seen = std::collections::HashSet::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("guid:") {
+        if let Some(guid) = guid_in(&rest[at..]) {
+            if seen.insert(guid.clone()) {
+                out.push(guid);
+            }
+        }
+        rest = &rest[at + "guid:".len()..];
+    }
+    out
+}
+
 /// One renderer slot a prefab binds: `mesh` is drawn with `material` in slot `slot` of the
 /// renderer component `renderer`, on the GameObject `game_object` (both are document fileIDs
 /// within the prefab).
@@ -822,5 +847,60 @@ SkinnedMeshRenderer:
             guid_of(&asset).as_deref(),
             Some("1a64cf0a23f83924f9debcb452685f6f")
         );
+    }
+
+    /// Every reference a dependency walk follows: inline mappings wrapped onto two lines, a
+    /// `.meta`'s own line and its `externalObjects` remaps — the built-in resources dropped,
+    /// each GUID once.
+    #[test]
+    fn referenced_guids_is_linear_in_distinct_references() {
+        // A crafted text of 40 000 distinct GUIDs (2 MB — under the walk's 4 MiB text cap): with a
+        // list scan per reference this was ~8·10⁸ comparisons; with a set it is milliseconds.
+        let text: String = (1..=40_000u32)
+            .map(|i| format!("- {{fileID: 1, guid: {i:032x}, type: 2}}\n"))
+            .collect();
+        let started = std::time::Instant::now();
+        let found = referenced_guids(&text);
+        assert_eq!(found.len(), 40_000);
+        assert_eq!(found[0], format!("{:032x}", 1));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn referenced_guids_reads_every_reference_once() {
+        let meta = "fileFormatVersion: 2
+guid: 1a64cf0a23f83924f9debcb452685f6f
+ModelImporter:
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+    second: {fileID: 2100000, guid: cccccccccccccccccccccccccccccccc, type: 2}
+";
+        assert_eq!(
+            referenced_guids(meta),
+            [
+                "1a64cf0a23f83924f9debcb452685f6f",
+                "cccccccccccccccccccccccccccccccc"
+            ]
+        );
+        let prefab = "  m_Materials:
+  - {fileID: 10303, guid: 0000000000000000f000000000000000, type: 0}
+  - {fileID: 2100000, guid: cccccccccccccccccccccccccccccccc, type: 2}
+  m_Mesh: {fileID: -2432090755550338912, guid: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+    type: 3}
+  m_Script: {fileID: 11500000, guid: not-a-guid, type: 3}
+";
+        assert_eq!(
+            referenced_guids(prefab),
+            [
+                "cccccccccccccccccccccccccccccccc",
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ]
+        );
+        assert!(referenced_guids("no references here").is_empty());
     }
 }

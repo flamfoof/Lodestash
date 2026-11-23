@@ -24,6 +24,11 @@ target;** Unreal `.pak`/IoStore support is planned for a later phase (§7).
 The user adds one or more **import sources** (roots). Each is recorded; the catalog references files
 in place and is **never destructive**.
 
+**A scan can be stopped part-way** (v2 P8 Task 9). The walk asks its job's cancel at every directory
+it enters and before every file it hashes (`crawler::crawl_while`, `scan::crawl_source_while`); the
+first "stop" ends it there — no later directory is read — and a stopped scan writes nothing to the
+catalog. It used to walk the whole library and only then look.
+
 ---
 
 ## 2. Asset Store Library integration (direct Unity download-cache access)
@@ -151,8 +156,39 @@ to a single entry; reaching any entry means decompressing from the start. Lodest
   records each payload's **`tar_offset`/`size_bytes`**, which is what makes the surgical pull below
   possible, and importing the pack mints an **in-pack `asset` per entry** from it
   ([`DATA-MODEL.md`](DATA-MODEL.md) §7 / M14) — no payload is read.
+- **Hostile or unusual archives** (v2 plan Task 1.7): members named `./<guid>/…` (packed with
+  `tar -C dir .`) read exactly like `<guid>/…`; a `pathname` or `asset.meta` over **64 KiB** is
+  skipped with a warning instead of read into memory (the payload beside it still indexes, under
+  its GUID; of such an `asset.meta` only the first 64 KiB are scanned, for a picture's colour
+  space — the import settings come before a sprite sheet's list); and a GUID becomes a file name only when it is 32 hex digits — a folder or catalogued
+  locator named `..` or `../x` is skipped, never joined onto a workspace path.
+- **Nothing an archive declares sizes a read** (2026-11-17). Every read is limited by the reader
+  itself (`read_capped`: at most *cap + 1* bytes are ever taken), never by a declared size — the
+  caps used to be checked against the tar **header** while the read followed the **PAX** size that
+  overrides it, so a "0 byte" icon behind an 8 MiB PAX record was buffered whole. The archive is
+  walked **raw** (`for_each_member`), because the tar reader itself buffers extension records
+  whole: a PAX header or GNU long name is read here under **64 KiB** and applied (its `path` names
+  the next member; mtime, uid and the rest are ignored), one over the cap fails the read, and a
+  PAX `size` that disagrees with the header's is refused outright — which also means a single
+  member over 8 GiB in a PAX-format archive is not read. The bounds, as named constants in
+  `unitypackage.rs`: icon 4 MiB, licence/manifest text 256 KiB, `pathname`/`asset.meta` 64 KiB,
+  an in-memory pull **256 MiB** (`PAYLOAD_PULL_MAX_BYTES`, enforced inside `read_payload_at`
+  too), one extracted payload **8 GiB** (`MAX_EXTRACTED_PAYLOAD_BYTES` — over it the payload is
+  skipped and the rest of the pack still extracts), and **500,000** GUID folders per package
+  (`MAX_PACKAGE_ENTRIES`).
+- **The browse pass keeps only GUID folders too** — it listed any folder name, which then became
+  a catalog row. A `pathname` (or `.meta`) that is **not UTF-8** costs that one entry its path,
+  not the whole manifest. A payload whose name Windows reserves for a device (`NUL`, `CON`,
+  `PRN`, `AUX`, `COM1`–`9`, `LPT1`–`9`, with or without an extension) is placed under its GUID:
+  written as named it opens the device, loses the bytes and fails the extraction. Trailing dots
+  and spaces are dropped from a workspace file name for the same reason.
+- **Each picture entry's colour space is kept with the manifest** (M40): the `asset.meta` the
+  browse pass already reads is scanned for its import setting (`metrics::meta_color_space`, the
+  rules of §3 step 6) and recorded on the entry; a pack recorded before M40 is re-read once by the
+  background lane ([`DATA-MODEL.md`](DATA-MODEL.md) §7 "An entry's colour space").
 - **Surgical pull** = one gzip skip-scan (decompress-and-discard to a payload's offset, copy just that
-  payload, ignore the rest — `extract_at_offsets`). This is the workhorse for **preview**, **identify**
+  payload, ignore the rest — `extract_at_offsets`; the 512-byte tar header before each payload must
+  name `<guid>/asset` with the catalogued size, or the pull is refused as source-changed). This is the workhorse for **preview**, **identify**
   and single-file **Add to project**: the pack is never fully unpacked. **Identify pulls one payload**
   and identifies off it, then drops it — no workspace copy, no *persistent* identify cache. Images
   decode straight from the in-memory bytes; metrics/audio/tags/3D use path-based extractors, so the
@@ -199,6 +235,26 @@ to a single entry; reaching any entry means decompressing from the start. Lodest
   `.unitypackage` no longer resolves is never reclaimed at all, because the extracted copy is then
   the only one, and its row offers **Retarget…** (UI-SPEC §15) instead.
 
+  **The sweep fails closed (2026-11-17).** "What is referenced" is a `Result`: with no catalog
+  (the engine is not Ready — a second Lodestash refused the lock shares this workspace) or a
+  failed query there is no plan and no sweep, where an empty set used to mean *delete every
+  folder*. Referenced means **every** asset row with a `workspace_rel`, trashed ones included — a
+  trashed asset is restorable and its extracted bytes may be the only copy. The sweep runs on the
+  writer thread (`Op::ReclaimWorkspace`), reading the set and deleting in one turn, and refuses
+  while a pack is being analysed or extracted: an extraction places its files before it records
+  them, and writes through `<workspace>/.tmp`.
+
+  **One workspace per catalog (2026-11-18).** The sweep keeps what *one* catalog references, so a
+  workspace may belong to one catalog only. Every catalog used to be given
+  `<cache>/Lodestash/workspace`: a second catalog (`LODESTASH_CATALOG` — a second library, a test
+  fixture) is a Ready engine holding its own lock, references none of the first's files, and its
+  Reclaim deleted them all. The default catalog (`<data>/Lodestash/catalog.db`) keeps that folder,
+  so nothing already extracted moves; any other catalog extracts into `<catalog file>.workspace`
+  beside itself (`paths::workspace_for`, `EngineConfig::for_catalog`). Nothing is migrated: a
+  non-default catalog that extracted into the shared folder before this resolves those rows from
+  its archive again (or re-extracts), and the bytes it left behind are the default catalog's to
+  reclaim. The preview cache stays shared — everything in it regenerates.
+
 - **Workspace retention (warm reopens)** — extracted payloads **persist across sessions**, so a pack
   opened today is still random-access on disk tomorrow with zero re-extraction. Eviction is
   **size-cap first, then age**: within the cap nothing is evicted; under cap pressure, LRU order —
@@ -218,6 +274,57 @@ to a single entry; reaching any entry means decompressing from the start. Lodest
   references originals; the Asset Store cache is read-only to us.
 - **Watch** the cache root (`notify`) so newly downloaded purchases appear automatically; detect
   re-downloaded/updated packages by `.unitypackage` content hash + version.
+
+#### Watching: what is promised, and when
+
+*(As built, measured 2026-11-21; `crates/lodestash-ingest/src/watch.rs`, the writer's idle branch
+in `crates/lodestash-engine/src/writer/mod.rs`, `crates/lodestash-engine/src/tests_watch.rs`.)*
+
+With **Watch library folders** on (`watch_sources`) and a library's own watch not paused, a file
+that appears, changes or goes in that library's folder is in the catalog **a few seconds later**:
+
+1. the watcher waits until the folder has been **quiet for 2 s** — a pack landing is hundreds of
+   events, and one rescan is wanted, not hundreds;
+2. the writer looks for the signal on its **idle tick, once a second**, and only when no command
+   is waiting — a write the person asked for goes first;
+3. it then rescans every watched library incrementally (unchanged files are not re-read) and the
+   change feed says the catalog moved.
+
+On an idle app that is about **3–4 s** for one dropped file; the test bounds it at 10 s on a
+loaded machine. It is longer while files keep arriving (the quiet period restarts with each
+event) and while the writer is busy. It is a rescan signal, never a description of what changed,
+so a burst the OS dropped events from is still caught by the rescan it triggers.
+
+**When nothing is watched — each of these looks like "the file never showed up":**
+
+- `watch_sources` is off, or that library's watch is paused (`set_source_watch`). Use
+  `rescan_source`.
+- **`LODESTASH_NO_PREVIEW_DRAIN=1`** — the test and gate escape hatch — switches the watch off
+  along with the background lane. The fixture catalog's environment sets it and its config has
+  `watch_sources` off, so **the app gate never watches**: a gate that drops a file has to call
+  `rescan_source`. (This is what "not indexed within ~25 s" was, as far as the engine can
+  reproduce it: a watching engine indexed the dropped file inside the bound every time.)
+- The platform watcher could not start (no permission, too many watches): logged once, and the
+  library is rescanned by hand.
+
+**The setting applies while the app runs.** Switching `watch_sources` on arms the watch on the
+next idle tick and rescans the watched libraries once — nobody was watching while it was off —
+and switching it off disarms it. It used to be read once at start-up: switched on in Settings,
+nothing was watched until a restart, or until the next scan happened to re-arm it.
+
+**Arming is followed by one look.** A watcher reports only what happens after it is armed.
+Whenever the watch is (re)armed — a library added or rescanned, a library's watch resumed, the
+setting switched on — the watched libraries are rescanned once on the next idle tick, so what
+changed between a crawl's walk and that moment is not left waiting for an unrelated later change.
+And the watch is armed **before** the scan that caused it is answered: the answer used to go
+first, and a file dropped into a library the moment its scan was reported done fell between the
+two (about one run in five of the test that drops it at once). The cost is one incremental walk
+of the watched libraries after each scan — a `stat` per file, no hashing of unchanged ones.
+
+Not built: the *periodic full reconcile* DATA-MODEL §6 pairs the watcher with. A change made while
+the app is closed, or while watching is off, is picked up by the next rescan of that library —
+the one switching watching on performs, or one the person asks for — not on a timer and not at
+start-up.
 
 ### Scope notes
 - **Owned-but-not-downloaded (Unity account registry) — optional, best-effort, low priority.** This
@@ -255,6 +362,15 @@ to a single entry; reaching any entry means decompressing from the start. Lodest
 
 Steps 5–9 run as background jobs with progress; the asset appears in the grid immediately with a
 placeholder thumbnail.
+
+Step 6's colour space is **Unity's import setting, not a property of the pixels**: the metrics
+stage reads `sRGBTexture` (or a normal map's `textureType`, or an older `.meta`'s `linearTexture`)
+from the `.meta` beside a picture, bounded to its first 64 KiB, and never writes it; with no `.meta`
+beside it — a folder that is not a Unity project — it is unknown, and an extracted or in-pack
+asset is served its pack entry's value, read off the archive's `asset.meta` (M40).
+ Bone count
+is the bones a model's skins bind (FBX clusters, glTF `skins[*].joints`). Both since M39;
+[`DATA-MODEL.md`](DATA-MODEL.md) §14 owns the rules.
 
 **Step 10 — Relationship harvest** (runs after all assets in the source batch are persisted):
 

@@ -118,13 +118,91 @@ cloud vision model — **Claude** is the built-in default (others can be plugged
 > (it auto-detects VRAM and picks the tier). The commands below are for transparency, advanced/headless
 > setups, and anyone who wants to pin specific variants. All repos/tags below are **verified real**.
 
+### What the app itself downloads — pinned
+
+*(v2 P8, review B14; `crates/lodestash-engine/src/models.rs`.)* The in-app download fetches six
+files, each from an **immutable** address — a repository *revision*, never `main` — and each
+checked against a pinned length and SHA-256 while it streams. A file that is not the pinned bytes
+is deleted and never installed; a file already in the models folder counts as installed only if it
+is the pinned one (one that is not is reported and left alone — **Remove models** is how it goes).
+A server that stops sending ends the download after 60 seconds, as an error.
+
+| Installed as | Source (repository @ revision, path) | Bytes | SHA-256 |
+|---|---|---|---|
+| `siglip/vision.onnx` | `onnx-community/siglip2-base-patch16-256-ONNX` @ `d1114256522a37ffa257a0a58017348ab0058db2`, `onnx/vision_model_uint8.onnx` | 94,737,653 | `f2eb8ccfa3dc0b3761d9ea9a39554fe0f2be71b247ad7f68a80720ec88895650` |
+| `siglip/text.onnx` | same, `onnx/text_model_uint8.onnx` | 283,438,275 | `8c6d2827118d6d0e50db7392588d73133c7d2147997da522a1b2d144df535aed` |
+| `siglip/tokenizer.json` | same, `tokenizer.json` | 34,363,039 | `cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322` |
+| `clap/audio.onnx` | `Xenova/clap-htsat-unfused` @ `c28f2883575e590e04d3146ff0713c2448d691ba`, `onnx/audio_model_quantized.onnx` | 34,301,667 | `3fcff2c8824e7bcb83a983f2a49edab3b60cbcf4872ac70efee517355173bd1f` |
+| `clap/text.onnx` | same, `onnx/text_model_quantized.onnx` | 126,603,263 | `1a3df8b197e249816e08415fd040434c44762b2eea7eb7bf8a48a0f0bf3c14e5` |
+| `clap/tokenizer.json` | same, `tokenizer.json` | 2,108,774 | `dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5` |
+
+**Where the digests came from** (2026-11-20): the two revisions were the heads of `main` that day.
+Five digests are the repositories' own Git-LFS object ids — an LFS oid *is* the file's SHA-256 —
+read from `https://huggingface.co/api/models/<repo>/tree/<revision>` (and its `/onnx` folder), and
+matching the `X-Linked-ETag` the file's own URL answers. `clap/tokenizer.json` is a plain Git file
+with no LFS id, so its digest was computed from the file as served at that revision. To move to a
+newer revision, read the same API for the new commit and change all three of a file's values
+together; `models::tests::every_shipped_pin_names_an_immutable_address_and_a_digest` holds the
+table's shape.
+
+#### ONNX Runtime — from NuGet, pinned twice
+
+It is the one file here that is loaded into the process as code, so it is pinned twice: the package
+by the digest its registry states, and each DLL taken out of it by its own. The source is
+Microsoft's **`Microsoft.ML.OnnxRuntime` 1.22.1** package on NuGet (owner decision 2026-11-23; the
+GitHub release archive the app used to fetch answered `404` on 2026-11-20). `ort 2.0.0-rc.10`
+binds ONNX Runtime **1.22.x** (`ort_sys::ORT_API_VERSION` = 22); 1.22.1 is the newest 1.22 the
+registry lists. A NuGet version's bytes can never be replaced once published, so the
+flat-container address is immutable. The package carries every platform — **121 MB downloaded for
+the 12 MB that is installed**, the accepted cost. The download is a `download_model` job (`ort`)
+with the same progress bar, cancel and 60-second read timeout as the models; the package lands as
+a `.part` in the runtime folder, is checked, gives up its two DLLs as `.part`s, and is deleted;
+the DLLs get their names only when both have passed.
+
+| Installed as | Source | Bytes | Digest |
+|---|---|---|---|
+| (not kept) the package | `https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.22.1/microsoft.ml.onnxruntime.1.22.1.nupkg` | 121,496,950 | SHA-512 `79ac46790976666ac2cc05ee2297555400f7b8b6185fb7dbb2776b0d86fb0a08928531dda92a39e9efda2081568937c1fe6f5495bc45bba9529e0b470c92980e` |
+| `runtime/onnxruntime.dll` | package member `runtimes/win-x64/native/onnxruntime.dll` | 12,416,032 | SHA-256 `7788f3f38e9a339003f7d7e1bf47f928287cf409bb5273273149e1282fbf503f` |
+| `runtime/onnxruntime_providers_shared.dll` | package member `runtimes/win-x64/native/onnxruntime_providers_shared.dll` | 22,048 | SHA-256 `7a71dbee513692aeb0bd2346a50ae0edd28c8b34defc17254605a29e81c60569` |
+
+**Where the digests came from** (2026-11-23). The package's: the registry's own catalog entry for
+the version — reached from `https://api.nuget.org/v3/registration5-gz-semver2/microsoft.ml.onnxruntime/1.22.1.json`
+(`catalogEntry`), which is
+`https://api.nuget.org/v3/catalog0/data/2025.07.01.16.38.17/microsoft.ml.onnxruntime.1.22.1.json`
+— states `packageHashAlgorithm: SHA512`, `packageSize: 121496950` and `packageHash:
+eaxGeQl2ZmrCzAXuIpdVVAD3uLYYX7fbsndrDYb7CgiShTHdqSo56e/aIIFWiTfB/m9UlbxFu6lSngtHDJKYDg==` (base64;
+the hex above is the same 64 bytes, and `models.rs` keeps the base64 verbatim so a test holds the
+two together). The package was then downloaded once, into a scratch folder outside the repository,
+and its SHA-512 and size matched those. The two DLL digests were computed from that package's
+members; the catalog entry lists the same paths and lengths. Both DLLs carry a valid Microsoft
+Authenticode signature, and the runtime's file version is `1.22.20250627.2.89746dc`. To move to
+another 1.22.x, read the same two registry documents for it and change the address, size and
+SHA-512 together, then the DLLs'; `models::tests::every_shipped_pin_names_an_immutable_address_and_a_digest`
+holds the shape.
+
+**What is checked, and when.** A DLL already in `<data>/Lodestash/runtime/` counts as installed only
+if it is the pinned one — then nothing is downloaded; one that is not (a runtime put there by
+hand) is reported and **left alone**: remove it to download the pinned one, or keep using it. A
+runtime on disk is used as found when it loads (checked when it is installed, not each launch).
+DLLs are matched by their whole path in the package, since it holds an `onnxruntime.dll` for
+win-arm64 and win-x86 too. Only the person's own profile installs it; a process on a `LODESTASH_*`
+override never writes into the person's runtime folder.
+
+**Other platforms — refused, install by hand.** The same package holds Linux (x64, arm64), macOS
+(x64, arm64) and Windows arm64/x86 runtimes (e.g. `runtimes/linux-x64/native/libonnxruntime.so`,
+`runtimes/osx-arm64/native/libonnxruntime.dylib`), so pinning them later is a row each. They are
+not pinned now: the app is built and tested for win-x64 only, and its runtime path
+(`onnxruntime.dll`, `ORT_DYLIB_PATH`) is Windows'. Elsewhere `download_model` for `ort` refuses
+and says so: install an **ONNX Runtime 1.22.x** shared library by hand and point `ORT_DYLIB_PATH`
+at it.
+
 **Prerequisites**
 ```bash
 pip install -U "huggingface_hub[cli]"      # the `huggingface-cli download` tool
 # Ollama (only needed for optional vision-LLM captions): install from https://ollama.com/download
 
 > Last reviewed: 2026-08-11 (check-docs verified every citation resolves)
-# ONNX Runtime is bundled in the app (Rust `ort`); GPU acceleration (CUDA / DirectML) is auto-selected.
+# ONNX Runtime: Settings downloads Microsoft's pinned NuGet package (ADR-0030); GPU acceleration (CUDA / DirectML) is auto-selected.
 
 > Last reviewed: 2026-08-11 (check-docs verified every citation resolves)
 ```

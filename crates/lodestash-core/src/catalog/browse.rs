@@ -359,26 +359,30 @@ impl Catalog {
     /// never described the asset. It changes when the evidence or the annotations change, even
     /// though the asset id does not.
     pub fn analysis_revision(&self, asset_id: i64) -> Result<Option<String>> {
-        let tx = self
-            .conn
-            .unchecked_transaction()
-            .map_err(|e| CoreError::Catalog(format!("analysis revision begin: {e}")))?;
-        let identity: Option<String> = tx
-            .query_row(
-                "SELECT printf('%s|%s|%s|%s|%s|%s|%s', af.size_bytes, af.mtime, a.content_hash,
-                               af.package_entry_id, af.workspace_rel, a.status, a.deleted_at)
-                   FROM asset a JOIN asset_file af ON af.id = a.primary_file_id
-                  WHERE a.id = ?1",
-                params![asset_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| CoreError::Catalog(format!("analysis revision identity: {e}")))?;
-        let Some(identity) = identity else {
+        // The caller's transaction when one is open ([`Self::read_txn`]).
+        let parts = self.read_txn(|tx| {
+            let identity: Option<String> = tx
+                .query_row(
+                    "SELECT printf('%s|%s|%s|%s|%s|%s|%s', af.size_bytes, af.mtime, a.content_hash,
+                                   af.package_entry_id, af.workspace_rel, a.status, a.deleted_at)
+                       FROM asset a JOIN asset_file af ON af.id = a.primary_file_id
+                      WHERE a.id = ?1",
+                    params![asset_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| CoreError::Catalog(format!("analysis revision identity: {e}")))?;
+            match identity {
+                None => Ok(None),
+                Some(identity) => Ok(Some((
+                    identity,
+                    tagbatch::annotation_revision_in(tx, asset_id)?,
+                ))),
+            }
+        })?;
+        let Some((identity, annotations)) = parts else {
             return Ok(None);
         };
-        let annotations = tagbatch::annotation_revision_in(&tx, asset_id)?;
-        drop(tx);
         let mut hasher = blake3::Hasher::new();
         hasher.update(b"analysis-v1\n");
         hasher.update(identity.as_bytes());

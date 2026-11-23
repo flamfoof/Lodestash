@@ -51,12 +51,49 @@ pub struct InPackClass {
 /// scan-persist ("database is locked").
 const PKG_WRITE_CHUNK: usize = 500;
 
+/// `record_crawl`'s per-file lookup: is this path already a row of this source? Runs once per
+/// crawled file, so it must be an index search, not a walk of the source (M32, `idx_file_rel_path`).
+/// One path's row. A path can hold a row whose file the person deleted (ADR-0027) beside the
+/// asset a different file at that path became; the live one answers.
+const CRAWL_LOOKUP_SQL: &str = "SELECT af.id, af.size_bytes, af.mtime, af.asset_id, a.content_hash,
+            a.file_deleted_at IS NOT NULL
+     FROM asset_file af JOIN asset a ON a.id = af.asset_id
+     WHERE a.source_id = ?1 AND af.rel_path = ?2
+     ORDER BY a.file_deleted_at IS NOT NULL, a.id DESC
+     LIMIT 1";
+
+/// [`CRAWL_LOOKUP_SQL`] before M33, when no row could be a deleted file — what a catalog a
+/// migration test holds at an older version is crawled with.
+const CRAWL_LOOKUP_SQL_PRE_33: &str = "SELECT af.id, af.size_bytes, af.mtime, af.asset_id,
+            a.content_hash, 0
+     FROM asset_file af JOIN asset a ON a.id = af.asset_id
+     WHERE a.source_id = ?1 AND af.rel_path = ?2";
+
+/// `materialize_in_pack_assets`' per-file update, keyed by the manifest path within one pack. Runs
+/// once per extracted file (M32, `idx_pkgentry_path`).
+const MATERIALIZE_SQL: &str = "UPDATE asset_file SET workspace_rel = ?3
+     WHERE package_entry_id = (SELECT id FROM package_entry
+         WHERE package_id = ?1 AND pathname = ?2)";
+
+/// Where the catalog records an asset's own file ([`Catalog::file_location`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileLocation {
+    /// A loose file of its source: `<root_path>/<rel_path>`.
+    Source { root_path: String, rel_path: String },
+    /// Extracted from a pack: `<workspace>/<workspace_rel>`.
+    Workspace { workspace_rel: String },
+    /// Inside a `.unitypackage` and nowhere else — the asset has no file of its own.
+    InPack,
+}
+
 /// What `record_crawl` did with a batch.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CrawlStats {
     pub inserted: usize,
     pub updated: usize,
     pub unchanged: usize,
+    /// Deleted files found again at their own path with their content (ADR-0027): live again.
+    pub revived: usize,
 }
 
 /// Catalog metadata for one `import_source` row — feeds the Settings Sources panel
@@ -98,6 +135,19 @@ pub struct ExportBatch {
     /// dependency closure turns one pick into several files.
     pub files: i64,
     pub exported_at: i64,
+}
+
+/// One import run into a registered project (UI-SPEC §16.1 Recent exports): every
+/// `import_record` sharing a `batch_id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportBatch {
+    pub batch_id: String,
+    pub project_id: i64,
+    pub project_name: String,
+    /// The first file's project-relative destination — the row reads its folder.
+    pub sample_dest: Option<String>,
+    pub file_count: i64,
+    pub imported_at: i64,
 }
 
 /// What the `✓ in <project>` badge needs to know about one asset (DESIGN-GUIDELINES §7).
@@ -154,6 +204,13 @@ pub struct VisualEmbedJob {
     /// The file's extension (lowercased, no dot) — the decode-dispatch hint for an in-pack
     /// payload pulled into memory, where there is no path to read it from.
     pub ext: Option<String>,
+    /// The library folder the asset belongs to (`import_source.root_path`). When the bytes cannot
+    /// be read, whether this folder is there says which kind of failure it is.
+    pub source_root: String,
+    /// The asset's content stamp when the job was read — hash, size and mtime of its primary
+    /// file. A result computed from this job is stored only while the asset still has it
+    /// ([`Catalog::stamp_is_current`], review B7).
+    pub stamp: String,
 }
 
 impl StatusCounts {
@@ -193,6 +250,59 @@ pub struct AssetMetrics {
     pub duration_ms: Option<i64>,
 }
 
+/// What one [`Catalog::apply_mapping_counted`] run did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MappingRun {
+    /// Assets a rule assigned a category to in this run.
+    pub assigned: usize,
+    /// Assets whose pinned (manual) assignment the run left alone.
+    pub pinned_kept: usize,
+    /// Live assets with no category in this taxonomy afterwards: no rule matched them.
+    pub unassigned: usize,
+    /// Enabled rules the run evaluated.
+    pub rules_applied: usize,
+    /// Enabled rules of a match type this build does not evaluate yet (`regex`, `embedding_knn`).
+    pub rules_skipped: usize,
+}
+
+/// The measured facets M35 and M39 added (DATA-MODEL §14), kept apart from [`AssetMetrics`].
+/// Each is `None` until measured, when it does not apply to the media type, and when the file
+/// does not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AssetFacts {
+    /// Distinct materials a 3D model's meshes use.
+    pub material_count: Option<i64>,
+    /// A sound's sample rate, in hertz.
+    pub sample_rate_hz: Option<i64>,
+    /// A sound's channel count: 1 mono, 2 stereo…
+    pub channels: Option<i64>,
+    /// How a picture stores a pixel: `rgba8`, `rgb8`, `l8`, `rgba16`, `rgb32f`… — or, for a
+    /// DDS, its own format name (`bc7_unorm_srgb`).
+    pub pixel_format: Option<String>,
+    /// Distinct bones that skin a 3D model's meshes (`0`: not skinned). M39.
+    pub bone_count: Option<i64>,
+    /// How Unity samples a picture — `srgb` | `linear` — from the `.meta` beside its file; `None`
+    /// with no `.meta`, or one that does not say. Never read from the pixels. M39.
+    pub color_space: Option<String>,
+}
+
+/// The version of "measured" this build writes into `asset.metrics_version`. An asset measured
+/// under an older one is measured again, lazily, by the idle lane
+/// ([`Catalog::assets_needing_remeasure_within`]). Raise it when a facet is added, and say in
+/// [`REMEASURE_MEDIA`] which media types the new facet applies to.
+///
+/// `1`: M35's material count, sample rate, channels and pixel format. `2`: M39's bones and
+/// colour space.
+pub const METRICS_VERSION: i64 = 2;
+
+/// Per version, the media types a facet first measured at that version applies to — what the
+/// re-measure queue lists an asset measured under an older version for. A sound measured at `1`
+/// has nothing new at `2`, so it is not read again for it.
+const REMEASURE_MEDIA: &[(i64, &str)] = &[
+    (1, "'model_3d', 'audio', 'image', 'texture', 'sprite'"),
+    (2, "'model_3d', 'image', 'texture', 'sprite'"),
+];
+
 impl AssetMetrics {
     fn from_row(row: &rusqlite::Row, first: usize) -> rusqlite::Result<Self> {
         Ok(Self {
@@ -228,6 +338,8 @@ pub struct AssetSummaryRow {
     pub disk_path: Option<String>,
     pub workspace_rel: Option<String>,
     pub metrics: AssetMetrics,
+    /// The facets M35 added — materials, sample rate, channels, pixel format.
+    pub facts: AssetFacts,
     /// The asset's tags (ENGINE-API §3). Filled by [`Catalog::asset_summaries`] — an agent that
     /// has just written a tag has to be able to read it back, and this field answered `[]`
     /// unconditionally while the plane called that "interim, tagging is P4".
@@ -346,33 +458,315 @@ const KEEP_GOOD_VECTOR: &str = "embedding_dirty = CASE
      WHEN EXISTS (SELECT 1 FROM asset_embedding e WHERE e.asset_id = asset.id)
              THEN embedding_dirty ELSE 1 END";
 
-/// The `AND a.id IN (...)` clause an `identify_asset` kick needs, or empty for a general pass.
+/// Which assets an appraisal pass may work on (v2 spec §4.6).
 ///
-/// Four queues have now needed this — visual tags, audio tags, visual embeddings, audio
-/// embeddings — because one appraise pass drains all of them and a *scoped* kick must not drag the
-/// rest of the library through. Each one was found separately, the expensive way: a kick on 64
-/// images spent 20 minutes on unrelated audio and previews while its own work took 342 ms.
-///
-/// Ids are inlined rather than bound: an id list is a variable-length set of `i64`s the caller
-/// already holds, never user text.
-fn scope_clause(only: Option<&[i64]>) -> String {
-    match only {
-        Some(ids) if !ids.is_empty() => format!(
-            "AND a.id IN ({})",
-            ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
-        ),
-        // An explicit *empty* set asks for nothing, which is not the same as "everything".
-        Some(_) => "AND 0".to_string(),
-        None => String::new(),
+/// Every appraisal queue takes one, and so does the status reconcile — because one pass drains
+/// all of them and a *scoped* kick must not drag the rest of the library through. Each queue
+/// learned that separately, the expensive way: a kick on 64 images spent 20 minutes on unrelated
+/// audio and previews while its own work took 342 ms.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum AppraiseScope {
+    /// The whole library.
+    #[default]
+    All,
+    /// Exactly these assets. An empty list is **no** assets — never "everything".
+    Assets(Vec<i64>),
+    /// The assets of one `import_source`.
+    Source(i64),
+    /// The assets that came out of one `package`.
+    Package(i64),
+}
+
+impl AppraiseScope {
+    /// Does this scope name the whole library?
+    pub fn is_all(&self) -> bool {
+        matches!(self, Self::All)
+    }
+
+    /// Can no asset be in this scope? Only an explicit empty set is known to be empty without
+    /// asking the catalog.
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Self::Assets(ids) if ids.is_empty())
+    }
+
+    /// The `AND …` clause that keeps a query inside this scope, over the `asset` table named
+    /// `asset` (its alias, or `asset` itself). Empty for the whole library.
+    ///
+    /// Ids are inlined rather than bound: they are `i64`s the caller already holds, never user
+    /// text, and a bound list would need placeholders generated per call.
+    fn clause(&self, asset: &str) -> String {
+        match self {
+            Self::All => String::new(),
+            Self::Assets(ids) if ids.is_empty() => "AND 0".to_string(),
+            Self::Assets(ids) => format!(
+                "AND {asset}.id IN ({})",
+                ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+            ),
+            Self::Source(id) => format!("AND {asset}.source_id = {id}"),
+            Self::Package(id) => format!("AND {asset}.package_id = {id}"),
+        }
     }
 }
 
+/// Every migration, in order: `(version, SQL)`. The runner applies each above the catalog's
+/// `user_version` (DATA-MODEL §13); a gap in the numbers is harmless.
+const MIGRATIONS: &[(u32, &str)] = &[
+    (1, MIGRATION_01_BASE_SCHEMA),
+    (2, MIGRATION_02_PACKAGES),
+    (3, MIGRATION_03_PROJECTS_IMPORTS),
+    (4, MIGRATION_04_RATING_PIPELINE),
+    (5, MIGRATION_05_UI_SPEC_ALIGNMENT),
+    (6, MIGRATION_06_PACKAGE_ENTRIES),
+    (7, MIGRATION_07_PACKAGE_PINNED),
+    (8, MIGRATION_08_EMBEDDINGS),
+    (9, MIGRATION_09_ASSET_METRICS),
+    (10, MIGRATION_10_DEPENDENCY_SCAN),
+    (11, MIGRATION_11_TAGGING),
+    (12, MIGRATION_12_FAVORITES),
+    (13, MIGRATION_13_ONE_PACKAGE_PER_PATH),
+    (14, MIGRATION_14_IN_PACK_ASSETS),
+    (15, MIGRATION_15_VECTOR_PREVIEWS),
+    (16, MIGRATION_16_OP_LOG),
+    (17, MIGRATION_17_OP_LOG_REDO),
+    (18, MIGRATION_18_SOURCE_STATE),
+    (19, MIGRATION_19_EXPORT_HISTORY),
+    (20, MIGRATION_20_UNPROJECTED_STAGING),
+    (21, MIGRATION_21_STORE_PACK_LICENSE),
+    (22, MIGRATION_22_DROP_BUILTIN_EDGES),
+    (23, MIGRATION_23_KEEP_CACHED),
+    (24, MIGRATION_24_REDIRTY_SWALLOWED_TAGS),
+    (25, MIGRATION_25_FTS_OVER_A_VIEW),
+    (26, MIGRATION_26_TAG_PROVENANCE),
+    (27, MIGRATION_27_TAG_REQUEST_RECEIPTS),
+    (28, MIGRATION_28_PREFAB_EVIDENCE),
+    (29, MIGRATION_29_TEXTURE_ROLES),
+    (30, MIGRATION_30_EMBEDDING_GENERATION),
+    (31, MIGRATION_31_CATALOG_IDENTITY),
+    (32, MIGRATION_32_LOOKUP_INDEXES),
+    (33, MIGRATION_33_PROJECT_PREFS),
+    (34, MIGRATION_34_STAGE_FAILURES),
+    (35, MIGRATION_35_MORE_FACETS),
+    (36, MIGRATION_36_DUPLICATE_DISMISSALS),
+    (37, MIGRATION_37_NOTHING_TO_DRAW),
+    (38, MIGRATION_38_EXACT_TAG_NAMESPACES),
+    (39, MIGRATION_39_BONES_AND_COLOR_SPACE),
+    (40, MIGRATION_40_ENTRY_COLOR_SPACE),
+    (41, MIGRATION_41_NAME_KEY),
+    (42, MIGRATION_42_TAG_REVIEWS),
+];
+
+/// The data steps written in Rust, by version: each runs after its version's SQL, inside the same
+/// transaction (so after the backup, and rolled back with the step). For a step that must agree
+/// with a Rust rule exactly — SQL's `lower()` is ASCII only.
+const DATA_STEPS: &[(u32, DataStep)] = &[(38, m38_exact_tag_namespaces)];
+
+/// A migration's data step in Rust ([`DATA_STEPS`]).
+type DataStep = fn(&Connection) -> Result<()>;
+
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 31;
+pub const SCHEMA_VERSION: u32 = 42;
+
+/// Columns a catalog at or past a version must have, as `(version, table, column, definition)`,
+/// the definition exactly as that version's step declares it. `user_version` alone cannot prove a
+/// step ran: the `exact_tag` step was briefly numbered 39 before it became M38, so a catalog that
+/// reached v39 under that build never ran this build's M39. A writing open adds what is missing
+/// ([`Catalog::repair_missing_columns`]); a reader refuses ([`CoreError::SchemaIncomplete`]).
+/// Only a step that adds nullable columns belongs here — re-adding one changes no row.
+const EXPECTED_COLUMNS: &[(u32, &str, &str, &str)] = &[
+    (39, "asset", "bone_count", "INTEGER"),
+    (
+        39,
+        "asset",
+        "color_space",
+        "TEXT CHECK (color_space IN ('srgb', 'linear'))",
+    ),
+    (
+        40,
+        "package_entry",
+        "color_space",
+        "TEXT CHECK (color_space IN ('srgb', 'linear'))",
+    ),
+    // Not nullable, but defaulted: re-adding it reads every pack as behind, which is what a
+    // catalog that never ran M40 is — the background lane catches it up.
+    (
+        40,
+        "package",
+        "entry_meta_version",
+        "INTEGER NOT NULL DEFAULT 0",
+    ),
+    // A re-added key is NULL everywhere, which is what a catalog that never ran M41 is — the
+    // idle lane backfills it, and the reads take the Rust path until it has.
+    (41, "asset", "name_key", "TEXT"),
+];
+
+/// Tables a catalog at or past a version must have, as `(version, table, that version's step)` —
+/// [`EXPECTED_COLUMNS`]' twin for a step that adds a whole table, which `ALTER TABLE` cannot
+/// re-add. A step listed here creates only what is missing (`IF NOT EXISTS`), so a writing open
+/// runs it again to repair a catalog whose version says it ran ([`Catalog::repair_missing_columns`]);
+/// a reader refuses ([`CoreError::SchemaIncomplete`]). Only a step that adds new tables (and their
+/// indexes) and changes no row belongs here.
+const EXPECTED_TABLES: &[(u32, &str, &str)] = &[(42, "tag_review", MIGRATION_42_TAG_REVIEWS)];
+
+/// The [`EXPECTED_TABLES`] entries the catalog on `conn` should have, by its version, and lacks.
+fn missing_tables(conn: &Connection) -> Result<Vec<&'static (u32, &'static str, &'static str)>> {
+    let version: u32 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|e| CoreError::Catalog(format!("user_version query: {e}")))?;
+    let mut missing = Vec::new();
+    for expected in EXPECTED_TABLES {
+        let &(since, table, _) = expected;
+        if since > version {
+            continue;
+        }
+        let present: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                params![table],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("schema check {table}: {e}")))?;
+        if !present {
+            missing.push(expected);
+        }
+    }
+    Ok(missing)
+}
+
+/// What a catalog's version says it has and it lacks: [`missing_tables`] then
+/// [`missing_columns`], each named `table` or `table.column`.
+fn missing_schema(conn: &Connection) -> Result<Vec<String>> {
+    let mut missing: Vec<String> = missing_tables(conn)?
+        .iter()
+        .map(|(_, table, _)| format!("table {table}"))
+        .collect();
+    missing.extend(
+        missing_columns(conn)?
+            .iter()
+            .map(|(_, table, column, _)| format!("{table}.{column}")),
+    );
+    Ok(missing)
+}
+
+/// The [`EXPECTED_COLUMNS`] entries the catalog on `conn` should have, by its version, and lacks.
+fn missing_columns(
+    conn: &Connection,
+) -> Result<Vec<&'static (u32, &'static str, &'static str, &'static str)>> {
+    let version: u32 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|e| CoreError::Catalog(format!("user_version query: {e}")))?;
+    let mut missing = Vec::new();
+    for expected in EXPECTED_COLUMNS {
+        let &(since, table, column, _) = expected;
+        if since > version {
+            continue;
+        }
+        let present: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+                params![table, column],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("schema check {table}.{column}: {e}")))?;
+        if !present {
+            missing.push(expected);
+        }
+    }
+    Ok(missing)
+}
+
+/// How many v2-era `<catalog>.v<N>.bak` files (`N` > [`LAST_V1_SCHEMA`]) a migration leaves
+/// beside the catalog. v1-era backups are not counted: they are never pruned.
+const KEEP_BACKUPS: usize = 2;
+
+/// The newest schema a v1 build (`main`) writes. A backup taken from this version or below is
+/// the catalog as v1 last left it — the only real way back to v1, which opens a newer catalog for
+/// writing without complaint — so [`prune_backups`] never removes one (DATA-MODEL §13).
+const LAST_V1_SCHEMA: u32 = 31;
+
+/// How old a `<catalog>.v<N>.bak.partial…` file must be before a later open sweeps it. A partial
+/// that young may belong to another connection backing up right now.
+const STALE_PARTIAL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// The directory holding `path`. `Path::parent` answers `Some("")` — not `None` — for a bare file
+/// name, and `""` cannot be listed, so a catalog named by a bare relative path failed to open.
+fn folder_of(path: &Path) -> &Path {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    }
+}
+
+/// Keep `just_written` and the newest other v2-era backups of `name` in `dir`, [`KEEP_BACKUPS`]
+/// v2-era backups in all, and sweep partials an interrupted backup left behind. A v1-era backup
+/// (schema ≤ [`LAST_V1_SCHEMA`]) is never pruned and does not count toward the rotation: two
+/// interrupted upgrades or two later schema bumps used to delete `<catalog>.v31.bak`, the one way
+/// back to v1.
+///
+/// "Newest" is by modification time, not by schema number: a catalog restored from an older copy
+/// migrates again and writes a backup with a *lower* number than the ones already there, and
+/// ranking by number deleted the file that had just been written. Housekeeping only — nothing
+/// here can fail the open, so every failure is logged and skipped.
+fn prune_backups(dir: &Path, name: &str, just_written: &Path) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            tracing::warn!(dir = %dir.display(), %e, "could not list the catalog's backups; none pruned");
+            return;
+        }
+    };
+    let prefix = format!("{name}.v");
+    let mut others: Vec<(std::time::SystemTime, u32, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let Some(rest) = file.strip_prefix(&prefix) else {
+            continue;
+        };
+        let path = entry.path();
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
+        if let Some(version) = rest
+            .strip_suffix(".bak")
+            .and_then(|v| v.parse::<u32>().ok())
+        {
+            if version > LAST_V1_SCHEMA
+                && Some(entry.file_name().as_os_str()) != just_written.file_name()
+            {
+                others.push((modified, version, path));
+            }
+        } else if rest.contains(".bak.partial")
+            && modified.elapsed().is_ok_and(|age| age > STALE_PARTIAL)
+        {
+            if let Err(e) = std::fs::remove_file(&path) {
+                tracing::warn!(path = %path.display(), %e, "a stale partial backup could not be removed");
+            }
+        }
+    }
+    // Newest first; two written in the same instant fall back to the higher schema number.
+    others.sort_unstable_by_key(|(modified, version, _)| std::cmp::Reverse((*modified, *version)));
+    // The backup just written takes one of the rotation's places only when it is in the rotation.
+    let just_written_rotates = just_written
+        .file_name()
+        .and_then(|f| f.to_str())
+        .and_then(|f| f.strip_prefix(&prefix))
+        .and_then(|rest| rest.strip_suffix(".bak"))
+        .and_then(|v| v.parse::<u32>().ok())
+        .is_some_and(|v| v > LAST_V1_SCHEMA);
+    let keep_others = KEEP_BACKUPS.saturating_sub(usize::from(just_written_rotates));
+    for (_, _, old) in others.into_iter().skip(keep_others) {
+        if let Err(e) = std::fs::remove_file(&old) {
+            tracing::warn!(path = %old.display(), %e, "an old catalog backup could not be pruned");
+        }
+    }
+}
 
 impl Catalog {
-    /// Open (or create) the catalog at `path`. Runs all pending migrations.
+    /// Open the catalog at `path`, creating it when missing, and migrate it to [`SCHEMA_VERSION`]
+    /// (DATA-MODEL §13 "Lifecycle"). An existing catalog is copied to `<file>.v<from>.bak` before
+    /// the first migration step touches it. A catalog a newer build wrote is refused with
+    /// [`CoreError::SchemaTooNew`] and left exactly as it was.
     pub fn open(path: &Path) -> Result<Self> {
         let conn =
             Connection::open(path).map_err(|e| CoreError::Catalog(format!("open failed: {e}")))?;
@@ -383,55 +777,84 @@ impl Catalog {
             db_path: Some(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())),
             appraise_focus: AppraiseFocus::default(),
         };
+        let from = catalog.schema_version()?;
+        refuse_newer(from)?;
+        if from < SCHEMA_VERSION {
+            catalog.backup_before_migration(path, from)?;
+        }
         catalog.apply_migrations()?;
+        // Another build may have moved the file on while this one waited for the lock.
+        refuse_newer(catalog.schema_version()?)?;
         Ok(catalog)
     }
 
-    /// Open an existing catalog **read-only** — the agent planes' own connection (v1 plan S11).
+    /// Copy a catalog at schema `from` to `<file>.v<from>.bak` before a migration changes it, and
+    /// keep only the newest [`KEEP_BACKUPS`] v2-era ones and every v1-era one ([`prune_backups`]).
+    /// `None` when there is nothing to keep: a new, empty file (`from == 0`), one already
+    /// current, or one another connection has already begun migrating (that connection took the
+    /// backup).
     ///
-    /// Schema setup belongs to the one writer (ADR-0002). [`Self::open`] migrates, so a headless
-    /// MCP server that used it could upgrade the live catalog underneath a running app, from a
-    /// process that owns none of the app's state. This connection cannot write at all — the file is
-    /// opened with `SQLITE_OPEN_READ_ONLY`, and no pragma that changes the file is issued — and a
-    /// catalog at any other schema version is refused with what to do, rather than read with
-    /// queries written for a different shape.
-    pub fn open_reader(path: &Path) -> Result<Self> {
-        let conn = Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY
-                | OpenFlags::SQLITE_OPEN_NO_MUTEX
-                | OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| CoreError::Catalog(format!("open failed: {e}")))?;
-        // No `journal_mode`: the writer set WAL on the file, and changing it is a write. A reader
-        // needs only its own cache, and to wait on the writer rather than error.
-        conn.execute_batch(
-            "PRAGMA foreign_keys=ON;
-             PRAGMA cache_size=-32768;
-             PRAGMA temp_store=MEMORY;
-             PRAGMA busy_timeout=15000;",
-        )
-        .map_err(|e| CoreError::Catalog(format!("configure pragmas: {e}")))?;
-        let catalog = Self {
-            conn,
-            db_path: Some(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())),
-            appraise_focus: AppraiseFocus::default(),
-        };
-        let version = catalog.schema_version()?;
-        if version != SCHEMA_VERSION {
-            return Err(CoreError::Catalog(if version < SCHEMA_VERSION {
-                format!(
-                    "the catalog is at schema v{version} and this build reads v{SCHEMA_VERSION} — \
-                     open the Lodestash app once to upgrade it"
-                )
-            } else {
-                format!(
-                    "the catalog is at schema v{version}, newer than this build (v{SCHEMA_VERSION}) \
-                     — update Lodestash"
-                )
-            }));
+    /// `VACUUM INTO` reads one consistent snapshot even while another connection writes (WAL), and
+    /// it writes a complete database, so a backup is either whole or absent: it goes to a temporary
+    /// name first and is renamed into place. The temporary name is this connection's own — two
+    /// connections opening one old catalog used to share it, and the second `VACUUM INTO` failed
+    /// on the first's file. A snapshot that is no longer at `from` (the other connection got its
+    /// first step in before this one's read) is discarded rather than filed under the old version.
+    ///
+    /// Failing to **take** the backup fails the open: the migration must not run without it.
+    /// Failing to prune older ones does not.
+    fn backup_before_migration(&self, path: &Path, from: u32) -> Result<Option<PathBuf>> {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if from == 0 || from >= SCHEMA_VERSION {
+            return Ok(None);
         }
-        Ok(catalog)
+        let name = path
+            .file_name()
+            .ok_or_else(|| CoreError::Catalog(format!("no file name in {}", path.display())))?
+            .to_string_lossy()
+            .into_owned();
+        let dir = folder_of(path);
+        let backup = dir.join(format!("{name}.v{from}.bak"));
+        let partial = dir.join(format!(
+            "{name}.v{from}.bak.partial-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        info!(from, backup = %backup.display(), "backing up the catalog before migrating it");
+        let discard = |partial: &Path| {
+            let _ = std::fs::remove_file(partial);
+        };
+        if let Err(e) = self
+            .conn
+            .execute("VACUUM INTO ?1", params![partial.to_string_lossy()])
+        {
+            discard(&partial);
+            return Err(CoreError::Catalog(format!("backup before migration: {e}")));
+        }
+        let snapshot_version: Result<u32> =
+            Connection::open_with_flags(&partial, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .and_then(|c| c.pragma_query_value(None, "user_version", |r| r.get(0)))
+                .map_err(|e| CoreError::Catalog(format!("backup before migration: verify: {e}")));
+        match snapshot_version {
+            Ok(v) if v == from => {}
+            Ok(_) => {
+                discard(&partial);
+                return Ok(None);
+            }
+            Err(e) => {
+                discard(&partial);
+                return Err(e);
+            }
+        }
+        if let Err(e) = std::fs::rename(&partial, &backup) {
+            discard(&partial);
+            // A connection racing this one filed the same snapshot a moment ago: that one stands.
+            if !backup.is_file() {
+                return Err(e.into());
+            }
+        }
+        prune_backups(dir, &name, &backup);
+        Ok(Some(backup))
     }
 
     /// In-memory catalog (tests / CLI dry-run).
@@ -473,64 +896,104 @@ impl Catalog {
         self.conn.total_changes()
     }
 
+    /// SQLite's `PRAGMA data_version`: it changes when **another** connection commits to this
+    /// file — never for this connection's own writes, which [`Self::total_changes`] counts. The
+    /// writer reads both, so a turn that wrote through a second connection (a crawl's persist)
+    /// is still seen as a change.
+    pub fn data_version(&self) -> Result<i64> {
+        self.conn
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .map_err(|e| CoreError::Catalog(format!("data_version: {e}")))
+    }
+
     fn apply_migrations(&mut self) -> Result<()> {
-        self.apply_migrations_up_to(u32::MAX)
+        self.apply_migrations_up_to(u32::MAX)?;
+        self.repair_missing_columns()
+    }
+
+    /// Add any [`EXPECTED_COLUMNS`] entry a catalog at or past its version lacks (DATA-MODEL §13
+    /// "Lifecycle"). The version says the step ran; the columns say whether it was **this**
+    /// build's step — a catalog that reached v39 under the build that numbered the `exact_tag`
+    /// step 39 skipped both M38 and the bones-and-colour-space M39. Each fix only adds a nullable
+    /// column, so no row changes and nothing needs a backup; a catalog that needs none takes no
+    /// write lock. Under the write lock the check runs again, as a migration step's does.
+    fn repair_missing_columns(&mut self) -> Result<()> {
+        if missing_schema(&self.conn)?.is_empty() {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| CoreError::Catalog(format!("schema repair begin: {e}")))?;
+        for &(version, table, step) in missing_tables(&tx)? {
+            tracing::warn!(
+                version,
+                table,
+                "the catalog's version says this table exists and it does not — creating it"
+            );
+            tx.execute_batch(step)
+                .map_err(|e| CoreError::Catalog(format!("schema repair {table}: {e}")))?;
+        }
+        for &(version, table, column, definition) in missing_columns(&tx)? {
+            tracing::warn!(
+                version,
+                table,
+                column,
+                "the catalog's version says this column exists and it does not — adding it"
+            );
+            tx.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {column} {definition};"
+            ))
+            .map_err(|e| CoreError::Catalog(format!("schema repair {table}.{column}: {e}")))?;
+            if (table, column) == ("asset", "name_key") {
+                tx.execute_batch(
+                    "CREATE INDEX IF NOT EXISTS idx_asset_name_key ON asset(name_key);",
+                )
+                .map_err(|e| CoreError::Catalog(format!("schema repair name key index: {e}")))?;
+            }
+        }
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("schema repair commit: {e}")))
     }
 
     /// Run pending migrations up to and including `max_version` (tests use this to
     /// build a fixture at an older schema, then re-run to exercise one migration's
     /// data steps). Each migration runs inside its own transaction (DATA-MODEL §13).
+    ///
+    /// Each step takes the write lock first (`BEGIN IMMEDIATE`) and reads `user_version` again
+    /// under it: another connection — a second process opening the same file — may have applied
+    /// the step while this one waited, and a step applied twice fails (`ALTER TABLE … ADD COLUMN`
+    /// is not idempotent) or worse, applies its data step twice.
     fn apply_migrations_up_to(&mut self, max_version: u32) -> Result<()> {
-        let current = self.schema_version()?;
-        let migrations: &[(u32, &str)] = &[
-            (1, MIGRATION_01_BASE_SCHEMA),
-            (2, MIGRATION_02_PACKAGES),
-            (3, MIGRATION_03_PROJECTS_IMPORTS),
-            (4, MIGRATION_04_RATING_PIPELINE),
-            (5, MIGRATION_05_UI_SPEC_ALIGNMENT),
-            (6, MIGRATION_06_PACKAGE_ENTRIES),
-            (7, MIGRATION_07_PACKAGE_PINNED),
-            (8, MIGRATION_08_EMBEDDINGS),
-            (9, MIGRATION_09_ASSET_METRICS),
-            (10, MIGRATION_10_DEPENDENCY_SCAN),
-            (11, MIGRATION_11_TAGGING),
-            (12, MIGRATION_12_FAVORITES),
-            (13, MIGRATION_13_ONE_PACKAGE_PER_PATH),
-            (14, MIGRATION_14_IN_PACK_ASSETS),
-            (15, MIGRATION_15_VECTOR_PREVIEWS),
-            (16, MIGRATION_16_OP_LOG),
-            (17, MIGRATION_17_OP_LOG_REDO),
-            (18, MIGRATION_18_SOURCE_STATE),
-            (19, MIGRATION_19_EXPORT_HISTORY),
-            (20, MIGRATION_20_UNPROJECTED_STAGING),
-            (21, MIGRATION_21_STORE_PACK_LICENSE),
-            (22, MIGRATION_22_DROP_BUILTIN_EDGES),
-            (23, MIGRATION_23_KEEP_CACHED),
-            (24, MIGRATION_24_REDIRTY_SWALLOWED_TAGS),
-            (25, MIGRATION_25_FTS_OVER_A_VIEW),
-            (26, MIGRATION_26_TAG_PROVENANCE),
-            (27, MIGRATION_27_TAG_REQUEST_RECEIPTS),
-            (28, MIGRATION_28_PREFAB_EVIDENCE),
-            (29, MIGRATION_29_TEXTURE_ROLES),
-            (30, MIGRATION_30_EMBEDDING_GENERATION),
-            (31, MIGRATION_31_CATALOG_IDENTITY),
-        ];
-
-        for (version, sql) in migrations {
-            if current < *version && *version <= max_version {
-                info!(version, "applying schema migration");
-                let tx = self
-                    .conn
-                    .transaction()
-                    .map_err(|e| CoreError::Catalog(format!("migration {version} begin: {e}")))?;
-                tx.execute_batch(sql)
-                    .map_err(|e| CoreError::Catalog(format!("migration {version} failed: {e}")))?;
-                // PRAGMA user_version cannot be parameterised — format is safe (u32 literal).
-                tx.execute_batch(&format!("PRAGMA user_version = {version};"))
-                    .map_err(|e| CoreError::Catalog(format!("set user_version: {e}")))?;
-                tx.commit()
-                    .map_err(|e| CoreError::Catalog(format!("migration {version} commit: {e}")))?;
+        for &(version, sql) in MIGRATIONS {
+            if version > max_version {
+                break;
             }
+            // Unlocked first look: an up-to-date catalog takes no write lock to open.
+            if self.schema_version()? >= version {
+                continue;
+            }
+            let tx = self
+                .conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(|e| CoreError::Catalog(format!("migration {version} begin: {e}")))?;
+            let current: u32 = tx
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .map_err(|e| CoreError::Catalog(format!("migration {version} version: {e}")))?;
+            if current >= version {
+                continue; // applied by another connection while this one waited; rolls back
+            }
+            info!(version, "applying schema migration");
+            tx.execute_batch(sql)
+                .map_err(|e| CoreError::Catalog(format!("migration {version} failed: {e}")))?;
+            for &(_, step) in DATA_STEPS.iter().filter(|(v, _)| *v == version) {
+                step(&tx)?;
+            }
+            // PRAGMA user_version cannot be parameterised — format is safe (u32 literal).
+            tx.execute_batch(&format!("PRAGMA user_version = {version};"))
+                .map_err(|e| CoreError::Catalog(format!("set user_version: {e}")))?;
+            tx.commit()
+                .map_err(|e| CoreError::Catalog(format!("migration {version} commit: {e}")))?;
         }
         Ok(())
     }
@@ -782,6 +1245,7 @@ impl Catalog {
     ) -> Result<CrawlStats> {
         let now = unix_now();
         let mut stats = CrawlStats::default();
+        let version = self.schema_version()?;
 
         let tx = self
             .conn
@@ -804,12 +1268,13 @@ impl Catalog {
                 }
             }
 
+            let lookup_sql = if version >= 33 {
+                CRAWL_LOOKUP_SQL
+            } else {
+                CRAWL_LOOKUP_SQL_PRE_33
+            };
             let mut lookup = tx
-                .prepare(
-                    "SELECT af.id, af.size_bytes, af.mtime, af.asset_id
-                     FROM asset_file af JOIN asset a ON a.id = af.asset_id
-                     WHERE a.source_id = ?1 AND af.rel_path = ?2",
-                )
+                .prepare(lookup_sql)
                 .map_err(|e| CoreError::Catalog(format!("lookup prep: {e}")))?;
 
             for rec in records {
@@ -819,12 +1284,57 @@ impl Catalog {
                         rec.media_type
                     )));
                 };
-                let existing: Option<(i64, Option<i64>, Option<i64>, i64)> = lookup
+                type Existing = (i64, Option<i64>, Option<i64>, i64, Option<String>, bool);
+                let found: Option<Existing> = lookup
                     .query_row(params![source_id, rec.rel_path], |r| {
-                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                        Ok((
+                            r.get(0)?,
+                            r.get(1)?,
+                            r.get(2)?,
+                            r.get(3)?,
+                            r.get(4)?,
+                            r.get(5)?,
+                        ))
                     })
                     .optional()
                     .map_err(|e| CoreError::Catalog(format!("lookup: {e}")))?;
+                // A deleted file at its own path again (ADR-0027): the same content — the hash
+                // when the crawl read one, else the size-and-mtime gate the crawl itself trusts —
+                // is that asset back from the recycle bin, live with what it had. Anything else
+                // there is a new asset; the deleted row stays as it was.
+                let existing = match found {
+                    Some((file_id, size, mtime, asset_id, recorded, true)) => {
+                        let same = match (&rec.content_hash, &recorded) {
+                            (Some(new), Some(old)) => new == old,
+                            _ => size == Some(rec.size_bytes) && mtime == Some(rec.mtime),
+                        };
+                        if same {
+                            tx.execute(
+                                "UPDATE asset SET deleted_at = NULL, file_deleted_at = NULL,
+                                                  updated_at = ?2
+                                 WHERE id = ?1",
+                                params![asset_id, now],
+                            )
+                            .map_err(|e| CoreError::Catalog(format!("revive: {e}")))?;
+                            tx.execute(
+                                "UPDATE asset_file SET missing = 0 WHERE id = ?1",
+                                params![file_id],
+                            )
+                            .map_err(|e| CoreError::Catalog(format!("revive file: {e}")))?;
+                            if version >= 34 {
+                                failures::forget_failures(&tx, asset_id)?;
+                            }
+                            stats.revived += 1;
+                            Some((file_id, size, mtime, asset_id, recorded))
+                        } else {
+                            None
+                        }
+                    }
+                    Some((file_id, size, mtime, asset_id, recorded, false)) => {
+                        Some((file_id, size, mtime, asset_id, recorded))
+                    }
+                    None => None,
+                };
 
                 match existing {
                     None => {
@@ -858,19 +1368,41 @@ impl Catalog {
                             ],
                         )
                         .map_err(|e| CoreError::Catalog(format!("asset_file insert: {e}")))?;
+                        let file_id = tx.last_insert_rowid();
                         tx.execute(
                             "UPDATE asset SET primary_file_id = ?2, content_hash = ?3 WHERE id = ?1",
-                            params![asset_id, tx.last_insert_rowid(), rec.content_hash],
+                            params![asset_id, file_id, rec.content_hash],
                         )
                         .map_err(|e| CoreError::Catalog(format!("primary_file: {e}")))?;
+                        if version >= 41 {
+                            set_name_key(&tx, asset_id, file_id, &rec.rel_path)?;
+                        }
                         stats.inserted += 1;
                     }
-                    Some((_, Some(size), Some(mtime), _))
-                        if size == rec.size_bytes && mtime == rec.mtime =>
+                    // Unchanged: the `(size, mtime)` gate passes **and** nothing the crawl read
+                    // says otherwise. A record that carries a hash different from the row's is
+                    // a changed file even at the same size and mtime (§6.1: an in-place edit
+                    // takes the new hash).
+                    Some((_, Some(size), Some(mtime), asset_id, recorded))
+                        if size == rec.size_bytes
+                            && mtime == rec.mtime
+                            && (rec.content_hash.is_none()
+                                || recorded.is_none()
+                                || recorded == rec.content_hash) =>
                     {
+                        // A hash the crawl read for a row that never had one is filled in — the
+                        // row can be matched by content from now on — and nothing is re-queued:
+                        // the bytes are the ones already processed.
+                        if recorded.is_none() && rec.content_hash.is_some() {
+                            tx.execute(
+                                "UPDATE asset SET content_hash = ?2 WHERE id = ?1",
+                                params![asset_id, rec.content_hash],
+                            )
+                            .map_err(|e| CoreError::Catalog(format!("hash backfill: {e}")))?;
+                        }
                         stats.unchanged += 1;
                     }
-                    Some((file_id, _, _, asset_id)) => {
+                    Some((file_id, _, _, asset_id, _)) => {
                         tx.execute(
                             "UPDATE asset_file SET size_bytes = ?2, mtime = ?3
                              WHERE id = ?1",
@@ -888,6 +1420,11 @@ impl Catalog {
                             params![asset_id, now, rec.content_hash],
                         )
                         .map_err(|e| CoreError::Catalog(format!("asset touch: {e}")))?;
+                        // New bytes are a new question: what a stage could not do with the old
+                        // ones says nothing about these (ADR-0028).
+                        if version >= 34 {
+                            failures::forget_failures(&tx, asset_id)?;
+                        }
                         stats.updated += 1;
                     }
                 }
@@ -898,6 +1435,18 @@ impl Catalog {
             params![source_id, now],
         )
         .map_err(|e| CoreError::Catalog(format!("last_scanned_at: {e}")))?;
+        // A crawl was recorded, so the library was reachable: what could not be reached in it
+        // is tried again. (A file that is still gone is marked missing by the reconcile and
+        // leaves the queues that way.)
+        if version >= 34 {
+            tx.execute(
+                "DELETE FROM asset_stage_failure
+                  WHERE kind = 'unreachable'
+                    AND asset_id IN (SELECT id FROM asset WHERE source_id = ?1)",
+                params![source_id],
+            )
+            .map_err(|e| CoreError::Catalog(format!("crawl clears unreachable: {e}")))?;
+        }
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("record_crawl commit: {e}")))?;
         Ok(stats)
@@ -934,22 +1483,13 @@ impl Catalog {
 
         // A pack extracted *without ever being analyzed* carries its assets as workspace_rel rows
         // (via record_crawl) that don't link a package_entry — the per-locator idempotency probe
-        // below can't see them and would mint in-pack duplicates. Skip minting once such a row
-        // exists. (When a pack is analyzed *then* extracted, `materialize_in_pack_assets` fills
-        // workspace_rel on the minted rows in place — no parallel set, so this guard never trips on
-        // that ordering.)
-        let extracted: bool = self
-            .conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM asset a JOIN asset_file af ON af.asset_id = a.id
-                    WHERE a.package_id = ?1 AND af.workspace_rel IS NOT NULL)",
-                params![package_id],
-                |r| r.get(0),
-            )
-            .map_err(|e| CoreError::Catalog(format!("mint extracted probe: {e}")))?;
-        if extracted {
-            return Ok(stats);
-        }
+        // below can't see them and would mint in-pack duplicates. So an entry is skipped where
+        // such an unlinked extracted row already stands for it (its pathname, or its GUID).
+        // **Per entry, not per pack:** a guard on "any extracted row in the pack" also tripped on
+        // the rows a *selective* extraction materializes in place (`materialize_in_pack_assets`),
+        // and from then on nothing new in the pack was ever minted — not a second selected
+        // entry, not a full extraction (which then stamped the pack unpacked over no rows), not a
+        // Sync's new entries.
 
         // The persisted locators to mint from (id + guid + pathname + size), read before the
         // write borrow so the transaction can hold the only mutable borrow of the connection.
@@ -998,6 +1538,14 @@ impl Catalog {
                 let mut seen = tx
                     .prepare("SELECT 1 FROM asset_file WHERE package_entry_id = ?1")
                     .map_err(|e| CoreError::Catalog(format!("mint probe prep: {e}")))?;
+                let mut unlinked = tx
+                    .prepare(
+                        "SELECT 1 FROM asset a JOIN asset_file af ON af.asset_id = a.id
+                          WHERE a.package_id = ?1 AND af.package_entry_id IS NULL
+                            AND af.workspace_rel IS NOT NULL
+                            AND (af.rel_path = ?2 OR a.unity_guid = ?3)",
+                    )
+                    .map_err(|e| CoreError::Catalog(format!("mint unlinked prep: {e}")))?;
 
                 for (entry_id, guid, pathname, size_bytes) in batch {
                     let Some(class) = classified.get(guid) else {
@@ -1012,6 +1560,9 @@ impl Catalog {
                     if seen
                         .exists(params![entry_id])
                         .map_err(|e| CoreError::Catalog(format!("mint probe: {e}")))?
+                        || unlinked
+                            .exists(params![package_id, pathname, guid])
+                            .map_err(|e| CoreError::Catalog(format!("mint unlinked probe: {e}")))?
                     {
                         stats.unchanged += 1;
                         continue;
@@ -1046,11 +1597,13 @@ impl Catalog {
                         params![asset_id, rel_path, ext, size_bytes, entry_id],
                     )
                     .map_err(|e| CoreError::Catalog(format!("in-pack asset_file insert: {e}")))?;
+                    let file_id = tx.last_insert_rowid();
                     tx.execute(
                         "UPDATE asset SET primary_file_id = ?2 WHERE id = ?1",
-                        params![asset_id, tx.last_insert_rowid()],
+                        params![asset_id, file_id],
                     )
                     .map_err(|e| CoreError::Catalog(format!("in-pack primary_file: {e}")))?;
+                    set_name_key(&tx, asset_id, file_id, &rel_path)?;
                     stats.inserted += 1;
                 }
             }
@@ -1083,11 +1636,7 @@ impl Catalog {
                 .map_err(|e| CoreError::Catalog(format!("materialize begin: {e}")))?;
             {
                 let mut stmt = tx
-                    .prepare(
-                        "UPDATE asset_file SET workspace_rel = ?3
-                         WHERE package_entry_id = (SELECT id FROM package_entry
-                             WHERE package_id = ?1 AND pathname = ?2)",
-                    )
+                    .prepare(MATERIALIZE_SQL)
                     .map_err(|e| CoreError::Catalog(format!("materialize prep: {e}")))?;
                 for (pathname, workspace_rel) in batch {
                     let changed = stmt
@@ -1113,6 +1662,17 @@ impl Catalog {
                 params![package_id],
             )
             .map_err(|e| CoreError::Catalog(format!("materialize re-queue deps: {e}")))?;
+        // And what a stage could not do with a payload inside the archive (too large to pull,
+        // no path to key a preview on) it may be able to do with the file.
+        self.conn
+            .execute(
+                "DELETE FROM asset_stage_failure
+                  WHERE asset_id IN (SELECT a.id FROM asset a
+                                       JOIN asset_file af ON af.id = a.primary_file_id
+                                      WHERE a.package_id = ?1 AND af.workspace_rel IS NOT NULL)",
+                params![package_id],
+            )
+            .map_err(|e| CoreError::Catalog(format!("materialize clears failures: {e}")))?;
         Ok(matched)
     }
 
@@ -1170,7 +1730,7 @@ impl Catalog {
                 "SELECT af.rel_path, a.id, a.status, a.deleted_at IS NOT NULL, a.rating,
                         a.tri_count, a.width_px, a.height_px, a.duration_ms, a.content_hash
                  FROM asset a JOIN asset_file af ON af.id = a.primary_file_id
-                 WHERE a.source_id = ?1",
+                 WHERE a.source_id = ?1 AND a.file_deleted_at IS NULL",
             )
             .map_err(|e| CoreError::Catalog(format!("assets prep: {e}")))?;
         let rows = stmt
@@ -1205,7 +1765,8 @@ impl Catalog {
                  FROM asset a
                  JOIN asset_file af ON af.id = a.primary_file_id
                  JOIN media_type mt ON mt.id = a.media_type_id
-                 WHERE a.source_id = ?1 AND af.missing = 0 AND a.package_id IS NULL",
+                 WHERE a.source_id = ?1 AND af.missing = 0 AND a.package_id IS NULL
+                   AND a.file_deleted_at IS NULL",
             )
             .map_err(|e| CoreError::Catalog(format!("hydrate prep: {e}")))?;
         let rows = stmt
@@ -1283,89 +1844,6 @@ impl Catalog {
         Ok((gone, back))
     }
 
-    /// Move/rename detection (DATA-MODEL §6): a file whose **path vanished** from a crawl while
-    /// its **content hash reappeared at another path** is the same file moved — update `rel_path`
-    /// in place, preserving `asset_id`, tags, embeddings, mappings and the hash. Trashed assets
-    /// are exempt (trash is a user decision; a moved file must not resurrect it). Returns the
-    /// new rel_paths that were consumed, so the caller can drop them from `record_crawl` and
-    /// avoid a duplicate insert.
-    ///
-    /// Call this **before** `record_crawl` on a full-source crawl. Missing rows (`af.missing=1`)
-    /// are included: a file that reappears at a new path is a move back, not a duplicate.
-    pub fn reconcile_moves(
-        &mut self,
-        source_id: i64,
-        records: &[CrawlRecord],
-    ) -> Result<Vec<String>> {
-        let present: std::collections::HashSet<String> =
-            records.iter().map(|r| r.rel_path.clone()).collect();
-        // New-path records with a hash are the move candidates: same bytes, new location.
-        let hash_to_rel: std::collections::HashMap<&str, &CrawlRecord> = records
-            .iter()
-            .filter_map(|r| r.content_hash.as_deref().map(|h| (h, r)))
-            .collect();
-        if hash_to_rel.is_empty() {
-            return Ok(Vec::new());
-        }
-        // Vanished files: in the catalog, not in this crawl, with a known hash.
-        let vanished: Vec<(i64, String, String, i64)> = {
-            let mut stmt = self
-                .conn
-                .prepare(
-                    "SELECT af.id, af.rel_path, a.content_hash, a.id
-                     FROM asset_file af JOIN asset a ON a.id = af.asset_id
-                     WHERE a.source_id = ?1 AND a.package_id IS NULL
-                       AND a.status != 'trashed'
-                       AND a.content_hash IS NOT NULL",
-                )
-                .map_err(|e| CoreError::Catalog(format!("moves prep: {e}")))?;
-            let mapped = stmt
-                .query_map(params![source_id], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-                })
-                .map_err(|e| CoreError::Catalog(format!("moves query: {e}")))?;
-            mapped
-                .collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(|e| CoreError::Catalog(format!("moves row: {e}")))?
-        };
-
-        let tx = self
-            .conn
-            .transaction()
-            .map_err(|e| CoreError::Catalog(format!("moves begin: {e}")))?;
-        let mut moved = Vec::new();
-        for (file_id, rel_path, hash, asset_id) in vanished {
-            if present.contains(&rel_path) {
-                continue; // still on disk at the same path — not a move
-            }
-            let Some(rec) = hash_to_rel.get(hash.as_str()) else {
-                continue; // vanished with no hash match — the caller's reconcile_missing flags it
-            };
-            tx.execute(
-                "UPDATE asset_file SET rel_path = ?2, ext = ?3, size_bytes = ?4,
-                                       mtime = ?5, missing = 0
-                 WHERE id = ?1",
-                params![
-                    file_id,
-                    rec.rel_path,
-                    rec.rel_path.rsplit('.').next().map(str::to_lowercase),
-                    rec.size_bytes,
-                    rec.mtime,
-                ],
-            )
-            .map_err(|e| CoreError::Catalog(format!("moves file update: {e}")))?;
-            tx.execute(
-                "UPDATE asset SET name = ?2, updated_at = ?3 WHERE id = ?1",
-                params![asset_id, rec.name, unix_now()],
-            )
-            .map_err(|e| CoreError::Catalog(format!("moves asset update: {e}")))?;
-            moved.push(rec.rel_path.clone());
-        }
-        tx.commit()
-            .map_err(|e| CoreError::Catalog(format!("moves commit: {e}")))?;
-        Ok(moved)
-    }
-
     /// Set (or clear, with None) the 1–5 star rating on assets (DATA-MODEL §12).
     pub fn set_rating(&self, asset_ids: &[i64], rating: Option<u8>) -> Result<usize> {
         if asset_ids.is_empty() {
@@ -1436,7 +1914,14 @@ impl Catalog {
                 unix_now()
             )
         } else {
-            format!("UPDATE asset SET deleted_at = NULL WHERE id IN ({id_list})")
+            // Only rows that are in the Trash: the count is what callers report and what undo
+            // logs, and a row that was never trashed did not change.
+            // A row whose file the person deleted is not in the Trash: only a scan that finds
+            // its content again brings it back (ADR-0027).
+            format!(
+                "UPDATE asset SET deleted_at = NULL WHERE id IN ({id_list}) AND deleted_at IS NOT NULL
+                   AND file_deleted_at IS NULL"
+            )
         };
         self.conn
             .execute(&sql, [])
@@ -1497,11 +1982,18 @@ impl Catalog {
     /// embeddings alone reported a library as identified that no one could describe — which is
     /// exactly how this was noticed.
     ///
-    /// ponytail: an undecodable file stores a *zero* vector to guarantee drain progress,
-    /// and that still reads as `identified` here. Filter those out when a zero vector
-    /// starts costing something (a wrong search hit, a wrong count).
+    /// An asset a stage failed on is never promoted on the strength of that stage: the embed
+    /// stages record a failure and leave `embedding_dirty` raised (ADR-0028) — they used to store
+    /// a zero vector, which read as `identified` here.
     pub fn promote_statuses(&self) -> Result<Vec<i64>> {
+        self.promote_statuses_within(&AppraiseScope::All)
+    }
+
+    /// [`Self::promote_statuses`] over the assets in `scope` only: a pass asked about three
+    /// assets reconciles — and reports as promoted — those three.
+    pub fn promote_statuses_within(&self, scope: &AppraiseScope) -> Result<Vec<i64>> {
         let now = unix_now();
+        let scope = scope.clause("asset");
         let mut changed = 0usize;
         for sql in [
             // Demote first: a stale embedding means the asset is no longer identified.
@@ -1517,7 +2009,7 @@ impl Catalog {
         ] {
             changed += self
                 .conn
-                .execute(sql, params![now])
+                .execute(&format!("{sql} {scope}"), params![now])
                 .map_err(|e| CoreError::Catalog(format!("promote_statuses: {e}")))?;
         }
         // Capture the promotion candidates first so the pass can hand the appraised set to the
@@ -1525,13 +2017,14 @@ impl Catalog {
         let promoted: Vec<i64> = {
             let mut stmt = self
                 .conn
-                .prepare(
+                .prepare(&format!(
                     "SELECT id FROM asset
                      WHERE deleted_at IS NULL AND status IN ('discovered', 'indexed')
                        AND embedding_dirty = 0
                        AND EXISTS (SELECT 1 FROM asset_embedding e WHERE e.asset_id = asset.id)
-                       AND EXISTS (SELECT 1 FROM asset_tag t WHERE t.asset_id = asset.id)",
-                )
+                       AND EXISTS (SELECT 1 FROM asset_tag t WHERE t.asset_id = asset.id)
+                     {scope}"
+                ))
                 .map_err(|e| CoreError::Catalog(format!("promote candidates: {e}")))?;
             let ids = stmt
                 .query_map([], |r| r.get(0))
@@ -1542,11 +2035,14 @@ impl Catalog {
         changed += self
             .conn
             .execute(
-                "UPDATE asset SET status = 'identified', updated_at = ?1
-                 WHERE deleted_at IS NULL AND status IN ('discovered', 'indexed')
-                   AND embedding_dirty = 0
-                   AND EXISTS (SELECT 1 FROM asset_embedding e WHERE e.asset_id = asset.id)
-                   AND EXISTS (SELECT 1 FROM asset_tag t WHERE t.asset_id = asset.id)",
+                &format!(
+                    "UPDATE asset SET status = 'identified', updated_at = ?1
+                     WHERE deleted_at IS NULL AND status IN ('discovered', 'indexed')
+                       AND embedding_dirty = 0
+                       AND EXISTS (SELECT 1 FROM asset_embedding e WHERE e.asset_id = asset.id)
+                       AND EXISTS (SELECT 1 FROM asset_tag t WHERE t.asset_id = asset.id)
+                     {scope}"
+                ),
                 params![now],
             )
             .map_err(|e| CoreError::Catalog(format!("promote_statuses: {e}")))?;
@@ -1673,16 +2169,60 @@ fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
+/// A catalog written by a newer build is not this build's to open: its queries were written for
+/// a shape this one has never seen, and migrating "down" is not a thing.
+fn refuse_newer(found: u32) -> Result<()> {
+    if found > SCHEMA_VERSION {
+        return Err(CoreError::SchemaTooNew {
+            found,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    Ok(())
+}
+
+/// Keep `asset_id`'s stored name key (M41) in step with its primary file's path: called by every
+/// writer that gives file `file_id` the path `rel_path`. A file that is not the asset's primary
+/// changes nothing — the key is the primary file's.
+pub(crate) fn set_name_key(
+    conn: &Connection,
+    asset_id: i64,
+    file_id: i64,
+    rel_path: &str,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE asset SET name_key = ?3 WHERE id = ?1 AND primary_file_id = ?2",
+        params![asset_id, file_id, name_key(rel_path)],
+    )
+    .map_err(|e| CoreError::Catalog(format!("name key of {asset_id}: {e}")))?;
+    Ok(())
+}
+
 fn configure_connection(conn: &Connection) -> Result<()> {
+    const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+    let pragma_err = |e: rusqlite::Error| CoreError::Catalog(format!("configure pragmas: {e}"));
+    // Writers queue instead of erroring; chunked pack writes keep the wait short.
+    conn.busy_timeout(BUSY_TIMEOUT).map_err(pragma_err)?;
+    // Switching a new file to WAL needs an exclusive lock, and SQLite answers BUSY at once there
+    // instead of waiting in the busy handler — so two connections opening one new file at the same
+    // moment (two processes starting together) would fail one of them. Wait the same budget here.
+    let deadline = std::time::Instant::now() + BUSY_TIMEOUT;
+    loop {
+        match conn.execute_batch("PRAGMA journal_mode=WAL;") {
+            Ok(()) => break,
+            Err(e) if crate::error::is_busy(&e) && std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(e) => return Err(pragma_err(e)),
+        }
+    }
     conn.execute_batch(
-        "PRAGMA journal_mode=WAL;
-         PRAGMA synchronous=NORMAL;
+        "PRAGMA synchronous=NORMAL;
          PRAGMA foreign_keys=ON;
          PRAGMA cache_size=-32768;  -- 32 MiB page cache
-         PRAGMA temp_store=MEMORY;
-         PRAGMA busy_timeout=15000;  -- writers queue instead of erroring; chunked pack writes keep the wait short",
+         PRAGMA temp_store=MEMORY;",
     )
-    .map_err(|e| CoreError::Catalog(format!("configure pragmas: {e}")))?;
+    .map_err(pragma_err)?;
     Ok(())
 }
 
@@ -2074,6 +2614,8 @@ pub struct RelatedAsset {
     /// across packs is exactly what ENGINE-API §5.5 flags, because Unity reassigns GUIDs per
     /// import and the reference will not survive the trip.
     pub same_pack: Option<bool>,
+    /// Where the edge was read from (`unity_meta`, `unity_prefab`, `fbx_binding`, …).
+    pub source: String,
 }
 
 /// M10 — dependency-graph queue (§10). `deps_dirty` is the third drain flag, next to
@@ -2156,7 +2698,7 @@ CREATE INDEX IF NOT EXISTS idx_oplog_created ON op_log(created_at);
 
 const MIGRATION_17_OP_LOG_REDO: &str = "
 ALTER TABLE op_log ADD COLUMN forward_json TEXT;  -- the redo payload; NULL = payload_json IS the forward too
-ALTER TABLE op_log ADD COLUMN undone_at INTEGER;  -- set on undo; redo applies the forward then deletes the row
+ALTER TABLE op_log ADD COLUMN undone_at INTEGER;  -- set on undo; redo applies the forward and clears it again
 CREATE INDEX IF NOT EXISTS idx_oplog_undone ON op_log(undone_at);
 ";
 
@@ -2299,6 +2841,294 @@ const MIGRATION_14_IN_PACK_ASSETS: &str = "
 ALTER TABLE asset_file ADD COLUMN package_entry_id INTEGER REFERENCES package_entry(id);
 CREATE INDEX IF NOT EXISTS idx_file_pkgentry
   ON asset_file(package_entry_id) WHERE package_entry_id IS NOT NULL;
+";
+
+/// M38 — an `exact_tag` rule names the tag as the catalog stores it (v2 P7 API gaps 3;
+/// DATA-MODEL §4, ENGINE-API §2 `add_rule`).
+///
+/// `apply_mapping` compares an `exact_tag` pattern with `tag.norm_name`, which carries its
+/// namespace (`free:rock`, [`normalize_tag`]); the Mapping tab used to write the bare value
+/// (`rock`), and such a rule never matched anything. Every `exact_tag` pattern is rewritten to
+/// the form [`Catalog::add_rule`] now stores — [`exact_tag_pattern_in`], the same function, so the
+/// migration and a rule written today cannot disagree: a namespaced pattern has both halves
+/// normalised (`Material:Metal_Plate` → `material:metal plate`), and a bare one gets the
+/// namespace of the tag stored under its value — the most used when several namespaces carry it,
+/// then by name — or `free` when none does. A pattern that normalises to nothing is left as it
+/// was. Only `mapping_rule.pattern` changes; no assignment is touched (the next Apply uses the new
+/// form).
+///
+/// The step is Rust ([`m38_exact_tag_namespaces`], in [`DATA_STEPS`]), run inside the step's
+/// transaction after the backup. It was SQL until review-fixes-1, and that SQL lowered ASCII
+/// only, kept tabs and newlines, and skipped namespaced patterns; it had only ever run on test
+/// catalogs, so the step was corrected in place rather than followed by another.
+const MIGRATION_38_EXACT_TAG_NAMESPACES: &str = "";
+
+/// M38's data step: every `exact_tag` pattern as [`exact_tag_pattern_in`] writes it.
+fn m38_exact_tag_namespaces(conn: &Connection) -> Result<()> {
+    let rules: Vec<(i64, String)> = {
+        let mut stmt = conn
+            .prepare("SELECT id, pattern FROM mapping_rule WHERE match_type = 'exact_tag'")
+            .map_err(|e| CoreError::Catalog(format!("M38 rules: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| CoreError::Catalog(format!("M38 rules: {e}")))?;
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(|e| CoreError::Catalog(format!("M38 rules: {e}")))?
+    };
+    for (id, pattern) in rules {
+        let stored = match exact_tag_pattern_in(conn, &pattern) {
+            Ok(stored) => stored,
+            // Names no tag once normalised: left as it was, as before.
+            Err(CoreError::Invalid(_)) => continue,
+            Err(e) => return Err(e),
+        };
+        if stored != pattern {
+            conn.execute(
+                "UPDATE mapping_rule SET pattern = ?1 WHERE id = ?2",
+                params![stored, id],
+            )
+            .map_err(|e| CoreError::Catalog(format!("M38 rule {id}: {e}")))?;
+        }
+    }
+    Ok(())
+}
+
+/// [`Catalog::exact_tag_pattern`] on any connection — the one definition `add_rule` and M38 share.
+fn exact_tag_pattern_in(conn: &Connection, pattern: &str) -> Result<String> {
+    let refuse = || CoreError::Invalid(format!("the exact_tag pattern {pattern:?} names no tag"));
+    if let Some((ns, value)) = pattern.split_once(':') {
+        if ns.trim().is_empty() {
+            return Err(refuse());
+        }
+        return normalize_tag(ns, value)
+            .map(|(norm, _)| norm)
+            .ok_or_else(refuse);
+    }
+    let (free, _) = normalize_tag("free", pattern).ok_or_else(refuse)?;
+    let value = &free["free:".len()..];
+    let ns: Option<String> = conn
+        .query_row(
+            "SELECT substr(t.norm_name, 1, instr(t.norm_name, ':') - 1) FROM tag t
+              WHERE substr(t.norm_name, instr(t.norm_name, ':') + 1) = ?1
+              ORDER BY (SELECT COUNT(*) FROM asset_tag at WHERE at.tag_id = t.id) DESC,
+                       t.norm_name ASC
+              LIMIT 1",
+            params![value],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| CoreError::Catalog(format!("exact_tag namespace: {e}")))?;
+    Ok(match ns {
+        Some(ns) if !ns.is_empty() => format!("{ns}:{value}"),
+        _ => free,
+    })
+}
+
+/// M37 — "nothing to draw" is not a failure (v2 P8; DATA-MODEL §8.1).
+///
+/// A model with no geometry — an animation clip, an empty file — was recorded as a `failed`
+/// preview and visual-embed stage, and so counted, marked and offered for retry as though
+/// something were broken. It gets a kind of its own, `nothing_to_draw`, which the counts leave
+/// out. SQLite cannot widen a `CHECK`, so the table is rebuilt (same columns, same key, same
+/// index). The data step moves the drawing stages' rows for that reason — both spellings: an
+/// FBX with no mesh failed to *load* ("no triangle meshes in file", recorded `unreadable`), and
+/// one that loaded and drew nothing was `failed` — and drops the metrics stage's row for the
+/// same load error: a model with no triangles is a measurement, and is measured again.
+const MIGRATION_37_NOTHING_TO_DRAW: &str = "
+CREATE TABLE asset_stage_failure_m37 (
+    asset_id  INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    stage     TEXT NOT NULL CHECK (stage IN ('metrics', 'dependencies', 'preview', 'audio_embed',
+                                             'audio_tags', 'visual_embed', 'tags')),
+    kind      TEXT NOT NULL CHECK (kind IN ('unreachable', 'unreadable', 'failed',
+                                            'nothing_to_draw')),
+    reason    TEXT NOT NULL,
+    attempts  INTEGER NOT NULL DEFAULT 1,
+    failed_at INTEGER NOT NULL,
+    PRIMARY KEY (asset_id, stage)
+) WITHOUT ROWID;
+INSERT INTO asset_stage_failure_m37 (asset_id, stage, kind, reason, attempts, failed_at)
+SELECT asset_id, stage,
+       CASE WHEN stage IN ('preview', 'visual_embed')
+                 AND reason IN ('the model has no geometry to draw',
+                                'the model could not be loaded: no triangle meshes in file')
+            THEN 'nothing_to_draw' ELSE kind END,
+       CASE WHEN stage IN ('preview', 'visual_embed')
+                 AND reason = 'the model could not be loaded: no triangle meshes in file'
+            THEN 'the model has no geometry to draw' ELSE reason END,
+       attempts, failed_at
+  FROM asset_stage_failure
+ -- A model with no mesh is measured (no triangles), not unreadable: the row goes, its
+ -- metrics flag is still raised, and the next pass measures it.
+ WHERE NOT (stage = 'metrics'
+            AND reason = 'the model could not be loaded: no triangle meshes in file');
+DROP TABLE asset_stage_failure;
+ALTER TABLE asset_stage_failure_m37 RENAME TO asset_stage_failure;
+CREATE INDEX idx_stage_failure_stage ON asset_stage_failure(stage, asset_id);
+";
+
+/// M36 — duplicate groups the person kept (v2 P8 Task 8, *Keep both*; DATA-MODEL §5).
+///
+/// A dismissal is the group's **member set** — its asset ids, sorted, comma-joined — and its
+/// kind. A group is recomputed on every read, so the set is what "the group the person looked
+/// at" means: a copy joining it, or a member leaving, is another set, and is shown again. A new
+/// table; no row changes.
+const MIGRATION_36_DUPLICATE_DISMISSALS: &str = "
+CREATE TABLE duplicate_dismissal (
+    kind         TEXT NOT NULL CHECK (kind IN ('exact', 'near')),
+    member_key   TEXT NOT NULL,
+    dismissed_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, member_key)
+) WITHOUT ROWID;
+";
+
+/// M41 — the Library's name key, stored (v2 P8 read model, step 8; DATA-MODEL §2).
+///
+/// `asset.name_key` is the name a Library row is ordered and searched by — its primary file's
+/// stem, lowercased by Unicode's rules ([`name_key`]). SQLite's `lower()` folds ASCII only, so the
+/// key is computed in Rust and written by every writer of a primary file's path (`record_crawl`,
+/// `mint_in_pack_assets`, and `moves.rs`'s repoint and supersede). With it a Library page in name
+/// order is read off `idx_asset_name_key` and costs its own size. `NULL` is "not keyed yet": a
+/// column and an index only, so opening a large catalog does not wait on a pass over it — the
+/// idle lane backfills a slice at a time ([`Catalog::backfill_name_keys`]), and the reads take
+/// the Rust path until no library row is left without a key ([`Catalog::name_keys_complete`],
+/// which the same index answers).
+const MIGRATION_41_NAME_KEY: &str = "
+ALTER TABLE asset ADD COLUMN name_key TEXT;
+CREATE INDEX idx_asset_name_key ON asset(name_key);
+";
+
+/// M42 — an agent's tag review decisions, kept (v2 MCP analysis port; DATA-MODEL §4, ENGINE-API
+/// §8.5).
+///
+/// One row per decision of a `review_tags` review that committed: the association it named
+/// (`namespace`, `value`, `source` — the reviewed producer, never the reviewer), `accept` or
+/// `reject` and why, who reviewed (`ai:<configured producer>`), and the asset's annotation
+/// revision **after** the review (`reviewed_revision`) — so `get_asset` can say whether a decision
+/// still describes the asset's assignments. `op_id` is the review's `tag_batch` history row: a
+/// review undone is not read back (and is again once redone); it is not a foreign key, because the
+/// history's tail is pruned and the decision outlives it. A removed asset's decisions go with its
+/// row. A new table; no row changes. A rejection is not a suppression rule: nothing reads this
+/// table to stop identification proposing the term again.
+const MIGRATION_42_TAG_REVIEWS: &str = "
+CREATE TABLE IF NOT EXISTS tag_review (
+    id                INTEGER PRIMARY KEY,
+    op_id             INTEGER NOT NULL,
+    asset_id          INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    namespace         TEXT    NOT NULL,
+    value             TEXT    NOT NULL,
+    source            TEXT    NOT NULL,
+    action            TEXT    NOT NULL CHECK (action IN ('accept', 'reject')),
+    reason            TEXT    NOT NULL,
+    reviewer          TEXT    NOT NULL,
+    reviewed_revision TEXT    NOT NULL,
+    created_at        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tag_review_asset ON tag_review(asset_id, id);
+";
+
+/// M40 — a pack entry's import colour space (v2 P7 pack previews; DATA-MODEL §7, §14).
+///
+/// `package_entry.color_space` is what the entry's own `asset.meta` in the archive says
+/// (`srgb` | `linear`, checked; `NULL` unknown or not a picture), kept when the manifest is read —
+/// the read already holds each `.meta`, bounded. `package.entry_meta_version` says which build's
+/// reading of those `.meta`s the pack's entries carry: `0` for every pack recorded before this,
+/// which the idle lane re-reads, one archive at a time ([`ENTRY_META_VERSION`]). Columns only: no
+/// row changes, so opening a large catalog does not wait on a pass over its archives.
+const MIGRATION_40_ENTRY_COLOR_SPACE: &str = "
+ALTER TABLE package_entry ADD COLUMN color_space TEXT CHECK (color_space IN ('srgb', 'linear'));
+ALTER TABLE package ADD COLUMN entry_meta_version INTEGER NOT NULL DEFAULT 0;
+";
+
+/// The reading of a pack's `asset.meta`s this build records with its entries
+/// (`package.entry_meta_version`). `1`: each picture entry's import colour space (M40). A pack
+/// behind it is read again by the idle lane ([`Catalog::packages_behind_entry_meta`]).
+pub const ENTRY_META_VERSION: i64 = 1;
+
+/// M39 — two more measured facets (v2 P8; DATA-MODEL §14): a model's bones and a picture's
+/// colour space.
+///
+/// Columns only, like M35: no row changes, so opening a large catalog does not wait on a pass over
+/// it. Every row measured before keeps its `metrics_version` (`0` or `1`), which is now behind
+/// [`METRICS_VERSION`]; the idle lane's re-measure queue reads the models and pictures among them
+/// again, a batch at a time, after the metrics queue is empty — sounds have nothing new to measure
+/// and are not listed. `color_space` is `srgb` | `linear`, checked; `NULL` is unknown.
+const MIGRATION_39_BONES_AND_COLOR_SPACE: &str = "
+ALTER TABLE asset ADD COLUMN bone_count  INTEGER;
+ALTER TABLE asset ADD COLUMN color_space TEXT CHECK (color_space IN ('srgb', 'linear'));
+";
+
+/// M35 — four more measured facets (v2 P8 Task 6; DATA-MODEL §14).
+///
+/// Typed columns, so they can be filtered and sorted in SQL. `metrics_version` says which set of
+/// facets an asset was measured for: every existing row keeps `0` — measured before these
+/// existed — and is measured again **lazily, by the idle lane**, not here: this step adds columns
+/// and changes no row, so opening a large catalog does not wait on a re-measure of it.
+const MIGRATION_35_MORE_FACETS: &str = "
+ALTER TABLE asset ADD COLUMN material_count  INTEGER;
+ALTER TABLE asset ADD COLUMN sample_rate_hz  INTEGER;
+ALTER TABLE asset ADD COLUMN channels        INTEGER;
+ALTER TABLE asset ADD COLUMN pixel_format    TEXT;
+ALTER TABLE asset ADD COLUMN metrics_version INTEGER NOT NULL DEFAULT 0;
+";
+
+/// M34 — per-stage failure state (v2 P8, review R8/B6/B9; DATA-MODEL §8.1, ADR-0028).
+///
+/// `asset_stage_failure` is where a stage that could not do its work for an asset says so. Until
+/// it existed a stage had one way to stop being handed the same row: clear the row's queue flag —
+/// which records unread work as done.
+///
+/// The data step undoes the most visible trace of that: an embedding stage that could not read a
+/// file stored a **zero vector** and cleared `embedding_dirty`. A zero vector scores `0.0`
+/// against every query, which outranks a real match that scores below zero (review B9), and it
+/// made the asset promotable to `identified` on the strength of nothing. Those rows are deleted
+/// and their assets re-queued; the stage reads them again and this time records why it cannot.
+/// (`zeroblob(length(x))` is a blob of the same length, all zero bytes — and every f32 of a zero
+/// vector is four zero bytes.)
+const MIGRATION_34_STAGE_FAILURES: &str = "
+CREATE TABLE asset_stage_failure (
+    asset_id  INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    stage     TEXT NOT NULL CHECK (stage IN ('metrics', 'dependencies', 'preview', 'audio_embed',
+                                             'audio_tags', 'visual_embed', 'tags')),
+    kind      TEXT NOT NULL CHECK (kind IN ('unreachable', 'unreadable', 'failed')),
+    reason    TEXT NOT NULL,
+    attempts  INTEGER NOT NULL DEFAULT 1,
+    failed_at INTEGER NOT NULL,
+    PRIMARY KEY (asset_id, stage)
+) WITHOUT ROWID;
+CREATE INDEX idx_stage_failure_stage ON asset_stage_failure(stage, asset_id);
+
+UPDATE asset SET embedding_dirty = 1
+ WHERE id IN (SELECT asset_id FROM asset_embedding
+               WHERE length(embedding) > 0 AND embedding = zeroblob(length(embedding)));
+DELETE FROM asset_embedding
+ WHERE length(embedding) > 0 AND embedding = zeroblob(length(embedding));
+";
+
+/// M33 — the Library's operations (v2 plan P3 Task 3.6).
+///
+/// - What the person sets per project (UI-SPEC §16.1–§16.2): the project's colour (its dot in the
+///   switcher and the staging tray) and the destination subfolder under `Assets/` its imports land
+///   in. Both NULL until set: NULL colour is "the UI picks one", NULL subfolder the import default.
+/// - `asset.file_deleted_at` (ADR-0027):
+///   the person deleted the asset's file (to the recycle bin). The row is kept — out of the
+///   library (`deleted_at` is set too) and **not** in the Trash — and a scan that finds the same
+///   content at its path brings it back live ([`Catalog::record_crawl`]).
+const MIGRATION_33_PROJECT_PREFS: &str = "
+ALTER TABLE project ADD COLUMN color TEXT;
+ALTER TABLE project ADD COLUMN dest_subfolder TEXT;
+ALTER TABLE asset ADD COLUMN file_deleted_at INTEGER;
+";
+
+/// M32 — the two per-file lookups become index searches (v2 plan Task 1.4, review P1).
+///
+/// `record_crawl` looks every crawled path up in its source (`CRAWL_LOOKUP_SQL`). With no index
+/// led by `rel_path`, SQLite walked the source's assets by `idx_asset_source` and probed each one,
+/// so persisting a crawl was quadratic: 2,000 lookups over a 20k-asset replica took 4.5 s.
+/// `materialize_in_pack_assets` finds each extracted file's entry by `(package_id, pathname)`
+/// (`MATERIALIZE_SQL`) and walked the whole pack's manifest per file. Indexes only — no row changes.
+const MIGRATION_32_LOOKUP_INDEXES: &str = "
+CREATE INDEX IF NOT EXISTS idx_file_rel_path ON asset_file(rel_path);
+CREATE INDEX IF NOT EXISTS idx_pkgentry_path ON package_entry(package_id, pathname);
 ";
 
 /// M31 — the catalog's own identity (v1 plan S11, ENGINE-API §8.4).
@@ -2595,6 +3425,10 @@ pub struct ProjectRow {
     pub pipeline: Option<String>,
     pub is_active: bool,
     pub last_seen_at: Option<i64>,
+    /// The person's colour for it (M33); `None` until set.
+    pub color: Option<String>,
+    /// Where under `Assets/` its imports land (M33); `None` is the import default.
+    pub dest_subfolder: Option<String>,
 }
 
 /// One asset to record as imported into a project (the durable outcome of the ENGINE-API §5 flow).
@@ -2646,15 +3480,165 @@ pub struct PipelineAdvisory {
 
 /// One payload's location inside a `.unitypackage` (DATA-MODEL §13 M6; INGESTION §2
 /// surgical extraction).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PackageEntryRecord {
     pub guid: String,
     pub pathname: Option<String>,
     pub tar_offset: Option<i64>,
     pub size_bytes: Option<i64>,
+    /// The import colour space its `asset.meta` in the archive states for a picture — `srgb` |
+    /// `linear`; `None` unknown, or not a picture (M40, DATA-MODEL §14).
+    pub color_space: Option<String>,
+}
+
+/// One recorded entry of a pack, with the catalog's live asset for it — the in-screen pack
+/// browser's row (UI-SPEC §0.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageEntryRow {
+    pub guid: String,
+    pub pathname: Option<String>,
+    pub size_bytes: Option<i64>,
+    /// The live asset minted for it, or carrying its GUID; `None` for an entry Lodestash does
+    /// not classify (a `.cs`, a `package.json`).
+    pub asset_id: Option<i64>,
+    /// That asset has a file in the workspace.
+    pub extracted: bool,
+    /// That asset's `media_type.code`; `None` with no asset.
+    pub media_type: Option<String>,
+    /// That asset's recorded pixel size and length, once appraisal measured them.
+    pub width_px: Option<i64>,
+    pub height_px: Option<i64>,
+    pub duration_ms: Option<i64>,
+    /// Its import colour space: its own `asset.meta`'s, else its asset's (M40).
+    pub color_space: Option<String>,
+}
+
+/// `package_entry` rows of pack `?1` at or under folder `?2` (`?3` is its `LIKE` prefix): the
+/// filter [`entry_folder_filter`] binds.
+const ENTRY_FOLDER_WHERE: &str = "pe.package_id = ?1
+      AND (?2 IS NULL OR pe.pathname = ?2 OR pe.pathname LIKE ?3 ESCAPE '\\')";
+
+/// A folder filter as [`ENTRY_FOLDER_WHERE`] binds it: the folder (trimmed, no trailing `/`;
+/// `None` for all) and its escaped `LIKE` prefix.
+fn entry_folder_filter(folder: Option<&str>) -> (Option<String>, Option<String>) {
+    let folder = folder
+        .map(|f| f.trim().trim_end_matches('/').to_string())
+        .filter(|f| !f.is_empty());
+    let under = folder.as_ref().map(|f| {
+        format!(
+            "{}/%",
+            f.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        )
+    });
+    (folder, under)
 }
 
 impl Catalog {
+    /// A pack's recorded entries at or under `folder` (an `Assets/…` pathname prefix; `None`:
+    /// all), in pathname order — `offset` skipped, then at most `limit` — with the count before
+    /// either cut them. Each with its live asset, that asset's media type, and whether its bytes
+    /// are in the workspace (`package_entries`, UI-SPEC §0.2).
+    pub fn package_entry_rows(
+        &self,
+        package_id: i64,
+        folder: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<PackageEntryRow>, usize)> {
+        let (folder, under) = entry_folder_filter(folder);
+        let total: i64 = self
+            .conn
+            .query_row(
+                &format!("SELECT COUNT(*) FROM package_entry pe WHERE {ENTRY_FOLDER_WHERE}"),
+                params![package_id, folder, under],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("pkg entry count: {e}")))?;
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "WITH e AS (
+                    SELECT pe.guid, pe.pathname, pe.size_bytes, pe.color_space,
+                           COALESCE(
+                             (SELECT af.asset_id FROM asset_file af
+                                JOIN asset a ON a.id = af.asset_id
+                               WHERE af.package_entry_id = pe.id AND a.deleted_at IS NULL
+                               LIMIT 1),
+                             (SELECT a.id FROM asset a
+                               WHERE a.package_id = pe.package_id AND a.unity_guid = pe.guid
+                                 AND a.deleted_at IS NULL
+                               LIMIT 1)) AS asset_id
+                      FROM package_entry pe
+                     WHERE {ENTRY_FOLDER_WHERE}
+                     ORDER BY pe.pathname, pe.guid
+                     LIMIT ?4 OFFSET ?5)
+                 SELECT e.guid, e.pathname, e.size_bytes, e.asset_id,
+                        EXISTS(SELECT 1 FROM asset_file af
+                                WHERE af.asset_id = e.asset_id AND af.workspace_rel IS NOT NULL),
+                        mt.code, a.width_px, a.height_px, a.duration_ms,
+                        COALESCE(e.color_space, a.color_space)
+                   FROM e
+                   LEFT JOIN asset a       ON a.id = e.asset_id
+                   LEFT JOIN media_type mt ON mt.id = a.media_type_id
+                  ORDER BY e.pathname, e.guid"
+            ))
+            .map_err(|e| CoreError::Catalog(format!("pkg entry rows prep: {e}")))?;
+        let rows = stmt
+            .query_map(
+                params![
+                    package_id,
+                    folder,
+                    under,
+                    limit.min(i64::MAX as usize) as i64,
+                    offset.min(i64::MAX as usize) as i64
+                ],
+                |r| {
+                    Ok(PackageEntryRow {
+                        guid: r.get(0)?,
+                        pathname: r.get(1)?,
+                        size_bytes: r.get(2)?,
+                        asset_id: r.get(3)?,
+                        extracted: r.get(4)?,
+                        media_type: r.get(5)?,
+                        width_px: r.get(6)?,
+                        height_px: r.get(7)?,
+                        duration_ms: r.get(8)?,
+                        color_space: r.get(9)?,
+                    })
+                },
+            )
+            .map_err(|e| CoreError::Catalog(format!("pkg entry rows query: {e}")))?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("pkg entry rows row: {e}")))?;
+        Ok((rows, total.max(0) as usize))
+    }
+
+    /// The pathnames of a pack's recorded entries at or under `folder` (as
+    /// [`Self::package_entry_rows`] filters), unordered — what the entries' folder tree is built
+    /// from. Entries the manifest did not name are left out.
+    pub fn package_entry_pathnames(
+        &self,
+        package_id: i64,
+        folder: Option<&str>,
+    ) -> Result<Vec<String>> {
+        let (folder, under) = entry_folder_filter(folder);
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT pe.pathname FROM package_entry pe
+                  WHERE {ENTRY_FOLDER_WHERE} AND pe.pathname IS NOT NULL"
+            ))
+            .map_err(|e| CoreError::Catalog(format!("pkg entry paths prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![package_id, folder, under], |r| r.get(0))
+            .map_err(|e| CoreError::Catalog(format!("pkg entry paths query: {e}")))?
+            .collect::<std::result::Result<Vec<String>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("pkg entry paths row: {e}")))?;
+        Ok(rows)
+    }
+
     /// Package-extracted assets of a source (the rows `entries_for_source` skips), with
     /// enough location info to rebuild grid entries from the workspace.
     pub fn extracted_entries_for_source(&self, source_id: i64) -> Result<Vec<HydratedExtracted>> {
@@ -2763,20 +3747,124 @@ impl Catalog {
                 .map_err(|e| CoreError::Catalog(format!("pkg entries begin: {e}")))?;
             for e in batch {
                 tx.execute(
-                    "INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes)
-                     VALUES (?1, ?2, ?3, ?4, ?5)
+                    "INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes,
+                                                color_space)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                      ON CONFLICT(package_id, guid) DO UPDATE SET
                         pathname = excluded.pathname,
                         tar_offset = excluded.tar_offset,
-                        size_bytes = excluded.size_bytes",
-                    params![package_id, e.guid, e.pathname, e.tar_offset, e.size_bytes],
+                        size_bytes = excluded.size_bytes,
+                        color_space = excluded.color_space",
+                    params![
+                        package_id,
+                        e.guid,
+                        e.pathname,
+                        e.tar_offset,
+                        e.size_bytes,
+                        e.color_space
+                    ],
                 )
                 .map_err(|e2| CoreError::Catalog(format!("pkg entry upsert: {e2}")))?;
             }
             tx.commit()
                 .map_err(|e| CoreError::Catalog(format!("pkg entries commit: {e}")))?;
         }
+        // These entries are this build's reading of the archive's `.meta`s: nothing to catch up.
+        self.stamp_entry_meta(package_id)
+    }
+
+    /// Record that `package_id`'s entries carry this build's reading of their `asset.meta`s
+    /// ([`ENTRY_META_VERSION`]) — the idle lane's catch-up skips it from now on.
+    pub fn stamp_entry_meta(&self, package_id: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE package SET entry_meta_version = ?2 WHERE id = ?1",
+                params![package_id, ENTRY_META_VERSION],
+            )
+            .map_err(|e| CoreError::Catalog(format!("stamp entry meta: {e}")))?;
         Ok(())
+    }
+
+    /// Packs whose entries were recorded before this build read their `asset.meta`s
+    /// (`entry_meta_version` behind [`ENTRY_META_VERSION`]) and that have entries — the idle
+    /// lane's catch-up queue (M40), oldest first: `(id, archive path)`, at most `limit`.
+    pub fn packages_behind_entry_meta(&self, limit: usize) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT p.id, p.package_path FROM package p
+                  WHERE p.entry_meta_version < ?1
+                    AND EXISTS (SELECT 1 FROM package_entry pe WHERE pe.package_id = p.id)
+                  ORDER BY p.id LIMIT ?2",
+            )
+            .map_err(|e| CoreError::Catalog(format!("entry meta queue prep: {e}")))?;
+        let rows = stmt
+            .query_map(
+                params![ENTRY_META_VERSION, limit.min(i64::MAX as usize) as i64],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|e| CoreError::Catalog(format!("entry meta queue: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("entry meta queue row: {e}")))
+    }
+
+    /// Store what a re-read of a pack's archive said of each entry's colour space, then stamp the
+    /// pack ([`Self::stamp_entry_meta`]). Each `(guid, tar_offset, color_space)` lands only on the
+    /// entry recorded at that same offset: an archive replaced between the read and this write
+    /// does not paint its values onto locators it no longer matches — those wait for the next
+    /// Sync. Returns how many entries were written.
+    pub fn set_entry_color_spaces(
+        &mut self,
+        package_id: i64,
+        read: &[(String, Option<i64>, Option<String>)],
+    ) -> Result<usize> {
+        let mut changed = 0;
+        for batch in read.chunks(PKG_WRITE_CHUNK) {
+            let tx = self
+                .conn
+                .transaction()
+                .map_err(|e| CoreError::Catalog(format!("entry colour begin: {e}")))?;
+            for (guid, offset, space) in batch {
+                changed += tx
+                    .execute(
+                        "UPDATE package_entry SET color_space = ?4
+                          WHERE package_id = ?1 AND guid = ?2 AND tar_offset IS ?3",
+                        params![package_id, guid, offset, space],
+                    )
+                    .map_err(|e| CoreError::Catalog(format!("entry colour: {e}")))?;
+            }
+            tx.commit()
+                .map_err(|e| CoreError::Catalog(format!("entry colour commit: {e}")))?;
+        }
+        self.stamp_entry_meta(package_id)?;
+        Ok(changed)
+    }
+
+    /// Forget where these entries' bytes were (`tar_offset`, `size_bytes` → `NULL`): a Sync found
+    /// the archive no longer holds them. The entries, their assets and extracted bytes stay (a
+    /// Sync removes nothing); what goes is a locator that now points into some other entry's
+    /// bytes, so nothing can be extracted or previewed through it. Returns how many changed.
+    pub fn clear_entry_locators(&mut self, package_id: i64, guids: &[String]) -> Result<usize> {
+        let mut changed = 0;
+        for batch in guids.chunks(PKG_WRITE_CHUNK) {
+            let tx = self
+                .conn
+                .transaction()
+                .map_err(|e| CoreError::Catalog(format!("clear locators begin: {e}")))?;
+            for guid in batch {
+                changed += tx
+                    .execute(
+                        "UPDATE package_entry SET tar_offset = NULL, size_bytes = NULL
+                          WHERE package_id = ?1 AND guid = ?2
+                            AND (tar_offset IS NOT NULL OR size_bytes IS NOT NULL)",
+                        params![package_id, guid],
+                    )
+                    .map_err(|e| CoreError::Catalog(format!("clear locator: {e}")))?;
+            }
+            tx.commit()
+                .map_err(|e| CoreError::Catalog(format!("clear locators commit: {e}")))?;
+        }
+        Ok(changed)
     }
 
     /// The manifest locators recorded for a package, in-archive path order — what the
@@ -2786,7 +3874,7 @@ impl Catalog {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT guid, pathname, tar_offset, size_bytes
+                "SELECT guid, pathname, tar_offset, size_bytes, color_space
                  FROM package_entry WHERE package_id = ?1 ORDER BY pathname, guid",
             )
             .map_err(|e| CoreError::Catalog(format!("pkg entry prep: {e}")))?;
@@ -2797,11 +3885,38 @@ impl Catalog {
                     pathname: r.get(1)?,
                     tar_offset: r.get(2)?,
                     size_bytes: r.get(3)?,
+                    color_space: r.get(4)?,
                 })
             })
             .map_err(|e| CoreError::Catalog(format!("pkg entry query: {e}")))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|e| CoreError::Catalog(format!("pkg entry row: {e}")))
+    }
+
+    /// One recorded entry of a pack by its GUID — its locator; `None` when the pack records no
+    /// such entry.
+    pub fn package_entry_locator(
+        &self,
+        package_id: i64,
+        guid: &str,
+    ) -> Result<Option<PackageEntryRecord>> {
+        self.conn
+            .query_row(
+                "SELECT guid, pathname, tar_offset, size_bytes, color_space
+                   FROM package_entry WHERE package_id = ?1 AND guid = ?2",
+                params![package_id, guid],
+                |r| {
+                    Ok(PackageEntryRecord {
+                        guid: r.get(0)?,
+                        pathname: r.get(1)?,
+                        tar_offset: r.get(2)?,
+                        size_bytes: r.get(3)?,
+                        color_space: r.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| CoreError::Catalog(format!("pkg entry locator: {e}")))
     }
 
     /// Pin/unpin a package as a sidebar library (M7; FEATURES.md §5.5 Add to Library).
@@ -2893,56 +4008,16 @@ impl Catalog {
     /// (`disk_path = root_path/rel_path`) *and* package-extracted files (`workspace_rel` set —
     /// the caller joins it onto the workspace dir). `missing` rows excluded.
     pub fn visual_assets_needing_embedding(&self, limit: usize) -> Result<Vec<VisualEmbedJob>> {
-        self.visual_assets_needing_embedding_within(limit, None)
+        self.visual_assets_needing_embedding_within(limit, &AppraiseScope::All)
     }
 
-    /// The visual embed queue, optionally restricted to an explicit set — see [`scope_clause`].
+    /// The visual embed queue within `scope`.
     pub fn visual_assets_needing_embedding_within(
         &self,
         limit: usize,
-        only: Option<&[i64]>,
+        scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope_clause(only);
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.asset_id = a.id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.embedding_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                   AND mt.code IN ('image', 'texture', 'sprite', 'model_3d', 'material')
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("visual embed queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("visual embed queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("visual embed queue row: {e}")))
+        self.stage_queue(StageKey::VisualEmbed, &[], limit, scope)
     }
 
     /// Dirty **audio** assets for the CLAP drain. Same shape and path rules as
@@ -2952,7 +4027,7 @@ impl Catalog {
     /// §110). Its own queue rather than a filter over `assets_needing_tags`, so the audio pass loops
     /// to completion instead of spinning on a batch of non-audio rows it can't clear.
     pub fn audio_assets_needing_tags(&self, limit: usize) -> Result<Vec<VisualEmbedJob>> {
-        self.audio_assets_needing_tags_within(limit, None)
+        self.audio_assets_needing_tags_within(limit, &AppraiseScope::All)
     }
 
     /// The audio tag queue, optionally **restricted to an explicit set** — the sibling of
@@ -2966,190 +4041,54 @@ impl Catalog {
     pub fn audio_assets_needing_tags_within(
         &self,
         limit: usize,
-        only: Option<&[i64]>,
+        scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope_clause(only);
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.tags_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                   AND mt.code = 'audio'
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("audio tag queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("audio tag queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("audio tag queue row: {e}")))
+        self.stage_queue(StageKey::AudioTags, &[], limit, scope)
     }
 
     pub fn audio_assets_needing_embedding(&self, limit: usize) -> Result<Vec<VisualEmbedJob>> {
-        self.audio_assets_needing_embedding_within(limit, None)
+        self.audio_assets_needing_embedding_within(limit, &AppraiseScope::All)
     }
 
-    /// The audio embed queue, optionally restricted to an explicit set — see [`scope_clause`].
+    /// The audio embed queue within `scope`.
     pub fn audio_assets_needing_embedding_within(
         &self,
         limit: usize,
-        only: Option<&[i64]>,
+        scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope_clause(only);
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.asset_id = a.id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.embedding_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                   AND mt.code = 'audio'
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("audio embed queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("audio embed queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("audio embed queue row: {e}")))
+        self.stage_queue(StageKey::AudioEmbed, &[], limit, scope)
     }
 
     /// Assets whose technical facets need (re)extracting — any media type, since the extractor
     /// dispatches per type. Same path rules and job shape as the embedding queues (on-disk
     /// `disk_path`, or `workspace_rel` for package-extracted payloads); `missing` rows excluded.
     pub fn assets_needing_metrics(&self, limit: usize) -> Result<Vec<VisualEmbedJob>> {
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.metrics_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("metrics queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("metrics queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("metrics queue row: {e}")))
+        self.assets_needing_metrics_within(limit, &AppraiseScope::All)
+    }
+
+    /// The metrics queue within `scope`.
+    pub fn assets_needing_metrics_within(
+        &self,
+        limit: usize,
+        scope: &AppraiseScope,
+    ) -> Result<Vec<VisualEmbedJob>> {
+        self.stage_queue(StageKey::Metrics, &[], limit, scope)
     }
 
     /// Assets whose `.meta` GUID and outbound references still need harvesting (§10). Same path
     /// rules as the other queues; `missing` rows excluded. The scanner needs the on-disk path
     /// because the `.meta` lives *beside* the asset, not inside the catalog.
     pub fn assets_needing_dep_scan(&self, limit: usize) -> Result<Vec<VisualEmbedJob>> {
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.deps_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("dep queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("dep queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("dep queue row: {e}")))
+        self.assets_needing_dep_scan_within(limit, &AppraiseScope::All)
+    }
+
+    /// The dependency-scan queue within `scope`.
+    pub fn assets_needing_dep_scan_within(
+        &self,
+        limit: usize,
+        scope: &AppraiseScope,
+    ) -> Result<Vec<VisualEmbedJob>> {
+        self.stage_queue(StageKey::Dependencies, &[], limit, scope)
     }
 
     /// Record one asset's harvested `.meta` GUID plus the GUIDs it declares, and clear
@@ -3237,6 +4176,11 @@ impl Catalog {
             params![asset_id],
         )
         .map_err(|e| CoreError::Catalog(format!("deps clear: {e}")))?;
+        tx.execute(
+            "DELETE FROM asset_stage_failure WHERE asset_id = ?1 AND stage = 'dependencies'",
+            params![asset_id],
+        )
+        .map_err(|e| CoreError::Catalog(format!("deps clear failure: {e}")))?;
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("deps commit: {e}")))
     }
@@ -3530,12 +4474,31 @@ impl Catalog {
     /// rather than minting a second row. Ensures the project's empty staging tray exists (§9). The
     /// partial UNIQUE index `idx_project_active` allows only one `is_active=1`, so every other row is
     /// cleared first. Returns the project id.
+    ///
+    /// One transaction: a failure part-way (after "deactivate all", say) must not leave the catalog
+    /// with no active project, or with a project that has no tray (review B13).
     pub fn register_project(
         &self,
         project_path: &str,
         unity_version: Option<&str>,
         pipeline: Option<&str>,
     ) -> Result<i64> {
+        self.register_project_with(project_path, unity_version, pipeline, None, None)
+    }
+
+    /// [`Self::register_project`] that also sets the project's colour and destination subfolder
+    /// (M33) in the same transaction — the Connect wizard's one write (UI-SPEC §17). As in
+    /// [`Self::set_project_prefs`], `None` leaves a field, `""` clears it, and a bad value is
+    /// refused before anything is written.
+    pub fn register_project_with(
+        &self,
+        project_path: &str,
+        unity_version: Option<&str>,
+        pipeline: Option<&str>,
+        color: Option<&str>,
+        dest_subfolder: Option<&str>,
+    ) -> Result<i64> {
+        library_ui::check_project_prefs(color, dest_subfolder)?;
         let name = project_path
             .trim_end_matches(['/', '\\'])
             .rsplit(['/', '\\'])
@@ -3543,12 +4506,14 @@ impl Catalog {
             .filter(|s| !s.is_empty())
             .unwrap_or(project_path)
             .to_string();
-        self.conn
-            .execute("UPDATE project SET is_active = 0", [])
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| CoreError::Catalog(format!("project begin: {e}")))?;
+        tx.execute("UPDATE project SET is_active = 0", [])
             .map_err(|e| CoreError::Catalog(format!("project deactivate: {e}")))?;
-        self.conn
-            .execute(
-                "INSERT INTO project
+        tx.execute(
+            "INSERT INTO project
                      (uuid, name, project_path, unity_version, pipeline, last_seen_at, is_active)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)
                  ON CONFLICT(project_path) DO UPDATE SET
@@ -3557,18 +4522,17 @@ impl Catalog {
                      pipeline = excluded.pipeline,
                      last_seen_at = excluded.last_seen_at,
                      is_active = 1",
-                params![
-                    uuid::Uuid::new_v4().to_string(),
-                    name,
-                    project_path,
-                    unity_version,
-                    pipeline,
-                    unix_now(),
-                ],
-            )
-            .map_err(|e| CoreError::Catalog(format!("project upsert: {e}")))?;
-        let id: i64 = self
-            .conn
+            params![
+                uuid::Uuid::new_v4().to_string(),
+                name,
+                project_path,
+                unity_version,
+                pipeline,
+                unix_now(),
+            ],
+        )
+        .map_err(|e| CoreError::Catalog(format!("project upsert: {e}")))?;
+        let id: i64 = tx
             .query_row(
                 "SELECT id FROM project WHERE project_path = ?1",
                 params![project_path],
@@ -3584,8 +4548,7 @@ impl Catalog {
         // shortlist built by hand is the expensive thing on screen, and connecting an editor is
         // the moment it finally has a destination. Dropping it there would punish the user for
         // doing the two steps in the order the app encourages.
-        let adopted = self
-            .conn
+        let adopted = tx
             .execute(
                 "UPDATE collection SET project_id = ?1
                   WHERE is_staging = 1 AND project_id IS NULL
@@ -3595,16 +4558,32 @@ impl Catalog {
             )
             .map_err(|e| CoreError::Catalog(format!("adopt staging tray: {e}")))?;
         if adopted == 0 {
-            self.conn
-                .execute(
-                    "INSERT INTO collection (uuid, name, is_staging, project_id)
-                         SELECT ?1, 'Staging', 1, ?2
-                         WHERE NOT EXISTS
-                           (SELECT 1 FROM collection WHERE is_staging=1 AND project_id=?2)",
-                    params![uuid::Uuid::new_v4().to_string(), id],
-                )
-                .map_err(|e| CoreError::Catalog(format!("staging tray: {e}")))?;
+            tx.execute(
+                "INSERT INTO collection (uuid, name, is_staging, project_id)
+                     SELECT ?1, 'Staging', 1, ?2
+                     WHERE NOT EXISTS
+                       (SELECT 1 FROM collection WHERE is_staging=1 AND project_id=?2)",
+                params![uuid::Uuid::new_v4().to_string(), id],
+            )
+            .map_err(|e| CoreError::Catalog(format!("staging tray: {e}")))?;
         }
+        let set = |v: Option<&str>| v.map(|s| (!s.is_empty()).then(|| s.to_string()));
+        if let Some(color) = set(color) {
+            tx.execute(
+                "UPDATE project SET color = ?2 WHERE id = ?1",
+                params![id, color],
+            )
+            .map_err(|e| CoreError::Catalog(format!("project color: {e}")))?;
+        }
+        if let Some(dest) = set(dest_subfolder) {
+            tx.execute(
+                "UPDATE project SET dest_subfolder = ?2 WHERE id = ?1",
+                params![id, dest],
+            )
+            .map_err(|e| CoreError::Catalog(format!("project dest_subfolder: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("project commit: {e}")))?;
         Ok(id)
     }
 
@@ -3615,7 +4594,8 @@ impl Catalog {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT id, name, project_path, unity_version, pipeline, is_active, last_seen_at
+                "SELECT id, name, project_path, unity_version, pipeline, is_active, last_seen_at,
+                        color, dest_subfolder
                    FROM project
                   ORDER BY is_active DESC, last_seen_at DESC, name",
             )
@@ -3630,6 +4610,8 @@ impl Catalog {
                     pipeline: r.get(4)?,
                     is_active: r.get::<_, i64>(5)? != 0,
                     last_seen_at: r.get(6)?,
+                    color: r.get(7)?,
+                    dest_subfolder: r.get(8)?,
                 })
             })
             .map_err(|e| CoreError::Catalog(format!("projects query: {e}")))?;
@@ -3722,6 +4704,21 @@ impl Catalog {
     /// Switch which registered Unity editor is active (ENGINE-API §5.1, UI-SPEC §16.1). The
     /// partial unique index guarantees at most one active row — clear first, then set.
     pub fn set_active_project(&self, project_id: i64) -> Result<()> {
+        // Looked up before anything is cleared: an unknown id used to deactivate every project
+        // and then fail, leaving the catalog with no active project at all.
+        let known: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM project WHERE id = ?1)",
+                params![project_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("project lookup: {e}")))?;
+        if !known {
+            return Err(CoreError::NotFound(format!(
+                "no project has id {project_id}"
+            )));
+        }
         self.conn
             .execute("UPDATE project SET is_active = 0", [])
             .map_err(|e| CoreError::Catalog(format!("project deactivate: {e}")))?;
@@ -3819,6 +4816,74 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("export forget: {e}")))
     }
 
+    /// The most recent import runs into a registered project, newest first (UI-SPEC §16.1) —
+    /// into one project when `project_id` names it, so the limit counts that project's runs only.
+    pub fn recent_import_batches(
+        &self,
+        limit: usize,
+        project_id: Option<i64>,
+    ) -> Result<Vec<ImportBatch>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT ir.batch_id, ir.project_id, p.name, COUNT(*), MAX(ir.imported_at),
+                        (SELECT i2.dest_path FROM import_record i2
+                          WHERE i2.batch_id = ir.batch_id ORDER BY i2.id LIMIT 1)
+                   FROM import_record ir
+                   JOIN project p ON p.id = ir.project_id
+                  WHERE ir.batch_id IS NOT NULL
+                    AND (?2 IS NULL OR ir.project_id = ?2)
+                  GROUP BY ir.batch_id
+                  ORDER BY MAX(ir.imported_at) DESC
+                  LIMIT ?1",
+            )
+            .map_err(|e| CoreError::Catalog(format!("import batches prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![limit as i64, project_id], |r| {
+                Ok(ImportBatch {
+                    batch_id: r.get(0)?,
+                    project_id: r.get(1)?,
+                    project_name: r.get(2)?,
+                    file_count: r.get(3)?,
+                    imported_at: r.get(4)?,
+                    sample_dest: r.get(5)?,
+                })
+            })
+            .map_err(|e| CoreError::Catalog(format!("import batches query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("import batches row: {e}")))
+    }
+
+    /// The files one import run copied, as `(project_path, project-relative dest_path)` — what
+    /// undo deletes.
+    pub fn import_batch_files(&self, batch_id: &str) -> Result<Vec<(String, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT p.project_path, ir.dest_path
+                   FROM import_record ir
+                   JOIN project p ON p.id = ir.project_id
+                  WHERE ir.batch_id = ?1",
+            )
+            .map_err(|e| CoreError::Catalog(format!("import files prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![batch_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| CoreError::Catalog(format!("import files query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("import files row: {e}")))
+    }
+
+    /// Drop an import run's records. Called **after** its files are dealt with, like
+    /// [`Self::forget_export_batch`]; catalog assets are never touched.
+    pub fn forget_import_batch(&self, batch_id: &str) -> Result<usize> {
+        self.conn
+            .execute(
+                "DELETE FROM import_record WHERE batch_id = ?1",
+                params![batch_id],
+            )
+            .map_err(|e| CoreError::Catalog(format!("import forget: {e}")))
+    }
+
     /// Point the appraisal queues at what the user is looking at (UI-SPEC §3).
     ///
     /// Costs nothing until the next queue query: it replaces an in-memory list, writes no rows and
@@ -3887,6 +4952,10 @@ impl Catalog {
             }
             if was != now_state {
                 changed.push(id);
+                // It was away and is back: what could not be reached in it is tried again.
+                if present && was == "unavailable" {
+                    self.clear_unreachable_failures(id)?;
+                }
             }
         }
         Ok(changed)
@@ -4105,12 +5174,26 @@ impl Catalog {
     /// NOTHING`: a second import of the same asset into the same project is reported
     /// [`ImportOutcome::AlreadyImported`], never a duplicate row. All rows in one call share
     /// `batch_id` so the run can be listed and undone (§9 batches).
+    ///
+    /// Every `dest_path` must be a plain project-relative path
+    /// ([`crate::types::is_plain_relative_path`]): batch undo joins it onto the project root and
+    /// **deletes** what it finds there, so a rooted, drive-relative or `..` path is refused here —
+    /// the whole call, before anything is written — rather than stored for undo to trip over.
     pub fn record_imports(
         &self,
         project_id: i64,
         specs: &[ImportSpec],
         batch_id: &str,
     ) -> Result<Vec<ImportOutcome>> {
+        if let Some(bad) = specs
+            .iter()
+            .find(|s| !crate::types::is_plain_relative_path(&s.dest_path))
+        {
+            return Err(CoreError::Invalid(format!(
+                "dest_path {:?} for asset {} is not a path inside the project",
+                bad.dest_path, bad.asset_id
+            )));
+        }
         let now = unix_now();
         let mut out = Vec::with_capacity(specs.len());
         for s in specs {
@@ -4277,6 +5360,9 @@ impl Catalog {
     }
 
     /// Add a mapping rule. `match_type` is one of [`MAPPING_MATCH_TYPES`]; `priority` lower wins.
+    ///
+    /// An `exact_tag` pattern is stored as [`Self::exact_tag_pattern`] writes it — the tag's
+    /// stored name, namespace included — because that is what `apply_mapping` compares it with.
     pub fn add_rule(
         &self,
         taxonomy_id: i64,
@@ -4285,6 +5371,11 @@ impl Catalog {
         pattern: &str,
         priority: i64,
     ) -> Result<i64> {
+        let pattern = if match_type == "exact_tag" {
+            self.exact_tag_pattern(pattern)?
+        } else {
+            pattern.to_string()
+        };
         self.conn
             .execute(
                 "INSERT INTO mapping_rule (taxonomy_id, category_id, match_type, pattern, priority)
@@ -4293,6 +5384,21 @@ impl Catalog {
             )
             .map_err(|e| CoreError::Catalog(format!("rule insert: {e}")))?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// The stored form of an `exact_tag` pattern: `<namespace>:<value>` exactly as
+    /// [`normalize_tag`] writes `tag.norm_name` (ENGINE-API §2 `add_rule`; DATA-MODEL §4).
+    ///
+    /// - `Material:Metal_Plate` → `material:metal plate` (both halves normalised).
+    /// - A bare value takes the namespace of the tag stored under that value — the most used one
+    ///   when several namespaces carry it (`alias` is the rule that matches every namespace), then
+    ///   by name — and `free` when no tag carries it yet: `rock` → `free:rock`.
+    ///
+    /// M38 rewrites patterns stored before this with the same function
+    /// ([`exact_tag_pattern_in`]). A pattern with nothing left once normalised is refused
+    /// (`Invalid`).
+    pub fn exact_tag_pattern(&self, pattern: &str) -> Result<String> {
+        exact_tag_pattern_in(&self.conn, pattern)
     }
 
     /// A manual category assignment — pinned, so `apply_mapping` never clobbers it (DATA-MODEL §4
@@ -4460,11 +5566,30 @@ impl Catalog {
     }
 
     /// Delete a mapping rule (and, via re-apply, the non-pinned rows it produced).
+    ///
+    /// The assignments the rule made go with it — `asset_category.rule_id` references the rule
+    /// with no cascade, so a rule that had ever been applied could not be deleted at all (the
+    /// delete failed on the foreign key). A **pinned** assignment is the person's and stays; it
+    /// only stops naming the rule. All three steps or none.
     pub fn delete_rule(&self, rule_id: i64) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM mapping_rule WHERE id = ?1", params![rule_id])
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| CoreError::Catalog(format!("delete_rule begin: {e}")))?;
+        tx.execute(
+            "DELETE FROM asset_category WHERE rule_id = ?1 AND is_pinned = 0",
+            params![rule_id],
+        )
+        .map_err(|e| CoreError::Catalog(format!("delete_rule assignments: {e}")))?;
+        tx.execute(
+            "UPDATE asset_category SET rule_id = NULL WHERE rule_id = ?1",
+            params![rule_id],
+        )
+        .map_err(|e| CoreError::Catalog(format!("delete_rule pins: {e}")))?;
+        tx.execute("DELETE FROM mapping_rule WHERE id = ?1", params![rule_id])
             .map_err(|e| CoreError::Catalog(format!("delete_rule: {e}")))?;
-        Ok(())
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("delete_rule commit: {e}")))
     }
 
     /// Apply a taxonomy's rules to the whole library (DATA-MODEL §4 step 2). Deterministic and
@@ -4479,6 +5604,12 @@ impl Catalog {
     /// pin. Multi-category assignment and the `regex`/`embedding_knn` match types are deferred (the
     /// latter needs the embedder + seed vectors); unsupported types are skipped with a warning.
     pub fn apply_mapping(&mut self, taxonomy_id: i64) -> Result<usize> {
+        self.apply_mapping_counted(taxonomy_id)
+            .map(|run| run.assigned)
+    }
+
+    /// [`Self::apply_mapping`], answering what the run did — the Mapping tab's toast.
+    pub fn apply_mapping_counted(&mut self, taxonomy_id: i64) -> Result<MappingRun> {
         let tx = self
             .conn
             .transaction()
@@ -4517,6 +5648,7 @@ impl Catalog {
                                WHERE ac.asset_id = a.id AND ac.taxonomy_id = ?2)
                AND ";
         let mut assigned = 0usize;
+        let (mut rules_applied, mut rules_skipped) = (0usize, 0usize);
         for (rule_id, category_id, match_type, pattern) in rules {
             let cond = match match_type.as_str() {
                 "media_type" => "a.media_type_id = (SELECT id FROM media_type WHERE code = ?4)",
@@ -4539,9 +5671,11 @@ impl Catalog {
                 }
                 other => {
                     tracing::warn!(match_type = %other, "mapping: unsupported match_type skipped");
+                    rules_skipped += 1;
                     continue;
                 }
             };
+            rules_applied += 1;
             // exact_tag/alias compare against the lowercased norm text; media_type/glob bind as-is.
             let bind = match match_type.as_str() {
                 "exact_tag" | "alias" => pattern.to_lowercase(),
@@ -4566,9 +5700,33 @@ impl Catalog {
                 .map_err(|e| CoreError::Catalog(format!("apply rule {rule_id}: {e}")))?;
             assigned += n;
         }
+        let pinned_kept: i64 = tx
+            .query_row(
+                "SELECT COUNT(DISTINCT asset_id) FROM asset_category
+                  WHERE taxonomy_id = ?1 AND is_pinned = 1",
+                params![taxonomy_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("apply pinned count: {e}")))?;
+        let unassigned: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM asset a
+                  WHERE a.deleted_at IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM asset_category ac
+                                     WHERE ac.asset_id = a.id AND ac.taxonomy_id = ?1)",
+                params![taxonomy_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("apply unassigned count: {e}")))?;
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("apply commit: {e}")))?;
-        Ok(assigned)
+        Ok(MappingRun {
+            assigned,
+            pinned_kept: pinned_kept.max(0) as usize,
+            unassigned: unassigned.max(0) as usize,
+            rules_applied,
+            rules_skipped,
+        })
     }
 
     /// Store a model-written caption as the asset's description (AI-PIPELINE section 6). The FTS
@@ -4583,14 +5741,19 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("set_description: {e}")))
     }
 
-    /// How many assets still await tagging — the job tray's total, so a run shows a real bar
-    /// instead of a spinner.
+    /// How many assets still await the generic tag stage — the job tray's total, so a run shows
+    /// a real bar instead of a spinner, and the number a cloud cost estimate multiplies. The same
+    /// queue [`Self::assets_needing_tags`] hands out: audio is the audio stage's, not counted here.
     pub fn count_needing_tags(&self) -> Result<i64> {
         self.conn
             .query_row(
                 "SELECT COUNT(*) FROM asset a
                    JOIN asset_file af ON af.id = a.primary_file_id
-                  WHERE a.tags_dirty = 1 AND a.deleted_at IS NULL AND af.missing = 0",
+                   JOIN media_type mt ON mt.id = a.media_type_id
+                  WHERE a.tags_dirty = 1 AND a.deleted_at IS NULL AND af.missing = 0
+                    AND mt.code <> 'audio'
+                    AND NOT EXISTS (SELECT 1 FROM asset_stage_failure f
+                                     WHERE f.asset_id = a.id AND f.stage = 'tags')",
                 [],
                 |r| r.get(0),
             )
@@ -4644,6 +5807,14 @@ impl Catalog {
                     [],
                 )
                 .map_err(|e| CoreError::Catalog(format!("flag identify assets: {e}")))?;
+            // Asking for an asset again is asking every stage to try it again (ADR-0028). The
+            // library-wide flag does not: it would re-run every broken file on each press.
+            self.conn
+                .execute(
+                    &format!("DELETE FROM asset_stage_failure WHERE asset_id IN ({placeholders})"),
+                    [],
+                )
+                .map_err(|e| CoreError::Catalog(format!("flag identify clears failures: {e}")))?;
         }
         Ok(n)
     }
@@ -5173,63 +6344,30 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("set_trait_style: {e}")))
     }
 
-    /// Assets still awaiting identification (`tags_dirty`), for the tagging drain. Same job shape
-    /// and path rules as the other queues.
+    /// Assets still awaiting the **generic** tag stage (`tags_dirty`). Same job shape and path
+    /// rules as the other queues.
+    ///
+    /// **Audio is not in it** (review B5). A clip's tags come from the audio stage
+    /// ([`Self::audio_assets_needing_tags`]), and one flag serves both stages: while audio sat in
+    /// this queue, whichever tagger ran first — one that reads file names, or a vision model that
+    /// answers "nothing" for a sound — finished the clip, and the audio stage then found nothing
+    /// queued. A clip no audio model has tagged stays queued until one does.
     pub fn assets_needing_tags(&self, limit: usize) -> Result<Vec<VisualEmbedJob>> {
-        self.assets_needing_tags_within(limit, None)
+        self.assets_needing_tags_within(limit, &AppraiseScope::All)
     }
 
-    /// The tag queue, optionally **restricted to an explicit set** of assets.
+    /// The generic tag queue within `scope`.
     ///
-    /// `identify_asset(ids)` needs this. Without it the op flagged the requested assets and then
-    /// ran a generic bounded pass, which takes the front of the *global* queue — 8,155 rows deep
-    /// on the reference library, ordered by the appraise focus — so the three assets an agent
+    /// `identify_asset(ids)` needs the scope. Without it the op flagged the requested assets and
+    /// then ran a generic bounded pass, which takes the front of the *global* queue — 8,155 rows
+    /// deep on the reference library, ordered by the appraise focus — so the three assets an agent
     /// asked about were nowhere near it and came back untouched while the call reported success.
     pub fn assets_needing_tags_within(
         &self,
         limit: usize,
-        only: Option<&[i64]>,
+        scope: &AppraiseScope,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let scope = scope_clause(only);
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 WHERE a.tags_dirty = 1 AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                 {scope}
-                 {order} LIMIT ?1",
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("tag queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("tag queue query: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("tag queue row: {e}")))
+        self.stage_queue(StageKey::Tags, &[], limit, scope)
     }
 
     /// Both sides of an asset's dependency graph for the inspector's LINKED FILES panel
@@ -5243,7 +6381,7 @@ impl Catalog {
                         CASE WHEN t.id IS NULL THEN NULL
                              WHEN t.package_id IS NOT NULL
                               AND t.package_id = (SELECT package_id FROM asset WHERE id = ?1)
-                             THEN 1 ELSE 0 END
+                             THEN 1 ELSE 0 END, r.source
                    FROM asset_relationship r
                    LEFT JOIN asset t      ON t.id = r.to_asset_id AND t.deleted_at IS NULL
                    LEFT JOIN media_type mt ON mt.id = t.media_type_id
@@ -5252,9 +6390,9 @@ impl Catalog {
                  SELECT 0, r.kind, r.state, r.declared_path, f.id, f.name, mt.code, r.id,
                         CASE WHEN f.package_id IS NOT NULL
                               AND f.package_id = (SELECT package_id FROM asset WHERE id = ?1)
-                             THEN 1 ELSE 0 END
+                             THEN 1 ELSE 0 END, r.source
                    FROM asset_relationship r
-                   JOIN asset f            ON f.id = r.from_asset_id AND f.deleted_at IS NULL
+                   JOIN asset f           ON f.id = r.from_asset_id AND f.deleted_at IS NULL
                    LEFT JOIN media_type mt ON mt.id = f.media_type_id
                   WHERE r.to_asset_id = ?1
                   ORDER BY 1 DESC, 6",
@@ -5272,6 +6410,7 @@ impl Catalog {
                     media_code: r.get(6)?,
                     edge_id: r.get(7)?,
                     same_pack: r.get::<_, Option<i64>>(8)?.map(|n| n == 1),
+                    source: r.get(9)?,
                 })
             })
             .map_err(|e| CoreError::Catalog(format!("related query: {e}")))?;
@@ -5291,20 +6430,20 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("set_package_keep_cached: {e}")))
     }
 
-    /// Every `workspace_rel` a **live** asset still resolves through — the set the workspace
-    /// sweep must not touch.
+    /// Every `workspace_rel` an asset row resolves through — the set the workspace sweep must
+    /// not touch.
     ///
-    /// Live means not soft-deleted: a trashed asset is recoverable (DATA-MODEL §8), so its bytes
-    /// are not garbage. Returned as the stored relative paths; the caller resolves them against
-    /// its workspace dir.
+    /// **Trashed rows count.** A trashed asset is recoverable (DATA-MODEL §8), so its bytes are
+    /// not garbage — and when the pack's archive has gone they are the only copy. (The query
+    /// used to carry `deleted_at IS NULL`, which made the sweep delete exactly those.) Returned
+    /// as the stored relative paths; the caller resolves them against its workspace dir.
     pub fn referenced_workspace_paths(&self) -> Result<std::collections::HashSet<String>> {
         let mut stmt = self
             .conn
             .prepare(
                 "SELECT DISTINCT af.workspace_rel
                    FROM asset_file af
-                   JOIN asset a ON a.id = af.asset_id
-                  WHERE af.workspace_rel IS NOT NULL AND a.deleted_at IS NULL",
+                  WHERE af.workspace_rel IS NOT NULL",
             )
             .map_err(|e| CoreError::Catalog(format!("workspace refs prep: {e}")))?;
         let rows = stmt
@@ -5520,25 +6659,80 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("resolve pending: {e}")))
     }
 
-    /// Store extracted facets and clear the dirty flag. The flag clears even when every field is
-    /// `None` — same forward-progress rule as the embedding drain's zero vector, so an
-    /// unparseable file isn't retried on every scan.
+    /// Store measured facets and clear the dirty flag. Every field `None` is a measurement too —
+    /// a file with nothing to measure. A file that could **not** be measured is not stored here
+    /// at all: its stage records a failure instead ([`Self::record_stage_failure`], ADR-0028).
     pub fn set_metrics(&self, asset_id: i64, m: AssetMetrics) -> Result<()> {
+        self.set_measured(asset_id, m, &AssetFacts::default())
+    }
+
+    /// [`Self::set_metrics`] with the M35 facets: everything one measurement of the file found.
+    /// Stamps the asset as measured under [`METRICS_VERSION`], so it is not measured again until
+    /// its bytes change or a later build measures more.
+    pub fn set_measured(&self, asset_id: i64, m: AssetMetrics, facts: &AssetFacts) -> Result<()> {
         self.conn
             .execute(
                 "UPDATE asset SET tri_count = ?2, width_px = ?3, height_px = ?4,
-                                  duration_ms = ?5, metrics_dirty = 0
+                                  duration_ms = ?5, material_count = ?6, sample_rate_hz = ?7,
+                                  channels = ?8, pixel_format = ?9,
+                                  metrics_version = ?10, metrics_dirty = 0,
+                                  bone_count = ?11, color_space = ?12
                  WHERE id = ?1",
                 params![
                     asset_id,
                     m.tri_count,
                     m.width_px,
                     m.height_px,
-                    m.duration_ms
+                    m.duration_ms,
+                    facts.material_count,
+                    facts.sample_rate_hz,
+                    facts.channels,
+                    facts.pixel_format,
+                    METRICS_VERSION,
+                    facts.bone_count,
+                    facts.color_space
                 ],
             )
             .map_err(|e| CoreError::Catalog(format!("set_metrics: {e}")))?;
+        self.clear_stage_failure(asset_id, StageKey::Metrics)?;
         Ok(())
+    }
+
+    /// Assets measured before this build's facets existed (`metrics_version` behind, flag
+    /// clear), whose file is on this machine — the **re-measure** queue (M35).
+    ///
+    /// Apart from the metrics queue on purpose. That one is work owed: a kick runs it. This one
+    /// is catching up after an upgrade, and only the idle lane drains it — pressing Identify
+    /// must not spend its time re-reading a library that was already measured. Only the media
+    /// types a newer facet applies to are listed ([`REMEASURE_MEDIA`]: a sound measured for M35
+    /// is not read again for M39's bones and colour space), and never an asset still inside its
+    /// package:
+    /// pulling every payload out of every archive again to fill a stat is the cost review B3
+    /// was about. Such an asset joins when its pack is extracted. A re-measure that fails is a
+    /// `metrics` failure like any other, and leaves this queue the same way.
+    pub fn assets_needing_remeasure_within(
+        &self,
+        limit: usize,
+        scope: &AppraiseScope,
+    ) -> Result<Vec<VisualEmbedJob>> {
+        // Behind a version whose facets apply to its media type.
+        let behind = REMEASURE_MEDIA
+            .iter()
+            .map(|(version, media)| {
+                format!("(a.metrics_version < {version} AND mt.code IN ({media}))")
+            })
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        self.queue(
+            StageKey::Metrics,
+            &format!(
+                "a.metrics_dirty = 0 AND ({behind})
+                 AND (af.package_entry_id IS NULL OR af.workspace_rel IS NOT NULL)"
+            ),
+            &[],
+            limit,
+            scope,
+        )
     }
 
     /// Store the primary file's perceptual hash (dHash, DATA-MODEL §5) — the near-duplicate key.
@@ -5569,19 +6763,7 @@ impl Catalog {
         let mapped = stmt
             .query_map([], |r| {
                 let hex: String = r.get(1)?;
-                let bytes: [u8; 8] = hex
-                    .as_bytes()
-                    .chunks_exact(2)
-                    .map(|c| {
-                        std::str::from_utf8(c)
-                            .ok()
-                            .and_then(|s| u8::from_str_radix(s, 16).ok())
-                            .unwrap_or(0)
-                    })
-                    .collect::<Vec<_>>()
-                    .try_into()
-                    .unwrap_or([0u8; 8]);
-                Ok((r.get(0)?, bytes))
+                Ok((r.get(0)?, parse_perceptual_hash(&hex)))
             })
             .map_err(|e| CoreError::Catalog(format!("phash query: {e}")))?;
         mapped
@@ -5592,6 +6774,11 @@ impl Catalog {
     /// The catalog's last-known (size, mtime) per loose-file rel_path for one source root — the
     /// crawl's incremental diff (`crawler::needs_rehash`, DATA-MODEL §6). The writer uses this
     /// for watch-rescans and the desktop for re-adding a folder: unchanged files skip BLAKE3.
+    ///
+    /// Trashed files are included: they are on disk and in the catalog, and the watch rescan
+    /// compares this map with the crawl to decide whether anything changed — leaving them out
+    /// would make every rescan of a source with anything in the Trash look like a change. (A
+    /// `status != 'trashed'` filter here never matched anything: trash is `deleted_at`.)
     pub fn known_sizes_for_source(
         &self,
         root: &str,
@@ -5603,7 +6790,7 @@ impl Catalog {
                  FROM asset_file af
                  JOIN asset a ON a.id = af.asset_id
                  JOIN import_source s ON s.id = a.source_id
-                 WHERE s.root_path = ?1 AND a.package_id IS NULL AND a.status != 'trashed'",
+                 WHERE s.root_path = ?1 AND a.package_id IS NULL",
             )
             .map_err(|e| CoreError::Catalog(format!("known sizes prep: {e}")))?;
         let mapped = stmt
@@ -5641,6 +6828,7 @@ impl Catalog {
                 params![asset_id, svg.as_bytes(), view_count, source_key],
             )
             .map_err(|e| CoreError::Catalog(format!("set_vector_preview: {e}")))?;
+        self.clear_stage_failure(asset_id, StageKey::Preview)?;
         Ok(())
     }
 
@@ -5683,65 +6871,27 @@ impl Catalog {
     /// while the queue is ordered by ascending id, and since D3b (UI-SPEC §3) the order is whatever
     /// the user is looking at. A cursor under a reordered queue silently returns nothing, which
     /// looks exactly like "the backlog is drained".
+    ///
+    /// **A model still inside its package is not in this queue** (review B3). Its bytes have no
+    /// stable path to key a preview on, so the stage cannot give it one — and while it was listed
+    /// here it never left: every pass pulled its payload out of the archive and then skipped it.
+    /// It joins the queue when its pack is extracted and the file has a path of its own.
     pub fn assets_needing_preview(
         &self,
         attempted: &[i64],
         limit: usize,
     ) -> Result<Vec<VisualEmbedJob>> {
-        let mut stmt = self
-            .conn
-            .prepare(&format!(
-                "SELECT a.id,
-                        CASE WHEN af.workspace_rel IS NULL AND af.package_entry_id IS NULL
-                             THEN s.root_path || '/' || af.rel_path END,
-                        af.workspace_rel, a.media_type_id, a.source_id, mt.code,
-                        pk.package_path, pe.tar_offset, pe.size_bytes, af.ext
-                 FROM asset a
-                 JOIN media_type mt   ON mt.id = a.media_type_id
-                 JOIN import_source s ON s.id = a.source_id
-                 JOIN asset_file af   ON af.id = a.primary_file_id
-                 LEFT JOIN package_entry pe ON pe.id = af.package_entry_id
-                 LEFT JOIN package pk       ON pk.id = pe.package_id
-                 LEFT JOIN asset_preview ap ON ap.asset_id = a.id
-                 WHERE mt.code = 'model_3d'
-                   AND ap.asset_id IS NULL
-                   {skip}
-                   AND a.deleted_at IS NULL
-                   AND af.missing = 0
-                 {order} LIMIT ?1",
-                skip = if attempted.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        "AND a.id NOT IN ({})",
-                        attempted
-                            .iter()
-                            .map(|i| i.to_string())
-                            .collect::<Vec<_>>()
-                            .join(",")
-                    )
-                },
-                order = self.appraise_focus.order_by("a.id")
-            ))
-            .map_err(|e| CoreError::Catalog(format!("preview queue prep: {e}")))?;
-        let rows = stmt
-            .query_map(params![limit as i64], |r| {
-                Ok(VisualEmbedJob {
-                    asset_id: r.get(0)?,
-                    disk_path: r.get(1)?,
-                    workspace_rel: r.get(2)?,
-                    media_type_id: r.get(3)?,
-                    source_id: r.get(4)?,
-                    media_code: r.get(5)?,
-                    pack_path: r.get(6)?,
-                    pack_offset: r.get(7)?,
-                    pack_size: r.get(8)?,
-                    ext: r.get(9)?,
-                })
-            })
-            .map_err(|e| CoreError::Catalog(format!("preview queue: {e}")))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| CoreError::Catalog(format!("preview queue row: {e}")))
+        self.assets_needing_preview_within(attempted, limit, &AppraiseScope::All)
+    }
+
+    /// The preview queue within `scope`.
+    pub fn assets_needing_preview_within(
+        &self,
+        attempted: &[i64],
+        limit: usize,
+        scope: &AppraiseScope,
+    ) -> Result<Vec<VisualEmbedJob>> {
+        self.stage_queue(StageKey::Preview, attempted, limit, scope)
     }
 
     /// Every asset id carrying a stored preview.
@@ -5777,24 +6927,44 @@ impl Catalog {
     /// Unknown or soft-deleted ids are dropped rather than erroring — a stale id from a client
     /// is a miss, not a fault.
     pub fn asset_summaries(&self, ids: &[i64]) -> Result<Vec<AssetSummaryRow>> {
+        self.summaries_where(ids, "a.deleted_at IS NULL")
+    }
+
+    /// [`Self::asset_summaries`], removed assets (the Trash) included — what the UI's Trash screen
+    /// and inspector read. A row whose file was deleted is in neither (ADR-0027).
+    pub fn asset_summaries_with_trash(&self, ids: &[i64]) -> Result<Vec<AssetSummaryRow>> {
+        self.summaries_where(ids, "a.file_deleted_at IS NULL")
+    }
+
+    fn summaries_where(&self, ids: &[i64], live: &str) -> Result<Vec<AssetSummaryRow>> {
         let mut found: HashMap<i64, AssetSummaryRow> = HashMap::new();
         let mut stmt = self
             .conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT a.id, a.uuid, a.name, mt.code, af.ext, a.status,
                         COALESCE(af.size_bytes, 0),
                         a.package_id, p.name,
                         CASE WHEN af.workspace_rel IS NULL
                              THEN s.root_path || '/' || af.rel_path END,
                         af.workspace_rel,
-                        a.tri_count, a.width_px, a.height_px, a.duration_ms, a.source_id
+                        a.tri_count, a.width_px, a.height_px, a.duration_ms, a.source_id,
+                        a.material_count, a.sample_rate_hz, a.channels, a.pixel_format,
+                        a.bone_count,
+                        -- An extracted or in-pack picture has no `.meta` beside its file: its
+                        -- colour space is its pack entry's, read off the archive (M40).
+                        COALESCE(a.color_space,
+                                 (SELECT pe.color_space FROM package_entry pe
+                                   WHERE pe.id = af.package_entry_id),
+                                 (SELECT pe.color_space FROM package_entry pe
+                                   WHERE pe.package_id = a.package_id AND pe.guid = a.unity_guid))
                  FROM asset a
+
                  JOIN media_type mt    ON mt.id = a.media_type_id
                  JOIN import_source s  ON s.id = a.source_id
                  JOIN asset_file af    ON af.id = a.primary_file_id
                  LEFT JOIN package p   ON p.id = a.package_id
-                 WHERE a.id = ?1 AND a.deleted_at IS NULL",
-            )
+                 WHERE a.id = ?1 AND {live}"
+            ))
             .map_err(|e| CoreError::Catalog(format!("summary prep: {e}")))?;
         for id in ids {
             let row = stmt
@@ -5812,6 +6982,14 @@ impl Catalog {
                         disk_path: r.get(9)?,
                         workspace_rel: r.get(10)?,
                         metrics: AssetMetrics::from_row(r, 11)?,
+                        facts: AssetFacts {
+                            material_count: r.get(16)?,
+                            sample_rate_hz: r.get(17)?,
+                            channels: r.get(18)?,
+                            pixel_format: r.get(19)?,
+                            bone_count: r.get(20)?,
+                            color_space: r.get(21)?,
+                        },
                         tags: Vec::new(),
                         source_id: r.get(15)?,
                     })
@@ -5864,6 +7042,40 @@ impl Catalog {
             )
             .optional()
             .map_err(|e| CoreError::Catalog(format!("embedding_of: {e}")))
+    }
+
+    /// Where an asset's own file is recorded to be **now** — trashed or not, missing or not.
+    /// `None` when there is no such asset.
+    ///
+    /// For the one caller that must not act on an older answer: Delete from disk resolves this on
+    /// the writer, in the turn that deletes, and compares it with the path its caller confirmed
+    /// (DATA-MODEL §9). The three cases are the ones the read model resolves a library row's
+    /// path by (`lodestash_engine::read_sql::rows`), so the two agree whenever nothing has moved.
+    pub fn file_location(&self, asset_id: i64) -> Result<Option<FileLocation>> {
+        self.conn
+            .query_row(
+                "SELECT s.root_path, af.rel_path, af.workspace_rel, a.package_id IS NOT NULL
+                   FROM asset a
+                   JOIN import_source s ON s.id = a.source_id
+                   JOIN asset_file af   ON af.id = a.primary_file_id
+                  WHERE a.id = ?1",
+                params![asset_id],
+                |r| {
+                    let (root_path, rel_path): (String, String) = (r.get(0)?, r.get(1)?);
+                    let workspace_rel: Option<String> = r.get(2)?;
+                    let packaged: bool = r.get(3)?;
+                    Ok(match (packaged, workspace_rel) {
+                        (false, _) => FileLocation::Source {
+                            root_path,
+                            rel_path,
+                        },
+                        (true, Some(workspace_rel)) => FileLocation::Workspace { workspace_rel },
+                        (true, None) => FileLocation::InPack,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| CoreError::Catalog(format!("file location: {e}")))
     }
 
     /// Every registered source root. The export sandbox refuses to write inside one — the
@@ -5934,6 +7146,18 @@ impl Catalog {
             params![asset_id],
         )
         .map_err(|e| CoreError::Catalog(format!("embed clear dirty: {e}")))?;
+        tx.execute(
+            "DELETE FROM asset_stage_failure WHERE asset_id = ?1 AND stage = ?2",
+            params![
+                asset_id,
+                if modality == "audio" {
+                    StageKey::AudioEmbed.as_str()
+                } else {
+                    StageKey::VisualEmbed.as_str()
+                }
+            ],
+        )
+        .map_err(|e| CoreError::Catalog(format!("embed clear failure: {e}")))?;
         tx.execute(
             "INSERT INTO embedding_generation (model_id, generation, updated_at)
                   VALUES (?1, 1, ?2)
@@ -6093,6 +7317,9 @@ fn fts_match_query(query: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" "))
 }
 
+/// The longest name a collection may have, in characters.
+pub const COLLECTION_NAME_MAX: usize = 80;
+
 /// One row of the Collections screen (DATA-MODEL §9): a pinned loadout and its live member
 /// count. The staging tray (`is_staging = 1`) is the shortlist and never appears here.
 #[derive(Debug, Clone, serde::Serialize)]
@@ -6140,6 +7367,16 @@ pub struct TagGraph {
     pub edges: Vec<TagGraphEdge>,
     pub asset_count: i64,
     pub link_count: i64,
+}
+
+/// One asset node of the Stats Tag Graph (UI-SPEC §8.2): a tagged live asset, its type and the
+/// tags it carries ([`Catalog::tag_graph_assets`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TagGraphAsset {
+    pub id: i64,
+    pub name: String,
+    pub media_type: String,
+    pub tags: Vec<i64>,
 }
 
 /// One resolved asset→asset edge (DATA-MODEL §10) — the rows behind the ⚑ Filters LINKS
@@ -6201,9 +7438,7 @@ fn write_source_excludes(conn: &Connection, source_id: i64, list: &[SourceExclud
         .optional()
         .map_err(|e| CoreError::Catalog(format!("source check: {e}")))?;
     if exists.is_none() {
-        return Err(CoreError::Catalog(format!(
-            "write_source_excludes: no such source {source_id}"
-        )));
+        return Err(CoreError::NotFound(format!("no such source {source_id}")));
     }
     Ok(())
 }
@@ -6292,11 +7527,34 @@ pub(crate) fn record_op_in(
 
 mod browse;
 mod collections;
+mod dismissals;
 mod excludes;
+mod failures;
 mod graph;
+mod library_ui;
+/// A stored perceptual hash (16 hex digits) as its 8 bytes; a digit pair that does not parse reads
+/// as 0, and a hash of the wrong length as all zeros.
+pub(crate) fn parse_perceptual_hash(hex: &str) -> [u8; 8] {
+    hex.as_bytes()
+        .chunks_exact(2)
+        .map(|c| {
+            std::str::from_utf8(c)
+                .ok()
+                .and_then(|s| u8::from_str_radix(s, 16).ok())
+                .unwrap_or(0)
+        })
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap_or([0u8; 8])
+}
+
+mod listing;
 mod material_inputs;
+mod moves;
 mod oplog;
 mod prefab;
+mod reader;
+mod relink;
 mod snapshots;
 mod tagbatch;
 mod taxonomy;
@@ -6305,21 +7563,51 @@ mod tests_browse;
 #[cfg(test)]
 mod tests_catalog;
 #[cfg(test)]
+mod tests_failures;
+#[cfg(test)]
+mod tests_folders;
+#[cfg(test)]
+mod tests_lifecycle;
+#[cfg(test)]
+mod tests_mapping_rules;
+#[cfg(test)]
 mod tests_material_inputs;
+#[cfg(test)]
+mod tests_moves;
+#[cfg(test)]
+mod tests_name_key;
+#[cfg(test)]
+mod tests_relink;
+#[cfg(test)]
+mod tests_review;
 #[cfg(test)]
 mod tests_slices;
 #[cfg(test)]
 mod tests_snapshots;
 #[cfg(test)]
 mod tests_tagbatch;
+mod vocabulary;
 
 pub use browse::{AssetScope, LibraryRow, TagState};
+pub use dismissals::duplicate_member_key;
+pub use failures::{FailureKind, StageFailure, StageKey};
+pub use library_ui::check_project_prefs;
+pub use library_ui::ImportRecordRow;
+pub use listing::{
+    name_key, FolderCount, FolderLevel, FolderRoot, FolderScope, LibraryRowFacts, LibraryTally,
+    ListingFilter, ListingKey, ListingSort, PackTally, TextMatch, TypeTally, BROWSE_PATH,
+};
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
+pub use moves::{Reconciled, SUPERSEDED_DIR};
 pub use prefab::{PrefabBindingRow, PrefabFileScan, LEGACY_PREFAB_SCOPE};
+pub use reader::{CatalogReader, CatalogWriter};
+pub use relink::{MissingFile, RelinkJudgement, RelinkPlace, RelinkSubject};
 pub use snapshots::{clear_resident_snapshots, resident_snapshot_count, EmbeddingSnapshot};
 pub use tagbatch::{
     ai_source, assignment_problem, is_ai_source, source_problem, validate_assignments, AssetTagRow,
     HistoryOrigin, TagBatch, TagBatchItem, TagBatchOutcome, TagMode, TagReceipt, TagReceiptKey,
-    AI_NAMESPACES, HUMAN_NAMESPACES, LEGACY_AI_SOURCE, MAX_AI_ASSIGNMENTS, MAX_AI_PER_NAMESPACE,
-    MAX_BATCH_ASSETS, MAX_DESCRIPTION_CHARS, MAX_LABEL_CHARS,
+    TagReviewAction, TagReviewBatch, TagReviewDecision, TagReviewRecord, AI_NAMESPACES,
+    HUMAN_NAMESPACES, LEGACY_AI_SOURCE, MAX_AI_ASSIGNMENTS, MAX_AI_PER_NAMESPACE, MAX_BATCH_ASSETS,
+    MAX_DESCRIPTION_CHARS, MAX_LABEL_CHARS,
 };
+pub use vocabulary::{VocabularyChange, VocabularyGuard, VocabularyPolicy, VocabularyProposal};

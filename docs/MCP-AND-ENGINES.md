@@ -1,5 +1,11 @@
 # MCP Server & Engine Integration
 
+> **v2 (2026-11-16).** The MCP server is a standalone binary, `lodestash-mcp`, that talks to the
+> running app over `/v1` and never opens the catalog
+> ([ADR-0022](decisions/ADR-0022-mcp-is-a-standalone-thin-client.md), superseding ADR-0011).
+> §2 describes it as built in v2 plan P4; the in-process server and `lodestash-desktop --mcp` are
+> gone.
+
 How AI clients (Claude, Claude Code, IDEs) and the **Unity editor** find and retrieve assets from the
 catalog. This is where "identify and retrieve into the engine" is delivered. **Unity is the primary
 integration target;** Unreal editor integration is planned for a later phase (§4).
@@ -7,9 +13,11 @@ integration target;** Unreal editor integration is planned for a later phase (§
 > Reviewed for the analysis workflow 2026-09-10. The proposed
 > [asset-analysis design](MCP-ASSET-ANALYSIS.md) extends the existing server; its exact tool/REST
 > contracts live in [ENGINE-API §8](ENGINE-API.md#8-proposed-asset-analysis-contract).
-> New analysis operations are planned, not enabled by this documentation change.
-> The clarified scope includes vocabulary reads, identification followed by association review,
-> and approved trait/category proposals; ENGINE-API §8.5 owns those additional tool/REST pairs.
+> *Shipped on v2 2026-11-23:* `get_asset_evidence`, `get_vocabulary`, `review_tags` and
+> `propose_vocabulary_changes` are catalog operations — tools and routes together, ENGINE-API
+> §8.2 and §8.5 ([MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md)).
+> The destination/modality byte consent stays deferred
+> ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md)).
 
 Verify MCP protocol specifics against the current spec (revision **2025-11-25**) and Claude specifics
 against the `claude-api` skill before implementing.
@@ -19,14 +27,14 @@ against the `claude-api` skill before implementing.
 ## 1. Two control planes, one backend
 
 ```
-                         ┌──────────── Lodestash core service layer ────────────┐
+                         ┌──────────── Lodestash app: /v1 over the core ────────┐
                          │   catalog · search · preview-render · export      │
                          └───▲───────────────────────────────▲───────────────┘
-              MCP (stdio)    │ in-process            in-process│   HTTP (127.0.0.1 + token)
+        HTTP (127.0.0.1 + token)                               │   HTTP (127.0.0.1 + token)
           ┌──────────────────┴─────┐                  ┌────────┴──────────────────────┐
-          │ AI clients             │                  │ Unity editor plugin (primary)  │
-          │ (Claude Desktop/Code,  │                  │ (Unreal: planned, later phase) │
-          │  Cursor, IDE MCP)      │                  └────────────────────────────────┘
+          │ lodestash-mcp (stdio)  │                  │ Unity editor plugin (primary)  │
+          │  ▲ AI clients: Codex,  │                  │ (Unreal: planned, later phase) │
+          │    Claude Code, IDEs   │                  └────────────────────────────────┘
           └────────────────────────┘
 ```
 
@@ -44,36 +52,110 @@ against the `claude-api` skill before implementing.
 
 ## 2. MCP server
 
-- **SDK**: **`rmcp`** (official Rust SDK) — matches the core language, mature, `#[tool]` macros
-  generate JSON Schema from function signatures, built-in stdio + Streamable HTTP transports.
-- **Shared Rust services.** The desktop embeds the API. An LLM host starts a separate
-  `lodestash-desktop --mcp` child for stdio: catalog reads are local, through a read-only connection
-  that refuses any schema it would have to migrate, and every app-owned tool is forwarded whole to
-  the app with the same catalog open ([ADR-0011](decisions/ADR-0011-headless-mcp-forwards-writes.md),
-  amended by v1 plan S11; the wire rules are in [`ENGINE-API.md`](ENGINE-API.md) §2 and §4). stdout
-  carries only JSON-RPC — logs go to stderr — and the process exits on stdin EOF. `LODESTASH_CATALOG`
-  points it (or the app) at a catalog file other than the default.
-- **Transport**: **stdio by default** (zero network surface, lowest latency, exactly what Claude
-  Desktop/Code expect). Optional **Streamable HTTP** for multiple/remote clients (same loopback +
-  token + origin rules): bound to a **stable configurable port (default 4319)** — unlike the engine
-  API's ephemeral port — since MCP clients configure a URL by hand. The Settings → MCP card
-  ([`UI-SPEC.md`](UI-SPEC.md) §11.5) toggles this transport, shows endpoint + rotating token, and
-  gates tools by **literal per-tool allow-list**; side-effecting
-  import/export tools stay confirm-gated per call regardless. The old HTTP+SSE transport is
-  deprecated — do not build on it.
-- **Registration**: configure the host to spawn the built `lodestash-desktop` executable with
-  `--mcp`; see [USER-GUIDE](USER-GUIDE.md#using-an-llm-through-mcp). The branch runs without a window.
-  Logs **must** go to stderr because stdout carries the protocol; explicit routing and a spawned
-  protocol test are required by the new plan. Do not configure Vite's port as an MCP endpoint.
+*Rewritten 2026-11-16 for v2 plan P4 ([ADR-0022](decisions/ADR-0022-mcp-is-a-standalone-thin-client.md)).*
 
-> **Implementation status (code inspected 2026-09-10).** There are 23 registered tool names in
-> `crates/lodestash-mcp/src/lib.rs`, matching `AGENT_OPERATIONS` in
-> `crates/lodestash-api/src/lib.rs`. They include semantic search, stored-tag reads, previews,
-> single-tag writes and identify jobs. `suggest_tags` currently returns stored tags/confidences;
-> it does not generate new proposals. The table below mixes shipped operations with broader target
-> aliases (such as `retag` and `get_active_project`), which are not separate registered tools.
-> Library-scoped enumeration, batch reads, bounded evidence manifests and attributed batch writes
-> are the explicit additions in ENGINE-API §8. Registration in the actual host is still required.
+- **A standalone thin client.** `lodestash-mcp` is its own binary. It links the protocol catalog
+  (`lodestash-protocol`), **`rmcp`** (the official Rust SDK) and a blocking HTTP client — never the
+  catalog, SQLite, the engine or the server; `crates/lodestash-mcp/tests/deps.rs` fails the build if
+  one enters its tree. Every tool is answered by the running app's `/v1` API.
+- **Tools are the catalog.** The tool list is the catalog's `Agent` operations: name, description
+  (the operation's summary) and input schema come from `lodestash-protocol`, and MCP behaviour hints
+  from the operation's effect (`Read` → read-only; `Gated` → destructive; none open-world). One
+  generic path serves every tool: input → the operation's HTTP request (`OpSpec::request`) → the app
+  with the bearer token from `engine.json` → the answer. There is no per-tool code, so the MCP↔REST
+  1:1 rule holds by construction.
+- **The app's REST answer is the tool's answer** — the shapes in [`ENGINE-API.md`](ENGINE-API.md)
+  §2–§8, unchanged. A JSON body is the tool's structured content and the same JSON as text,
+  including REST's containers (`{results}`, `{tags}`, `{packages}`, `{projects}`, `{collections}`,
+  `{assets}`) and REST's default limits (search 50, `find_similar` 20) — the v1 MCP tools' bare
+  arrays and their own defaults are gone. An `image/*` body (`get_asset_preview`) is an MCP image
+  block. A non-2xx answer is `isError: true` carrying the app's error envelope (§4 of ENGINE-API).
+  Input the operation's type refuses is `isError` with code `invalid`, and nothing is sent; an
+  unknown tool name is a JSON-RPC error. `get_server_info` adds `mcp: {version, transport,
+  handshake, port}` — this server's version and the handshake file and port it used.
+- **Images that come with an answer** (2026-11-23, `src/tools.rs` `attach_images`). A JSON answer
+  whose top-level `representations` lists images — `{mime_type: "image/…", url: "/v1/…"}`, as
+  `get_asset_evidence` answers (ENGINE-API §8.2) — is followed by a GET of each URL from the same
+  app with the same token, and each image is appended to the result as an image block after the
+  JSON text, so the host's model sees the pixels the manifest names. A rule on the answer's shape,
+  not code per tool: REST clients fetch the same URLs themselves. At most 4 images and 4 MiB; only
+  the app's own `/v1/` paths (no other host, no `..`); an image the app refuses — bytes not
+  released, a render past its deadline — is a text block saying so, never dropped silently.
+- **Finding the app.** `engine.json` is read on **every** call (`LODESTASH_ENGINE_JSON` overrides
+  the platform path), so an app started or restarted onto a new port is found. **The file is an
+  address only while the process it names is running**
+  ([ADR-0024](decisions/ADR-0024-the-boundary-fails-closed.md)): the request carries the session
+  token, so `pid` is checked before the version and before anything is sent, and a file left by a
+  dead app is never a place to send to — whoever holds its port now. A *running* app whose
+  `api_version` is not `v1` is refused. When the file is missing, stale, or its port refuses, the
+  server launches the app with `--background` — `LODESTASH_APP`, else `lodestash-desktop` beside
+  the MCP binary, else the handshake's `exe` (only as an absolute local path to a file named
+  `lodestash-desktop`), with a cleared environment refilled from a short allow-list (v2 spec §7) —
+  and each call waits up to 20 s for a handshake that answers. **One app is
+  launched at a time**: while the one this server started is still coming up, later calls wait for
+  it and answer `app_starting` (ask again) instead of starting another; otherwise the tool answers
+  `app_unavailable`. Both are `isError` results, not protocol errors, and their `detail` names the
+  handshake file with the home directory as `~`. A launched app is detached, starts in its own
+  directory, gets no stdio, and on Windows inherits none of the host's pipes.
+  **Nothing is retried**: a request that reached the app and got no answer may still have been
+  applied (ADR-0011's rule, kept).
+- **Transport**: **stdio** (zero network surface of its own, exactly what Codex and Claude Code
+  expect). stdout carries only JSON-RPC — logs go to stderr — and the process exits within about a
+  second of stdin EOF, even with a call still waiting on the app.
+  Optional **Streamable HTTP** for several clients on this machine (v2 spec §7: the app's "Enable
+  MCP server" toggle runs `lodestash-mcp --http 4319`; same loopback + token + origin rules), on a
+  **stable configurable port (default 4319)** — unlike the engine API's ephemeral port — since MCP
+  clients configure a URL by hand. **Built 2026-11-22** ([plan](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
+  MCP revision **2025-11-25**): `lodestash-mcp --http [port]` serves `POST /mcp` on `127.0.0.1`
+  only — stateless (no `MCP-Session-Id`; GET and DELETE answer 405), one JSON object per request,
+  the same tools and forwarding as stdio. Every request passes `Host` (`127.0.0.1:<port>` or
+  `localhost:<port>`, else **421**), `Origin` (absent, or `http://<that Host>`, else **403**) and
+  `Authorization: Bearer <token>` (constant-time, else **401**), in that order, before rmcp reads
+  it; then `MCP-Protocol-Version` (2025-03-26 / 06-18 / 11-25 or absent, else 400 — a 2026-07-28
+  client is told to fall back to `initialize`), a 4 MiB body cap (413) and 32 requests in flight
+  (503). The token is `LODESTASH_MCP_TOKEN` (≥ 32 visible ASCII characters, or the process exits
+  before binding; never minted, written or printed by the server, and not passed to an app it
+  launches). It prints its endpoint and leaves when stdin closes. **The app runs it** (2026-11-22,
+  [plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)): Settings → MCP's switch makes the
+  engine start `lodestash-mcp --http <port>` from beside the app as its child, on the configured
+  port (`mcp_http_port`, 1024–65535), with the app's own token in the child's environment only —
+  forwarding to this app's handshake — and stop it when switched off, when the port or token
+  changes, and when the app leaves. The token is kept until ↻ Regenerate (in the OS credential
+  store on the person's own profile; held for the run on any other); a child that dies is reported
+  and restarted after a growing wait (1, 2, 4, 8, 16 s; the count starts over once it has stayed
+  up 60 s), then left off with its error until the person changes a setting — never while it is
+  switched off or the app is leaving (2026-11-23). Only the person's own profile, or one whose config and handshake are both its
+  own, runs it. The Settings → MCP card ([`UI-SPEC.md`](UI-SPEC.md) §11.5) shows
+  endpoint + rotating token and gates tools by **literal per-tool allow-list** — enforced by the app
+  on every call, so a switched-off tool answers `tool_disabled`; side-effecting import/export tools
+  stay confirm-gated per call regardless. The old HTTP+SSE transport is deprecated — do not build
+  on it.
+- **The per-tool allow-list** (ALLOWED ACTIONS, built 2026-11-22 —
+  [plan](superpowers/plans/2026-11-22-v2-p8-mcp-allowed.md)): one switch per tool, every one on by
+  default; the person flips them in the card (`list_agent_tools` / `set_agent_tool`, `Ui` only —
+  no tool, and a bearer caller is `403 denied`). The app's REST route consults the switch on every
+  request, so one decision covers stdio, Streamable HTTP and a direct REST caller alike. **A
+  switched-off tool stays in `tools/list`**: the list is the operation catalog's (`stdio.rs`
+  checks it against the catalog), the server cannot know a switch without asking the app, and the
+  stateless HTTP transport has no session to send `notifications/tools/list_changed` on — so a
+  host that cached the list would be left with a stale one. Instead the call answers `isError`
+  with `tool_disabled` and the detail "Enable it in Settings ▸ Model Context Protocol", and
+  `get_server_info`'s `enabled_tools` names the tools that are on.
+- **Registration**: build `lodestash-mcp`, install it beside `lodestash-desktop`, and register it
+  with the host — `codex mcp add …` / `claude mcp add …` and a generic stdio config are in
+  [`crates/lodestash-mcp/README.md`](../crates/lodestash-mcp/README.md); see also
+  [USER-GUIDE](USER-GUIDE.md#using-an-llm-through-mcp). Do not configure Vite's port as an MCP
+  endpoint. The app the server launches runs `--background`; on the person's own profile,
+  opening Lodestash normally while it runs opens its window (ADR-0034), so a request waiting for
+  approval can be approved.
+
+> **Implementation status (v2 plan P4, 2026-11-16).** The 27 tools are the catalog's `Agent`
+> operations, listed over stdio by the built binary and compared with the catalog in
+> `crates/lodestash-mcp/tests/stdio.rs`. `suggest_tags` returns stored tags/confidences; it does
+> not generate new proposals. The table below mixes shipped operations with broader target
+> aliases (such as `retag` and `get_active_project`), which are not separate registered tools, and
+> its *Output* column describes content — the containers are REST's (above). Bounded evidence
+> manifests are still a proposed addition in ENGINE-API §8.2.
 
 ### Proposed MCP surface
 
@@ -88,12 +170,16 @@ against the `claude-api` skill before implementing.
 | `get_assets` | `asset_ids` (1–100), `source_id?` | full detail in the order asked, plus the ids that could not be returned (§8.1) |
 | `find_similar` | `id`, `limit?` | ranked summaries most similar to the given asset (cosine over `vec_asset`) — "more like this" for agents |
 | `get_asset` | `id` | full metadata (paths, dims/poly-count/duration, formats, tags, collections, category, license) |
-| `get_asset_preview` | `id`, `kind?` (thumbnail/turntable-frame/waveform) | **image content block** (base64+mimeType); audio → waveform image or `resource_link` |
+| `get_asset_preview` | `id`, `kind?` (thumbnail/model_views), `view?`, `views?`, `max_dimension?` | **image content block** (base64+mimeType); audio → waveform image |
+| `get_asset_evidence` | `id`, `kind?` (auto/thumbnail/model_views/text), `max_dimension?`, `views?` | the evidence manifest ([ENGINE-API §8.2](ENGINE-API.md#82-evidence-and-file-access)) **plus its images as image blocks** (up to 4 geometry views of a model, or the preview picture), and a file link; `denied` without byte release |
+| `get_vocabulary` | `media_type?`, `taxonomy_id?`, `prefix?`, `limit?`, `cursor?` | traits, categories, aliases, rules; one revision; the policy; the namespaces each author may write ([ENGINE-API §8.5](ENGINE-API.md#85-vocabulary-guided-identification-and-review)) |
+| `review_tags` | `request_id`, `vocabulary_revision`, `assets[]` (revision, decisions: namespace/value/source/action/reason) | job `awaiting_approval` → receipt; accept keeps, reject removes that one AI association (§8.5) |
+| `propose_vocabulary_changes` | `request_id`, `expected_revision`, `changes[]` (trait / category) | job `awaiting_approval` → receipt with the real ids (§8.5) |
 | `list_tags` | `prefix?` | tags with counts |
-| `add_tag` / `retag` | `id`, `tags[]` | updated asset *(mutating — confirm)*; written as `ai:legacy-agent` |
+| `add_tag` / `retag` | `id`, `tags[]` | updated asset *(mutating — confirm)*; written as `ai:legacy-agent`; held to the vocabulary policy like `write_tags` ([ENGINE-API §8.5](ENGINE-API.md#85-vocabulary-guided-identification-and-review)) |
 | `write_tags` | `request_id`, `assets[]` (revision, producer, mode, tags, description) | job `awaiting_approval` → receipt; same contract as `POST /v1/tags/batch` ([ENGINE-API §8.3](ENGINE-API.md#83-attributed-result-writes)) |
 | `list_collections` | — | collections (id, name, count) |
-| `apply_mapping` | `id`/`scope`, `taxonomy_id` | resulting category assignments |
+| `apply_mapping` | `taxonomy_id` | what the run did: assets assigned, pinned assignments kept, assets unmatched, rules run / skipped ([ENGINE-API §2](ENGINE-API.md)) |
 | `identify_asset` | `id`(s), `tiers?` | runs/refreshes identification (tiers 0–4, [`IDENTIFICATION-AND-SEARCH.md`](IDENTIFICATION-AND-SEARCH.md) §3) for the asset(s) → `job_id` *(long-running)* |
 | `suggest_tags` | `id` | proposed facet tags + confidences for review — read-only; nothing is written until accepted via `add_tag` |
 | `list_packages` | filters (`publisher`, `category`), `cursor` | downloaded Asset Store packages (publisher, category, name, version, asset count) |
@@ -112,10 +198,12 @@ against the `claude-api` skill before implementing.
 - `asset://{id}` → metadata (JSON).
 - `asset://{id}/preview` / `thumbnail://{id}` → image blob.
 - `asset://{id}/file` → **`resource_link`** to the on-disk file (never inline large binaries).
-  *As built (v1 plan S12b):* `resources/read` of it answers with the bytes inline up to 4 MiB,
-  through the same resolver and byte policy as the REST file route — an in-pack asset included,
-  pulled and verified without unpacking ([`ENGINE-API.md`](ENGINE-API.md) §8.2). It is the only
-  template served; `asset://{id}` and the preview URIs above are not.
+  *As built (v1 plan S12b; v2 plan P4):* `resources/read` of it answers with the bytes inline up to
+  4 MiB. `lodestash-mcp` reads them from the app's `GET /v1/assets/{id}/file` — the same resolver
+  and byte policy, an in-pack asset included, pulled and verified without unpacking
+  ([`ENGINE-API.md`](ENGINE-API.md) §8.2) — and gives them the route's MIME type
+  (`application/octet-stream`). A refusal is a JSON-RPC error carrying the app's envelope. It is
+  the only template served; `asset://{id}` and the preview URIs above are not.
 
 **Prompts:** a few canned workflows ("find and stage assets matching a brief"; "audit a collection for
 missing tags/licenses").
@@ -129,20 +217,30 @@ embedded `resource`.
 - **Audio**: a generated **waveform image** (directly viewable by Claude) + `resource_link` to the file
   (or an `audio` block where the client supports it).
 - **Always pair a viewable preview with a `resource_link`** — the agent reasons over the preview; the
-  consumer (engine plugin/export) fetches bytes by path/URI.
-- **A missing preview is not an error.** `get_asset_preview` returns what it has — the image when
-  there is one, the `resource_link` when a real file exists, and always a small JSON block naming
-  the asset — so a caller with no image still has something to reason from. It used to answer
-  `Err` before adding anything, which meant *no* content at all.
+  consumer (engine plugin/export) fetches bytes by path/URI. *v2 (P4):* the pair spans two calls —
+  `get_asset_preview` answers the image, and the asset's summary/detail carries the link
+  (`file_resource_uri`, `file_url`); ENGINE-API §8.2's evidence manifest is where both meet in one
+  answer.
+- **A missing preview is a readable answer, never no content.** *v2 (P4):* `get_asset_preview` is
+  the app's preview route — the image block when there is a preview; otherwise an `isError` result
+  carrying the route's code (`not_found` when nothing could be rendered, `bytes_not_released` while
+  asset bytes are withheld; `not_found` too for a Removed asset, whose bytes no agent route serves —
+  ENGINE-API §2's byte-route note). It no longer adds a `resource_link` or a metadata block of its own:
+  `get_asset` carries `file_url` and `file_resource_uri` (`asset://{id}/file`) for the bytes and the
+  metadata to reason from. *(The v1 tool returned what it had — image, link and a JSON block naming
+  the asset; before that it answered `Err` with no content at all.)* The route's `not_found` says
+  "No such asset" for an asset that exists without a preview — a message P3's derived preview
+  route should make precise.
 
 *(Fixed 2026-08-29, and it was total: previews resolved for **0 of 60** sampled assets of every
 type, so the agent plane could not see a single asset in the library. Two causes. The resolver was
 handed only a **source path**, and the summary query fabricates `root_path/rel_path` for an in-pack
 asset — a file that is not there — so every one of the 5,963 in-pack assets failed; and a
 **material** has no pixels of its own, so decoding its `.mat` was never going to produce an image.
-`ServerState::preview_subject` now resolves the whole subject from the catalog — verified on-disk
-path, in-pack locator for a surgical pull, albedo texture for a shader ball — and the desktop's
-renderer uses the same in-pack scratch the grid's own thumbnail route uses, so the two cannot
+`preview_subject` (the engine's since v2 plan Task 3.1, `Engine::preview_subject`) now resolves
+the whole subject from the catalog — verified on-disk path, in-pack locator for a surgical pull,
+albedo texture for a shader ball — and the renderer (the engine's own since Task 3.1) uses the same
+in-pack scratch the grid's own thumbnail route uses, so the two cannot
 disagree. Same sample afterwards: **57 of 60**, the remainder being assets whose render genuinely
 fails, which now answer with metadata instead of an error.)*
 
@@ -150,7 +248,9 @@ fails, which now answer with metadata instead of an error.)*
 > per-tool allow-list** — one toggle per tool in the table above — plus the enable flag, port
 > (default **4319**), and rotating token. Toggling a tool gates it on **both** planes (MCP↔REST 1:1);
 > import/export tools stay per-call confirm regardless. Names in the UI must match this canonical
-> inventory exactly.
+> inventory exactly. *Built 2026-11-22:* the card lists the catalog's `Agent` operations as the
+> engine answers them (`list_agent_tools`), so the names cannot differ; a switched-off tool stays
+> listed and is refused at the call (§2, "The per-tool allow-list").
 
 Realistic agent loop (into the open editor): *"find low-poly stylized rocks under 5k tris, show the
 top 6, stage the 3 I pick and tag them `level-3`, then import them into my project under `Rocks/`"* →
@@ -231,10 +331,11 @@ This is exactly how "do it from Claude" in [`USER-GUIDE.md`](USER-GUIDE.md) Step
 
 1. **Claude Desktop / a remote IDE drives a separate editor.** The user has the Unity panel open
    (registered); Claude reasons over previews and calls `import_to_project`; the asset lands in that
-   editor via the queue above. The MCP server is the local Lodestash app (stdio).
+   editor via the queue above. The MCP server is `lodestash-mcp` (stdio), answered by the local
+   Lodestash app.
 2. **Claude Code / Cursor running *in the Unity project folder* (Unity-side MCP client).** A developer
    working alongside the editor registers the Lodestash MCP server in their project
-   (`claude mcp add --transport stdio lodestash -- <lodestash --mcp>`) and asks it to find + import
+   (`claude mcp add lodestash -- <path to lodestash-mcp>`) and asks it to find + import
    assets into the very project they're in. **No new surface** — it's the same `import_to_project`
    flow against the already-open editor; only the client's *placement* differs. Use **stdio** for this
    single-developer case; reserve **Streamable HTTP** for when multiple/remote clients must reach one
@@ -264,8 +365,10 @@ In both, the plugin remains a pure REST client; MCP only ever enters through the
 - Require a **per-session bearer token** the GUI generates and hands to plugins (written to a
   user-readable file the plugin reads, or shown in the UI to paste); validate `Origin`/host headers —
   blocks other local processes and DNS-rebinding-style attacks.
-- **stdio MCP has no network surface** (child process over pipes) — a security argument for stdio as the
-  default. If Streamable HTTP MCP is added, apply the same loopback + token + origin rules.
+- **stdio MCP opens no network surface of its own** (child process over pipes; `lodestash-mcp` is a
+  loopback client of the token-gated API, like the plugin) — a security argument for stdio as the
+  default. Streamable HTTP MCP (`lodestash-mcp --http`, §2) applies the same loopback + token +
+  origin rules, and refuses a rebinding `Host` before it looks at the token.
 - Treat all tool inputs as untrusted: validate and **sandbox `export_asset`/`apply_mapping` paths**
   (no traversal), rate-limit, and **confirm mutating/destructive ops server-side** (don't rely solely
   on the client's human-in-the-loop).
@@ -283,8 +386,9 @@ version; plugins check on connect and degrade gracefully.
 
 ## 6. Bottom line
 
-- **MCP server**: `rmcp`, in-process, stdio default — the surface in §2, previews as `image` blocks +
-  `resource_link`s, never inline large binaries.
+- **MCP server**: `lodestash-mcp`, a standalone `rmcp` stdio binary that answers every tool through
+  the app's `/v1` API — the surface in §2, previews as `image` blocks, file bytes behind
+  `asset://{id}/file`, never inline large binaries.
 - **Engine plugins**: **Unity** is primary — a thin client over the loopback HTTP API
   ([`ENGINE-API.md`](ENGINE-API.md)), importing into `Assets/`; Unreal plugin is planned for a later
   phase. Both reuse the same core operations as MCP.

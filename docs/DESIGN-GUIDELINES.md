@@ -52,9 +52,14 @@ Keep it tasteful: think **Octopath / Persona menu polish**, not cluttered fantas
 CSS custom properties are the source of truth (prefix `--ls-`). All pairings below meet AA for their
 intended text/background use.
 
-The executable form of this section is [`design/tokens.css`](design/tokens.css) — the single
-checked-in token file, imported directly by the Svelte frontend. The tables below and that file must
-not drift; change both together. The egui `theme.rs` mirror was retired with the B7 cutover (2026-08-07).
+**The values live in one place: [`design/tokens.css`](design/tokens.css)** (2026-11-16,
+[ADR-0023](decisions/ADR-0023-one-visual-authority-and-a-contract-gate.md)). Every token there is a
+value the prototype actually draws, measured by `scripts/design/extract-contract.mjs` and kept honest
+by `scripts/design/check-tokens.mjs` (a drawn value without a token, or a token nothing draws, fails).
+The tables below give the **meaning** of the base colours; their alpha variants
+(`--ls-gold-a15` = gold at 15 %), the type, spacing, radius, shadow, gradient and motion tokens are
+listed only in that file. Values the app needs that the prototype has no instance of sit in its
+marked `app-only` block, each with its reason.
 
 ### Surfaces & text
 | Token | Hex | Use |
@@ -87,7 +92,7 @@ not drift; change both together. The egui `theme.rs` mirror was retired with the
 | `--ls-type-texture` | `#6FB1FF` | **Textures** — shares sapphire with images |
 | `--ls-type-material` | `#A98BFF` | **Materials** — shares amethyst with models |
 | `--ls-type-sprite` | `#5BD897` | **Sprites** — verdant |
-| `--ls-type-font` | `#F2966E` | **Fonts** — coral |
+| `--ls-type-font` | `#F2966E` | **Fonts** — coral (app-only: the prototype's data has no font asset) |
 
 One row per `media_type` value (the 7-value enum, [`DATA-MODEL.md`](DATA-MODEL.md)); shared hues
 keep the palette calm — the type **icon** disambiguates within a hue family (§9: never color alone).
@@ -105,8 +110,8 @@ keep the palette calm — the type **icon** disambiguates within a hue family (�
 | `--ls-success` | `#5BD897` | Success/done |
 | `--ls-warning` | `#F2B84B` | Caution, "Unidentified backlog" nudges |
 | `--ls-danger` | `#F2666E` | Errors, destructive |
-| `--ls-info` | `#5AA9F0` | Neutral info |
-| `--ls-focus` | `#FFD98A` | Focus ring (use as `0 0 0 2px` glow) |
+| `--ls-info` | `#5AA9F0` | Neutral info (app-only) |
+| `--ls-focus` | `#FFD98A` | Focus colour; the ring itself is `--ring-focus` (app-only — the prototype is mouse-only) |
 
 > **Dark-mode elevation rule:** surfaces get *lighter* as they rise (`bg → surface → raised →
 > overlay`). Reserve shadows for modals; use a 1px `--ls-border` + optional accent glow elsewhere.
@@ -121,30 +126,36 @@ keep the palette calm — the type **icon** disambiguates within a hue family (�
 | UI / body | **Inter** (fallback: Segoe UI, system-ui) | Everything functional. Default body **13px**. |
 | Numeric / stats | **JetBrains Mono** (or Inter `tabular-nums`) | Stat blocks, counts, sizes, durations — aligned columns. |
 
-### Scale (`--fs-*`)
-`xs 11` · `sm 12` · **`md 13` (body)** · `lg 15` · `xl 18` · `2xl 24` · `3xl 32`
-Line-height: 1.45 body, 1.2 headings. Weight: 400 body, 500 labels, 600 headings, 700 display.
-
-> Density tip: at 13px body with tabular numerals, a card can show name + type + 4 stats + 3 trait
-> chips and still breathe. Don't go below 11px for any readable text.
+### Sizes (`--fs-<px>`)
+The prototype draws sizes from 8 to 64 px; each has a token named by its size (`--fs-13` is the
+body size). The most used are 11 px (secondary text, chips, meta lines), 12 px (controls, labels),
+13 px (body), and 9–10 px for compact labels such as size tiers, badges and section headings.
+Weights `--fw-400` body, `--fw-500` labels, `--fw-600` headings, `--fw-700` display.
+Line height is the prototype's one root value, `--lh-body` (1.45), set once on the page and
+inherited — every text box height in the design contract is measured with it.
+Consolidating sizes is a design decision taken in the prototype, not in code (ADR-0023 §2).
 
 ---
 
 ## 4. Spacing, radius, density, elevation
 
-- **Spacing scale** (`--sp-*`, 4px base): `1=4 · 2=8 · 3=12 · 4=16 · 5=24 · 6=32 · 7=48`.
-- **Radius** (`--r-*`): `sm=4 · md=6 (default) · lg=10 (cards) · pill=999 (chips)`.
-- **Density:** default **compact** — list row height **32px**, grid card padding `--sp-3`, control
-  height 30–34px. Offer a "Comfortable" toggle (+4px) for accessibility.
+- **Spacing** (`--space-<px>`): the prototype's paddings and gaps, 1–90 px; 5, 8 and 10 px carry
+  most layouts.
+- **Radius** (`--r-<px>`, `--r-pill`): 4 px small controls, 6 px controls and inputs, 10 px cards,
+  pill for chips and badges; 2, 5, 7, 8, 9 and 12 px also appear.
+- **Density:** default **compact** — list row height **32px**, control height 30–34px. Offer a
+  "Comfortable" toggle (+4px) for accessibility.
 - **JRPG frame (optional, sparing):** header/hero panels may use a **beveled/clipped corner** treatment
   (`clip-path` cut top-left & bottom-right) with a 1px `--ls-gold` edge to evoke a menu frame. Never on
   dense list cards.
 - **Elevation:** `0` flat (`--ls-surface`), `1` raised (`--ls-surface-raised` + 1px border), `2`
-  popover (`--ls-overlay` + soft shadow `0 8px 24px rgba(0,0,0,.45)`), `focus` (2px `--ls-focus` glow).
+  popover (`--ls-overlay` + a drop shadow such as `--shadow-8-24-a45`), `focus` (`--ring-focus`).
+  Accent glows (`--glow-gold-14-a50` on a primary hover, …) are the prototype's hover language.
+  Stacking uses the `--z-*` ladder only.
 
 ### Responsive ladder (ADR-0009)
 
-The shell spends a fixed 210px sidebar + 300px inspector before the grid gets anything, and the
+The shell spends a fixed 210px sidebar + the inspector (300px by default, 26px collapsed; UI-SPEC §13) before the grid gets anything, and the
 library toolbar carries about ten controls. One stated ladder, so the next control added has a known
 place to go when the window shrinks. Nothing is ever removed outright — each step moves something
 behind a gesture.
@@ -152,11 +163,23 @@ behind a gesture.
 | Below | What changes |
 |---|---|
 | **1400px** | The toolbar's keyboard hint hides. |
-| **1280px** | The inspector **overlays** the grid instead of pushing it, keeping its edge tab (§13). |
+| **1280px** | The inspector **overlays** the grid instead of pushing it, keeping its edge tab ([`UI-SPEC.md`](UI-SPEC.md) §13): the tab's 26px column stays whether the panel is open or not, so opening it moves nothing. |
 | **1120px** | The sidebar becomes a **48px icon rail**; labels, counts and both facet groups move into a flyout it opens. |
 | **960px** | Sort, density and undo/redo fold into one `⋯` overflow. ★, ⚑ and the view toggle **never** fold — they change what you are looking at. |
 
 **Floor: 900 × 600.** Below that the shell scrolls; the product does not claim to support it.
+
+**The Folders view's tree** (UI-SPEC §2) folds by the view's **own** width, not the window's — the
+inspector pushing at 1280 px and up narrows it as much as a small window does: under **900 px**
+(PACK-DIRECTORY-NAV §2's "~900 px") the 244 px tree folds behind a **▤ Folders** toggle at the
+head of the breadcrumb, the folder keeps the whole width, and the toggle opens the tree over the
+folder's left edge (elevation 2) with focus in it; Escape, a press outside it, or choosing a folder
+folds it again. Built 2026-11-23 ([bug sweep 1](superpowers/plans/2026-11-23-v2-bug-sweep-1.md)).
+
+**Top bar** (ADR-0009 amendment, 2026-11-17): its controls fold to their icon, label kept as
+accessible name and tooltip — the local-inference chip below a 1432 px window, the category tab
+labels below 1232 px, the wordmark's name and the search-mode labels below 1032 px. The search
+well, health meter and project chip never fold.
 
 **Ordering principle:** decoration first, then chrome that can be recalled on demand, then chrome
 that changes state. **The grid is never what shrinks to make room for a control.**
@@ -173,6 +196,28 @@ that changes state. **The grid is never what shrinks to make room for a control.
   `UI-SPEC.md` §0.1 a third reading (nav 16), so all three disagreed. Every `<Icon size>` in the
   shell is now one of these four rungs and nothing else — a fifth value in a diff is a bug, not a
   refinement.
+- **Top bar: every icon is the 16 rung** (owner decision 2026-11-19, "make it look good"; chosen
+  from screenshots of the v2 web UI at 1440 px and at each fold step — 1420, 1220, 1020 and the
+  900 px floor).
+
+  | Role | Rung | Why |
+  |---|---|---|
+  | Search-mode marks (Tags / AI) | 16 | sits beside a 12 px label; 16 is the cap-to-descender height of that line, so mark and word read as one weight |
+  | Search glass, in the well | 16 | the same stroke weight as the marks either side of it; 20 crowds a 32 px well and outweighs the 13 px placeholder |
+  | Category tab marks | 16 | as the search-mode marks; and the tabs fold to the icon alone, where 16 in a 38 px tab matches the 16 px nav icons of the rail below it |
+  | Project chip caret | 16 | the chevron fills half its grid, so it draws about 8 px wide — the size of the `▾` it replaces |
+  | Local-inference mark | 16 | one weight across the bar; folded, it is a 16 px mark in a pill the height of the project chip |
+
+  20 (the "toolbar" rung) was tried and rejected: beside 12 px labels in a 48 px bar the icons
+  become the loudest thing in it, and the prototype's control widths cannot hold them. The 16 px
+  icon is wider than the glyph the prototype drew, and the contract measures the control at the
+  glyph's width — so the label block is centred in the control and lets the difference out evenly
+  at both ends (2 to 5 px a side) rather than letting the icon run into its label. Folded to the
+  icon alone, a tab or chip is simply its icon and its padding; the two search-mode segments keep
+  their labelled icon-slot width, because the search well needs the 14 px at the floor.
+  *Known limit:* this is the top bar only. Elsewhere in the v2 web UI an icon given a glyph's slot
+  is still drawn at the smaller of its size and the slot — below the ladder — until the same pass
+  is made over the toolbar, cards and panels.
 - **Glyphs are not the fallback for a missing icon — and they are not missing.** Several notes in
   [`UI-SPEC.md`](UI-SPEC.md) (§1's ⌕, §15's ◉, §13.9's ⧉, §13.6's chain glyph) record a symbol being
   dropped *because the bundled fonts render it as tofu*. **Measured in the running app on
@@ -244,7 +289,7 @@ The single most important visual language. Every asset shows status three ways (
 | Status | Token | Gem icon | Card treatment |
 |---|---|---|---|
 | **Unidentified** | `--ls-status-unidentified` | `ls-status-unidentified` (`?`) | Muted card, dashed/slate border, name shown as `???`-styled until identified |
-| **Identified** | `--ls-status-identified` | `ls-status-identified` (✓) | Normal card, 1px verdant left-border |
+| **Identified** | `--ls-status-identified` | `ls-status-identified` (✓) | Normal card, 3px verdant left-border (`--bw-3`, the prototype's — ADR-0023) |
 | **Confirmed** | `--ls-status-confirmed` | `ls-status-confirmed` (★) | Gold left-border + faint gold aura on hover |
 
 - **Identify mode** filters to Unidentified and offers batch "Identify." On completion, play a brief
@@ -261,21 +306,23 @@ The single most important visual language. Every asset shows status three ways (
 > does; this section owns the reusable components and their visual rules.
 
 ### Top bar
-Logo + global search (with mode toggle, §below) + library health meter (`Identified n/total` over a
+Logo + search-mode toggle + global search (§below) + library health meter (`Identified n/total` over a
 gold progress bar) + **project chip** (§below) + active AI-profile pill (shows GPU tier / model set,
 links to AI-MODELS-BY-GPU). Height 48px, `--ls-surface-raised`. The media-type filter is its own
 **tab row** beneath the bar ([`UI-SPEC.md`](UI-SPEC.md) §0.3), not inline chips.
 
 ### Search bar
-**One box, no mode toggle** (ADR-0007). Gold accent, placeholder "Search your hoard"; typing filters
-by name/pack/tag instantly.
+**A box with a mode toggle** ([ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md),
+superseding ADR-0007): a segmented `⟡ Tags | ✦ AI` control (`ls-search-tags` / `ls-search-ai`)
+left of the box, as the prototype draws it. Tags: gold accent, typing filters by name/pack/tag
+instantly. AI: the **arcane-teal** accent + subtle glow, and the box's glyph turns to `✦`; it runs
+on Enter, never on a keystroke, with a pulsing `✦ sieving…` (arcane, 11px, 0.45 ↔ 1 opacity over
+1s) inside the box while it works.
 
-The AI is an **escalation inside the results**, not a mode set beforehand: a pinned row reads
-`✦ Ask AI for »query«` with an `⏎` affordance (`ls-search-ai`), and the §2.6 empty state offers the
-same thing as its primary action. While AI results are shown the box takes the **arcane-teal** accent
-+ subtle glow and the result header reads `✦ N ranked matches` with `← back to name filter` — so the
-engine that answered is still legible, as a consequence rather than a switch. AI never runs on a
-keystroke. Full behaviour: UI-SPEC §0.1.3.
+The toggle never dead-ends a description: an empty Tags result offers `✦ Ask AI for »query«` as
+its empty state's first action (an arcane button), and Enter does the same there. Switching modes
+keeps each mode's result. AI with no search model installed says so instead of *"nothing
+matches"*. Full behaviour: UI-SPEC §0.1.2–3 and §2 item 6.
 
 ### Active-filter bar
 The one place that answers "why am I seeing these?". A single strip under the library toolbar, one
@@ -329,6 +376,9 @@ neither gains anything from being vectorised.
 ### Asset list row (table)
 For max density: `[type] name | package | stats (tabular cols) | status gem | tags…`. 32px rows,
 zebra via `--ls-surface`/`--ls-surface-raised`, sortable columns.
+*(v2 web UI, 2026-11-19: 38 px rows, the prototype's — UI-SPEC §2 item 5 allows 32–38 — with the
+zebra as `--ls-row-alt`, no column headers (sorting is the toolbar's), and the card's selection,
+focus and pick model unchanged: the grid renders rows or cards from one loop.)*
 
 ### Detail / preview pane — the "stat block"
 Split: preview (3D viewport / audio player+waveform / image viewer) over a **stat block**:
@@ -362,6 +412,16 @@ summary line (`N picks → M files incl. materials & textures`), a **dest subfol
 primary **Import all → <project>** (`ls-import`) action; dup-guard conflicts offer Overwrite / Skip
 existing ([`UI-SPEC.md`](UI-SPEC.md) §16.2). Empty state: "Stage candidates as you browse, then
 import the keepers together." Use `--ls-gold` for its accent (it's an action surface, not an AI one).
+*(v2 web UI, 2026-11-19: the `Tray` primitive — fixed bottom-right on `--z-tray`, above the page and
+below every overlay, an `<aside>` landmark. It is a dock, not an overlay: no keymap scope, no
+trap; §9 has its focus rule.)*
+
+**Empty state** (owner decision 2026-11-19: a message, not a hidden tray). With nothing staged the
+tray is put away as its **tab** — a small gold-edged `⟡ Staging` pill in the same corner, floating
+on the tray's layer, so it takes nothing from the grid (§4: the grid is never what shrinks) — and
+the tab opens the tray on the line above, with **hide** in place of `clear`. Behaviour is
+[`UI-SPEC.md`](UI-SPEC.md) §16.2's; both forms are drawn in the prototype (contract states
+`library` and `staging+empty`).
 
 ### "Already imported" badge
 When an asset already has an `import_record` for the active project, mark it with a small **`ls-import`
@@ -394,6 +454,12 @@ as *the app failing* — the difference is the whole design.
 | **Everything else** | unchanged. Name, pack, tier, tags, stars and the imported badge all still read — that is what an index is for |
 
 A control that vanishes teaches nothing; one that silently does nothing is worse.
+
+*(v2 as built, 2026-11-23 — plan [unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md).)*
+The plate, the row's `✕` and live `⤢` are as above, for a missing file as for an unavailable
+library. The inert actions are v2's one disabled-with-reason pattern (`actions.ts` `whyNot`: the
+native `disabled`, the reason in the `title`), not yet `aria-disabled` with a strike-through — a
+card's controls are reached through the grid's own keyboard model, not by Tab.
 
 ### Project chip
 The active registered Unity project shows as a small **`ls-project` chip** in the top bar (next to the
@@ -435,7 +501,9 @@ import.
   - **action** exactly one, and only when there is something to do here. A screen you cannot act on
     gets no button.
   - **Empty ≠ filtered-empty.** Teaching copy is for a screen with nothing in it; a filtered result
-    with no matches is UI-SPEC §2.6 and needs a way *out*, not a lesson.
+    with no matches is UI-SPEC §2.6 and needs a way *out*, not a lesson. Its first action is the
+    main one (for a Tags query, `✦ Ask AI for »query«`); the ways out — Clear all filters, Open
+    Identify mode — may follow it.
 - **Destructive confirms** are modals with a danger accent; never a bare toast.
 
 ### Selection & context menu
@@ -443,15 +511,21 @@ import.
   Ctrl/Cmd-A selects all within the current filter. Selected cards get a 2px `--ls-gold` border + a
   check overlay (top-left); a selection count shows in the top bar. Bulk actions operate on the set.
 - **Right-click context menu** (`--ls-overlay`, §4 elevation 2): Open, **Quick Look** (Space),
-  **Reveal in Explorer/Finder**, **Open with default app**, **Copy name**, **Copy path**, Stage,
-  Import…, Add to collection, Edit tags, Re-identify, Find similar, **Move to Trash**. Engine actions
-  gray out (with a tooltip) when no project is active. The same menu serves single and multi
-  selection.
+  **Reveal in Explorer/Finder**, **Open with default app**, **Copy name**, **Copy path**,
+  Add to / Remove from Favorites (F), Stage, Import…, **Export to folder…** (UI-SPEC §16.2 — it
+  needs no project), Add to collection, Edit tags, Re-identify, Find similar, **Remove** (Del — the
+  soft delete of §Trash & restore; ADR-0027).
+  Engine actions gray out (with a tooltip) when no project is active. The same menu serves single
+  and multi selection: opened on a card in the pick set it acts on the whole set, on any other card
+  on that card alone; items that need exactly one asset (Open, Reveal, Open with, Find similar) gray
+  out for a set. In the v2 web UI the items, their order and their reasons are defined once, in
+  `web/src/features/asset/actions.ts`.
 - **Text selection: content yes, chrome no.** The shell sets `user-select: none` so dragging across
   a grid never paints a selection, and content opts back in — the inspector, Quick Look, dialogs,
-  settings, stat blocks and mono paths. Cards and list rows are `<button>` elements, so a drag over
-  one can never produce a text selection whatever the CSS says: for those, **Copy name / Copy path**
-  in the context menu is the route that actually reaches the text. Finding an asset ends in using it
+  settings, stat blocks and mono paths. A card's name is a `<button>` (in the v2 web UI the card
+  itself is a container and its name is the button stretched over it), so a drag over one can never
+  produce a text selection whatever the CSS says: for those, **Copy name / Copy path** in the
+  context menu is the route that actually reaches the text. Finding an asset ends in using it
   somewhere else, and a catalog whose names must be retyped by hand has not finished the job.
 
 ### View / sort toolbar
@@ -460,6 +534,11 @@ count badge when any filter is active) · a **view toggle** (grid / list / detai
 selector** (Compact / Cozy / Large segmented control, grid only — the discrete-stop equivalent of a
 zoom slider, driving the single persisted `thumb_size`) · a **sort** dropdown (Relevance · Name ·
 Type · Size · Date modified · Date added · Status) with an asc/desc caret.
+
+**What ships first** (owner decision 2026-11-19): the prototype's five — **default · name A–Z ·
+largest first · smallest first · tri count** — with the direction as part of the choice, no caret.
+The list above (type, the two dates, status, relevance as a named key) and the asc/desc caret are
+a later addition, made when the engine's library query sorts by them (v2 plan P3 Task 3.6).
 
 *(Date added and Status shipped 2026-08-29; the dropdown had offered neither. **Date added is
 `asset.id`** — the row is assigned its id on insert, so that ordering already *is* "when Lodestash
@@ -504,13 +583,19 @@ at every level. Two **browse views**, toggled in the view/sort toolbar and persi
   (`Synty/PolygonCity/…`) is browsed pack-by-pack before P2 packages land; the sidebar
   Libraries/Packages tree (publisher → category → pack, §above) complements it once package metadata
   exists.
+  *v2 web UI (2026-11-23):* the Folders view is the view toggle's third stop, and adds the pack
+  browser's persistent left tree (PACK-DIRECTORY-NAV §5) — libraries, then their folders, with
+  counts — beside the breadcrumb, the tiles and the folder's assets ([`UI-SPEC.md`](UI-SPEC.md) §2
+  "Folders view").
 
 ### Drag & drop
 - **Drag out:** drag selected asset(s) to the OS — Explorer/Finder, a DCC, or the **Unity Editor** — as
   a native file drag of the underlying path(s). Complements `import_to_project` (drag = a manual drop;
   the panel = a *tracked* import with provenance).
 - **Drag in:** drop files/folders onto the window to add a source and ingest (the "Open folder" path).
-  Show a full-window drop overlay with a gold dashed border.
+  Show a full-window drop overlay with a gold dashed border. A drop is answered before anything is
+  added: a folder that overlaps no library becomes one, in place; a file, a library, a folder inside
+  or holding one is said and left alone ([`UI-SPEC.md`](UI-SPEC.md) §0.6).
 
 ### Quick Look (preview peek)
 **Space** on the focused/selected asset opens a centered, dismissible large-preview overlay (the
@@ -518,11 +603,12 @@ preview-pane content above, read-only) without leaving the grid; Space/Esc close
 the next asset. Mirrors OS "quick look" muscle memory.
 
 ### Trash & restore
-Soft delete (`asset.deleted_at`, [`DATA-MODEL.md`](DATA-MODEL.md) §8) surfaces as a **Trash** view in
-the sidebar. **Move to Trash** removes an asset from the catalog views (recoverable); **Restore**
-returns it. A separate, explicit **Delete file from disk** is a danger-accent modal — rare, and it
-breaks the non-destructive default, so warn clearly. Emptying Trash purges catalog rows only, never
-originals unless the on-disk delete was explicitly chosen.
+Two verbs, and only two ([ADR-0027](decisions/ADR-0027-remove-and-delete.md)). **Remove** is the
+soft delete (`asset.deleted_at`, [`DATA-MODEL.md`](DATA-MODEL.md) §8): the asset leaves every
+catalog view, a rescan does not bring it back, and it waits in the **Trash** view in the sidebar,
+where **Restore** returns it. **Delete file…** is a danger-accent modal that moves the file to the
+OS recycle bin — never a permanent delete — so the copy says where the file goes and that the
+recycle bin is where it comes back from. There is no "Empty Trash": a removed asset costs a row.
 
 ### Settings / Preferences
 A scrollable screen (max content width ≈ 760px, section cards on `--ls-surface`, `--r-lg` radius,
@@ -577,7 +663,9 @@ and engine imports are **not** undoable (jobs / external side effects) — confi
 
 ## 8. Motion
 
-Subtle, fast, purposeful. Durations: micro 120ms, standard 200ms, reveal 360–400ms.
+Subtle, fast, purposeful. Durations are `--dur-<ms>` tokens; the prototype's working set is micro
+120 ms (hover, most transitions), 150–200 ms (menus, panels) and 400 ms (reveals), with longer
+values only for loops such as the shimmer.
 
 `prefers-reduced-motion: reduce` is a **required second column**, not a nice-to-have — it removes
 movement, never information. Anything that was *telling* you something still says it.
@@ -602,10 +690,11 @@ Progress meters animate smoothly; never spin gratuitously.
   above on `--ls-surface`/`--ls-surface-raised`.
 - **Never color-only:** status, type, provenance always also carry an icon/label/shape.
 - **Focus:** one ring, everywhere — a single global `:focus-visible` rule sets
-  `box-shadow: var(--el-focus-ring)` (`0 0 0 2px #FFD98A`), so card, list row, trait chip, facet row,
-  nav row, type tab, icon button, select and the search box all inherit it, including the
-  `role="button"` spans the app uses where a nested `<button>` would be invalid HTML. Three rules
-  that are the whole recipe:
+  `box-shadow: var(--ring-focus)` (`0 0 0 2px #FFD98A`; `--el-focus-ring` in the old `ui/`), so
+  card, list row, trait chip, facet row, nav row, type tab, icon button, select and the search box
+  all inherit it. *(The old `ui/` used `role="button"` spans where a nested `<button>` would be
+  invalid HTML. The v2 web UI has none: a card is a container whose controls are siblings, each a
+  real `<button>` — spec §9.2 rule 4.)* Three rules that are the whole recipe:
   - **`:focus-visible` only, never `:focus`.** A mouse click must not leave a ring behind it — that
     is what makes people reach for `outline: none` and lose keyboard focus altogether.
   - **Never layout-shifting.** It is a shadow, so nothing reflows when it appears; on a card it
@@ -618,11 +707,28 @@ Progress meters animate smoothly; never spin gratuitously.
   names the keys the accessibility contract depends on, and it drifted from that table until
   2026-08-26 (`Del` and `/` were here, absent there, and implemented in neither). The **grid is one tab stop** — a roving `tabindex` keeps exactly
   one card tabbable and the arrow keys move within it, so Tab never walks 50–100 cards to leave the
-  grid. Arrows move the lead selection (↑↓ by a whole row, read off the resolved
-  `grid-template-columns` rather than recomputed), **Home/End** jump to the ends, and **Shift**
-  with an arrow or a click extends the *pick set* the bulk bar acts on.
+  grid. Arrows move the lead selection (↑↓ by a whole row), **Home/End** jump to the ends, and
+  **Shift** with an arrow or a click extends the *pick set* the bulk bar acts on.
+  *(The old `ui/` read the row length off the resolved `grid-template-columns`. The v2 grid counts
+  its columns once per resize from its observed width — the arithmetic `auto-fill` does — and lays
+  out with that count, so the keyboard's rows are the drawn rows and no style is read per key
+  press.)*
+  **A card's own buttons** (pick box, ☆, ⤢, stage, the pack link, chips) follow one pattern, the
+  ARIA grid's "cell that contains widgets": they are never tab stops; **F2** on a card moves focus
+  to its first button, the arrows step through that card's buttons, **Esc** or **F2** returns to
+  the card. Each button's action is also a key or a context-menu item (Menu key / Shift-F10 opens
+  it at the card), so F2 is a convenience and never the only road. The grid is an ARIA `grid`; each
+  card is a `gridcell` that states its own `aria-rowindex` / `aria-colindex`, because the cards
+  must not change parent when the column count changes — the inspector opening changes it, and a
+  card rebuilt under the keyboard loses focus.
   **Focus follows the lead**: if the two came apart, Tab would return you to a card the inspector is
   not describing, and the ring would point at the wrong asset.
+  **Overlays and docks** *(v2 web UI, 2026-11-19)*. An overlay — menu, popover, dialog, Quick Look —
+  pushes a blocking keymap scope, so nothing global fires behind it, and gives focus back to what
+  opened it when it closes (Quick Look: to the card of the asset last shown). A **dock** — the
+  staging tray — is part of the page: no scope, no trap, inert under a modal like the rest of the
+  page. It shares one rule with the overlays: leaving it never drops focus on the document — `Esc`
+  inside it, or the dock disappearing with focus inside, returns focus to where it came from.
 - **Hit targets:** ≥ 28px in compact, ≥ 32px comfortable. In mockup content ≥ 44px.
 - **Motion/again:** reduced-motion respected per the §8 table; no essential info conveyed by
   animation alone.

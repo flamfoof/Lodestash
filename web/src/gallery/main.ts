@@ -1,0 +1,99 @@
+import "../styles/app.css";
+import { mount, type ComponentProps } from "svelte";
+import CollectionsSpecimen from "./CollectionsSpecimen.svelte";
+import ConnectSpecimen from "./ConnectSpecimen.svelte";
+import DuplicatesSpecimen from "./DuplicatesSpecimen.svelte";
+import Gallery from "./Gallery.svelte";
+import LibrarySpecimen from "./LibrarySpecimen.svelte";
+import OnboardingSpecimen from "./OnboardingSpecimen.svelte";
+import PackagesSpecimen from "./PackagesSpecimen.svelte";
+import SettingsSpecimen from "./SettingsSpecimen.svelte";
+import ShellSpecimen from "./ShellSpecimen.svelte";
+import StatsSpecimen from "./StatsSpecimen.svelte";
+import TraitsSpecimen from "./TraitsSpecimen.svelte";
+import TrashSpecimen from "./TrashSpecimen.svelte";
+import UnitySpecimen from "./UnitySpecimen.svelte";
+import { keymap } from "../app/keymap.svelte";
+import { setAppRoot } from "../app/overlay";
+
+const target = document.getElementById("gallery");
+if (!target) throw new Error("#gallery missing from gallery.html");
+
+keymap.attach(window);
+setAppRoot(target);
+
+type LibraryProps = ComponentProps<typeof LibrarySpecimen>;
+
+/**
+ * The Library specimen pages, by hash: each starts the screen in one state of the design contract
+ * (docs/design/contract.json), which the gate measures full-window with positions.
+ */
+const LIBRARY: Record<string, LibraryProps> = {
+  // contract state `library`
+  "#library": {},
+  // `library+inspector`: the first asset selected
+  "#library-inspector": { select: 1 },
+  // `library+filters`: ⚑ open with one value chosen in each group
+  "#library-filters": { filters: { traits: ["rock"], tris: ["le1k"], sizes: ["M"] }, open: "filters" },
+  // `library+picks`: the first three cards picked — the bulk bar
+  "#library-picks": { picks: [1, 2, 3] },
+  // `library+list`: the view toggle's second stop
+  "#library-list": { layout: "list" },
+  // `quicklook`, `quicklook+sound`, `quicklook+image`: Quick Look per media type
+  "#quicklook": { quickLook: 1 },
+  "#quicklook-sound": { quickLook: 8 },
+  "#quicklook-image": { quickLook: 13 },
+  // `staging`: two models and a sound staged — the tray
+  "#staging": { staged: [1, 2, 8] },
+  // `staging+empty`: nothing staged, and the tray's tab pressed — the empty tray
+  "#staging-empty": { trayOpen: true },
+  // `favorites`: the first three assets starred; `favorites+empty`: none (plan P7 Screens A)
+  "#favorites": { screen: "favorites", favorites: [1, 2, 3] },
+  "#favorites-empty": { screen: "favorites" },
+  // `identify`: the backlog as the prototype opens it — five Unidentified
+  "#identify": { screen: "identify" },
+};
+
+/** The Trash's pages (plan P7 Screens A): contract states `trash` and `trash+empty`. */
+const TRASH: Record<string, ComponentProps<typeof TrashSpecimen>> = {
+  // Rock_Mossy_L removed — what the prototype's duplicate review leaves in the Trash
+  "#trash": { removed: [19] },
+  "#trash-empty": {},
+};
+
+// `#shell` is the frame alone; anything else that is not a screen's page is the primitive sheet.
+function page() {
+  const library = LIBRARY[location.hash];
+  if (library) return mount(LibrarySpecimen, { target: target!, props: library });
+  // contract state `collections`: the prototype's two
+  if (location.hash === "#collections") return mount(CollectionsSpecimen, { target: target! });
+  // contract state `duplicates`: the prototype's one group
+  if (location.hash === "#duplicates") return mount(DuplicatesSpecimen, { target: target! });
+  // contract state `stats`: the Overview
+  if (location.hash === "#stats") return mount(StatsSpecimen, { target: target! });
+  // contract state `packages`: the prototype's eight packs by publisher; and none at all
+  if (location.hash === "#packages") return mount(PackagesSpecimen, { target: target! });
+  if (location.hash === "#packages-empty") return mount(PackagesSpecimen, { target: target!, props: { empty: true } });
+  // contract state `unity`: the prototype's two archives; and none
+  if (location.hash === "#unity") return mount(UnitySpecimen, { target: target! });
+  if (location.hash === "#unity-empty") return mount(UnitySpecimen, { target: target!, props: { empty: true } });
+  // contract state `traits`: the prototype's vocabulary; and the Mapping tab (not in the prototype)
+  if (location.hash === "#traits") return mount(TraitsSpecimen, { target: target! });
+  if (location.hash === "#traits-mapping") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping" } });
+  // contract state `settings`: the top of its scroll
+  if (location.hash === "#settings") return mount(SettingsSpecimen, { target: target! });
+  // contract state `settings+mcp`: MODEL CONTEXT PROTOCOL switched on and listening
+  if (location.hash === "#settings-mcp") return mount(SettingsSpecimen, { target: target!, props: { mcp: true } });
+  // contract states `connect` and `connect+confirm`: the wizard's two steps; and step 1 with no candidates
+  if (location.hash === "#connect") return mount(ConnectSpecimen, { target: target! });
+  if (location.hash === "#connect-confirm") return mount(ConnectSpecimen, { target: target!, props: { step: "confirm" } });
+  if (location.hash === "#connect-none") return mount(ConnectSpecimen, { target: target!, props: { none: true } });
+  // contract state `onboarding`: the first-run panel, step 1, on the prototype's two sources
+  if (location.hash === "#onboarding") return mount(OnboardingSpecimen, { target: target! });
+  const trash = TRASH[location.hash];
+  if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
+  if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });
+  return mount(Gallery, { target: target! });
+}
+
+export default page();

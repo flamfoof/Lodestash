@@ -121,7 +121,7 @@ fn another_handle_sees_the_write_and_reloads() {
 }
 
 /// Scoring happens over the eligible set, so a trashed or filtered asset cannot spend a slot in the
-/// top K — and a vector stored at the wrong dimension scores rather than panics.
+/// top K — and a vector stored at the wrong dimension is no candidate, and no panic.
 #[test]
 fn only_eligible_assets_are_scored_and_a_bad_dimension_cannot_panic() {
     let dir = tempfile::tempdir().expect("tmp");
@@ -143,8 +143,11 @@ fn only_eligible_assets_are_scored_and_a_bad_dimension_cannot_panic() {
     let snapshot = c.embedding_snapshot("m").expect("snapshot");
     let all: std::collections::HashSet<i64> = [near, far, odd].into_iter().collect();
     let ranked = snapshot.index.knn_eligible(&[1.0, 0.0], 3, &all);
-    assert_eq!(ranked[0].0, near, "the nearest vector did not rank first");
-    assert_eq!(ranked.len(), 3, "a mismatched dimension dropped a row");
+    assert_eq!(
+        ranked.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [near, far],
+        "nearest first; the vector of another dimension is not in this space (review B9)"
+    );
 
     // Exclude the nearest: the answer is the next eligible asset, not an empty slot.
     let without: std::collections::HashSet<i64> = [far, odd].into_iter().collect();
@@ -153,7 +156,7 @@ fn only_eligible_assets_are_scored_and_a_bad_dimension_cannot_panic() {
         ranked.iter().all(|(id, _)| *id != near),
         "an ineligible asset reached the results"
     );
-    assert_eq!(ranked.len(), 2);
+    assert_eq!(ranked.len(), 1);
 
     // Soft-deleting is the library's trash: the eligible set follows it without a rebuild.
     c.set_trashed(&[far], true).expect("trash");
@@ -255,4 +258,49 @@ fn the_keyword_side_of_a_hybrid_search_honours_the_same_filter() {
         !hits.contains(&model),
         "a model reached an image-only search through the keyword side: {hits:?}"
     );
+}
+
+/// A read that opens its own transaction must join a [`CatalogReader::consistent`] one rather than
+/// begin a second (bug sweep 1, item 1). `similar_page` ranked inside the library reader's
+/// `consistent` and answered "The catalog query failed": on a cache miss the snapshot build issued
+/// `BEGIN`, and SQLite refuses a transaction inside a transaction. A hit took no transaction, so
+/// it failed only on the first query after an embedding write — the reason it looked unexplained.
+/// `analysis_revision` had the same shape.
+#[test]
+fn a_read_with_its_own_transaction_joins_a_consistent_one() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let mut writer = catalog_on_disk(dir.path(), "joined.db");
+    let src = writer
+        .upsert_import_source("Lib", "C:/lib", "folder")
+        .expect("src");
+    let a = asset(&mut writer, src, "a.png", "image");
+    writer
+        .upsert_embedding(a, "m", "image", None, None, &[1.0, 0.0])
+        .expect("a");
+    let reader = Catalog::open_reader(&dir.path().join("joined.db")).expect("reader");
+
+    // A miss — this database has never been loaded in the process — so the build runs.
+    let (snapshot, revision) = reader
+        .consistent(|r| (r.embedding_snapshot("m"), r.analysis_revision(a)))
+        .expect("begin");
+    assert_eq!(snapshot.expect("snapshot inside consistent").len(), 1);
+    assert!(revision.expect("revision inside consistent").is_some());
+    assert!(
+        reader.conn().is_autocommit(),
+        "a joined read ended or leaked the outer transaction"
+    );
+
+    // Joining means reading the outer snapshot: a write landing mid-read is not seen by it.
+    let b = asset(&mut writer, src, "b.png", "image");
+    let seen = reader
+        .consistent(|r| {
+            let before = r.embedding_snapshot("m").expect("snapshot").len();
+            writer
+                .upsert_embedding(b, "m", "image", None, None, &[0.0, 1.0])
+                .expect("b");
+            (before, r.embedding_snapshot("m").expect("snapshot").len())
+        })
+        .expect("begin");
+    assert_eq!(seen, (1, 1), "a joined read straddled a write");
+    assert_eq!(reader.embedding_snapshot("m").expect("after").len(), 2);
 }

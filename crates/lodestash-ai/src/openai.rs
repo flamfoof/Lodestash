@@ -197,6 +197,7 @@ impl OpenAiTagger {
         // **No redirects** (v1 plan S10). The request carries the key and the image; a 3xx would
         // hand both to whatever origin the response names, after the fact. A moved endpoint is a
         // configuration change the user makes knowingly, not one a server announces mid-upload.
+        crate::outbound::begin(&url).map_err(ApiError::Hard)?;
         let agent = ureq::builder().redirects(0).timeout(self.timeout).build();
         let resp = agent
             .post(&url)
@@ -288,7 +289,7 @@ impl Tagger for OpenAiTagger {
     }
 
     /// This tagger sends the pixels itself, so the generic two-phase batch path — which never fills
-    /// `TagInput::image` — cannot drive it. `drains::drain_api_tags` is the drain that can.
+    /// `TagInput::image` — cannot drive it. `appraise::drain_api_tags` is the drain that can.
     fn needs_image(&self) -> bool {
         true
     }

@@ -9,6 +9,7 @@ pub mod image_tags;
 pub mod ollama;
 pub mod onnx;
 pub mod openai;
+pub mod outbound;
 pub mod siglip;
 pub mod tagger;
 pub mod worker;

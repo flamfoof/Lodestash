@@ -131,22 +131,19 @@ impl Catalog {
         Ok(snapshot)
     }
 
-    /// Read the generation and the vectors under one read transaction, so the pair is consistent.
+    /// Read the generation and the vectors under one read transaction, so the pair is consistent —
+    /// the caller's, when one is open ([`Self::read_txn`]).
     fn build_snapshot(&self, model_id: &str) -> Result<EmbeddingSnapshot> {
-        let tx = self
-            .conn
-            .unchecked_transaction()
-            .map_err(|e| CoreError::Catalog(format!("snapshot begin: {e}")))?;
-        let generation: i64 = tx
-            .query_row(
-                "SELECT generation FROM embedding_generation WHERE model_id = ?1",
-                params![model_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map(|g| g.unwrap_or(0))
-            .map_err(|e| CoreError::Catalog(format!("snapshot generation: {e}")))?;
-        let items = {
+        let (generation, items) = self.read_txn(|tx| {
+            let generation: i64 = tx
+                .query_row(
+                    "SELECT generation FROM embedding_generation WHERE model_id = ?1",
+                    params![model_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map(|g| g.unwrap_or(0))
+                .map_err(|e| CoreError::Catalog(format!("snapshot generation: {e}")))?;
             let mut stmt = tx
                 .prepare(
                     "SELECT e.asset_id, e.embedding
@@ -161,11 +158,11 @@ impl Catalog {
                     Ok((id, decode_vector(&blob)))
                 })
                 .map_err(|e| CoreError::Catalog(format!("snapshot query: {e}")))?;
-            rows.collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(|e| CoreError::Catalog(format!("snapshot row: {e}")))?
-        };
-        tx.rollback()
-            .map_err(|e| CoreError::Catalog(format!("snapshot end: {e}")))?;
+            let items = rows
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|e| CoreError::Catalog(format!("snapshot row: {e}")))?;
+            Ok((generation, items))
+        })?;
         tracing::debug!(
             model = %model_id,
             generation,

@@ -59,26 +59,89 @@ One window, three fixed regions plus overlays:
 - **Fonts**: Cinzel / Inter / JetBrains Mono per DESIGN-GUIDELINES §3, **bundled with the app**
   (offline invariant — no runtime font fetch).
 
+*(v2, as built 2026-11-21 — v2 spec §8–§9, [ADR-0021](decisions/ADR-0021-engine-owns-the-catalog-ui-is-a-web-client.md).)*
+The frame is one CSS grid, `web/src/app/Shell.svelte`: the top bar across, then sidebar | main |
+inspector. There is no status bar (§0.5). The main pane carries the engine's config notices across
+its top and the jobs tray in its bottom-left corner (§18); the staging tray has the window's other
+corner (§16.2). The inspector's column is its 26 px edge tab when collapsed and the resizable panel
+when open (§13); below 1280 px the open panel overlays the grid instead of pushing it (ADR-0009).
+Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The fonts are files under
+`web/public/fonts/` and the CSP forbids fetching any other.
+
+### 0.0 The window, the session and the engine
+
+- **The UI is a web page the app serves to itself.** The window (Tauri 2; WebView2 on Windows) is
+  a browser of the app's own loopback server and nothing else — no Tauri command, no custom
+  scheme. The same page runs in an ordinary browser against `lodestash-desktop --serve`, which is
+  how the design gate drives it. The modes, and the start-up order:
+  [`crates/lodestash-desktop/README.md`](../crates/lodestash-desktop/README.md); the wire side:
+  [ENGINE-API §1](ENGINE-API.md#1-lifecycle-the-two-callers--the-handshake).
+- **Launch.** The window opens at once — 1440 × 900 by default, never smaller than 900 × 600, dark
+  before its first paint — on the shell's own start-up page: *Lodestash is starting*, *Updating
+  your library* (a migration, with the two schema versions), or a failure with its title, the
+  engine's sentence and its code. Three failures carry their own title: another instance holds the
+  catalog (`catalog_locked`, *Lodestash is already open* — if no window is open, a Lodestash
+  without one has it: a `--serve`, or a background one where no window can open; a background one
+  closes 30 minutes after its last request), the local server
+  could not start (`api_unavailable`), and a build with no web UI (`ui_missing`)
+  (`crates/lodestash-desktop/src/landing.rs`). Once the engine is ready the window signs in with a one-time code
+  (`/session?code=`) and lands on the Library. Its size and position are remembered; a second
+  launch focuses it. While an agent's background Lodestash runs, launching the app opens *that*
+  one's window, signed in by it (ADR-0034) — so a request waiting for approval can be approved.
+- **The engine screen.** Inside the UI, while the engine is not serving a library — connecting,
+  starting, migrating, failed, unreachable (the app closed or restarting), this window signed out,
+  or the window refused (wrong address or origin) — the whole window is the engine screen
+  (`web/src/app/EngineScreen.svelte`): what is happening, a spinner while it is working, **Try
+  again** where something can be done. A screen mounts only on a ready engine and unmounts when the
+  engine goes away, so a stale library is never left on screen as if it were current. A failure an
+  operation answers that looks blocking (`unavailable`, say) first asks the engine its status: if it
+  is ready, the failure was that operation's and is a toast (`web/src/app/services.svelte.ts`).
+- **One way to the data.** Every read and write is a `/v1` operation through one client
+  (`web/src/api/client.ts`); reads live in one resource cache. The change feed (`/v1/events`)
+  says which generations moved, and what is on screen re-reads — so an agent's write, the
+  background lane or a finished job appears without a **Refresh** (this replaces §0.5's banner).
+  A reconnect re-reads what is on screen, since events may have been missed. Thumbnails, previews
+  and files are `/v1/assets/{id}/…` URLs the page loads with its session cookie.
+- **Navigation is in-app.** The eleven destinations (§0.2) are the app's state, not URLs; the window
+  cannot be navigated anywhere else and opens no second window. A link that leaves the app (a
+  licence, the docs) is `open_external`, which opens the person's browser.
+- **What the desktop does for the UI** — the folder and file pickers, reveal in Explorer, open with
+  the default application, external links — are engine operations the shell carries out
+  (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`). A window-less app
+  under a test profile answers them `unavailable` (ENGINE-API §1, "Who acts on the desktop").
+- **View preferences live in the engine**, not in browser storage: the page's origin carries a port
+  that changes every launch, so browser storage would not survive a restart (§18).
+
 ### 0.1 Top bar (left → right)
 
 1. **Logo** — rotated gold diamond (18px, 2px `--ls-gold` border, inner `--ls-gold-bright` dot, faint
    glow) + `LODESTASH` in Cinzel 16px gold, letter-spaced.
-2. *(removed — the search-mode toggle. ADR-0007. The slot is kept so the §0.1.n citations in
-   ALIGNMENT-AUDIT and the boards keep pointing at the controls they were written about.)*
-3. **Search box** (max-width 460px) — **one box, no mode toggle** (ADR-0007). Typing runs the live
-   substring filter over name + pack + tags (IDENTIFICATION-AND-SEARCH §5A; grows into FTS5/BM25).
-   Placeholder *"Search your hoard"*; gold border + focus glow.
-   - **AI escalation** — a row pinned under the filtered results reads `✦ Ask AI for »query« —
-     searches meaning, not names` with an `⏎` affordance; Enter or a click runs the semantic search
-     (§5B), with the animated `✦ sieving…` pulse while it runs. It is present the whole time, so the
-     AI is never a mode you had to predict.
-   - **AI results** replace the grid as a **ranked list** with per-card `✦ NN%` match badges; the box
-     takes the **arcane** border and the result header (§2.2) reads `✦ N ranked matches` with
-     `← back to name filter`. Unidentified assets are never returned (DATA-MODEL §8); an empty result
-     falls to the §2.6 empty state, which offers the escalation as its primary action.
-   - **AI never runs on a keystroke.** Clearing the query drops back to the unfiltered grid and
-     resets the result mode. The mode is a consequence of what you did — legible in the border and
-     the header — not a switch you set first.
+2. **Search-mode toggle** — a segmented `⟡ Tags | ✦ AI` control left of the box, as the prototype
+   draws it (anchor `topbar.mode`). *(Removed by ADR-0007 in 2026-08 and restored by
+   [ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md), 2026-11-23 owner
+   decision: the toggle stays, with ADR-0007's two silent failures fixed — items 3 and §2.6.)*
+   Switching modes keeps each mode's result: Tags → AI → Tags shows the substring result again,
+   and AI shows its result again for the same query without searching twice. A query edited since
+   the AI search drops that result. Choosing a tag chip, ⌕ find tagged or an asset from Stats /
+   Packages searches by name and sets Tags.
+3. **Search box** (grows to 400px, `--search-max-w`) — gold border + focus glow in Tags, the
+   **arcane** border and glow in AI.
+   - **Tags** — typing runs the live substring filter over name + pack + tags
+     (IDENTIFICATION-AND-SEARCH §5A; grows into FTS5/BM25). Placeholder *"filter by tag, name, or
+     pack…"*. An empty result offers **`✦ Ask AI for »query«`** as its first action (§2.6); Enter
+     in the box does the same while that empty state shows. Either switches to AI and runs it.
+   - **AI** — placeholder *"describe what you need — e.g. "pickup sound for rocks" — then Enter"*.
+     **AI never runs on a keystroke:** Enter runs the semantic search (§5B) for the box's text, with
+     the pulsing `✦ sieving…` in the box while it is on its way. Text typed but not yet asked shows
+     *"Press Enter to ask AI"* with the same `✦ Ask AI for »query«` action, not a stale ranking. An
+     empty box is the unfiltered grid. Unidentified assets are never returned (DATA-MODEL §8); an
+     empty result is §2.6's *"Nothing close in your hoard"*.
+   - **No model.** When `models_status` lists no search model (SigLIP for pictures and models,
+     CLAP for sounds), or the models without the ONNX Runtime they run on, AI mode asks the engine
+     nothing and the Library says *"AI search needs a model"*, why, and **Open Settings** — never
+     *"Nothing matches"* (the engine would otherwise rank by name under the AI label).
+   - *Not built yet:* AI results as a ranked list with per-card `✦ NN%` badges and the header's
+     `✦ N ranked matches` (§2 item 2) — `query_assets` answers no score.
 4. **Type tab row** — see §0.3. *(⚖ Resolution: the prototype squeezed 4 category chips inline; the
    real enum has 7 types + All, so the type filter is its own row under the top bar.)*
 5. **Health meter** (min-width 180px, right-aligned group) — label `Identified n / total` (mono) over
@@ -114,7 +177,7 @@ One vertical panel, three stacked groups:
    **Unity Assets** is a distinct destination from **Packages** (FEATURES.md §5 vs §4.1): Packages is
    the aggregate view of *already-indexed* assets; Unity Assets manages `.unitypackage` archive
    sources — browse/preview one package, surgical per-asset extraction, and **Add to Library** pinning
-   (`package.pinned`, DATA-MODEL §7). Code adds a `Screen::Unity` variant to the existing nine.
+   (`package.pinned`, DATA-MODEL §7). In the web UI it is the `unity` destination (`web/src/app/shell.ts`).
 
    Clicking **Library is the reset-to-everything affordance**: it clears library/type/status/pack/
    collection filters, the query, AI results, and the ⚑ content filters.
@@ -169,6 +232,14 @@ the selection (or the lead card), toasting *"★ Added to Favorites"* / *"Remove
 A **Favorites screen** sits second in the nav (§0.2), header `★ Favorites` + starred count, with the
 "Nothing starred yet → Browse Library" empty state.
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built on `query_assets` with `favorites` — one fixed question, whatever the Library is filtered
+by — and `library_counts.favorites` for the head's count. It is the Library's screen under another
+head: the same cards, selection, inspector, Quick Look, staging tray, context menu and keys (the
+grid is one tab stop; `F` unstars the lead), the Library's pager past one page, and no toolbar. A
+card unstarred here leaves when the catalog says so. A card's pack or trait link goes to the
+Library with that filter.
+
 ### 0.4 Keyboard map (global)
 
 | Key | Context | Action |
@@ -178,16 +249,36 @@ A **Favorites screen** sits second in the nav (§0.2), header `★ Favorites` + 
 | `← →` | Quick Look open | step prev/next within the visible set |
 | `Backspace` | Folders view | up one level |
 | `Ctrl/Cmd-A` | grid | pick every card on the **current page** |
-| `← → ↑ ↓` | grid | move the lead selection (↑↓ by one row); focus follows it |
+| `← → ↑ ↓` | grid | move the lead selection (↑↓ by one row); focus follows it — off the page's edge onto the next page's first card or the previous page's last (§2 *Pagination*) |
 | `Shift` + arrow / click | grid | extend the **pick set** (what the bulk bar acts on) from the lead |
 | `Home` / `End` | grid | first / last of the visible page |
+| `Enter` | grid, focus on a card | open it: the card becomes the lead (the inspector describes it) |
+| `F2` | grid, focus on a card | move focus to the card's own buttons; inside, `← → ↑ ↓` step through them, `Home`/`End` jump to the ends, `Esc` or `F2` returns to the card |
+| `Menu` key / `Shift-F10` | grid, focus on a card | open the context menu at the card |
 | `Ctrl/Cmd-Z / Shift-Z` | catalog mutations | undo / redo (DESIGN-GUIDELINES §7) |
-| `Ctrl/Cmd-K` | anywhere | open the command palette: asset search + navigation (ROADMAP P7) |
+| `Ctrl/Cmd-K` | anywhere | open the command palette: asset search + navigation (ROADMAP P7; §0.6) |
 | `/` | anywhere | focus the search box |
 | `Delete` | asset selected | move it to Trash (through the §11.7 confirm gate) |
+| `Shift+Delete` | asset selected | **Delete file…** for the pick set, else the lead: the §7 danger modal, always ([ADR-0027](decisions/ADR-0027-remove-and-delete.md)) |
 
 Keys never fire while an input/textarea has focus — **except `Ctrl/Cmd-K`**, since the search
-box is where people press it.
+box is where people press it. `Space` is also left to a focused button or link, which it activates.
+
+*(v2 web UI, 2026-11-18 — plan
+[P7 Library](superpowers/plans/2026-11-17-v2-p7-library.md).)* `Space`, `F` and `Delete` are
+bindings in the keymap's global scope, so an open menu, popover or dialog — each pushes a blocking
+scope — stops them; `Esc` then closes only that overlay. With no overlay, `Esc` clears the pick
+set first and the lead second. The grid is **one tab stop** and a card's buttons are never tab
+stops: `F2` is how the keyboard reaches them, and every one of them is also a key or a
+context-menu item (DESIGN-GUIDELINES §9 has the pattern). A right-click does not move the lead —
+the inspector would open and shift the grid under the menu.
+
+*(v2 web UI, 2026-11-19 — plan [P7b Library overlays](superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).)* Quick Look
+binds `Space` and `← →` in its own dialog scope, and each gives the key back when the focused
+control uses it (Space to a button, the arrows to the scrubber). The ⚑ popover's `Esc` closes it
+and returns focus to ⚑. The staging tray is a **dock, not an overlay**: it pushes no scope, so the
+global keys keep their rules there; `Esc` inside it returns focus to where it came from instead of
+clearing the selection.
 
 Three of these rows were reconciled on 2026-08-26, after an audit found the two docs disagreeing
 about what the keyboard does and the app implementing neither answer:
@@ -208,6 +299,13 @@ about what the keyboard does and the app implementing neither answer:
 
 ### 0.5 Status bar
 
+> **Superseded in v2 (2026-11-21) — not built.** The v2 frame has no status bar: the prototype
+> draws none, and its one job here — announcing another writer's change behind a **Refresh** — is
+> done by the change feed, which re-reads what is on screen as the catalog moves (§0.0, v2 spec
+> §9.2 rule 2). Its asset and library counts are the top bar's health meter and the sidebar's
+> facets; its vector-preview count and catalog path are not shown anywhere. The v1 text follows
+> for the record.
+
 A 24px strip under everything: asset count · vector-preview count · source count · `reload` · the
 catalog path (right). It is also where **another writer's change** surfaces
 ([ADR-0016](decisions/ADR-0016-coalesced-change-publication.md)). When an agent (through the engine
@@ -218,6 +316,62 @@ counts and every open screen's query, and clears only what it had seen when it s
 landing mid-read stays pending. The user's own writes refresh where they were made and are never
 announced back. `reload` is the same action, always offered.
 
+### 0.6 Command palette and drag-in
+
+*(v2 web UI, 2026-11-23 — plan [palette and drag-in](superpowers/plans/2026-11-23-v2-palette-dropin.md).
+The prototype draws neither; `design/DEVIATIONS.md` has both rows.)*
+
+**The command palette** (`Ctrl/Cmd-K`, §0.4) is one box over the library and the app — v1's
+(`Palette.svelte` on `main`) and what P7's "keyboard-first" card asks for:
+
+- **Assets** — the engine's own name search (`query_assets` `text`, six at most), asked once typing
+  pauses (120 ms) and never while the palette is closed. Chosen, an asset is **shown, not opened**:
+  the Library, every other constraint cleared, searched to its name, the asset the lead — so the
+  inspector, Quick Look and the asset keys are one key away.
+- **Tags** — the tag facet (`library_counts.tags`), listed only when typed for; chosen, the Library
+  on that tag, as a Tag Graph tag opens it.
+- **Selection** — the asset actions on the pick set, or with none the lead (the keys' rule, §0.4):
+  each is `actions.ts`'s label, shortcut and intent, carried out by the screen's owner exactly as
+  the context menu's. With nothing typed only what can run is listed; typed for, an action that
+  cannot run is listed dim with `actions.ts`'s reason, and Enter on it says the reason instead of
+  running. A screen's omissions hold (Identify has no Stage).
+- **Go to** — the eleven destinations (§0.2); **Library** — a type tab, grid or list, ★ only
+  Favorites, Clear all filters, focus the search box, Tags/AI mode; **Settings** — a jump to one
+  of §11's cards (it scrolls into view and takes focus); **App** — Add a folder to the library…
+  (the folder dialog, then `add_source`), Undo, Redo.
+
+Keys: the palette is a modal dialog, so its keymap scope blocks every global key behind it, a
+dialog already open blocks `Ctrl/Cmd-K` itself (it does not open over a modal), `Esc` or a click
+outside closes it and focus returns to where it was. It is the ARIA combobox pattern: focus stays
+in the field, `↑ ↓` (`Page Up/Down`, `Ctrl+Home/End`) move the active option
+(`aria-activedescendant`), `Enter` runs it. The cursor starts on the best match across groups —
+a label that starts with the text, then a word of it that does, then the text anywhere, then a
+keyword — and follows it as results arrive, until the person moves it. A command runs after the
+palette has closed, so one that opens a dialog opens it over the app.
+
+**Drag-in** (DESIGN-GUIDELINES §7 "Drag & drop"): folders dropped on the window become libraries,
+**in place**. The page never sees a dropped path — the window has no IPC and a DOM drop carries
+none — so the desktop shell hands the window's drag-and-drop events to the engine, and the change
+feed tells the UI session (`drop`, ENGINE-API §2 "The change feed").
+
+- While files are dragged over the window: a full-window overlay with a gold dashed border,
+  "Drop folders to add them to your library · Files stay where they are — Lodestash only
+  references them." It takes no input; the drag is the shell's.
+- Dropped: **a question, never an immediate add** — the conservative reading of a spec that says
+  only "add a source and ingest" (a stray drop of a drive root would index it). The dialog lists
+  each path with what adding it would do (`dropped_paths`' verdicts): *becomes a new library*;
+  *already the library X*; *inside the library X — already in your library*; *holds the library X
+  — its assets would be listed twice, so it is not added*; *a file — drop the folder that holds
+  it*; *not found*. **Add N folders** adds only the first kind (`answer_drop`, a scan job each,
+  in the tray, a failure said when it ends); **Cancel**, `Esc` or ✕ forget the drop. With nothing
+  to add the only button is **Close**. Nothing dropped is copied, moved or written to — the dialog
+  says so.
+- A file is not added and its folder is not guessed at (v1's rule: dropping a file is not a
+  request to index everything beside it). A `.unitypackage` is a file too: packs come in through
+  Unity Assets → Add Unity packages….
+- No shell, no drag-in: a window-less app under a `LODESTASH_*` override (the gate's) answers the
+  drop operations `503` and the page asks them nothing until a drop is announced.
+
 ---
 
 ## 1. Onboarding (first-run)
@@ -225,79 +379,70 @@ announced back. `reload` is the same action, always offered.
 Modal over the dimmed Library (scrim `rgba(10,12,17,.6)` + blur; Library renders behind it).
 Panel: 640px, `--ls-surface-raised`, 1px gold border, **clipped corners** (JRPG frame, §4 of
 DESIGN-GUIDELINES), `lsRise` entry. Header: large logo diamond + `LODESTASH` Cinzel 24px.
-Shown when `skip_onboarding` is false (Settings §11.7 toggles it; the panel's **"Don't show this
-next time"** checkbox writes the same flag).
+
+**When it shows** (v2, owner rule 2026-11-23). At launch, when the engine's Settings say
+`skip_onboarding` is false **and** the catalog has no library — decided once, when both are read,
+so a library added in the session does not close the panel. Dismissing it in any way —
+**Open library →**, **Watch progress**, **Skip setup**, Escape — writes `skip_onboarding: true`
+to the engine's Settings (never the browser's storage), so it never opens again; once a library
+exists it does not open either. Settings §11.7's "Show the first-run setup screen" turns the flag
+back off: the panel then opens at the next launch whose catalog has no library.
 
 **Step 1 — "Point it at your hoard."**
 - Subtitle: *"Lodestash indexes everything you own — packs, folders, loose files — so you can find
   the one asset you need. Nothing leaves this machine."*
-- **Detected/added source rows**: diamond dot (source accent) + name + mono path + pack count +
-  outline tag pill (`auto-detected` arcane / `folder` slate). The Unity **Asset Store cache** is
-  auto-detected via the discovery order in INGESTION §2 and listed first when present; caption
-  "Unity cache auto-detected" bottom-right.
-- **Existing-index banner** (returning users): verdant info row — *"Existing index found — N assets,
-  last scanned X. **M new files** on disk aren't indexed yet."*
-- Actions: **Open library →** (gold primary) · **⌕ Scan N new assets** (arcane outline; → step 2) ·
-  **+ Add another folder…** (neutral outline; OS folder picker, appends a source row).
+- **Source rows**: diamond dot (source accent) + name + mono path + count + outline tag pill
+  (`auto-detected` arcane / `folder` slate). The Unity **Asset Store cache** is auto-detected via the
+  discovery order in INGESTION §2 (`unity_cache_candidates`: an `is_dir` per candidate root, never a
+  crawl; nothing on a profile override) and listed first when present; caption "Unity cache
+  auto-detected" (or "No Unity cache found") at the end of the actions. Then the libraries there
+  are, then each folder chosen here, `not scanned yet`, with a ✕ to drop it.
+- **+ Add another folder…** (neutral outline) asks the app for a folder (`pick_folder`). An app with
+  no folder dialog — `503 unavailable`, any process under a `LODESTASH_*` override — gets a field
+  for the folder's path instead. Choosing writes nothing.
+- **⌕ Scan N new sources** (arcane outline; → step 2): each chosen folder is `add_source` (a job: its
+  own incremental scan, nothing copied or moved) and the detected cache `sync_unity_cache`. The
+  files are not counted first — that would cost the scan (the narrowing below).
+- **Open library →** (gold primary) closes it for good.
+- Under the actions (v2 additions, DEVIATIONS.md): **Appraise new assets on this machine** — a
+  switch on Settings' `auto_identify`, local only — with a line on the local models
+  (`models_status`) and one saying cloud tagging is off. The cloud is **not** offered here: it is
+  strictly opt-in, in Settings, per kind of file (the local-first invariant). Then **+ Connect a
+  Unity project…** — the Connect wizard (§17), optional; the panel steps aside while it is open —
+  and **Skip setup — add folders later in Settings**, where the prototype draws "Don't show this
+  next time" (dismissing is for good, so there is nothing to tick).
+- The prototype's **existing-index banner** (returning users: *"Existing index found — N assets…"*)
+  is not drawn in v2: the panel only opens on a catalog with no library.
 
 **Step 2 — scan progress.**
 - Subtitle: *"Only new and changed files are scanned — the existing index is untouched. Non-content
   junk (scripts, DLLs, editor tools) is hidden automatically."* (INGESTION §3.)
-- Gold progress bar + a mono log line per pipeline stage (diff → per-source discoveries → hashing/
-  thumbnails/non-content count → summary line with totals and flagged duplicates).
-- **On completion**, if new assets exist: an **arcane** callout — *"✦ Appraisal has started. All N
-  assets begin Unidentified. They are being appraised in the background, whatever you are looking at
-  first — search gets better as it goes, and you do not have to wait here."* with **Open library →**
-  (gold primary) and **Watch progress** (→ Identify §3).
+- Gold progress bar + a mono log line per source scanned (`⟡ Scan <folder>…`, then `✓ … — N assets
+  indexed` or `✕ … — <why>`), then a summary line with the totals.
+- **On completion**: an **arcane** callout — *"✦ Appraisal has started. All N assets begin
+  Unidentified. They are being appraised in the background, whatever you are looking at first —
+  search gets better as it goes, and you do not have to wait here."* (amber, and saying appraisal is
+  off, when `auto_identify` is off) with **Open library →** (gold primary) and **Watch progress**
+  (→ Identify §3).
   *(ADR-0008: the old amber copy — "AI search can't see them until you run identification" — and its
   **✦ Run identification now** / **Skip to Library** fork are gone. The fork asked a new user to
   choose between two things they cannot yet evaluate; under ADR-0008 there is nothing to choose. The
   honest statement that assets start Unidentified is kept — softening it would hide why early AI
   searches come back thin.)*
 
-**Shipped 2026-08-28**, and it replaces a **static explainer**: three numbered sentences and a
-"Get started" that described the app instead of setting it up — and whose third sentence promised
-you could *"pull the right asset into Unity in one step"*, which nothing in the app can do until
-the plugin exists. Step 1 now lists the sources actually indexed and the Asset Store cache detected
-on disk but not yet added (read-only detection: `unity_cache_candidates`, an `is_dir` per candidate
-root, never a crawl — running the importing version to find out whether there was anything to find
-would index the machine to answer a question). Step 2 runs the scan.
+**Two narrowings, both forced by what the backend can honestly report** (v1, 2026-08-28; v2 keeps
+them):
 
-**Two narrowings, both forced by what the backend can honestly report:**
+- **No "M new files" count.** Counting un-indexed files means walking every source root, which costs
+  the same as the scan the number is advertising; the button names the sources it will scan.
+- **The progress bar measures sources completed, not files.** A scan reports nothing mid-crawl, and
+  a fake bar that jumps 0 → 100 is worse than an honest one: each source is a job, the bar is jobs
+  ended over jobs started, and each mono line is a source that genuinely finished, with the count
+  it returned. A source that fails is logged and the others go on.
 
-- **No "M new files" count** in the returning-user banner. Counting un-indexed files means walking
-  every source root, which costs the same as the scan the number is advertising. The banner states
-  what it knows — assets indexed, sources, when the last crawl finished — and the button reads
-  **⌘ Scan sources** rather than naming a size it would have to do the work twice to learn.
-- **The progress bar measures sources completed, not files.** `add_source` is a synchronous disk
-  walk that reports nothing mid-crawl; its own doc comment says *"a fake bar that jumps 0 → 100 is
-  worse than an honest spinner"*, and that is still true. Sources are scanned one at a time —
-  sequential because they contend on the same disk — so the bar and each mono log line correspond
-  to a source that genuinely finished, with the count it returned. A source that fails is logged
-  and the run continues: one unplugged drive must not stop the others. A per-file bar needs the
-  crawl to report progress, which is the job-tray work in ROADMAP, not this screen's.
-
-**Shipped 2026-08-28**, and it replaces a **static explainer**: three numbered sentences and a
-"Get started" that described the app instead of setting it up — and whose third sentence promised
-you could *"pull the right asset into Unity in one step"*, which nothing in the app can do until
-the plugin exists. Step 1 now lists the sources actually indexed and the Asset Store cache detected
-on disk but not yet added (read-only detection: `unity_cache_candidates`, an `is_dir` per candidate
-root, never a crawl — running the importing version to find out whether there was anything to find
-would index the machine to answer a question). Step 2 runs the scan.
-
-**Two narrowings, both forced by what the backend can honestly report:**
-
-- **No "M new files" count** in the returning-user banner. Counting un-indexed files means walking
-  every source root, which costs the same as the scan the number is advertising. The banner states
-  what it knows — assets indexed, sources, when the last crawl finished — and the button reads
-  **⌘ Scan sources** rather than naming a size it would have to do the work twice to learn.
-- **The progress bar measures sources completed, not files.** `add_source` is a synchronous disk
-  walk that reports nothing mid-crawl; its own doc comment says *"a fake bar that jumps 0 → 100 is
-  worse than an honest spinner"*, and that is still true. Sources are scanned one at a time —
-  sequential because they contend on the same disk — so the bar and each mono log line correspond
-  to a source that genuinely finished, with the count it returned. A source that fails is logged
-  and the run continues: one unplugged drive must not stop the others. A per-file bar needs the
-  crawl to report progress, which is the job-tray work in ROADMAP, not this screen's.
+*As built (v2, 2026-11-23):* `web/src/app/OnboardingFlow.svelte` on
+`web/src/features/onboarding/` — [plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md).
+v1's panel (shipped 2026-08-28) replaced a static explainer of three numbered sentences.
 
 ---
 
@@ -320,9 +465,11 @@ The browse-everything grid. Composition top→bottom:
    active **pack** and **collection** filter chips (gold outline pill with ✕ to clear — activate
    once the P2 packages model / P3 collections exist); hint text
    `Space quick-looks · ⤢ full size · ⟡ stage` (dim, hidden < 1200px); **sort select**
-   (⚖ resolution: shipped sort keys are name / date / size / type ± direction per
-   DESIGN-GUIDELINES §7 — richer than the prototype's list; tri count joins with P1 metadata;
-   sort is disabled while AI-ranked results are shown); **⚑ Filters** button; **grid-density
+   (⚖ resolution, **owner decision 2026-11-19: the prototype's five ship first** — default ·
+   name A–Z · largest first · smallest first · tri count, direction being part of the choice.
+   The longer list of DESIGN-GUIDELINES §7 — type, date modified, date added, status — and a
+   separate asc/desc caret are a later addition; sort is disabled while AI-ranked results are
+   shown); **⚑ Filters** button; **grid-density
    segmented** (▪ Compact ▦ Cozy ▣ Large — card min-widths **150 / 205 / 288px**); **view
    toggle** ⊞ grid / ☰ list / 📁 folders — three stops in the Tauri shell (the egui build still
    offers only Grid / Folders), DESIGN-GUIDELINES §7 "Browse views". The **active-filter bar**
@@ -331,13 +478,49 @@ The browse-everything grid. Composition top→bottom:
    search (arcane select-state), TRIANGLES buckets `≤1k · 1k–3k · 3k–6k · 6k+` (violet, models
    only), FILE SIZE tiers S/M/L/XL with live ranges from §11.4 (tier-colored). Multi-select within
    and across groups (AND across groups, OR within). Active filter count shows as a gold badge on
-   the ⚑ button; "Clear all" resets.
+   the ⚑ button; "Clear all" resets. A fourth group, **APPRAISAL** (2026-11-21, not in the
+   prototype — DEVIATIONS), holds one toggle, **! stage failed**: only the assets an appraisal
+   stage failed on (`query_assets` `failed`, the cards' amber "!", ADR-0028); on, it is amber and
+   the active-filter bar lists it as `! stage failed`.
 4. **Bulk bar** (when ≥1 card is check-picked): `N selected` + tag-name input + **+ Add tag** /
    **− Remove tag** (skips Unidentified) + **⟡ Stage all** + ✕ Clear. Bulk tag edits are undoable.
+   The name is read as the tag editor's field reads it (4a): `ns:value`, or a trait's name in the
+   trait's own namespace, or a bare name in `free`; a namespace the person may not write in is said
+   in a toast and nothing is sent.
+
+   4a. **Edit tags…** (context menu, palette — DESIGN-GUIDELINES §7) opens a dialog on the asset, or
+   on every identified asset of the pick set (Unidentified ones are left out, as above; with only
+   those it is disabled, saying so). It lists each tag **as stored** — `namespace:value`, so
+   `free:rock` and `subject:rock` are two rows — drawn by who wrote it (the person's own, a
+   model's with its confidence, an importer's), and for a set how many carry it (`on 2 of 5`).
+   Per row: **✓ keep** (a tag only a model or importer wrote: written again as the person's,
+   beside theirs), **+ all** (a set: onto the assets that lack it) and **✕** (off every asset that
+   carries it, from every source — the person says it is wrong). A field adds a tag to every
+   target — typed `ns:value` names its namespace, a bare name that is one of the person's traits
+   goes in that trait's namespace (as its `+ trait` chip writes it; a name two traits share across
+   namespaces decides nothing), any other bare name in `free`; a namespace the
+   person may not write in (only the facets `subject style material color mood usage audio free`
+   — `technical` is measured, an importer's is the importer's) is said under the field and nothing
+   is sent — with the vocabulary offered under it as `+ ns:value` chips: the person's traits
+   first, then the tags in use by count, narrowed by what is typed, never what every target
+   carries already nor what the person cannot write; ✓ keep and + all are likewise offered only
+   on a tag the person could write. Every write
+   is the person's (`tag_assets` / `untag_assets`), its toast offers Undo by its op id, and the
+   dialog shows the result as the catalog re-reads it.
+
+   4b. **Add to collection…** opens a dialog of the named collections as membership chips
+   (`+ name` / `✓ name`, gold — §13.7's look). For one asset a chip shows and toggles its
+   membership; for a pick set, `+ name` adds the whole set in one write (one already in stays in
+   once; the toast says how many were) and the chip turns ✓, pressing it again taking the set
+   back out. A field makes a new collection and adds the targets to it (**+ Create & add**); a
+   name the engine refuses (blank, taken — case ignored — or too long) is said under the field,
+   in its words.
 5. **The grid / list** (virtualized):
-   - **Card** (DESIGN-GUIDELINES §7 anatomy): **1px** status left-border (this said 3px until
-     2026-08-22; DESIGN-GUIDELINES §6 says 1px, the app renders 1px, and DG wins on pixel details
-     per `docs/design/README.md` — ALIGNMENT-AUDIT F1); thumbnail region (104px, dark
+   - **Card** (DESIGN-GUIDELINES §7 anatomy): **3px** status left-border — the prototype's, which
+     is the one visual authority since [ADR-0023](decisions/ADR-0023-one-visual-authority-and-a-contract-gate.md)
+     and what the contract measures (`card.thumb` starts 3 px in). *(It read 1px from 2026-08-22,
+     when DESIGN-GUIDELINES won on pixel details under the precedence chain ADR-0023 retired; the
+     old `ui/` still draws 1px until it is deleted at v2 P5.)* Thumbnail region (104px, dark
      recess) with: status gem badge (top-right), **pick checkbox** (top-left, appears on
      hover/when any pick is active), `✦ NN%` AI-match pill (top-left, AI results only),
      **S/M/L/XL size badge** (the **letter only** — it sits on the artwork and has nowhere to
@@ -366,12 +549,17 @@ The browse-everything grid. Composition top→bottom:
    - **List rows** (32–38px, zebra): thumb 26px · type diamond · name · pack (link) · size badge ·
      stats · status gem+label · ⤢ · stage. Same selection/ring behavior.
    - Selected card/row: 2px gold ring. Confirmed cards: faint 1px gold ring at rest.
-6. **Empty state**: large ⌕ + *"No name or trait contains that"* / (AI) *"Nothing close in your
-   hoard"*. The primary action is the **AI escalation** (§0.1.3) — *"✦ Search meaning instead"* —
-   because a description is not a filename and the engine that can answer it is right there
-   (ADR-0007). Under it, when Unidentified exist: *"N assets are still Unidentified and cannot be
-   reached this way"* → Identify. A filtered-empty result never shows a screen's teaching copy
-   (DESIGN-GUIDELINES §7 "Empty states") — the screen is not empty, the filter is.
+6. **Empty state**: large ⌕ + *"Nothing matches"* / (AI) *"Nothing close in your hoard"*, and the
+   line *"N assets are still Unidentified and cannot be found this way"* when any are (→ Open
+   Identify mode), else *"Try a broader term or clear a filter."* For a Tags query the **first
+   action is the AI escalation** — **`✦ Ask AI for »query«`** (arcane) — because a description is
+   not a filename and the engine that can answer it is one press away
+   ([ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md)); Clear all filters
+   follows when anything is filtered. AI mode adds two states of its own (§0.1.3): *"Press Enter to
+   ask AI"* while the text is not asked yet, and *"AI search needs a model"* with **Open Settings**
+   when no model can run. *(The prototype's empty state has no action — `design/DEVIATIONS.md`.)* A
+   filtered-empty result never shows a screen's teaching copy (DESIGN-GUIDELINES §7 "Empty
+   states") — the screen is not empty, the filter is.
 7. **Active-filter bar** — one strip under the toolbar listing **every** active constraint as a
    removable chip, because the filters live in four places (search box, type tabs, two sidebar facet
    groups, ⚑ popover, ★ toggle) and only pack and collection were ever visible. Left → right in the
@@ -389,15 +577,89 @@ The browse-everything grid. Composition top→bottom:
      collapses into a `+N more ▾` popover rather than wrapping the grid downward; **Clear all** stays
      pinned right.
    - Cost, accepted: one row of vertical space above the grid whenever anything is filtered.
+8. **Find similar** (one identified asset — context menu, palette) shows the Library **ranked by
+   that asset's embedding neighbours**, nearest first (`similar_assets`: cosine in the asset's
+   own embedding space over the live library, itself left out, at most 50) under a head —
+   *Similar to »name«*, the count, **← Library** — in place of the toolbar and the filter bar: a
+   ranking has no sort, page or filter of its own, and the Library's filters wait behind it
+   (← Library, the sidebar, the search box or a facet leaves it). The cards, selection, inspector,
+   Quick Look and menu are the Library's. Nothing listed says why, three ways apart: the asset has
+   no embedding and no model is installed to make one — *"Find similar needs a model"* with
+   **Open Settings**, worded as AI search's (ADR-0029); it has none yet though a model is there —
+   *"Not encoded yet"* with **✦ Identify it**; it has one and nothing sits near —
+   *"Nothing close in your hoard"*. No model has to be loaded to rank: the asset's stored vector
+   is the query.
+
+*(v2 web UI, 2026-11-23 — [plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md).)*
+Items 4a, 4b and 8 are built as written; the prototype draws none of the three, so they are
+behaviour checks (`App.test.ts`, the app gate) and rows in `design/DEVIATIONS.md`, not contract
+states.
 
 Card click = select (inspector opens); second click deselects. All filters compose:
 type ∧ library ∧ status ∧ pack ∧ collection ∧ ⚑ filters ∧ query/AI.
+
+*(v2 web UI, 2026-11-19 — plan [P7b Library overlays](superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).)* Items 3, 4, 5
+(list rows) and 7 are built as static compositions on fixture props and measured against the
+design contract with positions; `/v1` wiring is plan P6b. Where they settle what is written above:
+the ⚑ predicate is `features/filters/filters.ts` (an unmeasured model fails an active TRIANGLES
+group); the active-filter bar's overflow is measured — the chips that wrap are offered under
+`+N more ▾`; the bulk bar's tag buttons are never disabled for an empty name (pressing one says
+why and puts focus in the field), and a tag intent carries only the identified assets; list rows
+are 38 px and carry the card's pick box over their thumb, write the status in full
+("Unidentified"), and draw their rings inside the row. The view toggle has three stops (⊞ ☰ 📁) since 2026-11-23 — the third is the Folders view, below.
 
 **Pagination (thumbnail views):** the grid renders one page of the filtered result at a
 time — a bottom pager bar shows `‹ Prev · Page x / y · Next ›` plus an **assets-per-page**
 selector (50 default / 75 / 100 / Custom…, persisted in the view prefs). Only the current
 page decodes thumbnails; keyboard navigation follows the selection across page boundaries.
-The future list view is exempt (rows are cheap; it stays a single virtualized scroll).
+The list view was to be exempt (rows are cheap; a single virtualized scroll) — *as built it is
+paged too, and virtualised within the page* (below): a single scroll over keyset cursors and a
+total that may be a lower bound would have to accumulate pages client-side, which the pager does
+not need.
+*As built in the web UI (v2 plan P6 Task 6.8):* pages are `query_assets`' keyset cursors — Prev
+walks back along the cursors of the pages already seen — and Custom… is a number field in the
+bar (1–500). Keyboard navigation crosses a page boundary *(2026-11-23,
+[bug sweep 1](superpowers/plans/2026-11-23-v2-bug-sweep-1.md))*: → on the page's last card or ↓
+on its last row steps to the next page and the lead (and focus) lands on its first card; ← on the
+first card or ↑ on the first row steps back and lands on the last. Only when the pager has that
+page and none is on its way; Shift (extending the pick set) and Home/End stay on the page. *The list is virtualised
+(2026-11-23, [Folders view plan](superpowers/plans/2026-11-23-v2-folders-view.md)):* it draws
+only the rows in view of its scroller, eight rows either side, each at its own place on a track as
+tall as the page — plus the tab stop and the row focus is on, wherever they are — so the keyboard
+never loses its place (End reaches the last row, and focus moving there scrolls it in) and the
+grid still says `aria-rowcount` / `aria-rowindex` for the whole page. The grid of cards is not
+virtualised: one page bounds it, and only that page decodes thumbnails. *Large results (2026-11-23, owner decision:
+approximate totals are fine):* past 10,000 matches the engine stops counting and says so
+(`query_assets` `total_is_lower_bound`); the count reads `10000+ assets · …`, the active-filter
+bar `10000+ of N shown`, and the pager `Page x / y+`, where `y` is never fewer than the pages
+walked plus one while another follows. A search's count is always exact.
+
+**Folders view** (the view toggle's third stop, 📁 — DESIGN-GUIDELINES §7 "Browse views"; owner
+decision 2026-11-19: the stop arrives with the view; built 2026-11-23,
+[plan](superpowers/plans/2026-11-23-v2-folders-view.md); not drawn in the prototype —
+`DEVIATIONS.md`). The Library's body becomes two panes:
+- **The tree** (244 px, left): the libraries, and under each one opened its folders, each with how
+  many assets are at or under it (`library_folders`, one level at a time; a level past 200 folders
+  ends in **Show N more…**). An in-pack or extracted asset is under its pack's name, so a library
+  of packs is browsed pack by pack. It is an ARIA tree (the APG pattern): one tab stop; ↑ ↓ by one
+  visible row, Home / End; → opens a folder or steps into an open one, ← closes it or steps out to
+  its parent; a letter jumps to the next name starting with it; Enter / Space go to the folder, as a
+  click does (the chevron only opens and closes). Each item states its level, its place in its
+  level and the level's whole size (`aria-setsize`), loaded or not. In a view under 900 px wide
+  (its own width — DESIGN-GUIDELINES §4, "The Folders view's tree") it folds behind a **▤ Folders**
+  toggle before the breadcrumb, which opens it over the folder; Escape, a press outside or a folder
+  chosen folds it again.
+- **The folder** (right): a breadcrumb (`All libraries / <library> / <folder> / …`, each ancestor a
+  link), the folder's own folders as tiles (name and count), then its own assets as cards — the
+  grid's cards, selection, inspector, Quick Look and pager (`query_assets` `folder`). At the top the
+  tiles are the libraries and no asset is listed: every asset is in one. A folder with folders but
+  no assets of its own shows its tiles alone; an empty one, the Library's empty state.
+- **Backspace** is up one level (§0.4). **Search** in the Folders view searches the folder's
+  subtree (`subtree`), and the tree's counts follow the search and every facet. The sidebar's
+  library facet keeps the tree to that library; with one library the view starts inside it.
+- **Kept by the engine:** the stop (`layout: folders`) and the place (`UiPrefs.folder`) come back
+  after a reload; the grid / list choice is kept beside it. What is open in the tree is not kept —
+  the path to the place is opened again.
 
 ---
 
@@ -443,6 +705,29 @@ dashboard you can walk away from:
 - Engine: `identify_asset` per IDENTIFICATION-AND-SEARCH §3 tiers; the run is a cancellable job
   (jobs/toasts per DESIGN-GUIDELINES §7). **Auto-identify new files** (§11.2) feeds this screen.
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built on `identify_progress` (the count, the per-library lines, the running pass),
+`identify_backlog` (all, or one library's), `identify_asset` (the inspector's ✦ Identify now, the
+context menu), `cloud_run_estimate` (asked before every run: a run that would be billed is a
+question first) and `query_assets` with `statuses: unidentified`. The **session set** is that
+page followed by the assets that were on it since the screen opened and are no longer — each read
+back by `asset_detail`, so a flipped card shows its new tags and status, and is dropped if it was
+removed. Cards are the Library's without the stage button; the grid is one tab stop.
+**What the engine cannot do yet is drawn, disabled, with its reason in words**: ⏸ Pause / ▶ Resume
+(no operation — each switches on when its operation is in the generated catalog), and **Stop**
+when the pass's job is not cancellable. Not drawn: throughput and a time estimate (the engine
+reports neither), the queue-order explanation, the per-card ✦ and the identify shimmer.
+
+**Failed stages** ([ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md);
+2026-11-20). When an appraisal stage has failed for some assets — they stay in the backlog and
+are not tried again until the file changes or the person retries — a warning line under the head
+says how many assets and in which stages (`identify_progress.failed_assets`, `.stage_failures`:
+*"3 assets could not be fully appraised … — Visual search 3"*) with **Retry failed**
+(`retry_failed_stages` with `all`). Each asset's own reasons are in its inspector (§13): an
+APPRAISAL PROBLEMS section, one line per failed stage — the stage in words, what kind of failure,
+the engine's reason, how often it was tried — and **Retry** for that asset
+(`retry_failed_stages` with its id). Identify's context menu has no Stage, like its cards.
+
 ---
 
 ## 4. Packages
@@ -468,6 +753,67 @@ per-pack Extract through the pending-package flow, the batch tick/queue describe
 for packs extracted this session — the `N assets` / `N unid` counts and **Browse →**. The `N unid` pill, ◉ Stats, and Browse→ need
 catalog `package` rows — they land with the P2 Packages model.)*
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md).)*
+Built on `package_overview`: a card per publisher, a line per pack with the `N unid` pill, its
+count and its size, **◉ Stats** and **Browse →** (the Library on that pack). A pack whose archive
+is gone says *archive missing* and offers **Retarget…** on its line (§15); one never unpacked whose
+archive is there offers **Extract** (`unpack_package`, a job in the tray). **◉ Stats** opens §15's
+modal: the four tiles, CONTENTS, the pack's folders (`package_tree`, collapsible), and the **Add to
+Library** (`pinned`) and **Keep cached** switches; since 2026-11-22 ([P7 Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md))
+also its meta line (`publisher · licence · N exported to <project>`), TAGS IN THIS PACK and
+HEAVIEST IN PACK, from `package_details`. Not built: the tick boxes and the **▶ Extract
+selected (N)** queue.
+
+**Unity Assets** (v2 web UI, 2026-11-21 — same plan): a card per pack added to the library
+(`pinned`) — mark, name, `publisher · v<version>` (the publisher alone when the pack states no
+version), what it mostly holds, its archive's path, `N assets · size` — with **Open →** (the pack
+browser, below) and **↻ Sync** (`sync_package {package_id}`, a job: the pack's archive re-read —
+read only — its new entries minted, nothing removed; ENGINE-API §2; when the job is done a toast
+says `N entries · N new`, and apart how many entries the archive no longer has — kept). **＋ Add Unity packages…** is `pick_folder` → `discover_packages` (a job in the
+tray) → `discovered_packages`, listed with a tick per pack — one already in the catalog unticked,
+saying so — and **Add** is `import_packages`. Under the cards, ASSET STORE CACHE: the caches found
+that are not a library yet (**Use as a library** → `add_source`), **↻ Sync cache**
+(`sync_unity_cache`) and each cache library's state with **Check again**
+(`refresh_source_health`). **The pack browser** (2026-11-22, plan P7 Screens D), behind **Open →**,
+in the screen: the pack's head (**← Libraries**, its mark, name, line and path, `N assets · indexed
+in place`, **↻ Sync**, **Browse in Library →**), then its archive's entries (`package_entries`)
+under their folders, a tick per entry, `extracted` on those already in the workspace, and **▶
+Extract selected (N)** — `extract_package_entries`, a job; the archive is only read and the pack is
+not marked unpacked. A pack whose entries were never recorded says **↻ Sync** records them.
+*(2026-11-22, plan [P7 Screens E](superpowers/plans/2026-11-22-v2-p7-screens-e.md), on P7 API gaps
+3.)* A rail of the archive's folders (`package_entries`' `folders`, each with its entry count,
+collapsible) under **All entries**; a folder narrows the list to `package_entries {folder}`. The
+list is a page at a time — **← Prev · `1–500 of N` · Next →**, Next asking from the engine's
+`next_offset` — and each entry carries its type's mark (`media_type`; none for a script, prefab or
+`package.json`). Ticks hold across folders and pages. An entry's name shows it in a preview pane:
+an image or texture entry is drawn from the archive before extraction (`package_entry_preview`),
+anything else says there is no preview before extraction yet, and **▶ Extract this file** pulls
+that one entry. Leaving the screen before a ↻ Sync ends does not lose its toast: the app, not
+the screen, follows the job. *(2026-11-22, plan [P7 Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md),
+on [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md).)* Each listed entry ends with
+its size and a third column — a sound's length or a picture's size (`2:41`, `2048²`), as its asset
+records them (`PackEntry.duration_ms`, `width_px`, `height_px`; empty where nothing has measured
+it). A sound entry is previewed as its waveform before extraction (`package_entry_waveform`) over
+the transport — **▶** plays it out of the archive (`package_entry_audio`, the entry's own bytes,
+read within the waveform's bounds and served with `Range`) on the app's one player, as an
+extracted sound plays; showing another entry or closing the pane stops it, and nothing is
+extracted *(2026-11-23, plan [unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md))*. Under **▶ Extract this file**, **⇢ Add to project** — the entry with
+what it needs from the same archive (`package_entry_dependencies`: "Adds this file plus its **N
+dependencies** … into <project>", "at least N" with a warning when the walk stopped at its bounds,
+and a warning for references that leave the pack) — is `import_package_entries` into the active
+project: a job that extracts what is not in the workspace yet and hands the assets to the ordinary
+import; the app follows it, and once it is done a toast says what was queued for the Unity plugin,
+what the project already had, what was extracted, and — as a warning — what the import cannot carry
+(`not_importable`, by name: a prefab, a script, an animator — the assets it uses are imported); the
+import's own job (`import_job_id`) is followed to its end too. While no project is active the
+button is disabled and the reason is written under it. *(2026-11-23, plan
+[P7 pack previews](superpowers/plans/2026-11-23-v2-p7-pack-previews.md).)* A model entry (FBX, OBJ,
+GLB) is drawn from the archive before extraction too — the same `package_entry_preview`, a still
+rendered as an extracted model's thumbnail is; a prefab, a script or shader, or a model in another
+format says why it has no picture; a picture's line carries its import colour space ("sRGB" /
+"linear") from its `asset.meta` in the archive (`PackEntry.color_space`). Not built (DEVIATIONS,
+`unity`): an orbitable model, a prefab's hierarchy and a script's code inside the archive.
+
 ---
 
 ## 5. Duplicates
@@ -485,9 +831,23 @@ cycle the right pane (`2 of 3 ›`) — always one comparison against the keeper
 stare.
 
 Actions (footer): **Keep both** (dismisses group) · **Merge tags** (union of tags onto keeper,
-arcane) · **Move duplicate to Trash** (danger outline; respects confirm-before-Trash §11.6).
+arcane) · **Remove duplicate** (danger outline; [ADR-0027](decisions/ADR-0027-remove-and-delete.md)'s
+Remove — catalog-only, to the Trash; respects confirm-before-Trash §11.6).
 Empty state: ⧉ *"No duplicates left to review."* + *"Lodestash flags byte-identical and
 near-identical assets across packs. Nothing is ever deleted for you."*
+
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built as the prototype draws it — **one card per group, stacked**, every member side by side with
+the keeper marked — on `duplicate_groups` (byte-identical groups first, then near-identical ones
+that are not the same members again). **Merge tags** writes each tag the keeper lacks
+(`tag_assets`) and says "nothing to merge" when there is none; **Remove duplicate** is
+`trash_assets` on the members that are not the keeper, through confirm-before-Trash, with Undo;
+**Keep both** is `dismiss_duplicate_group` with the members drawn (a group that
+changed since is refused, and said), undoable (2026-11-21). A line above the groups says
+`n / N groups reviewed` once something was decided. **Not built: the queue layout above** — the
+280 px group list with `↑ ↓`, the header's progress bar, the §13 compare pane with its
+differ-is-gold stat table, and the `2 of 3 ›` cycle for larger groups. Pixels follow the
+prototype (ADR-0023); the queue is a design to draw there first.
 
 ---
 
@@ -499,15 +859,40 @@ Grid of collection cards: ⟡ + name + count; strip of up to 5 member thumbs (ty
 ♪ tile for sounds); **Browse →** (Library filtered by the collection, shown as a header chip) and
 ✕ delete (toast confirms *"assets untouched"*). Membership is toggled from the inspector (§13.5).
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built on `list_collections` (its `preview` is the thumb strip; the staging tray is left out). The
+inline create submits with Enter; its toast offers **Undo** (`create_collection` is undoable). A
+name the engine refuses is said under the field, in the engine's words. **Rename** is in place:
+the card's name is a button — a click or F2 opens a field with the name selected, Enter commits
+(`rename_collection`), Escape or leaving abandons. ✕ asks before deleting (it is not undoable) and
+the toast says the assets are untouched. **Browse →** clears the Library's other constraints and
+shows the collection as its one active-filter chip (`coll · <name>`), which removes it.
+
 ---
 
 ## 7. Trash
 
-Catalog-only soft delete (`asset.deleted_at` — DESIGN-GUIDELINES §7 "Trash & restore"). Subtitle:
-*"Removed from the catalog only — files stay on disk. Restore any time."* Table rows: type diamond ·
-name (muted) · `library · pack · stats` (mono) · **↩ Restore**. Empty state: ⊘ *"Trash is empty."*
-Trashed assets leave search, dup groups, and staging everywhere. (Explicit delete-from-disk stays a
-separate danger modal per DESIGN-GUIDELINES §7; not on this screen's happy path.)
+Where **removed** assets wait ([ADR-0027](decisions/ADR-0027-remove-and-delete.md): Remove is the
+catalog-only soft delete, `asset.deleted_at`; Delete moves the file to the OS recycle bin).
+Subtitle: *"Removed from the library — files stay on disk. Restore any time, or delete the file to
+the Recycle Bin."* Table rows: type diamond · name (muted) · `library · pack · stats` (mono) ·
+**↩ Restore** · **Delete file…** (danger outline; absent for an asset inside a package, with the
+reason as the row's tooltip). Empty state: ⊘ *"Trash is empty."* Removed assets leave search, dup
+groups, and staging everywhere, and a rescan does not bring them back. **Delete file…** always
+opens the danger modal (count, "goes to the Recycle Bin", the paths on demand); a deleted asset
+leaves this screen — it comes back from the OS recycle bin, not from here.
+
+*(v2 web UI, 2026-11-19 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built as above, on `query_assets` with `trash` (name order, the Library's pager past one page).
+The danger modal reads each file's path when it opens and sends exactly those as
+`confirmed_paths`: **Delete** is not offered before they are in, **Show paths** reveals them,
+Cancel has focus, and Escape returns focus to the button that opened it. What became of each file
+is said — a toast for what went; the modal stays, listing each file that did not go with the
+engine's reason, until closed. A row the engine would refuse (`delete_blocked`) shows *"inside a
+package — no file of its own to delete"* where the button would be, with the engine's sentence as
+its tooltip. `Shift+Delete` in the Library opens the same modal for the pick set, else the lead;
+an asset with no file of its own is told so in a toast and no modal opens. Not built: Delete in
+the inspector's overflow (the inspector has no overflow menu yet).
 
 ---
 
@@ -530,6 +915,17 @@ Two tabs (segmented in the header): **▦ Overview** and **◉ Tag Graph**.
   total tris (→ View), heaviest pack's share of disk (→ Browse), traits teaching the identifier
   (→ Vocabulary, Traits tab).
 
+*(v2 web UI, 2026-11-20 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+The Overview is built on `library_stats`: the four tiles, SIZE BY TYPE (grouped as the type tabs
+group `media_type`; a group with nothing in it has no row), DISK WEIGHT BY PACK, HEAVIEST ASSETS
+and INSIGHTS. A pack's line opens the **Library on that pack** (the Pack stats modal, §15, is not
+rebuilt yet); a heaviest asset opens the Library searched to its name, with it selected; an
+insight goes where it says. Insights drawn: the backlog, duplicate groups, the heaviest pack's
+share, the traits teaching the identifier. **Not drawn:** "heaviest model's share of total tris"
+(`library_stats` does not answer which model has the most triangles) and a heaviest asset's
+description (its summary carries none). The header's **▦ Overview · ◉ Tag Graph** toggle arrived
+with §8.2 (plan P7 Screens E).
+
 ### 8.2 Tag Graph
 Full-bleed force-directed canvas of the identified library: **gold tag nodes** (radius ∝ usage,
 labeled), small type-colored asset nodes, slate edges (asset↔tag), **dashed arcane edges** for
@@ -538,6 +934,23 @@ dependency links (model → texture, from `asset_relationship`). Interactions: s
 highlights + labels, **click a tag → Library filtered to that tag; click an asset → its inspector**.
 Legend bottom-left; header shows `tags · links · assets` counts. Amber footnote when Unidentified
 exist: *"? N Unidentified assets have no tags yet — they're not in the graph."*
+
+*(v2 web UI, 2026-11-22 — plan [P7 Screens E](superpowers/plans/2026-11-22-v2-p7-screens-e.md).)*
+Built on `tag_graph`, read while the view is shown: the gold tag nodes (the prototype's radius,
+glow and label), an edge per pair of tags on one asset (`links`), scroll and the widget zoom
+0.4×–3×, a node dragged is held while the rest settles, a tag pressed opens the **Library filtered
+to that tag**; the head's line is `N tags · N links · N assets`, the footnote `unidentified`. At
+most the 160 most used tags are drawn. Keyboard: the canvas is one tab stop (a listbox naming
+every tag); arrow keys walk the tags, Enter searches the one walked to, + − 0 zoom.
+*(2026-11-22, plan [P7 Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md), on
+[P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md).)* The asset nodes are drawn from
+`tag_graph`'s `assets` (each with its `media_type` and tags; at most 400, those carrying the most
+tags): a small node in its type's colour, a slate edge to each of its tags that is drawn, its name
+while hovered; the dependencies between two drawn assets (`dependency_edges`) are dashed arcane
+edges; there are no tag-pair edges then. The head's links count the asset↔tag edges and those
+dependencies. An asset pressed — or walked to (the arrow keys walk the tags, then the assets) and
+Enter — opens the **Library on it, selected**. An asset none of whose tags is drawn is left out, and
+the canvas's label says how many of how many (DEVIATIONS, `stats`).
 
 ---
 
@@ -603,13 +1016,35 @@ tags → categories tree, rules between") and the §4 workflow (tab stubbed unti
 - **Footer bar — apply pipeline**: **Preview** runs a dry-run (*"would assign 1,204 assets · 37
   conflicts · 12 pinned overrides untouched"*) with a diff list (asset, old → new category, winning
   rule); **Apply** materializes `asset_category` rows (`assigned_by='rule'`), bumps
-  `taxonomy.version`, toasts. Conflicts resolve by priority then confidence; **pinned (manual)
+  `taxonomy.version`, toasts what the run did (`MappingApplied`: assigned · hand-set kept ·
+  unmatched, and apart the rules this build skips — `regex`, `embedding_knn`). An `exact_tag`
+  rule's pattern is the tag as the catalog stores it, `<namespace>:<value>` (`free:rock`); the
+  rule form adds the namespace of the tag in use by that name (`free` when none is); the engine
+  stores any bare pattern that way too, and M38 rewrote the rules an earlier build wrote
+  (ENGINE-API §2 `add_rule`). Conflicts resolve by priority then confidence; **pinned (manual)
   assignments always survive re-runs** and show a small lock glyph wherever they render.
 - **Manual assignment** happens in the asset **inspector** (§13): a CATEGORY row under TRAITS —
   current category chip(s) + a picker; manual picks write `assigned_by='manual', is_pinned=1`.
 - **Search integration**: categories appear as a facet group in the sidebar once a taxonomy is
   active (`asset_category` pre-filter, IDENTIFICATION-AND-SEARCH §5A); `apply_mapping` is the
   agent-plane equivalent (MCP surface).
+
+---
+
+*(v2 web UI, 2026-11-21 — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md).)*
+Built: the two tabs as a control at the head's end. **Traits** as §9.1 on `list_traits`,
+`upsert_trait`, `update_trait`, `demote_trait` — NEW TRAIT (normalised name; a name that is
+already a trait is refused under the field before anything is sent, because `upsert_trait` would
+take it as an update), the cards (teach toggle, find tagged → the Library searched to the name,
+✎ style's six colours and eight glyphs, ✕ asks first), PROMOTE EXISTING TAGS (the person's own,
+or the identifier's used at least twice). **Mapping** on the taxonomy, category and rule
+operations: the switcher (`● active`, `v<version>`, make active, + New taxonomy, delete after
+asking), RAW TAGS with the category an enabled exact-tag rule sends each to (or `unmapped`), the
+category tree (top level or under the chosen one, rename in place, delete after asking), the
+chosen category's rules (add with match type, pattern and priority; delete), and **Apply**.
+Not built: drag a tag onto a category, aliases, a rule's enable toggle and editable priority,
+`embedding_knn`'s example picker, Preview's dry run, Import starter pack, the sidebar's category
+facet and the inspector's CATEGORY row.
 
 ---
 
@@ -659,14 +1094,17 @@ traits all still work, which is the point of an index:
   and it would leave the panel this section specifies reachable only by accident. The Inspector's
   **⇢ Add to project** follows `⟡`, not `⤢`.
 - **Quick Look** (§14): an honest panel — *"This file isn't reachable"*, the library and the date it
-  was last seen, the declared path, **Relink library…** / **Copy path**.
+  was last seen, the declared path, **Relink library…** / **Copy path** — and for a single missing
+  file (below) **Locate…** in place of Relink library….
 - **Staging / import** (§16.2): refuse out loud and partially — *"3 of 6 staged assets are
   unavailable — the import skipped them"*. The ones that imported are not rolled back; the ones that
   did not stay staged.
 - **Never** auto-remove, auto-trash or purge on the next scan. The non-destructive invariant covers
   absence too.
 
-**Relink panel** (expands from an unavailable row): declared path, **Choose…** for the new root, and
+**Relink panel** (expands from an unavailable row): declared path, **Choose…** for the new root (in
+v2 the folder dialog; where the app has none — `pick_folder` `503` — a field under the row takes the
+folder's path, and **Count matches** asks the same count), and
 a **match count shown before committing** — *"◆ 4,198 of 4,206 files matched by relative path — 8
 would stay unavailable"* — then **Relink N assets**. A relink that would strand half the library is
 a thing you see first.
@@ -682,6 +1120,34 @@ thousands of entries cost one `stat` per pack rather than one each). Assets alre
 the workspace cache are outside both numbers: moving the root does not move them.
 The Library banner's **Relink…** and Quick Look's **Relink library…** both navigate *here* rather
 than opening a second copy of the panel — one place commits the change.
+
+**Missing files** (v2, 2026-11-23). A single file a scan could not find is a per-asset fact
+(`asset_file.missing`, DATA-MODEL §6.1): the row stays — tags, history and all — and is **drawn in
+the Library like an unavailable library's assets** (since plan
+[unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md); before it, Settings only): the card's
+`file unavailable` plate, the inert actions, and Quick Look's panel with **Locate…**, which runs
+the same flow as Settings' row. The summary says so (`AssetSummary.unreachable`: `missing`, or
+`library_unavailable` for an unavailable library's file or archive; a pack's extracted copy in the
+workspace is reachable either way) from what the catalog knows — never a look at the disk per
+asset. Exact and near duplicates and a rescan's skip list keep to files that were found. A scan follows a moved file by itself when its bytes single out where it went; what
+it leaves missing is what it could not decide (byte-identical files moved together, a new place
+that became an asset of its own, a move nobody scanned). The source's line says how many
+(`SourceRow.missing`) in an amber **`N missing`** chip that opens them, by path (`missing_files`),
+each with **Locate…** — the file dialog (`pick_file`), or where the app has none (`503`) a field
+for the path of the file or the folder it is in now. The engine's **verdict is shown before
+anything is written** (`relink_asset_preview`; the file is hashed as heavy work, so a very large
+one may answer "still reading" first — **Check again** gets the verdict, the hash being kept): the
+file must be inside the asset's own library and hold **the bytes it was catalogued with** — identity follows content (ADR-0025). Only then is
+**Relink** offered (`relink_asset`, judged again as it writes): the same asset at the new path,
+keeping its id, tags, favourite, collections, import records and history. A path an untouched
+duplicate holds is taken over (its entry removed, as a scan's take-over does); anything else is
+refused with its reason — other bytes ("a different file is a different asset"), another library,
+outside every library, a path held by an asset with data of its own, an asset never read, one in
+the Trash or a pack, a library that is itself unreachable (relink the library above). A folder
+moved as a whole is the library relink above, or a Rescan when it moved inside the library.
+Non-destructive: no file is moved, renamed or written. Neither relink offers **Undo** — each
+records where the files are, which an undo could only make false again (DATA-MODEL §6.1 "A relink
+is not undoable"); a wrong one is answered by relinking again.
 
 *(Shipped interim: watching is real but **library-wide**, not per source — a **SOURCES ▸ Watch
 sources for changes** checkbox (`AppConfig.watch_sources`, default on) drives one `notify` watcher
@@ -714,25 +1180,66 @@ toggle. **⚖ Resolution vs prototype:** this card controls the **optional Strea
 transport** of the one MCP server (MCP-AND-ENGINES §2; stdio needs no config and no token). When
 enabled: **ENDPOINT** (`http://127.0.0.1:<port>/mcp`, ⧉ Copy) on a **stable configurable port
 (default 4319)** — distinct from the engine API's ephemeral port; **ACCESS TOKEN** (mono, ↻
-Regenerate rotates it; per-session token semantics per ENGINE-API §1); **ALLOWED ACTIONS** — a
+Regenerate rotates it; **kept until regenerated**, not per session — see *Shipped* below);
+**ALLOWED ACTIONS** — a
 **literal per-tool allow-list** (card 178, **superseding** the earlier three-permission-group
-resolution): one toggle per real agent tool from the canonical inventory
-(`lodestash_api::AGENT_OPERATIONS` — `get_server_info`, `search_assets`, `semantic_search`,
-`get_asset`, `get_asset_preview`, `find_similar`, `list_packages`, `export_asset`, `get_job_status`,
-`cancel_job`; the list grows as tools land). **Default: every tool enabled** — a fresh install
+resolution): one toggle per real agent tool from the canonical inventory — the operation catalog's
+`Agent` operations (`lodestash_protocol::OPERATIONS`, as `agent_tool_names()`): `get_server_info`,
+`search_assets`, `semantic_search`, `get_asset`, `get_asset_preview`, `find_similar`,
+`list_packages`, `export_asset`, `get_job_status`, `cancel_job` and the rest; the list is whatever
+the catalog declares. **Default: every tool enabled** — a fresh install
 behaves exactly as before, and the user switches tools **off**. A disabled tool is gated on **both**
-planes at once: REST answers `403 tool_disabled`, MCP refuses the tool — because both consult one
-allow-list on `ServerState` (`set_allowed` / `allows`), which is what keeps the gate MCP↔REST 1:1
-rather than two lists that can drift. Persisted as `config.mcp_disabled_tools` (the names switched
+planes at once: REST answers `403 tool_disabled`, MCP refuses the tool — because the MCP server
+forwards every tool to that REST route, and the route consults one allow-list (`ServerState::allows`,
+reading the engine's config on every request), which is what keeps the gate MCP↔REST 1:1 rather
+than two lists that can drift. Persisted as `config.mcp_disabled_tools` (the names switched
 off). Side-effecting export/import stays **additionally** confirm-gated per call server-side
-(MCP-AND-ENGINES §5): the allow-list decides whether a tool exists for the agent at all; the approval
+(MCP-AND-ENGINES §5): the allow-list decides whether an agent may call a tool at all (a switched-off
+tool stays in MCP's `tools/list` and is refused at the call — MCP-AND-ENGINES §2); the approval
 modal still gates each mutation. The REST-only `…/file` byte route carries no tool name and is never
 on the allow-list — it is always reachable behind the auth token.
 
-**Shipped (interim).** The allow-list **engine** is in — both-plane gating, the config field, and
-tests (the parity test still asserts MCP↔REST 1:1). Not yet built: the per-tool toggle **UI** in this
-card, and the optional Streamable-HTTP transport (stable port 4319, rotating token). Until the UI
-lands, the list is driven by editing `config.mcp_disabled_tools` directly.
+**Shipped 2026-11-22 — ALLOWED ACTIONS**
+([plan](superpowers/plans/2026-11-22-v2-p8-mcp-allowed.md)). Under the server's fields, **ALLOWED
+ACTIONS · N of M on**: one row per agent tool as the engine lists them (`list_agent_tools`, the
+catalog's order) — the tool's name in mono, its MCP description followed by what it does to the
+library (reads only · changes the library · starts a job · waits for your approval), and its
+switch. Flipping one is `set_agent_tool` (one tool per write; the person's session only), saved to
+`config.mcp_disabled_tools`, announced on the change feed and applied from the next agent call —
+stdio, HTTP or REST alike. The section is shown **whether or not the HTTP server is on**, since
+the switches govern every agent transport, stdio included. Defaults: every tool on. Where this
+differs from the prototype: DEVIATIONS.md, `settings+mcp`.
+
+**Shipped 2026-11-23 — Agent vocabulary**
+([ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md); not yet drawn in the
+prototype — DEVIATIONS.md). A row above ALLOWED ACTIONS: **Agent vocabulary** and a three-way
+choice — **Open** (any term the schema allows), **Controlled** (only the person's traits for the
+asset's kind; no proposals), **Extend with approval** (those traits, plus proposals the person
+approves) — with a line saying what the chosen one admits. It is `update_settings`'
+`mcp_vocabulary_policy` (ENGINE-API §8.5) and governs every agent plane, like the switches. A new
+install starts on Extend with approval; an install that predates the setting on Open.
+
+**Shipped 2026-11-22 — the server's switch, port and token**
+([plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)). **Enable MCP server**
+(`mcp_http_enabled`) runs `lodestash-mcp --http <port>` as the app's child and stops it; the port
+(`mcp_http_port`, 1024–65535) is a field of its own. The pill and a status line say what the
+server is doing — `● listening · 127.0.0.1:<port>`, `◌ starting`, `↻ restarting` (since
+2026-11-23: it stopped by itself and is started again after a growing wait — 1, 2, 4, 8, 16 s;
+the line says why it stopped, when and which try, "try 2 of 5"), `✕ stopped` with its last words
+(it could not start, or its tries are used up; it stays off until the person changes the switch,
+the port or the token), `— unavailable` with why (no `lodestash-mcp` beside the app; a profile that
+shares the person's config or handshake), `○ offline` (`mcp_server_status`; announced on the
+change feed). The
+**access token** is the app's: minted on first need, **kept until ↻ Regenerate** (in the OS
+credential store on the person's own profile on Windows; elsewhere held for the run — and when
+the store will not take a regenerated token, the new one is held for the run and the old one is
+cleared from the store, never left there to be loaded again on the next start), passed to
+the child in its environment only, and never in a settings read, the status or a log. The card
+shows it as dots until **Show** (**Hide**, **⧉ Copy**) — `reveal_mcp_token`, the person's session
+only, never cached — and **↻ Regenerate** asks first, since every configured host is refused
+afterwards. Under the fields, each host's registration command to copy (Claude Code, Codex; the
+crate README's), which reads `LODESTASH_MCP_TOKEN` instead of carrying the token; the app registers
+nothing itself. Where this differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 
 ### 11.6 STORAGE
 
@@ -762,6 +1269,13 @@ record is not something to do quietly. Below it, cached packs largest-first with
 pack whose archive has gone reads **archive missing**, is never reclaimed, and offers
 **Retarget…** (§15).
 
+**Reclaim refuses rather than guesses.** Both the size line and the sweep answer only when the
+engine is Ready and the catalog can say what is still referenced; otherwise nothing is measured
+(the size line stays at zero and the button disabled) and a sweep answers with the reason instead
+of removing anything — "could not find out" is never read as "nothing is referenced". The sweep
+also refuses while a pack is being analysed or extracted, and a file
+belonging to an asset in the Trash counts as referenced ([`INGESTION.md`](INGESTION.md) §2).
+
 *(The old text promised a workspace **cap** and a **Clear workspace** action. Neither shipped, and
 neither is planned: a size cap needs last-used times the workspace does not record, and "clear
 everything" is the wrong verb for a store where one folder may be a pack's only surviving copy.
@@ -779,16 +1293,38 @@ Agent tag writes (`write_tags`, ENGINE-API §8.3) wait on the same gate. The job
 lists, per asset, that producer's current tags → the proposal, and any proposed caption, so the
 person approves what will actually be written. Approving never confirms an asset.
 
+**Approve cannot be clicked into** (2026-11-23, owner decision): it ignores activation for one
+second after the window gains focus or becomes visible — a click or key that lands as the window
+appears was aimed at whatever was in front of it a moment before. Deny is never held back
+(`web/src/features/settings/focusGuard.ts`, Settings' AGENT REQUESTS).
+
 ### 11.7 ENGINE BRIDGE
 Live status row (verdant dot glow when bridged): `Live — bridged to <project>` / `Bridge paused`,
 sub-line `<engine> · imports sync to <dest> as you stage them`; enable toggle (paused ⇒ staged
 items queue). Plus: **Confirm before moving to Trash** toggle; **Show the first-run setup screen**
-toggle (binds `skip_onboarding`, same flag as §1).
+toggle (binds `skip_onboarding`, same flag as §1; on, the panel opens at the next launch whose
+catalog has no library — dismissing the panel turns it off).
 
 **Shipped (interim).** The card shows what actually exists: `Listening on 127.0.0.1:<port> · API v1`
 with a **Copy** button for the session token (the manual-paste flow of ENGINE-API §1), or
 "Not listening" when the server couldn't start. The project/bridge status row and the two toggles
 arrive with project registration (ENGINE-API §5).
+
+*(v2 web UI, 2026-11-21 — plan [P7 Screens B](superpowers/plans/2026-11-20-v2-p7-screens-b.md).)* Built as one
+column: WATCHED SOURCES (rows on `list_sources`; the watch switch; exclusions listed, added and
+removed; Rescan; Relink… on an unavailable source — the folder dialog, then `relink_preview`'s
+count before `relink_source`; + Add source → the folder dialog → `add_source`), IDENTIFY PROFILE
+(the device, each model with Download — refused, and said, on a profile with no models folder —
+and Remove models…, auto-identify), ON-SCREEN QUALITY, FILE-SIZE LABELS (four MB fields, Reset
+defaults), CLOUD TAGGING (cloud tagging on/off; **Allow image bytes to leave this machine**, off
+by default — ADR-0020; the endpoint, model, write-only key and per-run cap with the presets;
+where the endpoint is, said before **Test**), STORAGE (§11.6: the preview cache and Clear, auto-purge,
+keep every extracted pack, the workspace's reclaimable size and Reclaim…, each cached pack),
+ENGINE BRIDGE (`bridge_status`, **Confirm before Remove**, the first-run screen, agents may receive
+bytes), AGENT REQUESTS (§11.6b's waiting jobs with Approve / Deny), RECENT IMPORTS AND EXPORTS
+with ↩ Undo (asks first). Since 2026-11-22, MODEL CONTEXT PROTOCOL after FILE-SIZE LABELS (§11.5:
+the switch, port and token; since the same day, ALLOWED ACTIONS). Not built: the GPU tiers, the
+size track, the preview-cache cap slider.
 
 ---
 
@@ -809,11 +1345,39 @@ Opens when an asset is selected; ✕ / Esc closes.
 it; the tab reopens it manually (for a pinned read of the last selection). A manual collapse sticks
 until the next selection. *(Replaces the "Select an asset." empty state — ALIGNMENT-AUDIT N5.3.)*
 
+*(v2 web UI, 2026-11-19 — plan Task D.1.)* Built, and drawn in the prototype: the tab stands in the
+inspector's column on the screens whose cards open it (Library, Favorites, Identify) — 26px
+including its hairline, the panel's own surface, `INSPECTOR` written down it over a `‹`. Closing the
+panel (✕ / Esc) clears the selection, as it always has; the tab reopens the panel on the asset it
+last described while the page still shows that asset, and is disabled — with a tooltip saying how
+the panel opens — when there is nothing to go back to. Below 1280px the column stays 26px wide
+whether the panel is open or not, so the overlaying panel covers the grid without moving it
+(DESIGN-GUIDELINES §4).
+
+**Resizable (owner decision 2026-11-19).** The open rail's left edge is a drag handle
+(`col-resize`; `←`/`→` move it 16px when the handle has focus; double-click returns to 300px).
+Width is clamped to 260–520px and never lets the grid fall below one card column; it is a
+per-viewer preference that survives a restart. 300px is the default and the width the design
+contract measures. Compare's 460px is a minimum while two are picked, not a second stored width.
+
+*(v2 web UI, 2026-11-19 — plan Task D.1.)* Built as above. The handle is a focusable
+`role="separator"` whose value is the width, so `Home` / `End` also go to the widest / narrowest
+and `Enter` resets, as double-click does. "One card column" is the card minimum of the grid size in
+use plus the grid's gutters; where a window is too narrow for both, the 260px floor wins. The
+preference is kept in the viewer's browser storage (`lodestash.inspector.width`; the default is
+remembered by forgetting it) and the panel works at 300px where storage is unavailable. The width
+is shared by every screen that shows the inspector.
+
 **Compare (exactly two picked).** The rail widens to **460px** and shows the two side by side:
 preview over preview, then one stat table with a column each. Rows where the two **differ** are gold
 on both sides; rows where they agree stay dim — the eye lands on the facts that decide it. Footer:
 **Keep left** / **Keep right**. Entered by check-picking exactly two cards, or `C` on a duplicate
 group (§5); three or more falls back to the bulk bar. This is the pane §5 reviews groups in.
+
+*(v2 web UI, 2026-11-23.)* **Not built in v2** — v1 had it (`CompareRows`); the prototype does not
+draw it, so it waits to be drawn there first (ADR-0023), as §5's queue does. The v2 inspector
+describes the lead whatever is picked. Nor is item 8's SIMILAR IN YOUR HOARD built: the prototype
+draws it, ranked by shared tags; the engine's `similar_assets` is what would answer it.
 
 Selected, one asset — top→bottom:
 
@@ -829,7 +1393,9 @@ Selected, one asset — top→bottom:
    INGESTION §4 metadata).
 5. **TRAITS**: chips (manual = trait-colored w/ icon; AI = arcane outline + confidence underbar,
    AI-PIPELINE §6); Unidentified → *"No traits yet — run Identify."*; below, dashed **`+ trait`**
-   quick-add chips from the Trait Library (scope-matched, not yet applied).
+   quick-add chips from the Trait Library (scope-matched, not yet applied). A chip writes the
+   trait in the trait's own namespace; "applied" means that `namespace:value` is on the asset, and
+   a trait in a namespace the person may not write in (§2 item 4a) is not offered.
    *(Shipped 2026-07-23: the chips — one per facet value, coloured by facet (subject / style /
    material / mood / usage / audio / free), AI tags carrying a drawn confidence underbar and a
    hover reading `facet · NN% confident`. Empty state is "No traits yet — run Identify." Not yet:
@@ -916,10 +1482,51 @@ Selected, one asset — top→bottom:
 Centered modal (780×420, elevation 2, blur scrim; click-outside/Esc/Space closes; ←/→ step through
 the current visible set, syncing selection). Left pane (440px): image/texture full preview;
 models: the pre-render + caption *"low-res pre-render · orbit viewport in app"* (the real orbit
-viewport per INGESTION §5 replaces it); sounds: large 30-bar waveform with played-portion coloring +
+viewport per INGESTION §5 replaces it — built, below); sounds: large 30-bar waveform with played-portion coloring +
 transport. **Always renders full detail** regardless of §11.3. Right pane: identity + stat block +
 chips (as inspector §13.3–5, read-only) and **Stage / Import** for identified assets; footer
 `← prev · Esc closes · ← → step · next →`.
+
+*(v2 web UI, 2026-11-19 — plan [P7b Library overlays](superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).)* Stepping
+**wraps** at the ends of the visible page (the prototype's behaviour; this section did not say).
+Closing puts focus on the card or row of the asset last shown when Quick Look was opened from the
+grid, and back on the opener otherwise. Opening is an asset intent (`quick-look`), so a card, a
+row, the menu, the inspector and `Space` all reach one owner. A sound plays its own file
+(`file_url`) on the app's one player (`state/player`), one sound at a time.
+
+*(v2 web UI, 2026-11-23 — plan [unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md).)* An asset whose
+file cannot be reached (`AssetSummary.unreachable`) shows §11.1's honest panel in the left pane
+instead of its picture, waveform or viewport — nothing reads the file: *"This file isn't
+reachable"*, its library and why (a scan could not find it; or the library's folder is away,
+"last there 2 days ago" from the library's last-seen time — a missing *file* has no last-seen time
+recorded, so none is said), the declared path, and **Locate…** (a missing file: the one-file
+relink below §11.1 "Missing files") or **Relink library…** (an unavailable library: Settings →
+WATCHED SOURCES), with **Copy path**. While a typed path has focus the arrows stay with it.
+
+*(v2 web UI, 2026-11-23 — plan [orbit viewport](superpowers/plans/2026-11-23-v2-orbit-viewport.md).)*
+**The orbit viewport** is built: an identified model (the prototype draws no viewport for an
+Unidentified one, which keeps its `?` picture) is drawn live in the left pane from the engine's
+`asset_mesh`, each material slot painted from `asset_slot_texture` (ENGINE-API §2) — served whole
+up to the engine's 300,000-triangle ceiling, so Quick Look's "always full detail" holds and §11.3's
+on-screen quality does not apply to it.
+
+- **Mouse:** drag orbits; right-, middle- or Shift-drag pans; the wheel zooms; double-click fits.
+- **Keys:** `F` fits the model back in view from anywhere in Quick Look (a dialog-scope binding).
+  While the viewport has focus (Tab, or a click on it) it keeps `← → ↑ ↓` (orbit — so they no
+  longer step, as the scrubber keeps them), `Shift` with them pans, `+` / `−` zoom; `Esc` and
+  `Space` still close.
+- **Caption** (the prototype's "low-res pre-render · orbit viewport in app"), in the same place:
+  *"drag to orbit · right-drag pans · scroll zooms · F fits"* over the live model; *"low-res
+  pre-render · loading the 3D view"* while its mesh loads, the pre-render showing; *"low-res
+  pre-render · no 3D view: …"* with the reason when it cannot be drawn — no WebGL2 in this
+  browser, no mesh in the file (the engine's 404), the file not on this machine (`not_local`), or
+  a mesh the viewer refuses (malformed, or over the ceiling). The pre-render then stays. The status
+  line's suffix reads *Model — 3D view* while the model is live.
+- **Cost:** drawn on demand — a frame per change, nothing while still; one GPU context per open
+  Quick Look, reused while stepping between models and given back when it closes; the viewer is
+  its own chunk, loaded the first time a model is looked at. Materials keep their shader-ball
+  picture (the viewport would draw the ball untextured: no operation names a material's albedo).
+  `DEVIATIONS.md` records the caption.
 
 ---
 
@@ -949,9 +1556,10 @@ updating a pack legitimately reshuffles GUIDs, so a poor match is shown and the 
 *(Shipped: tiles, CONTENTS, HEAVIEST, footer — opened by a plain **Stats** button on the Packages
 and Unity Assets
 pack rows, for packs whose assets are in the library. Triangles show `—` when nothing in the pack
-has been measured yet (DATA-MODEL §14: unknown, not zero). Not yet: the license/exported meta line
-(needs the license harvest + `import_record` join) and TAGS, which shows the empty state above
-until P4 tagging. The spec's ◉ prefix is dropped for now: the bundled text fonts have no glyph
+has been measured yet (DATA-MODEL §14: unknown, not zero). The licence / exported meta line and
+TAGS IN THIS PACK are drawn since 2026-11-22 from `package_details` (v2 web UI, plan P7 Screens D);
+a chip opens the Library on the pack filtered to that tag, a HEAVIEST row on the pack searched to
+the asset with it selected. The spec's ◉ prefix is dropped for now: the bundled text fonts have no glyph
 for it and it renders as tofu — it returns with the icon sprite, DESIGN-GUIDELINES §5.)*
 
 > **The tofu premise was wrong** (measured 2026-08-29 — see
@@ -975,6 +1583,17 @@ The GUI face of ENGINE-API §5–6 / MCP-AND-ENGINES §3.
 - **+ Connect Unity project…** (dashed) → wizard (§17).
 - Footnote: *"staging trays are per-project — switching never mixes picks."*
 
+*(v2 web UI, 2026-11-19 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+Built: EXPORT TARGETS (dot, name, the editor's release — "Unity 6" for a `6000.0.x` editor — the
+project's path, ✓ on the active one; a row is `set_active_project`), the footnote, Escape back to
+the chip, and each row's gold `N staged` badge and dim `N imported` count (`list_projects`'
+`staged` / `imported`, 2026-11-20). Since 2026-11-21 (plan
+[P7 Screens C](superpowers/plans/2026-11-21-v2-p7-screens-c.md)): RECENT EXPORTS · <active
+project> — its last four runs, `recent_imports {project_id, limit: 4}` (since 2026-11-22, plan
+[P7 Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md)), each `✓ N files → dest`, how long ago, and **↩ undo**, which
+closes the switcher and asks (a danger modal) before `undo_import`; the toast says what was removed,
+left alone or could not go. **+ Connect Unity project…** opens the wizard (§17).
+
 ### 16.2 Staging tray (fixed bottom-right, 300px, gold border + glow)
 **⚖ Resolution:** staging is **per-project** — one staging collection per registered project
 (replaces the single shared shortlist; DATA-MODEL §9 / ENGINE-API §6 delta in §20). The tray always
@@ -995,7 +1614,9 @@ Contents:
 - Thumb strip (34px tiles, type-color border, name tooltip).
 - Dependency line: `N picks → M files incl. materials & textures` (dependency closure minus missing
   links, which are skipped with the §13.6 warning).
-- Destination row: `→ <project> /` + editable dest subfolder (persists per project).
+- Destination row: `→ <project> /` + editable dest subfolder (persists per project). The field
+  shows `Assets/<subfolder>/`; the stored value is the subfolder alone (`update_project`
+  `dest_subfolder`), written when the edit is committed (Enter or leaving the field), not per key.
 - Primary: **Import all → <project>** *(⚖ user-facing verb is **Import** for into-project; "Export
   to folder" is reserved for the arbitrary-path `export_asset` flow)*; caption *"picks + linked
   files only — never the whole pack."*
@@ -1018,6 +1639,33 @@ Contents:
 - **Running state**: mono log lines (resolve → overwrite/skip note → missing-links warning →
   copying → done). Completion writes `import_record`s (one **batch**), clears the tray, pushes a
   history row, toasts.
+- **Empty state** (owner decision 2026-11-19): with nothing staged the tray shows a message, it
+  does not disappear — *"Stage candidates as you browse, then import the keepers together."*
+  (DESIGN-GUIDELINES §7) under the usual head (`⟡ Staging` + project + `0 assets`), with **hide**
+  where `clear` is. So that an empty tray never sits over the grid, it is **put away as its tab**
+  by default: a small gold-edged `⟡ Staging` pill in the tray's corner, on the tray's layer. The tab
+  opens the empty tray; **hide**, or `Esc` inside it, puts the tab back, and focus follows the swap
+  both ways. Open-or-tab is view state and only matters while the tray is empty: staging anything
+  shows the full tray, and a tray with picks cannot be put away. The tab is offered on the screens
+  things are staged from (Library, Favorites, Identify); elsewhere an empty tray draws nothing.
+
+*(v2 web UI, 2026-11-19 — plan [P7b Library overlays](superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).)* Built: the
+header, tiles, dependency line (with the §13.6 warning when links are missing), destination row,
+**Import all → <project>** and **⤓ Export to folder…** side by side on one row, and the caption.
+Without a project the head names none, the destination row is absent, and Import all is disabled
+with the reason; Export still works. **clear** empties the tray (`clear_stage`); a card's or a
+row's **✓ staged** takes that asset out (`unstage_assets`). **⤓ Export to folder…** asks the app for
+the folder dialog (`pick_folder`) and then copies with the linked files, as a job in the jobs tray
+(§18); once the job is done its result is a toast (2026-11-21): the files written, and — apart,
+because their fixes differ — how many picks were still inside a pack (extract it first) and how
+many could not be reached (`ExportResult` `in_pack` / `unreachable`), amber when anything was
+skipped. **Import all** is `import_staged` (an Import from a card or the inspector is
+`import_to_project`), typed since 2026-11-20: a job the jobs tray follows, or "already in
+<project> — nothing copied" when the dup-guard finds every asset there, and the render-pipeline
+advisory (ENGINE-API §5.4) as a warning toast beside either. With nothing
+staged the tray is its tab, and the tab opens the empty state above (plan Task D.1; contract state
+`staging+empty`). Not built: the conflict and running states (they belong to the import run and
+need §5.4's dup-guard answer).
 
 ### 16.3 Bridge levels
 - **Level 1 — file-copy (no plugin)**: Lodestash copies files into the project; Unity imports on
@@ -1041,6 +1689,24 @@ Modal, 540px, two steps (`step 1/2 · pick folder` → `step 2/2 · confirm`):
    **Connect project →** (gold). Connecting registers the project (DATA-MODEL §9), assigns its
    accent dot, creates its empty staging collection, and makes it active.
 
+*(v2 web UI, 2026-11-21 — plan [P7 Screens C](superpowers/plans/2026-11-21-v2-p7-screens-c.md);
+contract states `connect` and `connect+confirm`.)* Built as above, from the switcher's **+ Connect
+Unity project…**. Since 2026-11-22 (plan [P7 Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md)):
+step 1's rows are `project_candidates` (Unity Hub's list, folders beside the registered projects,
+library roots — ENGINE-API §2); an engine that does not look (`searched: false`: not the person's
+own profile, so their Hub data is never read) lists none and says so, and one that looked and
+found nothing says that — **⌕ Browse elsewhere…** (`pick_folder`) is the way in either way. A
+browsed folder is read with `inspect_project_folder`: one that is not a Unity project is said in a
+toast and step 1 stays. Step 2 shows what the folder's files say — Editor from `ProjectVersion.txt`,
+Render pipeline from `Packages/manifest.json` (a hint; the plugin's report wins) — and "reported
+when the editor connects" for what they do not; Bridge reads "imports wait for the Lodestash Unity
+plugin" (Level 1 of §16.3 is not built; DEVIATIONS). The destination field must name a folder under
+`Assets/` (refused under the field otherwise). **Connect project →** is one
+`register_project {project_path, unity_version, pipeline, dest_subfolder, color}` (it makes the
+project active and gives it its tray; a refused destination or colour leaves no project) — the dot
+is the next of amber · red · coral · lime, and a project already connected keeps its own. A folder
+already connected says so. Escape closes it and focus returns to the chip.
+
 ---
 
 ## 18. Toasts & jobs
@@ -1052,6 +1718,26 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 (scan, identify-all, extraction, import) surfaces in the jobs tray with progress + cancel
 (`cancel_job`).
 
+*(v2 web UI, 2026-11-19 — plan [P7 Screens A](superpowers/plans/2026-11-19-v2-p7-screens-a.md).)*
+The jobs tray is a dock over the main pane's bottom-left corner — the staging tray has the
+window's other corner — drawn only while `list_jobs` has a job that has not finished, or one that
+ended since the window opened (or since **dismiss**). Its head counts what is running and waiting
+over a meter of the measured jobs; each row has the job's label, who asked (you / an agent /
+background), a bar — or a spinner while the amount of work is not known (`total: 0`) — and **Stop**
+where `cancellable`; a finished row says what it changed, or why it failed. The change feed's
+`jobs_gen` re-reads it. It is a dock, not an overlay: no keymap scope, Escape hands focus back.
+
+**The engine's config notices** sit across the top of the main pane on every screen: where an
+unreadable settings file was set aside (`config_recovered`, dismissed with ✕ →
+`dismiss_config_recovered`), and a standing line while the settings cannot be read at all
+(`config_unreadable` — a state, so it has no dismiss).
+
+**View preferences** (§19) are local state first: a change is drawn at once and written to the
+engine after a 400 ms pause, one write at a time, each naming only the fields that changed; no
+answer is copied back over a newer choice. Assets-per-page is one of them (`UiPrefs.page_size`,
+2026-11-20): it lasts across launches like the rest. A new profile pages by 100 — the engine's
+default — where §2 says 50; the engine's stored value is what the pager shows.
+
 ---
 
 ## 19. Screen ↔ engine-surface map
@@ -1059,14 +1745,40 @@ MyRPG"*), and destructive toasts carry Undo where DESIGN-GUIDELINES §7 permits.
 | UI | REST/MCP (ENGINE-API §2) |
 |---|---|
 | Library search (Tags/AI) | `search_assets` / `semantic_search` |
-| Identify all / now / re-identify | `identify_asset`, `get_job_status`, `cancel_job` |
-| Trait quick-add, bulk tags | `add_tag` / `retag` |
-| Similar in your hoard | `find_similar` |
-| Packages browse/extract | `list_packages`, `unpack_package` |
-| Stage / tray / import all | `stage_asset`, `list_staged`, `import_staged` (+ `project_id`) |
+| Identify all / a library / selected | `identify_backlog` (all, or `library_id`), `identify_asset` (a selection), `identify_progress`, `list_jobs`, `get_job_status` |
+| Confirm (the person checked these) | `set_confirmed` |
+| Before a cloud run | `cloud_run_estimate` |
+| Trait quick-add, bulk tags, Edit tags… (§2 item 4a) | `tag_assets` / `untag_assets` (an agent's is `add_tag`); the editor's vocabulary `list_tags`, `list_traits` |
+| Add to collection… (§2 item 4b) | `list_collections`, `collection_add` / `collection_remove`, `create_collection` |
+| Find similar (§2 item 8); Similar in your hoard | `similar_assets` (the UI's; an agent's is `find_similar`) |
+| Packages browse/extract | `package_overview`, `package_tree`, `unpack_package`, `set_package_pinned`, `set_package_keep_cached` (an agent's list is `list_packages`) |
+| Unity Assets: import packs | `pick_folder`, `discover_packages` → `discovered_packages` → `import_packages`; `unity_cache_candidates`, `sync_unity_cache` |
+| Watched sources (Settings, onboarding) | `list_sources`, `add_source`, `rescan_source`, `refresh_source_health`, `set_source_watch`, `list_source_excludes` / `add_source_exclude` / `remove_source_exclude` |
+| Native dialogs | `pick_folder`, `pick_file` |
+| Drag-in (§0.6) | `dropped_paths`, `answer_drop`, the feed's `drop` event |
+| Command palette (§0.6) | `query_assets` (`text`, `limit` 6), `library_counts` (tags), and each command's own operation |
+| Settings: models, and the top bar's inference-device chip | `models_status`, `download_model`, `remove_models` |
+| Settings: storage | `storage_usage`, `reclaim_workspace`, `clear_preview_cache` |
+| Settings: cloud endpoint | `api_presets`, `test_tagger`, `cloud_run_estimate` |
+| Traits tab | `list_traits`, `upsert_trait`, `update_trait`, `demote_trait` |
+| Mapping tab | `list_taxonomies`, `get_taxonomy`, `create_taxonomy`, `set_active_taxonomy`, `delete_taxonomy`, `add_category`, `rename_category`, `delete_category`, `add_rule`, `delete_rule`, `apply_mapping` |
+| Stage / tray / import all | `stage_assets` (a set; an agent's is `stage_asset`), `staging_tray`, `unstage_assets`, `clear_stage`, `import_staged` |
 | Inspector Import | `import_to_project` |
-| Project switcher / wizard | `list_projects`, `get_active_project`, `register_project` |
+| Project switcher / wizard | `list_projects`, `set_active_project`, `update_project`, `register_project`, `project_candidates`, `inspect_project_folder`, `recent_imports` |
 | Quick Look preview | `get_asset_preview` |
+| Jobs tray, and the agent approval prompt (§11.6b) | `list_jobs`, `cancel_job`, `approve_job`, `deny_job` |
+| Settings → Engine bridge, Connect | `bridge_status`, `list_projects`, `register_project` |
+| Relink a library / retarget a pack | `relink_preview` → `relink_source`; `pick_file` → `retarget_preview` → `retarget_package` |
+| Relink one missing file (§11.1) | `missing_files`; `pick_file` → `relink_asset_preview` → `relink_asset` |
+| First-run onboarding (§1) | `get_settings` / `library_counts` (whether), `unity_cache_candidates`, `list_sources`, `pick_folder`, `add_source`, `sync_unity_cache`, `update_settings` (`skip_onboarding`, `auto_identify`), `models_status` |
+| Recent exports (project switcher) and their undo | `recent_imports`, `undo_import`, `recent_exports`, `undo_export` |
+| Collections | `list_collections`, `create_collection`, `rename_collection`, `delete_collection`, `collection_add` / `collection_remove`; a card's **Browse →** is `query_assets` with `collection_id` |
+| Trash | `query_assets` with `trash` (each row's `delete_blocked`), `restore_assets`, `delete_asset_files` |
+| Favorites | `query_assets` with `favorites`, `set_favorite` |
+| Duplicates | `duplicate_groups` (`exact` \| `near`); *Remove duplicate* is `trash_assets`, *Merge tags* is `tag_assets` per tag onto the keeper |
+| Stats overview / Tag Graph | `library_stats` / `tag_graph` |
+| View preferences (inspector width, layout, grid size, sort, page size) | `get_ui_prefs`, `update_ui_prefs` |
+| A link that leaves the app (licence, docs) | `open_external` |
 
 ---
 

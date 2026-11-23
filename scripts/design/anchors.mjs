@@ -1,0 +1,687 @@
+// Named anchors: the elements whose geometry, type and colour the app must reproduce.
+//
+// `proto` locates the element in the prototype (see lib/measure.mjs for the locator forms); the
+// app marks the same element with `data-anchor="<name>"`. `compare` lists what the gate checks:
+//   box   → w and h (±1 px)          pos → x and y (±1 px)
+//   type  → fontFamily, fontSize, fontWeight, letterSpacing, textTransform (exact)
+//   color → color (exact)            fill → background (+ backgroundImage) (exact)
+//   edge  → borderWidth, borderColor, radius (exact; 99 px and up is one "fully rounded")
+//   space → padding, gap (±0.5 px)
+// Choose what makes the anchor *recognisable*: a container's box and fill, a label's type and
+// colour. Over-specifying (positions of everything) turns every layout fix into a contract edit.
+//
+// Add anchors per screen as the screen is rebuilt (plan P7); each state lists only its own.
+
+const frame = {
+  "topbar": { proto: { text: "LODESTASH", up: 2 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "topbar.wordmark": { proto: { text: "LODESTASH" }, compare: ["type", "color"] },
+  "topbar.mode": { proto: { text: "⟡ Tags", up: 1 }, compare: ["box", "fill", "edge", "space"] },
+  "topbar.mode.on": { proto: { text: "⟡ Tags" }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "topbar.mode.off": { proto: { text: "✦ AI" }, compare: ["type", "color", "fill", "space"] },
+  "topbar.search": { proto: { placeholder: "filter by tag, name, or pack…", up: 1 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "topbar.category.on": { proto: { text: "◆ All", up: 1 }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "topbar.category": { proto: { text: "⬡ Models", up: 1 }, compare: ["type", "color", "fill", "edge", "space"] },
+  "topbar.meter": { proto: { text: "Identified", up: 2 }, compare: ["box"] },
+  "topbar.meter.label": { proto: { text: "Identified" }, compare: ["type", "color"] },
+  "topbar.project": { proto: { text: "MyRPG · Unity 6", up: 2 }, compare: ["box", "type", "fill", "edge", "space"] },
+  "topbar.hardware": { proto: { text: "✦ local · RTX 4070" }, compare: ["type", "color", "fill", "edge", "space"] },
+
+  "sidebar": { proto: { text: "Collections", up: 3 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "sidebar.nav.on": { proto: { text: "Library", up: 2 }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "sidebar.nav": { proto: { text: "Collections", up: 2 }, compare: ["box", "type", "color", "fill", "space"] },
+  "sidebar.nav.badge": { proto: { text: "5", up: 1 }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "sidebar.heading": { proto: { text: "STATUS" }, compare: ["type", "color"] },
+  "sidebar.facet": { proto: { text: "Unidentified", up: 2 }, compare: ["box", "type", "color", "fill", "space"] },
+  "sidebar.addSource": { proto: { text: "Add source…", up: 1 }, compare: ["box", "type", "color", "edge", "space"] },
+};
+
+const LIBRARY = '[data-screen-label="Library"]';
+const INSPECTOR = '[data-screen-label="Inspector"]';
+const INSPECTOR_TAB = '[data-screen-label="Inspector tab"]';
+
+const library = {
+  "library.banner": { proto: { text: "Open Identify mode →", up: 1 }, compare: ["box", "fill", "space"] },
+  "library.banner.action": { proto: { text: "Open Identify mode →" }, compare: ["type", "color"] },
+  "library.toolbar": { proto: { text: "19 assets · all libraries", up: 2 }, compare: ["box", "space"] },
+  "library.toolbar.count": { proto: { text: "19 assets · all libraries" }, compare: ["type", "color"] },
+  "library.sort": { proto: { css: '[data-screen-label="Library"] select' }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "library.favorites": { proto: { text: "★ Favorites" }, compare: ["box", "type", "color", "edge", "space"] },
+  "library.filters": { proto: { text: "⚑ Filters" }, compare: ["box", "type", "color", "edge", "space"] },
+  "library.density": { proto: { text: "▦", up: 2 }, compare: ["box", "fill", "edge", "space"] },
+  "library.density.on": { proto: { text: "▦", up: 1 }, compare: ["box", "color", "fill", "edge", "space"] },
+  "library.hint": { proto: { text: "Space quick-looks · ⤢ full size · ⟡ stage" }, compare: ["type", "color"] },
+  // Scoped: the Library nav row draws the same ⊞.
+  "library.view": { proto: { text: "⊞", within: LIBRARY, up: 1 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "library.view.on": { proto: { text: "⊞", within: LIBRARY }, compare: ["box", "color", "fill", "edge", "space"] },
+  "library.grid": { proto: { text: "Beaver_LowPoly", up: 5 }, compare: ["pos", "space"] },
+
+  // Nothing selected: the inspector is its 26 px edge tab (UI-SPEC §13) — 25 px and a hairline on
+  // its left, which the ruler does not read; the width carries it. Nothing staged: the tray is its tab.
+  "inspector.tab": { proto: { css: INSPECTOR_TAB }, compare: ["box", "pos", "fill", "space"] },
+  "inspector.tab.label": { proto: { text: "INSPECTOR", within: INSPECTOR_TAB }, compare: ["box", "pos", "type", "color"] },
+  "staging.tab": { proto: { text: "⟡ Staging" }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+
+  "card": { proto: { text: "Beaver_LowPoly", up: 4 }, compare: ["box", "fill", "edge"] },
+  "card.thumb": { proto: { text: "Beaver_LowPoly", up: 4, child: 0 }, compare: ["box", "fill"] },
+  "card.body": { proto: { text: "Beaver_LowPoly", up: 3 }, compare: ["box", "space"] },
+  "card.type": { proto: { text: "Beaver_LowPoly", up: 2, child: 0 }, compare: ["box", "fill", "edge"] },
+  "card.name": { proto: { text: "Beaver_LowPoly", up: 1 }, compare: ["type", "color"] },
+  "card.meta": { proto: { text: "Forest Pack", up: 2 }, compare: ["box", "type", "color"] },
+  "card.pick": { proto: { css: `${LIBRARY} [title="Select for bulk actions"]` }, compare: ["box", "pos", "fill", "edge"] },
+  "card.quicklook": { proto: { css: `${LIBRARY} [title="Full-size preview"]` }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+  "card.imported": { proto: { text: "✓ in MyRPG", up: 1 }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "card.chip.lead": { proto: { text: "animal", up: 1 }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "card.chip": { proto: { text: "lowpoly", up: 1 }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "card.chip.more": { proto: { text: "+1", up: 1 }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "card.size": { proto: { text: "4.1 MB", up: 1 }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "card.stage": { proto: { text: "+ stage", up: 1 }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "card.favorite": { proto: { text: "☆", up: 1 }, compare: ["box", "type", "color", "fill", "edge"] },
+  "card.status": { proto: { text: "◆", up: 1 }, compare: ["box", "type", "color", "fill", "edge"] },
+};
+
+// The inspector, with the prototype's first asset selected (Beaver_LowPoly: confirmed, imported,
+// four traits, five linked files). `pos` only where it proves a rhythm: the panel, the name, the
+// first stat row, the first link row and the action row — each is where it is only if everything
+// above it has its height. The three library anchors are the ones the inspector's column moves.
+const inInspector = (text, up = 0) => ({ text, within: INSPECTOR, ...(up ? { up } : {}) });
+const inspector = {
+  "library.toolbar": library["library.toolbar"],
+  "library.grid": library["library.grid"],
+  "card": library["card"],
+
+  "inspector": { proto: { css: INSPECTOR }, compare: ["box", "pos", "fill"] },
+  "inspector.preview": { proto: { css: INSPECTOR, child: 0 }, compare: ["box", "fill"] },
+  "inspector.fullsize": { proto: inInspector("⤢ full size"), compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+  "inspector.close": { proto: inInspector("✕"), compare: ["box", "pos", "color", "fill", "edge"] },
+  "inspector.body": { proto: { css: INSPECTOR, child: 1 }, compare: ["pos", "space"] },
+  "inspector.name": { proto: inInspector("Beaver_LowPoly", 1), compare: ["pos", "type", "color"] },
+  "inspector.status": { proto: inInspector("Confirmed", 2), compare: ["box", "type", "color", "space"] },
+  "inspector.rule": { proto: { ...inInspector("Confirmed", 3), child: 2 }, compare: ["box", "fill", "edge"] },
+  "inspector.stat": { proto: inInspector("Format", 2), compare: ["box", "pos", "type", "space"] },
+  "inspector.stat.key": { proto: inInspector("Format", 1), compare: ["type", "color"] },
+  "inspector.stat.value": { proto: inInspector("FBX", 1), compare: ["type", "color"] },
+  "inspector.heading": { proto: inInspector("TRAITS"), compare: ["type", "color"] },
+  "inspector.chip.lead": { proto: inInspector("animal", 1), compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "inspector.chip": { proto: inInspector("lowpoly", 1), compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "inspector.trait.add": { proto: inInspector("hero-prop", 1), compare: ["box", "type", "color", "edge", "space"] },
+  "inspector.link": { proto: inInspector("M_Beaver_Body", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "inspector.link.name": { proto: inInspector("M_Beaver_Body", 1), compare: ["type", "color"] },
+  "inspector.link.state": { proto: inInspector("✓ in pack", 1), compare: ["type", "color"] },
+  "inspector.collection": { proto: inInspector("Dungeon tileset picks", 1), compare: ["box", "type", "color", "edge", "space"] },
+  "inspector.provenance": { proto: inInspector("Source ·", 1), compare: ["box", "type", "color", "edge", "space"] },
+  "inspector.stage": { proto: inInspector("⟡ Stage", 1), compare: ["box", "pos", "type", "color", "edge", "space"] },
+  "inspector.import": { proto: inInspector("✓ Imported", 1), compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "inspector.reidentify": { proto: inInspector("✦ Re-identify"), compare: ["box", "pos", "type", "color", "edge", "space"] },
+};
+
+// ---- the Library's overlays (plan P7b) ----
+//
+// Interpolated text sits in a <span> of its own in the prototype, so a chip or a button is one hop
+// up from its text; static text ("+ Add tag") is the element's own.
+
+const QUICKLOOK = '[data-screen-label="Quick Look"]';
+const TRAY = '[data-screen-label="Staging tray"]';
+const inLibrary = (text, up = 0) => ({ text, within: LIBRARY, ...(up ? { up } : {}) });
+const inQuickLook = (text, up = 0) => ({ text, within: QUICKLOOK, ...(up ? { up } : {}) });
+const inTray = (text, up = 0) => ({ text, within: TRAY, ...(up ? { up } : {}) });
+const control = ["box", "type", "color", "fill", "edge", "space"];
+
+// ⚑ Filters open, rock ∧ ≤ 1k ∧ M chosen. The popover hangs from the button's right edge; the
+// first chip of each group proves the rhythm of the groups above it. The search field's type is
+// compared too: the prototype never styled it (Arial), which is a DEVIATIONS row, not a blind spot.
+const filters = {
+  "library.toolbar.count": { proto: inLibrary("2 assets · all libraries"), compare: ["type", "color"] },
+  "library.filters": { proto: inLibrary("⚑ Filters"), compare: ["pos", ...control] },
+  "library.filters.count": { proto: { ...inLibrary("⚑ Filters"), child: 0 }, compare: control },
+  "filters": { proto: inLibrary("FILTER LIBRARY", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "filters.title": { proto: inLibrary("FILTER LIBRARY"), compare: ["pos", "type", "color"] },
+  "filters.clear": { proto: inLibrary("Clear all"), compare: ["pos", "type", "color"] },
+  "filters.heading": { proto: inLibrary("TRAIT"), compare: ["pos", "type", "color"] },
+  "filters.heading.note": { proto: inLibrary("· models only"), compare: ["type", "color"] },
+  "filters.search": { proto: { placeholder: "search traits…" }, compare: ["pos", ...control] },
+  "filters.trait.on": { proto: inLibrary("rock", 1), compare: ["pos", ...control] },
+  "filters.trait": { proto: inLibrary("moss", 1), compare: ["pos", ...control] },
+  "filters.tris.on": { proto: inLibrary("≤ 1k", 1), compare: ["pos", ...control] },
+  "filters.tris": { proto: inLibrary("1k–3k", 1), compare: control },
+  "filters.size": { proto: inLibrary("S", 2), compare: ["pos", ...control] },
+  "filters.size.on": { proto: inLibrary("M", 2), compare: control },
+  "filters.size.tier": { proto: inLibrary("S", 1), compare: ["type", "color"] },
+  "filters.size.range": { proto: inLibrary("0–1.0 MB", 1), compare: ["type", "color"] },
+};
+
+// Three cards picked: the bulk bar between the toolbar and the grid, and a pick box that is on.
+// The bar's hairline is its bottom edge, which the ruler does not read — its height carries it.
+const picks = {
+  "bulk": { proto: inLibrary("3 selected", 2), compare: ["box", "pos", "fill", "space"] },
+  "bulk.count": { proto: inLibrary("3 selected", 1), compare: ["pos", "type", "color"] },
+  "bulk.tag": { proto: { placeholder: "tag name…" }, compare: ["pos", ...control] },
+  "bulk.add": { proto: inLibrary("+ Add tag"), compare: ["pos", ...control] },
+  "bulk.remove": { proto: inLibrary("− Remove tag"), compare: control },
+  "bulk.stage": { proto: inLibrary("⟡ Stage all"), compare: ["pos", ...control] },
+  "bulk.clear": { proto: inLibrary("✕ Clear"), compare: ["box", "pos", "type", "color"] },
+  "card.pick.on": { proto: library["card.pick"].proto, compare: ["box", "pos", "fill", "edge"] },
+  "library.grid": library["library.grid"],
+};
+
+// The ☰ stop: rows in a hairline frame. The first row's parts carry positions — the columns are
+// fixed widths, so each x proves the ones before it; the second row proves the zebra and the pitch.
+const firstRow = (extra) => ({ ...inLibrary("Beaver_LowPoly", 2), ...extra });
+const list = {
+  "library.toolbar": library["library.toolbar"],
+  "library.view": library["library.view"],
+  "library.view.on": { proto: inLibrary("☰"), compare: ["box", "pos", "color", "fill", "edge", "space"] },
+  "list": { proto: inLibrary("Beaver_LowPoly", 3), compare: ["box", "pos", "edge"] },
+  "row": { proto: firstRow(), compare: ["box", "pos", "fill", "space"] },
+  "row.alt": { proto: inLibrary("Rock_Mossy_03", 2), compare: ["box", "pos", "fill"] },
+  "row.thumb": { proto: firstRow({ child: 0 }), compare: ["box", "pos", "fill", "edge"] },
+  "row.type": { proto: firstRow({ child: 1 }), compare: ["box", "pos", "fill", "edge"] },
+  "row.name": { proto: inLibrary("Beaver_LowPoly", 1), compare: ["box", "pos", "type", "color"] },
+  "row.name.unknown": { proto: inLibrary("SM_Asset_0117", 1), compare: ["type", "color"] },
+  "row.pack": { proto: inLibrary("Forest Pack", 1), compare: ["box", "pos", "type", "color"] },
+  "row.size": { proto: inLibrary("4.1 MB", 1), compare: ["box", "pos", "type", "color"] },
+  "row.stats": { proto: inLibrary("1.2k tris · 4.1 MB", 1), compare: ["box", "pos", "type", "color"] },
+  "row.status": { proto: inLibrary("Confirmed", 1), compare: ["box", "pos", "type", "color"] },
+  "row.favorite": { proto: inLibrary("☆", 1), compare: ["pos", ...control] },
+  "row.quicklook": { proto: { css: `${LIBRARY} [title="Full-size preview"]` }, compare: ["pos", ...control] },
+  "row.stage": { proto: inLibrary("+ stage", 1), compare: ["pos", ...control] },
+};
+
+// Quick Look. The panel is centred in the window whatever is behind it, so every position here is
+// the dialog's own layout. `peek` is what all three states share; each adds what its media type draws.
+const peek = (name, typeLabel, lead) => ({
+  "quicklook": { proto: { css: QUICKLOOK, child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "quicklook.preview": { proto: { css: `${QUICKLOOK} > div > div` }, compare: ["box", "pos", "fill"] },
+  "quicklook.body": { proto: { css: `${QUICKLOOK} > div > div`, nth: 1 }, compare: ["box", "pos", "space"] },
+  "quicklook.name": { proto: inQuickLook(name, 1), compare: ["pos", "type", "color"] },
+  "quicklook.status": { proto: inQuickLook("Confirmed", 2), compare: ["box", "pos", "type", "color", "space"] },
+  "quicklook.status.type": { proto: inQuickLook(typeLabel, 1), compare: ["type", "color"] },
+  "quicklook.stat": { proto: inQuickLook("Format", 2), compare: ["box", "pos", "type", "space"] },
+  "quicklook.chip.lead": { proto: inQuickLook(lead, 1), compare: ["pos", ...control] },
+  "quicklook.stage": { proto: inQuickLook("⟡ Stage", 1), compare: ["box", "pos", "type", "color", "edge", "space"] },
+  "quicklook.import": { proto: inQuickLook("✓ Imported", 1), compare: ["pos", ...control] },
+});
+const quicklook = {
+  ...peek("Beaver_LowPoly", "Model — low-res pre-render", "animal"),
+  "quicklook.scrim": { proto: { css: QUICKLOOK }, compare: ["box", "pos", "fill"] },
+  "quicklook.caption": { proto: inQuickLook("low-res pre-render · orbit viewport in app"), compare: ["pos", ...control] },
+  "quicklook.type": { proto: { ...inQuickLook("Beaver_LowPoly", 2), child: 0 }, compare: ["box", "fill", "edge"] },
+  "quicklook.close": { proto: inQuickLook("✕"), compare: ["box", "pos", "color", "fill", "edge"] },
+  "quicklook.rule": { proto: { ...inQuickLook("Confirmed", 3), child: 2 }, compare: ["box", "pos", "fill", "edge"] },
+  "quicklook.stat.key": { proto: inQuickLook("Format", 1), compare: ["type", "color"] },
+  "quicklook.stat.value": { proto: inQuickLook("FBX", 1), compare: ["type", "color"] },
+  "quicklook.chip": { proto: inQuickLook("lowpoly", 1), compare: control },
+  "quicklook.prev": { proto: inQuickLook("← prev"), compare: ["pos", "type", "color"] },
+  "quicklook.hint": { proto: inQuickLook("Esc closes · ← → step"), compare: ["pos", "type", "color"] },
+  "quicklook.next": { proto: inQuickLook("next →"), compare: ["pos", "type", "color"] },
+};
+// A sound: the 30-bar waveform over the transport. The scrubber is a native range input the
+// prototype never styled — only where it sits is compared.
+const bar = (extra) => ({ css: `${QUICKLOOK} > div > div > div > div > div`, ...extra });
+const quicklookSound = {
+  ...peek("rock_pickup_01", "Sound", "pickup"),
+  "quicklook.wave": { proto: { css: `${QUICKLOOK} > div > div > div > div` }, compare: ["box", "pos", "space"] },
+  "quicklook.wave.bar": { proto: bar(), compare: ["box", "pos", "fill", "edge"] },
+  "quicklook.wave.bar.last": { proto: bar({ nth: 29 }), compare: ["box", "pos", "fill"] },
+  "quicklook.transport": { proto: inQuickLook("▶", 2), compare: ["box", "pos", "space"] },
+  "quicklook.play": { proto: inQuickLook("▶", 1), compare: ["box", "pos", "color", "fill", "edge"] },
+  "quicklook.scrub": { proto: { css: `${QUICKLOOK} input[type="range"]` }, compare: ["box", "pos"] },
+  "quicklook.time": { proto: inQuickLook("0:00.0 / 0:01.2", 1), compare: ["box", "pos", "type", "color"] },
+};
+const quicklookImage = peek("bark_oak_albedo", "Image — full preview", "albedo");
+
+// The staging tray, bottom right, with two models and a sound in it. A sound has no picture: its
+// tile holds the type mark instead.
+const tile = (extra) => ({ css: `${TRAY} > div:nth-child(2) > div`, ...extra });
+const staging = {
+  "staging": { proto: { css: TRAY }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "staging.title": { proto: inTray("⟡ Staging"), compare: ["pos", "type", "color"] },
+  "staging.project": { proto: inTray("MyRPG", 2), compare: ["pos", "type", "color", "space"] },
+  "staging.project.dot": { proto: { ...inTray("MyRPG", 2), child: 0 }, compare: ["box", "fill", "edge"] },
+  "staging.count": { proto: inTray("3 assets", 1), compare: ["pos", "type", "color"] },
+  "staging.clear": { proto: inTray("clear"), compare: ["box", "pos", "type", "color"] },
+  "staging.tiles": { proto: { css: `${TRAY} > div`, nth: 1 }, compare: ["box", "pos", "space"] },
+  "staging.tile": { proto: tile(), compare: ["box", "pos", "fill", "edge"] },
+  "staging.tile.sound": { proto: tile({ nth: 2 }), compare: ["box", "pos", "fill", "edge"] },
+  "staging.tile.mark": { proto: tile({ nth: 2, child: 0 }), compare: ["box", "fill", "edge"] },
+  "staging.deps": { proto: inTray("3 picks → 11 files incl. materials & textures", 1), compare: ["box", "pos", "type", "color"] },
+  "staging.dest.label": { proto: inTray("→ /"), compare: ["pos", "type", "color"] },
+  "staging.dest": { proto: { css: `${TRAY} input` }, compare: ["pos", ...control] },
+  "staging.import": { proto: inTray("Export to →"), compare: ["pos", ...control] },
+  "staging.caption": { proto: inTray("picks + linked files only — never the whole pack"), compare: ["box", "pos", "type", "color"] },
+  "card.stage.on": { proto: inLibrary("✓ staged", 1), compare: control },
+};
+
+// The tray opened with nothing in it (its tab pressed): the head as ever, "hide" where "clear" is,
+// and DESIGN-GUIDELINES §7's line.
+const stagingEmpty = {
+  "staging": staging["staging"],
+  "staging.title": staging["staging.title"],
+  "staging.project": staging["staging.project"],
+  "staging.project.dot": staging["staging.project.dot"],
+  "staging.count": { proto: inTray("0 assets", 1), compare: ["pos", "type", "color"] },
+  "staging.hide": { proto: inTray("hide"), compare: ["box", "pos", "type", "color"] },
+  "staging.empty": {
+    proto: inTray("Stage candidates as you browse, then import the keepers together."),
+    compare: ["box", "pos", "type", "color"],
+  },
+};
+
+// ---- the screens after the Library (plan P7 Screens A) ----
+//
+// Every one opens with the same head: a Cinzel title over a muted line, on a hairline. Its box is
+// measured once per screen — the head's height is what puts everything under it where it is.
+const head = (screen, title, subtitle, up = 1) => ({
+  "screen.head": { proto: { text: title, within: screen, up }, compare: ["box", "pos", "space"] },
+  "screen.title": { proto: { text: title, within: screen }, compare: ["pos", "type", "color"] },
+  "screen.subtitle": { proto: { text: subtitle, within: screen }, compare: ["pos", "type", "color"] },
+});
+
+// Trash, with the one row the duplicate review put there (Rock_Mossy_L). The row's parts carry
+// positions: the name is a fixed 180 px, the meta line takes the rest, so the two buttons' x
+// prove both. "Delete file…" and the subtitle are drawn into the prototype (PROVENANCE, ADR-0027).
+const TRASH = '[data-screen-label="Trash"]';
+const TRASH_LINE = "Removed from the library — files stay on disk. Restore any time, or delete the file to the Recycle Bin.";
+const trashRow = (extra) => ({ text: "Rock_Mossy_L", within: TRASH, up: 2, ...extra });
+const trash = {
+  ...head(TRASH, "Trash", TRASH_LINE),
+  "trash.list": { proto: { text: "Rock_Mossy_L", within: TRASH, up: 3 }, compare: ["box", "pos", "edge"] },
+  "trash.row": { proto: trashRow(), compare: ["box", "pos", "fill", "space"] },
+  "trash.row.type": { proto: trashRow({ child: 0 }), compare: ["box", "fill", "edge"] },
+  "trash.row.name": { proto: { text: "Rock_Mossy_L", within: TRASH, up: 1 }, compare: ["box", "pos", "type", "color"] },
+  "trash.row.meta": { proto: trashRow({ child: 2 }), compare: ["pos", "type", "color"] },
+  "trash.restore": { proto: { text: "↩ Restore", within: TRASH }, compare: ["pos", ...control] },
+  "trash.delete": { proto: { text: "Delete file…", within: TRASH }, compare: ["pos", ...control] },
+};
+// Nothing removed: the mark and the line, centred under the head.
+const trashEmpty = {
+  ...head(TRASH, "Trash", TRASH_LINE),
+  "trash.empty": { proto: { text: "Trash is empty.", within: TRASH, up: 1 }, compare: ["pos", "space"] },
+  "trash.empty.line": { proto: { text: "Trash is empty.", within: TRASH }, compare: ["type", "color"] },
+};
+
+// Favorites: the head with the starred count at its end, then the Library's own cards. The card
+// is measured again here because it is this screen's grid that places it.
+const FAVORITES = '[data-screen-label="Favorites"]';
+const FAVORITES_LINE = "Assets you've starred — your go-to loot, one click away. Star anything from the ☆ on its card in any view.";
+const inFavorites = (text, up = 0) => ({ text, within: FAVORITES, ...(up ? { up } : {}) });
+const favoritesHead = {
+  ...head(FAVORITES, "Favorites", FAVORITES_LINE, 2),
+  "favorites.mark": { proto: inFavorites("★"), compare: ["pos", "color"] },
+  "favorites.count": { proto: inFavorites("starred", 1), compare: ["pos", "type", "color"] },
+  "favorites.count.unit": { proto: inFavorites("starred"), compare: ["type", "color"] },
+};
+const favorites = {
+  ...favoritesHead,
+  "library.grid": { proto: inFavorites("Beaver_LowPoly", 5), compare: ["pos", "space"] },
+  "card": { proto: inFavorites("Beaver_LowPoly", 4), compare: ["box", "pos", "fill", "edge"] },
+  "card.favorite": { proto: { css: `${FAVORITES} [title="Favorite"]` }, compare: ["box", "pos", "type", "color", "fill", "edge"] },
+  "inspector.tab": library["inspector.tab"],
+  "staging.tab": library["staging.tab"],
+};
+const favoritesEmpty = {
+  ...favoritesHead,
+  "favorites.empty": { proto: inFavorites("Nothing starred yet", 1), compare: ["pos", "space"] },
+  "favorites.empty.mark": { proto: { ...inFavorites("Nothing starred yet", 1), child: 0 }, compare: ["box", "edge"] },
+  "favorites.empty.title": { proto: inFavorites("Nothing starred yet"), compare: ["type", "color"] },
+  "favorites.empty.line": { proto: inFavorites("Hover any asset and tap the ☆ to keep it here."), compare: ["type", "color"] },
+  "favorites.empty.action": { proto: inFavorites("Browse Library →"), compare: control },
+};
+
+// Collections, as the prototype opens it: two cards. The first ("Dungeon tileset picks", three
+// models) carries the positions; the second ("Forest ambience") has a sound's tile, which draws
+// its type mark where a picture would be.
+const COLLECTIONS = '[data-screen-label="Collections"]';
+const COLLECTIONS_LINE = "Pinned loadouts of assets per project or theme — stash tabs for your hoard. Add from any asset's inspector.";
+const inCollections = (text, up = 0) => ({ text, within: COLLECTIONS, ...(up ? { up } : {}) });
+const firstCollection = (extra) => ({ ...inCollections("Dungeon tileset picks", 3), ...extra });
+const collections = {
+  ...head(COLLECTIONS, "Collections", COLLECTIONS_LINE, 2),
+  "collections.name": { proto: { placeholder: "new collection name…" }, compare: ["pos", ...control] },
+  "collections.create": { proto: inCollections("+ Create"), compare: ["pos", ...control] },
+  "collections.grid": { proto: inCollections("Dungeon tileset picks", 4), compare: ["pos", "space"] },
+  "collection": { proto: firstCollection(), compare: ["box", "pos", "fill", "edge", "space"] },
+  "collection.second": { proto: inCollections("Forest ambience", 3), compare: ["box", "pos"] },
+  "collection.mark": { proto: { ...inCollections("Dungeon tileset picks", 2), child: 0 }, compare: ["pos", "color"] },
+  "collection.name": { proto: inCollections("Dungeon tileset picks", 1), compare: ["pos", "type", "color"] },
+  "collection.count": { proto: inCollections("3 assets", 1), compare: ["pos", "type", "color"] },
+  "collection.thumbs": { proto: firstCollection({ child: 1 }), compare: ["pos", "space"] },
+  "collection.thumb": { proto: { css: `${COLLECTIONS} > div:nth-child(2) > div > div:nth-child(2) > div` }, compare: ["box", "pos", "fill", "edge"] },
+  "collection.browse": { proto: inCollections("Browse →"), compare: ["pos", ...control] },
+  "collection.delete": { proto: inCollections("✕"), compare: ["pos", ...control] },
+};
+
+// Identify, as the prototype opens it: the arcane-washed head with what is left and the one
+// action, then the backlog's cards (the first is SM_Asset_0117). The head is a block around its
+// row, so the title is three hops from it.
+const IDENTIFY = '[data-screen-label="Identify mode"]';
+const IDENTIFY_LINE = "Fresh loot is Unidentified — no tags, no embeddings, invisible to AI search. Appraisal runs once per asset, locally.";
+const inIdentify = (text, up = 0) => ({ text, within: IDENTIFY, ...(up ? { up } : {}) });
+const identify = {
+  ...head(IDENTIFY, "Appraise the Backlog", IDENTIFY_LINE, 3),
+  // This head is washed in the AI's colour: its fill is measured too.
+  "screen.head": { proto: inIdentify("Appraise the Backlog", 3), compare: ["box", "pos", "space", "fill"] },
+  "identify.count": { proto: inIdentify("unidentified", 1), compare: ["pos", "type", "color"] },
+  "identify.count.unit": { proto: inIdentify("unidentified"), compare: ["type", "color"] },
+  "identify.all": { proto: inIdentify("✦ Identify all (5)", 1), compare: ["pos", ...control] },
+  "library.grid": { proto: inIdentify("SM_Asset_0117", 5), compare: ["pos", "space"] },
+  "card": { proto: inIdentify("SM_Asset_0117", 4), compare: ["box", "pos", "fill", "edge"] },
+  "inspector.tab": library["inspector.tab"],
+  "staging.tab": library["staging.tab"],
+};
+
+// Duplicates, as the prototype opens it: one group — the keeper (Rock_Mossy_03) and its
+// duplicate (Rock_Mossy_L) side by side — and the three decisions under them.
+const DUPLICATES = '[data-screen-label="Duplicate review"]';
+const DUPLICATES_LINE = "Near-duplicates found across packs. Nothing is ever auto-deleted — you decide.";
+const inDuplicates = (text, up = 0) => ({ text, within: DUPLICATES, ...(up ? { up } : {}) });
+const keeperCard = (extra) => ({ ...inDuplicates("★ keeper", 1), ...extra });
+const duplicates = {
+  ...head(DUPLICATES, "Duplicate Review", DUPLICATES_LINE),
+  "duplicates.group": { proto: inDuplicates("Possible duplicate", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "duplicates.group.head": { proto: inDuplicates("Possible duplicate", 1), compare: ["pos", "space"] },
+  "duplicates.group.mark": { proto: { ...inDuplicates("Possible duplicate", 1), child: 0 }, compare: ["pos", "color"] },
+  "duplicates.group.title": { proto: inDuplicates("Possible duplicate"), compare: ["pos", "type", "color"] },
+  "duplicates.group.reason": { proto: { ...inDuplicates("Possible duplicate", 1), child: 2 }, compare: ["type", "color"] },
+  "duplicates.member": { proto: keeperCard(), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.member.other": { proto: inDuplicates("Rock_Mossy_L", 3), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.keeper": { proto: inDuplicates("★ keeper"), compare: ["pos", ...control] },
+  "duplicates.member.thumb": { proto: keeperCard({ child: 1 }), compare: ["box", "pos", "fill"] },
+  "duplicates.member.name": { proto: inDuplicates("Rock_Mossy_03", 1), compare: ["pos", "type", "color"] },
+  "duplicates.member.meta": { proto: { ...inDuplicates("Rock_Mossy_03", 2), child: 1 }, compare: ["pos", "type", "color"] },
+  "duplicates.keep": { proto: inDuplicates("Keep both"), compare: ["pos", ...control] },
+  "duplicates.merge": { proto: inDuplicates("Merge tags"), compare: ["pos", ...control] },
+  "duplicates.trash": { proto: inDuplicates("Move duplicate to Trash"), compare: ["pos", ...control] },
+};
+
+// Stats, as the prototype opens it (Overview): four tiles, then two rows of two sections. The
+// screen's values are all interpolated, so its parts are found by place: the body is the screen's
+// second child, and each section's first row proves the rhythm of what is above it.
+const STATS = '[data-screen-label="Stats"]';
+const statsBody = (path, extra = {}) => ({ css: `${STATS} > div:nth-child(2) > ${path}`, ...extra });
+const statsSection = (row, nth) => statsBody(`div:nth-child(${row}) > div`, { nth });
+const statsRow = (row, nth, rows, tail = "") => statsBody(`div:nth-child(${row}) > div:nth-child(${nth + 1}) > div:nth-child(2) > div${tail}`, rows);
+const words = ["pos", "type", "color"];
+const stats = {
+  "screen.head": { proto: { text: "Stats", within: STATS, up: 2 }, compare: ["box", "pos", "space"] },
+  "screen.title": { proto: { text: "Stats", within: STATS }, compare: words },
+  "screen.subtitle": { proto: { text: "Stats", within: STATS, up: 1, child: 1 }, compare: words },
+  "stats.body": { proto: { css: `${STATS} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "stats.tiles": { proto: statsBody("div:nth-child(1)"), compare: ["box", "pos", "space"] },
+  "stats.tile": { proto: statsBody("div:nth-child(1) > div"), compare: ["box", "pos", "fill", "edge", "space"] },
+  "stats.tile.last": { proto: statsBody("div:nth-child(1) > div", { nth: 3 }), compare: ["box", "pos"] },
+  "stats.tile.value": { proto: statsBody("div:nth-child(1) > div > div"), compare: words },
+  "stats.tile.label": { proto: statsBody("div:nth-child(1) > div > div", { nth: 1 }), compare: words },
+  "stats.tile.sub": { proto: statsBody("div:nth-child(1) > div > div", { nth: 2 }), compare: words },
+  // SIZE BY TYPE and DISK WEIGHT BY PACK
+  "stats.types": { proto: statsSection(2, 0), compare: ["box", "pos", "fill", "edge", "space"] },
+  "stats.heading": { proto: { text: "SIZE BY TYPE", within: STATS }, compare: words },
+  "stats.type": { proto: statsRow(2, 0), compare: ["box", "pos"] },
+  "stats.type.mark": { proto: statsRow(2, 0, {}, " > div > span"), compare: ["box", "fill", "edge"] },
+  "stats.type.label": { proto: statsRow(2, 0, { nth: 1 }, " > div > span"), compare: words },
+  "stats.type.size": { proto: statsRow(2, 0, { nth: 2 }, " > div > span"), compare: ["type", "color"] },
+  "stats.type.bar": { proto: statsRow(2, 0, { nth: 1 }, " > div"), compare: ["box", "pos", "fill", "edge"] },
+  "stats.type.meta": { proto: statsRow(2, 0, { nth: 2 }, " > div"), compare: words },
+  "stats.packs": { proto: statsSection(2, 1), compare: ["box", "pos"] },
+  "stats.pack": { proto: statsRow(2, 1), compare: ["box", "pos"] },
+  "stats.pack.name": { proto: statsRow(2, 1, {}, " > div > span"), compare: words },
+  "stats.pack.count": { proto: statsRow(2, 1, { nth: 1 }, " > div > span"), compare: ["type", "color"] },
+  "stats.pack.size": { proto: statsRow(2, 1, { nth: 2 }, " > div > span"), compare: ["box", "type", "color"] },
+  "stats.pack.bar": { proto: statsRow(2, 1, { nth: 1 }, " > div"), compare: ["box", "pos", "fill", "edge"] },
+  // HEAVIEST ASSETS and INSIGHTS
+  "stats.heaviest": { proto: statsSection(3, 0), compare: ["box", "pos"] },
+  "stats.heavy": { proto: statsRow(3, 0), compare: ["box", "pos", "fill", "edge", "space"] },
+  "stats.heavy.tier": { proto: statsRow(3, 0, {}, " > span"), compare: ["pos", "type", "edge", "space"] },
+  "stats.heavy.name": { proto: statsRow(3, 0, {}, " > div > div"), compare: words },
+  "stats.heavy.desc": { proto: statsRow(3, 0, { nth: 1 }, " > div > div"), compare: ["type", "color"] },
+  "stats.heavy.stats": { proto: statsRow(3, 0, { nth: 1 }, " > span"), compare: ["type", "color"] },
+  "stats.insights": { proto: statsSection(3, 1), compare: ["box", "pos"] },
+  "stats.insight": { proto: statsRow(3, 1), compare: ["pos", "fill", "edge", "space"] },
+  "stats.insight.mark": { proto: statsRow(3, 1, {}, " > span"), compare: ["pos"] },
+  "stats.insight.text": { proto: statsRow(3, 1, { nth: 1 }, " > span"), compare: ["type", "color"] },
+  "stats.insight.action": { proto: statsRow(3, 1, { nth: 2 }, " > span"), compare: ["type"] },
+};
+
+// ---- the last screens (plan P7 Screens B) ----
+
+// Packages, as the prototype opens it: a card per publisher (a raised head — ▤, the name, how many
+// assets — over a line per pack: name, the amber `N unid` pill when there are any, the count,
+// ◉ Stats, Browse →). The first card carries the positions; the second proves the rhythm; the
+// first pill is POLYGON City's, in the third card.
+const PACKAGES = '[data-screen-label="Packages"]';
+const PACKAGES_LINE = "Everything you own, by publisher → pack. Browse a pack to see just its contents.";
+const inPackages = (text, up = 0) => ({ text, within: PACKAGES, ...(up ? { up } : {}) });
+const packages = {
+  ...head(PACKAGES, "Packages", PACKAGES_LINE),
+  "packages.list": { proto: { css: `${PACKAGES} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "packages.group": { proto: inPackages("Synty", 3), compare: ["box", "pos", "fill", "edge"] },
+  "packages.group.head": { proto: inPackages("Synty", 2), compare: ["box", "pos", "fill", "space"] },
+  "packages.group.mark": { proto: { ...inPackages("Synty", 2), child: 0 }, compare: ["pos", "color"] },
+  "packages.group.name": { proto: inPackages("Synty"), compare: ["type", "color"] },
+  "packages.group.count": { proto: { ...inPackages("Synty", 2), child: 2 }, compare: ["type", "color"] },
+  "packages.group.second": { proto: inPackages("Human3", 3), compare: ["box", "pos"] },
+  "packages.pack": { proto: inPackages("Forest Pack", 2), compare: ["box", "pos", "space"] },
+  "packages.pack.name": { proto: inPackages("Forest Pack"), compare: ["type", "color"] },
+  "packages.pack.count": { proto: { ...inPackages("Forest Pack", 2), child: 1 }, compare: ["type", "color"] },
+  "packages.pack.stats": { proto: inPackages("◉ Stats"), compare: ["pos", ...control] },
+  "packages.pack.browse": { proto: inPackages("Browse →"), compare: ["pos", ...control] },
+  "packages.unid": { proto: inPackages("unid"), compare: ["box", "type", "color", "edge", "space"] },
+};
+
+// Unity Assets, as the prototype opens it: the head with its one call to action, then a card per
+// .unitypackage that is its own library (mark, name, publisher, kind pill, archive path, figures,
+// ↻ Sync, Open →). The first card carries the positions; the second proves the grid.
+const UNITY = '[data-screen-label="Unity Assets"]';
+const UNITY_LINE = ".unitypackage archives, indexed in place — nothing is unpacked until you preview or pull a file. Each package is its own library.";
+const inUnity = (text, up = 0) => ({ text, within: UNITY, ...(up ? { up } : {}) });
+const unity = {
+  ...head(UNITY, "Unity Assets", UNITY_LINE, 2),
+  "unity.add": { proto: inUnity("Add Unity packages…"), compare: ["pos", ...control] },
+  "unity.grid": { proto: { css: `${UNITY} > div:nth-child(2) > div` }, compare: ["pos", "space"] },
+  "unity.card": { proto: inUnity("POLYGON - City Pack", 4), compare: ["box", "pos", "fill", "edge", "space"] },
+  "unity.card.second": { proto: inUnity("GDC Game Audio Bundle", 4), compare: ["box", "pos"] },
+  "unity.card.mark": { proto: { ...inUnity("POLYGON - City Pack", 3), child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "unity.card.name": { proto: inUnity("POLYGON - City Pack"), compare: ["type", "color"] },
+  "unity.card.meta": { proto: inUnity("Synty Studios · v1.14"), compare: ["type", "color"] },
+  "unity.card.kind": { proto: inUnity("3D Models", 1), compare: ["type", "color", "edge", "space"] },
+  "unity.card.path": { proto: inUnity("Asset Store-5.x/Synty Studios/POLYGON City Pack.unitypackage"), compare: ["type", "color"] },
+  "unity.card.stats": { proto: inUnity("1240 assets · 412.0 MB"), compare: ["type", "color"] },
+  "unity.sync": { proto: inUnity("↻ Sync"), compare: ["pos", ...control] },
+  "unity.open": { proto: inUnity("Open →"), compare: ["pos", ...control] },
+};
+
+// Traits, as the prototype opens it: NEW TRAIT (name, applies-to pills, ⚙ advanced, + Add trait),
+// the three trait cards (hero-prop and loopable teaching, trim-sheet paused), and PROMOTE EXISTING
+// TAGS. The first card carries the positions; the second proves the grid.
+const TRAITS = '[data-screen-label="Trait library"]';
+const TRAITS_LINE = "Your own tagging vocabulary. Traits marked ✦ teaching are fed to the identifier — future scans tag with your words, not just its own.";
+const inTraits = (text, up = 0) => ({ text, within: TRAITS, ...(up ? { up } : {}) });
+const traits = {
+  ...head(TRAITS, "Trait Library", TRAITS_LINE),
+  "traits.body": { proto: { css: `${TRAITS} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "traits.new": { proto: inTraits("NEW TRAIT", 1), compare: ["box", "pos", "fill", "edge", "space"] },
+  "traits.new.heading": { proto: inTraits("NEW TRAIT"), compare: ["type", "color"] },
+  "traits.name": { proto: { placeholder: "trait name — e.g. hero-prop" }, compare: ["pos", ...control] },
+  "traits.scope.label": { proto: inTraits("applies to"), compare: ["type", "color"] },
+  "traits.scope.on": { proto: inTraits("any", 1), compare: ["pos", ...control] },
+  "traits.scope": { proto: inTraits("model", 1), compare: control },
+  "traits.advanced": { proto: inTraits("⚙ advanced"), compare: ["pos", ...control] },
+  "traits.add": { proto: inTraits("+ Add trait"), compare: ["pos", ...control] },
+  "traits.grid": { proto: { css: `${TRAITS} > div:nth-child(2) > div:nth-child(2)` }, compare: ["pos", "space"] },
+  "trait": { proto: inTraits("hero-prop", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "trait.second": { proto: inTraits("loopable", 3), compare: ["box", "pos"] },
+  "trait.chip": { proto: inTraits("hero-prop", 1), compare: ["pos", ...control] },
+  "trait.scope": { proto: inTraits("models only"), compare: ["type", "color"] },
+  "trait.count": { proto: inTraits("0 tagged"), compare: ["type", "color"] },
+  "trait.usage": { proto: inTraits("Set-dressing props important enough for close-ups — higher poly budget is fine."), compare: ["type", "color"] },
+  "trait.teach": { proto: inTraits("✦ teaching identifier", 1), compare: ["pos", ...control] },
+  "trait.paused": { proto: inTraits("⏸ paused", 1), compare: control },
+  "trait.find": { proto: inTraits("⌕ find tagged"), compare: ["pos", ...control] },
+  "trait.style": { proto: inTraits("✎ style"), compare: ["pos", ...control] },
+  "trait.delete": { proto: inTraits("✕"), compare: ["pos", "type", "color"] },
+  "traits.promote": { proto: inTraits("✦ PROMOTE EXISTING TAGS", 1), compare: ["box", "pos", "fill", "edge", "space"] },
+  "traits.promote.heading": { proto: inTraits("✦ PROMOTE EXISTING TAGS"), compare: ["type", "color"] },
+  "traits.promote.line": { proto: inTraits("Tags already on your assets — your manual ones and the identifier's frequent picks. Promote one to make it a first-class trait with a color, icon, and usage note."), compare: ["type", "color"] },
+  "traits.promote.tag": { proto: inTraits("rock · 3", 1), compare: ["pos", ...control] },
+};
+
+// Settings, at the top of its scroll: the head, the 760 px column, WATCHED SOURCES with its rows
+// (dot, name, path, meta, the exclusions chip, the watch switch), and where the next card starts.
+// The first row carries the positions; its chip is the cache's ("1 excluded"), so the chip's look
+// is measured on the second row's ("exclusions").
+const SETTINGS = '[data-screen-label="Settings"]';
+const SETTINGS_LINE = "Sources, the identify profile matched to your hardware, storage caps, and the live engine bridge.";
+const inSettings = (text, up = 0) => ({ text, within: SETTINGS, ...(up ? { up } : {}) });
+const firstSource = (up, extra = {}) => ({ ...inSettings("Unity Asset Store cache", up), ...extra });
+const settings = {
+  ...head(SETTINGS, "Settings", SETTINGS_LINE),
+  "settings.body": { proto: { css: `${SETTINGS} > div`, nth: 1 }, compare: ["pos", "space"] },
+  "settings.card": { proto: inSettings("WATCHED SOURCES", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "settings.card.heading": { proto: inSettings("WATCHED SOURCES"), compare: ["pos", "type", "color"] },
+  "settings.add": { proto: inSettings("+ Add source"), compare: ["pos", ...control] },
+  "settings.source": { proto: firstSource(4), compare: ["box", "pos", "fill", "edge"] },
+  "settings.source.main": { proto: firstSource(3), compare: ["space"] },
+  "settings.source.dot": { proto: firstSource(3, { child: 0 }), compare: ["box", "pos"] },
+  "settings.source.name": { proto: inSettings("Unity Asset Store cache"), compare: ["pos", "type", "color"] },
+  "settings.source.path": { proto: inSettings("C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x"), compare: ["type", "color"] },
+  "settings.source.meta": { proto: inSettings("3 packs · auto-detected"), compare: ["type", "color"] },
+  "settings.source.excludes": { proto: { css: `${SETTINGS} [title="Per-source blacklist"]`, nth: 1 }, compare: control },
+  "settings.source.switch": { proto: firstSource(3, { child: 4 }), compare: ["box", "pos", "fill"] },
+  "settings.card.second": { proto: inSettings("IDENTIFY PROFILE", 1), compare: ["pos"] },
+};
+
+// Settings → MODEL CONTEXT PROTOCOL switched on (UI-SPEC §11.5): the card's look, its state pill,
+// the switch row, the ENDPOINT and ACCESS TOKEN fields and ↻ Regenerate. No positions: the cards
+// above it (IDENTIFY PROFILE, the quality tiles, the size track) are drawn from other data and
+// other designs than the prototype's, so where this card starts is theirs to say.
+const inMcp = (text, up = 0) => inSettings(text, up);
+const settingsMcp = {
+  "settings.mcp": { proto: inMcp("MODEL CONTEXT PROTOCOL", 2), compare: ["fill", "edge", "space"] },
+  "settings.mcp.heading": { proto: inMcp("MODEL CONTEXT PROTOCOL"), compare: ["type", "color"] },
+  "settings.mcp.pill": { proto: inMcp("● listening · 127.0.0.1:4319", 1), compare: ["type", "color", "edge", "space"] },
+  "settings.mcp.toggle": { proto: inMcp("Enable MCP server", 2), compare: ["fill", "edge"] },
+  "settings.mcp.toggle.main": { proto: inMcp("Enable MCP server", 2), compare: ["space"] },
+  "settings.mcp.toggle.title": { proto: inMcp("Enable MCP server"), compare: ["type", "color"] },
+  "settings.mcp.toggle.line": { proto: inMcp("Serves the Lodestash tools over a local MCP endpoint on port 4319."), compare: ["type", "color"] },
+  "settings.mcp.switch": { proto: { ...inMcp("Enable MCP server", 2), child: 1 }, compare: ["box", "fill"] },
+  "settings.mcp.endpoint.label": { proto: inMcp("ENDPOINT"), compare: ["type", "color"] },
+  "settings.mcp.endpoint.box": { proto: inMcp("http://127.0.0.1:4319/mcp", 2), compare: ["fill", "edge", "space"] },
+  "settings.mcp.endpoint.value": { proto: inMcp("http://127.0.0.1:4319/mcp"), compare: ["type", "color"] },
+  "settings.mcp.token.value": { proto: inMcp("lode-mcp-7f3a9c21"), compare: ["type", "color"] },
+  "settings.mcp.regenerate": { proto: inMcp("↻ Regenerate"), compare: ["type", "color", "edge", "space"] },
+  // ALLOWED ACTIONS (plan 2026-11-22-v2-p8-mcp-allowed): its label and its first row — the
+  // prototype's `identify_asset`, the app's first agent tool in catalog order. Look, not words:
+  // the app has one row per real tool where the prototype has three group switches (DEVIATIONS).
+  "settings.mcp.tools.label": { proto: inMcp("ALLOWED ACTIONS"), compare: ["type", "color"] },
+  "settings.mcp.tool": { proto: inMcp("identify_asset", 3), compare: ["fill", "edge"] },
+  "settings.mcp.tool.main": { proto: inMcp("identify_asset", 3), compare: ["space"] },
+  "settings.mcp.tool.name": { proto: inMcp("identify_asset"), compare: ["type", "color"] },
+  "settings.mcp.tool.line": { proto: inMcp("Let an agent run appraisal on Unidentified files and write back status."), compare: ["type", "color"] },
+  "settings.mcp.tool.switch": { proto: { ...inMcp("identify_asset", 3), child: 1 }, compare: ["box", "fill"] },
+};
+
+// The Connect wizard (UI-SPEC §17), opened from the switcher's "+ Connect Unity project…". The
+// panel is centred in the window, so every position is the dialog's own layout. `wizard` is what
+// both steps share. Step 1 measures the first candidate (a Unity project) and the last (not one);
+// step 2 has SpaceMiner picked.
+const CONNECT = '[data-screen-label="Connect Unity project"]';
+const inConnect = (text, up = 0) => ({ text, within: CONNECT, ...(up ? { up } : {}) });
+const wizard = (step) => ({
+  "connect": { proto: { css: CONNECT, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "connect.scrim": { proto: { css: CONNECT }, compare: ["box", "pos", "fill"] },
+  "connect.mark": { proto: { ...inConnect("Connect a Unity project", 1), child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "connect.title": { proto: inConnect("Connect a Unity project"), compare: ["pos", "type", "color"] },
+  "connect.step": { proto: inConnect(step), compare: ["pos", "type", "color"] },
+  "connect.close": { proto: inConnect("✕"), compare: ["box", "pos", "color", "fill", "edge"] },
+});
+const connect = {
+  ...wizard("step 1 / 2 · pick folder"),
+  "connect.caption": { proto: inConnect("ProjectSettings/ProjectVersion.txt", 1), compare: ["pos", "type", "color"] },
+  "connect.caption.file": { proto: inConnect("ProjectSettings/ProjectVersion.txt"), compare: ["type", "color"] },
+  "connect.candidate": { proto: inConnect("SpaceMiner", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "connect.candidate.mark": { proto: { ...inConnect("SpaceMiner", 3), child: 0 }, compare: ["type", "color"] },
+  "connect.candidate.name": { proto: inConnect("SpaceMiner"), compare: ["pos", "type", "color"] },
+  "connect.candidate.path": { proto: inConnect("G:/Projects/SpaceMiner"), compare: ["type", "color"] },
+  "connect.candidate.badge": { proto: inConnect("✓ Unity project"), compare: ["pos", "type", "color"] },
+  "connect.candidate.meta": { proto: inConnect("Unity 6000.0.32f1 · URP 17"), compare: ["type", "color"] },
+  "connect.candidate.off": { proto: inConnect("Blender_Exports", 3), compare: ["pos", "fill", "edge"] },
+  "connect.candidate.off.name": { proto: inConnect("Blender_Exports"), compare: ["type", "color"] },
+  "connect.candidate.off.badge": { proto: inConnect("✕ not a project"), compare: ["type", "color"] },
+  "connect.browse": { proto: inConnect("⌕ Browse elsewhere…"), compare: ["pos", "type", "color"] },
+};
+const connectConfirm = {
+  ...wizard("step 2 / 2 · confirm"),
+  "connect.lead": { proto: inConnect("Project detected — confirm where exports land."), compare: ["pos", "type", "color"] },
+  "connect.found": { proto: inConnect("SpaceMiner", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "connect.found.mark": { proto: { ...inConnect("SpaceMiner", 3), child: 0 }, compare: ["box", "fill", "edge"] },
+  "connect.found.name": { proto: inConnect("SpaceMiner"), compare: ["type", "color"] },
+  "connect.found.path": { proto: inConnect("G:/Projects/SpaceMiner"), compare: ["type", "color"] },
+  "connect.detail": { proto: inConnect("Editor", 2), compare: ["box", "pos", "space"] },
+  "connect.detail.key": { proto: inConnect("Editor"), compare: ["type", "color"] },
+  "connect.detail.value": { proto: inConnect("Unity 6000.0.32f1 — ProjectVersion.txt"), compare: ["type", "color"] },
+  "connect.dest.heading": { proto: inConnect("DESTINATION FOLDER"), compare: ["pos", "type", "color"] },
+  "connect.dest.on": { proto: inConnect("Assets/Imported", 1), compare: ["pos", ...control] },
+  "connect.dest": { proto: inConnect("Assets/ThirdParty", 1), compare: control },
+  "connect.dest.prefix": { proto: { css: `${CONNECT} input`, up: 1, child: 0 }, compare: ["pos", "type", "color"] },
+  "connect.dest.field": { proto: { css: `${CONNECT} input` }, compare: ["pos", ...control] },
+  "connect.back": { proto: inConnect("← Back"), compare: ["pos", ...control] },
+  "connect.go": { proto: inConnect("Connect project →"), compare: ["pos", ...control] },
+};
+
+// First-run onboarding (UI-SPEC §1), the prototype's start screen: step 1 over the dimmed
+// Library. The panel is centred, so its height and every position in it follow its contents;
+// what is measured is what makes it recognisable — the frame, the type, the row and the buttons.
+// The source row is the first (the Unity cache); its tag is the first `folder` pill. A bound text
+// ({{ s.name }}) is a span of its own, so the row is three hops up from its name.
+const ONBOARDING = '[data-screen-label="First-run onboarding"]';
+const inOnboarding = (text, up = 0) => ({ text, within: ONBOARDING, ...(up ? { up } : {}) });
+const onboarding = {
+  "onboarding.scrim": { proto: { css: ONBOARDING }, compare: ["box", "pos", "fill"] },
+  "onboarding": { proto: { css: ONBOARDING, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "onboarding.mark": { proto: { ...inOnboarding("LODESTASH", 1), child: 0 }, compare: ["box", "fill", "edge"] },
+  "onboarding.wordmark": { proto: inOnboarding("LODESTASH"), compare: ["type", "color"] },
+  "onboarding.title": { proto: inOnboarding("Point it at your hoard."), compare: ["type", "color"] },
+  "onboarding.lead": { proto: inOnboarding("Lodestash indexes everything you own — packs, folders, loose files — so you can find the one asset you need. Nothing leaves this machine."), compare: ["type", "color"] },
+  "onboarding.source": { proto: inOnboarding("Unity Asset Store cache", 3), compare: ["box", "fill", "edge", "space"] },
+  "onboarding.source.name": { proto: inOnboarding("Unity Asset Store cache"), compare: ["type", "color"] },
+  "onboarding.source.path": { proto: inOnboarding("C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x"), compare: ["type", "color"] },
+  "onboarding.source.count": { proto: inOnboarding("3 packs"), compare: ["type", "color"] },
+  "onboarding.source.tag": { proto: inOnboarding("folder", 1), compare: ["type", "color", "edge", "space"] },
+  "onboarding.open": { proto: inOnboarding("Open library →"), compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "onboarding.scan": { proto: inOnboarding("⌕ Scan 6 new assets"), compare: ["type", "color", "edge", "space"] },
+  "onboarding.add": { proto: inOnboarding("+ Add another folder…"), compare: ["box", "type", "color", "edge", "space"] },
+  "onboarding.caption": { proto: inOnboarding("Unity cache auto-detected"), compare: ["type", "color"] },
+  "onboarding.skip": { proto: inOnboarding("Don't show this next time"), compare: ["type", "color"] },
+};
+
+/** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
+export const FRAME_ANCHORS = Object.keys(frame);
+
+/** Anchors per state. A state not listed here still contributes to the vocabulary. */
+export const ANCHORS = {
+  onboarding,
+  library: { ...frame, ...library },
+  "library+inspector": inspector,
+  "library+filters": filters,
+  "library+picks": picks,
+  "library+list": list,
+  quicklook,
+  "quicklook+sound": quicklookSound,
+  "quicklook+image": quicklookImage,
+  staging,
+  "staging+empty": stagingEmpty,
+  trash,
+  "trash+empty": trashEmpty,
+  favorites,
+  "favorites+empty": favoritesEmpty,
+  collections,
+  identify,
+  duplicates,
+  stats,
+  packages,
+  unity,
+  traits,
+  settings,
+  "settings+mcp": settingsMcp,
+  connect,
+  "connect+confirm": connectConfirm,
+};

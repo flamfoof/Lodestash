@@ -1,0 +1,195 @@
+//! Duplicate groups the person kept — *Keep both* (v2 P8 Task 8; DATA-MODEL §5, M36).
+//!
+//! A dismissal is remembered by the group's **member set**: its asset ids, sorted. A group is
+//! computed afresh on every read (by content hash, or by perceptual hash), so the set is the
+//! only identity that says "the group the person looked at": a new copy joining, or a member
+//! leaving, is a different set — a different group — and is shown again.
+
+use super::*;
+
+/// The member set of a group as a dismissal stores it: its asset ids, ascending, comma-joined.
+pub fn duplicate_member_key(asset_ids: &[i64]) -> String {
+    let mut ids = asset_ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+}
+
+fn known_kind(kind: &str) -> Result<()> {
+    match kind {
+        "exact" | "near" => Ok(()),
+        other => Err(CoreError::Catalog(format!(
+            "duplicate dismissal: unknown kind {other:?} — exact or near"
+        ))),
+    }
+}
+
+impl Catalog {
+    /// Keep (`on`) or un-keep (`!on`) the duplicate group of `kind` whose members are
+    /// `asset_ids`. One undo-log op (`dismiss_duplicate`), so the person's Undo reverses it.
+    /// Answers how many dismissals changed (0 or 1) and the op recorded — none when nothing
+    /// changed.
+    pub fn set_duplicate_dismissed(
+        &self,
+        kind: &str,
+        asset_ids: &[i64],
+        on: bool,
+    ) -> Result<(usize, Option<i64>)> {
+        known_kind(kind)?;
+        if asset_ids.len() < 2 {
+            return Err(CoreError::Catalog(
+                "duplicate dismissal: a group has at least two members".into(),
+            ));
+        }
+        let key = duplicate_member_key(asset_ids);
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| CoreError::Catalog(format!("duplicate dismissal begin: {e}")))?;
+        let changed = self.apply_duplicate_dismissal(kind, &key, on)?;
+        let op = if changed > 0 {
+            let payload = serde_json::json!({ "kind": kind, "member_key": key, "dismissed": on });
+            Some(self.record_op("dismiss_duplicate", &payload.to_string(), None)?)
+        } else {
+            None
+        };
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("duplicate dismissal commit: {e}")))?;
+        Ok((changed, op))
+    }
+
+    fn apply_duplicate_dismissal(&self, kind: &str, member_key: &str, on: bool) -> Result<usize> {
+        let r = if on {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO duplicate_dismissal (kind, member_key, dismissed_at)
+                 VALUES (?1, ?2, ?3)",
+                params![kind, member_key, unix_now()],
+            )
+        } else {
+            self.conn.execute(
+                "DELETE FROM duplicate_dismissal WHERE kind = ?1 AND member_key = ?2",
+                params![kind, member_key],
+            )
+        };
+        r.map_err(|e| CoreError::Catalog(format!("duplicate dismissal: {e}")))
+    }
+
+    /// Every dismissal: `(kind, member_key)`.
+    pub fn duplicate_dismissals(&self) -> Result<Vec<(String, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT kind, member_key FROM duplicate_dismissal")
+            .map_err(|e| CoreError::Catalog(format!("duplicate dismissals: {e}")))?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|e| CoreError::Catalog(format!("duplicate dismissals: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("duplicate dismissals: {e}")))
+    }
+
+    /// The op's `(kind, member_key, dismissed)`.
+    fn dismissal_payload(payload: &str) -> Result<(String, String, bool)> {
+        let v: serde_json::Value = serde_json::from_str(payload)?;
+        let field = |k: &str| {
+            v[k].as_str()
+                .map(str::to_string)
+                .ok_or_else(|| CoreError::Catalog(format!("dismiss_duplicate payload: no {k}")))
+        };
+        let on = v["dismissed"]
+            .as_bool()
+            .ok_or_else(|| CoreError::Catalog("dismiss_duplicate payload: no dismissed".into()))?;
+        Ok((field("kind")?, field("member_key")?, on))
+    }
+
+    /// Undo a `dismiss_duplicate` op: the opposite of what it did, and the op marked undone —
+    /// both or neither.
+    pub(super) fn revert_duplicate_dismissal(&self, op_id: i64, payload: &str) -> Result<()> {
+        let (kind, key, on) = Self::dismissal_payload(payload)?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| CoreError::Catalog(format!("revert dismissal begin: {e}")))?;
+        self.apply_duplicate_dismissal(&kind, &key, !on)?;
+        self.mark_undone(op_id)?;
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("revert dismissal commit: {e}")))
+    }
+
+    /// Redo a `dismiss_duplicate` op: what it did, again, and the op back on the undo stack.
+    pub(super) fn redo_duplicate_dismissal(&self, op_id: i64, payload: &str) -> Result<()> {
+        let (kind, key, on) = Self::dismissal_payload(payload)?;
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|e| CoreError::Catalog(format!("redo dismissal begin: {e}")))?;
+        self.apply_duplicate_dismissal(&kind, &key, on)?;
+        self.mark_redone(op_id)?;
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("redo dismissal commit: {e}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn catalog() -> (tempfile::TempDir, Catalog) {
+        let dir = tempfile::tempdir().expect("tmp");
+        let cat = Catalog::open(&dir.path().join("c.db")).expect("open");
+        (dir, cat)
+    }
+
+    #[test]
+    fn a_dismissal_is_its_member_set_whatever_the_order() {
+        assert_eq!(duplicate_member_key(&[9, 2, 5, 2]), "2,5,9");
+        let (_d, cat) = catalog();
+        let (n, op) = cat.set_duplicate_dismissed("exact", &[3, 1], true).unwrap();
+        assert_eq!(n, 1);
+        assert!(op.is_some());
+        let (again, none) = cat.set_duplicate_dismissed("exact", &[1, 3], true).unwrap();
+        assert_eq!(
+            (again, none),
+            (0, None),
+            "keeping a kept group changes nothing"
+        );
+        assert_eq!(
+            cat.duplicate_dismissals().unwrap(),
+            vec![("exact".to_string(), "1,3".to_string())]
+        );
+        // The same members as a near group are a different group.
+        cat.set_duplicate_dismissed("near", &[1, 3], true).unwrap();
+        assert_eq!(cat.duplicate_dismissals().unwrap().len(), 2);
+        assert!(cat.set_duplicate_dismissed("fuzzy", &[1, 3], true).is_err());
+        assert!(cat.set_duplicate_dismissed("exact", &[1], true).is_err());
+    }
+
+    #[test]
+    fn undo_and_redo_reverse_a_dismissal_and_restore_forgets_it() {
+        let (_d, mut cat) = catalog();
+        let (_, op) = cat.set_duplicate_dismissed("exact", &[1, 2], true).unwrap();
+        let op = op.unwrap();
+        cat.revert_op(op).unwrap();
+        assert!(
+            cat.duplicate_dismissals().unwrap().is_empty(),
+            "undo un-keeps"
+        );
+        cat.redo_op(op).unwrap();
+        assert_eq!(
+            cat.duplicate_dismissals().unwrap().len(),
+            1,
+            "redo keeps again"
+        );
+
+        let (n, restore) = cat
+            .set_duplicate_dismissed("exact", &[2, 1], false)
+            .unwrap();
+        assert_eq!(n, 1);
+        assert!(cat.duplicate_dismissals().unwrap().is_empty());
+        cat.revert_op(restore.unwrap()).unwrap();
+        assert_eq!(
+            cat.duplicate_dismissals().unwrap().len(),
+            1,
+            "undoing the restore keeps it again"
+        );
+    }
+}

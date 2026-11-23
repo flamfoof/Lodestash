@@ -1,0 +1,176 @@
+// The Settings screen's view model (UI-SPEC §11): a source's row, where an endpoint is, sizes in
+// the units the fields show, and when something happened. Pure.
+
+import type { AgentTool, McpServerStatus, Settings, SourceRow } from "../../api/generated";
+import { plural } from "../packages/packages";
+
+/** A source's dot: the cache's gold, a folder's violet, dimmed while paused, red while away. */
+export function sourceDot(source: Pick<SourceRow, "kind" | "state">): string {
+  if (source.state === "unavailable") return "var(--ls-danger)";
+  if (source.state === "paused") return "var(--ls-border-strong)";
+  return source.kind === "folder" ? "var(--ls-violet)" : "var(--ls-gold)";
+}
+
+/** "3 assets · auto-detected" — what it holds and how it came to be a library. */
+export function sourceMeta(source: Pick<SourceRow, "asset_count" | "kind" | "state">): string {
+  const how = source.kind === "folder" ? "folder" : "auto-detected";
+  return `${plural(source.asset_count, "asset")} · ${source.state === "unavailable" ? "unavailable" : how}`;
+}
+
+/**
+ * A source's exclusions disclosure (UI-SPEC §11.1): `N excluded` in amber when its scans skip
+ * anything (`SourceRow.excludes`), the plain `exclusions` otherwise — or when the count is not
+ * answered (the field is optional on the wire).
+ */
+export function excludesChip(source: Pick<SourceRow, "excludes">): { label: string; caution: boolean } {
+  const n = source.excludes ?? 0;
+  return n > 0 ? { label: `${n} excluded`, caution: true } : { label: "exclusions", caution: false };
+}
+
+/**
+ * Where an endpoint is, judged as the engine judges it (ADR-0020): by its text, loopback only for
+ * the literals and the `localhost` name. Anything that does not parse is remote.
+ */
+export function endpointLocality(url: string | null | undefined): { local: boolean; host: string } | null {
+  if (!url || !url.trim()) return null;
+  let host: string;
+  try {
+    host = new URL(url.trim()).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  } catch {
+    return { local: false, host: url.trim() };
+  }
+  const local = host === "localhost" || host.endsWith(".localhost") || /^127(\.\d{1,3}){3}$/.test(host) || host === "::1";
+  return { local, host };
+}
+
+/** KB as the size fields show them: MB to one decimal. */
+export const kbToMb = (kb: number): string => (kb / 1024).toFixed(1);
+
+/** A typed MB back to KB, or null when it is not a number. */
+export function mbToKb(typed: string): number | null {
+  const n = Number(typed.trim());
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1024) : null;
+}
+
+/** UI-SPEC §11.4's defaults: 1 / 4 / 8 MB, cap 10 MB. */
+export const SIZE_DEFAULTS: Pick<Settings, "m_kb" | "l_kb" | "xl_kb" | "cap_kb"> = { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240 };
+
+/** "just now", "5 min ago", "3 h ago", "2 days ago". */
+export function ago(unixSeconds: number, now = Date.now() / 1000): string {
+  const s = Math.max(0, now - unixSeconds);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${plural(Math.floor(s / 86400), "day")} ago`;
+}
+
+/** What a write to `update_settings` must carry: everything read, the write-only fields left out. */
+export function settingsWrite(current: Settings, patch: Partial<Settings>): Settings {
+  const { api_key_configured: _read, api_key: _key, clear_api_key: _clear, ...kept } = current;
+  return { ...kept, ...patch };
+}
+
+/** The MCP card's pill (UI-SPEC §11.5): the state in a glyph and words, and its tone. */
+export function mcpPill(status: Pick<McpServerStatus, "state" | "port"> | null): { label: string; tone: "on" | "off" | "warning" | "danger" } {
+  if (!status) return { label: "…", tone: "off" };
+  switch (status.state) {
+    case "listening":
+      return { label: `● listening · 127.0.0.1:${status.port}`, tone: "on" };
+    case "starting":
+      return { label: `◌ starting · 127.0.0.1:${status.port}`, tone: "warning" };
+    case "restarting":
+      return { label: "↻ restarting", tone: "warning" };
+    case "failed":
+      return { label: "✕ stopped", tone: "danger" };
+    case "unavailable":
+      return { label: "— unavailable", tone: "off" };
+    default:
+      return { label: "○ offline", tone: "off" };
+  }
+}
+
+/** The MCP card's status line: what it is doing, and why not when it is not. */
+export function mcpLine(status: McpServerStatus | null): string {
+  if (!status) return "Reading the MCP server's state…";
+  switch (status.state) {
+    case "listening":
+      return `Listening on ${status.endpoint}. A host on this machine connects with the access token.`;
+    case "starting":
+      return `Starting on port ${status.port}…${mcpTry(status)}`;
+    case "restarting": {
+      const r = status.restart;
+      const when = r?.in_ms != null ? ` in ${Math.max(1, Math.ceil(r.in_ms / 1000))} s` : "";
+      return `Not running${status.error ? `: ${status.error}` : ""}. Starting it again${when}${mcpTry(status)}…`;
+    }
+    case "failed":
+      return `Not running${status.error ? `: ${status.error}` : ""}. Switch it off and on, or choose another port, to try again.`;
+    case "unavailable":
+      return `Not available here${status.error ? `: ${status.error}` : ""}.`;
+    default:
+      return `Off — nothing listens on port ${status.port}.`;
+  }
+}
+
+/** Which automatic restart this is, when one is under way: " (try 2 of 5)". */
+const mcpTry = (status: McpServerStatus): string => (status.restart ? ` (try ${status.restart.attempt} of ${status.restart.max_attempts})` : "");
+
+/** Where the token rests, said under it. */
+export const mcpTokenHome = (kept: boolean): string =>
+  kept ? "Kept in this computer's credential store until you regenerate it." : "Held for this run only — the next start makes a new one.";
+
+/**
+ * A host's registration command for `endpoint` — from `crates/lodestash-mcp/README.md` (checked
+ * against the CLIs' `--help`). The token is never written into it: the command reads
+ * `LODESTASH_MCP_TOKEN`, so the secret stays out of shell history and off the page.
+ */
+export function mcpHostCommands(endpoint: string): { host: string; command: string }[] {
+  return [
+    { host: "Claude Code", command: `claude mcp add --transport http lodestash ${endpoint} --header "Authorization: Bearer $LODESTASH_MCP_TOKEN"` },
+    { host: "Codex", command: `codex mcp add lodestash --url ${endpoint} --bearer-token-env-var LODESTASH_MCP_TOKEN` },
+  ];
+}
+
+/** A typed port, or null when it is not one the server may use (1024–65535, as the engine says). */
+export function mcpPort(typed: string): number | null {
+  const n = Number(typed.trim());
+  return typed.trim() !== "" && Number.isInteger(n) && n >= 1024 && n <= 65535 ? n : null;
+}
+
+/** What a tool does to the library, in words — said after its summary in ALLOWED ACTIONS. */
+const EFFECT_WORDS: Record<AgentTool["effect"], string> = {
+  read: "reads only",
+  write: "changes the library",
+  job: "starts a job",
+  gated: "waits for your approval",
+};
+
+/** An ALLOWED ACTIONS row's line: the tool's own description, then what it does to the library. */
+export const agentToolLine = (tool: Pick<AgentTool, "summary" | "effect">): string => `${tool.summary} · ${EFFECT_WORDS[tool.effect]}`;
+
+/** `mcp_vocabulary_policy` (ENGINE-API §8.5): how an agent's tag terms are admitted. */
+export type VocabularyPolicy = "open" | "controlled" | "extend_with_approval";
+
+export const VOCABULARY_POLICIES: { value: VocabularyPolicy; label: string }[] = [
+  { value: "open", label: "Open" },
+  { value: "controlled", label: "Controlled" },
+  { value: "extend_with_approval", label: "Extend with approval" },
+];
+
+/** What each policy admits, in the card's words. */
+export function vocabularyLine(policy: VocabularyPolicy): string {
+  switch (policy) {
+    case "open":
+      return "An agent may tag with any term the schema allows — what every agent could do before this setting existed.";
+    case "controlled":
+      return "An agent may tag only with your traits for the asset's kind, and cannot propose new ones.";
+    case "extend_with_approval":
+      return "An agent tags with your traits for the asset's kind, and may propose a missing one — added only when you approve it.";
+  }
+}
+
+/** The stored word as a policy; a word this UI does not know is the closed one, as the engine reads it. */
+export const vocabularyPolicy = (stored: string | null | undefined): VocabularyPolicy | null =>
+  stored == null ? null : stored === "open" || stored === "extend_with_approval" ? stored : "controlled";
+
+/** "· 25 of 27 on" — beside ALLOWED ACTIONS. */
+export const agentToolsCount = (tools: Pick<AgentTool, "enabled">[]): string => `· ${tools.filter((t) => t.enabled).length} of ${tools.length} on`;

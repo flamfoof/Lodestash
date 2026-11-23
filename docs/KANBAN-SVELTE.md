@@ -1,5 +1,12 @@
 # Lodestash — Svelte re-write board (B-series status)
 
+> **Record, not a work list (2026-11-19).** The UI this board tracked
+> (`crates/lodestash-desktop/ui`), its Tauri commands and `lodestash://` were deleted in v2 plan P5.
+> Ticked cards say what shipped then; an open card here is not work to start. What the old UI did
+> that the web UI cannot yet do is listed, with the phase that owns it, in the
+> [P5 plan](superpowers/plans/2026-11-19-v2-p5-thin-shell.md) ("Gaps"); v2 work is tracked on
+> [KANBAN](KANBAN.md) (V2-*).
+
 > **Planning follow-up (2026-09-10):** [MCP-ASSET-ANALYSIS](MCP-ASSET-ANALYSIS.md) refines the
 > existing agent-plane work into a scoped analysis/writeback workflow. Its documentation card and
 > deferred implementation handoff are tracked in [KANBAN](KANBAN.md); the new operations are not
@@ -111,7 +118,7 @@ this file stays the live board.
       ORT is set before `--mcp` and logs go to stderr (a spawned stdio test fails on any non-JSON-RPC
       line). Search embeds the query in SigLIP *and* CLAP space on every surface, so audio is found
       by description. Server info reports `catalog_id`, `writer`, `bytes_released`, `enabled_tools`.
-      *Open:* `job_not_found` is still `not_found`.
+      `job_not_found` answers a missing job since v2 plan Task 3.4 (it was `not_found`).
 - [x] **R5 · S12 — a bounded, resumable library walk** (MCP handoff Task 2; ENGINE-API §8.1).
       `list_libraries`, `list_assets` (keyset walk under a captured upper id, or a random sample) and
       `get_assets` on both planes, one validation and one error shape (`invalid_argument`,
@@ -128,7 +135,10 @@ this file stays the live board.
       thumbnail scratch still keys on path/size/offset and keeps a replaced pack's old payload —
       re-keying it froze the shell (pulls run on the protocol thread) and was reverted; it belongs
       to S15.
-- [ ] **R5 · S12c — evidence manifest and model views** (MCP handoff Task 3, second half).
+- [x] **R5 · S12c — evidence manifest and model views** (MCP handoff Task 3, second half).
+      *Built on v2 2026-11-23* — `get_asset_evidence` and the vocabulary review/proposal tools —
+      not on this v1 board's code: the V2-MCP card in [`KANBAN.md`](KANBAN.md) and the
+      [MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md).
 - [ ] **R5 · S13 — app-owned bulk runs** (MCP handoff Task 5).
 - [ ] **Proxies/packs · S14–S18 — pre-extraction identity, one cache policy, visual tiers, font
       specimens, batched inflate.**
@@ -191,7 +201,7 @@ this file stays the live board.
 
 - [x] **Identify: the tagging half (B11 tail, shipped 2026-08-07).** `drain_tags` / `drain_audio_tags`
       had zero call sites — no tagger resolver, rows stalled at `indexed`. Now wired into
-      `appraise_pass` (`writer.rs:602`): local-only, zero new models — the already-resolved SigLIP
+      `appraise_pass` (`writer/mod.rs:1597`): local-only, zero new models — the already-resolved SigLIP
       embedder drives `ImageZeroShot`, CLAP drives `AudioZeroShot`, taught traits (Traits screen,
       AI-PIPELINE §6) become candidate labels, `FilenameTagger` is the captioning stub. Both drains
       gained a `max_assets` budget guard (AI-PIPELINE §5.1, `0` = uncapped) so a writer-thread kick
@@ -400,7 +410,7 @@ this file stays the live board.
       tagger never overrode `caption()`. So `try_tag` short-circuited, returned empty, and
       `store_tags` wrote `set_tags(id, "ai", Some(model), &[])`, which clears `tags_dirty`.
       Every reliability mandate in AI-PIPELINE §5.1 was already **implemented** in
-      `drains::drain_api_tags` — `Retry-After` backoff with jitter, cancel-polled sleep, local
+      `appraise::drain_api_tags` — `Retry-After` backoff with jitter, cancel-polled sleep, local
       fallback, the `api_max_per_run` cap — and that function had **zero callers**.
       Three parts to the fix. The kick path routes to `drain_api_tags` when an API model is
       configured (which also makes `api_max_per_run` load-bearing for the first time). That drain
@@ -1201,7 +1211,7 @@ and the Materials tab — `FEATURES.md` wins on both, do not "fix" the app to ma
 
 - [x] **B12a — the card reads as its media type (2026-08-14).** Thumb at the spec's **104px**;
       5-bar `▶` waveform for audio the backend cannot rasterise (the `<img>` still wins when
-      `lodestash://thumb` *can* draw the real envelope — `protocol.rs:264`); `cover` for tileable
+      `lodestash://thumb` *can* draw the real envelope — the old `protocol.rs`); `cover` for tileable
       art, `contain` for subjects, so a 2048² albedo fills the strip while a sprite keeps its head.
 - [x] **B12b — subtract the duplicates (2026-08-14).** Toolbar status chips deleted (the sidebar
       facet is UI-SPEC §0.2.2's control and §2.1's header row never listed them), which also puts

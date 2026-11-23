@@ -6,11 +6,12 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Lodestash desktop shell — Tauri 2 host for the Svelte frontend"
+description = "Lodestash desktop shell — a Tauri 2 window onto the engine's loopback API"
 
 # Named `lodestash-desktop` so it could run side by side with the egui `lodestash` binary during
 # the port. That binary was deleted at the B7 cutover (2026-08-07); this is the only shell now, and
-# the name stays because renaming it would break every script and shortcut pointing at it.
+# the name stays because renaming it would break every script and shortcut pointing at it — and
+# `lodestash-mcp` launches it by this name (ADR-0024).
 [[bin]]
 name = "lodestash-desktop"
 path = "src/main.rs"
@@ -24,35 +25,27 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+# One window per profile: a second launch focuses the first one's window and exits (v2 spec §8).
+tauri-plugin-single-instance = "2"
 # Window geometry persistence: remember size/position/maximized across launches and restore
 # before the window shows (no resize flash). Persists to the app config dir, keyed by window.
 tauri-plugin-window-state = "2"
-tauri-plugin-dialog = "2"
-serde = { workspace = true }
-serde_json = { workspace = true }
+# The UI's `pick_folder` (system.rs, `--serve` included): the native folder dialog, with the
+# backends `tauri-plugin-dialog` used to select before P5 removed it.
+rfd = { version = "0.16", default-features = false, features = ["gtk3", "common-controls-v6"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-# import_record batch reads + batch undo (UI-SPEC §16.1) run direct SQL against the writer's
-# database path: the catalog's own connection is private to lodestash-core, and rusqlite is
-# already a workspace dependency (TECH-STACK §1) — re-listed here for the shell's two queries.
-rusqlite = { workspace = true }
-# Catalog access. Reads come off this crate's own connection; every write goes through the one
-# writer thread in `writer.rs` (ARCHITECTURE §5, single writer).
-lodestash-core = { workspace = true }
-lodestash-app = { workspace = true }
-# Headless MCP forwards its writes to the running app over loopback (agent_bridge.rs).
-ureq          = { workspace = true, features = ["json"] }
-# Mesh parse + decimation for the Quick Look viewer (lodestash://mesh).
-lodestash-ingest = { workspace = true }
-# The agent plane (B12, ENGINE-API §1–2, MCP↔REST 1:1): the loopback REST server + the MCP
-# stdio server share one `lodestash_api::ServerState` in this process. The API never writes the
-# catalog (its own read-only connection; the writer keeps single-writer).
+# The shell starts the engine and hands it to the API; it calls no operation itself and opens no
+# catalog (v2 spec §3: "api, engine (start/stop only)").
+lodestash-engine = { workspace = true }
+# The loopback server the window is a client of (ENGINE-API §1). The MCP server is a separate
+# binary, `lodestash-mcp`, that talks to it too (ADR-0022).
 lodestash-api = { workspace = true }
-lodestash-mcp = { workspace = true }
+# `--serve` / `--background` wait on Ctrl-C, stdin's end or idleness (headless.rs). Already in the
+# tree through the engine and the API.
 tokio = { workspace = true }
-lodestash-ai = { workspace = true }
 
 [dev-dependencies]
-# Real files under a real root, for the delete fence — the guard is about paths on disk, so a
-# test that fakes the filesystem would not be testing it.
 tempfile = { workspace = true }
+# The spawned-process tests read the handshake and `/v1/status`.
+serde_json = { workspace = true }

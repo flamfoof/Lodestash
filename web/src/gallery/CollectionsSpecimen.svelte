@@ -1,0 +1,84 @@
+<script lang="ts">
+  import type { CollectionCard } from "../api/generated";
+  import Shell from "../app/Shell.svelte";
+  import type { ShellData } from "../app/shell";
+  import { ASSETS, COLLECTIONS, shellData } from "../fixtures/library";
+  import CollectionsScreen from "../screens/CollectionsScreen.svelte";
+  import { Toast } from "../ui";
+
+  /*
+   * Collections in the shell, on the prototype's data — what the gate measures against the
+   * contract state `collections` (`gallery.html#collections`): "Dungeon tileset picks" (three
+   * models) and "Forest ambience" (a model and a sound).
+   *
+   * The only owner of data on the page, standing in for the engine: create, rename and delete
+   * change its copy, and it refuses a blank or taken name the way the engine does.
+   */
+  const card = (c: (typeof COLLECTIONS)[number]): CollectionCard => ({
+    id: c.id,
+    name: c.name,
+    is_staging: false,
+    asset_count: c.asset_ids.length,
+    preview: c.asset_ids.slice(0, 5).flatMap((id) => {
+      const a = ASSETS.find((x) => x.id === id);
+      return a ? [{ id: a.id, name: a.name, media_type: a.media_type, preview_url: a.preview_url }] : [];
+    }),
+  });
+
+  let collections = $state<CollectionCard[]>(COLLECTIONS.map(card));
+  let createError = $state<string | null>(null);
+  let renameErrors = $state<Record<number, string>>({});
+  let said = $state<string | null>(null);
+
+  const shell: ShellData = { ...shellData(), route: "collections" };
+  const taken = (name: string, but?: number) => collections.some((c) => c.id !== but && c.name.toLowerCase() === name.toLowerCase());
+
+  function create(name: string): boolean {
+    if (taken(name)) {
+      createError = `A collection named "${name}" already exists.`;
+      return false;
+    }
+    createError = null;
+    collections = [...collections, { id: Math.max(0, ...collections.map((c) => c.id)) + 1, name, is_staging: false, asset_count: 0, preview: [] }];
+    said = `⟡ Created collection "${name}"`;
+    return true;
+  }
+
+  function rename(collection: CollectionCard, name: string) {
+    if (taken(name, collection.id)) return void (renameErrors = { ...renameErrors, [collection.id]: `A collection named "${name}" already exists.` });
+    const { [collection.id]: _cleared, ...rest } = renameErrors;
+    renameErrors = rest;
+    collections = collections.map((c) => (c.id === collection.id ? { ...c, name } : c));
+  }
+</script>
+
+<Shell data={shell}>
+  <CollectionsScreen
+    {collections}
+    {createError}
+    {renameErrors}
+    oncreate={create}
+    onrename={rename}
+    ondelete={(collection) => {
+      collections = collections.filter((c) => c.id !== collection.id);
+      said = `Deleted "${collection.name}" — assets untouched`;
+    }}
+    onbrowse={(collection) => (said = `Browse · ${collection.name}`)}
+  />
+</Shell>
+
+{#if said}
+  <div class="said">
+    <Toast tone="gold" message={said} ondismiss={() => (said = null)} />
+  </div>
+{/if}
+
+<style>
+  /* The specimen's own feedback (UI-SPEC §18). */
+  .said {
+    position: fixed;
+    right: var(--space-16);
+    bottom: var(--space-16);
+    z-index: var(--z-toast);
+  }
+</style>

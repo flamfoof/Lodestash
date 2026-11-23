@@ -36,6 +36,17 @@ pub struct MeshData {
     pub albedo: Option<Arc<AlbedoTex>>,
 }
 
+/// The loaders' answer for a file that parses and holds no triangle mesh — an animation clip, a
+/// skeleton, an empty scene. Not a broken file: there is nothing to draw (M37). Callers tell it
+/// apart with [`is_no_meshes`].
+pub const NO_MESHES: &str = "no triangle meshes in file";
+
+/// Is this loader error [`NO_MESHES`] — a file with nothing to draw, rather than one that could
+/// not be read?
+pub fn is_no_meshes(err: &str) -> bool {
+    err == NO_MESHES
+}
+
 /// Extensions routed through ufbx (three-d-asset handles glTF/GLB/OBJ natively).
 pub fn is_fbx_model(path: &Path) -> bool {
     path.extension()
@@ -54,8 +65,29 @@ pub fn load_meshes(
     path: &Path,
     tex_files: &BTreeMap<String, PathBuf>,
 ) -> Result<Vec<MeshData>, String> {
+    load_meshes_counted(path, tex_files).map(|(meshes, _)| meshes)
+}
+
+/// What a model's parse says beside its geometry (DATA-MODEL §14): read off the scene the parse
+/// already has in hand, and kept beside the cached geometry so nobody parses again to ask.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModelCounts {
+    /// Distinct materials the returned meshes use.
+    pub materials: usize,
+    /// Distinct bones that skin the returned meshes — the nodes an FBX skin's clusters bind, the
+    /// joints of a glTF's skins. `0`: the model is not skinned.
+    pub bones: usize,
+}
+
+/// [`load_meshes`], and what the scene says about the meshes it returned ([`ModelCounts`]).
+fn load_meshes_counted(
+    path: &Path,
+    tex_files: &BTreeMap<String, PathBuf>,
+) -> Result<(Vec<MeshData>, ModelCounts), String> {
     let scene = ufbx::load_file(path.to_string_lossy().as_ref(), load_opts())
         .map_err(|e| e.description.to_string())?;
+    let mut materials = std::collections::BTreeSet::new();
+    let mut bones = std::collections::BTreeSet::new();
 
     let fbx_dir = path.parent().unwrap_or(Path::new("."));
     // Same texture file referenced by many materials decodes once per load.
@@ -73,6 +105,15 @@ pub fn load_meshes(
         };
         let indices = (0..positions.len() as u32).collect();
         let first = node.materials.first().map(|m| &**m);
+        materials.extend(node.materials.iter().map(|m| m.element.element_id));
+        // A skin's clusters each bind one bone node; a bone two skins share is one bone.
+        bones.extend(
+            mesh.skin_deformers
+                .iter()
+                .flat_map(|skin| skin.clusters.iter())
+                .filter_map(|cluster| cluster.bone_node.as_ref())
+                .map(|bone| bone.element.element_id),
+        );
         out.push(MeshData {
             name: node.element.name.to_string(),
             positions,
@@ -84,9 +125,15 @@ pub fn load_meshes(
         });
     }
     if out.is_empty() {
-        return Err("no triangle meshes in file".into());
+        return Err(NO_MESHES.into());
     }
-    Ok(out)
+    Ok((
+        out,
+        ModelCounts {
+            materials: materials.len(),
+            bones: bones.len(),
+        },
+    ))
 }
 
 fn load_opts() -> ufbx::LoadOpts<'static> {
@@ -156,7 +203,7 @@ pub fn load_textured(
     tex_files: &BTreeMap<String, PathBuf>,
 ) -> Result<Vec<(u32, MeshData)>, String> {
     if is_gltf_model(path) {
-        return load_gltf_with(path, true);
+        return load_gltf_with(path, true).map(|(meshes, _)| meshes);
     }
     let scene = ufbx::load_file(path.to_string_lossy().as_ref(), load_opts())
         .map_err(|e| e.description.to_string())?;
@@ -206,7 +253,7 @@ pub fn load_textured(
         }
     }
     if out.is_empty() {
-        return Err("no triangle meshes in file".into());
+        return Err(NO_MESHES.into());
     }
     Ok(out)
 }
@@ -385,6 +432,7 @@ pub fn is_gltf_model(path: &Path) -> bool {
 
 pub fn load_gltf(path: &Path) -> Result<Vec<MeshData>, String> {
     Ok(load_gltf_with(path, false)?
+        .0
         .into_iter()
         .map(|(_, m)| m)
         .collect())
@@ -393,15 +441,37 @@ pub fn load_gltf(path: &Path) -> Result<Vec<MeshData>, String> {
 /// [`load_gltf`], each primitive tagged with its material index. `textured` also carries each
 /// primitive's base-colour texture and turns its UVs to the bottom-left origin ([`AlbedoTex`] rows
 /// are bottom-up); without it the UVs stay as the file wrote them and no texture is read.
-fn load_gltf_with(path: &Path, textured: bool) -> Result<Vec<(u32, MeshData)>, String> {
+///
+/// Also answers what the file says beside its geometry ([`ModelCounts`]): the distinct materials
+/// the returned primitives use, and its skins' joints — which `three-d-asset` does not surface,
+/// so they are read off the file's own JSON ([`gltf_joint_count`]), already in memory.
+#[allow(clippy::type_complexity)]
+fn load_gltf_with(
+    path: &Path,
+    textured: bool,
+) -> Result<(Vec<(u32, MeshData)>, ModelCounts), String> {
     let mut raw = three_d_asset::io::load(&[path]).map_err(|e| e.to_string())?;
+    gltf_from_raw(&mut raw, path, textured)
+}
+
+/// [`load_gltf_with`] on assets already in memory: `path` names the `.gltf` / `.glb` among them,
+/// and whatever it references must be there too — nothing is read from disk here.
+#[allow(clippy::type_complexity)]
+fn gltf_from_raw(
+    raw: &mut three_d_asset::io::RawAssets,
+    path: &Path,
+    textured: bool,
+) -> Result<(Vec<(u32, MeshData)>, ModelCounts), String> {
+    let bones = raw.get(path).map(gltf_joint_count).unwrap_or(0);
     let model: three_d_asset::Model = raw.deserialize(path).map_err(|e| e.to_string())?;
 
     let mut out = Vec::new();
+    let mut materials = std::collections::BTreeSet::new();
     for prim in &model.geometries {
         let three_d_asset::geometry::Geometry::Triangles(tri) = &prim.geometry else {
             continue; // point clouds carry no silhouette
         };
+        materials.extend(prim.material_index);
         // Bake the node transform in, so every mesh is world-space like the ufbx path.
         let m = prim.transformation;
         let positions: Vec<[f32; 3]> = tri
@@ -460,7 +530,49 @@ fn load_gltf_with(path: &Path, textured: bool) -> Result<Vec<(u32, MeshData)>, S
     if out.is_empty() {
         return Err("no triangle geometry in model".into());
     }
-    Ok(out)
+    Ok((
+        out,
+        ModelCounts {
+            materials: materials.len(),
+            bones,
+        },
+    ))
+}
+
+/// The distinct joints across every skin a glTF declares (`skins[*].joints`, node indices) — `0`
+/// for a model with no skin, or JSON this cannot read. `bytes` is a `.gltf` (JSON) or a `.glb`,
+/// whose JSON is its first chunk: the header is read, and never trusted past the bytes there are.
+fn gltf_joint_count(bytes: &[u8]) -> usize {
+    let json = if bytes.starts_with(b"glTF") {
+        // GLB: a 12-byte header, then chunk 0 — u32 length, u32 type ("JSON"), the JSON itself.
+        let word = |at: usize| {
+            bytes
+                .get(at..at + 4)
+                .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+        };
+        match (word(12), word(16)) {
+            (Some(len), Some(0x4E4F_534A)) => match bytes.get(20..20usize.saturating_add(len)) {
+                Some(chunk) => chunk,
+                None => return 0,
+            },
+            _ => return 0,
+        }
+    } else {
+        bytes
+    };
+    let Ok(doc) = serde_json::from_slice::<serde_json::Value>(json) else {
+        return 0;
+    };
+    let joints: std::collections::BTreeSet<u64> = doc
+        .get("skins")
+        .and_then(|s| s.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|skin| skin.get("joints")?.as_array())
+        .flatten()
+        .filter_map(|j| j.as_u64())
+        .collect();
+    joints.len()
 }
 
 /// A decoded glTF texture as an [`AlbedoTex`]: 8-bit channels only (an HDR base colour is not a
@@ -484,12 +596,209 @@ pub fn load_any(
     path: &Path,
     tex_files: &BTreeMap<String, PathBuf>,
 ) -> Result<Vec<MeshData>, String> {
+    load_any_counted(path, tex_files).map(|(meshes, _)| meshes)
+}
+
+/// [`load_any`], and what the model says beside its geometry ([`ModelCounts`]) — one parse.
+pub fn load_any_counted(
+    path: &Path,
+    tex_files: &BTreeMap<String, PathBuf>,
+) -> Result<(Vec<MeshData>, ModelCounts), String> {
     if is_gltf_model(path) {
-        load_gltf(path)
+        let (meshes, counts) = load_gltf_with(path, false)?;
+        Ok((meshes.into_iter().map(|(_, m)| m).collect(), counts))
     } else {
         // ufbx covers FBX and OBJ (and is tolerant of a few other odds and ends).
-        load_meshes(path, tex_files)
+        load_meshes_counted(path, tex_files)
     }
+}
+
+/// The largest model file [`load_untrusted`] parses (64 MiB) — this build's bound, checked by the
+/// caller against the archive's declared size before the archive is opened, and here against the
+/// bytes actually read.
+pub const UNTRUSTED_MODEL_MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// The most memory `ufbx` may allocate for one untrusted parse — for its scratch and for the scene
+/// it returns, each.
+pub const UNTRUSTED_MODEL_MAX_ALLOC: usize = 512 * 1024 * 1024;
+/// The most triangles an untrusted model may hold. Counted off the parsed scene **before** its
+/// triangles are flattened — the flattening is what multiplies the memory.
+pub const UNTRUSTED_MODEL_MAX_TRIS: usize = 1_000_000;
+
+/// Formats [`load_untrusted`] reads: FBX and OBJ through `ufbx`, GLB through `three-d-asset`.
+/// Not a `.gltf`: its buffers are other files, or data URIs the in-memory read does not decode —
+/// a `.gltf` is drawn once extracted, as every model is.
+pub fn untrusted_model_ext(ext: &str) -> bool {
+    matches!(ext.to_ascii_lowercase().as_str(), "fbx" | "obj" | "glb")
+}
+
+/// Load a model **from bytes nobody vouches for** — an archive entry previewed before extraction
+/// (ENGINE-API §2 `package_entry_preview`) — as untextured world-space meshes, the geometry a
+/// thumbnail renders.
+///
+/// Bounded by this build, never by what the file declares: the bytes are at most
+/// [`UNTRUSTED_MODEL_MAX_BYTES`]; `ufbx` parses them from memory under
+/// [`UNTRUSTED_MODEL_MAX_ALLOC`] per allocator, reading **no other file** (no `.mtl`, no `.fbm`
+/// folder, no texture: a path inside a hostile FBX is not followed onto this machine), skipping
+/// animation and embedded media; a GLB is read from these bytes alone — a buffer or image it names
+/// by URI is not there, and the parse fails rather than read it; past [`UNTRUSTED_MODEL_MAX_TRIS`]
+/// triangles it is refused. A parser panic is an error, not a crash.
+pub fn load_untrusted(bytes: &[u8], ext: &str) -> Result<Vec<MeshData>, String> {
+    load_untrusted_within(
+        bytes,
+        ext,
+        UNTRUSTED_MODEL_MAX_BYTES,
+        UNTRUSTED_MODEL_MAX_TRIS,
+    )
+}
+
+/// [`load_untrusted`] with its byte and triangle bounds as arguments, so a test reaches them
+/// without a 64 MiB file or a million triangles.
+fn load_untrusted_within(
+    bytes: &[u8],
+    ext: &str,
+    max_bytes: u64,
+    max_tris: usize,
+) -> Result<Vec<MeshData>, String> {
+    if bytes.len() as u64 > max_bytes {
+        return Err(format!(
+            "{} bytes is past the {max_bytes}-byte bound on a model read from an archive",
+            bytes.len()
+        ));
+    }
+    let ext = ext.to_ascii_lowercase();
+    let parse = || match ext.as_str() {
+        "fbx" | "obj" => untrusted_ufbx(bytes, &ext, max_tris),
+        "glb" => {
+            let name = PathBuf::from("entry.glb");
+            let mut raw = three_d_asset::io::RawAssets::new();
+            raw.insert(&name, bytes.to_vec());
+            let (meshes, _) = gltf_from_raw(&mut raw, &name, false)?;
+            let meshes: Vec<MeshData> = meshes.into_iter().map(|(_, m)| m).collect();
+            let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
+            if tris > max_tris {
+                return Err(too_many_tris(tris, max_tris));
+            }
+            Ok(meshes)
+        }
+        other => Err(format!("a .{other} model is not read from an archive")),
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(parse))
+        .unwrap_or_else(|_| Err("the model's parser failed on these bytes".into()))
+}
+
+/// The refusal [`load_untrusted`] gives a model past its triangle bound; callers tell it apart
+/// with [`is_too_many_tris`].
+fn too_many_tris(tris: usize, max: usize) -> String {
+    format!("{tris} triangles is past the {max}-triangle bound on a model read from an archive")
+}
+
+/// Is this [`load_untrusted`] error its triangle bound?
+pub fn is_too_many_tris(err: &str) -> bool {
+    err.contains("-triangle bound on a model read from an archive")
+}
+
+/// [`load_untrusted`]'s FBX / OBJ half: `ufbx` from memory, limited, and nothing else opened.
+fn untrusted_ufbx(bytes: &[u8], ext: &str, max_tris: usize) -> Result<Vec<MeshData>, String> {
+    let limited = || ufbx::AllocatorOpts {
+        memory_limit: UNTRUSTED_MODEL_MAX_ALLOC,
+        ..Default::default()
+    };
+    let opts = ufbx::LoadOpts {
+        temp_allocator: limited(),
+        result_allocator: limited(),
+        generate_missing_normals: true,
+        load_external_files: false,
+        ignore_animation: true,
+        ignore_embedded: true,
+        file_format: if ext == "obj" {
+            ufbx::FileFormat::Obj
+        } else {
+            ufbx::FileFormat::Fbx
+        },
+        ..Default::default()
+    };
+    let scene = ufbx::load_memory(bytes, opts).map_err(|e| e.description.to_string())?;
+    let tris: usize = scene
+        .nodes
+        .iter()
+        .filter_map(|n| n.mesh.as_ref())
+        .map(|m| m.num_triangles)
+        .sum();
+    if tris > max_tris {
+        return Err(too_many_tris(tris, max_tris));
+    }
+    let mut out = Vec::new();
+    for node in &scene.nodes {
+        let Some(mesh) = &node.mesh else { continue };
+        if mesh.faces.is_empty() {
+            continue;
+        }
+        let Some((positions, normals, uvs)) = corners(node, mesh, mesh.faces.iter().copied())
+        else {
+            continue;
+        };
+        let indices = (0..positions.len() as u32).collect();
+        out.push(MeshData {
+            name: node.element.name.to_string(),
+            positions,
+            normals,
+            uvs,
+            indices,
+            base_color: material_base_color(node.materials.first().map(|m| &**m)),
+            albedo: None,
+        });
+    }
+    if out.is_empty() {
+        return Err(NO_MESHES.into());
+    }
+    Ok(out)
+}
+
+/// Where the parse-once cache keeps a model's [`ModelCounts`]: beside its geometry, same key —
+/// the material count in `<key>.mats`, the bone count in `<key>.bones`.
+fn kept_count_path(path: &Path, cache_dir: &Path, ext: &str) -> PathBuf {
+    cache_dir
+        .join("mesh")
+        .join(format!("{}.{ext}", cache_key(path)))
+}
+
+fn keep_counts(path: &Path, cache_dir: &Path, counts: ModelCounts) {
+    write_cache(
+        &kept_count_path(path, cache_dir, "mats"),
+        counts.materials.to_string().as_bytes(),
+    );
+    write_cache(
+        &kept_count_path(path, cache_dir, "bones"),
+        counts.bones.to_string().as_bytes(),
+    );
+}
+
+/// What the model at `path` says beside its geometry (DATA-MODEL §14 `material_count`, `bones`).
+///
+/// Free when [`load_cached`] parsed the file — that parse writes both counts beside the geometry
+/// it caches. A cache written before a count existed lacks it, and then the file is parsed once
+/// more, for the counts alone, and both are kept. Without a `cache_dir` it is a parse.
+pub fn model_counts(path: &Path, cache_dir: Option<&Path>) -> Result<ModelCounts, String> {
+    if let Some(dir) = cache_dir {
+        let kept = |ext| {
+            std::fs::read_to_string(kept_count_path(path, dir, ext))
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+        };
+        if let (Some(materials), Some(bones)) = (kept("mats"), kept("bones")) {
+            return Ok(ModelCounts { materials, bones });
+        }
+    }
+    let (_, counts) = load_any_counted(path, &BTreeMap::new())?;
+    if let Some(dir) = cache_dir {
+        keep_counts(path, dir, counts);
+    }
+    Ok(counts)
+}
+
+/// How many distinct materials the model at `path` uses ([`model_counts`]).
+pub fn material_count(path: &Path, cache_dir: Option<&Path>) -> Result<usize, String> {
+    model_counts(path, cache_dir).map(|c| c.materials)
 }
 
 /// Load `path` through a **normalized-geometry cache** (TECH-STACK §7, parse-once): parse it once
@@ -514,8 +823,10 @@ pub fn load_cached(path: &Path, cache_dir: &Path) -> Result<Vec<MeshData>, Strin
             return Ok(meshes);
         }
     }
-    let mut meshes = load_any(path, &BTreeMap::new())?;
+    let (mut meshes, counts) = load_any_counted(path, &BTreeMap::new())?;
     write_cache(&cache_path, &encode_meshes(&meshes));
+    // The scene is in hand: keep what else it says, so nobody parses it again to ask.
+    keep_counts(path, cache_dir, counts);
     // Hand back exactly what the cache would decode next time. A fresh parse resolves the file's
     // own declared textures, the cache does not carry them, and the embedding render samples an
     // albedo when one is attached — so before this the very first encode of a model saw a textured
@@ -1060,6 +1371,161 @@ mod gltf_tests {
         let path = dir.path().join("tri.glb");
         std::fs::write(&path, glb).unwrap();
         assert_textured(&path);
+    }
+
+    /// One triangle on node 0, skinned by two skins over nodes 1–3 — joint 2 in both, so three
+    /// bones, not four. `skins` is spliced in as the file's `skins` array.
+    fn skinned_gltf(buffer: &str, skins: &str) -> String {
+        format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0,1]}}],
+"nodes":[{{"mesh":0}},{{"children":[2]}},{{"children":[3]}},{{}}],
+"meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}}}}]}}],
+{skins}"buffers":[{buffer}],
+"bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":36}}],
+"accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
+"min":[0.0,0.0,0.0],"max":[1.0,1.0,0.0]}}]}}"#
+        )
+    }
+
+    const TWO_SKINS: &str = r#""skins":[{"joints":[1,2]},{"joints":[2,3]}],"#;
+
+    /// A glTF's bones are its skins' joints, read off the file's own JSON — `three-d-asset` does
+    /// not surface skins — for a `.gltf` and for a `.glb`'s JSON chunk; a model with no skin has
+    /// none.
+    #[test]
+    fn a_gltf_counts_its_skins_joints() {
+        let bin = &triangle_bin()[..36];
+        let dir = tempfile::tempdir().unwrap();
+
+        let data_uri = format!(
+            r#"{{"byteLength":36,"uri":"data:application/octet-stream;base64,{}"}}"#,
+            b64(bin)
+        );
+        let gltf = dir.path().join("rig.gltf");
+        std::fs::write(&gltf, skinned_gltf(&data_uri, TWO_SKINS)).unwrap();
+        let (meshes, counts) = load_any_counted(&gltf, &BTreeMap::new()).expect("loads");
+        assert_eq!(meshes.len(), 1);
+        assert_eq!(counts.bones, 3, "joint 2 is in both skins: one bone");
+
+        let still = dir.path().join("still.gltf");
+        std::fs::write(&still, skinned_gltf(&data_uri, "")).unwrap();
+        let (_, counts) = load_any_counted(&still, &BTreeMap::new()).expect("loads");
+        assert_eq!(counts.bones, 0, "no skin: not rigged");
+
+        let mut json = skinned_gltf(r#"{"byteLength":36}"#, TWO_SKINS).into_bytes();
+        while json.len() % 4 != 0 {
+            json.push(b' ');
+        }
+        let mut glb = Vec::new();
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&((12 + 8 + json.len() + 8 + bin.len()) as u32).to_le_bytes());
+        glb.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"JSON");
+        glb.extend_from_slice(&json);
+        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"BIN\0");
+        glb.extend_from_slice(bin);
+        let path = dir.path().join("rig.glb");
+        std::fs::write(&path, &glb).unwrap();
+        let (_, counts) = load_any_counted(&path, &BTreeMap::new()).expect("loads");
+        assert_eq!(counts.bones, 3);
+
+        // A chunk length past the end of the file is not followed, nor is JSON that is not.
+        let mut lying = glb[..24].to_vec();
+        lying[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(gltf_joint_count(&lying), 0);
+        assert_eq!(gltf_joint_count(b"glTF"), 0);
+        assert_eq!(gltf_joint_count(b"{not json"), 0);
+    }
+
+    /// A GLB of one triangle, its buffer `buffer` (`{"byteLength":36}` for the binary chunk).
+    fn triangle_glb(buffer: &str) -> Vec<u8> {
+        let bin = &triangle_bin()[..36];
+        let mut json = skinned_gltf(buffer, "").into_bytes();
+        while json.len() % 4 != 0 {
+            json.push(b' ');
+        }
+        let mut glb = Vec::new();
+        glb.extend_from_slice(b"glTF");
+        glb.extend_from_slice(&2u32.to_le_bytes());
+        glb.extend_from_slice(&((12 + 8 + json.len() + 8 + bin.len()) as u32).to_le_bytes());
+        glb.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"JSON");
+        glb.extend_from_slice(&json);
+        glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+        glb.extend_from_slice(b"BIN\0");
+        glb.extend_from_slice(bin);
+        glb
+    }
+
+    /// One triangle, ASCII FBX 7.4 — what an archive's `.fbx` entry may hold.
+    const TRIANGLE_FBX: &str = "; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+\tFBXHeaderVersion: 1003
+\tFBXVersion: 7400
+}
+Objects:  {
+\tGeometry: 100, \"Geometry::Tri\", \"Mesh\" {
+\t\tVertices: *9 {
+\t\t\ta: 0,0,0,1,0,0,0,1,0
+\t\t}
+\t\tPolygonVertexIndex: *3 {
+\t\t\ta: 0,1,-3
+\t\t}
+\t\tGeometryVersion: 124
+\t}
+\tModel: 200, \"Model::Tri\", \"Mesh\" {
+\t\tVersion: 232
+\t}
+}
+Connections:  {
+\tC: \"OO\",200,0
+\tC: \"OO\",100,200
+}
+";
+
+    /// A model previewed out of an archive (ENGINE-API §2 `package_entry_preview`) is read from
+    /// its bytes alone, within this build's bounds: FBX, OBJ and GLB load; a `.gltf`, a GLB that
+    /// names its buffer as another file, and bytes that are not a model are refused, not crashed
+    /// on; past the byte or triangle bound it is refused before the triangles are flattened.
+    #[test]
+    fn an_untrusted_model_is_read_from_its_bytes_within_bounds() {
+        let tri = |r: Result<Vec<MeshData>, String>| {
+            let meshes = r.expect("loads");
+            meshes.iter().map(|m| m.indices.len() / 3).sum::<usize>()
+        };
+        assert_eq!(tri(load_untrusted(TRIANGLE_FBX.as_bytes(), "FBX")), 1);
+        let obj = b"v 0 0 0\nv 1 0 0\nv 1 1 0\nmtllib elsewhere.mtl\nusemtl m\nf 1 2 3\n";
+        assert_eq!(tri(load_untrusted(obj, "obj")), 1);
+        let glb = triangle_glb(r#"{"byteLength":36}"#);
+        assert_eq!(tri(load_untrusted(&glb, "glb")), 1);
+        assert!(untrusted_model_ext("GLB") && !untrusted_model_ext("gltf"));
+
+        // Nothing but these bytes: a buffer named as another file is not read.
+        let elsewhere = triangle_glb(r#"{"byteLength":36,"uri":"Cargo.toml"}"#);
+        assert!(load_untrusted(&elsewhere, "glb").is_err());
+        assert!(load_untrusted(glb.as_slice(), "gltf").is_err());
+        for junk in [
+            &b"Kaydara FBX Binary  \0 and nothing more"[..],
+            b"glTF\x02\0\0\0",
+            b"",
+        ] {
+            assert!(load_untrusted(junk, "fbx").is_err());
+            assert!(load_untrusted(junk, "glb").is_err());
+        }
+
+        // The bounds, said so a caller can tell them apart.
+        let over = load_untrusted_within(obj, "obj", 8, 10)
+            .err()
+            .expect("refused");
+        assert!(over.contains("-byte bound"), "{over}");
+        for (bytes, ext) in [(obj.as_slice(), "obj"), (glb.as_slice(), "glb")] {
+            let e = load_untrusted_within(bytes, ext, 1 << 20, 0)
+                .err()
+                .expect("refused");
+            assert!(is_too_many_tris(&e), "{ext}: {e}");
+        }
     }
 }
 

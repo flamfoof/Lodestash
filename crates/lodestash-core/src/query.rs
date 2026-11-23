@@ -15,9 +15,9 @@
 //!
 //! ponytail: the deterministic parser below covers only the unambiguous, *already-filterable*
 //! surface — media type, size, rating, status, and (since the M9 technical facets landed)
-//! triangle count and audio duration. `color`/`verts`/`bones`/facets are in the §6 grammar but
-//! nothing stores them yet (P3 colour, P4 tags), so parsing them would build filters no query
-//! could apply. They join when their data does.
+//! triangle count and audio duration. `color`/`verts`/facets are in the §6 grammar but nothing
+//! stores them yet (P3 colour, P4 tags), and `bones` (stored since M39) has no query filter, so
+//! parsing them would build filters no query could apply. They join when a filter does.
 
 use crate::types::MediaType;
 

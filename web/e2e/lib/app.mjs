@@ -1,0 +1,3051 @@
+// The app gate (spec §10.4; plan P6 Task 6.8): the real app, on the real engine, on a catalog
+// built for the purpose.
+//
+//   node web/e2e/gate.mjs --app
+//
+// It builds `web/` and the two binaries, builds the fixture catalog into a fresh temp directory
+// (`fixture-catalog`, the prototype's 19 assets), starts `lodestash-desktop --serve` on it — the
+// catalog, config, cache and handshake all named by environment, all inside that directory — and
+// follows the one sign-in URL the app prints. Nothing here can reach the owner's catalog, config,
+// keychain, recycle bin or `engine.json`: the gate refuses to start the app unless every one of
+// those paths is inside its own temp directory, and no window is opened (`--serve` has none).
+//
+// **The desktop seam stays shut.** Under a `LODESTASH_*` override a window-less app has no desktop:
+// `pick_folder`, `open_external`, `reveal_asset` and `open_asset` answer `503 unavailable`
+// (ENGINE-API §2; `lodestash-desktop` `boot.rs`). The gate does not answer for the app any more —
+// it watches those four requests, and its last behaviour check is that the page made only the
+// ones a check expected and that the app refused every one. A seam request the app *answered*
+// would mean a dialog, a browser or a file manager opened on this machine: that fails the gate.
+
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { ANCHORS } from "../../../scripts/design/anchors.mjs";
+import { compare, describe, exemptionsFor, GROUPS, readDeviations } from "../../../scripts/design/lib/compare.mjs";
+import { measureInPage } from "../../../scripts/design/lib/measure.mjs";
+import { loadPlaywright } from "../../../scripts/design/lib/prototype.mjs";
+import { createReport } from "./report.mjs";
+
+const EXE = process.platform === "win32" ? ".exe" : "";
+
+/** A loopback port nothing listens on now. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+/** Whether nothing holds `port` on loopback. */
+function portFree(port) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
+  });
+}
+
+/** `tools/list` at an MCP endpoint with `token`: the status, and the tool names when answered. */
+async function mcpList(endpoint, token) {
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const body = res.status === 200 ? await res.json() : null;
+    return { status: res.status, names: (body?.result?.tools ?? []).map((t) => t.name) };
+  } catch {
+    return { status: 0, names: [] };
+  }
+}
+
+/** `tools/call` of `name` (no arguments) at an MCP endpoint: the HTTP status and the tool result. */
+async function mcpCall(endpoint, token, name) {
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: {} } }),
+    });
+    const body = res.status === 200 ? await res.json() : null;
+    return { status: res.status, result: body?.result ?? null };
+  } catch {
+    return { status: 0, result: null };
+  }
+}
+
+// ---- why real data differs from the prototype's ----
+
+const WHY = {
+  order:
+    "query_assets' default order is by name (plan P3 Task 3.6), the prototype's is the order its data was written in: the first card is ambience_cave_loop — a sound, identified, not imported, three traits — where the prototype's is Beaver_LowPoly",
+  tagOrder: "the engine answers an asset's tags by source, then name (ai before manual); the prototype lists them in the order its data was written in",
+  links: "the fixture catalog has no in-pack links (they would be assets beyond the 19): Beaver_LowPoly has no LINKED FILES section, and a staged pick brings no linked files",
+  device: "the engine's inference device is the CPU (models_status.device: the only one this build uses), so the chip reads \"local · CPU\" where the prototype's reads \"local · RTX 4070\" — narrower, and the search well takes the room",
+  importPath: "an import record's dest_path is the file's path in the project (Assets/Imported/Beaver_LowPoly.fbx), which wraps onto a second line; the prototype prints the folder",
+  wave: "the bars are the sound's own peaks (asset_waveform); the prototype draws a seeded stand-in",
+  publisher:
+    "the fixture's eight packs group under its four libraries' names as publishers (Asset Store, Human3, Humble, Synty — package_overview orders by publisher), not as the prototype's four publishers hold them: the first card holds a different number of packs, so it is another height and the second starts elsewhere",
+  packOrder:
+    "package_overview orders packs by publisher, then name (catalog package_overview): RPG SFX (publisher Asset Store) is the first card and Forest Pack (Synty) the second — the prototype's first card is a model pack, so the first kind pill is the sound colour here; the card's other parts, and the second card, match",
+  sources: "the fixture catalog has four libraries (Synty, Human3, Asset Store, Humble), the prototype's Settings three sources: one more 52 px row and its 8 px gap, so the card is 60 px taller and the next one starts that much lower",
+  candidates:
+    "the gate's profile is not the person's own, so project_candidates does not look (searched: false — the owner's Unity Hub data is never read under an override): step 1 lists none and says why (connect.ts noCandidatesLine) — the panel is shorter, and being centred, everything in it sits lower",
+  inPack:
+    "the prototype's 19, which every state is measured on, are all pack members — extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7). The files of their own are a second fixture (--loose-files), where Delete is driven into the bin",
+};
+
+const CHIP = ["w", "color", "background", "borderColor"];
+
+/**
+ * Per state, the anchors real data cannot reproduce: `{ ignore: [property…], why }` exempts those
+ * properties and still checks the rest; `{ absent: true, why }` is an element the data gives the
+ * app no reason to draw. Each entry is verified to be needed.
+ */
+const REAL_DATA = {
+  library: {
+    // The search well takes the room the chips beside it leave.
+    "topbar.search": { ignore: ["w"], why: WHY.device },
+    "card.type": { ignore: ["background"], why: WHY.order },
+    "card.imported": { absent: true, why: WHY.order },
+    "card.chip.lead": { ignore: CHIP, why: `${WHY.order}; ${WHY.tagOrder}` },
+    "card.chip": { ignore: ["w"], why: WHY.order },
+    "card.chip.more": { absent: true, why: WHY.order },
+    "card.size": { ignore: ["color", "borderColor"], why: WHY.order },
+    "card.status": { ignore: ["color"], why: WHY.order },
+  },
+  "library+inspector": {
+    "inspector.chip.lead": { ignore: CHIP, why: WHY.tagOrder },
+    "inspector.chip": { ignore: ["w"], why: WHY.tagOrder },
+    "inspector.link": { absent: true, why: WHY.links },
+    "inspector.link.name": { absent: true, why: WHY.links },
+    "inspector.link.state": { absent: true, why: WHY.links },
+    "inspector.provenance": { ignore: ["h"], why: WHY.importPath },
+    "inspector.stage": { ignore: ["y"], why: WHY.links },
+    "inspector.reidentify": { ignore: ["y"], why: WHY.links },
+  },
+  "library+list": {
+    "row.type": { ignore: ["background"], why: WHY.order },
+    "row.size": { ignore: ["color"], why: WHY.order },
+    "row.status": { ignore: ["color"], why: WHY.order },
+  },
+  quicklook: {
+    "quicklook.chip.lead": { ignore: CHIP, why: WHY.tagOrder },
+    "quicklook.chip": { ignore: ["w"], why: WHY.tagOrder },
+  },
+  "quicklook+sound": {
+    "quicklook.chip.lead": { ignore: CHIP, why: WHY.tagOrder },
+    "quicklook.wave.bar": { ignore: ["h", "y"], why: WHY.wave },
+    "quicklook.wave.bar.last": { ignore: ["h", "y"], why: WHY.wave },
+  },
+  "quicklook+image": {
+    "quicklook.chip.lead": { ignore: CHIP, why: WHY.tagOrder },
+  },
+  settings: {
+    "settings.card": { ignore: ["h"], why: WHY.sources },
+    "settings.card.second": { ignore: ["y"], why: WHY.sources },
+  },
+  packages: {
+    "packages.group": { ignore: ["h"], why: WHY.publisher },
+    "packages.group.second": { ignore: ["y"], why: WHY.publisher },
+  },
+  unity: {
+    "unity.card.kind": { ignore: ["color", "borderColor"], why: WHY.packOrder },
+  },
+  connect: {
+    connect: { ignore: ["h", "y"], why: WHY.candidates },
+    "connect.mark": { ignore: ["y"], why: WHY.candidates },
+    "connect.title": { ignore: ["y"], why: WHY.candidates },
+    "connect.step": { ignore: ["y"], why: WHY.candidates },
+    "connect.close": { ignore: ["y"], why: WHY.candidates },
+    "connect.caption": { ignore: ["y"], why: WHY.candidates },
+    "connect.browse": { ignore: ["y"], why: WHY.candidates },
+    ...Object.fromEntries(
+      ["", ".mark", ".name", ".path", ".badge", ".meta", ".off", ".off.name", ".off.badge"].map((part) => [`connect.candidate${part}`, { absent: true, why: WHY.candidates }]),
+    ),
+  },
+  trash: {
+    "trash.delete": { absent: true, why: WHY.inPack },
+    // Restore sits left of whatever ends the row: the reason is not the button's width.
+    "trash.restore": { ignore: ["x"], why: WHY.inPack },
+  },
+};
+
+/** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages", "unity", "traits", "settings"];
+
+/** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
+const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
+
+// ---- processes ----
+
+/** Run a command to its end; resolves its stdout, rejects with the tail of what it printed. */
+function run(cmd, args, { cwd, env } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, env: env ?? process.env, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("exit", (code) => (code === 0 ? resolve(out) : reject(new Error(`${cmd} ${args[0] ?? ""} exited ${code}: ${(err || out).trim().split("\n").slice(-3).join(" | ")}`))));
+  });
+}
+
+const inside = (dir, p) => {
+  const rel = path.relative(path.resolve(dir), path.resolve(p));
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+};
+
+/**
+ * The app's environment on a fixture: what `fixture-catalog` printed, the built web, and the
+ * SigLIP towers pointed at files that do not exist inside `dir`. The engine's SigLIP lookup
+ * (`paths::siglip_model_paths`) does not follow the profile rule `models::models_root` keeps — an
+ * overridden profile has no models — and read the person's own `<data>/Lodestash/models/siglip`:
+ * every identify pass then loaded that model (≈ 6 s a pass in a debug build, more on a cold disk —
+ * the `jobs: Identify…` check's 12 s timeouts). Its `SIGLIP_*` override wins over that lookup,
+ * so naming nothing keeps the gate off the person's models folder (plan P7 Screens E, API gaps).
+ */
+function fixtureEnv(built, dir, web) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("LODESTASH_") && !k.startsWith("SIGLIP_")));
+  const none = path.join(dir, "no-models", "siglip");
+  return Object.assign(env, built.env, {
+    LODESTASH_WEB_DIST: path.join(web, "dist"),
+    RUST_LOG: "warn",
+    SIGLIP_VISION: path.join(none, "vision.onnx"),
+    SIGLIP_TEXT: path.join(none, "text.onnx"),
+    SIGLIP_TOKENIZER: path.join(none, "tokenizer.json"),
+  });
+}
+
+/** Start `lodestash-desktop --serve`; resolves once it has printed its sign-in URL. */
+function startApp(exe, env) {
+  const child = spawn(exe, ["--serve"], { env, stdio: ["pipe", "pipe", "pipe"] });
+  let log = "";
+  child.stderr.on("data", (d) => (log = (log + d).slice(-4000)));
+  const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
+  const url = new Promise((resolve, reject) => {
+    let buf = "";
+    child.stdout.on("data", (d) => {
+      buf += d;
+      const nl = buf.indexOf("\n");
+      if (nl >= 0) resolve(buf.slice(0, nl).trim());
+    });
+    child.on("error", reject);
+    exited.then((code) => reject(new Error(`the app exited (${code}) before printing its URL: ${log.trim().split("\n").slice(-2).join(" | ")}`)));
+  });
+  return {
+    url,
+    exited,
+    /** Closing stdin is how `--serve` is told to stop. */
+    stop() {
+      child.stdin.end();
+      return exited;
+    },
+    kill: () => child.kill(),
+    log: () => log,
+  };
+}
+
+/** The gate's own ear on the change feed: the catalog generation, and a wait for it to move. */
+async function listen(origin, cookie) {
+  const abort = new AbortController();
+  const res = await fetch(`${origin}/v1/events`, { headers: { cookie, accept: "text/event-stream" }, signal: abort.signal });
+  if (!res.ok) throw new Error(`/v1/events answered ${res.status}`);
+  let gen = -1;
+  let waiters = [];
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  (async () => {
+    let buf = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let end;
+        while ((end = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, end);
+          buf = buf.slice(end + 2);
+          if (!/^event: changed$/m.test(block)) continue;
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (!data) continue;
+          gen = Math.max(gen, JSON.parse(data).catalog_gen);
+          waiters = waiters.filter((w) => (gen > w.past ? (w.resolve(gen), false) : true));
+        }
+      }
+    } catch {
+      /* the gate closed the stream */
+    }
+  })();
+  return {
+    get gen() {
+      return gen;
+    },
+    /** Resolves once a `changed` event carries a catalog generation above `past`. */
+    past(past) {
+      if (gen > past) return Promise.resolve(gen);
+      return new Promise((resolve) => waiters.push({ past, resolve }));
+    },
+    close: () => abort.abort(),
+  };
+}
+
+// ---- the gate ----
+
+export async function runApp({ ROOT, WEB }) {
+  const report = createReport({ origin: "web/e2e/gate.mjs --app", root: ROOT });
+  const contract = JSON.parse(fs.readFileSync(path.join(ROOT, "docs", "design", "contract.json"), "utf8"));
+  const VIEWPORT = { width: contract.viewport.width, height: contract.viewport.height };
+  console.log("\napp gate — lodestash-desktop --serve on the fixture catalog, against the design contract\n");
+
+  let deviations = [];
+  await report.check("DEVIATIONS.md parses", async () => {
+    deviations = readDeviations(fs.readFileSync(path.join(ROOT, "docs", "design", "DEVIATIONS.md"), "utf8"));
+    return `${deviations.length} row(s) exempt measured properties`;
+  });
+
+  await report.check("REAL_DATA names only anchors and properties the contract has", async () => {
+    const properties = new Set(Object.values(GROUPS).flat());
+    const wrong = [];
+    for (const [state, entries] of Object.entries(REAL_DATA)) {
+      for (const [anchor, e] of Object.entries(entries)) {
+        if (!ANCHORS[state]?.[anchor]) wrong.push(`${state}: ${anchor} is not an anchor`);
+        if (!e.why) wrong.push(`${state}: ${anchor} gives no reason`);
+        for (const p of e.ignore ?? []) if (!properties.has(p)) wrong.push(`${state}: ${anchor}: ${p} is not a measured property`);
+      }
+    }
+    if (wrong.length) throw new Error(wrong.join("; "));
+    return `${Object.values(REAL_DATA).reduce((n, e) => n + Object.keys(e).length, 0)} anchor(s) differ on real data, each with its reason`;
+  });
+
+  // ---- build ----
+  let setupError = null;
+  const need = async (name, fn, budget) => {
+    if (setupError) return report.notRun(name, setupError);
+    const r = await report.check(name, fn, { budget });
+    if (!r.ok) setupError = `"${name}" failed`;
+    return r;
+  };
+
+  // vite compiles every component: longer than a check's 5 s.
+  await need(
+    "build web/",
+    () => run(process.execPath, [path.join(WEB, "node_modules", "vite", "bin", "vite.js"), "build", "--logLevel", "warn"], { cwd: WEB }).then(() => ""),
+    90_000,
+  );
+  // A cold Rust build of the app is minutes; a warm one is seconds. Either is the build, not a hang.
+  // `lodestash-mcp` too: Settings → MCP runs it from beside the app (boot.rs `mcp_launch`).
+  await need("build lodestash-desktop, lodestash-mcp and fixture-catalog", () => run("cargo", ["build", "--quiet", "-p", "lodestash-desktop", "-p", "lodestash-engine", "-p", "lodestash-mcp", "--bins"], { cwd: ROOT }).then(() => ""), 40 * 60_000);
+
+  const target = process.env.CARGO_TARGET_DIR ? path.resolve(ROOT, process.env.CARGO_TARGET_DIR) : path.join(ROOT, "target");
+  const bin = (name) => path.join(target, "debug", name + EXE);
+
+  // ---- the fixture, in a directory of its own ----
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "lodestash-app-gate-"));
+  let env = null;
+  await need(
+    "build the fixture catalog in a temp directory",
+    async () => {
+      const out = await run(bin("fixture-catalog"), [path.join(sandbox, "fixture")]);
+      const built = JSON.parse(out.trim().split("\n").at(-1));
+      if (built.assets !== 19) throw new Error(`the fixture has ${built.assets} assets, not the prototype's 19`);
+      // Every LODESTASH_* and SIGLIP_* the gate itself inherited is dropped: only the fixture's reach the app.
+      env = fixtureEnv(built, sandbox, WEB);
+      for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
+        if (!env[key] || !inside(sandbox, env[key])) throw new Error(`${key} (${env[key]}) is not inside the gate's temp directory — refusing to start the app`);
+      }
+      return "19 assets; catalog, config, cache, handshake and (absent) models inside the temp directory";
+    },
+    20_000, // creating a catalog runs every migration
+  );
+
+  // ---- the app ----
+  let app = null;
+  let origin = "";
+  let signIn = "";
+  await need(
+    "start lodestash-desktop --serve (no window) and read its sign-in URL",
+    async () => {
+      app = startApp(bin("lodestash-desktop"), env);
+      signIn = await app.url;
+      const u = new URL(signIn);
+      if (u.hostname !== "127.0.0.1" || u.pathname !== "/session" || !u.searchParams.get("code")) throw new Error("the printed line is not a sign-in URL");
+      origin = u.origin;
+      return origin;
+    },
+    60_000, // a debug build starting, opening the catalog and loading what models the machine has
+  );
+
+  let browser = null;
+  let context = null;
+  let page = null;
+  /** Requests for the desktop seam the page made, each with the status the app answered. */
+  const fenced = [];
+  const errors = [];
+  /** Requests the gate expects to fail, by a substring of the URL (each said where it is added). */
+  // `/mesh`: the fixture's models are stand-in text, so Quick Look's orbit viewport asks the engine
+  // for each one's mesh and is answered 404 "Nothing to show" — and keeps the pre-render, which is
+  // what state `quicklook` measures ("quick look: …" below checks both paths).
+  const expected = ["/mesh"];
+  await need(
+    "launch the browser and follow the sign-in URL",
+    async () => {
+      const { chromium } = loadPlaywright();
+      const channel = process.env.LS_BROWSER_CHANNEL ?? "msedge";
+      browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
+      context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+      page = await context.newPage();
+      // A step that waits on the page fails in 6 s, naming what it waited for, inside its check's budget.
+      page.setDefaultTimeout(6000);
+      // Watched, not answered: the app itself must refuse to act on this machine's desktop.
+      page.on("response", (r) => {
+        const pathname = new URL(r.url()).pathname;
+        if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
+      });
+      const unexpected = (url) => !expected.some((part) => url.includes(part));
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (m) => m.type() === "error" && unexpected(m.location()?.url ?? "") && errors.push(m.text()));
+      page.on("response", (r) => r.status() >= 400 && unexpected(r.url()) && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
+      await page.goto(signIn, { waitUntil: "load", timeout: 20_000 });
+      if (new URL(page.url()).pathname !== "/") throw new Error(`signing in ended at ${page.url()}`);
+      return channel || "bundled chromium";
+    },
+    30_000, // a cold start of Edge
+  );
+
+  let feed = null;
+  let cookie = "";
+  await need("the gate listens to the change feed with the session's cookie", async () => {
+    cookie = (await context.cookies(origin)).map((c) => `${c.name}=${c.value}`).join("; ");
+    if (!cookie) throw new Error("the session set no cookie");
+    feed = await listen(origin, cookie);
+  });
+
+  // ---- driving the page ----
+
+  const q = (name) => `[data-anchor="${name}"]`;
+  const card = (name) => page.locator('[role="gridcell"]').filter({ has: page.locator(".open", { hasText: new RegExp(`^${name}$`) }) });
+  const names = () => page.locator('[role="gridcell"] .open').allTextContents();
+  const text = (selector) => page.locator(selector).first().textContent();
+
+  /** Ask the app something as the person, from outside the page (the session's cookie). */
+  async function api(method, path, body) {
+    const res = await fetch(`${origin}${path}`, { method, headers: { cookie, origin, ...(body === undefined ? {} : { "content-type": "application/json" }) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (!res.ok) throw new Error(`${method} ${path} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return res.status === 204 ? null : res.json();
+  }
+
+  /** The preferences a new profile starts with — what `fresh` puts back. */
+  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300, page_size: 100, folder: { library_id: null, path: "" } };
+
+  /**
+   * The Library as a person finds it on opening the app: no filter, nothing selected, nothing
+   * staged, the view as a new profile has it. The view preferences and the tray are the engine's
+   * to keep, so they are put back there — emptying browser storage no longer resets them.
+   */
+  async function fresh() {
+    // Leave the page first: a view change it made in its last 400 ms is still to be written, and a
+    // write landing after the reset below would bring that view back. Leaving kills the timer; the
+    // pause lets a write already sent arrive before the reset.
+    await page.evaluate(() => localStorage.clear()).catch(() => {});
+    await page.goto("about:blank");
+    await new Promise((r) => setTimeout(r, 600));
+    await api("PUT", "/v1/ui-prefs", DEFAULT_PREFS);
+    await api("DELETE", "/v1/stage");
+    // Collections the checks made: only the fixture's two are a new profile's.
+    for (const c of (await api("GET", "/v1/collections")).collections) {
+      if (!c.is_staging && !["Dungeon tileset picks", "Forest ambience"].includes(c.name)) await api("DELETE", `/v1/collections/${c.id}`);
+      else if (c.name === "Forest ambience" && c.asset_count !== 2) throw new Error("a check changed the fixture's collections");
+    }
+    const starred = (await api("GET", "/v1/library/assets?favorites=true&limit=500")).assets.map((a) => a.id);
+    if (starred.length) await api("POST", "/v1/assets/favorite", { asset_ids: starred, on: false });
+    // Traits a check made, taught or restyled; mapping libraries a check made.
+    const FIXTURE_TRAITS = { "hero-prop": ["#ffd98a", "★"], loopable: ["--ls-type-sound", "∞"], "trim-sheet": ["--ls-type-image", "▦"] };
+    for (const t of (await api("GET", "/v1/traits")).traits) {
+      const style = FIXTURE_TRAITS[t.name];
+      if (!style) await api("POST", `/v1/traits/${t.id}/demote`, {});
+      else if (t.teach || t.color !== style[0] || t.icon !== style[1]) await api("PUT", `/v1/traits/${t.id}`, { teach: false, color: style[0], icon: style[1] });
+    }
+    for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate")) await api("DELETE", `/v1/taxonomies/${t.id}`);    // A source a check paused; Settings' confirm-before-Remove, which a check turns off and on.
+    for (const s of (await api("GET", "/v1/sources")).sources) if (!s.watch_enabled) await api("PUT", `/v1/sources/${s.id}/watch`, { watch: true });
+    const kept = await api("GET", "/v1/settings");
+    if (!kept.confirm_before_trash || kept.mcp_http_enabled || kept.mcp_disabled_tools.length) {
+      // Settings → MCP, which a state and a check switch on, goes off again: its child leaves;
+      // every agent tool a check switched off is on again (ALLOWED ACTIONS' default).
+      const { api_key_configured: _read, ...write } = kept;
+      await api("PUT", "/v1/settings", { ...write, confirm_before_trash: true, mcp_http_enabled: false, mcp_disabled_tools: [] });
+    }    // Duplicate groups a check kept.
+    for (const kind of ["exact", "near"]) for (const g of (await api("GET", `/v1/duplicates?kind=${kind}&dismissed=only`)).groups) await api("POST", "/v1/duplicates/restore", { kind: g.kind ?? kind, key: g.key });
+    // Packs a check pinned or kept: a new profile has neither.
+    for (const p of (await api("GET", "/v1/packages/overview")).packages) {
+      if (p.pinned) await api("PUT", `/v1/packages/${p.id}/pinned`, { pinned: false });
+      if (p.keep_cached) await api("PUT", `/v1/packages/${p.id}/keep-cached`, { keep: false });
+    }
+    const removed = (await api("GET", "/v1/library/assets?trash=true&limit=500")).assets.map((a) => a.id);
+    if (removed.length) await api("POST", "/v1/assets/restore", { asset_ids: removed });
+    await page.goto(`${origin}/`, { waitUntil: "load" });
+    try {
+      await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 6000 });
+    } catch {
+      // Say what the window shows instead of the Library's first card.
+      const seen = await page.evaluate(() => ({ screen: document.querySelector("[data-screen]")?.getAttribute("data-screen"), busy: !!document.querySelector('[aria-busy="true"]'), engine: document.querySelector("[data-engine]")?.getAttribute("data-engine"), list: !!document.querySelector('[data-anchor="list"]'), text: document.body.innerText.slice(0, 160) }));
+      throw new Error(`the Library's first card did not appear after a reload: ${JSON.stringify(seen)}`);
+    }
+    await settled();
+  }
+
+  /** The result drawn is the one asked for; fonts in, pictures decoded, entry animations over. */
+  async function settled() {
+    await page.waitForFunction(() => !document.querySelector('[data-screen] [aria-busy="true"], [data-screen][aria-busy="true"]'), null, { timeout: 4000 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => [...document.images].every((i) => i.complete), null, { timeout: 4000 });
+    await page.waitForTimeout(200);
+  }
+
+  /** Wait until `probe` (run in the page) is true; says what it last saw when it never is. */
+  async function until(what, probe, arg) {
+    try {
+      // Never while the grid still shows the answer before the one asked for.
+      await page.waitForFunction(() => !document.querySelector('[data-screen="library"] [aria-busy="true"]'), null, { timeout: 4000 });
+      await page.waitForFunction(probe, arg, { timeout: 4000 });
+    } catch {
+      throw new Error(`never happened: ${what}`);
+    }
+  }
+
+  // ---- (a) the contract on real data ----
+
+  const STATES = [
+    { state: "library", reach: async () => {} },
+    { state: "library+inspector", reach: async () => void (await card("Beaver_LowPoly").locator(".open").click()) },
+    {
+      state: "library+filters",
+      reach: async () => {
+        await page.locator(q("library.filters")).click();
+        const panel = page.locator(q("filters"));
+        await panel.getByRole("button", { name: "rock", exact: true }).click();
+        await panel.getByRole("button", { name: "≤ 1k", exact: true }).click();
+        await panel.getByRole("button", { name: /^Size M,/ }).click();
+        await until("the filtered result (2 assets)", (s) => document.querySelector(s)?.textContent?.startsWith("2 assets"), q("library.toolbar.count"));
+      },
+    },
+    {
+      state: "library+picks",
+      reach: async () => {
+        for (const cell of (await page.locator('[role="gridcell"]').all()).slice(0, 3)) await cell.locator(".open").click({ modifiers: ["ControlOrMeta"] });
+        await page.locator(q("bulk")).waitFor();
+        await page.mouse.move(0, 0); // off the cards: nothing hovered
+      },
+    },
+    { state: "library+list", reach: async () => void (await page.getByRole("button", { name: "List view" }).click()) },
+    { state: "quicklook", reach: () => quickLook("Beaver_LowPoly") },
+    { state: "quicklook+sound", reach: () => quickLook("rock_pickup_01") },
+    { state: "quicklook+image", reach: () => quickLook("bark_oak_albedo") },
+    { state: "staging+empty", reach: async () => void (await page.locator(q("staging.tab")).click()) },
+    {
+      state: "staging",
+      reach: async () => {
+        // Two models and a sound, as the prototype's tray has — the sound being the first card,
+        // which is where the contract's "staged" card button is measured.
+        for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "ambience_cave_loop"]) {
+          const before = feed.gen;
+          const cell = card(name);
+          await cell.scrollIntoViewIfNeeded();
+          await cell.hover();
+          await cell.locator("button", { hasText: "+ stage" }).click();
+          await feed.past(before);
+        }
+        await page.locator(q("staging")).waitFor();
+        await page.locator(q("library.grid")).evaluate((g) => g.closest(".body")?.scrollTo(0, 0));
+        await page.mouse.move(0, 0);
+      },
+    },
+    // ---- the screens after the Library (plan P7 Screens A) ----
+    {
+      // As the prototype reaches it: the duplicate (Rock_Mossy_L) is removed, then the Trash opened.
+      state: "trash",
+      reach: async () => {
+        await removeFromLibrary("Rock_Mossy_L");
+        await goTo("Trash");
+        await page.locator(q("trash.row")).waitFor({ timeout: 4000 });
+      },
+    },
+    { state: "trash+empty", reach: () => goTo("Trash") },
+    {
+      // The prototype's three: starred from their cards in the Library, then the screen.
+      state: "favorites",
+      reach: async () => {
+        for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Sword_Iron_02"]) await star(name);
+        await goTo("Favorites");
+        await page.locator(`[data-screen="favorites"] [role="gridcell"]`).nth(2).waitFor({ timeout: 4000 });
+      },
+    },
+    { state: "favorites+empty", reach: () => goTo("Favorites") },
+    {
+      state: "identify",
+      reach: async () => {
+        await goTo("Identify");
+        await page.locator('[data-screen="identify"] [role="gridcell"]').nth(4).waitFor({ timeout: 4000 });
+        await page.locator("[data-identify-where]").waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "stats",
+      reach: async () => {
+        await goTo("Stats");
+        await page.locator(q("stats.insight")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "duplicates",
+      reach: async () => {
+        await goTo("Duplicates");
+        await page.locator(q("duplicates.member.other")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "collections",
+      reach: async () => {
+        await goTo("Collections");
+        await page.locator(q("collection.second")).waitFor({ timeout: 4000 });
+      },
+    },
+    // ---- the last screens (plan P7 Screens B) ----
+    {
+      state: "packages",
+      reach: async () => {
+        await goTo("Packages");
+        await page.locator(q("packages.pack.browse")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      // As a person gets there: two packs added to the library from Packages' ◉ Stats, then the
+      // screen. A pack of models and one of sounds, as the prototype's two cards are.
+      state: "unity",
+      reach: async () => {
+        for (const name of ["Forest Pack", "RPG SFX"]) await addToLibrary(name);
+        await goTo("Unity Assets", "unity");
+        await page.locator(q("unity.card.second")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      // The prototype teaches hero-prop and loopable; the fixture's three start paused, so they are
+      // taught first by their own toggles, as a person would.
+      state: "traits",
+      reach: async () => {
+        await goTo("Traits");
+        for (const name of ["hero-prop", "loopable"]) {
+          await afterFeedOf(() => page.getByRole("button", { name: `Teach the identifier ${name}` }).click());
+          await page.locator(`[data-screen="traits"] article[aria-label="${name}"]`).getByText("✦ teaching identifier").waitFor({ timeout: 4000 });
+        }
+        await page.locator(q("traits.promote.tag")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "settings",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator(q("settings.source.switch")).waitFor({ timeout: 4000 });
+        await page.locator(q("settings.card.second")).waitFor({ timeout: 4000 });
+      },
+    },
+    // MODEL CONTEXT PROTOCOL switched on: the real lodestash-mcp, listening — on a free loopback
+    // port, never 4319, which may be the owner's own server.
+    {
+      state: "settings+mcp",
+      reach: async () => {
+        const port = await freePort();
+        const { api_key_configured: _read, ...write } = await api("GET", "/v1/settings");
+        await api("PUT", "/v1/settings", { ...write, mcp_http_enabled: true, mcp_http_port: port });
+        await goTo("Settings");
+        await page.locator('[data-mcp-state="listening"]').waitFor({ timeout: 10_000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    // ---- the Connect wizard (plan P7 Screens C) — step 1; step 2 starts at the folder dialog,
+    // which this profile refuses (503), so `connect+confirm` is measured in the gallery only ----
+    {
+      state: "connect",
+      reach: async () => {
+        await page.locator(q("topbar.project")).click();
+        await page.locator("[data-project-switcher]").getByRole("button", { name: /Connect Unity project/ }).click();
+        await page.locator(q("connect.browse")).waitFor({ timeout: 4000 });
+        await page.waitForTimeout(250); // the panel's rise
+        await page.mouse.move(0, 0);
+      },
+    },
+  ];
+
+  /** Packages → ◉ Stats → Add to Library, for one pack; resolves once the feed has announced it. */
+  async function addToLibrary(name) {
+    await goTo("Packages");
+    await page.getByRole("button", { name: `Stats of ${name}` }).click();
+    const toggle = page.getByRole("dialog").getByRole("switch", { name: "Add to Library" });
+    await afterFeedOf(() => toggle.click());
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "detached", timeout: 4000 });
+  }
+
+  /** `afterFeed`, for the states (it is declared with the behaviours, below). */
+  async function afterFeedOf(act) {
+    const before = feed.gen;
+    await act();
+    return announced(before);
+  }
+
+  /** The feed's next catalog generation after `before` — or a failure that says the write was not announced. */
+  function announced(before) {
+    return Promise.race([feed.past(before), new Promise((_, reject) => setTimeout(() => reject(new Error(`no change event announced a catalog generation past ${before} within 6 s`)), 6000))]);
+  }
+
+  /** ★ on a card, pressed; resolves once the change feed has announced it. */
+  async function star(name, label = "Add to Favorites") {
+    const cell = card(name);
+    await cell.scrollIntoViewIfNeeded();
+    await cell.hover();
+    const before = feed.gen;
+    await cell.getByRole("button", { name: label }).click();
+    await feed.past(before);
+  }
+
+  /** A sidebar destination, pressed. */
+  async function goTo(label, screen = label.toLowerCase()) {
+    await page.locator('nav[aria-label="Main"] button', { hasText: label }).click();
+    await page.locator(`[data-screen="${screen}"]`).waitFor({ timeout: 4000 });
+    await page.mouse.move(0, 0);
+  }
+
+  /** Remove an asset the way a person does: select its card, press Delete, answer the question. */
+  async function removeFromLibrary(name) {
+    await card(name).locator(".open").click();
+    await page.keyboard.press("Delete");
+    const dialog = page.getByRole("dialog", { name: "Remove from the library?" });
+    await dialog.waitFor({ timeout: 4000 });
+    const before = feed.gen;
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+    await feed.past(before);
+  }
+
+  async function quickLook(name) {
+    const cell = card(name);
+    await cell.scrollIntoViewIfNeeded();
+    await cell.hover();
+    await cell.getByRole("button", { name: "Quick Look" }).click();
+    await page.locator(q("quicklook")).waitFor();
+  }
+
+  const tally = [];
+  for (const { state, reach } of STATES) {
+    const anchors = Object.keys(ANCHORS[state]);
+    const real = REAL_DATA[state] ?? {};
+    if (setupError) {
+      for (const n of anchors) report.notRun(`${state}: ${n}`, setupError);
+      tally.push({ state, passed: 0, of: anchors.length });
+      continue;
+    }
+    errors.length = 0;
+    const reached = await report.check(`${state}: the app reaches the state on real data, cleanly`, async () => {
+      await fresh();
+      await reach();
+      await settled();
+      if (errors.length) throw new Error([...new Set(errors)].join("; "));
+      if (SHOTS.includes(state)) {
+        const file = path.join(ROOT, "test-reports", "screens", `${state.replace("+", "-")}.png`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await page.screenshot({ path: file });
+        return path.relative(ROOT, file);
+      }
+    }, { budget: 15_000 }); // a page load, a handful of clicks and each write's change event
+    tally.push({ state, passed: await measureAnchors(state, reached.ok), of: anchors.length });
+  }
+
+  /** Every anchor of `state` on the page as it is now, against the contract; how many matched. */
+  async function measureAnchors(state, reached) {
+    const real = REAL_DATA[state] ?? {};
+    let passed = 0;
+    for (const name of Object.keys(ANCHORS[state])) {
+      if (!reached) {
+        report.notRun(`${state}: ${name}`, "the state was not reached");
+        continue;
+      }
+      const r = await report.check(`${state}: ${name}`, async () => {
+        const entry = real[name];
+        const m = await page.evaluate(measureInPage, { anchor: name });
+        if (entry?.absent) {
+          if (m.ok) throw new Error(`REAL_DATA says this is not drawn on real data, but it is — remove the entry (${entry.why})`);
+          return `not drawn on real data: ${entry.why}`;
+        }
+        if (!m.ok) throw new Error(`missing — ${m.reason}`);
+        const expectedBox = contract.states[state].anchors[name];
+        const groups = ANCHORS[state][name].compare;
+        const design = exemptionsFor(deviations, state, name);
+        const diffs = compare(expectedBox, m, groups, { ignore: [...design, ...(entry?.ignore ?? [])] });
+        if (diffs.length) throw new Error(describe(diffs));
+        if (entry) {
+          // The exemption must be what makes it pass: every property it names really differs.
+          const without = compare(expectedBox, m, groups, { ignore: [...design] }).map((d) => d.property);
+          const idle = entry.ignore.filter((p) => !without.includes(p));
+          if (idle.length) throw new Error(`REAL_DATA exempts ${idle.join(", ")}, which match — remove them`);
+          return `real data differs in ${entry.ignore.join(", ")}: ${entry.why}`;
+        }
+        return design.size ? `exempt by DEVIATIONS: ${[...design].join(", ")}` : "";
+      });
+      if (r.ok) passed++;
+    }
+    return passed;
+  }
+
+  /**
+   * A third app on a **first run** (`fixture-catalog --empty`: no library, the panel on, a folder
+   * of two files beside it to add). While `fn` runs, the page, the session and the feed the
+   * helpers use are this instance's; the page has loaded with the first-run panel showing.
+   */
+  async function onEmptyFixture(fn) {
+    const dir = path.join(sandbox, "first-run");
+    const built = JSON.parse((await run(bin("fixture-catalog"), [dir, "--empty"])).trim().split("\n").at(-1));
+    if (!built.first_library || !inside(dir, built.first_library)) throw new Error(`fixture-catalog --empty printed no folder inside its directory (${built.first_library})`);
+    const env3 = fixtureEnv(built, dir, WEB);
+    for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
+      if (!env3[key] || !inside(dir, env3[key])) throw new Error(`${key} (${env3[key]}) is not inside the first-run fixture's temp directory — refusing to start the app`);
+    }
+    const third = startApp(bin("lodestash-desktop"), env3);
+    const saved = { page, origin, cookie, feed };
+    const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    try {
+      const url = await third.url;
+      page = await ctx.newPage();
+      page.setDefaultTimeout(6000);
+      page.on("response", (r) => {
+        const pathname = new URL(r.url()).pathname;
+        if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
+      });
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("response", (r) => r.status() >= 400 && !expected.some((part) => r.url().includes(part)) && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
+      await page.goto(url, { waitUntil: "load", timeout: 20_000 });
+      origin = new URL(url).origin;
+      cookie = (await ctx.cookies(origin)).map((c) => `${c.name}=${c.value}`).join("; ");
+      feed = await listen(origin, cookie);
+      await page.locator('[data-onboarding="1"]').waitFor({ timeout: 8000 });
+      await page.evaluate(() => document.fonts.ready);
+      return await fn(dir, built);
+    } finally {
+      feed?.close();
+      ({ page, origin, cookie, feed } = saved);
+      await ctx.close();
+      await Promise.race([third.stop(), new Promise((r) => setTimeout(r, 5000))]);
+      third.kill();
+    }
+  }
+
+  // ---- first-run onboarding (UI-SPEC §1), on its own fixture: the contract state, then the flow ----
+  {
+    const state = "onboarding";
+    if (setupError) {
+      for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
+      tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+    } else {
+      /** The folder the first-run fixture holds, as typed; its files' bytes before anything ran. */
+      let first = null;
+      const passed = await onEmptyFixture(async (_dir, built) => {
+        first = built.first_library;
+        const before = Object.fromEntries(fs.readdirSync(first).map((f) => [f, fs.readFileSync(path.join(first, f)).toString("base64")]));
+        const panel = page.locator('[data-onboarding="1"]');
+        errors.length = 0;
+        const reached = await report.check(`${state}: the app reaches the state on a first run, cleanly — no folder dialog, so the path is typed`, async () => {
+          // The folder dialog is the desktop's, refused under the gate's profile: the panel asks for the path.
+          expected.push("/v1/system/pick-folder");
+          const asked = fenced.length;
+          await panel.getByRole("button", { name: "+ Add another folder…" }).click();
+          const field = panel.locator("[data-onboarding-path]");
+          await field.waitFor({ timeout: 4000 });
+          if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-folder 503") throw new Error("+ Add another folder… did not ask the desktop, or was answered");
+          await field.fill(first);
+          await panel.getByRole("button", { name: "Add folder", exact: true }).click();
+          await panel.locator('[data-source^="pending:"]').waitFor({ timeout: 4000 });
+          const listed = await panel.locator('[data-source^="pending:"]').getAttribute("data-source");
+          if (listed !== `pending:${first}`) throw new Error(`the row is ${listed}`);
+          if ((await api("GET", "/v1/sources")).sources.length) throw new Error("a folder was added before ⌕ Scan");
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(400); // the row's entry animation
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          const file = path.join(ROOT, "test-reports", "screens", "onboarding.png");
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          await page.screenshot({ path: file });
+          return path.relative(ROOT, file);
+        }, { budget: 15_000 });
+        const passed = await measureAnchors(state, reached.ok);
+
+        errors.length = 0;
+        await report.check("onboarding: ⌕ Scan adds the folder (a job, followed to its end); Open library → is the Library on it, and the panel never opens again — the engine keeps that, and the folder's files are untouched", async () => {
+          if (!reached.ok) throw new Error("the first run was not reached");
+          await panel.getByRole("button", { name: "⌕ Scan 1 new source" }).click();
+          const step2 = page.locator('[data-onboarding="2"]');
+          await step2.waitFor({ timeout: 4000 });
+          await step2.getByRole("heading", { name: "Scan complete." }).waitFor({ timeout: 12_000 });
+          const log = (await step2.locator("[data-onboarding-log]").textContent()).trim();
+          if (!/✓ .*2 assets indexed/.test(log)) throw new Error(`the log reads "${log}"`);
+          const sources = (await api("GET", "/v1/sources")).sources;
+          if (sources.length !== 1 || path.resolve(sources[0].root_path) !== path.resolve(first)) throw new Error(`the libraries are ${JSON.stringify(sources.map((s) => s.root_path))}`);
+          await step2.getByRole("button", { name: "Open library →" }).click();
+          await step2.waitFor({ state: "detached", timeout: 4000 });
+          await page.locator('[role="gridcell"]').first().waitFor({ timeout: 6000 });
+          const drawn = (await names()).sort();
+          if (drawn.length !== 2 || !/^Chime/.test(drawn[0]) || !/^Pebble/.test(drawn[1])) throw new Error(`the Library shows ${drawn}`);
+          const settings = await api("GET", "/v1/settings");
+          if (settings.skip_onboarding !== true) throw new Error("dismissing it did not write skip_onboarding");
+          await page.reload({ waitUntil: "load" });
+          await page.locator('[role="gridcell"]').first().waitFor({ timeout: 6000 });
+          await page.waitForTimeout(500);
+          if (await page.locator("[data-onboarding]").count()) throw new Error("the panel opened again after a reload");
+          const after = Object.fromEntries(fs.readdirSync(first).map((f) => [f, fs.readFileSync(path.join(first, f)).toString("base64")]));
+          if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`the folder changed: ${Object.keys(after)}`);
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          return `${log.split("\n")[0]}; Library: ${drawn.join(", ")}; skip_onboarding stored, not shown after a reload`;
+        }, { budget: 30_000 }); // a real scan of two files in a debug build, then a reload
+        return passed;
+      }).catch((e) => {
+        report.check(`${state}: the first-run app started`, async () => {
+          throw e;
+        });
+        return 0;
+      });
+      tally.push({ state, passed, of: Object.keys(ANCHORS[state]).length });
+    }
+  }
+
+  // ---- (b) behaviour, read back from the UI after the change feed fires ----
+
+  const behaviour = async (name, fn) => {
+    if (setupError) return report.notRun(name, setupError);
+    errors.length = 0;
+    await report.check(
+      name,
+      async () => {
+        await fresh();
+        let said;
+        try {
+          said = await fn();
+        } catch (e) {
+          // What the window was saying when the step failed: its toasts, and what the page logged.
+          const toasts = await page.locator("[data-toasts] .msg").allTextContents().catch(() => []);
+          const context = [...toasts.map((t) => `toast "${t}"`), ...new Set(errors)];
+          throw context.length ? new Error(`${e.message.split("\n")[0]} — ${context.join("; ")}`) : e;
+        }
+        if (errors.length) throw new Error([...new Set(errors)].join("; "));
+        return said;
+      },
+      { budget: 20_000 }, // a page load, the steps, and a change event per write
+    );
+  };
+
+  /** Do `act` (a write), and resolve once the feed has announced a newer catalog generation. */
+  async function afterFeed(act) {
+    const before = feed.gen;
+    await act();
+    return announced(before);
+  }
+
+  const count = () => text(q("library.toolbar.count"));
+  const badge = (label) => page.locator(`nav[aria-label="Main"] button`, { hasText: label }).locator(q("sidebar.nav.badge")).count();
+
+  // ---- Quick Look's orbit viewport (plan 2026-11-23-v2-orbit-viewport) ----
+
+  /**
+   * Watch the page's WebGL: every webgl2 context made (to ask, after, whether each was given back)
+   * and every animation frame asked for (to tell "drawn on change" from a loop). `__lsNoWebgl`
+   * makes the page a browser without WebGL2. Installed once; the page is reloaded to take it.
+   */
+  let glWatched = false;
+  async function watchGl() {
+    if (!glWatched) {
+      await context.addInitScript(() => {
+        const get = HTMLCanvasElement.prototype.getContext;
+        window.__lsGl = [];
+        window.__lsRaf = 0;
+        HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+          if (window.__lsNoWebgl && String(type).startsWith("webgl")) return null;
+          const made = get.call(this, type, ...rest);
+          if (type === "webgl2" && made && !window.__lsGl.includes(made)) window.__lsGl.push(made);
+          return made;
+        };
+        const raf = window.requestAnimationFrame.bind(window);
+        window.requestAnimationFrame = (cb) => {
+          window.__lsRaf++;
+          return raf(cb);
+        };
+      });
+      glWatched = true;
+    }
+    await page.reload({ waitUntil: "load" });
+    await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 6000 });
+  }
+
+  /** An `LSM1` cube (lodestash_ingest::mesh::encode_meshes' layout), no slot trailer. */
+  function lsm1Cube() {
+    const pos = [];
+    const nor = [];
+    const faces = [
+      [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
+      [[0, 1, 0], [0, 0, 1], [1, 0, 0]],
+      [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
+      [[0, 0, 1], [1, 0, 0], [0, 1, 0]],
+      [[0, 0, -1], [0, 1, 0], [1, 0, 0]],
+    ];
+    for (const [n, u, v] of faces) {
+      const at = (a, b) => [0, 1, 2].map((i) => n[i] + u[i] * a + v[i] * b);
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+        pos.push(...at(a, b));
+        nor.push(...n);
+      }
+    }
+    const verts = pos.length / 3;
+    const name = Buffer.from("cube");
+    const u32 = (v) => {
+      const b = Buffer.alloc(4);
+      b.writeUInt32LE(v);
+      return b;
+    };
+    const f32 = (a) => {
+      const b = Buffer.alloc(a.length * 4);
+      a.forEach((v, i) => b.writeFloatLE(v, i * 4));
+      return b;
+    };
+    const idx = Buffer.alloc(verts * 4);
+    for (let i = 0; i < verts; i++) idx.writeUInt32LE(i, i * 4);
+    return Buffer.concat([Buffer.from("LSM1"), u32(1), u32(name.length), name, u32(verts), f32(pos), Buffer.from([1]), u32(verts), f32(nor), Buffer.from([0]), u32(verts), idx, Buffer.from([176, 124, 82, 255])]);
+  }
+
+  const viewerState = () => page.locator("[data-viewer]").getAttribute("data-viewer").catch(() => null);
+  const caption = () => text(q("quicklook.caption"));
+  /** What the viewport's canvas holds: how many pixels are drawn, and a fingerprint of them. */
+  const pixels = () =>
+    page.locator("[data-viewer] canvas").evaluate((c) => {
+      const gl = c.getContext("webgl2");
+      const px = new Uint8Array(4 * c.width * c.height);
+      gl.readPixels(0, 0, c.width, c.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      let drawn = 0;
+      let hash = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] > 0) drawn++;
+        hash = (hash * 31 + px[i] + px[i + 1] * 7 + px[i + 2] * 13) | 0;
+      }
+      return { drawn, hash };
+    });
+
+  await behaviour("quick look: the orbit viewport on the engine's own answer — a stand-in model has no mesh (asset_mesh 404), so its pre-render stays and the caption says why", async () => {
+    const beaver = (await api("GET", "/v1/library/assets?limit=500")).assets.find((a) => a.name === "Beaver_LowPoly");
+    const answered = await fetch(`${origin}/v1/assets/${beaver.id}/mesh`, { headers: { cookie, origin } });
+    if (answered.status !== 404) throw new Error(`the engine answered the stand-in's mesh ${answered.status}, not 404 — this check has nothing to read`);
+    await quickLook("Beaver_LowPoly");
+    await until("the viewport gives up on the stand-in", () => document.querySelector("[data-viewer]")?.getAttribute("data-viewer") === "failed");
+    const said = await caption();
+    if (said !== "low-res pre-render · no 3D view: no mesh could be read from this file") throw new Error(`the caption reads "${said}"`);
+    if ((await page.locator(`${q("quicklook.preview")} img`).count()) !== 1) throw new Error("the pre-render is not shown");
+    return `asset_mesh ${answered.status}; "${said}"; the pre-render stays`;
+  });
+
+  await behaviour("quick look: the orbit viewport draws a mesh on the GPU, on demand — drag, keys, wheel and F move it; twenty-five opens give every context back; with no WebGL2 the pre-render stays and nothing is asked", async () => {
+    await watchGl();
+    // Asked of a throwaway canvas, whose context is given back at once (it is watched like any other).
+    const webgl2 = await page.evaluate(() => {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      return !!gl;
+    });
+    const cube = lsm1Cube();
+    let meshAsks = 0;
+    await page.route(/\/v1\/assets\/\d+\/mesh$/, (route) => {
+      meshAsks++;
+      return route.fulfill({ status: 200, contentType: "application/octet-stream", body: cube });
+    });
+    try {
+      // A browser without WebGL2: no context, nothing asked of the engine, the still picture.
+      await page.evaluate(() => (window.__lsNoWebgl = true));
+      await quickLook("Beaver_LowPoly");
+      await until("the viewport says there is no WebGL2", () => document.querySelector("[data-viewer]")?.getAttribute("data-viewer") === "failed");
+      const noGl = await caption();
+      if (noGl !== "low-res pre-render · no 3D view: WebGL2 is unavailable here") throw new Error(`with no WebGL2 the caption reads "${noGl}"`);
+      if (meshAsks !== 0) throw new Error(`with no WebGL2 the mesh was asked for ${meshAsks} time(s)`);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => (window.__lsNoWebgl = false));
+      if (!webgl2) return `this browser has no WebGL2: only the fallback was checked ("${noGl}")`;
+
+      await quickLook("Beaver_LowPoly");
+      await until("the cube is drawn", () => document.querySelector("[data-viewer]")?.getAttribute("data-viewer") === "ready");
+      await page.waitForTimeout(100);
+      const home = await pixels();
+      if (home.drawn < 2000) throw new Error(`the viewport drew ${home.drawn} pixels of the cube`);
+      const said = await caption();
+      if (said !== "drag to orbit · right-drag pans · scroll zooms · F fits") throw new Error(`the caption reads "${said}"`);
+      if ((await page.locator(`${q("quicklook.preview")} img`).count()) !== 0) throw new Error("the pre-render is still drawn under the live model");
+
+      // Idle: no frame is asked for while nothing moves.
+      const idle = await page.evaluate(() => window.__lsRaf);
+      await page.waitForTimeout(500);
+      const idleAfter = await page.evaluate(() => window.__lsRaf);
+      if (idleAfter !== idle) throw new Error(`${idleAfter - idle} animation frame(s) asked for in 500 ms with nothing moving — a render loop`);
+
+      const box = await page.locator("[data-viewer] canvas").boundingBox();
+      await page.mouse.move(box.x + 200, box.y + 200);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + 160, { steps: 10 });
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+      const turned = await pixels();
+      if (turned.hash === home.hash) throw new Error("a drag did not turn the model");
+      // The focused viewport keeps → (it orbits); Quick Look stays on the same asset.
+      await page.locator("[data-viewer] canvas").focus();
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(100);
+      const keyed = await pixels();
+      if (keyed.hash === turned.hash) throw new Error("→ on the focused viewport did not orbit");
+      if ((await text(q("quicklook.name"))) !== "Beaver_LowPoly") throw new Error("→ on the focused viewport stepped to the next asset");
+      await page.mouse.move(box.x + 220, box.y + 210);
+      await page.mouse.wheel(0, -400);
+      await page.waitForTimeout(100);
+      const nearer = await pixels();
+      if (nearer.drawn <= keyed.drawn) throw new Error(`the wheel did not bring the model nearer (${keyed.drawn} → ${nearer.drawn} pixels)`);
+      await page.keyboard.press("f");
+      await page.waitForTimeout(100);
+      const fitted = await pixels();
+      if (fitted.hash !== home.hash) throw new Error("F did not return to the home view");
+      await page.keyboard.press("Escape");
+
+      // Open and close it many times: each open is one context, and each is given back.
+      const before = await page.evaluate(() => window.__lsGl.length);
+      const OPENS = 25; // inside the check's 20 s budget: ~0.3 s an open on a debug build
+      for (let i = 0; i < OPENS; i++) {
+        await quickLook("Beaver_LowPoly");
+        await until("the cube is drawn again", () => document.querySelector("[data-viewer]")?.getAttribute("data-viewer") === "ready");
+        await page.keyboard.press("Escape");
+        await page.locator(q("quicklook")).waitFor({ state: "detached" });
+      }
+      const gl = await page.evaluate(() => ({ made: window.__lsGl.length, live: window.__lsGl.filter((g) => !g.isContextLost()).length }));
+      if (gl.made - before !== OPENS) throw new Error(`${OPENS} opens made ${gl.made - before} contexts`);
+      if (gl.live !== 0) throw new Error(`${gl.live} context(s) still live after Quick Look closed`);
+      return `${home.drawn} px drawn; drag, →, wheel and F each redraw; idle: no frame in 500 ms; ${OPENS} opens, 0 contexts live; no WebGL2 → "${noGl}", nothing asked`;
+    } finally {
+      await page.unroute(/\/v1\/assets\/\d+\/mesh$/);
+    }
+  });
+
+  await behaviour("favourite: ★ on a card is stored, counted in the toolbar, and comes off again", async () => {
+    const cell = card("Fern_Cluster_01");
+    await cell.scrollIntoViewIfNeeded();
+    await cell.hover();
+    await afterFeed(() => cell.getByRole("button", { name: "Add to Favorites" }).click());
+    await cell.getByRole("button", { name: "Remove from Favorites" }).waitFor({ timeout: 4000 });
+    await until("the Favorites button counts 1", (s) => document.querySelector(s)?.textContent?.includes("1"), q("library.favorites"));
+    // ★ Favorites narrows the result to it — the engine's answer, not a client filter.
+    await page.locator(q("library.favorites")).click();
+    await until("only the favourite is listed", () => document.querySelectorAll('[role="gridcell"]').length === 1);
+    if ((await names()).join() !== "Fern_Cluster_01") throw new Error(`★ lists ${await names()}`);
+    await page.locator(q("library.favorites")).click();
+    await until("all 19 again", () => document.querySelectorAll('[role="gridcell"]').length === 19);
+    await cell.hover();
+    await afterFeed(() => cell.getByRole("button", { name: "Remove from Favorites" }).click());
+    await cell.getByRole("button", { name: "Add to Favorites" }).waitFor({ timeout: 4000 });
+    return "stored, counted, filtered by, removed";
+  });
+
+  await behaviour("remove: Delete asks, removes to the Trash, and Undo brings the asset back", async () => {
+    await card("Fern_Cluster_01").locator(".open").click();
+    await page.keyboard.press("Delete");
+    const dialog = page.getByRole("dialog", { name: "Remove from the library?" });
+    await dialog.waitFor({ timeout: 4000 });
+    await afterFeed(() => dialog.getByRole("button", { name: "Remove", exact: true }).click());
+    await until("the card is gone and 18 assets are counted", (s) => document.querySelector(s)?.textContent?.startsWith("18 assets") && document.querySelectorAll('[role="gridcell"]').length === 18, q("library.toolbar.count"));
+    if ((await names()).includes("Fern_Cluster_01")) throw new Error("the removed asset is still listed");
+    await until("the Trash row shows 1", () => [...document.querySelectorAll('nav[aria-label="Main"] button')].some((b) => /Trash/.test(b.textContent) && /1/.test(b.textContent)));
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Removed Fern_Cluster_01" });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await until("the card is back and 19 assets are counted", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets") && document.querySelectorAll('[role="gridcell"]').length === 19, q("library.toolbar.count"));
+    if (!(await names()).includes("Fern_Cluster_01")) throw new Error("undo did not bring the asset back");
+    if (await badge("Trash")) throw new Error("the Trash row still shows a count");
+    return "removed (18), undone by op id (19)";
+  });
+
+  await behaviour("tags: the bulk bar writes a tag to the picked assets, the inspector shows it, and Undo takes it off", async () => {
+    for (const name of ["Fern_Cluster_01", "Cart_Wooden"]) await card(name).locator(".open").click({ modifiers: ["ControlOrMeta"] });
+    await page.locator(q("bulk.tag")).fill("gate-checked");
+    await afterFeed(() => page.locator(q("bulk.add")).click());
+    await page.locator(q("bulk.clear")).click();
+    await card("Cart_Wooden").locator(".open").click();
+    const traits = page.locator(q("inspector")).getByRole("region", { name: "Traits" });
+    await traits.getByRole("button", { name: /gate-checked/ }).waitFor({ timeout: 4000 });
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Added "gate-checked"' });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await until("the tag has left the inspector", (s) => !document.querySelector(s)?.textContent?.includes("gate-checked"), q("inspector"));
+    return "written to 2 assets, read back in the inspector, undone";
+  });
+
+  await behaviour("stat block: a model's Rig and a picture's Color space are the engine's (asset_detail.stats bones, color_space), worded as the prototype words them", async () => {
+    const rows = async (name) => {
+      const cell = card(name);
+      await cell.scrollIntoViewIfNeeded();
+      await cell.locator(".open").click();
+      await page.locator(q("inspector")).getByText(name, { exact: true }).first().waitFor({ timeout: 4000 });
+      const dl = page.locator(q("inspector")).locator("dl").first();
+      return dl.locator(".row").evaluateAll((rs) => rs.map((r) => `${r.querySelector("dt").textContent}: ${r.querySelector("dd").textContent}`));
+    };
+    const want = {
+      Beaver_LowPoly: ["Materials: 2", "Rig: none"],
+      cliff_rock_normal: ["Channels: RGB", "Color space: linear"],
+      bark_oak_albedo: ["Color space: sRGB"],
+    };
+    for (const [name, lines] of Object.entries(want)) {
+      const got = await rows(name);
+      const missing = lines.filter((l) => !got.includes(l));
+      if (missing.length) throw new Error(`${name}: no ${missing.join(", ")} in ${JSON.stringify(got)}`);
+    }
+    const rock = await rows("Rock_Mossy_03");
+    if (rock.some((l) => l.startsWith("Rig:"))) throw new Error(`Rock_Mossy_03's bones are not known, yet a Rig row is drawn: ${JSON.stringify(rock)}`);
+    return "Beaver_LowPoly Rig: none; cliff_rock_normal Color space: linear; bark_oak_albedo sRGB; no Rig row where bones are unknown";
+  });
+
+  await behaviour("filter and sort: a type tab, a status facet and each sort order are the engine's answers", async () => {
+    const SIZE = ["SM_Asset_0117", "Cart_Wooden", "untitled_scan_08", "Beaver_LowPoly", "mesh_export_final2", "Sword_Iron_02", "Rock_Mossy_L", "Rock_Mossy_03", "Fern_Cluster_01"];
+    const TRIS = ["SM_Asset_0117", "Cart_Wooden", "untitled_scan_08", "Sword_Iron_02", "mesh_export_final2", "Beaver_LowPoly", "Rock_Mossy_L", "Rock_Mossy_03", "Fern_Cluster_01"];
+    const listed = async (what, want) => {
+      await until(`${what}: ${want.join(", ")}`, (w) => [...document.querySelectorAll('[role="gridcell"] .open')].map((e) => e.textContent).join() === w, want.join());
+    };
+    await page.getByRole("tab", { name: "Models" }).click();
+    await until("9 models", (s) => document.querySelector(s)?.textContent?.startsWith("9 assets"), q("library.toolbar.count"));
+    await listed("by name", [...SIZE].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())));
+    await page.locator(q("library.sort")).selectOption("size_desc");
+    await listed("largest first", SIZE);
+    await page.locator(q("library.sort")).selectOption("size_asc");
+    await listed("smallest first", [...SIZE].reverse());
+    await page.locator(q("library.sort")).selectOption("tris");
+    await listed("most triangles first", TRIS);
+    await page.locator(q("sidebar")).getByRole("button", { name: /^Unidentified/ }).click();
+    await listed("unidentified models, most triangles first", ["SM_Asset_0117", "untitled_scan_08", "mesh_export_final2"]);
+    await page.getByRole("button", { name: "Clear all", exact: true }).click();
+    await until("19 assets again", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    return "Models (9) · name, size ↓, size ↑, tris · Unidentified (3) · cleared (19)";
+  });
+
+  await behaviour("search: an empty Tags result escalates to AI on Enter; with no model AI says why and asks nothing (ADR-0029)", async () => {
+    // The gate's profile has no models: AI search cannot run, and the engine would answer a name
+    // search under the AI label. The app must say so rather than ask — and never on a keystroke.
+    const aiAsks = [];
+    const watch = (r) => {
+      if (r.url().includes("/v1/library/assets") && new URL(r.url()).searchParams.get("mode") === "ai") aiAsks.push(r.url());
+    };
+    page.on("request", watch);
+    try {
+      const box = page.locator(`${q("topbar.search")} input`);
+      const words = "something to light a dungeon corridor";
+      await box.fill(words);
+      const ask = `✦ Ask AI for »${words}«`;
+      await until("the empty Tags result offers the escalation first", (label) => document.querySelector('[data-search="tags"] .action button')?.textContent?.trim() === label, ask);
+      if (!(await page.locator('[data-search="tags"]').textContent()).includes("Nothing matches")) throw new Error("the empty Tags result does not say nothing matches");
+      await box.press("Enter");
+      await until("AI mode, saying why it cannot run", (on) => /AI/.test(document.querySelector(on)?.textContent ?? "") && !!document.querySelector('[data-search="ai-unavailable"]'), q("topbar.mode.on"));
+      const said = await page.locator('[data-search="ai-unavailable"]').textContent();
+      if (!said.includes("No search model is installed")) throw new Error(`AI with no model says "${said}"`);
+      if (said.includes("Nothing matches")) throw new Error("AI with no model says nothing matches");
+      await box.fill("rock");
+      await page.locator(q("topbar.mode")).getByRole("button", { name: /Tags/ }).click();
+      await until("Tags mode lists the rocks again", () => [...document.querySelectorAll('[role="gridcell"] .open')].some((e) => e.textContent === "Rock_Mossy_03"));
+      await page.locator(q("topbar.mode")).getByRole("button", { name: /AI/ }).click();
+      await page.locator('[data-search="ai-unavailable"]').getByRole("button", { name: "Open Settings" }).click();
+      await page.locator('[data-screen="settings"]').waitFor({ timeout: 4000 });
+      if (aiAsks.length) throw new Error(`the engine was asked an AI search with no model to run it: ${aiAsks.join(", ")}`);
+    } finally {
+      page.off("request", watch);
+    }
+    return "Tags: nothing matches → ✦ Ask AI first; Enter → AI, \"No search model is installed\"; Tags lists Rock_Mossy_03 again; Open Settings; no mode=ai request";
+  });
+
+  await behaviour("paging: at 8 per page the 19 assets are three pages, each asset once, and Prev returns", async () => {
+    await page.locator("[data-pager-size]").selectOption("custom");
+    await page.locator("[data-pager-custom]").fill("8");
+    await page.locator("[data-pager-custom]").press("Enter");
+    const at = (label, n) => until(`${label} with ${n} cards`, ([l, k]) => document.querySelector("[data-pager-page]")?.textContent?.trim() === l && document.querySelectorAll('[role="gridcell"]').length === k, [label, n]);
+    await at("Page 1 / 3", 8);
+    const one = await names();
+    await page.locator("[data-pager-next]").click();
+    await at("Page 2 / 3", 8);
+    const two = await names();
+    await page.locator("[data-pager-next]").click();
+    await at("Page 3 / 3", 3);
+    const three = await names();
+    if (!(await page.locator("[data-pager-next]").isDisabled())) throw new Error("Next is offered on the last page");
+    const all = [...one, ...two, ...three];
+    if (new Set(all).size !== 19) throw new Error(`the pages hold ${new Set(all).size} distinct assets of ${all.length} listed`);
+    await page.locator("[data-pager-prev]").click();
+    await at("Page 2 / 3", 8);
+    if ((await names()).join() !== two.join()) throw new Error("Prev did not return to the page that was shown");
+    if ((await count()) !== "19 assets · all libraries") throw new Error(`the toolbar counts "${await count()}" on a page of 8`);
+    return "8 + 8 + 3, no asset twice, Prev returns to page 2";
+  });
+
+  await behaviour("the change feed: a write by another client appears without a reload", async () => {
+    const id = Number(await card("Cart_Wooden").getAttribute("data-id"));
+    const write = (on) =>
+      fetch(`${origin}/v1/assets/favorite`, { method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify({ asset_ids: [id], on }) }).then((r) => {
+        if (!r.ok) throw new Error(`set_favorite answered ${r.status}`);
+      });
+    await afterFeed(() => write(true));
+    await card("Cart_Wooden").hover();
+    await card("Cart_Wooden").getByRole("button", { name: "Remove from Favorites" }).waitFor({ timeout: 4000 });
+    await afterFeed(() => write(false));
+    await card("Cart_Wooden").getByRole("button", { name: "Add to Favorites" }).waitFor({ timeout: 4000 });
+    return "favourited and unfavourited from outside the page; the card followed both";
+  });
+
+  // ---- Edit tags…, Add to collection…, Find similar (plan 2026-11-23-v2-tags-collections-similar) ----
+
+  const fromMenu = async (name, item) => {
+    await card(name).locator(".open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: item }).click();
+  };
+  const tagsOf = async (name) => {
+    const id = Number(await card(name).getAttribute("data-id"));
+    return (await api("GET", `/v1/assets/${id}/detail`)).tags.map((t) => `${t.namespace}:${t.value}:${t.source}`);
+  };
+
+  await behaviour("edit tags: a tag typed with its namespace is written as the person's, read back from the engine, and ✕ takes it off", async () => {
+    await fromMenu("Cart_Wooden", "Edit tags…");
+    const editor = page.locator("[data-tag-editor]");
+    await editor.locator("[data-tag-field]").fill("style:gate-edited");
+    await afterFeed(() => editor.locator("[data-tag-field]").press("Enter"));
+    await editor.locator('[data-tag="style:gate-edited"]').waitFor({ timeout: 4000 });
+    if (!(await tagsOf("Cart_Wooden")).includes("style:gate-edited:manual")) throw new Error(`the engine does not hold style:gate-edited as the person's: ${await tagsOf("Cart_Wooden")}`);
+    await afterFeed(() => editor.getByRole("button", { name: "Remove style:gate-edited" }).click());
+    await editor.locator('[data-tag="style:gate-edited"]').waitFor({ state: "detached", timeout: 4000 });
+    if ((await tagsOf("Cart_Wooden")).some((t) => t.startsWith("style:gate-edited"))) throw new Error("the engine still holds style:gate-edited after ✕");
+    await page.keyboard.press("Escape");
+    return "style:gate-edited written as manual, read back, removed";
+  });
+
+  await behaviour("add to collection: a new collection is made with the asset in it, and a taken name is refused under the field", async () => {
+    await fromMenu("Cart_Wooden", "Add to collection…");
+    const picker = page.locator("[data-collection-picker]");
+    await picker.locator("[data-collection-field]").fill("Gate shelf");
+    await afterFeed(() => picker.locator("[data-collection-field]").press("Enter"));
+    await picker.getByRole("button", { name: "Remove from Gate shelf" }).waitFor({ timeout: 4000 });
+    const made = (await api("GET", "/v1/collections")).collections.find((c) => c.name === "Gate shelf");
+    if (made?.asset_count !== 1) throw new Error(`Gate shelf holds ${made?.asset_count} assets, not 1`);
+    expected.push("/v1/collections"); // the 409 below is the engine's refusal, said where it was typed
+    await picker.locator("[data-collection-field]").fill("forest AMBIENCE");
+    await picker.locator("[data-collection-field]").press("Enter");
+    await picker.locator("#collection-picker-error").waitFor({ timeout: 4000 });
+    if ((await page.locator("[data-toasts] .msg").allTextContents()).some((t) => /already/.test(t))) throw new Error("the refusal was also a toast");
+    await page.keyboard.press("Escape");
+    return "Gate shelf made with Cart_Wooden in it; a taken name refused in place";
+  });
+
+  await behaviour("find similar: the Library ranked by the asset's neighbours in the engine's order (similar_assets), and ← Library goes back", async () => {
+    const before = (await names()).length;
+    const id = Number(await card("Rock_Mossy_03").getAttribute("data-id"));
+    const answer = await api("GET", `/v1/library/similar/${id}`);
+    await fromMenu("Rock_Mossy_03", "Find similar");
+    await page.locator('[data-screen="similar"] [data-similar-head]').waitFor({ timeout: 4000 });
+    if (!(await page.locator("[data-similar-head]").textContent()).includes("Similar to Rock_Mossy_03")) throw new Error("the head does not name the asset");
+    let said;
+    if (answer.assets.length > 0) {
+      // The fixture's assets carry stand-in vectors: the cards are the engine's ranking, in order.
+      const want = answer.assets.map((a) => a.name);
+      await until("the cards are the engine's neighbours, nearest first", (w) => JSON.stringify([...document.querySelectorAll('[data-screen="similar"] [role="gridcell"] .open')].map((e) => e.textContent)) === JSON.stringify(w), want);
+      if (want.includes("Rock_Mossy_03")) throw new Error("the asset is among its own neighbours");
+      said = `${want.length} neighbours in the engine's order, nearest ${want[0]}`;
+    } else {
+      const state = answer.embedded ? "none" : "no-model";
+      await page.locator(`[data-similar="${state}"]`).waitFor({ timeout: 4000 });
+      said = `nothing listed, said as ${state}`;
+    }
+    await page.locator("[data-similar-head]").getByRole("button", { name: "← Library" }).click();
+    await until("the Library is back", (n) => document.querySelectorAll('[role="gridcell"]').length === n, before);
+    return `${said}; back to the page`;
+  });
+  // ---- the frame (plan P7 Screens A, item 0) ----
+
+  const trayCount = () => text(q("staging.count"));
+  const stageButton = (name, label) => card(name).locator("button", { hasText: label });
+
+  await behaviour("staging: a staged card unstages by name, and clear empties the tray in one step", async () => {
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Cart_Wooden"]) {
+      const cell = card(name);
+      await cell.scrollIntoViewIfNeeded();
+      await cell.hover();
+      await afterFeed(() => stageButton(name, "+ stage").click());
+    }
+    await until("the tray counts 3", (s) => document.querySelector(s)?.textContent === "3 assets", q("staging.count"));
+    await card("Rock_Mossy_03").hover();
+    await afterFeed(() => stageButton("Rock_Mossy_03", "✓ staged").click());
+    await until("the tray counts 2", (s) => document.querySelector(s)?.textContent === "2 assets", q("staging.count"));
+    await stageButton("Rock_Mossy_03", "+ stage").waitFor({ timeout: 4000 });
+    const left = (await api("GET", "/v1/stage/tray")).assets.map((a) => a.name);
+    if (left.join() !== "Beaver_LowPoly,Cart_Wooden") throw new Error(`the engine's tray holds ${left}`);
+    await afterFeed(() => page.locator(q("staging.clear")).click());
+    await until("the tray is put away as its tab", ([tray, tab]) => !document.querySelector(tray) && !!document.querySelector(tab), [q("staging"), q("staging.tab")]);
+    if ((await api("GET", "/v1/stage/tray")).assets.length) throw new Error("clear left picks in the engine's tray");
+    return "3 staged, 1 unstaged from its card, the rest cleared";
+  });
+
+  await behaviour("view preferences are the engine's: sort, layout, the inspector's width and the page size survive a reload with browser storage emptied", async () => {
+    await card("Beaver_LowPoly").locator(".open").click();
+    const handle = page.getByRole("separator", { name: "Inspector width" });
+    await handle.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.locator(q("library.sort")).selectOption("name");
+    await page.locator("[data-pager-size]").selectOption("75");
+    await page.getByRole("button", { name: "List view" }).click();
+    await page.locator(q("list")).waitFor({ timeout: 4000 });
+    // The write is debounced; the engine has it once it answers these values.
+    const want = { sort: "name", grid_size: "cozy", layout: "list", inspector_width: 332, page_size: 75 };
+    const stored = async () => JSON.stringify(await api("GET", "/v1/ui-prefs"), Object.keys(want).sort());
+    for (let i = 0; i < 40 && (await stored()) !== JSON.stringify(want, Object.keys(want).sort()); i++) await page.waitForTimeout(100);
+    if ((await stored()) !== JSON.stringify(want, Object.keys(want).sort())) throw new Error(`the engine stored ${await stored()}`);
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.goto(`${origin}/`, { waitUntil: "load" });
+    await page.locator(q("list")).waitFor({ timeout: 4000 });
+    await settled();
+    if ((await page.locator(q("library.sort")).inputValue()) !== "name") throw new Error("the sort was not restored");
+    if ((await page.locator("[data-pager-size]").inputValue()) !== "75") throw new Error("the page size was not restored");
+    const order = await names();
+    if (order.join() !== [...order].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).join()) throw new Error(`restored as "name" but listed ${order.slice(0, 4)}…`);
+    await card("Beaver_LowPoly").locator(".open").click();
+    await page.locator(q("inspector")).waitFor({ timeout: 4000 });
+    const width = await page.locator(q("inspector")).evaluate((el) => el.getBoundingClientRect().width);
+    if (Math.abs(width - 333) > 1) throw new Error(`the inspector reopened ${width} px wide, not the 332 px (+ its hairline) it was left at`);
+    return "sort name · list · inspector 332 px · 75 per page, restored from the engine";
+  });
+
+  await behaviour("folders: 📁 is the view toggle's third stop — the tree is library_folders' levels, walked by keyboard (→ ↓ Enter); a folder lists what query_assets?folder= answers; Backspace is up; the place survives a reload", async () => {
+    const tree = page.locator("[data-folder-tree]");
+    const items = tree.locator('[role="treeitem"]');
+    const crumbs = async () =>
+      (await page.locator("[data-folder-crumbs] > *").allTextContents())
+        .map((t) => t.trim())
+        .filter((t) => t !== "/")
+        .join(" / ");
+    await page.getByRole("button", { name: "Folders view" }).click();
+    await items.first().waitFor({ timeout: 4000 });
+    await settled();
+    // The top: every library holding an asset, counted as the engine counts it.
+    const top = await api("GET", "/v1/library/folders");
+    const drawnTop = await items.evaluateAll((els) => els.filter((e) => e.getAttribute("aria-level") === "1").map((e) => `${e.querySelector(".label")?.textContent} ${e.querySelector(".count")?.textContent} ${e.getAttribute("aria-setsize")}`));
+    const wantTop = top.folders.map((f) => `${f.name} ${f.recursive} ${top.total}`);
+    if (drawnTop.join() !== wantTop.join()) throw new Error(`the tree's libraries are ${drawnTop}; library_folders answers ${wantTop}`);
+    if (top.folders.length < 2) throw new Error("the fixture has one library: the view would have stepped into it");
+    // The tree is one tab stop; the keyboard walks it: open the first library, step into it, open its first folder, step in, choose.
+    const lib = top.folders[0];
+    const inLib = await api("GET", `/v1/library/folders?library_id=${lib.library_id}`);
+    const pack = inLib.folders[0];
+    const inPack = await api("GET", `/v1/library/folders?library_id=${lib.library_id}&path=${encodeURIComponent(pack.path)}`);
+    const leaf = inPack.folders[0];
+    if (!leaf) throw new Error(`${lib.name}/${pack.name} has no folder to walk into`);
+    const stops = await items.evaluateAll((els) => els.filter((e) => e.tabIndex === 0).length);
+    if (stops !== 1) throw new Error(`the tree has ${stops} tab stops, not one`);
+    await items.first().focus();
+    for (const key of ["ArrowRight", "ArrowDown", "ArrowRight", "ArrowDown", "Enter"]) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(120);
+    }
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute("data-key"));
+    if (focused !== `${lib.library_id}:${leaf.path}`) throw new Error(`focus is on ${focused}, not ${lib.library_id}:${leaf.path}`);
+    const want = (await api("GET", `/v1/library/assets?library_ids=${lib.library_id}&folder=${encodeURIComponent(leaf.path)}&limit=500`)).assets.map((a) => a.name).sort();
+    await until(`the grid lists ${want.length} assets of ${leaf.path}`, (n) => document.querySelectorAll('[data-screen="library"] [role="gridcell"]').length === n, want.length);
+    const shown = (await names()).sort();
+    if (shown.join() !== want.join()) throw new Error(`${leaf.path} lists ${shown}; query_assets?folder= answers ${want}`);
+    const trail = ["All libraries", lib.name, ...leaf.path.split("/")].join(" / ");
+    if ((await crumbs()) !== trail) throw new Error(`the breadcrumb reads "${await crumbs()}", not "${trail}"`);
+    if ((await count()) !== `${want.length} ${want.length === 1 ? "asset" : "assets"} · ${lib.name} / ${leaf.path.split("/").join(" / ")}`) throw new Error(`the toolbar counts "${await count()}"`);
+    // Kept by the engine, not by the page.
+    let stored = await api("GET", "/v1/ui-prefs");
+    for (let i = 0; i < 30 && stored.folder?.path !== leaf.path; i++) {
+      await page.waitForTimeout(100);
+      stored = await api("GET", "/v1/ui-prefs");
+    }
+    if (stored.layout !== "folders" || stored.folder?.library_id !== lib.library_id || stored.folder?.path !== leaf.path) throw new Error(`the engine kept ${JSON.stringify({ layout: stored.layout, folder: stored.folder })}`);
+    // Backspace: up one level — the pack, whose folders are tiles and whose own assets (none) are not listed.
+    await page.locator('[data-screen="library"] [role="gridcell"]').first().focus();
+    await page.keyboard.press("Backspace");
+    await until("the breadcrumb ends at the pack", (name) => document.querySelector("[data-folder-crumbs] [aria-current]")?.textContent?.trim() === name, pack.name);
+    const tiles = await page.locator("[data-folder-tile]").evaluateAll((els) => els.map((e) => e.getAttribute("data-folder-tile")));
+    if (tiles.join() !== inPack.folders.map((f) => f.path).join()) throw new Error(`the pack's tiles are ${tiles}; library_folders answers ${inPack.folders.map((f) => f.path)}`);
+    // A reload with the browser's storage emptied comes back to the same place.
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.waitForTimeout(600); // the place is written after a pause
+    await page.goto(`${origin}/`, { waitUntil: "load" });
+    await page.locator("[data-folder-crumbs]").waitFor({ timeout: 4000 });
+    await until("the place is restored", (name) => document.querySelector("[data-folder-crumbs] [aria-current]")?.textContent?.trim() === name, pack.name);
+    // All libraries: the libraries as tiles, and no asset listed — every asset is in one.
+    await page.locator("[data-folder-crumbs]").getByRole("button", { name: "All libraries" }).click();
+    await until("the libraries are tiles", (n) => document.querySelectorAll("[data-folder-tile]").length === n && document.querySelectorAll('[data-screen="library"] [role="gridcell"]').length === 0, top.folders.length);
+    return `${top.folders.length} libraries; ${lib.name} → ${pack.name} → ${leaf.name} by keyboard lists ${want.length} assets; Backspace, a reload and All libraries land where they say`;
+  });
+
+  await behaviour("folders, narrow: under 900 px of its own width the tree folds behind ▤ Folders (DESIGN-GUIDELINES §4 ladder) — opened, it lies over the folder; Escape folds it, focus back on the toggle; wide again, the tree is back", async () => {
+    const wide = page.viewportSize();
+    const pane = page.locator("[data-folder-tree-pane]");
+    const toggle = page.locator("[data-folder-tree-toggle]");
+    const shown = (loc) => loc.evaluate((el) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0);
+    let narrow = 0;
+    await page.getByRole("button", { name: "Folders view" }).click();
+    await page.locator("[data-folder-tree] [role='treeitem']").first().waitFor({ timeout: 4000 });
+    await settled();
+    if (!(await shown(pane))) throw new Error("at the contract's width the tree is not drawn");
+    if (await shown(toggle)) throw new Error("at the contract's width ▤ Folders is drawn");
+    try {
+      await page.setViewportSize({ width: 900, height: 700 });
+      await until("the tree folds", () => {
+        const el = document.querySelector("[data-folder-tree-pane]");
+        return !!el && getComputedStyle(el).display === "none";
+      });
+      if (!(await shown(toggle))) throw new Error("the tree folded but ▤ Folders is not drawn");
+      const view = await page.locator(".folders").evaluate((el) => el.getBoundingClientRect().width);
+      narrow = view;
+      await toggle.click();
+      await until("the tree opens", () => document.querySelector("[data-folder-tree-pane]")?.getAttribute("data-open") === "true");
+      if (!(await shown(pane))) throw new Error("the opened tree is not drawn");
+      const over = await pane.evaluate((el) => getComputedStyle(el).position);
+      if (over !== "absolute") throw new Error(`the opened tree is laid out ${over}, not over the folder`);
+      const after = await page.locator(".folders").evaluate((el) => el.getBoundingClientRect().width);
+      if (Math.abs(after - view) > 1) throw new Error(`opening the tree changed the view's width ${view} → ${after}: the folder must keep it`);
+      const inTree = await page.evaluate(() => document.activeElement?.getAttribute("role"));
+      if (inTree !== "treeitem") throw new Error(`focus is on ${inTree}, not in the tree`);
+      await page.keyboard.press("Escape");
+      await until("Escape folds it", () => document.querySelector("[data-folder-tree-pane]")?.getAttribute("data-open") === "false");
+      const back = await page.evaluate(() => document.activeElement?.hasAttribute("data-folder-tree-toggle"));
+      if (!back) throw new Error("focus did not go back to ▤ Folders");
+    } finally {
+      if (wide) await page.setViewportSize(wide);
+    }
+    await until("wide again, the tree is back", () => {
+      const el = document.querySelector("[data-folder-tree-pane]");
+      return !!el && getComputedStyle(el).display !== "none";
+    });
+    if (await shown(toggle)) throw new Error("wide, ▤ Folders is still drawn");
+    return `folded in a ${Math.round(narrow)} px view (a 900 × 700 window), opened over the folder, Escape, back when wide`;
+  });
+
+  await behaviour("list: virtualised, it draws the rows the page holds in view and keeps the keyboard's place (End reaches the last row)", async () => {
+    await page.getByRole("button", { name: "List view" }).click();
+    await page.locator(q("list")).waitFor({ timeout: 4000 });
+    await settled();
+    const all = (await api("GET", "/v1/library/assets?limit=100")).assets.length;
+    const frame = page.locator(q("list"));
+    const drawn = Number(await frame.getAttribute("data-rows-drawn"));
+    const rowcount = Number(await page.locator('[role="grid"]').getAttribute("aria-rowcount"));
+    if (rowcount !== all) throw new Error(`aria-rowcount is ${rowcount}, the page holds ${all}`);
+    if (drawn < 1 || drawn > all) throw new Error(`${drawn} rows drawn of ${all}`);
+    await page.locator('[role="gridcell"]').first().click();
+    await page.keyboard.press("End");
+    await page.waitForTimeout(150);
+    const at = await page.evaluate(() => document.activeElement?.getAttribute("aria-rowindex"));
+    if (at !== String(all)) throw new Error(`End put focus on row ${at}, not ${all}`);
+    return `${drawn} of ${all} rows drawn; aria-rowcount ${rowcount}; End focuses row ${at}`;
+  });
+
+  await behaviour("jobs: Identify on an asset starts a job, the tray shows it, and it ends there", async () => {
+    if (await page.locator("[data-jobs]").count()) throw new Error("the jobs tray is drawn with nothing to report");
+    await card("SM_Asset_0117").locator(".open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Identify/ }).click();
+    const tray = page.locator("[data-jobs]");
+    await tray.waitFor({ timeout: 4000 });
+    // With no model in the gate's profile (`fixtureEnv`) the pass has little to do: ~0.15 s in a
+    // debug build. It used to load the person's SigLIP model, and a 12 s wait still timed out.
+    await tray.locator('[data-job][data-state="done"]').waitFor({ timeout: 4000 });
+    const said = (await tray.locator("[data-job]").first().textContent()).replace(/\s+/g, " ").trim();
+    await tray.locator("[data-jobs-dismiss]").click();
+    await until("the tray leaves once dismissed", () => !document.querySelector("[data-jobs]"));
+    return `tray: "${said}"; dismissed`;
+  });
+
+  await behaviour("export: Export to folder… asks the app for a folder dialog first — refused (the app has no window), the window says so and starts nothing", async () => {
+    expected.push("/v1/system/pick-folder"); // 503: a window-less app under an override has no desktop
+    const before = (await api("GET", "/v1/jobs")).recent.length;
+    const asked = fenced.length;
+    await card("Beaver_LowPoly").locator(".open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Export to folder…" }).click();
+    const toast = page.locator("[data-toasts]").getByRole("alert");
+    await toast.waitFor({ timeout: 4000 });
+    const said = (await toast.first().textContent()).trim();
+    const made = fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join();
+    if (made !== "/v1/system/pick-folder 503") throw new Error(`Export asked the desktop for: ${made}`);
+    if (await page.locator("[data-engine]").count()) throw new Error("one operation's refusal blanked the window");
+    const jobs = await api("GET", "/v1/jobs");
+    if (jobs.active.length || jobs.recent.length !== before) throw new Error("an export job was started without a destination");
+    return `toast: "${said.slice(0, 80)}"`;
+  });
+
+  await behaviour("the project switcher: choosing a project makes it the active one, and each project keeps its own tray", async () => {
+    const chip = page.locator(q("topbar.project"));
+    const cell = card("Beaver_LowPoly");
+    await cell.hover();
+    await afterFeed(() => stageButton("Beaver_LowPoly", "+ stage").click());
+    await until("MyRPG's tray counts 1", (s) => document.querySelector(s)?.textContent === "1 asset", q("staging.count"));
+    // A second editor registers itself (as the Unity plugin would): it becomes the active project.
+    const second = path.join(sandbox, "projects", "Platformer");
+    fs.mkdirSync(path.join(second, "Assets"), { recursive: true });
+    await afterFeed(() => api("POST", "/v1/projects/register", { project_path: second, unity_version: "2022.3.10f1", pipeline: "built_in" }));
+    await until("the chip names Platformer", (s) => document.querySelector(s)?.textContent?.includes("Platformer"), q("topbar.project"));
+    await until("Platformer's tray is empty: the tab, not MyRPG's pick", ([tray, tab]) => !document.querySelector(tray) && !!document.querySelector(tab), [q("staging"), q("staging.tab")]);
+    // By keyboard: the chip opens the switcher, Escape closes it and focus returns to the chip.
+    await chip.focus();
+    await page.keyboard.press("Enter");
+    const switcher = page.locator("[data-project-switcher]");
+    await switcher.waitFor({ timeout: 4000 });
+    await switcher.locator("[data-project]").nth(1).waitFor({ timeout: 4000 });
+    const rows = await switcher.locator("[data-project]").evaluateAll((els) => els.map((el) => `${el.querySelector(".title").textContent}${el.getAttribute("aria-current") ? " ✓" : ""}`));
+    if (rows.join() !== "Platformer ✓,MyRPG") throw new Error(`the switcher lists ${rows}`);
+    // Each row counts its own tray and what was imported into it, as list_projects answers.
+    const wire = (await api("GET", "/v1/projects")).projects;
+    for (const p of wire) {
+      const row = switcher.locator(`[data-project="${p.id}"]`);
+      const staged = await row.locator("[data-staged]").count() ? (await row.locator("[data-staged]").textContent()).trim() : null;
+      const imported = (await row.locator("[data-imported]").textContent()).trim();
+      if (staged !== (p.staged ? `${p.staged} staged` : null) || imported !== `${p.imported} imported`) throw new Error(`${p.name} reads ${staged ?? "no staged badge"} / ${imported}; list_projects answers ${p.staged} / ${p.imported}`);
+    }
+    if (wire.find((p) => p.name === "MyRPG")?.staged !== 1) throw new Error("list_projects does not count MyRPG's one pick");
+    await page.keyboard.press("Escape");
+    await switcher.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await chip.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to the chip");
+    // Choosing MyRPG switches back, and its pick is still in its tray.
+    await chip.click();
+    await afterFeed(() => switcher.locator("[data-project]", { hasText: "MyRPG" }).click());
+    await until("the chip names MyRPG", (s) => document.querySelector(s)?.textContent?.includes("MyRPG"), q("topbar.project"));
+    await until("MyRPG's tray still counts 1", (s) => document.querySelector(s)?.textContent === "1 asset", q("staging.count"));
+    return `switched Platformer → MyRPG; trays kept apart (${await trayCount()})`;
+  });
+
+  // ---- the switcher's RECENT EXPORTS and the Connect wizard (plan P7 Screens C) ----
+
+  await behaviour("RECENT EXPORTS: the active project's runs as recent_imports answers them; ↩ undo asks, and Escape keeps the run", async () => {
+    const chip = page.locator(q("topbar.project"));
+    const active = (await api("GET", "/v1/projects")).projects.find((p) => p.is_active);
+    // What the switcher asks: the active project's newest four (`recent_imports` `project_id`).
+    const runs = (await api("GET", `/v1/history/imports?project_id=${active.id}&limit=4`)).batches;
+    if (runs.some((b) => b.project_id !== active.id)) throw new Error("recent_imports?project_id answered another project's run");
+    if (!runs.length) throw new Error(`the fixture has no import run into ${active.name} to list`);
+    await chip.click();
+    const switcher = page.locator("[data-project-switcher]");
+    await switcher.locator("[data-project-history]").waitFor({ timeout: 4000 });
+    const heading = await switcher.getByText(/^RECENT EXPORTS · /).textContent();
+    if (heading.trim() !== `RECENT EXPORTS · ${active.name}`) throw new Error(`the section is headed "${heading}"`);
+    const drawn = await switcher.locator("[data-batch]").evaluateAll((els) => els.map((el) => [el.getAttribute("data-batch"), el.querySelector(".label").textContent]));
+    const want = runs.map((b) => [b.batch_id, `${b.file_count} ${b.file_count === 1 ? "file" : "files"} → ${b.dest || b.project_name}`]);
+    if (JSON.stringify(drawn) !== JSON.stringify(want)) throw new Error(`the rows read ${JSON.stringify(drawn)}; recent_imports answers ${JSON.stringify(want)}`);
+    // ↩ undo asks first — the run is not touched until yes (an undo on real data would take the
+    // fixture's import records away from every later check; the yes runs in Vitest).
+    await switcher.locator(`[data-batch="${runs[0].batch_id}"]`).getByRole("button").click();
+    const dialog = page.getByRole("dialog", { name: "Undo this import?" });
+    await dialog.waitFor({ timeout: 4000 });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 4000 });
+    const still = (await api("GET", "/v1/history/imports?limit=50")).batches.some((b) => b.batch_id === runs[0].batch_id);
+    if (!still) throw new Error("Escape undid the run");
+    return `${runs.length} run(s) against recent_imports; undo asked, Escape kept it`;
+  });
+
+  await behaviour("Connect wizard: opened by keyboard from the switcher; with no candidates it says why; Browse reaches the seam's 503 and says so; Escape returns to the chip", async () => {
+    const chip = page.locator(q("topbar.project"));
+    await chip.focus();
+    await page.keyboard.press("Enter");
+    const switcher = page.locator("[data-project-switcher]");
+    const connect = switcher.getByRole("button", { name: /Connect Unity project/ });
+    await connect.waitFor({ timeout: 4000 });
+    if (await connect.isDisabled()) throw new Error("Connect is disabled");
+    await connect.focus();
+    await page.keyboard.press("Enter");
+    const wizard = page.getByRole("dialog", { name: "Connect a Unity project" });
+    await wizard.waitFor({ timeout: 4000 });
+    // The gate's profile is not the person's own: project_candidates does not look, and step 1 says so.
+    const found = await api("GET", "/v1/projects/candidates");
+    if (found.searched !== false || found.candidates.length !== 0) throw new Error(`project_candidates looked on the gate's profile: ${JSON.stringify(found)}`);
+    // The line says "Looking for Unity projects…" until project_candidates answers.
+    await wizard.locator("[data-connect-none]").getByText("does not look for Unity projects on this profile").waitFor({ timeout: 4000 });
+    const none = (await wizard.locator("[data-connect-none]").textContent()).trim();
+    // Focus starts on Browse (nothing else to choose); Enter asks the app for a folder.
+    const focused = await page.evaluate(() => document.activeElement?.textContent?.trim());
+    if (focused !== "⌕ Browse elsewhere…") throw new Error(`focus starts on "${focused}"`);
+    expected.push("/v1/system/pick-folder");
+    const before = fenced.length;
+    await page.keyboard.press("Enter");
+    await page.locator("[data-toasts]").getByRole("alert").first().waitFor({ timeout: 4000 });
+    const asked = fenced.slice(before).filter((f) => f.pathname.endsWith("/pick-folder"));
+    if (asked.length !== 1 || asked[0].status !== 503) throw new Error(`the folder dialog was asked ${asked.length} time(s), answered ${asked.map((a) => a.status)}`);
+    if ((await wizard.getAttribute("data-connect")) !== "pick") throw new Error("the wizard left step 1 without a folder");
+    await page.keyboard.press("Escape");
+    await wizard.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await chip.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to the chip");
+    return `project_candidates searched: false → "${none.slice(0, 60)}…"; Browse → 503 said; Escape → chip`;
+  });
+
+  await behaviour("the failed filter: ⚑ APPRAISAL's chip lists what query_assets?failed=true answers, the bar shows it, and its ✕ brings the 19 back", async () => {
+    const answer = await api("GET", "/v1/library/assets?failed=true&limit=500");
+    // The fixture records a failed stage (SM_Asset_0117's visual_embed): an empty answer would pass silently.
+    if (answer.total < 1) throw new Error("query_assets?failed=true answers nothing — the fixture's failed stage is missing");
+    await page.locator(q("library.filters")).click();
+    await page.locator(q("filters")).getByRole("group", { name: "Appraisal" }).getByRole("button").click();
+    const want = `${answer.total} ${answer.total === 1 ? "asset" : "assets"}`;
+    await until(`the result counts ${want}`, ([s, w]) => document.querySelector(s)?.textContent?.startsWith(w), [q("library.toolbar.count"), want]);
+    const listed = (await names()).sort();
+    const expectedNames = answer.assets.map((a) => a.name).sort();
+    if (listed.join() !== expectedNames.join()) throw new Error(`the grid lists ${listed}; the engine answers ${expectedNames}`);
+    await page.keyboard.press("Escape");
+    const token = page.locator('[data-active-filters] [data-axis="failed"]');
+    await token.waitFor({ timeout: 4000 });
+    await token.getByRole("button").click();
+    await until("all 19 again", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    return `${answer.total} failed asset(s) (${expectedNames.join(", ") || "none"}); the chip off again`;
+  });
+
+  // ---- Favorites (plan P7 Screens A, item 2; UI-SPEC §0.3) ----
+
+  const starredCount = () => text(q("favorites.count"));
+
+  await behaviour("favorites: starred assets are listed and counted; unstarring one here takes it off the screen; F toggles the lead", async () => {
+    for (const name of ["Fern_Cluster_01", "Cart_Wooden"]) await star(name);
+    await goTo("Favorites");
+    await until("two cards, counted 2", (s) => document.querySelectorAll('[data-screen="favorites"] [role="gridcell"]').length === 2 && document.querySelector(s)?.textContent?.trim() === "2 starred", q("favorites.count"));
+    if ((await names()).join() !== "Cart_Wooden,Fern_Cluster_01") throw new Error(`Favorites lists ${await names()}`);
+    // It is the Library's card: the inspector opens on it, and the keys act on it.
+    await card("Cart_Wooden").locator(".open").click();
+    await page.locator(q("inspector")).waitFor({ timeout: 4000 });
+    await afterFeed(() => page.keyboard.press("f"));
+    await until("Cart_Wooden has left, 1 starred", (s) => document.querySelectorAll('[data-screen="favorites"] [role="gridcell"]').length === 1 && document.querySelector(s)?.textContent?.trim() === "1 starred", q("favorites.count"));
+    await star("Fern_Cluster_01", "Remove from Favorites");
+    await until("nothing starred: the empty state", (s) => !!document.querySelector(s), q("favorites.empty"));
+    if ((await starredCount()).trim() !== "0 starred") throw new Error(`the head counts "${await starredCount()}"`);
+    // The grid is one tab stop, as in the Library; with nothing in it, the way out is the button.
+    await page.locator(q("favorites.empty.action")).focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await until("the Library, all 19", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    return "2 starred → F unstars the lead (1) → ★ off (0, empty state) → Browse Library";
+  });
+
+  await behaviour("favorites: the grid is one tab stop with the Library's keys, and staging works from it", async () => {
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Sword_Iron_02"]) await star(name);
+    await goTo("Favorites");
+    await page.locator('[data-screen="favorites"] [role="gridcell"]').nth(2).waitFor({ timeout: 4000 });
+    const stops = await page.locator('[data-screen="favorites"] [role="grid"] [tabindex="0"]').count();
+    if (stops !== 1) throw new Error(`the grid has ${stops} tab stops`);
+    await page.locator('[data-screen="favorites"] [role="gridcell"][tabindex="0"]').focus();
+    await page.keyboard.press("ArrowRight");
+    const focused = await page.evaluate(() => document.activeElement?.closest('[role="gridcell"]')?.querySelector(".open")?.textContent);
+    if (focused !== "Rock_Mossy_03") throw new Error(`→ moved focus to ${focused}`);
+    await card("Rock_Mossy_03").hover();
+    await afterFeed(() => stageButton("Rock_Mossy_03", "+ stage").click());
+    await until("the tray counts 1", (s) => document.querySelector(s)?.textContent === "1 asset", q("staging.count"));
+    return "one tab stop; → moves the lead; staged from Favorites";
+  });
+
+  // ---- Identify (plan P7 Screens A, item 4; UI-SPEC §3) ----
+
+  await behaviour("identify: the backlog is counted and placed by library; a card is the Library's without its stage button, and the inspector identifies one asset", async () => {
+    await goTo("Identify");
+    await page.locator('[data-screen="identify"] [role="gridcell"]').nth(4).waitFor({ timeout: 4000 });
+    if ((await text(q("identify.count"))).replace(/\s+/g, " ").trim() !== "5 unidentified") throw new Error(`the head counts "${await text(q("identify.count"))}"`);
+    const lines = await page.locator("[data-identify-where] li").evaluateAll((els) => els.map((el) => `${el.querySelector(".label").textContent} ${el.querySelector(".figure").textContent}`));
+    const want = (await api("GET", "/v1/identify/progress")).libraries.filter((l) => l.remaining > 0).sort((a, b) => b.remaining - a.remaining || a.name.localeCompare(b.name)).map((l) => `${l.name} ${l.remaining}`);
+    if (lines.join() !== want.join()) throw new Error(`where the backlog is: ${lines} — the engine says ${want}`);
+    const listed = await names();
+    if (listed.length !== 5) throw new Error(`the session set lists ${listed}`);
+    const cell = card(listed[0]);
+    await cell.hover();
+    if (await cell.locator("button", { hasText: "stage" }).count()) throw new Error("an Identify card offers the stage button");
+    // Nor does its context menu: Stage is left out here, as it is on the card.
+    await cell.locator(".open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Identify/ }).waitFor({ timeout: 4000 });
+    if (await page.getByRole("menuitem", { name: /^(Stage|Unstage)$/ }).count()) throw new Error("Identify's context menu offers Stage");
+    await page.keyboard.press("Escape");
+    const stops = await page.locator('[data-screen="identify"] [role="grid"] [tabindex="0"]').count();
+    if (stops !== 1) throw new Error(`the grid has ${stops} tab stops`);
+    await cell.locator(".open").click();
+    const now = page.locator(q("inspector")).getByRole("button", { name: /Identify now/ });
+    await now.waitFor({ timeout: 4000 });
+    await now.click();
+    const tray = page.locator("[data-jobs]");
+    await tray.locator('[data-job][data-state="done"]').waitFor({ timeout: 12_000 }); // the writer's turn, then the pass
+    return `5 unidentified · ${lines.join(", ")} · no stage on a card · Identify now ran as a job`;
+  });
+
+  // With no model in the gate's profile (`fixtureEnv`) a pass over the fixture ends in a fraction of
+  // a second — too quickly to watch it run. These two checks used to watch it, and could only
+  // because the engine loaded the person's own SigLIP model (plan P7 Screens E). The running row
+  // is Vitest's (IdentifyScreen.test.ts); here the pass's outcome, and the paused row — a state
+  // that holds still — with ▶ Resume pressed for real.
+  await behaviour("identify: ✦ Appraise on a library — by keyboard — runs a pass as a job, asks no cloud question, and Identify all is offered again once it ends", async () => {
+    await goTo("Identify");
+    const where = page.locator("[data-identify-where]");
+    await where.waitFor({ timeout: 4000 });
+    const first = where.locator("li").first();
+    const name = (await first.locator(":scope > .label").textContent()).trim();
+    const known = new Set([...(await api("GET", "/v1/jobs")).active, ...(await api("GET", "/v1/jobs")).recent].map((j) => j.job_id));
+    await first.getByRole("button", { name: `Appraise ${name}` }).focus();
+    await page.keyboard.press("Enter");
+    // No model in the gate's profile, so nothing is sent anywhere: no cloud question is asked.
+    if (await page.getByRole("dialog", { name: "Send assets to the cloud tagger?" }).count()) throw new Error("a local run asked the cloud question");
+    let job = null;
+    for (let i = 0; i < 40 && !job; i++) {
+      const jobs = await api("GET", "/v1/jobs");
+      job = [...jobs.active, ...jobs.recent].find((j) => !known.has(j.job_id) && ["identify", "appraise"].includes(j.kind) && ["done", "error", "cancelled"].includes(j.state)) ?? null;
+      if (!job) await page.waitForTimeout(100);
+    }
+    if (!job) throw new Error("✦ Appraise started no pass that ended within 4 s");
+    if (job.state !== "done") throw new Error(`the pass ended ${job.state}: ${job.error}`);
+    await until("Identify all is offered again", (s) => document.querySelector(s)?.textContent?.trim() === "✦ Identify all (5)", q("identify.all"));
+    return `${name}: "${job.label}" ${job.state} · no cloud question · Identify all (5) again`;
+  });
+
+  await behaviour("identify: paused, the head says so and offers ▶ Resume — by keyboard — which resume_identify answers; Stop, with no pass to stop, says why in words", async () => {
+    await api("POST", "/v1/identify/pause");
+    try {
+      await goTo("Identify");
+      const head = page.locator(q("screen.head"));
+      const row = head.getByRole("status");
+      await row.filter({ hasText: "Paused" }).waitFor({ timeout: 4000 });
+      const said = (await row.textContent()).replace(/\s+/g, " ").trim();
+      if (!said.startsWith("Paused — nothing is lost")) throw new Error(`the head says "${said}"`);
+      const stop = head.getByRole("button", { name: "Stop", exact: true });
+      if (await stop.isDisabled()) {
+        const why = await stop.getAttribute("title");
+        if (!why || !(await head.textContent()).includes(why)) throw new Error(`Stop is disabled without its reason in words (title: ${why})`);
+      }
+      await head.getByRole("button", { name: "▶ Resume", exact: true }).focus();
+      await page.keyboard.press("Enter");
+      await page.locator("[data-identify-pass]").waitFor({ state: "detached", timeout: 4000 });
+      const progress = await api("GET", "/v1/identify/progress");
+      if (progress.paused) throw new Error("▶ Resume did not lift the pause");
+      return `"${said.slice(0, 45)}…" · Stop explained · Resume (Enter) → identify_progress paused: false`;
+    } finally {
+      await api("POST", "/v1/identify/resume");
+    }
+  });
+
+  await behaviour("identify: stages that failed are counted by stage, an asset's reasons are in its inspector, and Retry — there and for all — asks the engine to try again", async () => {
+    // A pass over the fixture's backlog: three of its models are files no loader can read.
+    await api("POST", "/v1/identify/backlog", {});
+    for (let i = 0; i < 40 && (await api("GET", "/v1/jobs")).active.length > 0; i++) await page.waitForTimeout(300);
+    const wire = await api("GET", "/v1/identify/progress");
+    if (!wire.failed_assets) throw new Error("the pass recorded no failed stage on the fixture — this check has nothing to read");
+    await goTo("Identify");
+    const notice = page.locator("[data-identify-failed]");
+    await notice.waitFor({ timeout: 4000 });
+    const said = (await notice.textContent()).replace(/\s+/g, " ").trim();
+    const perStage = wire.stage_failures.reduce((n, c) => n + c.count, 0);
+    if (!said.startsWith(`! ${wire.failed_assets} ${wire.failed_assets === 1 ? "asset" : "assets"} could not be fully appraised`) || !said.includes(`Visual search ${perStage}`)) throw new Error(`the notice reads "${said}"; the engine says ${wire.failed_assets} assets, ${JSON.stringify(wire.stage_failures)}`);
+    // One of them, in its inspector: a line per failed stage, with the engine's reason.
+    const first = (await api("GET", "/v1/identify/failures")).failures[0];
+    const detail = await api("GET", `/v1/assets/${first.asset_id}/detail`);
+    await card(first.name).locator(".open").click();
+    const problems = page.locator(q("inspector")).locator("[data-stage-failures]");
+    await problems.waitFor({ timeout: 4000 });
+    const lines = await problems.locator("li").allTextContents();
+    if (lines.length !== detail.stage_failures.length || !lines[0].includes(first.reason)) throw new Error(`the inspector lists ${JSON.stringify(lines)}; the engine says ${JSON.stringify(detail.stage_failures)}`);
+    // Retry, with the keyboard: that asset's failures are cleared for another try.
+    await problems.getByRole("button", { name: "Retry", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: /Retrying 1 failed stage/ }).waitFor({ timeout: 4000 });
+    // Retry failed, for everything still recorded (the lane may already have failed that one again).
+    const left = (await api("GET", "/v1/identify/progress")).failed_assets;
+    if (left > 0) {
+      await notice.locator("[data-identify-retry]").click();
+      await page.locator("[data-toasts]").getByRole("status").filter({ hasText: /Retrying \d+ failed stages?|Nothing was waiting/ }).last().waitFor({ timeout: 4000 });
+    }
+    return `"${said.slice(0, 96)}…" · ${first.name}: ${lines[0].slice(0, 70)} · retried`;
+  });
+
+  // ---- Stats (plan P7 Screens A, item 6; UI-SPEC §8.1) ----
+
+  await behaviour("stats: the tiles and breakdowns are library_stats' figures; a pack, a heaviest asset and an insight each lead where they say — by keyboard", async () => {
+    await goTo("Stats");
+    await page.locator(q("stats.insight")).waitFor({ timeout: 4000 });
+    const wire = await api("GET", "/v1/library/stats");
+    const tiles = await page.locator(`${q("stats.tiles")} > div`).evaluateAll((els) => els.map((el) => [...el.children].map((c) => c.textContent.trim())));
+    const pct = Math.round((wire.identified / wire.total_assets) * 100);
+    const want = [String(wire.total_assets), `${wire.libraries} libraries · ${wire.packs} packs`, `${(wire.triangles_total / 1000).toFixed(1)}k`, `${wire.models} models`, `${pct}%`, `${wire.unidentified} remaining`];
+    const drawn = tiles.flat();
+    const missing = want.filter((w) => !drawn.includes(w));
+    if (missing.length) throw new Error(`the tiles ${JSON.stringify(tiles)} do not say ${missing.join(", ")}`);
+    const packs = await page.locator(`${q("stats.packs")} button`).evaluateAll((els) => els.map((el) => el.querySelector(".label").textContent));
+    if (packs.join() !== wire.by_pack.map((p) => p.name).join()) throw new Error(`packs drawn ${packs}; the engine answered ${wire.by_pack.map((p) => p.name)}`);
+    const heavy = await page.locator(`${q("stats.heaviest")} button .title`).allTextContents();
+    if (heavy.join() !== wire.heaviest.map((a) => a.name).join()) throw new Error(`heaviest drawn ${heavy}`);
+    // A pack's line, with the keyboard: the Library on that pack.
+    await page.locator(`${q("stats.packs")} button`).first().focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await until(`the Library shows ${packs[0]}`, ([s, name, n]) => document.querySelector(s)?.textContent === `${n} ${n === 1 ? "asset" : "assets"} · ${name}`, [q("library.toolbar.count"), packs[0], wire.by_pack[0].count]);
+    // A heaviest asset: the Library with it selected.
+    await goTo("Stats");
+    await page.locator(`${q("stats.heaviest")} button`).first().click();
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await page.locator(q("inspector.name")).filter({ hasText: heavy[0] }).waitFor({ timeout: 4000 });
+    // An insight: where it says.
+    await goTo("Stats");
+    await page.locator(q("stats.insights")).getByRole("button", { name: "Identify →" }).click();
+    await page.locator('[data-screen="identify"]').waitFor({ timeout: 4000 });
+    return `${want[0]} assets · ${want[2]} tris · ${want[4]} identified · ${packs.length} packs · pack → Library, ${heavy[0]} → inspector, insight → Identify`;
+  });
+
+  await behaviour("stats: ◉ Tag Graph — by keyboard — counts tag_graph's tags, links and assets in the head, names every tag and asset it draws, says the Unidentified left out, and a tag walked to and pressed opens the Library on that tag", async () => {
+    await goTo("Stats");
+    const toggle = page.locator("[data-stats-view]");
+    await toggle.getByRole("button", { name: "◉ Tag Graph" }).focus();
+    await page.keyboard.press("Enter");
+    const wire = await api("GET", "/v1/library/tag-graph");
+    const line = page.locator("[data-graph-line]");
+    await line.waitFor({ timeout: 4000 });
+    const n = (v, one, many) => `${v.toLocaleString("en-US")} ${v === 1 ? one : many}`;
+    // Links as the prototype counts its edges: each asset's tags, and the dependencies between two assets sent (tag pairs from an engine that sends no assets).
+    const sent = new Set((wire.assets ?? []).map((a) => a.id));
+    const links = wire.assets ? wire.assets.reduce((s, a) => s + a.tags.length, 0) + wire.dependency_edges.filter((e) => sent.has(e.from) && sent.has(e.to)).length : wire.links.length;
+    const want = `${n(wire.tags.length, "tag", "tags")} · ${n(links, "link", "links")} · ${n(wire.asset_count, "asset", "assets")}`;
+    if ((await line.textContent()).trim() !== want) throw new Error(`the head reads "${await line.textContent()}"; tag_graph answers "${want}"`);
+    if (wire.tags.length === 0) throw new Error("the fixture's tag graph has no tags to draw");
+    const stage = page.locator("[data-graph-stage]");
+    const named = await stage.locator('[role="option"]').allTextContents();
+    const top = [...wire.tags].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).slice(0, 160);
+    // Then each asset sent that carries a tag drawn (at most 400), in the engine's order: name · type · its tags.
+    const TYPE = { model_3d: "Model", texture: "Texture", audio: "Sound", image: "Image", sprite: "Sprite", material: "Material", font: "Font" };
+    const drawnTags = new Set(top.map((t) => t.id));
+    const assetsNamed = (wire.assets ?? []).filter((a) => a.tags.some((id) => drawnTags.has(id))).slice(0, 400).map((a) => `${a.name} · ${TYPE[a.media_type] ?? a.media_type} · ${n(a.tags.length, "tag", "tags")}`);
+    const wantNamed = [...top.map((t) => `${t.namespace}:${t.value} · ${n(t.count, "asset", "assets")}`), ...assetsNamed];
+    if (named.join("|") !== wantNamed.join("|")) throw new Error(`the graph names ${named.slice(0, 3)}… (${named.length}); tag_graph's tags and assets are ${wantNamed.slice(0, 3)}… (${wantNamed.length})`);
+    if (wire.assets && assetsNamed.length === 0) throw new Error("tag_graph sends no tagged asset the graph can draw — the fixture's identified assets carry tags");
+    if (wire.unidentified > 0) await page.locator("[data-graph-footnote]").getByText(`${wire.unidentified} Unidentified`).waitFor({ timeout: 4000 });
+    // The canvas is drawn (a debug build's first frame), and one tab stop: → walks to the first tag, Enter searches it.
+    if (!(await page.locator("[data-graph-canvas]").evaluate((c) => c.width > 0 && c.height > 0))) throw new Error("the graph's canvas has no size");
+    await stage.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const tagged = (await api("GET", `/v1/library/assets?limit=500&tags=${encodeURIComponent(top[0].value)}`)).assets.length;
+    const count = `${tagged} ${tagged === 1 ? "asset" : "assets"}`;
+    await until(`the Library lists ${count} tagged ${top[0].value}`, ([w, s]) => document.querySelector(s)?.textContent?.startsWith(w), [count, q("library.toolbar.count")]);
+    // An asset: walked to (past every tag) and pressed — the Library on it, selected (as a heaviest asset opens).
+    await goTo("Stats");
+    await toggle.getByRole("button", { name: "◉ Tag Graph" }).click();
+    await line.waitFor({ timeout: 4000 });
+    await stage.focus();
+    for (let i = 0; i <= top.length; i++) await page.keyboard.press("ArrowRight");
+    const walkedTo = await stage.evaluate((el) => document.getElementById(el.getAttribute("aria-activedescendant") ?? "")?.textContent ?? null);
+    if (walkedTo !== assetsNamed[0]) throw new Error(`walking past the ${top.length} tags reached "${walkedTo}", not the first asset "${assetsNamed[0]}"`);
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const opened = assetsNamed[0].split(" · ")[0];
+    try {
+      await page.locator(q("inspector.name")).filter({ hasText: opened }).waitFor({ timeout: 4000 });
+    } catch {
+      const seen = await page.evaluate(([s]) => ({ inspector: document.querySelector(s)?.textContent ?? null, search: document.querySelector('[data-anchor="topbar.search"] input')?.value ?? null }), [q("inspector.name")]);
+      throw new Error(`${opened} was pressed in the graph; the Library shows ${JSON.stringify(seen)}`);
+    }
+    return `"${want}" · ${top.length} tags and ${assetsNamed.length} assets named · footnote ${wire.unidentified} · → Enter: ${top[0].value} → "${count}" · asset ${opened} → the Library on it`;
+  });
+
+  // ---- Duplicates (plan P7 Screens A, item 5; UI-SPEC §5) ----
+
+  await behaviour("duplicates: the group names its keeper; Merge tags answers; Remove duplicate — by keyboard — asks, removes the duplicate alone, and Undo brings the group back", async () => {
+    await goTo("Duplicates");
+    const group = page.locator('[data-screen="duplicates"] article[data-group]').first();
+    await group.waitFor({ timeout: 4000 });
+    const wire = (await api("GET", "/v1/duplicates")).groups[0];
+    const keeper = wire.assets.find((a) => a.id === wire.keeper_id).name;
+    const dupe = wire.assets.find((a) => a.id !== wire.keeper_id).name;
+    const drawn = await group.locator("figure").evaluateAll((els) => els.map((el) => `${el.querySelector(".name").textContent}${el.querySelector(".ribbon") ? " ★" : ""}`));
+    if (drawn.join() !== `${keeper} ★,${dupe}`) throw new Error(`the group draws ${drawn}; the engine's keeper is ${keeper}`);
+    if ((await group.locator(".reason").textContent()).trim() !== wire.reason) throw new Error("the reason line is not the engine's");
+    // Keep both is offered now that the engine records it.
+    if (await group.getByRole("button", { name: "Keep both" }).isDisabled()) throw new Error("Keep both is disabled though dismiss_duplicate_group exists");
+    // Merge tags is answered either way: tags written to the keeper, or "nothing to merge".
+    const before = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
+    await group.getByRole("button", { name: "Merge tags" }).click();
+    const merged = page.locator("[data-toasts]").getByRole("status").filter({ hasText: /Merged \d+ tags? onto|Nothing to merge/ });
+    await merged.waitFor({ timeout: 4000 });
+    const said = (await merged.first().textContent()).trim();
+    const after = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
+    if (/^Merged/.test(said) ? after <= before : after !== before) throw new Error(`"${said}", but the keeper went from ${before} to ${after} tags`);
+    // Remove duplicate, by keyboard: the question, then only the duplicate leaves.
+    await group.getByRole("button", { name: "Remove duplicate" }).focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Remove the duplicate from the library?" });
+    await dialog.waitFor({ timeout: 4000 });
+    if (!(await dialog.textContent()).includes(dupe) || !(await dialog.textContent()).includes(`${keeper} stays`)) throw new Error("the question does not name the duplicate and the keeper");
+    await afterFeed(() => dialog.getByRole("button", { name: "Remove", exact: true }).click());
+    await until("no group is left to review", () => document.querySelector('[data-screen="duplicates"]')?.textContent?.includes("No duplicates left to review."));
+    const live = (await api("GET", "/v1/library/assets?limit=500")).assets.map((a) => a.name);
+    if (live.includes(dupe) || !live.includes(keeper)) throw new Error("the wrong member left the library");
+    if (await badge("Duplicates")) throw new Error("the Duplicates row still shows a count");
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: `Removed ${dupe}` });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await page.locator('[data-screen="duplicates"] article[data-group]').first().waitFor({ timeout: 4000 });
+    // Keep both: the group is remembered as reviewed and leaves; Undo lists it again.
+    await afterFeed(() => page.locator('[data-screen="duplicates"] article[data-group]').first().getByRole("button", { name: "Keep both" }).click());
+    await until("the kept group has left", () => document.querySelector('[data-screen="duplicates"]')?.textContent?.includes("No duplicates left to review."));
+    if ((await api("GET", "/v1/duplicates")).groups.length) throw new Error("the engine still lists the kept group");
+    const kept = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Kept both" });
+    await afterFeed(() => kept.getByRole("button", { name: "Undo" }).click());
+    await page.locator('[data-screen="duplicates"] article[data-group]').first().waitFor({ timeout: 4000 });
+    return `${keeper} ★ + ${dupe} · "${said.slice(0, 50)}" · removed ${dupe} (asked first) · Undo restored the group`;
+  });
+
+  // ---- Collections (plan P7 Screens A, item 3; UI-SPEC §6) ----
+
+  const collectionCard = (name) => page.locator(`[data-screen="collections"] article[aria-label="${name}"]`);
+  const collectionNames = () => page.locator('[data-screen="collections"] article').evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+
+  await behaviour("collections: create by keyboard, refuse a taken name where it was typed, rename in place, and Undo a create", async () => {
+    await goTo("Collections");
+    await collectionCard("Forest ambience").waitFor({ timeout: 4000 });
+    const field = page.locator(q("collections.name"));
+    await field.fill("Gate picks");
+    await afterFeed(() => field.press("Enter"));
+    await collectionCard("Gate picks").waitFor({ timeout: 4000 });
+    if ((await field.inputValue()) !== "") throw new Error("the field kept the name after the collection was made");
+    if (!(await collectionCard("Gate picks").textContent()).includes("0 assets")) throw new Error("a new collection does not say it is empty");
+    // A taken name (case ignored) is the engine's refusal, said under the field; nothing is made.
+    expected.push("/v1/collections");
+    await field.fill("gate picks");
+    await field.press("Enter");
+    const refused = page.locator("#collection-create-error");
+    await refused.waitFor({ timeout: 4000 });
+    const why = (await refused.textContent()).trim();
+    // Said once, where it was typed — not also as a toast.
+    if (await page.locator("[data-toasts]").getByRole("alert").count()) throw new Error("the refused name is also a toast");
+    if ((await collectionNames()).length !== 3) throw new Error(`a refused name made a collection: ${await collectionNames()}`);
+    // Rename in place: the name is a button; F2 starts, Enter commits, focus returns to the name.
+    const name = collectionCard("Gate picks").getByRole("button", { name: "Gate picks", exact: true });
+    await name.focus();
+    await page.keyboard.press("F2");
+    await page.keyboard.press("End"); // the field opens with the name selected: keep it, add to it
+    await page.keyboard.type(" renamed");
+    await afterFeed(() => page.keyboard.press("Enter"));
+    await collectionCard("Gate picks renamed").waitFor({ timeout: 4000 });
+    if (!(await collectionCard("Gate picks renamed").getByRole("button", { name: "Gate picks renamed", exact: true }).evaluate((el) => el === document.activeElement))) throw new Error("focus did not return to the name after the rename");
+    // Escape abandons an edit.
+    await page.keyboard.press("F2");
+    await page.keyboard.type("nonsense");
+    await page.keyboard.press("Escape");
+    if (!(await collectionNames()).includes("Gate picks renamed")) throw new Error("Escape renamed the collection");
+    // A second one, undone from its toast by op id.
+    await field.fill("Undo me");
+    await afterFeed(() => field.press("Enter"));
+    await collectionCard("Undo me").waitFor({ timeout: 4000 });
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Created collection "Undo me"' });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await until("the undone collection is gone", () => !document.querySelector('[data-screen="collections"] article[aria-label="Undo me"]'));
+    return `created (Enter) · "${why.slice(0, 60)}" · renamed (F2, Enter) · Esc abandons · Undo removes`;
+  });
+
+  await behaviour("collections: Browse → opens the Library filtered to the collection, its chip clears it; ✕ deletes after asking and leaves the assets", async () => {
+    await goTo("Collections");
+    await collectionCard("Dungeon tileset picks").getByRole("button", { name: "Browse Dungeon tileset picks" }).click();
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await until("the Library lists the collection's 3", (s) => document.querySelector(s)?.textContent === "3 assets · Dungeon tileset picks", q("library.toolbar.count"));
+    if ((await names()).join() !== "Rock_Mossy_03,Sword_Iron_02,untitled_scan_08") throw new Error(`the collection lists ${await names()}`);
+    await page.getByRole("button", { name: "Clear all", exact: true }).click();
+    await until("19 assets again", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    // A collection made for the purpose, with one member, deleted through the question.
+    const made = await api("POST", "/v1/collections", { name: "Gate delete" });
+    const member = (await api("GET", "/v1/library/assets?limit=500")).assets.find((a) => a.name === "Cart_Wooden").id;
+    await api("POST", `/v1/collections/${made.id}/add`, { asset_ids: [member] });
+    await goTo("Collections");
+    const card = collectionCard("Gate delete");
+    await card.waitFor({ timeout: 4000 });
+    await until("the card counts its member", (n) => document.querySelector(`[data-screen="collections"] article[aria-label="${n}"]`)?.textContent?.includes("1 asset"), "Gate delete");
+    const opener = card.getByRole("button", { name: "Delete Gate delete" });
+    await opener.click();
+    const dialog = page.getByRole("dialog", { name: "Delete this collection?" });
+    await dialog.waitFor({ timeout: 4000 });
+    if (!/stay in the library, untouched/.test(await dialog.textContent())) throw new Error("the question does not say the assets stay");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await opener.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ✕");
+    await opener.click();
+    await afterFeed(() => dialog.getByRole("button", { name: "Delete collection" }).click());
+    await until("the card is gone", () => !document.querySelector('[data-screen="collections"] article[aria-label="Gate delete"]'));
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "assets untouched" }).waitFor({ timeout: 4000 });
+    if (!(await api("GET", "/v1/library/assets?limit=500")).assets.some((a) => a.id === member)) throw new Error("deleting the collection removed its asset");
+    return "browsed (3, chip, cleared) · delete: asked, Esc kept it, confirmed, asset still in the library";
+  });
+
+  // ---- Trash (plan P7 Screens A, item 1; UI-SPEC §7, ADR-0027) ----
+
+  const trashRow = (name) => page.locator('[data-screen="trash"] li[data-id]').filter({ has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });
+  const trashRows = () => page.locator('[data-screen="trash"] li[data-id] .name').allTextContents();
+
+  await behaviour("trash: Remove lands in the Trash and is counted; Restore — by keyboard — returns it to the Library", async () => {
+    await removeFromLibrary("Fern_Cluster_01");
+    await until("the Trash row counts 1", () => [...document.querySelectorAll('nav[aria-label="Main"] button')].some((b) => /Trash/.test(b.textContent) && /1/.test(b.textContent)));
+    await goTo("Trash");
+    await trashRow("Fern_Cluster_01").waitFor({ timeout: 4000 });
+    if ((await trashRows()).join() !== "Fern_Cluster_01") throw new Error(`the Trash lists ${await trashRows()}`);
+    const meta = (await trashRow("Fern_Cluster_01").locator(".meta").textContent()).trim();
+    if (meta !== "Synty · Forest Pack · 420 tris · 922 KB") throw new Error(`the row reads "${meta}", not library · pack · stats`);
+    // Every button of a row is a tab stop, in reading order; Restore is pressed with the keyboard.
+    const stops = await trashRow("Fern_Cluster_01").locator("button").evaluateAll((els) => els.map((b) => `${b.textContent.trim()}:${b.tabIndex}`));
+    if (stops[0] !== "↩ Restore:0") throw new Error(`the row's buttons are ${stops}`);
+    await trashRow("Fern_Cluster_01").getByRole("button", { name: "Restore Fern_Cluster_01" }).focus();
+    await afterFeed(() => page.keyboard.press("Enter"));
+    await until("the Trash is empty again", () => document.querySelector('[data-screen="trash"]')?.textContent?.includes("Trash is empty."));
+    if (await badge("Trash")) throw new Error("the Trash row still shows a count");
+    await goTo("Library");
+    await until("19 assets, the restored one among them", (s) => document.querySelector(s)?.textContent?.startsWith("19 assets"), q("library.toolbar.count"));
+    if (!(await names()).includes("Fern_Cluster_01")) throw new Error("the restored asset is not back in the Library");
+    return `removed → Trash ("${meta}") → restored with Enter → Library (19)`;
+  });
+
+  await behaviour("delete: for a pack member — every one of the prototype's 19 — the Trash row and Shift+Delete say why there is no Delete file…", async () => {
+    await removeFromLibrary("Cart_Wooden");
+    await goTo("Trash");
+    const row = trashRow("Cart_Wooden");
+    await row.waitFor({ timeout: 4000 });
+    if (await row.getByRole("button", { name: /Delete file/ }).count()) throw new Error("Delete file… is offered for an asset the engine says it would refuse");
+    const note = row.locator("[data-delete-blocked]");
+    const [said, why] = [(await note.textContent()).trim(), await note.getAttribute("title")];
+    if (!/no file of its own/.test(said) || !/inside a package/.test(why ?? "")) throw new Error(`the row says "${said}" (title: ${why})`);
+    // Shift+Delete on a Library selection asks for the same Delete: it says why, and opens no modal.
+    await goTo("Library");
+    await card("Beaver_LowPoly").locator(".open").click();
+    await page.keyboard.press("Shift+Delete");
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Beaver_LowPoly cannot be deleted" });
+    await toast.waitFor({ timeout: 4000 });
+    if (await page.locator("[data-delete-dialog]").count()) throw new Error("the danger modal opened for a file that cannot be deleted");
+    if ((await api("GET", "/v1/library/assets?limit=500")).assets.length !== 18) throw new Error("something left the library besides the asset removed");
+    return `"${said}"; Shift+Delete: "${(await toast.textContent()).trim().slice(0, 60)}…"`;
+  });
+
+  /**
+   * A second app on a second fixture, built with `--loose-files` (P8 plan, Task 8a): the
+   * prototype's 19 and two assets with files of their own, in a library of their own. Kept apart
+   * so the 19 stay exactly what every contract state measures. While `fn` runs, the page, the
+   * session and the feed the helpers use are this instance's.
+   */
+  async function onLooseFixture(fn, flags = ["--loose-files"]) {
+    const dir = path.join(sandbox, `loose${flags.join("")}`);
+    const built = JSON.parse((await run(bin("fixture-catalog"), [dir, ...flags])).trim().split("\n").at(-1));
+    if (flags.includes("--loose-files") && !built.loose?.length) throw new Error("fixture-catalog --loose-files printed no loose assets");
+    if (flags.includes("--missing-file") && !built.missing) throw new Error("fixture-catalog --missing-file printed no missing asset");
+    const env2 = fixtureEnv(built, dir, WEB);
+    for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
+      if (!env2[key] || !inside(dir, env2[key])) throw new Error(`${key} (${env2[key]}) is not inside the loose fixture's temp directory — refusing to start the app`);
+    }
+    for (const l of built.loose ?? []) if (!inside(dir, l.path)) throw new Error(`${l.name}'s file (${l.path}) is not inside the loose fixture's temp directory`);
+    const second = startApp(bin("lodestash-desktop"), env2);
+    const saved = { page, origin, cookie, feed };
+    const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    try {
+      const url = await second.url;
+      page = await ctx.newPage();
+      page.setDefaultTimeout(6000);
+      page.on("response", (r) => {
+        const pathname = new URL(r.url()).pathname;
+        if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
+      });
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("response", (r) => r.status() >= 400 && !expected.some((part) => r.url().includes(part)) && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
+      await page.goto(url, { waitUntil: "load", timeout: 20_000 });
+      origin = new URL(url).origin;
+      cookie = (await ctx.cookies(origin)).map((c) => `${c.name}=${c.value}`).join("; ");
+      feed = await listen(origin, cookie);
+      await page.locator(`${q("library.grid")} [role="gridcell"]`).first().waitFor({ timeout: 8000 });
+      await settled();
+      return await fn(dir, built);
+    } finally {
+      feed?.close();
+      ({ page, origin, cookie, feed } = saved);
+      await ctx.close();
+      await Promise.race([second.stop(), new Promise((r) => setTimeout(r, 5000))]);
+      second.kill();
+    }
+  }
+
+  await behaviour("delete: Delete file… goes through the danger modal into the temp profile's folder bin (a second fixture, with files of their own)", () =>
+    onLooseFixture(async (dir) => {
+      const all = (await api("GET", "/v1/library/assets?limit=500")).assets;
+      const loose = all.find((a) => !a.delete_blocked);
+      if (!loose) throw new Error("the loose-files fixture lists no asset with a file of its own — Delete file… cannot be driven into the bin");
+    // A file of its own: it may only ever be one inside the gate's temp directory.
+    const file = (await api("GET", `/v1/assets/${loose.id}/detail`)).abs_path;
+    if (!file || !inside(dir, file)) throw new Error(`${loose.name}'s file (${file}) is not inside the gate's temp directory — refusing to delete it`);
+    await removeFromLibrary(loose.name);
+    await goTo("Trash");
+    const opener = trashRow(loose.name).getByRole("button", { name: `Delete file… ${loose.name}` });
+    await opener.click();
+    const modal = page.locator("[data-delete-dialog]");
+    await modal.waitFor({ timeout: 4000 });
+    const text = await modal.textContent();
+    if (!/Delete 1 file\?/.test(text) || !/Recycle Bin/.test(text)) throw new Error(`the modal reads "${text.slice(0, 120)}"`);
+    await modal.getByRole("button", { name: "Show paths" }).click();
+    if (!(await modal.locator("[data-delete-paths]").textContent()).includes(file)) throw new Error("Show paths does not show the file's path");
+    // Escape closes it, deletes nothing, and focus returns to the button that opened it.
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached", timeout: 4000 });
+    if (!fs.existsSync(file)) throw new Error("the file left its folder though the modal was cancelled");
+    if (!(await opener.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to Delete file…");
+    await opener.click();
+    await modal.getByRole("button", { name: "Delete file", exact: true }).waitFor({ timeout: 4000 });
+    await afterFeed(() => modal.getByRole("button", { name: "Delete file", exact: true }).click());
+    await until("the row has left the Trash", (name) => ![...document.querySelectorAll('[data-screen="trash"] .name')].some((n) => n.textContent === name), loose.name);
+    if (fs.existsSync(file)) throw new Error("the file is still in its folder");
+    const walk = (dir, out = []) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) (e.isDirectory() ? walk(path.join(dir, e.name), out) : out.push(path.join(dir, e.name)));
+      return out;
+    };
+    // The folder bin keeps a deleted file under a unique prefix: `<uuid>-<name>` (engine `recycle.rs`).
+    const bin = path.join(dir, "config", "recycle-bin");
+    const binned = (fs.existsSync(bin) ? walk(bin) : []).filter((f) => path.basename(f).endsWith(`-${path.basename(file)}`));
+    if (binned.length !== 1) throw new Error(`expected the file once in the temp profile's folder bin (${path.relative(sandbox, bin)}), found ${binned.length}: ${fs.existsSync(bin) ? walk(bin).map((f) => path.basename(f)).join(", ") : "no bin"}`);
+    if ((await api("GET", "/v1/library/assets?limit=500")).assets.some((a) => a.id === loose.id)) throw new Error("the deleted asset is back in the library");
+    return `${loose.name}: modal (count, Recycle Bin, path) → Esc → confirmed → ${path.relative(sandbox, binned[0])}`;
+    }),
+  );
+
+  await behaviour("relink: a missing file (a fourth fixture, --missing-file) is listed in Settings, where a different file is refused with its reason and the folder it moved to is the same bytes (nothing written); in the Library it is a stated `file unavailable` plate with ⟡ inert and its reason, and ⤢ opens Quick Look's \"This file isn't reachable\" panel, whose Locate… — the dialog refused, the path typed — relinks it: the same asset, drawn again, no file touched", () =>
+    onLooseFixture(async (dir, built) => {
+      const m = built.missing;
+      for (const p of [m.was, m.moved_to, m.edited]) if (!inside(dir, p)) throw new Error(`${p} is not inside the fixture's temp directory`);
+      const bytes = () => [m.moved_to, m.edited].map((p) => fs.readFileSync(p).toString("base64")).join();
+      const before = bytes();
+      const shown = (await api("GET", "/v1/library/counts")).total;
+      const listed = (await api("GET", "/v1/library/assets?limit=500")).assets.find((a) => a.id === m.id);
+      if (listed?.unreachable?.why !== "missing" || path.resolve(listed.unreachable.path) !== path.resolve(m.was)) throw new Error(`the missing asset is listed as ${JSON.stringify(listed?.unreachable)}`);
+      await goTo("Settings");
+      await page.getByRole("button", { name: "Missing files of Moved files" }).click();
+      const panel = page.locator("[data-missing-files]");
+      await panel.getByText("Ember.png", { exact: true }).first().waitFor({ timeout: 4000 });
+      // The file dialog is the desktop's, refused here: the path is typed under the row.
+      expected.push("/v1/system/pick-file");
+      let asked = fenced.length;
+      await panel.getByRole("button", { name: "Locate…" }).click();
+      const field = panel.locator("[data-missing-path]");
+      await field.waitFor({ timeout: 4000 });
+      if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-file 503") throw new Error("Locate… did not ask the desktop, or was answered");
+      await field.fill(m.edited);
+      await panel.getByRole("button", { name: "Check" }).click();
+      await panel.locator('[data-verdict="different"]').waitFor({ timeout: 4000 });
+      const refused = (await panel.locator('[data-verdict="different"]').textContent()).trim();
+      if (await panel.getByRole("button", { name: "Relink Ember.png" }).count()) throw new Error("a different file offers Relink");
+      await field.fill(path.dirname(m.moved_to));
+      await panel.getByRole("button", { name: "Check" }).click();
+      await panel.locator('[data-verdict="same"]').waitFor({ timeout: 4000 });
+      await panel.getByRole("button", { name: "Cancel" }).click();
+      if ((await api("GET", `/v1/sources`)).sources.find((s) => s.name === "Moved files").missing !== 1) throw new Error("a verdict wrote something");
+
+      // The Library: the missing file is drawn, a stated plate, ⟡ inert with its reason.
+      await goTo("Library");
+      const ember = card("Ember.png");
+      await ember.waitFor({ timeout: 4000 });
+      const plate = ember.locator('[data-unreachable="missing"]');
+      if (!(await plate.textContent()).includes("file unavailable")) throw new Error(`the plate reads "${await plate.textContent()}"`);
+      if (await plate.locator("img").count()) throw new Error("the plate draws a picture");
+      const stage = ember.getByRole("button", { name: "+ stage" });
+      if (await stage.isEnabled()) throw new Error("⟡ stages a file the import would skip");
+      const why = await stage.getAttribute("title");
+      if (!/the import would skip it/.test(why ?? "")) throw new Error(`⟡ says "${why}"`);
+      // ⤢ stays live: Quick Look's honest panel, then Locate… from there.
+      await ember.hover();
+      await ember.getByRole("button", { name: "Quick Look" }).click();
+      const ql = page.locator('[data-unreachable-panel="missing"]');
+      await ql.waitFor({ timeout: 4000 });
+      if (!(await ql.textContent()).includes("This file isn't reachable")) throw new Error("Quick Look does not say the file is not reachable");
+      const declared = (await ql.locator("[data-unreachable-path]").textContent()).trim();
+      if (path.resolve(declared) !== path.resolve(m.was)) throw new Error(`Quick Look declares ${declared}`);
+      asked = fenced.length;
+      await ql.getByRole("button", { name: "Locate…" }).click();
+      const typed = ql.locator("[data-missing-path]");
+      await typed.waitFor({ timeout: 4000 });
+      if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-file 503") throw new Error("Quick Look's Locate… did not ask the desktop, or was answered");
+      await typed.fill(m.edited);
+      await ql.getByRole("button", { name: "Check" }).click();
+      await ql.locator('[data-verdict="different"]').waitFor({ timeout: 4000 });
+      if (await ql.getByRole("button", { name: "Relink Ember.png" }).count()) throw new Error("a different file offers Relink in Quick Look");
+      await typed.fill(path.dirname(m.moved_to));
+      await ql.getByRole("button", { name: "Check" }).click();
+      await ql.locator('[data-verdict="same"]').waitFor({ timeout: 4000 });
+      await afterFeed(() => ql.getByRole("button", { name: "Relink Ember.png" }).click());
+      await page.locator("[data-toasts]").getByText("relinked to Moved/Ember.png", { exact: false }).waitFor({ timeout: 4000 });
+      await ql.waitFor({ state: "detached", timeout: 4000 });
+      await page.keyboard.press("Escape");
+      await until("the plate is gone", (id) => !document.querySelector(`[role="gridcell"] [data-unreachable]`) && !!document.querySelector(`[data-id="${id}"]`), m.id);
+      const detail = await api("GET", `/v1/assets/${m.id}/detail`);
+      if (path.resolve(detail.abs_path) !== path.resolve(m.moved_to)) throw new Error(`the asset points at ${detail.abs_path}`);
+      if (detail.unreachable) throw new Error("the relinked asset still says it is unreachable");
+      if ((await api("GET", "/v1/library/counts")).total !== shown) throw new Error("the relink changed how many assets are listed");
+      if ((await api("GET", `/v1/sources`)).sources.find((s) => s.name === "Moved files").missing !== 0) throw new Error("it is still missing");
+      if (bytes() !== before || fs.existsSync(m.was)) throw new Error("a file was written, moved or restored");
+      return `Settings refused "${refused.slice(0, 50)}…"; plate + ⟡ "${why.slice(0, 40)}…"; Quick Look relinked ${m.name} → Moved/${m.name}, asset ${m.id} kept`;
+    }, ["--missing-file"]),
+  );
+
+  // ---- Unity Assets (plan P7 Screens B, item 2; UI-SPEC §0.2, §19) ----
+
+  const unityCard = (name) => page.locator(`[data-screen="unity"] article[aria-label="${name}"]`);
+
+  await behaviour("unity: a card per pack added to the library, as package_overview answers, publisher · version; ↻ Sync starts sync_package's job, says so, and says its result; Open → — by keyboard — is the pack browser on package_entries, Extract selected a job, and Browse in Library → the Library on it; Add Unity packages… asks the desktop for a folder and is refused", async () => {
+    await goTo("Unity Assets", "unity");
+    await page.getByText("No Unity packages imported yet.").waitFor({ timeout: 4000 });
+    await addToLibrary("Forest Pack");
+    await goTo("Unity Assets", "unity");
+    const wire = (await api("GET", "/v1/packages/overview")).packages.filter((p) => p.pinned);
+    await unityCard(wire[0].name).waitFor({ timeout: 4000 });
+    const drawn = await page.locator('[data-screen="unity"] article[aria-label]').evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+    if (drawn.join() !== wire.map((p) => p.name).join()) throw new Error(`the cards are ${drawn}; the pinned packs are ${wire.map((p) => p.name)}`);
+    const figures = (await unityCard(wire[0].name).locator(".figures").textContent()).trim();
+    if (!figures.startsWith(`${wire[0].count} assets · `)) throw new Error(`the card reads "${figures}"; the engine counts ${wire[0].count}`);
+    // The line under the name: publisher · v<version>, as package_overview answers them.
+    const meta = (await unityCard(wire[0].name).locator(q("unity.card.meta")).textContent()).trim();
+    const wantMeta = wire[0].version ? `${wire[0].publisher} · v${wire[0].version.replace(/^v/i, "")}` : wire[0].publisher;
+    if (meta !== wantMeta) throw new Error(`the card's line reads "${meta}"; the engine answers ${JSON.stringify({ publisher: wire[0].publisher, version: wire[0].version })}`);
+    // ↻ Sync: `sync_package`, a job re-reading that pack's archive — started, said, and in list_jobs.
+    const sync = unityCard(wire[0].name).getByRole("button", { name: `Sync ${wire[0].name}` });
+    if (!(await sync.isEnabled())) throw new Error("↻ Sync is disabled though sync_package exists");
+    const jobsBefore = (await api("GET", "/v1/jobs")).recent.length + (await api("GET", "/v1/jobs")).active.length;
+    await sync.click();
+    const why = (await page.locator("[data-toasts]").getByText(`Re-reading ${wire[0].name}`).first().textContent()).trim();
+    const jobsNow = await api("GET", "/v1/jobs");
+    if (jobsNow.recent.length + jobsNow.active.length <= jobsBefore) throw new Error("↻ Sync started no job");
+    // When the job is done, its {entries, added, gone} is the second toast — the job's own result.
+    const synced = page.locator("[data-toasts]").getByText(`Synced ${wire[0].name}:`).first();
+    await synced.waitFor({ timeout: 4000 });
+    const job = [...(await api("GET", "/v1/jobs")).recent].find((j) => j.kind === "sync" && j.state === "done");
+    const result = job ? (await api("GET", `/v1/jobs/${job.job_id}`)).result : null;
+    const said = (await synced.textContent()).trim();
+    if (!result || !said.includes(`${result.entries} ${result.entries === 1 ? "entry" : "entries"}`)) throw new Error(`the toast says "${said}"; the job's result is ${JSON.stringify(result)}`);
+    // Add Unity packages…: the folder dialog is the desktop's, refused under the gate's profile.
+    expected.push("/v1/system/pick-folder");
+    const asked = fenced.length;
+    await page.locator(q("unity.add")).click();
+    await page.locator("[data-toasts]").getByRole("alert").first().waitFor({ timeout: 4000 });
+    const made = fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join();
+    if (made !== "/v1/system/pick-folder 503") throw new Error(`Add Unity packages… asked the desktop for: ${made}`);
+    if ((await api("GET", "/v1/jobs")).active.some((j) => j.kind === "discover")) throw new Error("a search started without a folder");
+    // Open →, by keyboard: the pack's browser — package_entries under their folders.
+    await unityCard(wire[0].name).getByRole("button", { name: `Open ${wire[0].name}` }).focus();
+    await page.keyboard.press("Enter");
+    const browser = page.locator(`[data-pack-browser="${wire[0].id}"]`);
+    await browser.waitFor({ timeout: 4000 });
+    const listed = await api("GET", `/v1/packages/${wire[0].id}/entries`);
+    if (listed.entries.length === 0) throw new Error(`package_entries lists nothing for ${wire[0].name} (the fixture records its archive's entries)`);
+    await browser.locator("[data-entry]").first().waitFor({ timeout: 4000 });
+    const rows = await browser.locator("[data-entry]").evaluateAll((els) => els.map((el) => el.getAttribute("data-entry")));
+    if (rows.join() !== listed.entries.map((e) => e.guid).join()) throw new Error(`the browser lists ${rows}; package_entries answers ${listed.entries.map((e) => e.guid)}`);
+    // The third column: a sound's length or a picture's size, as package_entries records them (PACK-DIRECTORY-NAV §6).
+    const thirdOf = (e) => {
+      if (e.duration_ms > 0) {
+        const sec = Math.max(1, Math.round(e.duration_ms / 1000));
+        return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+      }
+      return e.width_px > 0 && e.height_px > 0 ? (e.width_px === e.height_px ? `${e.width_px}²` : `${e.width_px}×${e.height_px}`) : "";
+    };
+    const thirds = await browser.locator("[data-entry]").evaluateAll((els) => els.map((el) => el.querySelector("[data-entry-third]")?.textContent ?? ""));
+    const wantThirds = listed.entries.map(thirdOf);
+    if (thirds.join("|") !== wantThirds.join("|")) throw new Error(`the third column reads ${thirds.join("|")}; package_entries answers ${wantThirds.join("|")}`);
+    // One page holds the fixture's pack: no pager (package_entries answers no next_offset).
+    if (listed.next_offset != null) throw new Error(`package_entries pages ${wire[0].name} (next_offset ${listed.next_offset})`);
+    if (await browser.locator("[data-entry-pager]").count()) throw new Error("the browser draws a pager for a pack one page holds");
+    // A folder in the rail narrows the list to package_entries of that folder.
+    const deepest = [...(listed.folders ?? [])].sort((a, b) => b.depth - a.depth)[0];
+    if (deepest) {
+      await browser.locator(`[data-entry-tree] [data-folder="${deepest.path}"]`).click();
+      const narrowed = await api("GET", `/v1/packages/${wire[0].id}/entries?folder=${encodeURIComponent(deepest.path)}`);
+      await until(`the list narrows to ${deepest.path}`, ([sel, n]) => document.querySelectorAll(sel).length === n, [`[data-pack-browser="${wire[0].id}"] [data-entry]`, narrowed.entries.length]);
+      await browser.locator('[data-entry-tree] [data-folder=""]').click();
+      await until("All entries lists every entry again", ([sel, n]) => document.querySelectorAll(sel).length === n, [`[data-pack-browser="${wire[0].id}"] [data-entry]`, listed.entries.length]);
+    }
+    // Extract selected: the one ticked entry, a job (the archive is only read; the workspace is the temp profile's).
+    const pick = listed.entries[0];
+    await browser.locator(`[data-entry="${pick.guid}"] input`).check();
+    const extracts = (await api("GET", "/v1/jobs")).recent.length + (await api("GET", "/v1/jobs")).active.length;
+    await browser.locator("[data-extract-selected]").click();
+    await page.locator("[data-toasts]").getByText(`Extracting 1 file from ${wire[0].name}`).first().waitFor({ timeout: 4000 });
+    const after = await api("GET", "/v1/jobs");
+    if (after.recent.length + after.active.length <= extracts) throw new Error("Extract selected started no job");
+    // Browse in Library →: the Library on that pack.
+    await browser.getByRole("button", { name: "Browse in Library →" }).click();
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const want = `${wire[0].count} ${wire[0].count === 1 ? "asset" : "assets"} · ${wire[0].name}`;
+    await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
+    return `empty, then ${drawn.length} card(s) ("${meta}", "${figures}") · ↻ Sync: "${why.slice(0, 50)}…" → "${said}" · Add → pick-folder 503 · Open (Enter) → ${rows.length} entries (third column ${wantThirds.filter(Boolean).length} filled), 1 extracted as a job · Browse in Library → "${want}"`;
+  });
+
+  await behaviour("unity: the caches found and the cache libraries' state are the engine's; Sync cache is answered (here: no cache on this profile); Check again — by keyboard — asks the engine to look", async () => {
+    await goTo("Unity Assets", "unity");
+    const box = page.locator("[data-unity-cache]");
+    await box.waitFor({ timeout: 4000 });
+    const candidates = (await api("GET", "/v1/unity-cache/candidates")).candidates;
+    const caches = (await api("GET", "/v1/sources")).sources.filter((s) => s.kind !== "folder");
+    await until("the candidates are read", () => !document.querySelector('[data-unity-cache] [aria-label="Looking for the Asset Store cache"]'));
+    if (candidates.length === 0 && !(await box.textContent()).includes("No Asset Store cache was found")) throw new Error("no candidate, and the card does not say so");
+    const states = await box.locator("[data-cache-state]").evaluateAll((els) => els.map((el) => el.getAttribute("data-cache-state")));
+    if (states.join() !== caches.map((s) => s.state).join()) throw new Error(`the cache libraries read ${states}; the engine says ${caches.map((s) => s.state)}`);
+    // Sync cache: this profile looks nowhere for Unity's cache, and the engine says so.
+    expected.push("/v1/unity-cache/sync");
+    await box.getByRole("button", { name: "↻ Sync cache" }).click();
+    const refused = page.locator("[data-toasts] .msg", { hasText: /cache/ });
+    await refused.first().waitFor({ timeout: 4000 });
+    const said = (await refused.first().textContent()).trim();
+    let check = "";
+    if (caches.length) {
+      await box.getByRole("button", { name: "Check again" }).focus();
+      await page.keyboard.press("Enter");
+      await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Checked where each cache library is" }).waitFor({ timeout: 4000 });
+      check = ` · Check again (Enter) → ${caches.map((s) => `${s.name} ${s.state}`).join(", ")}`;
+    }
+    return `${candidates.length} candidate(s) · Sync cache → "${said.slice(0, 70)}"${check}`;
+  });
+  // ---- Traits (plan P7 Screens B, item 3; UI-SPEC §9) ----
+
+  const traitCard = (name) => page.locator(`[data-screen="traits"] article[aria-label="${name}"]`);
+
+  await behaviour("traits: add a trait by keyboard (its name normalised), a taken name refused where it was typed; teach toggles and is stored; ⌕ find tagged searches the Library; Stats' Trait library insight lands here", async () => {
+    await goTo("Traits");
+    const field = page.locator(q("traits.name"));
+    await field.fill("Gate Trait");
+    await afterFeed(() => field.press("Enter"));
+    await traitCard("gate-trait").waitFor({ timeout: 4000 });
+    const made = (await api("GET", "/v1/traits")).traits.find((t) => t.name === "gate-trait");
+    if (!made || made.scope !== "any") throw new Error(`the engine stored ${JSON.stringify(made)}`);
+    if ((await field.inputValue()) !== "") throw new Error("the field kept the name after the trait was made");
+    // A taken name: the engine's refusal, under the field, not also a toast.
+    expected.push("/v1/traits");
+    await field.fill("gate-trait");
+    await field.press("Enter");
+    const refused = page.locator("#trait-create-error");
+    await refused.waitFor({ timeout: 4000 });
+    const why = (await refused.textContent()).trim();
+    if (await page.locator("[data-toasts]").getByRole("alert").count()) throw new Error("the refused name is also a toast");
+    // Teach, by keyboard; stored.
+    await traitCard("gate-trait").getByRole("button", { name: "Teach the identifier gate-trait" }).focus();
+    await afterFeed(() => page.keyboard.press("Enter"));
+    await traitCard("gate-trait").getByText("✦ teaching identifier").waitFor({ timeout: 4000 });
+    if (!(await api("GET", "/v1/traits")).traits.find((t) => t.name === "gate-trait").teach) throw new Error("teaching was not stored");
+    // ⌕ find tagged: the Library, searched to the trait.
+    await traitCard("hero-prop").getByRole("button", { name: "Find assets tagged hero-prop" }).click();
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const searched = await page.locator(`${q("topbar.search")} input`).inputValue();
+    if (searched !== "hero-prop") throw new Error(`the Library is searched for "${searched}"`);
+    // Stats' insight about teaching traits opens this screen.
+    await goTo("Stats");
+    await page.locator('[data-screen="stats"]').getByRole("button", { name: "Trait library →" }).click();
+    await page.locator('[data-screen="traits"]').waitFor({ timeout: 4000 });
+    return `added "Gate Trait" as gate-trait · "${why.slice(0, 50)}" · taught (Enter), stored · find → "${searched}" · Stats insight → Traits`;
+  });
+
+  await behaviour("traits: ✎ style stores a colour and a glyph; ✕ asks, Escape keeps the trait, confirmed demotes it; a tag in use is promoted with one press", async () => {
+    await api("POST", "/v1/traits", { value: "gate-style" });
+    await goTo("Traits");
+    const card = traitCard("gate-style");
+    await card.waitFor({ timeout: 4000 });
+    await card.getByRole("button", { name: "Style of gate-style" }).click();
+    await afterFeed(() => card.getByRole("button", { name: "Colour green" }).click());
+    await afterFeed(() => card.getByRole("button", { name: "Icon ⚑" }).click());
+    const styled = (await api("GET", "/v1/traits")).traits.find((t) => t.name === "gate-style");
+    if (styled.color !== "#5bd897" || styled.icon !== "⚑") throw new Error(`the engine stored ${styled.color} ${styled.icon}`);
+    const remove = card.getByRole("button", { name: "Remove the trait gate-style" });
+    await remove.click();
+    const dialog = page.getByRole("dialog", { name: "Remove this trait?" });
+    await dialog.waitFor({ timeout: 4000 });
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await remove.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ✕");
+    await remove.click();
+    await afterFeed(() => dialog.getByRole("button", { name: "Remove trait" }).click());
+    await until("the card is gone", () => !document.querySelector('[data-screen="traits"] article[aria-label="gate-style"]'));
+    if ((await api("GET", "/v1/traits")).traits.some((t) => t.name === "gate-style")) throw new Error("the trait is still listed");
+    // Promote: the first offer becomes a trait.
+    const offer = page.locator(q("traits.promote.tag"));
+    const label = (await offer.textContent()).trim();
+    const name = /^\+ (.+) · \d+$/.exec(label)?.[1];
+    await afterFeed(() => offer.click());
+    await traitCard(name).waitFor({ timeout: 4000 });
+    if (!(await api("GET", "/v1/traits")).traits.some((t) => t.name === name)) throw new Error(`${name} was not promoted`);
+    return `gate-style: green ⚑ stored · ✕ asked, Esc kept, confirmed demoted · promoted "${label}"`;
+  });
+
+  await behaviour("mapping: a new library, a category and an exact-tag rule — the raw tag then reads mapped; Apply is answered", async () => {
+    await goTo("Traits");
+    await page.locator("[data-traits-tabs]").getByRole("radio", { name: /Mapping/ }).or(page.locator("[data-traits-tabs]").getByRole("button", { name: /Mapping/ })).first().click();
+    const tab = page.locator("[data-mapping]");
+    await tab.waitFor({ timeout: 4000 });
+    await tab.getByRole("textbox", { name: "New mapping library" }).fill("Gate mapping");
+    // The mapping library's writes are read back by the window itself; the feed need not move.
+    await tab.getByRole("button", { name: "+ New taxonomy" }).click();
+    await tab.getByRole("textbox", { name: "New category" }).waitFor({ timeout: 4000 });
+    await tab.getByRole("textbox", { name: "New category" }).fill("Gate Nature");
+    await tab.getByRole("button", { name: "+ Top level" }).click();
+    const cat = tab.locator('[data-category="Gate Nature"]');
+    await cat.waitFor({ timeout: 4000 });
+    await cat.getByRole("button", { name: "Gate Nature", exact: true }).click();
+    const tag = await tab.locator("[data-raw-tag]").first().getAttribute("data-raw-tag");
+    await tab.getByRole("textbox", { name: "Pattern" }).fill(tag);
+    await tab.getByRole("button", { name: "+ Add rule" }).click();
+    await until(`${tag} reads mapped`, (t) => document.querySelector(`[data-raw-tag="${t}"]`)?.textContent?.includes("→ Gate Nature"), tag);
+    const wire = (await api("GET", "/v1/taxonomies")).taxonomies.find((t) => t.name === "Gate mapping");
+    const detail = await api("GET", `/v1/taxonomies/${wire.id}`);
+    // An exact-tag rule names the tag as the engine stores it: `<namespace>:<value>`.
+    if (detail.rules.length !== 1 || !detail.rules[0].pattern.endsWith(`:${tag}`) ||detail.rules[0].category_path !== "Gate Nature") throw new Error(`the engine stored ${JSON.stringify(detail.rules)}`);
+    await tab.getByRole("button", { name: "Apply Gate mapping" }).click();
+    const applied = page.locator("[data-toasts]").getByRole("status").filter({ hasText: 'Applied "Gate mapping"' }).first();
+    await applied.waitFor({ timeout: 4000 });
+    // The counts are apply_mapping's typed answer: one rule ran and assigned the assets carrying the tag.
+    const tagged = (await api("GET", `/v1/library/assets?tags=${encodeURIComponent(tag)}&limit=500`)).total;
+    const appliedText = (await applied.textContent()).trim();
+    if (!appliedText.includes(`(1 rule) — assigned ${tagged} ${tagged === 1 ? "asset" : "assets"}`)) throw new Error(`Apply says "${appliedText}"; ${tagged} asset(s) carry "${tag}"`);
+    return `Gate mapping (active: ${wire.is_active}) · Gate Nature · exact_tag "${tag}" → mapped · "${appliedText}"`;
+  });
+  // ---- Settings (plan P7 Screens B, item 4; UI-SPEC §11) ----
+
+  const sourceRow = (name) => page.locator('[data-settings="sources"] .setting').filter({ has: page.locator(`#source-${name}`) });
+
+  await behaviour("settings: the sources are list_sources'; pausing watching is stored and undone; an exclusion is added and removed; Add source asks the desktop for a folder and is refused", async () => {
+    await goTo("Settings");
+    const wire = (await api("GET", "/v1/sources")).sources;
+    await page.locator(q("settings.source")).waitFor({ timeout: 4000 });
+    const drawn = await page.locator('[data-settings="sources"] .setting .title').allTextContents();
+    if (drawn.join() !== wire.map((s) => s.name).join()) throw new Error(`the rows are ${drawn}; list_sources answers ${wire.map((s) => s.name)}`);
+    const first = wire[0];
+    const row = sourceRow(first.id);
+    await afterFeed(() => row.getByRole("switch").click());
+    let stored = (await api("GET", "/v1/sources")).sources.find((s) => s.id === first.id);
+    if (stored.watch_enabled || stored.state !== "paused") throw new Error(`pausing stored ${stored.watch_enabled} / ${stored.state}`);
+    await afterFeed(() => row.getByRole("switch").click());
+    stored = (await api("GET", "/v1/sources")).sources.find((s) => s.id === first.id);
+    if (!stored.watch_enabled) throw new Error("watching was not resumed");
+    // Exclusions: open, add a folder, see it, remove it.
+    await row.getByRole("button", { name: `Exclusions of ${first.name}` }).click();
+    await row.getByText("Nothing is excluded").waitFor({ timeout: 4000 });
+    await row.getByRole("textbox", { name: "A folder or file to exclude" }).fill("gate-skip");
+    await row.getByRole("button", { name: "⊘ folder" }).click();
+    await row.getByRole("button", { name: "Stop excluding gate-skip" }).waitFor({ timeout: 4000 });
+    const listed = (await api("GET", `/v1/sources/${first.id}/excludes`)).excludes;
+    if (listed.map((e) => `${e.kind}:${e.value}`).join() !== "folder:gate-skip") throw new Error(`the engine lists ${JSON.stringify(listed)}`);
+    // The chip counts it, as list_sources' `excludes` does.
+    const counted = (await api("GET", "/v1/sources")).sources.find((s) => s.id === first.id).excludes;
+    if (counted !== 1) throw new Error(`list_sources counts ${counted} exclusion(s) for ${first.name}`);
+    await row.getByRole("button", { name: `Exclusions of ${first.name}` }).getByText("1 excluded").waitFor({ timeout: 4000 });
+    await row.getByRole("button", { name: "Stop excluding gate-skip" }).click();
+    await row.getByText("Nothing is excluded").waitFor({ timeout: 4000 });
+    await row.getByRole("button", { name: `Exclusions of ${first.name}` }).getByText("exclusions").waitFor({ timeout: 4000 });
+    // + Add source: the folder dialog, refused here.
+    expected.push("/v1/system/pick-folder");
+    const asked = fenced.length;
+    await page.locator(q("settings.add")).click();
+    await page.locator("[data-toasts]").getByRole("alert").first().waitFor({ timeout: 4000 });
+    if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-folder 503") throw new Error("Add source did not ask the desktop, or was answered");
+    return `${wire.length} sources · ${first.name} paused and resumed · gate-skip excluded and restored · Add source → pick-folder 503`;
+  });
+
+  await behaviour("settings: a model download on this profile is refused before anything is fetched, and said; Confirm before Remove is stored and the Library follows it; Test with nothing configured says so; storage and history are the engine's", async () => {
+    const status = await api("GET", "/v1/models");
+    // Never start a download that could reach the network: only a profile with no models folder is pressed.
+    if (status.models_dir !== null && status.models_dir !== undefined) throw new Error(`this profile has a models folder (${status.models_dir}) — a download could be real; not pressed`);
+    await goTo("Settings");
+    const model = status.models.find((m) => !m.installed);
+    let refusal = "every model installed — nothing to press";
+    if (model) {
+      expected.push("/v1/models/download");
+      const before = (await api("GET", "/v1/jobs")).recent.length;
+      await page.getByRole("button", { name: `Download ${model.label}` }).click();
+      const toast = page.locator("[data-toasts]").getByRole("alert").filter({ hasText: /models folder/ });
+      await toast.waitFor({ timeout: 4000 });
+      refusal = (await toast.textContent()).trim();
+      const jobs = await api("GET", "/v1/jobs");
+      if (jobs.active.some((j) => j.kind === "download") || jobs.recent.length !== before) throw new Error("a download job was started");
+    }
+    // Confirm before Remove: off — the Library removes without asking; on again — it asks.
+    const confirm = page.getByRole("switch", { name: "Confirm before Remove" });
+    const was = (await api("GET", "/v1/settings")).confirm_before_trash;
+    if (!was) throw new Error("the fixture does not confirm before Remove");
+    await confirm.click();
+    await until("the switch reads off", () => document.querySelector('[aria-labelledby="set-confirm"]')?.getAttribute("aria-checked") === "false");
+    if ((await api("GET", "/v1/settings")).confirm_before_trash !== false) throw new Error("Confirm before Remove was not stored");
+    await goTo("Library");
+    await card("Cart_Wooden").locator(".open").click();
+    await afterFeed(() => page.keyboard.press("Delete"));
+    if (await page.getByRole("dialog", { name: "Remove from the library?" }).count()) throw new Error("the Library asked though Settings says not to");
+    await goTo("Settings");
+    await page.getByRole("switch", { name: "Confirm before Remove" }).click();
+    await until("the switch reads on", () => document.querySelector('[aria-labelledby="set-confirm"]')?.getAttribute("aria-checked") === "true");
+    // Test: only with no endpoint configured — then no request is made, and the window says why.
+    // so it is pressed only where nothing is configured. Otherwise the window must say, before the
+    // press, that the endpoint is remote and that Test sends a request — and it is not pressed.
+    const settings = await api("GET", "/v1/settings");
+    let test;
+    if (settings.api_base_url) {
+      const where = (await page.locator("[data-endpoint-where]").textContent()).trim();
+      const button = (await page.locator('[data-settings="cloud"]').getByRole("button", { name: /^Test/ }).textContent()).trim();
+      if (!/remote/.test(where) || !/sends a request/.test(button)) throw new Error(`a remote endpoint is configured, and the window says "${where}" / "${button}"`);
+      test = `NOT PRESSED — the fixture names ${settings.api_base_url}; the window says "${where}" and "${button}"`;
+    } else {
+      await page.locator('[data-settings="cloud"]').getByRole("button", { name: /^Test/ }).click();
+      const said = page.locator('[data-tagger="error"]');
+      await said.waitFor({ timeout: 4000 });
+      test = `with nothing configured: "${(await said.textContent()).trim().slice(0, 50)}"`;
+    }
+    // Storage and history, as the engine answers them.
+    const storage = await api("GET", "/v1/storage");
+    const files = (await page.locator('[data-settings="storage"]').textContent()).includes(`${storage.preview_cache_files} file`);
+    if (!files) throw new Error("the preview cache's file count is not the engine's");
+    const history = (await api("GET", "/v1/history/imports")).batches.length + (await api("GET", "/v1/history/exports")).batches.length;
+    const rows = await page.locator('[data-settings="history"] .setting').count();
+    if (rows !== history) throw new Error(`history draws ${rows} runs; the engine lists ${history}`);
+    return `download refused: "${refusal.slice(0, 60)}" · confirm off → removed without asking, on again · Test ${test} · storage, ${history} run(s)`;
+  });
+  // ---- Settings → MCP (UI-SPEC §11.5; plan 2026-11-22-v2-p8-mcp-settings) ----
+
+  await behaviour("settings: Enable MCP server runs the real lodestash-mcp on loopback — the token Show reveals lets a client list the tools and no other token does; ↻ Regenerate asks first and locks the old token out; off releases the port", async () => {
+    const port = await freePort();
+    await goTo("Settings");
+    const mcp = page.locator('[data-settings="mcp"]');
+    await mcp.getByLabel("Port (1024–65535)").fill(String(port));
+    await mcp.getByRole("button", { name: "Save port" }).click();
+    await until(`the card says port ${port}`, (p) => document.querySelector('[data-settings="mcp"]')?.textContent?.includes(`on port ${p}`), port);
+    await mcp.getByRole("switch", { name: "Enable MCP server" }).click();
+    await page.locator('[data-mcp-state="listening"]').waitFor({ timeout: 10_000 });
+    const shown = async () => {
+      await mcp.getByRole("button", { name: "Show" }).click();
+      await until("the token is shown", (s) => document.querySelector(s)?.textContent?.startsWith("lode-mcp-"), q("settings.mcp.token.value"));
+      const token = (await page.locator(q("settings.mcp.token.value")).textContent()).trim();
+      await mcp.getByRole("button", { name: "Hide" }).click();
+      return token;
+    };
+    const token = await shown();
+    const endpoint = `http://127.0.0.1:${port}/mcp`;
+    const tools = await mcpList(endpoint, token);
+    if (tools.status !== 200 || !tools.names.includes("search_assets")) throw new Error(`tools/list with the token answered ${tools.status}: ${tools.names.join(", ")}`);
+    if ((await mcpList(endpoint, "not-the-token-0123456789abcdefghijkl")).status !== 401) throw new Error("another token was let in");
+    // ALLOWED ACTIONS (plan 2026-11-22-v2-p8-mcp-allowed): the person switches get_server_info
+    // off in the card; the real server refuses it (still listed) while the rest answer; on again.
+    const info = () => mcpCall(endpoint, token, "get_server_info");
+    const answered = (r) => r.status === 200 && r.result && r.result.isError !== true;
+    if (!answered(await info())) throw new Error("get_server_info was refused while switched on");
+    const toolSwitch = mcp.locator('[data-mcp-tool="get_server_info"]');
+    const flip = async (want) => {
+      await toolSwitch.click();
+      const by = Date.now() + 5000;
+      while ((await api("GET", "/v1/settings/mcp/tools")).tools.find((t) => t.name === "get_server_info").enabled !== want) {
+        if (Date.now() > by) throw new Error(`the get_server_info switch never saved ${want}`);
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await until(`the switch shows ${want}`, ([s, w]) => document.querySelector(s)?.getAttribute("aria-checked") === String(w), ['[data-mcp-tool="get_server_info"]', want]);
+    };
+    await flip(false);
+    if (!(await api("GET", "/v1/settings")).mcp_disabled_tools.includes("get_server_info")) throw new Error("the switch is not in the saved settings");
+    const off = await info();
+    if (off.status !== 200 || off.result?.isError !== true || !JSON.stringify(off.result).includes("tool_disabled")) throw new Error(`a switched-off tool answered: ${JSON.stringify(off)}`);
+    if (!(await mcpList(endpoint, token)).names.includes("get_server_info")) throw new Error("a switched-off tool left tools/list (the docs keep it listed)");
+    if (!answered(await mcpCall(endpoint, token, "list_tags"))) throw new Error("a neighbour of the switched-off tool was refused");
+    await flip(true);
+    if (!answered(await info())) throw new Error("get_server_info stayed refused after it was switched on");
+    // ↻ Regenerate asks first; yes restarts the server on a new token, and the old one is refused.
+    await mcp.getByRole("button", { name: "↻ Regenerate" }).click();
+    const ask = page.getByRole("dialog", { name: "Regenerate the MCP access token?" });
+    await ask.waitFor({ timeout: 4000 });
+    await ask.getByRole("button", { name: "Regenerate", exact: true }).click();
+    await page.locator('[data-mcp-state="listening"]').waitFor({ timeout: 10_000 });
+    const fresh = await shown();
+    if (fresh === token) throw new Error("Regenerate kept the token");
+    const deadline = Date.now() + 10_000;
+    while ((await mcpList(endpoint, fresh)).status !== 200) {
+      if (Date.now() > deadline) throw new Error("the restarted server never let the new token in");
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if ((await mcpList(endpoint, token)).status !== 401) throw new Error("the old token still works");
+    // The token is never in the settings, the status, or the page once hidden.
+    const leaked = [JSON.stringify(await api("GET", "/v1/settings")), JSON.stringify(await api("GET", "/v1/settings/mcp")), await page.content()].some((t) => t.includes(fresh));
+    if (leaked) throw new Error("the token is in a read or on the page after Hide");
+    await mcp.getByRole("switch", { name: "Enable MCP server" }).click();
+    await page.locator('[data-mcp-state="off"]').waitFor({ timeout: 10_000 });
+    const released = Date.now() + 5000;
+    while (!(await portFree(port))) {
+      if (Date.now() > released) throw new Error(`port ${port} is still held after the switch went off`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return `listening on ${endpoint}: ${tools.names.length} tools with the token, 401 without · get_server_info switched off in the card: tool_disabled, still listed, list_tags answers; on again: answers · regenerated: old token 401, new 200 · off: port ${port} free`;
+  });
+
+  // ---- Import into the project (UI-SPEC §16.2; typed answers, P8 Task 8a) ----
+
+  await behaviour("import: an asset already in the project is answered as such, nothing started; another starts an import the tray follows", async () => {
+    const importInto = async (name) => {
+      await card(name).locator(".open").click({ button: "right" });
+      await page.getByRole("menuitem", { name: /^Import into MyRPG/ }).click();
+    };
+    const before = (await api("GET", "/v1/jobs")).active.length;
+    await importInto("Beaver_LowPoly"); // the fixture's import record: Beaver_LowPoly is in MyRPG
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Already in MyRPG" }).waitFor({ timeout: 4000 });
+    if ((await api("GET", "/v1/jobs")).active.length !== before) throw new Error("an import was started for an asset already in the project");
+    await importInto("Fern_Cluster_01");
+    await page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Importing Fern_Cluster_01 → MyRPG" }).waitFor({ timeout: 4000 });
+    const tray = page.locator("[data-jobs]");
+    await tray.waitFor({ timeout: 4000 });
+    const jobs = await api("GET", "/v1/jobs");
+    const job = [...jobs.active, ...jobs.recent].find((j) => j.kind === "import");
+    if (!job) throw new Error("no import job is listed");
+    const said = (await tray.locator(`[data-job]`).first().textContent()).replace(/\s+/g, " ").trim();
+    // No editor is attached to drain the queue: a job still waiting is stopped, so nothing lingers.
+    if (job.cancellable && !["done", "error", "cancelled"].includes(job.state)) await api("POST", `/v1/jobs/${job.job_id}/cancel`);
+    return `Beaver_LowPoly: already in MyRPG, nothing started · Fern_Cluster_01: ${job.state} — tray "${said.slice(0, 70)}"`;
+  });
+  // ---- Packages (plan P7 Screens B, item 1; UI-SPEC §4, §15) ----
+
+  const packLine = (name) => page.locator('[data-screen="packages"] li[data-pack]').filter({ has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });
+
+  await behaviour("packages: grouped by publisher with the engine's counts; ◉ Stats shows the pack's figures and folders, Escape returns focus; Browse — by keyboard — opens the Library on that pack", async () => {
+    await goTo("Packages");
+    const wire = (await api("GET", "/v1/packages/overview")).packages;
+    await page.locator(q("packages.pack")).waitFor({ timeout: 4000 });
+    const groups = await page.locator('[data-screen="packages"] section[aria-label]').evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")));
+    const publishers = [...new Set(wire.map((p) => p.publisher))];
+    if (groups.join() !== publishers.join()) throw new Error(`the cards are ${groups}; the engine's publishers are ${publishers}`);
+    for (const p of wire) {
+      const figures = await packLine(p.name).locator(".figure").allTextContents();
+      if (figures[0] !== String(p.count)) throw new Error(`${p.name} reads ${figures[0]} assets; the engine counts ${p.count}`);
+      if (!/\d/.test(figures[1] ?? "")) throw new Error(`${p.name} draws no size`);
+      const unid = await packLine(p.name).getByText(/\d+ unid$/).count();
+      if ((p.unidentified > 0) !== (unid === 1)) throw new Error(`${p.name}: ${p.unidentified} unidentified, pill drawn ${unid}`);
+    }
+    // ◉ Stats: the pack's tiles and its folders, as package_tree answers them.
+    const first = wire[0];
+    const opener = packLine(first.name).getByRole("button", { name: `Stats of ${first.name}` });
+    await opener.click();
+    const modal = page.locator(`[data-pack-stats="${first.id}"]`);
+    await modal.waitFor({ timeout: 4000 });
+    if (!new RegExp(`${first.count}\\s*assets`).test(await modal.textContent())) throw new Error("the modal's tiles do not count the pack's assets");
+    const tree = (await api("GET", `/v1/packages/${first.id}/tree`)).folders.filter((f) => f.depth === 1).map((f) => f.name);
+    if (tree.length) {
+      await modal.locator("[data-pack-tree]").waitFor({ timeout: 4000 });
+      const drawn = await modal.locator("[data-folder]").evaluateAll((els) => els.map((el) => el.getAttribute("data-folder")).filter((p) => !p.includes("/")));
+      if (drawn.join() !== tree.join()) throw new Error(`the tree draws ${drawn}; package_tree answers ${tree}`);
+    } else await modal.getByText("No folders").waitFor({ timeout: 4000 });
+    // §15's extras are package_details': the tags (tag · count, in its order), the three heaviest, the meta line.
+    const details = await api("GET", `/v1/packages/${first.id}/details`);
+    if (details.tags.length) {
+      await modal.locator("[data-pack-tags]").waitFor({ timeout: 4000 });
+      const chips = (await modal.locator("[data-pack-tag]").allTextContents()).map((t) => t.trim());
+      const want = details.tags.map((t) => `${t.tag} · ${t.count}`);
+      if (chips.join() !== want.join()) throw new Error(`TAGS IN THIS PACK draws ${chips}; package_details answers ${want}`);
+    } else await modal.getByText("no tags yet").waitFor({ timeout: 4000 });
+    await modal.locator("[data-pack-heaviest]").waitFor({ timeout: 4000 });
+    const heavy = await modal.locator("[data-pack-heaviest] .title").allTextContents();
+    if (heavy.join() !== details.heaviest.map((a) => a.name).join()) throw new Error(`HEAVIEST IN PACK draws ${heavy}; package_details answers ${details.heaviest.map((a) => a.name)}`);
+    const metaText = await modal.locator(".desc").first().textContent();
+    const exported = details.active_project ? `${details.imported_to_active} exported to ${details.active_project}` : `${details.imported_anywhere} exported`;
+    if (!metaText.includes(exported) || (first.license && !metaText.includes(first.license))) throw new Error(`the meta line reads "${metaText}"; want the licence (${first.license}) and "${exported}"`);
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached", timeout: 4000 });
+    if (!(await opener.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ◉ Stats");
+    // Browse →, by keyboard: the Library on that pack.
+    await packLine(first.name).getByRole("button", { name: `Browse ${first.name}` }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    const want = `${first.count} ${first.count === 1 ? "asset" : "assets"} · ${first.name}`;
+    await until(`the Library lists ${want}`, ([w, s]) => document.querySelector(s)?.textContent === w, [want, q("library.toolbar.count")]);
+    return `${groups.length} publisher(s), ${wire.length} packs counted · ${first.name}: tiles, ${tree.length} top folder(s), ${details.tags.length} tag(s), heaviest ${heavy.length}, "${metaText.trim()}", Esc → ◉ Stats · Browse (Enter) → "${want}"`;
+  });
+
+  await behaviour("packages: Add to Library and Keep cached are written and read back; Retarget… asks the desktop for the archive and is refused, saying so", async () => {
+    await goTo("Packages");
+    const first = (await api("GET", "/v1/packages/overview")).packages[0];
+    await packLine(first.name).getByRole("button", { name: `Stats of ${first.name}` }).click();
+    const modal = page.locator(`[data-pack-stats="${first.id}"]`);
+    await modal.waitFor({ timeout: 4000 });
+    for (const [title, field] of [["Add to Library", "pinned"], ["Keep cached", "keep_cached"]]) {
+      const toggle = modal.getByRole("switch", { name: title });
+      await afterFeed(() => toggle.click());
+      await modal.locator(`[aria-labelledby="${field === "pinned" ? "pack-pin" : "pack-keep"}-${first.id}"][aria-checked="true"]`).waitFor({ timeout: 4000 });
+      const stored = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.id === first.id)[field];
+      if (stored !== true) throw new Error(`${title}: the engine stored ${stored}`);
+      await afterFeed(() => toggle.click());
+      if ((await api("GET", "/v1/packages/overview")).packages.find((p) => p.id === first.id)[field] !== false) throw new Error(`${title} did not come off`);
+    }
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached", timeout: 4000 });
+    // Retarget… is offered where the archive is gone (every pack of the fixture: no archive is written).
+    const missing = (await api("GET", "/v1/packages/overview")).packages.find((p) => !p.archive_present);
+    if (!missing) return "pinned and kept, both read back; no pack has a missing archive, so Retarget… is not offered";
+    expected.push("/v1/system/pick-file"); // 503: a window-less app under an override has no desktop
+    const asked = fenced.length;
+    await packLine(missing.name).getByRole("button", { name: `Retarget ${missing.name}` }).click();
+    const toast = page.locator("[data-toasts]").getByRole("alert");
+    await toast.waitFor({ timeout: 4000 });
+    const made = fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join();
+    if (made !== "/v1/system/pick-file 503") throw new Error(`Retarget asked the desktop for: ${made}`);
+    if (await page.getByRole("dialog", { name: "Point the pack at this archive?" }).count()) throw new Error("the retarget question opened without an archive chosen");
+    return `pinned and kept, both read back · Retarget… → pick-file 503 → "${(await toast.first().textContent()).trim().slice(0, 70)}"`;
+  });
+
+  // ---- The sealed pack's first extraction (plan P7 Screens E, item 2; UI-SPEC §0.2) ----
+  //
+  // LAST among the behaviours (with the one after it, which needs its extraction), on purpose: the
+  // extraction is real and mints the fixture's 20th asset, and every state and check above measures
+  // the prototype's 19. A check added after these sees 20.
+
+  const MARK = { model_3d: "Model", texture: "Texture", audio: "Sound", image: "Image", sprite: "Sprite", material: "Material", font: "Font" };
+
+  await behaviour("unity: Stone Cliffs, never extracted — the rail counts package_entries' folders, each entry carries its type's mark; a picture (with its archived .meta's colour space) and a model are drawn from the archive before extraction, a script says why it has none; Extract this file is a real first extraction: the entry reads extracted and the library counts a 20th asset", async () => {
+    const sealed = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.name === "Stone Cliffs");
+    if (!sealed) throw new Error("the fixture has no Stone Cliffs pack");
+    if (sealed.count !== 0 || sealed.extracted) throw new Error(`Stone Cliffs is not sealed: ${sealed.count} asset(s), extracted ${sealed.extracted}`);
+    const assets = async () => (await api("GET", "/v1/library/assets?limit=500")).assets.length;
+    if ((await assets()) !== 19) throw new Error(`the library holds ${await assets()} assets before the extraction, not the 19`);
+    await addToLibrary("Stone Cliffs");
+    await goTo("Unity Assets", "unity");
+    await unityCard("Stone Cliffs").getByRole("button", { name: "Open Stone Cliffs" }).click();
+    const browser = page.locator(`[data-pack-browser="${sealed.id}"]`);
+    await browser.locator("[data-entry]").first().waitFor({ timeout: 4000 });
+    const wire = await api("GET", `/v1/packages/${sealed.id}/entries`);
+    if (wire.entries.some((e) => e.extracted)) throw new Error("an entry of the sealed pack is extracted already");
+    // The rail: All entries, then every folder package_entries counts, as it counts them.
+    await browser.locator('[data-entry-tree] [data-folder=""]').waitFor({ timeout: 4000 });
+    const rail = await browser.locator("[data-entry-tree] [data-folder]").evaluateAll((els) => els.map((el) => `${el.getAttribute("data-folder")}=${el.querySelector(".count")?.textContent}`));
+    const wantRail = [`=${wire.total}`, ...(wire.folders ?? []).map((f) => `${f.path}=${f.recursive}`)];
+    if (rail.join() !== wantRail.join()) throw new Error(`the rail reads ${rail}; package_entries answers ${wantRail}`);
+    // Each entry's mark is its media_type's; none where the engine says null.
+    for (const e of wire.entries) {
+      const drawn = (await browser.locator(`[data-entry="${e.guid}"] [role="img"]`).count()) ? await browser.locator(`[data-entry="${e.guid}"] [role="img"]`).getAttribute("aria-label") : null;
+      const want = e.media_type ? MARK[e.media_type] : null;
+      if (drawn !== want) throw new Error(`${e.pathname} is marked ${drawn}; its media_type is ${e.media_type}`);
+    }
+    const base = (e) => e.pathname.split("/").pop();
+    const picture = wire.entries.find((e) => e.media_type === "image" || e.media_type === "texture");
+    const model = wire.entries.find((e) => e.media_type === "model_3d");
+    if (!picture || !model) throw new Error("Stone Cliffs has no picture or no model entry to preview");
+    // The picture, drawn from the archive (package_entry_preview) before anything is extracted.
+    await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
+    const shown = `[data-entry-preview="${picture.guid}"] img`;
+    await until(`${base(picture)} is drawn from the archive`, (s) => {
+      const img = document.querySelector(s);
+      return !!img && img.complete && img.naturalWidth > 0;
+    }, shown);
+    const size = await page.locator(shown).evaluate((img) => `${img.naturalWidth}×${img.naturalHeight}`);
+    // Its import colour space, off its asset.meta in the archive (PackEntry.color_space), in its line.
+    if (picture.color_space !== "srgb") throw new Error(`package_entries says ${base(picture)}'s colour space is ${picture.color_space}, not srgb`);
+    await browser.locator(`[data-entry-preview="${picture.guid}"]`).getByText(" · sRGB · in the archive only").waitFor({ timeout: 4000 });
+    // A model: drawn from the archive too (package_entry_preview renders it), before extraction.
+    await browser.locator(`[data-entry="${model.guid}"]`).getByRole("button", { name: base(model), exact: true }).click();
+    const modelShown = `[data-entry-preview="${model.guid}"] img`;
+    await until(`${base(model)} is drawn from the archive`, (s) => {
+      const img = document.querySelector(s);
+      return !!img && img.complete && img.naturalWidth > 0;
+    }, modelShown);
+    const modelSize = await page.locator(modelShown).evaluate((img) => `${img.naturalWidth}×${img.naturalHeight}`);
+    // A script: no picture, and why.
+    const script = wire.entries.find((e) => e.pathname?.endsWith(".cs"));
+    if (!script) throw new Error("Stone Cliffs has no script entry");
+    await browser.locator(`[data-entry="${script.guid}"]`).getByRole("button", { name: base(script), exact: true }).click();
+    await browser.locator(`[data-entry-preview="${script.guid}"]`).getByText("a script or shader is code").waitFor({ timeout: 4000 });
+    if (await browser.locator(`[data-entry="${model.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("drawing the model extracted it");
+    // Extract this file, on the picture: a job; the entry then reads extracted and is an asset.
+    await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
+    await browser.locator(`[data-entry-preview="${picture.guid}"]`).getByRole("button", { name: "▶ Extract this file" }).click();
+    await page.locator("[data-toasts]").getByText("Extracting 1 file from Stone Cliffs").first().waitFor({ timeout: 4000 });
+    await browser.locator(`[data-entry="${picture.guid}"]`).getByText("extracted", { exact: true }).waitFor({ timeout: 8000 }); // the job, then the writer's materialisation
+    const after = (await api("GET", `/v1/packages/${sealed.id}/entries`)).entries.find((e) => e.guid === picture.guid);
+    if (!after.extracted || after.asset_id == null) throw new Error(`after the extraction package_entries says ${JSON.stringify(after)}`);
+    if ((await assets()) !== 20) throw new Error(`the library holds ${await assets()} assets after the first extraction, not 20`);
+    return `rail ${rail.length} rows as counted · ${wire.entries.length} entries marked · ${base(picture)} drawn ${size} before extraction · sRGB said · ${base(model)} drawn ${modelSize} before extraction · ${base(script)}: no picture, the reason said · extracted → asset ${after.asset_id}, 20 in the library`;
+  });
+
+  await behaviour("unity: Stone Cliffs' preview pane — a sound is drawn as its waveform from the archive before extraction; ⇢ Add to project counts what the extracted picture needs, and adds it to the active project as a job whose typed result is said", async () => {
+    const sealed = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.name === "Stone Cliffs");
+    const project = (await api("GET", "/v1/projects")).projects.find((p) => p.is_active);
+    if (!project) throw new Error("the fixture has no active project");
+    await addToLibrary("Stone Cliffs"); // each behaviour starts on a new profile's pins
+    await goTo("Unity Assets", "unity");
+    await unityCard("Stone Cliffs").getByRole("button", { name: "Open Stone Cliffs" }).click();
+    const browser = page.locator(`[data-pack-browser="${sealed.id}"]`);
+    await browser.locator("[data-entry]").first().waitFor({ timeout: 4000 });
+    const wire = await api("GET", `/v1/packages/${sealed.id}/entries`);
+    const base = (e) => e.pathname.split("/").pop();
+    const sound = wire.entries.find((e) => e.media_type === "audio" && !e.extracted);
+    const picture = wire.entries.find((e) => (e.media_type === "image" || e.media_type === "texture") && e.extracted);
+    if (!sound || !picture) throw new Error("Stone Cliffs has no unextracted sound or no extracted picture (the check before extracts it)");
+    // The sound: package_entry_waveform's 24 bars, drawn before extraction, its length in the line.
+    await browser.locator(`[data-entry="${sound.guid}"]`).getByRole("button", { name: base(sound), exact: true }).click();
+    const wave = await api("GET", `/v1/packages/${sealed.id}/entries/${sound.guid}/waveform?bars=24`);
+    await browser.locator(`[data-entry-preview="${sound.guid}"] [data-entry-wave="${wave.peaks.length}"]`).waitFor({ timeout: 4000 });
+    const sec = Math.max(1, Math.round(wave.duration_s));
+    const length = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    await browser.locator(`[data-entry-preview="${sound.guid}"]`).getByText(` · ${length} · in the archive only`).waitFor({ timeout: 4000 });
+    if (await browser.locator(`[data-entry="${sound.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("drawing the waveform extracted the sound");
+    // ▶ plays it out of the archive (package_entry_audio): its own bytes, typed, served with a range.
+    const audioPath = `/v1/packages/${sealed.id}/entries/${sound.guid}/audio`;
+    const heard = page.waitForResponse((r) => new URL(r.url()).pathname === audioPath, { timeout: 6000 });
+    await browser.locator(`[data-entry-play="${sound.guid}"]`).getByRole("button", { name: `Play ${base(sound)}` }).click();
+    const served = await heard;
+    const type = served.headers()["content-type"] ?? "";
+    if (![200, 206].includes(served.status()) || !type.startsWith("audio/")) throw new Error(`${audioPath} answered ${served.status()} ${type}`);
+    const ranged = await fetch(`${origin}${audioPath}`, { headers: { cookie, range: "bytes=0-11" } });
+    const head = Buffer.from(await ranged.arrayBuffer());
+    if (ranged.status !== 206 || head.length !== 12 || head.subarray(0, 4).toString() !== "RIFF") throw new Error(`a range of the sound answered ${ranged.status}, ${head.length} bytes`);
+    await browser.locator(`[data-entry-play="${sound.guid}"]`).getByRole("button", { name: `Pause ${base(sound)}` }).waitFor({ timeout: 4000 });
+    await browser.locator(`[data-entry-play="${sound.guid}"]`).getByRole("button", { name: `Pause ${base(sound)}` }).click();
+    if (await browser.locator(`[data-entry="${sound.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("playing the sound extracted it");
+    // The picture: what it needs from the archive (package_entry_dependencies), said beside ⇢ Add to project.
+    await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
+    const deps = await api("GET", `/v1/packages/${sealed.id}/entries/${picture.guid}/dependencies`);
+    const counted = browser.locator(`[data-entry-deps="${picture.guid}"] [data-entry-deps-count="${deps.entries.length}"]`);
+    await counted.waitFor({ timeout: 4000 });
+    const countLine = (await counted.textContent()).trim();
+    if (!countLine.includes(project.name)) throw new Error(`the count says "${countLine}", not the active project ${project.name}`);
+    // ⇢ Add to project, by keyboard: a job of kind add_to_project, said as it starts and once it is done.
+    const add = browser.locator(`[data-entry-preview="${picture.guid}"] [data-entry-add]`);
+    if (!(await add.isEnabled())) throw new Error("⇢ Add to project is disabled with a project active");
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-toasts]").getByText(`Adding ${base(picture)} to ${project.name}`).first().waitFor({ timeout: 4000 });
+    const done = page.locator("[data-toasts]").getByText(new RegExp(`^(Added ${base(picture)} to|Nothing new for) ${project.name}`)).first();
+    await done.waitFor({ timeout: 8000 });
+    const job = (await api("GET", "/v1/jobs")).recent.find((j) => j.kind === "add_to_project" && j.state === "done");
+    const result = job ? (await api("GET", `/v1/jobs/${job.job_id}`)).result : null;
+    const said = (await done.textContent()).trim();
+    if (!result) throw new Error(`no finished add_to_project job with a result; the toast says "${said}"`);
+    const queued = `${result.queued} ${result.queued === 1 ? "asset" : "assets"} queued`;
+    if (result.queued > 0 ? !said.includes(queued) : !said.startsWith("Nothing new")) throw new Error(`the toast says "${said}"; the job's result is ${JSON.stringify(result)}`);
+    if (result.extracted !== 0) throw new Error(`an extracted picture was extracted again: ${JSON.stringify(result)}`);
+    return `${base(sound)}: ${wave.peaks.length} bars, ${length}, ▶ ${type} (a range: 206), still in the archive only · ${base(picture)}: "${countLine.slice(0, 60)}…" · ⇢ Add (Enter) → "${said}"`;
+  });
+
+  // ---- the command palette and drag-in (UI-SPEC §0.6) ----
+
+  const palette = () => page.locator("[data-palette]");
+  const paletteField = () => palette().getByRole("combobox");
+  const paletteActive = () => palette().locator('[role="option"][aria-selected="true"] .label').textContent();
+
+  await behaviour("palette: Ctrl+K opens it from the search box with focus in its field; typed for, Enter goes to that screen; Escape closes it and gives focus back; behind a dialog it never opens", async () => {
+    const box = page.locator(`${q("topbar.search")} input`);
+    await box.focus();
+    await page.keyboard.press("Control+k");
+    await palette().waitFor({ timeout: 4000 });
+    if (!(await paletteField().evaluate((el) => el === document.activeElement))) throw new Error("the palette's field does not have focus");
+    await page.keyboard.press("Escape");
+    await palette().waitFor({ state: "detached", timeout: 4000 });
+    if (!(await box.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not give focus back to the search box");
+    await page.keyboard.press("Control+k");
+    await paletteField().fill("tras");
+    const first = (await paletteActive()).trim();
+    if (first !== "Trash") throw new Error(`"tras" put the cursor on ${first}`);
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="trash"]').waitFor({ timeout: 4000 });
+    // A modal's blocking scope stops the key: Remove's question is up, Ctrl+K opens nothing.
+    await page.locator('nav[aria-label="Main"] button', { hasText: "Library" }).click();
+    await card("Fern_Cluster_01").locator(".open").click();
+    await page.keyboard.press("Delete");
+    const ask = page.getByRole("dialog", { name: "Remove from the library?" });
+    await ask.waitFor({ timeout: 4000 });
+    await page.keyboard.press("Control+k");
+    await page.waitForTimeout(200);
+    if (await palette().count()) throw new Error("Ctrl+K opened the palette over a dialog");
+    await page.keyboard.press("Escape");
+    await ask.waitFor({ state: "detached", timeout: 4000 });
+    return 'opened from the box, closed by Escape (focus back), "tras" → Trash, stopped behind Remove\'s question';
+  });
+
+  await behaviour("palette: an asset found by the engine's name search is shown in the Library, selected; an action on it runs through the asset intents and is stored", async () => {
+    await page.keyboard.press("Control+k");
+    await paletteField().fill("cart_wood");
+    await palette().locator('[data-command^="asset:"]').first().waitFor({ timeout: 4000 });
+    const found = (await paletteActive()).trim();
+    if (found !== "Cart_Wooden") throw new Error(`the palette's first asset is ${found}`);
+    await page.keyboard.press("Enter");
+    await until("the inspector describes Cart_Wooden", (s) => document.querySelector(s)?.textContent?.includes("Cart_Wooden"), q("inspector.name"));
+    await page.keyboard.press("Control+k");
+    await paletteField().fill("add to fav");
+    await palette().locator('[data-command="action:favorite"]').waitFor({ timeout: 4000 });
+    await afterFeed(() => page.keyboard.press("Enter"));
+    const starred = (await api("GET", "/v1/library/assets?favorites=true&limit=50")).assets.map((a) => a.name);
+    if (starred.join() !== "Cart_Wooden") throw new Error(`favorites after the palette's action: ${starred}`);
+    return `"cart_wood" → Cart_Wooden selected; "add to fav" → set_favorite stored`;
+  });
+
+  if (setupError) report.notRun("drag-in: under the gate's profile the window-less app has no desktop — dropped_paths is refused, and the page never asked", setupError);
+  else
+    await report.check("drag-in: under the gate's profile the window-less app has no desktop — dropped_paths is refused, and the page never asked", async () => {
+      // The OS drag itself cannot be driven from a browser: the engine and API tests cover the
+      // drop with temp folders (`crates/lodestash-api/tests/drops.rs`). What the gate can see is
+      // that the seam stays shut here, and that no check's page asked it anything.
+      const res = await fetch(`${origin}/v1/system/drop`, { headers: { cookie } });
+      if (res.status !== 503) throw new Error(`dropped_paths answered ${res.status}`);
+      const asked = fenced.filter((r) => r.pathname.startsWith("/v1/system/drop"));
+      if (asked.length) throw new Error(`the page asked for a drop no feed announced: ${asked.map((r) => r.pathname).join()}`);
+      return "503 unavailable; no page request";
+    });
+
+  if (setupError) report.notRun("the page reached the desktop seam only where a check expected it, and the app refused every time", setupError);
+  else {
+    await report.check("the page reached the desktop seam only where a check expected it, and the app refused every time", async () => {
+      const acted = fenced.filter((r) => r.status !== 503);
+      if (acted.length) throw new Error(`the app ANSWERED a desktop request instead of refusing it — something opened on this machine: ${acted.map((r) => `${r.pathname} ${r.status}`).join(", ")}`);
+      const stray = fenced.filter((r) => !expected.includes(r.pathname));
+      if (stray.length) throw new Error(`asked of the desktop, and not expected by any check: ${[...new Set(stray.map((r) => r.pathname))].join(", ")}`);
+      return `${fenced.length} request(s), each refused by the app with 503`;
+    });
+  }
+
+  // ---- the engine screen ----
+
+  if (setupError) report.notRun("a window with no session is told it is signed out", setupError);
+  else {
+    await report.check("a window with no session is told it is signed out", async () => {
+      const stranger = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+      const p = await stranger.newPage();
+      await p.goto(`${origin}/`, { waitUntil: "load" });
+      await p.locator('[data-engine="signed-out"]').waitFor({ timeout: 4000 });
+      const library = await p.locator('[data-screen="library"]').count();
+      await stranger.close();
+      if (library) throw new Error("the Library is drawn for a window that is not signed in");
+    });
+  }
+
+  feed?.close();
+  if (setupError || !app) report.notRun("stopping the app is seen by the open window, and the app exits", setupError ?? "the app did not start");
+  else {
+    await report.check(
+      "stopping the app is seen by the open window, and the app exits",
+      async () => {
+        // The page's requests fail from here on: that is the point of the check.
+        expected.push(origin);
+        const code = await app.stop();
+        if (code !== 0) throw new Error(`the app exited ${code}`);
+        // The window's feed fails, it asks the engine's status, and gets no answer.
+        await page.locator('[data-engine="unreachable"]').waitFor({ timeout: 8000 });
+        return "exit 0; the window shows the engine screen";
+      },
+      { budget: 15_000 }, // the app closes its catalog; the page notices on its feed's next attempt
+    );
+  }
+
+  if (browser) await browser.close();
+  app?.kill();
+  if (app) await Promise.race([app.exited, new Promise((r) => setTimeout(r, 3000))]);
+  await report.check("the temp directory is removed", async () => {
+    fs.rmSync(sandbox, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if (fs.existsSync(sandbox)) throw new Error(`${sandbox} is still there`);
+  });
+
+  const file = report.write();
+  const failures = report.failures;
+  const exempt = Object.values(REAL_DATA).reduce((n, e) => n + Object.keys(e).length, 0);
+  console.log(
+    `\n${tally.map((t) => `${t.passed}/${t.of} ${t.state}`).join(", ")} match the contract on real data (with positions); ` +
+      `${exempt} of them differ where real data does, each with its reason.\n` +
+      `${report.rows.length} checks, ${failures.length} failed — ${path.relative(process.cwd(), file)}\n`,
+  );
+  return failures.length || report.rows.length === 0 ? 1 : 0;
+}

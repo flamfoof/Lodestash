@@ -27,6 +27,7 @@ command (`PackDirNode[]`, `api.ts`) whenever a pack filter is active. The earlie
 `TopBottomPanel` / `pack_contents_list` build was deleted at the B7 cutover; the target layout below
 is now realised in the Svelte shell. Remaining gaps (KANBAN-SVELTE 🟡): the tree has no user-collapsible
 state (expansion derives from the current path) and no responsive fallback below ~900px (§2/§5/§9).
+In v2 the Library's Folders view has the fallback (§2, *v2, as built*).
 
 | Region | State |
 |---|---|
@@ -61,7 +62,10 @@ An app window (titlebar → toolbar → body), body is a **three-pane grid**:
 ```
 
 Grid columns ≈ **244px · 1fr · 268px**; body height fills. Below ~900px the tree + inspector
-collapse and the center list stands alone (responsive fallback).
+collapse and the center list stands alone (responsive fallback). *v2, as built (2026-11-23):* the
+Library's Folders view folds its tree under 900 px of the view's own width behind a ▤ Folders
+toggle that opens it over the folder; the inspector already overlays below a 1280 px window
+(DESIGN-GUIDELINES §4, "The Folders view's tree").
 
 ---
 

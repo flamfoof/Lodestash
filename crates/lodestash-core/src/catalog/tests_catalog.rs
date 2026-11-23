@@ -18,7 +18,7 @@ fn open_in_memory_applies_migrations() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("user_version");
-    assert_eq!(version, 31, "all 31 migrations should have run");
+    assert_eq!(version, 42, "every migration should have run");
     assert_eq!(
         version, SCHEMA_VERSION,
         "SCHEMA_VERSION must name the last migration, or every reader refuses a current catalog"
@@ -72,7 +72,7 @@ fn a_reader_cannot_write_and_never_migrates() {
     assert_eq!(reader.schema_version().expect("version"), SCHEMA_VERSION);
     assert!(
         reader
-            .conn
+            .conn()
             .execute("UPDATE media_type SET label = 'x'", [])
             .is_err(),
         "the reader connection accepted a write"
@@ -111,96 +111,308 @@ fn a_reader_cannot_write_and_never_migrates() {
     );
 }
 
-/// Every queue an appraise pass drains must respect the set the caller named.
+/// A panic inside `consistent` must not leave the read transaction open (review-fixes-1 #1): the
+/// engine's reader sits behind a poison-recovering mutex, and a transaction left open makes every
+/// later `consistent` join it — reading a frozen snapshot for the life of the process.
+#[test]
+fn a_panic_inside_a_consistent_read_ends_its_transaction() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    let writer = Catalog::open(&db).expect("writer open");
+    writer.seed_media_types().expect("seed");
+    let reader = Catalog::open_reader(&db).expect("reader");
+    let label = |r: &CatalogReader| -> String {
+        r.conn()
+            .query_row(
+                "SELECT label FROM media_type WHERE code = 'audio'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("label")
+    };
+
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        reader.consistent(|r| {
+            let _ = label(r);
+            panic!("a fold panicked mid-read");
+        })
+    }));
+    assert!(unwound.is_err(), "the closure was meant to panic");
+    assert!(
+        reader.conn().is_autocommit(),
+        "the panic left the read transaction open"
+    );
+
+    writer
+        .conn
+        .execute(
+            "UPDATE media_type SET label = 'Sound' WHERE code = 'audio'",
+            [],
+        )
+        .expect("write");
+    let seen = reader.consistent(label).expect("read");
+    assert_eq!(seen, "Sound", "the next read joined a stale snapshot");
+}
+
+/// Every queue an appraise pass drains must respect the scope the caller named.
 ///
 /// This bug was found four separate times, one queue at a time, and each discovery cost a
 /// measurement: an `identify_asset` kick on 64 images ran **20 minutes** while its own tagging
 /// took 342 ms, because the audio-tag, visual-embed and audio-embed queues all ignored the scope
-/// and happily worked the rest of the library. One test over all four, so a fifth queue added
-/// later has an obvious place to be checked.
+/// and happily worked the rest of the library. One test over every queue and every kind of scope,
+/// so a queue added later has an obvious place to be checked.
+///
+/// It also pins which media each queue hands out: the generic tag queue never holds audio (review
+/// B5), and the preview queue holds models only.
 #[test]
-fn every_appraise_queue_respects_an_explicit_scope() {
+fn every_appraise_queue_respects_its_scope() {
+    let mut c = Catalog::open_in_memory().expect("open");
+    c.seed_media_types().expect("seed");
+    let lib = c
+        .upsert_import_source("Lib", "C:/lib", "folder")
+        .expect("source");
+    let other = c
+        .upsert_import_source("Other", "C:/other", "folder")
+        .expect("source");
+    let pack = c
+        .upsert_package(lib, "C:/lib/P.unitypackage", "P", None, None)
+        .expect("package");
+    // One asset of each kind a queue tells apart: a picture, a clip, a model.
+    const KINDS: [(&str, &str); 3] = [
+        ("a.png", "image"),
+        ("a.wav", "audio"),
+        ("a.fbx", "model_3d"),
+    ];
+    let mut mk = |source: i64, package: Option<i64>| -> [i64; 3] {
+        KINDS.map(|(rel, code)| {
+            c.record_crawl(
+                source,
+                package,
+                &[CrawlRecord {
+                    media_type: code.to_string(),
+                    // Out of a package means extracted to the workspace.
+                    workspace_rel: package.map(|_| format!("p/{rel}")),
+                    ..rec(&format!("{}{rel}", package.map_or("", |_| "p/")), 1, 1)
+                }],
+            )
+            .expect("crawl");
+            c.conn
+                .query_row("SELECT id FROM asset ORDER BY id DESC LIMIT 1", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .expect("id")
+        })
+    };
+    let in_lib = mk(lib, None);
+    let in_other = mk(other, None);
+    let in_pack = mk(lib, Some(pack));
+    c.conn
+        .execute(
+            "UPDATE asset SET tags_dirty = 1, embedding_dirty = 1, metrics_dirty = 1, deps_dirty = 1",
+            [],
+        )
+        .expect("dirty");
+
+    type Queue = fn(&Catalog, &AppraiseScope) -> Vec<VisualEmbedJob>;
+    // Each queue, and which of [picture, clip, model] it hands out.
+    let queues: [(&str, Queue, [bool; 3]); 7] = [
+        (
+            "generic tags",
+            |c, s| c.assets_needing_tags_within(10, s).unwrap(),
+            [true, false, true],
+        ),
+        (
+            "audio tags",
+            |c, s| c.audio_assets_needing_tags_within(10, s).unwrap(),
+            [false, true, false],
+        ),
+        (
+            "visual embeddings",
+            |c, s| c.visual_assets_needing_embedding_within(10, s).unwrap(),
+            [true, false, true],
+        ),
+        (
+            "audio embeddings",
+            |c, s| c.audio_assets_needing_embedding_within(10, s).unwrap(),
+            [false, true, false],
+        ),
+        (
+            "metrics",
+            |c, s| c.assets_needing_metrics_within(10, s).unwrap(),
+            [true, true, true],
+        ),
+        (
+            "dependencies",
+            |c, s| c.assets_needing_dep_scan_within(10, s).unwrap(),
+            [true, true, true],
+        ),
+        (
+            "previews",
+            |c, s| c.assets_needing_preview_within(&[], 10, s).unwrap(),
+            [false, false, true],
+        ),
+    ];
+    for (name, queue, hands_out) in queues {
+        let got = |scope: AppraiseScope| -> Vec<i64> {
+            let mut ids: Vec<i64> = queue(&c, &scope).into_iter().map(|j| j.asset_id).collect();
+            ids.sort();
+            ids
+        };
+        let of = |groups: &[[i64; 3]]| -> Vec<i64> {
+            let mut ids: Vec<i64> = groups
+                .iter()
+                .flat_map(|g| {
+                    g.iter()
+                        .zip(hands_out)
+                        .filter(|(_, on)| *on)
+                        .map(|(id, _)| *id)
+                })
+                .collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(
+            got(AppraiseScope::All),
+            of(&[in_lib, in_other, in_pack]),
+            "{name}: the whole library"
+        );
+        assert_eq!(
+            got(AppraiseScope::Assets(in_lib.to_vec())),
+            of(&[in_lib]),
+            "{name}: an explicit set"
+        );
+        assert_eq!(
+            got(AppraiseScope::Source(other)),
+            of(&[in_other]),
+            "{name}: one source"
+        );
+        assert_eq!(
+            got(AppraiseScope::Package(pack)),
+            of(&[in_pack]),
+            "{name}: one package"
+        );
+        assert_eq!(
+            got(AppraiseScope::Assets(Vec::new())),
+            Vec::<i64>::new(),
+            "{name}: an empty set is no assets, never everything"
+        );
+    }
+    assert_eq!(
+        c.count_needing_tags().expect("count"),
+        6,
+        "the count is the generic queue's: the three clips are the audio stage's"
+    );
+}
+
+/// Review B3: a model whose bytes are still inside its package cannot be given a vector preview,
+/// so the preview queue must not hand it out — it did, on every pass, and each pass pulled the
+/// payload out of the archive to skip it. Extracted, the same model queues.
+#[test]
+fn the_preview_queue_leaves_out_a_model_still_inside_its_package() {
     let mut c = Catalog::open_in_memory().expect("open");
     c.seed_media_types().expect("seed");
     let src = c
         .upsert_import_source("Lib", "C:/lib", "folder")
         .expect("source");
-    let mk = |c: &mut Catalog, rel: &str, code: &str| {
-        c.record_crawl(
-            src,
-            None,
-            &[CrawlRecord {
-                media_type: code.to_string(),
-                ..rec(rel, 1, 1)
-            }],
-        )
+    let pack = c
+        .upsert_package(src, "C:/lib/P.unitypackage", "P", None, None)
+        .expect("package");
+    c.record_package_entries(
+        pack,
+        &[PackageEntryRecord {
+            guid: "g1".into(),
+            pathname: Some("Assets/crate.fbx".into()),
+            tar_offset: Some(512),
+            size_bytes: Some(64),
+            color_space: None,
+        }],
+    )
+    .expect("entries");
+    let classes = HashMap::from([(
+        "g1".to_string(),
+        InPackClass {
+            name: "crate".into(),
+            media_type: "model_3d".into(),
+        },
+    )]);
+    c.mint_in_pack_assets(pack, &classes).expect("mint");
+    let queued = |c: &Catalog| c.assets_needing_preview(&[], 10).expect("queue").len();
+    assert_eq!(queued(&c), 0, "an in-pack model was queued for a preview");
+    // The stages that can read it in place still see it.
+    assert_eq!(c.assets_needing_metrics(10).expect("metrics").len(), 1);
+
+    // Extracted: the file has a path of its own now.
+    c.conn
+        .execute("UPDATE asset_file SET workspace_rel = 'ab/crate.fbx'", [])
+        .expect("extract");
+    assert_eq!(queued(&c), 1, "the extracted model must queue");
+}
+
+/// A pass asked about some assets reconciles the status of those assets, and reports as promoted
+/// only those: the list it returns is what the Identify screen shows as "just appraised".
+#[test]
+fn promotion_stays_inside_its_scope() {
+    let mut c = Catalog::open_in_memory().expect("open");
+    c.seed_media_types().expect("seed");
+    let src = c
+        .upsert_import_source("Lib", "C:/lib", "folder")
+        .expect("source");
+    c.record_crawl(src, None, &[rec("x.png", 1, 1), rec("y.png", 2, 2)])
         .expect("crawl");
+    let id_of = |c: &Catalog, name: &str| -> i64 {
         c.conn
-            .query_row("SELECT id FROM asset ORDER BY id DESC LIMIT 1", [], |r| {
-                r.get::<_, i64>(0)
+            .query_row("SELECT id FROM asset WHERE name = ?1", params![name], |r| {
+                r.get(0)
             })
             .expect("id")
     };
-    let img = mk(&mut c, "a.png", "image");
-    let other_img = mk(&mut c, "b.png", "image");
-    let snd = mk(&mut c, "a.wav", "audio");
-    let other_snd = mk(&mut c, "b.wav", "audio");
-    c.conn
-        .execute("UPDATE asset SET tags_dirty = 1, embedding_dirty = 1", [])
-        .expect("dirty");
-
-    let ids = |v: Vec<VisualEmbedJob>| -> Vec<i64> {
-        let mut out: Vec<i64> = v.into_iter().map(|j| j.asset_id).collect();
-        out.sort();
-        out
+    let status_of = |c: &Catalog, id: i64| -> String {
+        c.conn
+            .query_row("SELECT status FROM asset WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
+            .expect("status")
     };
-    // Scoped to one asset of each kind: the sibling of the same kind must not appear.
-    assert_eq!(
-        ids(c.assets_needing_tags_within(10, Some(&[img])).unwrap()),
-        vec![img]
-    );
-    assert_eq!(
-        ids(c
-            .audio_assets_needing_tags_within(10, Some(&[snd]))
-            .unwrap()),
-        vec![snd]
-    );
-    assert_eq!(
-        ids(c
-            .visual_assets_needing_embedding_within(10, Some(&[img]))
-            .unwrap()),
-        vec![img]
-    );
-    assert_eq!(
-        ids(c
-            .audio_assets_needing_embedding_within(10, Some(&[snd]))
-            .unwrap()),
-        vec![snd]
-    );
-
-    // Unscoped still sees everything — the scope must not leak into the general pass. The visual
-    // tag queue is deliberately *not* media-filtered (audio falls out later, on `Tagger::supports`),
-    // so it returns all four; the audio queues are filtered by `mt.code`.
-    assert_eq!(
-        ids(c.assets_needing_tags(10).unwrap()),
-        vec![img, other_img, snd, other_snd]
-    );
-    assert_eq!(
-        ids(c.audio_assets_needing_tags(10).unwrap()),
-        vec![snd, other_snd]
-    );
-
-    // And an explicit *empty* set means nothing, never everything.
-    for q in [
-        c.assets_needing_tags_within(10, Some(&[])).unwrap(),
-        c.audio_assets_needing_tags_within(10, Some(&[])).unwrap(),
-        c.visual_assets_needing_embedding_within(10, Some(&[]))
-            .unwrap(),
-        c.audio_assets_needing_embedding_within(10, Some(&[]))
-            .unwrap(),
-    ] {
-        assert!(q.is_empty(), "an empty scope asked for nothing");
+    let (x, y) = (id_of(&c, "x.png"), id_of(&c, "y.png"));
+    // Both are ready to be promoted: measured, embedded, tagged.
+    c.conn
+        .execute("UPDATE asset SET metrics_dirty = 0", [])
+        .expect("measured");
+    for id in [x, y] {
+        c.upsert_embedding(id, "m", "image", None, None, &[0.5, 0.5])
+            .expect("embed");
+        c.set_tags(
+            id,
+            "ai",
+            Some("m"),
+            &[TagAssignment::exact("subject", "rock")],
+        )
+        .expect("tag");
     }
+
+    assert_eq!(
+        c.promote_statuses_within(&AppraiseScope::Assets(vec![x]))
+            .expect("scoped"),
+        vec![x]
+    );
+    assert_eq!(status_of(&c, x), "identified");
+    assert_eq!(
+        status_of(&c, y),
+        "discovered",
+        "a scoped reconcile moved an asset outside its scope"
+    );
+    assert!(c
+        .promote_statuses_within(&AppraiseScope::Assets(Vec::new()))
+        .expect("empty")
+        .is_empty());
+    assert_eq!(
+        status_of(&c, y),
+        "discovered",
+        "an empty scope is no assets"
+    );
+
+    assert_eq!(c.promote_statuses().expect("library-wide"), vec![y]);
+    assert_eq!(status_of(&c, y), "identified");
 }
 
 /// An **Identify** kick must not invalidate a vector it cannot replace.
@@ -724,6 +936,36 @@ fn register_project_upserts_activates_and_dup_guards_imports() {
         cross[0],
         ImportOutcome::Recorded { asset_id: 1, .. }
     ));
+
+    // A `dest_path` is joined onto the project root and deleted by batch undo, so one that is not
+    // project-relative is refused whole — the honest spec beside it is not recorded either.
+    for hostile in [
+        "\\Users\\x\\keep.txt",
+        "C:keep.txt",
+        "../keep.txt",
+        "/etc/x",
+    ] {
+        let mut batch = specs(&[2]);
+        batch.push(ImportSpec {
+            asset_id: 1,
+            source_package_id: None,
+            dest_path: hostile.into(),
+            unity_guid: None,
+            with_deps: true,
+        });
+        let err = c
+            .record_imports(p2, &batch, "batch-hostile")
+            .expect_err("a dest_path outside the project was recorded");
+        assert_eq!(
+            err.kind(),
+            crate::error::ErrorKind::Invalid,
+            "{hostile:?}: {err}"
+        );
+    }
+    assert!(
+        c.import_batch_files("batch-hostile").unwrap().is_empty(),
+        "a refused batch left rows behind"
+    );
 }
 
 /// Source availability (UI-SPEC §11.1, M18).
@@ -1111,7 +1353,13 @@ fn set_active_project_switches_the_single_active_editor() {
         .collect();
     assert_eq!(active, vec![p1], "exactly one active, switched back to p1");
 
-    assert!(c.set_active_project(999).is_err(), "unknown editor");
+    let unknown = c.set_active_project(999).expect_err("unknown editor");
+    assert_eq!(unknown.kind(), crate::error::ErrorKind::NotFound);
+    assert_eq!(
+        c.active_project_id().unwrap(),
+        Some(p1),
+        "a refused switch leaves the active project as it was"
+    );
 }
 
 #[test]
@@ -1842,12 +2090,14 @@ fn m6_extracted_rehydration_and_package_entries_round_trip() {
             pathname: Some("Assets/Rock.fbx".into()),
             tar_offset: Some(1536),
             size_bytes: Some(4096),
+            color_space: None,
         },
         PackageEntryRecord {
             guid: "g2".into(),
             pathname: None,
             tar_offset: Some(8192),
             size_bytes: Some(100),
+            color_space: None,
         },
     ];
     c.record_package_entries(pid, &entries).expect("entries");
@@ -1884,18 +2134,21 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
                 pathname: Some("Assets/Models/Rock.fbx".into()),
                 tar_offset: Some(1536),
                 size_bytes: Some(4096),
+                color_space: None,
             },
             PackageEntryRecord {
                 guid: "g_tex".into(),
                 pathname: Some("Assets/Textures/Rock_Albedo.png".into()),
                 tar_offset: Some(8192),
                 size_bytes: Some(2048),
+                color_space: None,
             },
             PackageEntryRecord {
                 guid: "g_script".into(),
                 pathname: Some("Assets/Scripts/Spin.cs".into()),
                 tar_offset: Some(16384),
                 size_bytes: Some(512),
+                color_space: None,
             },
         ],
     )
@@ -1993,9 +2246,9 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
     assert_eq!(again.inserted, 0, "re-import mints nothing twice");
     assert_eq!(again.unchanged, 2);
 
-    // Guard: once the pack has any extracted (workspace_rel) row, minting is skipped wholesale
-    // so an extracted pack can't grow duplicate in-pack rows. Add a new classified locator and
-    // an extracted row, then confirm the new locator is NOT minted.
+    // Guard, per entry: an unlinked extracted (workspace_rel) row standing for an entry — a pack
+    // extracted without being analysed — keeps that entry from growing an in-pack duplicate; an
+    // extracted row for something else does not stop a new entry being minted.
     c.record_package_entries(
         pid,
         &[PackageEntryRecord {
@@ -2003,6 +2256,7 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
             pathname: Some("Assets/Audio/Hit.wav".into()),
             tar_offset: Some(32768),
             size_bytes: Some(1024),
+            color_space: None,
         }],
     )
     .expect("new entry");
@@ -2021,12 +2275,37 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
             media_type: "audio".into(),
         },
     )]);
-    let skipped = c
+    let minted = c
         .mint_in_pack_assets(pid, &with_extracted)
         .expect("guarded mint");
     assert_eq!(
-        skipped.inserted, 0,
-        "an extracted pack does not grow in-pack duplicates"
+        minted.inserted, 1,
+        "an extracted row for another file does not stop a new entry"
+    );
+
+    c.record_package_entries(
+        pid,
+        &[PackageEntryRecord {
+            guid: "g_crawled".into(),
+            pathname: Some("Pack/extracted.fbx".into()),
+            tar_offset: Some(65536),
+            size_bytes: Some(10),
+            color_space: None,
+        }],
+    )
+    .expect("an entry the crawl already extracted");
+    let crawled = HashMap::from([(
+        "g_crawled".to_string(),
+        InPackClass {
+            name: "extracted".into(),
+            media_type: "model_3d".into(),
+        },
+    )]);
+    let skipped = c.mint_in_pack_assets(pid, &crawled).expect("guarded mint");
+    assert_eq!(
+        (skipped.inserted, skipped.unchanged),
+        (0, 1),
+        "an entry an unlinked extracted row stands for does not grow an in-pack duplicate"
     );
 }
 
@@ -2463,6 +2742,7 @@ fn unmaterialize_returns_only_unshared_files_and_reverts_rows() {
         pathname: Some(path.into()),
         tar_offset: Some(0),
         size_bytes: Some(1),
+        color_space: None,
     };
     let tex = |n: &str| InPackClass {
         name: n.into(),
@@ -2575,12 +2855,14 @@ fn materialize_fills_workspace_rel_on_minted_rows_no_shadow() {
                 pathname: Some("Assets/Models/Rock.fbx".into()),
                 tar_offset: Some(1536),
                 size_bytes: Some(4096),
+                color_space: None,
             },
             PackageEntryRecord {
                 guid: "g_tex".into(),
                 pathname: Some("Assets/Textures/Rock_Albedo.png".into()),
                 tar_offset: Some(8192),
                 size_bytes: Some(2048),
+                color_space: None,
             },
         ],
     )
@@ -2674,6 +2956,7 @@ fn in_pack_entries_surface_with_pack_and_locator() {
             pathname: Some("Assets/Models/Rock.fbx".into()),
             tar_offset: Some(1536),
             size_bytes: Some(4096),
+            color_space: None,
         }],
     )
     .expect("entries");
@@ -2757,7 +3040,8 @@ fn record_crawl_inserts_then_skips_then_updates() {
         CrawlStats {
             inserted: 2,
             updated: 0,
-            unchanged: 0
+            unchanged: 0,
+            revived: 0
         }
     );
 
@@ -2774,7 +3058,8 @@ fn record_crawl_inserts_then_skips_then_updates() {
         CrawlStats {
             inserted: 0,
             updated: 1,
-            unchanged: 1
+            unchanged: 1,
+            revived: 0
         }
     );
 
@@ -2833,7 +3118,8 @@ fn reconcile_moves_repoints_vanished_path_keeping_asset_id() {
     let moved = c
         .reconcile_moves(src, &[rec_h("assets/rocks/a.png", 10, 100, "H1")])
         .expect("moves");
-    assert_eq!(moved, vec!["assets/rocks/a.png".to_string()]);
+    assert_eq!(moved.consumed, vec!["assets/rocks/a.png".to_string()]);
+    assert_eq!((moved.moved, moved.absorbed, moved.superseded), (1, 0, 0));
     let stats = c.record_crawl(src, None, &[]).expect("crawl 2");
     assert_eq!(
         stats.inserted, 0,
@@ -2863,6 +3149,247 @@ fn reconcile_moves_repoints_vanished_path_keeping_asset_id() {
         )
         .expect("old gone");
     assert_eq!(gone, 0, "the old path must no longer exist");
+}
+
+// ---- moves keep identity, one row per path (v2 plan Task 1.5, review B2) ---------------------
+
+/// One full-source crawl in the order `persist_to_catalog` runs it: moves, then the rest, then
+/// the missing flags — over every path the crawl saw.
+fn full_crawl(c: &mut Catalog, src: i64, records: &[CrawlRecord]) {
+    let moved = c.reconcile_moves(src, records).expect("moves");
+    let rest: Vec<CrawlRecord> = records
+        .iter()
+        .filter(|r| !moved.consumed.contains(&r.rel_path))
+        .cloned()
+        .collect();
+    c.record_crawl(src, None, &rest).expect("crawl");
+    let present: HashSet<String> = records.iter().map(|r| r.rel_path.clone()).collect();
+    c.reconcile_missing(src, &present).expect("missing");
+}
+
+/// `(rel_path, asset_id)` for every row of the source, sorted by path.
+fn rows_by_path(c: &Catalog, src: i64) -> Vec<(String, i64)> {
+    let mut rows: Vec<(String, i64)> = c
+        .assets_for_source(src)
+        .expect("read")
+        .into_iter()
+        .map(|a| (a.rel_path, a.asset_id))
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// The paths the grid shows: rows not flagged missing.
+fn live_paths(c: &Catalog, src: i64) -> Vec<String> {
+    let mut paths: Vec<String> = c
+        .entries_for_source(src)
+        .expect("hydrate")
+        .into_iter()
+        .map(|a| a.rel_path)
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn source_with(records: &[CrawlRecord]) -> (Catalog, i64) {
+    let mut c = Catalog::open_in_memory().expect("open");
+    c.seed_media_types().expect("seed");
+    let src = c
+        .upsert_import_source("Lib", "C:/lib", "folder")
+        .expect("src");
+    full_crawl(&mut c, src, records);
+    (c, src)
+}
+
+fn id_at(c: &Catalog, src: i64, rel: &str) -> i64 {
+    rows_by_path(c, src)
+        .into_iter()
+        .find(|(p, _)| p == rel)
+        .unwrap_or_else(|| panic!("no row at {rel}"))
+        .1
+}
+
+/// Moving a folder that holds two byte-identical files moves each file: two ids on two paths,
+/// each keeping its own tags. It used to point both vanished rows at the same new path and give
+/// the other file a fresh identity without its tags.
+#[test]
+fn moving_a_folder_of_identical_files_keeps_each_identity() {
+    let (mut c, src) = source_with(&[rec_h("old/a.png", 1, 1, "H"), rec_h("old/b.png", 1, 1, "H")]);
+    let (a, b) = (id_at(&c, src, "old/a.png"), id_at(&c, src, "old/b.png"));
+    c.add_asset_tag(a, "manual", "subject", "alpha")
+        .expect("tag a");
+    c.add_asset_tag(b, "manual", "subject", "beta")
+        .expect("tag b");
+
+    full_crawl(
+        &mut c,
+        src,
+        &[rec_h("new/a.png", 1, 1, "H"), rec_h("new/b.png", 1, 1, "H")],
+    );
+    assert_eq!(
+        rows_by_path(&c, src),
+        vec![("new/a.png".to_string(), a), ("new/b.png".to_string(), b)]
+    );
+    assert_eq!(live_paths(&c, src), vec!["new/a.png", "new/b.png"]);
+    let tag = |id| c.tags_for_asset(id).expect("tags")[0].value.clone();
+    assert_eq!((tag(a), tag(b)), ("alpha".to_string(), "beta".to_string()));
+}
+
+/// When a hash has more vanished rows than new paths, or fewer, rows pair with paths of the same
+/// file name and the rest is left alone: an unpaired row goes missing, an unpaired path is new.
+#[test]
+fn unequal_duplicates_pair_by_file_name_and_leave_the_rest() {
+    // Two copies vanish, one reappears under one of their names.
+    let (mut c, src) = source_with(&[rec_h("old/a.png", 1, 1, "H"), rec_h("old/b.png", 1, 1, "H")]);
+    let (a, b) = (id_at(&c, src, "old/a.png"), id_at(&c, src, "old/b.png"));
+    full_crawl(&mut c, src, &[rec_h("new/b.png", 1, 1, "H")]);
+    assert_eq!(id_at(&c, src, "new/b.png"), b, "paired by name");
+    assert_eq!(
+        id_at(&c, src, "old/a.png"),
+        a,
+        "the other stays where it was"
+    );
+    assert_eq!(live_paths(&c, src), vec!["new/b.png"], "and is missing");
+
+    // One copy vanishes, two appear: the same-named one is the move, the other is new.
+    let (mut c, src) = source_with(&[rec_h("old/a.png", 1, 1, "H")]);
+    let a = id_at(&c, src, "old/a.png");
+    full_crawl(
+        &mut c,
+        src,
+        &[rec_h("new/c.png", 1, 1, "H"), rec_h("new/a.png", 1, 1, "H")],
+    );
+    assert_eq!(id_at(&c, src, "new/a.png"), a);
+    assert_ne!(id_at(&c, src, "new/c.png"), a, "a copy is a new asset");
+    assert_eq!(rows_by_path(&c, src).len(), 2);
+
+    // No name to go by: nothing is guessed.
+    let (mut c, src) = source_with(&[rec_h("old/a.png", 1, 1, "H"), rec_h("old/b.png", 1, 1, "H")]);
+    let (a, b) = (id_at(&c, src, "old/a.png"), id_at(&c, src, "old/b.png"));
+    full_crawl(&mut c, src, &[rec_h("new/x.png", 1, 1, "H")]);
+    let x = id_at(&c, src, "new/x.png");
+    assert!(x != a && x != b, "an ambiguous match was guessed");
+    assert_eq!(live_paths(&c, src), vec!["new/x.png"]);
+}
+
+/// A vanished row is only ever repointed at a path no row holds. A present duplicate's path is
+/// held; pointing the vanished row at it put two rows on one path.
+#[test]
+fn a_move_never_puts_two_rows_on_one_path() {
+    let (mut c, src) = source_with(&[
+        rec_h("keep/a.png", 1, 1, "H"),
+        rec_h("gone/a.png", 1, 1, "H"),
+    ]);
+    let (kept, gone) = (id_at(&c, src, "keep/a.png"), id_at(&c, src, "gone/a.png"));
+    full_crawl(&mut c, src, &[rec_h("keep/a.png", 1, 1, "H")]);
+    assert_eq!(
+        rows_by_path(&c, src),
+        vec![
+            ("gone/a.png".to_string(), gone),
+            ("keep/a.png".to_string(), kept)
+        ],
+        "one row per path"
+    );
+    assert_eq!(live_paths(&c, src), vec!["keep/a.png"]);
+}
+
+/// Trash is a decision about an asset; a crawl that finds its bytes elsewhere does not move it
+/// out of the Trash or onto the new path. The new path is a new asset.
+#[test]
+fn a_trashed_row_is_not_repointed() {
+    let (mut c, src) = source_with(&[rec_h("a.png", 1, 1, "H")]);
+    let trashed = id_at(&c, src, "a.png");
+    c.set_trashed(&[trashed], true).expect("trash");
+    full_crawl(&mut c, src, &[rec_h("moved/a.png", 1, 1, "H")]);
+    assert_eq!(
+        id_at(&c, src, "a.png"),
+        trashed,
+        "the trashed row stayed put"
+    );
+    let fresh = id_at(&c, src, "moved/a.png");
+    assert_ne!(fresh, trashed);
+    let rows = c.assets_for_source(src).expect("read");
+    let is_trashed = |id| rows.iter().find(|r| r.asset_id == id).unwrap().trashed;
+    assert!(is_trashed(trashed) && !is_trashed(fresh));
+}
+
+/// The workspace sweep deletes what this set does not name, so the set covers every row that
+/// can still come back — an asset in the Trash is restorable, and its extracted bytes may be the
+/// only copy left (the pack's archive gone). The query used to skip trashed rows while its own
+/// comment said their bytes "are not garbage".
+#[test]
+fn a_trashed_assets_workspace_file_is_still_referenced() {
+    let with_ws = |rel: &str, ws: &str| CrawlRecord {
+        workspace_rel: Some(ws.to_string()),
+        ..rec(rel, 1, 1)
+    };
+    let (c, src) = source_with(&[
+        with_ws("live.png", "aaa/live.png"),
+        with_ws("binned.png", "bbb/binned.png"),
+        rec("loose.png", 1, 1),
+    ]);
+    c.set_trashed(&[id_at(&c, src, "binned.png")], true)
+        .expect("trash");
+    let referenced = c.referenced_workspace_paths().expect("referenced");
+    assert!(referenced.contains("aaa/live.png"));
+    assert!(
+        referenced.contains("bbb/binned.png"),
+        "the sweep would delete a restorable asset's file: {referenced:?}"
+    );
+    assert_eq!(
+        referenced.len(),
+        2,
+        "a row with no workspace file names none"
+    );
+}
+
+/// What the crawl's incremental diff knows of one source: **every loose file it holds — in the
+/// Trash or not — and nothing else.** The watch rescan compares this map with what it finds on
+/// disk, entry for entry, to decide whether anything changed
+/// (`a_watch_rescan_with_a_file_in_the_trash_is_not_a_change` in the engine pins that half).
+///
+/// The whole map is asserted, so each way of getting it wrong fails here: dropping trashed files
+/// (they are still on disk), counting an in-pack asset (its bytes are in an archive, not the
+/// folder) or reading another source's files. The test this replaces looked one key up in a
+/// one-file source, which no filter that was ever in the query could fail.
+#[test]
+fn known_sizes_are_every_loose_file_of_the_source_trashed_or_not() {
+    let (mut c, src) = source_with(&[rec("a.png", 7, 70), rec("b.png", 8, 80)]);
+    c.set_trashed(&[id_at(&c, src, "a.png")], true)
+        .expect("trash");
+
+    let pkg = c
+        .upsert_package(src, "C:/lib/p.unitypackage", "p", None, None)
+        .expect("package");
+    let entry = PackageEntryRecord {
+        guid: "0123456789abcdef0123456789abcdef".into(),
+        pathname: Some("Assets/in.png".into()),
+        tar_offset: Some(512),
+        size_bytes: Some(9),
+        color_space: None,
+    };
+    c.record_package_entries(pkg, std::slice::from_ref(&entry))
+        .expect("entries");
+    let class = InPackClass {
+        name: "in".into(),
+        media_type: "image".into(),
+    };
+    let minted = c
+        .mint_in_pack_assets(pkg, &HashMap::from([(entry.guid.clone(), class)]))
+        .expect("mint");
+    assert_eq!(minted.inserted, 1, "the fixture holds an in-pack asset");
+    let other = c
+        .upsert_import_source("Other", "C:/other", "folder")
+        .expect("src");
+    c.record_crawl(other, None, &[rec("c.png", 9, 90)])
+        .expect("crawl");
+
+    let known = c.known_sizes_for_source("C:/lib").expect("known");
+    let expected: HashMap<String, (u64, i64)> = HashMap::from([
+        ("a.png".to_string(), (7, 70)),
+        ("b.png".to_string(), (8, 80)),
+    ]);
+    assert_eq!(known, expected);
 }
 
 #[test]
@@ -4348,7 +4875,7 @@ fn the_tag_queue_can_be_restricted_to_an_explicit_set() {
         .expect("fixture");
 
     let all: Vec<i64> = c
-        .assets_needing_tags_within(10, None)
+        .assets_needing_tags_within(10, &AppraiseScope::All)
         .unwrap()
         .iter()
         .map(|j| j.asset_id)
@@ -4356,7 +4883,7 @@ fn the_tag_queue_can_be_restricted_to_an_explicit_set() {
     assert_eq!(all.len(), 3, "the whole dirty queue: {all:?}");
 
     let some: Vec<i64> = c
-        .assets_needing_tags_within(10, Some(&[3, 1]))
+        .assets_needing_tags_within(10, &AppraiseScope::Assets(vec![3, 1]))
         .unwrap()
         .iter()
         .map(|j| j.asset_id)
@@ -4365,13 +4892,13 @@ fn the_tag_queue_can_be_restricted_to_an_explicit_set() {
     assert!(some.contains(&1) && some.contains(&3));
 
     assert!(
-        c.assets_needing_tags_within(10, Some(&[4]))
+        c.assets_needing_tags_within(10, &AppraiseScope::Assets(vec![4]))
             .unwrap()
             .is_empty(),
         "an asset that is not dirty is not appraised just because it was named"
     );
     assert!(
-        c.assets_needing_tags_within(10, Some(&[]))
+        c.assets_needing_tags_within(10, &AppraiseScope::Assets(Vec::new()))
             .unwrap()
             .is_empty(),
         "an explicit empty set asks for nothing - it must not mean everything"

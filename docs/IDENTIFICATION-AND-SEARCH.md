@@ -173,6 +173,7 @@ Pure structural retrieval, **no vector step**: FTS5/BM25 over names + tags + des
 **faceted filters** (`namespace=value`), media-type (Models/Sounds/Images), mapped category, numeric
 ranges (tris, size, duration, resolution), color, status, package. Fast, deterministic, and you can see
 *why* each result matched. UI: a faceted sidebar (one group per `namespace`), color-coded chips.
+The search box's **Tags** mode is this path's text half, filtering as you type (UI-SPEC §0.1.3).
 
 ### B. Search with AI — plain language (the "deeply efficient" path)
 Two stages, so the embedding does the semantic lift while constraints stay cheap:
@@ -190,7 +191,7 @@ Two stages, so the embedding does the semantic lift while constraints stay cheap
    genuinely own nothing close.
 
    *As built:* the query is embedded into every installed text space — SigLIP's and CLAP's — by one
-   function (`drains::query_spaces`) that the grid and both agent planes call. Until v1 plan S11 both
+   function (`appraise::query_spaces`) that the grid and both agent planes call. Until v1 plan S11 both
    surfaces embedded it in SigLIP's space only, so audio could be found by name and never by
    description.
 
@@ -198,6 +199,22 @@ Two stages, so the embedding does the semantic lift while constraints stay cheap
    before either retriever ranks (ENGINE-API §8.1, v1 plan S12), so ten models in one pack are found
    even when a thousand images outrank them library-wide. Search ranks candidates; visiting a whole
    library is `list_assets`, a keyset walk, not paging through search results.
+
+   *In the app* it is the search box's **✦ AI** mode
+   ([ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md); UI-SPEC §0.1.2–3):
+   it runs on Enter, never per keystroke (one vector query per question — the cost this section
+   budgets for), and an empty Tags result offers it as the next step. With no embedding model the
+   grid's `query_assets` `mode=ai` falls back to full-text ranking (`read_sql::ranks_for`) while
+   the agent planes answer `ai_unavailable` (ENGINE-API §2); so the app does not ask for an AI
+   search it cannot get, and says why instead.
+
+   **More like this** — the app's *Find similar* (UI-SPEC §2 item 8; `similar_assets`) and the
+   agents' `find_similar` — is this path with an asset in place of a sentence: the asset's own
+   stored embedding is the query, scored by cosine against the same resident snapshot in that
+   asset's space, over the assets eligible now. Nothing is encoded at query time, so it needs no
+   loaded model; it needs only that the asset *was* encoded. An asset with no embedding has no
+   neighbours to give, and the app says which of the two reasons holds — no model installed to
+   encode it, or not encoded yet — rather than "nothing close".
 
 > Why this is fast at 100k+: the parser converts "under 5k tris" into a cheap indexed filter instead of
 > hoping the vector encodes it; pre-filtering means the ANN only scores a small candidate set

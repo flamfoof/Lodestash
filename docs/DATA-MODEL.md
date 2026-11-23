@@ -40,7 +40,9 @@ vector DB at this scale.
 Run with `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, a generous page cache.
 The agent planes' connection is the exception: `Catalog::open_reader` opens the file
 `SQLITE_OPEN_READ_ONLY`, issues no pragma that writes, and refuses a schema version other than
-`SCHEMA_VERSION` (v1 plan S11) — migrating is the writer's job.
+`SCHEMA_VERSION` (v1 plan S11) — migrating is the writer's job. It returns a `CatalogReader`, which
+exposes only the read methods it lists (`crates/lodestash-core/src/catalog/reader.rs`), so a write
+through it does not compile; `CatalogWriter` is the full `Catalog`.
 
 ---
 
@@ -94,13 +96,23 @@ CREATE TABLE asset (
   width_px        INTEGER,                -- 2D: pixel dimensions
   height_px       INTEGER,
   duration_ms     INTEGER,                -- audio: clip length
+  material_count  INTEGER,                -- 3D: distinct materials its meshes use (M35)
+  sample_rate_hz  INTEGER,                -- audio (M35)
+  channels        INTEGER,                -- audio: 1 mono, 2 stereo… (M35)
+  pixel_format    TEXT,                   -- 2D: rgba8 | rgb8 | l8 | … ; a DDS's own format name (M35)
+  bone_count      INTEGER,                -- 3D: distinct bones that skin its meshes; 0 = not skinned (M39)
+  color_space     TEXT,                   -- 2D: srgb | linear — the Unity .meta's import setting (M39)
+  metrics_version INTEGER NOT NULL DEFAULT 0,  -- which set of facets it was measured for (§14, M35)
   metrics_dirty   INTEGER NOT NULL DEFAULT 1,  -- extraction queue flag (mirrors embedding_dirty)
   variant_group_id INTEGER,               -- groups near-identical variants under one grid tile (§10)
   embedding_dirty INTEGER NOT NULL DEFAULT 1,
   created_at      INTEGER NOT NULL,
   updated_at      INTEGER NOT NULL,
-  deleted_at      INTEGER                 -- soft delete
+  deleted_at      INTEGER,                -- soft delete
+  file_deleted_at INTEGER,                -- M33: the file went to the recycle bin (§9, ADR-0027)
+  name_key        TEXT                    -- M41: the primary file's stem, Unicode-lowercased — the Library's name order and search; NULL = not keyed yet
 );
+CREATE INDEX idx_asset_name_key ON asset(name_key);  -- M41: a Library page in name order is read off it
 CREATE INDEX idx_asset_source ON asset(source_id);
 CREATE INDEX idx_asset_media  ON asset(media_type_id);
 CREATE INDEX idx_asset_hash   ON asset(content_hash);
@@ -213,6 +225,31 @@ CREATE TABLE asset_embedding (
   created_at    INTEGER NOT NULL,
   PRIMARY KEY (asset_id, model_id)
 );
+
+-- ---------- Per-stage failure state (M34, §8.1, ADR-0028) ----------
+-- A stage that could not do its work for an asset says so here. The asset's queue flag stays
+-- raised (the work is not done) and the stage's queue leaves the asset out (it is not retried
+-- on every pass) until the row goes.
+CREATE TABLE asset_stage_failure (
+    asset_id  INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    stage     TEXT NOT NULL,   -- metrics | dependencies | preview | audio_embed | audio_tags | visual_embed | tags
+    kind      TEXT NOT NULL,   -- unreachable | unreadable | failed | nothing_to_draw (M37; not an error)
+    reason    TEXT NOT NULL,   -- one line, at most 300 characters
+    attempts  INTEGER NOT NULL DEFAULT 1,
+    failed_at INTEGER NOT NULL,  -- Unix seconds of the last attempt
+    PRIMARY KEY (asset_id, stage)
+) WITHOUT ROWID;
+CREATE INDEX idx_stage_failure_stage ON asset_stage_failure(stage, asset_id);
+
+-- ---------- Duplicate groups the person kept (M36, §5 "Keep both") ----------
+-- A group is recomputed on every read; a dismissal remembers the one the person looked at by its
+-- member set. A copy joining it, or a member leaving, is another set: shown again.
+CREATE TABLE duplicate_dismissal (
+    kind         TEXT NOT NULL,   -- exact | near
+    member_key   TEXT NOT NULL,   -- the members' asset ids, ascending, comma-joined
+    dismissed_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, member_key)
+) WITHOUT ROWID;
 
 -- Full-text search (M25): one canonical definition of an asset's searchable text…
 CREATE VIEW asset_search_text AS
@@ -328,7 +365,7 @@ CREATE TABLE mapping_rule (
   taxonomy_id INTEGER NOT NULL REFERENCES taxonomy(id) ON DELETE CASCADE,
   category_id INTEGER NOT NULL REFERENCES category(id) ON DELETE CASCADE,
   match_type  TEXT NOT NULL,             -- 'exact_tag'|'alias'|'regex'|'glob_path'|'media_type'|'embedding_knn'
-  pattern     TEXT NOT NULL,
+  pattern     TEXT NOT NULL,             -- exact_tag: a tag.norm_name, '<namespace>:<value>' (M38; ENGINE-API §2 add_rule)
   priority    INTEGER NOT NULL DEFAULT 100,   -- lower wins on conflict
   min_confidence REAL DEFAULT 0,
   enabled     INTEGER NOT NULL DEFAULT 1
@@ -369,6 +406,14 @@ CREATE TABLE asset_category (
 - **Near-dup**: pHash/blockhash (images) and Chromaprint (audio) → `perceptual_hash`; match by Hamming
   distance (threshold ~≤6 bits). For fuzzy "similar asset," use embeddings instead.
 - **Surface, never auto-delete.** Present duplicate groups in a review queue (non-destructive).
+- **Keep both** (M36, v2 P8 Task 8). The person can say a group is reviewed and both copies stay:
+  `duplicate_dismissal` remembers the group's kind and **member set** (asset ids, sorted). Groups are
+  recomputed on every read (by `content_hash`, or by perceptual hash), so the member set is the only
+  identity that means "the group they looked at": a copy joining it, or a member leaving, makes a
+  different set — a different group — which is listed again. A kept group is left out of the review
+  queue, the nav badge and the Stats count by default, can be listed (`dismissed=only`), and is
+  un-kept by `restore_duplicate_group` or the person's Undo (`op_log` kind `dismiss_duplicate`).
+  A stale dismissal (its set no longer a group) is never matched and does no harm.
 
 ---
 
@@ -379,11 +424,140 @@ CREATE TABLE asset_category (
 - **Incremental scan**: diff crawl results against DB by `(size, mtime)`; only re-hash on change.
 - **Watch**: `notify` crate for live updates, **always paired with a periodic full reconcile** (watchers
   drop events under bursts).
-- **Move/rename**: a path that vanished + a new path with the **same `content_hash`** ⇒ same file
-  moved — update `rel_path` in place, preserving `asset_id`, tags, embeddings, and mappings. Missing
-  with no hash match ⇒ `missing=1` (grace period, no hard delete — resilient to unplugged drives).
+- **Move/rename**: an asset's identity — its `asset_id`, and everything keyed by it — follows its
+  **content**, not its path. §6.1 is the rule (`Catalog::reconcile_moves`,
+  [ADR-0025](decisions/ADR-0025-identity-follows-content.md)).
 - **Perf at 100k**: FTS5 BM25 sub-10 ms; sqlite-vec KNN tens-of-ms (less with partition keys +
   pre-filter). Past ~500k–1M vectors, flip the `VectorIndex` seam to LanceDB (HNSW).
+
+### 6.1 Identity follows content
+
+One scan of one source is one matching problem, solved before the crawl is recorded
+(`reconcile_moves`, then `record_crawl`, then `reconcile_missing`). The catalog's side is every
+`asset_file` row of the source; the disk's side is the crawl's records. A record carries a hash
+only for a file the crawl **read** — one at a path the catalog does not know, or whose
+`(size, mtime)` changed. A file that passed that gate carries none and is taken to hold what its
+row recorded, so the matching never needs a hash the crawl skipped: a row brings its recorded
+hash, and a path can only be somewhere to move *to* if its file was read.
+
+**1. Sort the rows.**
+
+- **Settled** — its path is in the crawl and still holds its recorded hash (the record's hash
+  equals it, or the file passed the gate). It stays.
+- **Displaced** — a *movable* row whose path is gone from the crawl (**vanished**; a row already
+  flagged `missing` is one) or now holds a different hash (**overwritten**). Movable means: loose
+  (not a package's), not in the Trash, with a recorded hash, and the only row on its path.
+- Every other row **holds its path** and is outside the matching: a trashed row (trash is a
+  decision about the asset, and a scan does not carry it elsewhere), a package's row (in-pack or
+  extracted — its bytes are not under the source root), a row with no recorded hash, and a row
+  whose file could not be read this scan.
+
+**2. Find the open paths**: crawl paths with a hash that no row holds, or whose one holder is
+displaced.
+
+**3. Match by content.** Per hash, displaced rows pair with open paths **one to one** by the
+pairing rule below.
+
+**4. A path that still exists is given up only to another identity.** An overwritten row takes
+its match only if another row's match lands on its path. Otherwise it stays where it is — an
+in-place edit — and the path its old bytes turned up at is a new asset. Applied until nothing
+changes, so chains and cycles resolve whole: a swap or a rotation moves every row in it; a file
+copied aside and then edited moves nothing. (From the disk alone, "copied aside, then edited" and
+"renamed aside, then replaced by a new file of the same name" are the same picture. Neither is
+guessed: the name keeps the identity, as it did before this rule.)
+
+**5. What is left.**
+
+| after steps 3–4 | becomes |
+|---|---|
+| a vanished row with no match | `missing=1` at its path — a grace period, never a hard delete (an unplugged drive looks like this) |
+| an overwritten row with no match, its path not taken | an **in-place edit**: same identity, the new hash, re-queued for metrics, embedding, tags and dependencies |
+| an overwritten row with no match, its path taken by another row | **superseded**: its bytes are nowhere. Kept, flagged `missing`, at `.lodestash-superseded/<asset id>/<file name>` — a path no crawl produces (a dot-directory is never walked), so nothing but its bytes turning up again brings it back |
+| an open path with no match | a new asset |
+
+**6. A row with no file left takes over an untouched duplicate.** A cross-volume move under the
+watcher arrives as two scans: the copy first — a new row, since the original is still there — and
+the delete second, when the bytes are at a path a row already holds, which step 3 cannot match.
+So a vanished or superseded row that **carries user data** takes the place of a settled row of
+the same source with the same hash that **carries none**: it takes that row's path, size and
+mtime, and the duplicate is deleted, in the same transaction as every move of the scan. Pairs
+are chosen by the pairing rule. A hash that still has an unmatched open path is skipped — the
+bytes also turned up somewhere new, and step 3 could not tell where the row went. A row with no
+user data takes over nothing: it has nothing to carry.
+
+**No user data** means nothing a person, or an agent they approved, did to the asset. All of:
+live (not trashed), not a favourite, unrated, not `confirmed`; no description; no licence
+override; no tag from a source other than `ai` / `ai:*`; in no collection and no staging tray;
+no `import_record` and no `export_record`; no manually assigned or pinned category; no ignored
+link; and named by no interactive (`user` / `agent`) `op_log` row and no `tag_request` receipt.
+If that history cannot be read, nothing is absorbed. What the machine made — AI tags,
+embeddings, previews, metrics, harvested edges, rule-assigned categories — is not user data, and
+goes with the duplicate.
+
+**The pairing rule — never guess.** Within one hash, one row and one place pair. With more on
+either side, a row and a place pair when they share a trailing run of path components that no
+other row and no other place of that hash shares — the longest runs first, down to the file name
+alone — and then, if exactly one row and one place are left, they pair. Whatever remains is
+**left unmatched**: the rows go missing, the places become new assets. Path order never decides.
+(It used to: the first same-named path in sort order, and leftovers of equal count in sort
+order.)
+
+**Nothing puts two rows on one path.** Every match has its own target; a path is entered only
+when it is free or its holder leaves in the same transaction; trashed and package rows keep
+theirs. A path that already has two rows — damage from before this rule — is left alone.
+
+**What follows the identity.** A move or a take-over changes only the surviving row's
+`asset_file` (`rel_path`, `ext`, `size_bytes`, `mtime`, `missing=0`) and `asset.name` (the file
+stem). Everything keyed by `asset_id` stays with it and needs no rewrite:
+
+| | what happens |
+|---|---|
+| tags, description, status, rating, favourite | unchanged — they are the identity's |
+| FTS (`asset_fts`) | rowid is the asset id; the rename of `asset.name` re-indexes it by trigger |
+| embeddings, previews, metrics | kept, not re-queued: the bytes did not change (an in-place edit re-queues, as before) |
+| collections, staging trays | membership is by asset id |
+| import and export records | still point at the asset; `✓ in <project>` follows it |
+| undo / redo (`op_log`) | payloads name asset ids, so an earlier tag edit or trash still undoes on the moved row. A scan is not an operation and logs nothing |
+| dependency edges, categories | edges are by asset id and GUID; pinned and manual categories stay; a `glob_path` rule is re-evaluated at the next mapping run |
+| the absorbed duplicate | its asset row is deleted and its machine-made rows cascade; each embedding model it had a vector in has its generation bumped, so a resident snapshot is rebuilt. Background `op_log` rows naming it stay and can no longer be replayed — they refuse as a conflict, and are never offered for undo |
+
+**Limits, on purpose.**
+
+- **The gate's blind spot.** Two files of the same size and the same mtime (to the second) that
+  exchange names pass the gate at both paths, so nothing is displaced and each row keeps its
+  path with the other's bytes. Closing it means reading every file on every scan.
+- **Renamed and edited between two scans**, a file has neither its path nor its bytes to be
+  known by: the old row goes missing and the file is a new asset.
+- **Moves between sources are not matched.** Each source is its own problem; a file moved from
+  one source to another goes missing in the first and is new in the second.
+- **A duplicate that carries user data is never absorbed**, and neither is one of two equal
+  candidates: the vanished row goes missing with its data intact, and comes back if its bytes
+  turn up at a new path (step 3) or the ambiguity goes away (step 6 runs on every scan).
+- **A trashed or package row's path is never taken.** A row whose bytes land on one goes missing.
+
+**What a scan leaves missing, the person may answer** (UI-SPEC §11.1 "Missing files";
+ENGINE-API `relink_asset`): pointing a missing row at a file of its own library with the bytes it
+was catalogued with moves it there — the same `repoint` a scan's match makes — and a path held by
+an untouched duplicate is taken over as in step 6. Other bytes, another library, or a holder that
+carries user data are refused; the rule above is not relaxed, only answered where it declined to
+guess.
+
+**A relink is not undoable — the one-file `relink_asset` nor the library's `relink_source`** —
+and that is the design, not a gap (bug sweep 1, item 3). A relink records a fact the catalog
+has checked — the asset's own bytes are at that path, or the library's files under that folder —
+as a scan's repoint does, and a scan is not an operation and logs nothing (the table below).
+Undo exists to give back what an edit took; a relink takes nothing the person made (id, tags,
+favourite, collections, import records and history stay with the asset), so an undo would only
+write back a location already known to be wrong. That cannot hold: for a file, the next scan
+either repoints the row again (one candidate) or, in the ambiguity that left it missing, makes
+the file a second asset of the same bytes; for a library, a scan after the relink has resolved
+its rows against the new folder (missing flags, moves, new assets), and an old root put back
+would leave those answers measured in a folder the catalog no longer points at. An `absorbs`
+relink also deletes the duplicate's row and its machine-made data, which no `op_log` payload
+restores — as a scan's take-over. A wrong relink is answered by relinking again: a library's
+preview counts the matches first, and a file can only be pointed at the bytes it already is. A missing loose row is still a library row — listed, counted and searched, drawn as
+unreachable (`AssetSummary.unreachable`, since 2026-11-23); only the reads that are about files
+that exist (exact and near duplicates, a rescan's skip list) leave it out.
 
 ---
 
@@ -468,13 +642,46 @@ CREATE INDEX idx_file_pkgentry ON asset_file(package_entry_id) WHERE package_ent
   path-based extractors, so the pulled payload is spilled to an **ephemeral OS-temp scratch file**
   (`resolve_job_path`) that is deleted the instant the drain finishes with it — still not a workspace
   copy and not the persistent extract cache, just a decode buffer that happens to live on disk because
-  those decoders take a path. Serial by design (the persist thread is the sole writer), and identify
-  does not need to be fast.
+  those decoders take a path. Serial by design (the writer thread is the sole writer), and identify
+  does not need to be fast. **Vector previews are the exception:** an in-pack model has no stable
+  path to key one on, so it is not in the preview queue until its pack is extracted, and the preview
+  stage never pulls a payload (AI-PIPELINE §2.2).
 - **Extraction is demoted to *materialize*.** `extract_at_offsets` fills `workspace_rel` on rows that
   already exist; it is only needed to leave a **persistent file on disk** (Add to project, or the
   "keep extracted" cache). Un-materializing (unpin/evict) clears `workspace_rel` and deletes the cached
   file — the `asset` row, its embedding and its tags **stay in `catalog.db`**, so re-opening the
   library is a pure DB read.
+- **The extraction is verified, and a Sync forgets what is gone.** Each payload's own tar header
+  (`<guid>/asset`, its size) must confirm the catalogued locator before a byte is placed — a pack
+  re-exported in place shifts every offset, and the extraction fails as source-changed rather than
+  place another entry's bytes. An entry a Sync no longer finds keeps its row (nothing is removed)
+  but loses `tar_offset`/`size_bytes`, so nothing is extracted or previewed through it. Minting is
+  guarded **per entry** — an entry an unlinked extracted row already stands for (same pathname or
+  GUID) is not minted again — so a selective extraction leaves the rest of the pack mintable.
+
+### An entry's colour space (M40)
+
+A picture entry's `asset.meta` inside the archive carries its import colour space (§14
+`color_space`). The manifest read already holds every `asset.meta` (64 KiB each at most; a larger
+one is still scanned for this over its first 64 KiB), so it is **kept when the pack is read**:
+
+```sql
+ALTER TABLE package_entry ADD COLUMN color_space TEXT CHECK (color_space IN ('srgb', 'linear'));
+ALTER TABLE package ADD COLUMN entry_meta_version INTEGER NOT NULL DEFAULT 0;
+```
+
+- `package_entry.color_space` is what the entry's own `.meta` says (`NULL`: unknown, or not a
+  picture). It is served as `PackEntry.color_space`, and an extracted or in-pack asset's
+  `stats.color_space` falls back to it — its file has no `.meta` beside it (ENGINE-API §3).
+- `package.entry_meta_version` says which build's reading of the pack's `.meta`s its entries carry
+  (`ENTRY_META_VERSION`, `1` = the colour space). Recording entries stamps it. A pack recorded
+  before M40 is `0`, and **the background lane catches it up**: a pack with no picture entry is
+  stamped without a read; otherwise its archive is re-read **once, off the writer, one archive at a
+  time** — the same bounded manifest read a Sync makes, never during an extraction, given up when
+  the engine stops — and the values land only on entries still recorded at the offset they were
+  read at. A pack whose archive is missing or unreadable stays behind and is tried again the next
+  start. The version is the bookmark, so the catch-up resumes after a restart. Archives and
+  `.meta`s are only read.
 
 ---
 
@@ -500,14 +707,14 @@ backlog. **Recommended user-facing terms: Identified vs Unidentified** (alternat
   Re-running AI (e.g. after a model upgrade) cycles an asset back through `identified`.
 
 **How the status actually moves.** `status` is *derived*, not hand-set: `Catalog::promote_statuses`
-reconciles every live row against the ingest work recorded on it, and runs on the writer connection
-right after the drains (facets, then vectors), so a scan, a package extraction and a backlog drain
-all land the same transitions:
+reconciles every live row against the ingest work recorded on it. It is the last stage of every
+appraisal pass (AI-PIPELINE §2.2) and runs on the writer connection, confined to the pass's scope
+(`promote_statuses_within`), so a kick and a background slice land the same transitions:
 
 | Transition | Earned by |
 |---|---|
 | `discovered → indexed` | `metrics_dirty = 0` — the technical facets (§14) have been extracted |
-| `discovered`/`indexed` → `identified` | a row in `asset_embedding` (with `embedding_dirty = 0`) **and** at least one `asset_tag` |
+| `discovered`/`indexed` → `identified` | a row in `asset_embedding` (with `embedding_dirty = 0`) **and** at least one `asset_tag`. A file the embed stage could not read has neither: it keeps its flag and a failure row (§8.1) — it used to get a zero vector and be promoted |
 | `identified → indexed` | `embedding_dirty = 1` again (the file's bytes changed, so the vector is stale), **or** the asset has no tags |
 
 **`embedding_dirty` means the bytes changed — nothing else may raise it.** An **Identify** kick
@@ -543,6 +750,47 @@ this table — materializing a file on disk changes *where the bytes are*, not *
 processed*. A pack the user imports is therefore fully searchable from `catalog.db` after its identify
 pass, with the archive touched only to preview full-res or to extract.
 
+### 8.1 When a stage fails
+
+*(M34; [ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md);
+`crates/lodestash-core/src/catalog/failures.rs`, `crates/lodestash-engine/src/appraise/fault.rs`.)*
+
+Each queue above is a flag, and a stage used to have one way to stop being handed a row: clear
+the flag — which records the work as done. A missing file became a zero vector, an unreadable
+clip an empty tag set written over its tags, an unreadable material a material with no textures.
+Now **a stage that cannot do its work records that, and writes nothing else**:
+
+- one row in `asset_stage_failure` per `(asset, stage)`: the kind, one line of reason, how many
+  times it has tried, when;
+- the asset's **flag stays raised** — so `discovered → indexed` and `→ identified` are not earned
+  by work nobody did;
+- the asset is **left out of that stage's queue** (and no other's) while the row stands — so the
+  stage does not read a broken file once per pass;
+- what the catalog already held — facets, perceptual hash, dependency edges, tags, an earlier
+  vector — is **not touched**.
+
+| `kind` | Means | Goes on its own when |
+|---|---|---|
+| `unreachable` | The bytes are not where the catalog says: the library folder, the file, or the package archive is not there | a scan of the library is recorded, or the health check (§10, `refresh_source_health`) finds a library folder that was away |
+| `unreadable` | The bytes are there and cannot be used: undecodable, unparseable, too large to pull out of their package (256 MiB) | the file's bytes change, or its package is extracted |
+| `failed` | The stage's own machinery failed: an embedder that answered no vector, a render that produced nothing | the file's bytes change |
+| `nothing_to_draw` | **Not an error** (M37): a model with no mesh — an animation clip, a skeleton, an empty scene — has nothing for the preview or visual-embed stage to draw. Recorded so the stage does not ask again; left out of `failed_assets`, the per-stage counts, the failure list, a card's `failed_stages`, the `failed` filter and a retry of *all* | the file's bytes change, or the person names the asset in a retry |
+
+Every kind also goes when the stage later succeeds, when the person identifies **that asset**
+again (the per-asset ✦, `identify_asset`), and on the person's retry (`retry_failed_stages`,
+ENGINE-API §2). ✦ Identify **all** does not clear failures — it would re-run every broken file on
+each press. A file that is gone for good is marked `missing` by the next scan's reconcile (§6) and
+leaves every queue that way.
+
+Which outcomes are failures is each stage's to say, and the line is "could not look" against
+"looked and found nothing": a clip CLAP has no label for, a font with nothing to measure, a model
+with no triangles (an animation clip) and an asset with no `.meta` are **results**. Until M37 a
+model with no mesh was neither: the FBX loader answered "no triangle meshes in file", and the
+metrics, preview and visual-embed stages each recorded it `unreadable` — three failures for a
+file that is fine. The metrics stage now measures it (no triangles), and the two drawing stages
+record `nothing_to_draw`. Such a model has no vector, so it is not `identified`: it stays in the
+backlog's `remaining`, and out of the work an estimate counts.
+
 ---
 
 ## 9. Projects, imports & staging
@@ -560,7 +808,9 @@ CREATE TABLE project (
   project_path  TEXT NOT NULL UNIQUE,     -- absolute path to the Unity project root
   unity_version TEXT,
   last_seen_at  INTEGER,                  -- heartbeat; stale ⇒ editor considered closed
-  is_active     INTEGER NOT NULL DEFAULT 0
+  is_active     INTEGER NOT NULL DEFAULT 0,
+  color         TEXT,                     -- M33: the person's colour for it (UI-SPEC §16.1)
+  dest_subfolder TEXT                     -- M33: where under Assets/ its imports land
 );
 CREATE UNIQUE INDEX idx_project_active ON project(is_active) WHERE is_active=1;
 
@@ -588,7 +838,9 @@ ALTER TABLE asset ADD COLUMN license_url TEXT;
 
 - **`project`** powers "import **into Unity**" targeting and the active-project facet. The Unity plugin
   upserts its row on panel open (`register_project`) and heartbeats `last_seen_at`; the import flow
-  targets `is_active=1` when no `project_id` is given.
+  targets `is_active=1` when no `project_id` is given. Registration (deactivate the others, upsert,
+  adopt or create the tray) is one transaction: a failure part-way leaves the previously active
+  project active.
 - **`import_record`** is the **durable** outcome of an import (the import *queue* itself is transient,
   job-engine backed — only this result persists). The `UNIQUE(asset_id, project_id)` key is the
   **dup-guard**: before enqueuing, the core checks it and, if the `dest_path` still resolves, surfaces
@@ -613,12 +865,62 @@ ALTER TABLE asset ADD COLUMN license_url TEXT;
 - **Import batches**: `import_record` rows from one tray/queue run share a `batch_id`, so the UI can
   list "Recent exports" per project and **undo a batch** — delete the copied files it produced and
   its records; catalog assets are untouched (confirm-gated, [`UI-SPEC.md`](UI-SPEC.md) §16.1).
-**Delete from disk is the one destructive exception.** The catalog is otherwise non-destructive —
-Trash is a soft delete and originals are never touched. The Settings danger flow may permanently
-remove a file, and it is fenced: an explicit confirmation modal naming the file count, a guard that
-refuses any path outside the user's source roots and the app's own extraction workspace, and the
-catalog row is marked trashed **only after** the file actually left the disk, so a failed delete
-cannot leave the catalog claiming otherwise.
+  Undo deletes, so it is fenced: `dest_path` must be a **plain project-relative path** — refused
+  at the ack and at `record_imports` ([`ENGINE-API.md`](ENGINE-API.md) §5.6), and again at undo for
+  rows an older build stored — and the folder it names must *resolve* inside the project root, so
+  a link inside the project cannot carry the delete out of it. (The first fence asked
+  `Path::is_absolute`, which on Windows is false for `\Users\x` and `C:x`, while `Path::join`
+  still discards the base for both.) A project root that does not resolve refuses the undo whole.
+  The records are forgotten only when no file was left behind; a batch that could not finish
+  stays listed.
+**Delete is the one destructive exception, and it is recoverable**
+([ADR-0027](decisions/ADR-0027-remove-and-delete.md), 2026-11-19): it moves the file to the OS
+recycle bin and never unlinks it; a file put back there is found by the next scan as the same
+asset. The catalog is otherwise non-destructive —
+Trash (the UI's **Remove**) is a soft delete and originals are never touched. Undo of a trash/untrash flips back only the
+assets that toggle changed: `Catalog::set_trashed_recorded` applies it and logs the changed ids in
+one transaction, so trashing a selection that held an already-trashed asset never restores that one.
+
+**Delete, as built** (v2 plan P3 Task 3.6; the UI's `delete_asset_files`, `Ui` audience only, and
+the old desktop's danger flow share the one writer path `writer::delete_from_disk`). Each file
+goes to the recycle bin through a seam (`lodestash_engine::recycle`): the OS bin (`trash` crate)
+for the app's own config, a folder for any engine laid out under a test's directory or a
+`LODESTASH_CONFIG_DIR` — so no test can reach the real bin. Fenced: an explicit confirmation naming
+the files (the request carries the confirmed paths); only a file under one of the user's source
+roots — **by where it really is, not by how its path is spelled**: the file and the roots are
+resolved through every junction and symlink (`std::fs::canonicalize`) and compared again, so a
+link under a library folder that leads out of it does not make what it reaches deletable, and a
+path that cannot be resolved is refused (review B15; `writer::really_under_a_root`); an asset
+inside a package — in its archive, or its extracted copy in the workspace — has
+no file of its own and is **refused** with that reason; a volume with no recycle bin is refused
+with that reason and nothing falls back to unlinking. The answer lists each file as `deleted`,
+`refused` or `failed`. The row changes **only after** the file left: retired (below) and marked
+`asset.file_deleted_at` (M33) — out of the library, **not** in the Trash (Restore skips it), and
+kept: when a scan finds the **same content** at its recorded path (the hash when the crawl read
+one, else the crawl's own size-and-mtime gate) the same asset id is live again with its tags,
+favourite and collections; different content there is a new asset beside the kept row
+(`record_crawl` prefers the live row on a shared path). A kept row holds its path in the move
+pass (§6.1) like any trashed row.
+
+**The delete acts on the file that was confirmed, or on nothing.** The confirmation names paths
+the shell resolved from the read model — a read taken some time before the writer reaches
+the command — and a rescan in between can move an asset's row (§6). So the writer resolves each
+asset's path again in the turn that deletes (`Catalog::file_location`) and, if any differs from
+the one confirmed, refuses the **whole** command as a `conflict` (`WriteError::Conflict`) that
+says which file is no longer its asset's and where the asset is now. Nothing is deleted, not
+even the targets that still match: the selection the user agreed to is no longer the one on
+disk. It used to delete whatever sat at the confirmed path and retire the asset whose own file
+was still there.
+
+**Delete from disk and Remove from library are not undoable, and undo is never a way around them.**
+Both record through `Catalog::retire_assets`: the rows are trashed and, in the same transaction,
+those asset ids are removed from every `set_trashed` row in `op_log` — live or on the redo stack —
+and a row left with nothing to flip is deleted. Undoing an earlier "move to Trash" after the file
+was deleted used to un-trash a row whose file no longer exists; now that undo restores only the
+assets of that trash that are still merely trashed. Undo and redo apply their flip and their
+`undone_at` change in one transaction. Redo re-arms the row (`undone_at = NULL`) instead of
+deleting it, so the op just redone is the next one undone, and the redo stack is read
+last-undone-first ([ADR-0006](decisions/ADR-0006-redo-forward-payloads.md), amended).
 
 **Favourites** (`asset.favorite`, M12) are a **pin, not a rating**: "I want to find this again" is
 a different question from "how good is this", and folding the two together would make every 5-star
@@ -660,9 +962,10 @@ put files on the user's disk.
 Undo is the one delete in the app that touches a location the *user* chose, so it is fenced rather
 than trusted: `file_name` must be a bare name, the file must sit directly inside the recorded
 `dest_path`, and that destination is re-checked against the export sandbox **at undo time** (a
-folder that was legal to export into may since have become a library source root). A missing file
-counts as already-undone; a run that could not finish keeps its record, so copies still on disk stay
-findable.
+folder that was legal to export into may since have become a library source root). When the source
+roots cannot be read the undo is refused — with no roots the sandbox admits every folder. A missing
+file counts as already-undone; a run that could not finish keeps its record, so copies still on disk
+stay findable.
 
 ---
 
@@ -687,7 +990,8 @@ root that does not exist is refused up front; a root that goes away **after** in
 end state for external drives and moved folders, and is what `unavailable` exists for. Rows are never
 deleted, trashed or purged because their source went away — the catalog stays fully browsable and
 only the file access fails (UI-SPEC §11.1). Relinking rewrites `root_path` and re-resolves
-`asset_file.rel_path` against the new root; the match count is shown before it commits.
+`asset_file.rel_path` against the new root; the match count is shown before it commits. It is
+not undoable — why is §6.1 "A relink is not undoable".
 
 - **`import_source.name`** defaults to the root folder's stem on first add; the user can rename it
   in Project settings without touching the file system.
@@ -698,7 +1002,10 @@ Each `import_source` carries an independent **blacklist** — a list of `{kind, 
 (`folder` or `asset`) that the crawler **skips when indexing** ([`INGESTION.md`](INGESTION.md) §1),
 editable in Settings → Library (design §5.1). Semantics: a `folder` entry prunes that subtree
 (source-relative path); an `asset` entry drops a single file (exact source-relative path or bare
-file name). Matching is `/`↔`\` and case-insensitive. **Non-destructive** — a blacklist entry only
+file name). An `asset` value with a **leading `/`** is anchored at the source root and matches that
+one path only (`Exclude::anchored`, the `.gitignore` convention) — what **Remove from library**
+writes, because a bare `rock.png` also matches every `rock.png` in every folder of the source.
+Matching is `/`↔`\` and case-insensitive. **Non-destructive** — a blacklist entry only
 affects cataloguing, never files on disk (§6). Removing a source drops its blacklist. Interim: while
 the SQLite catalog is pre-`import_source`, the pre-catalog UI persists this per source in the app
 config (`LibraryProject.blacklist`, keyed by source path); it maps 1:1 onto this column when the
@@ -795,8 +1102,8 @@ clears either way, so an asset with no Unity bookkeeping isn't rescanned forever
 An edge is recorded even when its target isn't catalogued yet — `to_asset_id NULL`, `state='missing'`,
 `declared_path` holding the GUID — because ordering is not guaranteed (a texture may be indexed after
 the material that uses it, or live in a package extracted later). `Catalog::resolve_pending_relationships`
-late-binds those in one statement after every drain, which is why a `missing` edge is kept rather than
-dropped. An edge that never resolves is an honest record of a reference the library doesn't hold.
+late-binds those in one statement once the library's dependency queue has run dry after a harvest,
+which is why a `missing` edge is kept rather than dropped. An edge that never resolves is an honest record of a reference the library doesn't hold.
 
 **Two exceptions to "record it and let it resolve later".** A reference to Unity's own built-in
 resource libraries — the default material a fresh prefab paints with, the white/bump fallback
@@ -842,9 +1149,10 @@ material GUID) the bindings name — so a mesh catalogued after its prefab was r
 the next pass — and removes an edge no binding backs any more, except a muted one, which is never
 deleted or duplicated. A walk re-reads only prefabs whose revision moved. A walk that completed
 forgets the prefabs it no longer found; one that did not — a source whose drive is gone, a directory
-it could not open — keeps what it said before. The pass runs after a dependency drain that scanned
-something, after a watch rescan and a manual scan over their roots (a prefab-only edit changes no
-asset row), and after an extraction over the workspace. Nested prefab instances and variant
+it could not open — keeps what it said before. The pass runs once the library's dependency queue
+has run dry after a harvest (a pass confined to some assets harvests and leaves it due —
+AI-PIPELINE §2.2), after a watch rescan and a manual scan over their roots (a prefab-only edit
+changes no asset row), and after an extraction over the workspace. Nested prefab instances and variant
 overrides are counted and left unresolved: an override is a property modification on another
 prefab's renderer, not a binding. A material the model file embeds names the model's own GUID and
 mints no self-edge.
@@ -929,7 +1237,59 @@ ALTER TABLE project ADD COLUMN pipeline TEXT;     -- the registered editor's pip
 ## 13. Migration ledger
 
 `PRAGMA user_version` tracks the schema version; each migration runs exactly once inside a
-transaction, in order, on open. Shipped so far:
+transaction, in order, on open.
+
+**Lifecycle** (v2 spec §4.2; `Catalog::open` / `Catalog::open_reader` in
+`crates/lodestash-core/src/catalog/mod.rs`):
+
+- `open` creates a missing catalog and migrates an existing one to `SCHEMA_VERSION`. A catalog at a
+  **newer** version is refused with `CoreError::SchemaTooNew` and left untouched — an older build
+  never writes a schema it does not know.
+- Before the first step touches an **existing** catalog (version > 0), it is copied with
+  `VACUUM INTO` to `<catalog>.v<from>.bak` beside it — one consistent snapshot even while another
+  connection writes, written under a temporary name of that connection's own and renamed, so a
+  backup is whole or absent and two connections opening one old catalog do not collide; a snapshot
+  that is no longer at the old version (the other connection's first step landed first) is
+  discarded, never filed under the old number. **Two v2-era backups are kept: the one just
+  written, which is never pruned, and the most recently written other** — by modification time,
+  not schema number, because a catalog restored from an older copy migrates again under a *lower*
+  number.
+- **A v1-era backup is permanent.** A backup of a catalog at schema **31 or below**
+  (`LAST_V1_SCHEMA` in `catalog/mod.rs` — the newest schema a v1 build on `main` writes), i.e. the
+  one taken before M32, is never pruned and does not count toward the two: it is the only way back
+  to v1, and v1 opens a newer catalog for writing without complaint rather than refusing it. Two
+  interrupted upgrades or two later schema bumps no longer rotate it out. **To roll back to v1:**
+  close Lodestash (and any `lodestash-mcp` host that launched it), move `<catalog>` and its `-wal`
+  and `-shm` files aside, and copy `<catalog>.v31.bak` (or the `.v<N>.bak` with the highest `N`
+  ≤ 31) to `<catalog>`; what was done under v2 since is not in it. Opening that file with v2 again
+  migrates it again and rewrites the same backup from it.
+- Failing to take the backup fails the open; pruning is housekeeping — a backup that cannot be
+  removed or a folder that cannot be listed is logged and the catalog still opens. A catalog named
+  by a bare relative path backs up into the current directory. A new file and a current one are
+  not backed up.
+- Each step takes the write lock first (`BEGIN IMMEDIATE`) and re-reads `user_version` under it, so
+  two processes opening one file apply every step once; the loser of the race skips the steps the
+  winner applied. A failing step rolls back alone and the open fails, leaving the catalog at the
+  last good version with its backup beside it.
+- `user_version` alone does not prove a step ran: the `exact_tag` step was briefly numbered 39
+  before it became M38, so a catalog that reached v39 under that build has neither M38 nor this
+  build's M39. After migrating, `open` checks the columns a version promises (`EXPECTED_COLUMNS`
+  in `catalog/mod.rs` — M39's `bone_count` and `color_space`, M40's `package_entry.color_space`
+  and `package.entry_meta_version`, M41's `asset.name_key`) with `pragma_table_info` and adds any
+  that are missing exactly as the step declares them (M41's with its index), under the write lock.
+  Only nullable or defaulted columns are listed, so the repair changes no row's data and takes no
+  backup; the rows it leaves behind are still behind `METRICS_VERSION` (re-measured as M39
+  describes), at `entry_meta_version` `0` (caught up as M40 describes) or without a name key
+  (backfilled as M41 describes). A step that adds a **whole table** cannot be re-added by
+  `ALTER TABLE`, so it is listed in `EXPECTED_TABLES` beside them (M42's `tag_review`): its step
+  creates only what is missing (`CREATE … IF NOT EXISTS`), and the repair runs it again — no row
+  changes, no backup.
+- `open_reader` never migrates: it refuses an older catalog (`SchemaTooOld`, "open the Lodestash
+  app once"), a newer one (`SchemaTooNew`), and one whose version promises columns it lacks
+  (`SchemaIncomplete`, "open the Lodestash app once to repair it") — or a table (`table
+  tag_review`).
+
+Shipped so far:
 
 | ver | Contents |
 |---|---|
@@ -937,6 +1297,17 @@ transaction, in order, on open. Shipped so far:
 | **M2** | Mapping library: `taxonomy`, `category`, `category_alias`, `mapping_rule`, `asset_category` (§4) |
 | **M3** | Engine round-trip: `package` + `asset.package_id`, `project`, `import_record`, `asset.license/attribution/license_url` (§7, §9) |
 | **M4** | `asset.rating`, `package.pipeline`, `project.pipeline` (§12) |
+| **M32** | Lookup indexes (v2 plan Task 1.4, review P1): `idx_file_rel_path ON asset_file(rel_path)` and `idx_pkgentry_path ON package_entry(package_id, pathname)`. `record_crawl` looks every crawled path up in its source, and with no index led by `rel_path` SQLite walked the source's assets per file — persisting a crawl was quadratic (2,000 lookups over a 20k-asset replica: 4.5 s). Materializing an extracted pack walked the pack's manifest per file the same way. Indexes only; no row changes. The first catalog version the lifecycle above backs up before migrating |
+| **M33** | The Library's operations (v2 plan P3 Task 3.6): `project.color` and `project.dest_subfolder` (the person's colour for a project and where its imports land under `Assets/`; NULL until set — `update_project`), and `asset.file_deleted_at` (ADR-0027: the file was deleted to the recycle bin; the row is kept out of the library and out of the Trash, and a scan finding the same content at its path clears it — §9 "Delete, as built"). Columns only; no row changes. Backed up before migrating, as every step since M32 |
+| **M35** | Four more measured facets (v2 P8 Task 6; §14): `asset.material_count`, `sample_rate_hz`, `channels` (INTEGER), `pixel_format` (TEXT) — typed columns, so they can be filtered and sorted in SQL — and `asset.metrics_version` (`0` on every existing row: measured before these existed). **Columns only; no row is changed and nothing is re-queued.** Assets measured earlier are measured again lazily by the background lane's re-measure queue (`Catalog::assets_needing_remeasure_within`), never by a pass someone is waiting on, and never by pulling a payload out of its package. Backed up before migrating |
+| **M39** | Two more measured facets ([bones & colour space plan](superpowers/plans/2026-11-22-v2-p8-bones-colorspace.md); §14): `asset.bone_count` (INTEGER) and `asset.color_space` (TEXT, `CHECK` `srgb` \| `linear`). **Columns only; no row is changed and nothing is re-queued.** `METRICS_VERSION` becomes `2`, so every asset measured earlier is behind; the background lane's re-measure queue reads the **models and pictures** among them again (a sound has nothing new and is not listed), a batch at a time, never by a pass someone is waiting on, never out of a package. Backed up before migrating |
+| **M40** | A pack entry's import colour space ([pack previews plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md); §7 "An entry's colour space", §14): `package_entry.color_space` (TEXT, `CHECK` `srgb` \| `linear`) — what the entry's `asset.meta` in the archive says, kept when the manifest is read — and `package.entry_meta_version` (INTEGER, default `0`). **Columns only; no row changes.** Every pack recorded before is `0`, and the background lane re-reads its archive once (one at a time, off the writer; a pack with no picture entry is stamped without a read). Backed up before migrating |
+| **M41** | The Library's name key, stored ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md), step 8): `asset.name_key` (TEXT) — the primary file's stem (the whole path when it has none) lowercased by Unicode's rules (`catalog::name_key`; SQLite's `lower()` folds ASCII only, so the key is computed in Rust) — and `idx_asset_name_key`. Written by every writer of a primary file's path: `record_crawl`'s insert, the in-pack mint, and `moves.rs`'s repoint and supersede (`set_name_key`). **A column and an index; no row changes.** Every asset existing before is `NULL`, and the writer backfills 5,000 keys per quiet second (`Catalog::backfill_name_keys`, resumable: `NULL` is the bookmark; it moves no generation, since no answer changes); until no library row is left without a key (`name_keys_complete`, answered by the same index) the Library's reads order in Rust as before. Backed up before migrating |
+| **M42** | An agent's tag review decisions, kept ([MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md); ENGINE-API §8.5): `tag_review(id, op_id, asset_id → asset ON DELETE CASCADE, namespace, value, source, action CHECK accept\|reject, reason, reviewer, reviewed_revision, created_at)` and `idx_tag_review_asset(asset_id, id)`. One row per decision of a committed `review_tags` review, written in the review's own transaction with its `tag_batch` history row and its `tag_request` receipt. `source` is the reviewed association's producer, `reviewer` the reviewing host's (`ai:<agent_producer_id>`) — the association's provenance is never rewritten. `reviewed_revision` is the asset's annotation revision **after** the review, so a read says whether the decision still describes the asset (`get_asset`'s `tag_reviews[].matches_current_revision`). `op_id` is not a foreign key: the history tail is pruned and the decision outlives it; a review that was undone is not read back (and is again once redone). Not a suppression rule: nothing stops identification proposing a rejected term again. **A new table; no row changes.** Listed in `EXPECTED_TABLES`, so a catalog at v42 without it is refused by a reader and repaired by a writing open. Backed up before migrating |
+| **M38** | `exact_tag` patterns carry their namespace (v2 P7 API gaps 3; §4; ENGINE-API §2 `add_rule`). An `exact_tag` rule is compared with `tag.norm_name` (`free:rock`), and the Mapping tab used to store the bare value (`rock`), which never matched. **Data step only, in Rust** (`m38_exact_tag_namespaces`, inside the step's transaction): every `exact_tag` pattern is rewritten by the same function `Catalog::add_rule` uses, so the two cannot disagree — normalised as a tag is (`normalize_tag`: Unicode lower case, `_`/`.` as spaces, any run of whitespace as one space); a namespaced pattern has both halves normalised (`Material:Metal_Plate` → `material:metal plate`), and a bare one is given the namespace of the tag stored under that value — the most used when several namespaces carry it, then by name — or `free` when none does. A pattern that normalises to nothing is left as it was; no other column and no assignment changes (the next Apply uses the new form). The step was SQL until review-fixes-1 (ASCII-only `lower()`, tabs kept, namespaced patterns skipped); it had run on test catalogs only, so it was corrected in place rather than followed by a corrective step. Backed up before migrating |
+| **M37** | "Nothing to draw" is not a failure (v2 P8; §8.1): `asset_stage_failure.kind` gains `nothing_to_draw`. SQLite cannot widen a `CHECK`, so the table is rebuilt — same columns, key and index. **Data step:** the preview and visual-embed rows a model with no mesh produced — `failed` "the model has no geometry to draw", or `unreadable` "the model could not be loaded: no triangle meshes in file" — become `nothing_to_draw`; the metrics row for that load error is dropped (the asset is measured again: no triangles). Every other row is kept as it was. Backed up before migrating |
+| **M36** | Duplicate groups the person kept (v2 P8 Task 8; §5 "Keep both"): `duplicate_dismissal(kind, member_key, dismissed_at)`, primary key `(kind, member_key)` — `member_key` is the group's asset ids, sorted. A new table; no row changes. Backed up before migrating |
+| **M34** | Per-stage failure state (v2 P8, review R8/B6/B9; [ADR-0028](decisions/ADR-0028-a-failed-stage-is-recorded-not-finished.md)): `asset_stage_failure` and its index (§2, §8.1). **Data step:** every `asset_embedding` row whose vector is all zeros is deleted and its asset's `embedding_dirty` raised. A zero vector is what an embed stage that could not read a file used to store; it scored `0.0` against every query — above a real match scoring below zero — and made its asset promotable. Those assets are read again and, where the file still cannot be read, get a failure row instead. An asset that was `identified` on a zero vector drops to `indexed` at the next pass. Backed up before migrating |
 | **M31** | Catalog identity (v1 plan S11): `catalog_meta(key, value)` holding a random `catalog_id`, minted by the migration. A path is not an identity — it changes when the file moves — and a headless MCP server must only forward to an app serving the same catalog (ENGINE-API §1). Readers refuse any schema but their own (`Catalog::open_reader`), so an agent host connecting first cannot upgrade a catalog the app has not |
 | **M30** | Embedding generations (v1 plan S09): `embedding_generation(model_id, generation, updated_at)`, bumped inside every `upsert_embedding` transaction. A resident vector snapshot (§3) is only safe if staleness is a fact in the catalog — a GUI process cannot notify an independent headless one. Existing models start at generation 1; no vector is touched and the cache starts empty on every restart |
 | **M29** | Texture roles (v1 plan S07): `asset_relationship.role` holds the material property a `uses_texture` edge fills (`_MainTex`, `_BumpMap`…), so a preview paints with the albedo instead of the lowest-id texture (§10). Every live material is queued for one more dependency scan to fill it; an edge without a role is judged by its texture's file name |
@@ -1026,7 +1397,9 @@ are per-machine preferences, not catalog data.
 
 ## 14. Technical facets (extracted metrics)
 
-`asset.tri_count`, `width_px`/`height_px` and `duration_ms` are the **technical facets**: measured
+`asset.tri_count`, `width_px`/`height_px` and `duration_ms` — since M35 `material_count`,
+`sample_rate_hz`, `channels` and `pixel_format`, and since M39 `bone_count` and `color_space` — are
+the **technical facets**: measured
 properties of the file rather than anything a model or a user asserts. They back the ⚑ Filters
 Triangles chip, the inspector stat block, and the `tris:`/`duration:` structural filters of
 [`IDENTIFICATION-AND-SEARCH.md`](IDENTIFICATION-AND-SEARCH.md) §6.
@@ -1036,8 +1409,57 @@ Rules:
 - **Extraction is lazy and queued**, mirroring embeddings: `metrics_dirty=1` on insert and whenever
   a crawl sees changed bytes; `Catalog::assets_needing_metrics` is the queue, `set_metrics` stores
   the result and clears the flag. Writes happen on the single writer connection (ARCHITECTURE §5).
-- **The flag clears even when nothing was extracted** — an unparseable file must not re-queue on
-  every scan (the same forward-progress rule as the embedding drain's zero vector).
-- **Every field is nullable.** A facet that does not apply to a media type stays NULL; so does one
-  whose extraction failed. UI and filters treat NULL as "unknown", never as zero.
+- **The flag clears when the file was measured, whatever was found** — a font, a material, a
+  model with no triangles and a clip whose length is not in its header are measured, with the
+  facet unknown. **A file that could not be read is not measured:** the stage records a `metrics`
+  failure (§8.1), stores nothing — the facets and the perceptual hash it had stay — and the flag
+  stays raised. (The rule used to be "the flag always clears", which is how an unplugged drive's
+  files came to be recorded as measured, with empty facets.)
+- **Every field is nullable.** A facet that does not apply to a media type, or that the file does
+  not state, stays NULL. UI and filters treat NULL as "unknown", never as zero.
 - Extraction is **read-only** on the source file, like everything else in the catalog (§6).
+- **Each facet is read where the file is already open** (M35), so the four newer ones cost no
+  second look: a sound's `sample_rate_hz` and `channels` from the decoder that reads its length;
+  a picture's `pixel_format` from the header its dimensions come from — `rgba8`, `rgb8`, `l8`,
+  `la8`, their 16-bit forms, `rgb32f`/`rgba32f`, or for a DDS the container's own format name in
+  lower case (`bc7_unorm_srgb`), `NULL` for a PSD; a model's `material_count` — the distinct
+  materials its meshes use, `0` for none — from the parse that counts its triangles, kept beside
+  the cached geometry (`<key>.mats`) so asking again parses nothing.
+- **`bone_count` (M39) is the bones that skin the model** — the distinct nodes its meshes' skins
+  bind: an FBX skin's clusters (`ufbx`, in the parse that counts its triangles), a glTF's
+  `skins[*].joints` (read off the file's own JSON, already in memory for that parse —
+  `three-d-asset` does not surface skins). `0`: not skinned. A bone of the skeleton that binds no
+  vertex is not counted. Kept beside the cached geometry as `<key>.bones`; a cache from before it
+  costs one parse, once. An OBJ has no skin: `0`. A file with no mesh (an animation clip) has no
+  count, like its materials.
+- **`color_space` (M39) is how Unity imports the picture**, `srgb` or `linear`, read from the
+  `.meta` Unity writes beside the file (`wall.png` → `wall.png.meta`) — **never from the pixels**:
+  a PNG's `sRGB` chunk or ICC profile says how it was authored, not how the engine samples it, and
+  one file is imported linear as a mask and sRGB as an albedo. The importer's block is scanned line
+  by line, at most the first 64 KiB of the `.meta` (`metrics::META_READ_MAX`; the import settings
+  come before a sprite sheet's list): `TextureImporter` or `IHVImageFormatImporter` only;
+  `textureType: 1` (a normal map) is linear — Unity offers no switch for it; otherwise
+  `sRGBTexture: 1` / `0`, and in a `.meta` older than that setting (Unity ≤ 5.4) `linearTexture:
+  1` is linear, `0` sRGB. `NULL` — unknown — with no `.meta`, another importer, or no setting. The
+  `.meta` is read, never written. **An extracted or in-pack asset** has no `.meta` beside it — its
+  `asset.meta` is inside the archive — so its column stays `NULL` and its stats say its pack
+  entry's value instead, read off the archive with the manifest (M40, §7 "An entry's colour
+  space"). A `.meta` edited on its own does not re-measure the picture; it is read again when the
+  picture's bytes change.
+- **`metrics_version` says which facets an asset was measured for.** `set_measured` stamps the
+  build's `METRICS_VERSION`. An asset behind it, with its flag clear, is in the **re-measure
+  queue**: drained by the background lane only, after the metrics queue itself is empty, in the
+  same second — an upgrade catches up while the app is idle, and ✦ Identify does not spend its
+  time re-reading a library that was already measured. Only the media types a newer facet
+  applies to are listed, and only files on this machine: an asset still inside its package joins
+  when the pack is extracted. A re-measure that fails is a `metrics` failure (§8.1) and keeps
+  what was measured before.
+- **Each facet version names the media types it applies to** (`REMEASURE_MEDIA`): M35's
+  (version `1`) models, sounds and pictures; M39's (version `2`) models and pictures. An asset
+  behind a version is listed only when that version measures something for its media type — a
+  sound measured at `1` stays at `1` and is not read again. **What M39's catch-up costs:** one
+  model parse per model whose `<key>.bones` is not cached (every model measured before M39 — the
+  same parse the scan paid, milliseconds for a prop to seconds for a dense FBX), and for a picture
+  a header read plus at most 64 KiB of its `.meta`. In the background lane's slice, a batch of 32,
+  tested against the slice's deadline before every file, so it is incremental and resumes where it
+  stopped after a restart (the version is the bookmark).

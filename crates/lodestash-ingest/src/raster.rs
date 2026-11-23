@@ -57,6 +57,46 @@ fn decode_psd_bytes(bytes: &[u8]) -> io::Result<DynamicImage> {
     Ok(DynamicImage::ImageRgba8(buffer))
 }
 
+/// [`decode_bytes`] for bytes nobody vouches for — an archive entry previewed before it is
+/// extracted (ENGINE-API §2 `package_entry_preview`): no side over `max_side` pixels and no
+/// allocation over `max_alloc` bytes, checked **before** the pixels are allocated, so a header
+/// that declares a vast image costs nothing. A DDS is checked against its header first; a PSD,
+/// whose decoder takes no limits, is refused (`Unsupported`).
+pub fn decode_bytes_bounded(
+    bytes: &[u8],
+    ext: Option<&str>,
+    max_side: u32,
+    max_alloc: u64,
+) -> io::Result<DynamicImage> {
+    match ext {
+        Some("psd") => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "a PSD is not previewed before it is extracted",
+        )),
+        Some("dds") => {
+            let dds =
+                image_dds::ddsfile::Dds::read(&mut io::Cursor::new(bytes)).map_err(invalid)?;
+            let (w, h) = (dds.get_width(), dds.get_height());
+            if w > max_side || h > max_side || u64::from(w) * u64::from(h) * 4 > max_alloc {
+                return Err(invalid(format!("{w}×{h} is over the preview's bounds")));
+            }
+            let rgba = image_dds::image_from_dds(&dds, 0).map_err(invalid)?;
+            Ok(DynamicImage::ImageRgba8(rgba))
+        }
+        _ => {
+            let mut reader = image::ImageReader::new(io::Cursor::new(bytes))
+                .with_guessed_format()
+                .map_err(invalid)?;
+            let mut limits = image::Limits::default();
+            limits.max_image_width = Some(max_side);
+            limits.max_image_height = Some(max_side);
+            limits.max_alloc = Some(max_alloc);
+            reader.limits(limits);
+            reader.decode().map_err(invalid)
+        }
+    }
+}
+
 fn invalid(e: impl ToString) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, e.to_string())
 }

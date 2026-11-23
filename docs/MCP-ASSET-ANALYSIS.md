@@ -2,6 +2,20 @@
 
 Design drafted 2026-09-10. **Proposed implementation contract; not shipped by this document** —
 except the attributed write, `write_tags`, which shipped 2026-09-11 (v1 plan S05; ENGINE-API §8.3).
+
+> **Shipped on v2 (2026-11-23).** Selection (§8.1), file access, **evidence** (`get_asset_evidence`:
+> up to four geometry-only model views, the preview picture or a text file's text, its images
+> delivered as MCP image blocks), the **vocabulary** (`get_vocabulary`, with the policy and the
+> namespaces each author may write), **approved vocabulary growth** (`propose_vocabulary_changes`),
+> **association review** (`review_tags`, read back as `tag_reviews`) and the **vocabulary-held
+> `write_tags`** are catalog operations on REST and MCP together, proven over the real
+> `lodestash-mcp` binary (stdio and `--http`) against the real `/v1` router on a temp catalog —
+> [MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md), which also says
+> which v1-branch work was ported, superseded or deferred. **Not done:** registration with the
+> real host (Codex) and the ten-model pilot — both the owner's to run; the destination/modality
+> byte consent ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md), deferred); textured
+> evidence views. The *Interaction* steps below are the workflow those operations serve; "the
+> stdio server", "`lodestash-desktop --mcp`" and the diagram describe v1.
 The user requested this design and plan, including search, single/list retrieval, evidence and
 file access, surgical Unity-package extraction, and LLM-authored tag updates.
 
@@ -35,11 +49,16 @@ without making unrelated UI, vector-index, renderer or bulk-scheduler work a pre
 
 ## Evidence from the existing implementation
 
-Code inspected 2026-09-10; these are source observations, not a fresh live MCP test:
+Code inspected 2026-09-10; these are source observations, not a fresh live MCP test. *Since
+2026-11-16 (v2 plan P4) the MCP server is the standalone `lodestash-mcp` binary, a thin client of
+the app's `/v1` API with no catalog access
+([ADR-0022](decisions/ADR-0022-mcp-is-a-standalone-thin-client.md),
+[MCP-AND-ENGINES §2](MCP-AND-ENGINES.md#2-mcp-server)); the first two bullets and the diagram below
+describe the v1 server it replaced.*
 
-- `crates/lodestash-mcp/src/lib.rs` exposes 23 tools. Search, detail, previews, `add_tag`,
-  `identify_asset`, status and cancellation already exist. The earlier four-tool status was stale.
-- `lodestash-desktop --mcp` is the actual entry point. `agent_bridge.rs` forwards writes using
+- The v1 in-process server (`lodestash-mcp`'s former `lib.rs`) exposed 23 tools. Search, detail,
+  previews, `add_tag`, `identify_asset`, status and cancellation already exist.
+- `lodestash-desktop --mcp` was the entry point; its `agent_bridge.rs` forwarded writes using
   `engine.json`; the GUI owns the writer (ADR-0011). No new server framework is needed.
 - `ServerState::search` applies media filtering after a limited query; it has no source filter
   or stable full-library pagination. Randomly choosing from its first results is biased.
@@ -74,7 +93,8 @@ Use the existing stdio server first. This preserves ADR-0002/0011 and avoids new
 the cost is that mutation approval and persistence require the desktop app to remain running.
 The LLM host owns its own lifetime; closing its stdio child must not close Lodestash.
 
-Streamable HTTP remains an optional future transport. A full browser-facing REST adapter would
+Streamable HTTP is an optional second transport (`lodestash-mcp --http`, built 2026-11-22 —
+[MCP-AND-ENGINES](MCP-AND-ENGINES.md) §2); stdio stays the default. A full browser-facing REST adapter would
 be a different feature. Neither transport change is needed for this loop, and port 5173 is never
 an MCP endpoint. A local HTTP URL is reachable by a local host, not automatically by its remote model.
 
@@ -136,7 +156,7 @@ archive access. Reuse warm cache entries only when archive and entry identity st
 
 The user clarified on 2026-09-10 that inspection, identification, acceptance/rejection and vocabulary
 growth are all required. Exact operations and policy are in ENGINE-API §8.5; UI-SPEC §9 owns the
-vocabulary concepts. This remains planning-only.
+vocabulary concepts. Shipped on v2 2026-11-23 (ENGINE-API §8.5, *As shipped on v2*).
 
 - A **tag** is a namespace/value assigned to an asset with producer provenance.
 - A **trait** is a promoted tag with scope, usage guidance and optional teaching. Reuse applicable

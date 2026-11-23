@@ -1,0 +1,393 @@
+<script lang="ts">
+  import { onMount, untrack } from "svelte";
+  import Shell from "../app/Shell.svelte";
+  import { CATEGORIES, type Category, type ShellData } from "../app/shell";
+  import type { AssetIntent } from "../features/asset/actions";
+  import type { AssetDetail, MediaType } from "../features/asset/model";
+  import { destPath, userStatus } from "../features/asset/present";
+  import type { Constraints, ShellAxis } from "../features/filters/active";
+  import { NO_FILTERS, passes, traitCounts, type LibraryFilters } from "../features/filters/filters";
+  import Inspector from "../features/inspector/Inspector.svelte";
+  import InspectorTab from "../features/inspector/InspectorTab.svelte";
+  import StagingTray from "../features/staging/StagingTray.svelte";
+  import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
+  import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import { FIXTURE_MESHES } from "../fixtures/mesh";
+  import FavoritesScreen from "../screens/FavoritesScreen.svelte";
+  import IdentifyScreen from "../screens/IdentifyScreen.svelte";
+  import LibraryScreen from "../screens/LibraryScreen.svelte";
+  import type { Playback } from "../state/playback";
+  import { Selection } from "../state/selection.svelte";
+  import { Toast } from "../ui";
+
+  /*
+   * The Library in the shell, on the prototype's data — what the gate measures against the
+   * contract at 1440 × 900. Each `gallery.html#…` page is this component started in one contract
+   * state (gallery/main.ts lists them): `#library`, `#library-inspector` (the first asset
+   * selected), `#library-filters` (⚑ open with rock ∧ ≤ 1k ∧ M chosen), `#library-picks` (three
+   * cards picked: the bulk bar), `#library-list` (the ☰ stop), `#quicklook`,
+   * `#quicklook-sound` and `#quicklook-image` (Quick Look on a model, a sound, an image),
+   * `#staging` (two models and a sound staged: the tray), `#staging-empty` (nothing staged and the
+   * tray's tab pressed: the empty tray).
+   *
+   * This is the only owner of data on the page: it stands in for what `app/LibraryApp.svelte`
+   * does on the engine — the resource cache, the library query and the mutations. Intents change
+   * its copy of the fixture, and the
+   * shell's facets, the search box, ⚑ and ★ all narrow the page it hands the screen — so every
+   * control can be tried by hand; an intent it has no stand-in for is shown as a toast.
+   */
+  let {
+    select = null,
+    filters: startFilters = NO_FILTERS,
+    picks = [],
+    layout = "grid",
+    quickLook: startQuickLook = null,
+    open = null,
+    staged = [],
+    trayOpen: startTrayOpen = false,
+    inspectorWidth: startWidth = 300,
+    oninspectorwidth,
+    screen = "library",
+    favorites = [],
+  }: {
+    /** Which Library-family screen the page shows: the Library, or Favorites (`#favorites`). */
+    screen?: "library" | "favorites" | "identify";
+    /** Assets starred when the page loads. */
+    favorites?: readonly number[];
+    /** The inspector's width when the page loads (the app's is the engine's stored preference). */
+    inspectorWidth?: number;
+    /** Told when a resize settles — what the app writes to the engine. */
+    oninspectorwidth?: (width: number) => void;
+    /** With nothing staged: whether the empty tray is open when the page loads, not its tab. */
+    trayOpen?: boolean;
+    /** The asset Quick Look shows when the page loads (it is selected too, as its ⤢ would). */
+    quickLook?: number | null;
+    /** The view toggle's stop when the page loads. */
+    layout?: LibraryView["layout"];
+    /** The asset the inspector describes when the page loads. */
+    select?: number | null;
+    /** The ⚑ filter in effect when the page loads. */
+    filters?: LibraryFilters;
+    /** Assets picked for bulk actions when the page loads. */
+    picks?: readonly number[];
+    /** Assets in the staging tray when the page loads. */
+    staged?: readonly number[];
+    /** An overlay to open once the page is up, the way a person would. */
+    open?: "filters" | null;
+  } = $props();
+
+  const selection = new Selection();
+  untrack(() => {
+    const lead = select ?? startQuickLook;
+    if (lead !== null) selection.moveTo(lead);
+    for (const id of picks) selection.toggle(id);
+  });
+
+  let assets = $state<AssetDetail[]>(untrack(() => ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id), favorite: favorites.includes(a.id) }))));
+  // The active project, with the destination the tray edits (UI-SPEC §16.2: persisted per project).
+  let project = $state({ ...PROJECT });
+  let shell = $state<ShellData>(untrack(() => ({ ...shellData(), route: screen })));
+  /** Favorites asks one fixed question: what is starred. The Library's filters are not its. */
+  const starred = $derived(assets.filter((a) => a.favorite));
+  /** Identify's set: what is still Unidentified, and where it is (the engine's `identify_progress`). */
+  const backlog = $derived(assets.filter((a) => userStatus(a.status) === "unidentified"));
+  const progress = $derived({
+    active: false,
+    done: 0,
+    total: 0,
+    failed: 0,
+    remaining: backlog.length,
+    libraries: LIBRARIES.map((l) => ({ id: l.id, name: l.name, remaining: backlog.filter((a) => a.library.id === l.id).length })),
+  });
+  let view = $state<LibraryView>(untrack(() => ({ ...DEFAULT_VIEW, layout })));
+  let filters = $state<LibraryFilters>(untrack(() => startFilters));
+  let nudgeDismissed = $state(false);
+  let said = $state<string | null>(null);
+  // Quick Look and playback: view state the page's owner keeps (plan P6b: `state/player`).
+  let quickLook = $state<number | null>(untrack(() => startQuickLook));
+  let playback = $state<Playback | null>(null);
+
+  // The frame's view preference, kept by whoever owns the page (in the app: the engine).
+  let inspectorWidth = $state(untrack(() => startWidth));
+
+  const say = (message: string) => (said = message);
+
+  onMount(() => {
+    // Opened by pressing the real button, so the popover is anchored and focused as in use.
+    if (open === "filters") document.querySelector<HTMLElement>('[data-anchor="library.filters"]')?.click();
+  });
+
+  // The inspector describes the lead — looked up in the data every time, never kept.
+  const inspected = $derived(assets.find((a) => a.id === selection.lead) ?? null);
+
+  // View state the frame's owner keeps: whether the empty tray is open, and which asset the
+  // inspector last described — what its edge tab reopens (UI-SPEC §13), while the page shows it.
+  let trayOpen = $state(untrack(() => startTrayOpen));
+  let lastInspected = $state<number | null>(null);
+  $effect(() => {
+    if (selection.lead !== null) lastInspected = selection.lead;
+  });
+  const reopenable = $derived.by(() => page.find((a) => a.id === lastInspected) ?? null);
+
+  function setCollection(id: number, on: boolean) {
+    const lead = selection.lead;
+    assets = assets.map((a) =>
+      a.id === lead ? { ...a, collection_ids: on ? [...a.collection_ids, id] : a.collection_ids.filter((c) => c !== id) } : a,
+    );
+  }
+
+  function addTag(tag: { namespace: string; value: string }) {
+    const lead = selection.lead;
+    assets = assets.map((a) => (a.id === lead ? { ...a, tags: [...a.tags, { ...tag, confidence: null, source: "manual" }] } : a));
+  }
+
+  function openAsset(id: number) {
+    if (page.some((a) => a.id === id)) selection.moveTo(id);
+    else say("That asset is hidden by the current filter");
+  }
+
+  // ---- the library query's stand-in: what the shell, ⚑ and ★ leave, in the chosen order ----
+
+  const MEDIA: Record<Exclude<Category, "all">, MediaType[]> = {
+    model: ["model_3d"],
+    material: ["material"],
+    sound: ["audio"],
+    image: ["image", "texture", "sprite"],
+  };
+
+  function inScope(a: AssetDetail): boolean {
+    if (shell.status.value !== "all" && userStatus(a.status) !== shell.status.value) return false;
+    if (shell.libraries.value !== "all" && String(a.library.id) !== shell.libraries.value) return false;
+    if (shell.category !== "all" && !MEDIA[shell.category].includes(a.media_type)) return false;
+    const query = shell.query.trim().toLowerCase();
+    if (!query) return true;
+    return `${a.name} ${a.package?.name ?? ""} ${a.tags.map((t) => t.value).join(" ")}`.toLowerCase().includes(query);
+  }
+
+  const tris = (a: AssetDetail) => a.stats.tris ?? 0;
+  const page = $derived.by(() => {
+    const list = assets.filter((a) => inScope(a) && (!view.favoritesOnly || a.favorite) && passes(a, filters, SIZE_THRESHOLDS));
+    if (view.sort === "name") return [...list].sort((a, b) => a.name.localeCompare(b.name));
+    if (view.sort === "size_desc") return [...list].sort((a, b) => b.size_bytes - a.size_bytes);
+    if (view.sort === "size_asc") return [...list].sort((a, b) => a.size_bytes - b.size_bytes);
+    if (view.sort === "tris") return [...list].sort((a, b) => tris(b) - tris(a));
+    return list;
+  });
+
+  const library = $derived(shell.libraries.options.find((o) => o.id === shell.libraries.value && o.id !== "all"));
+  const category = $derived(CATEGORIES.find((c) => c.value === shell.category && c.value !== "all"));
+
+  /** What the shell constrains the result by, for the active-filter bar. */
+  const constraints = $derived<Constraints>({
+    query: shell.query,
+    category: category ? { id: category.value as Exclude<Category, "all">, label: category.label } : undefined,
+    status: shell.status.value === "all" ? undefined : shell.status.value,
+    library: library ? { id: library.id, name: library.label } : undefined,
+  });
+
+  function unconstrain(axis: ShellAxis) {
+    if (axis === "query") shell.query = "";
+    else if (axis === "type") shell.category = "all";
+    else if (axis === "status") shell.status.value = "all";
+    else if (axis === "library") shell.libraries.value = "all";
+  }
+
+  /** The reset the sidebar's Library row performs (UI-SPEC §0.2), with a name and a place. */
+  function clearFilters() {
+    shell.query = "";
+    shell.category = "all";
+    shell.status.value = "all";
+    shell.libraries.value = "all";
+    filters = NO_FILTERS;
+    view = { ...view, favoritesOnly: false };
+  }
+
+  /** Showing another asset, or none, stops what was playing: one sound at a time (UI-SPEC §13.2). */
+  function showQuickLook(id: number | null) {
+    quickLook = id;
+    playback = null;
+  }
+
+  const peeked = $derived(assets.find((a) => a.id === quickLook) ?? null);
+
+  // The tray's members and what an import of them would copy: the engine's answers (ENGINE-API
+  // §6 `list_staged`, the dependency closure) — here, the fixture's.
+  const stagedAssets = $derived(assets.filter((a) => a.staged));
+  const closure = $derived(stagedFileCount(stagedAssets));
+
+  function carryOut(intent: AssetIntent) {
+    const hit = (a: AssetDetail) => intent.ids.includes(a.id);
+    if (intent.action === "quick-look") {
+      showQuickLook(intent.ids[0]);
+    } else if (intent.action === "play") {
+      // No audio here: the stand-in for the player only remembers what was asked.
+      const id = intent.ids[0];
+      playback = playback?.id === id ? { ...playback, playing: !playback.playing } : { id, playing: true, position: 0 };
+    } else if (intent.action === "favorite") {
+      assets = assets.map((a) => (hit(a) ? { ...a, favorite: intent.on ?? !a.favorite } : a));
+      say(intent.on ? "★ Added to Favorites" : "Removed from Favorites");
+    } else if (intent.action === "stage") {
+      assets = assets.map((a) => (hit(a) ? { ...a, staged: intent.on ?? !a.staged } : a));
+    } else if (intent.action === "import") {
+      const n = intent.ids.length;
+      say(`Import ${n} ${n === 1 ? "asset" : "assets"} + linked files → ${project.name}/${destPath(project)}`);
+    } else if (intent.action === "export") {
+      say(`Export ${intent.ids.length} to a folder — the folder dialog opens in the app`);
+    } else if (intent.action === "trash") {
+      assets = assets.filter((a) => !hit(a));
+      say(`Moved ${intent.ids.length} to Trash`);
+    } else if (intent.action === "tag-add" || intent.action === "tag-remove") {
+      // The engine decides a tag's normal form; this stand-in lowercases, as the prototype does.
+      const tag = (intent.tag ?? "").toLowerCase();
+      const add = intent.action === "tag-add";
+      assets = assets.map((a) => {
+        if (!hit(a) || a.tags.some((t) => t.value === tag) === add) return a;
+        const tags = add ? [...a.tags, { namespace: "free", value: tag, confidence: null, source: "manual" }] : a.tags.filter((t) => t.value !== tag);
+        return { ...a, tags };
+      });
+      say(`${add ? "Added" : "Removed"} "${tag}" ${add ? "to" : "from"} ${intent.ids.length} ${intent.ids.length === 1 ? "asset" : "assets"}`);
+    } else say(`${intent.action} · ${intent.ids.join(", ")}`);
+  }
+</script>
+
+{#snippet panel()}
+  {#if inspected}
+    <Inspector
+      asset={inspected}
+      collections={COLLECTIONS}
+      traits={TRAITS}
+      {project}
+      anchored
+      onintent={carryOut}
+      onclose={() => (selection.lead = null)}
+      oncollection={setCollection}
+      onaddtag={addTag}
+      onopenasset={openAsset}
+      onsearchtag={(tag) => (shell.query = tag)}
+      onpack={(pack) => say(`Pack stats · ${pack.name}`)}
+    />
+  {:else}
+    <InspectorTab last={reopenable} anchored onreopen={() => reopenable && selection.moveTo(reopenable.id)} />
+  {/if}
+{/snippet}
+
+<Shell
+  data={shell}
+  gridSize={view.size}
+  inspector={panel}
+  inspectorOpen={inspected !== null}
+  {inspectorWidth}
+  oninspectorwidth={(width) => {
+    inspectorWidth = width;
+    oninspectorwidth?.(width);
+  }}
+  onnavigate={(id) => (shell.route = id)}
+  onmode={(m) => (shell.mode = m)}
+  onquery={(q) => (shell.query = q)}
+  oncategory={(c) => (shell.category = c)}
+  onstatus={(s) => (shell.status.value = s)}
+  onlibrary={(l) => (shell.libraries.value = l)}
+>
+  {#if shell.route === "favorites"}
+    <FavoritesScreen
+      assets={starred}
+      starred={starred.length}
+      {selection}
+      {project}
+      traits={TRAITS}
+      thresholds={SIZE_THRESHOLDS}
+      {quickLook}
+      {playback}
+      peaks={peeked?.media_type === "audio" ? wavePeaks(peeked.id) : null}
+      meshes={FIXTURE_MESHES}
+      onintent={carryOut}
+      onquicklook={showQuickLook}
+      onseek={(position) => quickLook !== null && (playback = { id: quickLook, playing: playback?.playing ?? false, position })}
+      onbrowse={() => (shell.route = "library")}
+      onpack={(pack) => say(`Pack stats · ${pack.name}`)}
+      onsearchtag={(tag) => {
+        shell.query = tag;
+        shell.route = "library";
+      }}
+    />
+  {:else if shell.route === "identify"}
+    <IdentifyScreen
+      assets={backlog}
+      {progress}
+      pause={{ blocked: "Pausing a pass is not available in the specimen" }}
+      {selection}
+      {project}
+      traits={TRAITS}
+      thresholds={SIZE_THRESHOLDS}
+      {quickLook}
+      {playback}
+      peaks={peeked?.media_type === "audio" ? wavePeaks(peeked.id) : null}
+      meshes={FIXTURE_MESHES}
+      onintent={carryOut}
+      onquicklook={showQuickLook}
+      onidentifyall={() => say(`✦ Appraising ${backlog.length} — it runs in the background in the app`)}
+      onappraise={(library) => say(`✦ Appraising ${library.name}`)}
+      onbrowse={() => (shell.route = "library")}
+      onpack={(pack) => say(`Pack stats · ${pack.name}`)}
+    />
+  {:else}
+  <LibraryScreen
+    assets={page}
+    total={assets.length}
+    scope={library?.label ?? "all libraries"}
+    unidentified={shell.badges.identify ?? 0}
+    {nudgeDismissed}
+    {view}
+    {filters}
+    traitOptions={traitCounts(assets)}
+    {constraints}
+    favoriteCount={assets.filter((a) => a.favorite).length}
+    {selection}
+    {project}
+    traits={TRAITS}
+    thresholds={SIZE_THRESHOLDS}
+    {quickLook}
+    {playback}
+    peaks={peeked?.media_type === "audio" ? wavePeaks(peeked.id) : null}
+    meshes={FIXTURE_MESHES}
+    onintent={carryOut}
+    onquicklook={showQuickLook}
+    onseek={(position) => quickLook !== null && (playback = { id: quickLook, playing: playback?.playing ?? false, position })}
+    onview={(patch) => (view = { ...view, ...patch })}
+    onfilterschange={(next) => (filters = next)}
+    onunconstrain={unconstrain}
+    onclearfilters={clearFilters}
+    onidentify={() => (shell.route = "identify")}
+    ondismissnudge={() => (nudgeDismissed = true)}
+    onpack={(pack) => say(`Pack stats · ${pack.name}`)}
+    onsearchtag={(tag) => (shell.query = tag)}
+  />
+  {/if}
+</Shell>
+
+<StagingTray
+  items={stagedAssets}
+  fileCount={closure.files}
+  missing={closure.missing}
+  {project}
+  open={trayOpen}
+  onintent={carryOut}
+  ondest={(dest_subfolder) => (project = { ...project, dest_subfolder })}
+  onopen={(next) => (trayOpen = next)}
+/>
+
+{#if said}
+  <div class="said">
+    <Toast tone="gold" message={said} ondismiss={() => (said = null)} />
+  </div>
+{/if}
+
+<style>
+  /* The specimen's own feedback, left of the tray's corner (UI-SPEC §18). */
+  .said {
+    position: fixed;
+    right: calc(var(--tray-w) + var(--space-32));
+    bottom: var(--space-16);
+    z-index: var(--z-toast);
+  }
+</style>

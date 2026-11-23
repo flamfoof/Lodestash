@@ -190,7 +190,7 @@ Higher-leverage features that build directly on the architecture already in plac
 | Image/3D embed | **SigLIP 2** (multiview for 3D) | OpenShape later for 3D similarity |
 | Audio embed/tag | **CLAP** + YAMNet/PANNs + Whisper | — |
 | Image tags | **WD v3** (ONNX) | Ollama VLM captions; Claude vision (API) |
-| MCP | **rmcp** (stdio) | optional Streamable HTTP |
+| MCP | **rmcp** (stdio) | optional Streamable HTTP (`--http`, built 2026-11-22; the app's toggle pending) |
 | Engine API | loopback **HTTP/JSON** (token) | — |
 | Plugins | **Unity UPM C#** (primary); Godot + Unreal (planned, co-equal) | thin REST clients |
 

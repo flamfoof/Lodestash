@@ -3,9 +3,10 @@ members = [
     "crates/lodestash-core",
     "crates/lodestash-ingest",
     "crates/lodestash-ai",
+    "crates/lodestash-protocol",
     "crates/lodestash-mcp",
     "crates/lodestash-api",
-    "crates/lodestash-app",
+    "crates/lodestash-engine",
     "crates/lodestash-desktop",
 ]
 resolver = "2"
@@ -36,6 +37,9 @@ rayon = "1"
 # Utilities
 uuid  = { version = "1", features = ["v4", "serde"] }
 blake3 = "1"
+# The digest model and runtime downloads are pinned by (P8, review B14): publishers state SHA-256
+# (a Git-LFS object id is one), so that is what is checked. Already in the tree.
+sha2 = "0.10"
 # FBX import for the 3D viewport (TECH-STACK §7): single-file C lib via cc — no cmake/libclang.
 ufbx = "0.11"
 
@@ -63,6 +67,8 @@ rmcp       = { version = "2.2", features = ["server", "macros", "transport-io", 
 schemars   = "1"
 base64     = "0.22"
 tower      = { version = "0.5", features = ["util"] }
+# The change feed's SSE body (lodestash-api). Already in the tree through axum.
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 # UI
 # eframe runs the Glow renderer (TECH-STACK §7) — the wgpu backend is not compiled.
@@ -94,9 +100,9 @@ proptest = "1"
 lodestash-core   = { path = "crates/lodestash-core" }
 lodestash-ingest = { path = "crates/lodestash-ingest" }
 lodestash-ai     = { path = "crates/lodestash-ai" }
-lodestash-mcp    = { path = "crates/lodestash-mcp" }
+lodestash-protocol = { path = "crates/lodestash-protocol" }
 lodestash-api    = { path = "crates/lodestash-api" }
-lodestash-app    = { path = "crates/lodestash-app" }
+lodestash-engine = { path = "crates/lodestash-engine" }
 
 [profile.dev]
 opt-level = 0
