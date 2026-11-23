@@ -5,6 +5,8 @@ import { parseTag, refusal, rowProvenance, suggestions, tagKey, tagRows } from "
 
 const tag = (namespace: string, value: string, source: string, confidence?: number): AssetTag => ({ namespace, value, source, confidence: confidence ?? null });
 const asset = (id: number, tags: AssetTag[]): AssetSummary => ({ ...(ASSETS[0] as AssetSummary), id, tags });
+/** What `get_vocabulary`'s `writable_namespaces.person` answers (the engine's `HUMAN_NAMESPACES`). */
+const PERSON = ["subject", "style", "material", "color", "mood", "usage", "audio", "free"];
 const trait = (name: string, count = 0, namespace = "free"): TraitDef => ({ id: name.length, name, namespace, count, scope: "any", usage: "" }) as TraitDef;
 
 describe("parseTag", () => {
@@ -54,7 +56,7 @@ describe("suggestions", () => {
   ];
 
   it("offers the person's traits first, then the tags in use by count, each once", () => {
-    const got = suggestions("", vocab, [trait("mossy"), trait("hero-prop")], new Set());
+    const got = suggestions("", vocab, [trait("mossy"), trait("hero-prop")], new Set(), PERSON);
     expect(got.map((s) => [s.key, s.trait])).toEqual([
       ["free:mossy", true],
       ["free:hero-prop", true],
@@ -65,23 +67,24 @@ describe("suggestions", () => {
   });
 
   it("matches a value that starts with the text ahead of one that only contains it", () => {
-    expect(suggestions("rock", vocab, [], new Set()).map(tagKey)).toEqual(["free:rock", "free:bedrock"]);
+    expect(suggestions("rock", vocab, [], new Set(), PERSON).map(tagKey)).toEqual(["free:rock", "free:bedrock"]);
   });
 
   it("narrows to the namespace typed", () => {
-    expect(suggestions("style:", vocab, [], new Set()).map(tagKey)).toEqual(["style:lowpoly"]);
-    expect(suggestions("free:lo", vocab, [], new Set())).toEqual([]);
+    expect(suggestions("style:", vocab, [], new Set(), PERSON).map(tagKey)).toEqual(["style:lowpoly"]);
+    expect(suggestions("free:lo", vocab, [], new Set(), PERSON)).toEqual([]);
   });
 
   it("offers only what the person may write: an importer's or a measured namespace is not offered", () => {
-    const got = suggestions("", [...vocab, { namespace: "technical", value: "fbx", count: 20 }, { namespace: "unity", value: "Prop", count: 5 }], [], new Set());
+    const got = suggestions("", [...vocab, { namespace: "technical", value: "fbx", count: 20 }, { namespace: "unity", value: "Prop", count: 5 }], [], new Set(), PERSON);
     expect(got.map(tagKey)).not.toContain("technical:fbx");
     expect(got.map(tagKey)).not.toContain("unity:Prop");
-    expect(refusal({ namespace: "gate", value: "x" })).toMatch(/not a namespace you can write in/);
-    expect(refusal({ namespace: "style", value: "x" })).toBeNull();
+    expect(refusal({ namespace: "gate", value: "x" }, PERSON)).toMatch(/not a namespace you can write in/);
+    expect(refusal({ namespace: "style", value: "x" }, PERSON)).toBeNull();
+    expect(refusal({ namespace: "gate", value: "x" }, null), "not known yet: the engine decides").toBeNull();
   });
 
   it("leaves out what every target already carries, and stops at the limit", () => {
-    expect(suggestions("", vocab, [], new Set(["free:rock"]), 2).map(tagKey)).toEqual(["style:lowpoly", "free:bedrock"]);
+    expect(suggestions("", vocab, [], new Set(["free:rock"]), PERSON, 2).map(tagKey)).toEqual(["style:lowpoly", "free:bedrock"]);
   });
 });

@@ -30,6 +30,7 @@
 
   const vocabulary = useResource(cache, () => (open ? reads.vocabulary() : null));
   const traits = useResource(cache, () => (open ? reads.traits() : null));
+  const namespaces = useResource(cache, () => (open ? reads.writableNamespaces() : null));
   const targets = $derived(ids.flatMap((id) => live.find((a) => a.id === id) ?? opened.get(id) ?? []));
 
   export function edit(next: readonly number[]): void {
@@ -73,6 +74,7 @@
   {targets}
   vocabulary={vocabulary.data?.tags ?? []}
   traits={traits.data?.traits ?? []}
+  namespaces={namespaces.data ?? null}
   {busy}
   onadd={(tag, to) => void write(tag, true, to)}
   onremove={(row: TagRow) => void write(row, false, row.on)}

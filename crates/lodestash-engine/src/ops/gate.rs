@@ -9,7 +9,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lodestash_protocol::dto::{ExportArgs, ImportRequest, TagBatchRequest};
+use lodestash_protocol::dto::{
+    ExportArgs, ImportRequest, TagBatchRequest, TagReviewRequest, VocabularyProposalRequest,
+};
 use lodestash_protocol::Caller;
 use serde_json::Value;
 
@@ -25,6 +27,10 @@ pub(crate) enum Parked {
     Import(ImportRequest, i64),
     /// A `write_tags` request and the digest its receipt is keyed by.
     TagBatch(TagBatchRequest, String),
+    /// A `review_tags` request and its digest (ENGINE-API §8.5).
+    TagReview(TagReviewRequest, String),
+    /// A `propose_vocabulary_changes` request and its digest (ENGINE-API §8.5).
+    Vocabulary(VocabularyProposalRequest, String),
 }
 
 impl Engine {
@@ -66,26 +72,37 @@ impl Engine {
 
     /// The person approved: set the parked work going on a worker thread. Unknown or already
     /// decided job ids are a no-op.
+    ///
+    /// **One owner per decision** (v1 3a91d29, ported): the approval claims the waiting job with a
+    /// compare-and-swap ([`Job::resolve_approval`]) before it takes the parked work, so a denial or
+    /// a cancel racing it either wins outright — nothing runs — or finds the job already queued
+    /// and leaves it be. The worker claims it again (`queued` → `running`, [`Job::start`]); a
+    /// cancel between the two ends it `cancelled` with nothing written.
     pub fn approve_job(&self, job_id: &str) {
         let Some(job) = self.jobs().get(job_id) else {
             return;
         };
-        if job.state() != JobState::AwaitingApproval {
+        let mut gate = lock(&self.agents().gate);
+        if !gate.contains_key(job_id) || !job.resolve_approval(true) {
             return;
         }
-        if let Some(parked) = lock(&self.agents().gate).remove(job_id) {
+        if let Some(parked) = gate.remove(job_id) {
+            drop(gate);
             self.set_going(job, parked);
         }
     }
 
-    /// The person said no. The work is dropped and the job cancelled — for good.
+    /// The person said no. The job is cancelled — for good — and its work dropped; a job that is
+    /// not waiting any more (approved a moment ago, or cancelled) is left as it is.
     pub fn deny_job(&self, job_id: &str) {
-        lock(&self.agents().gate).remove(job_id);
-        if let Some(job) = self.jobs().get(job_id) {
-            if job.state() == JobState::AwaitingApproval {
-                job.set_state(JobState::Cancelled);
-            }
-        }
+        let Some(job) = self.jobs().get(job_id) else {
+            return;
+        };
+        // Under the gate's lock, as the approval claims and takes: an approval that won has
+        // already taken the work, so there is nothing here to drop.
+        let mut gate = lock(&self.agents().gate);
+        job.resolve_approval(false);
+        gate.remove(job_id);
     }
 
     /// Set approved (or the person's own) work going.
@@ -97,9 +114,6 @@ impl Engine {
     /// import's enqueue is one read and a push, so it runs here; the long work (a copy, a tag
     /// batch through the writer) goes to a worker.
     fn set_going(&self, job: Arc<Job>, parked: Parked) {
-        if job.state() == JobState::AwaitingApproval {
-            job.set_state(JobState::Queued);
-        }
         let engine = self.clone();
         match parked {
             Parked::Import(req, project_id) => self.enqueue_import(job, req, project_id),
@@ -108,6 +122,12 @@ impl Engine {
             }
             Parked::TagBatch(req, digest) => {
                 std::thread::spawn(move || engine.run_tag_batch(job, req, digest));
+            }
+            Parked::TagReview(req, digest) => {
+                std::thread::spawn(move || engine.run_tag_review(job, req, digest));
+            }
+            Parked::Vocabulary(req, digest) => {
+                std::thread::spawn(move || engine.run_vocabulary_proposal(job, req, digest));
             }
         }
     }

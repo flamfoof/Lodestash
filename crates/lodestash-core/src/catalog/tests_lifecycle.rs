@@ -1118,15 +1118,15 @@ fn a_current_catalog_without_m40s_and_m41s_columns_is_repaired_on_open() {
              VALUES ('u', (SELECT id FROM import_source LIMIT 1), 'P', 'C:/p.unitypackage');
              INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes)
              VALUES ((SELECT id FROM package), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Assets/T.png', 512, 9);
-             PRAGMA user_version = 41;",
+             PRAGMA user_version = 42;",
         )
-        .expect("v41 without M40 or M41");
+        .expect("v42 without M40, M41 or M42");
     }
     let err = Catalog::open_reader(&db)
         .err()
         .expect("a reader must refuse a catalog missing columns");
     assert!(
-        matches!(err, CoreError::SchemaIncomplete { version: 41, .. }),
+        matches!(err, CoreError::SchemaIncomplete { version: 42, .. }),
         "{err}"
     );
     assert!(
@@ -1192,4 +1192,55 @@ fn m36_adds_duplicate_dismissals_after_a_backup_and_keeps_every_row() {
     c.set_duplicate_dismissed("exact", &ids, true)
         .expect("a dismissal can be recorded");
     assert_eq!(c.duplicate_dismissals().expect("dismissals").len(), 1);
+}
+
+/// M42 adds the tag-review table and changes no row: a catalog at M41 is backed up first, keeps
+/// its rows, and has no review until one is recorded.
+#[test]
+fn m42_adds_tag_reviews_after_a_backup_and_keeps_every_row() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    file_catalog_at(&db, 41);
+    let c = Catalog::open(&db).expect("migrates");
+    assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
+    assert_eq!(backups(&db), vec![41], "backed up before the step");
+    assert_eq!(
+        c.source_infos().expect("libraries").len(),
+        1,
+        "every row is kept"
+    );
+    let reviews: i64 = c
+        .conn
+        .query_row("SELECT COUNT(*) FROM tag_review", [], |r| r.get(0))
+        .expect("the table is there");
+    assert_eq!(reviews, 0);
+}
+
+/// A catalog whose version says it ran M42 without its table is refused by a reader, naming it,
+/// and repaired by the writing open — which creates the table, takes no backup and changes
+/// nothing else.
+#[test]
+fn a_current_catalog_without_m42s_table_is_repaired_on_open() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    file_catalog_at(&db, 41);
+    Connection::open(&db)
+        .expect("raw")
+        .execute_batch("PRAGMA user_version = 42;")
+        .expect("v42 without M42");
+    let err = Catalog::open_reader(&db)
+        .err()
+        .expect("a reader must refuse a catalog missing a table");
+    assert!(
+        matches!(err, CoreError::SchemaIncomplete { version: 42, .. }),
+        "{err}"
+    );
+    assert!(
+        err.to_string().contains("table tag_review"),
+        "the refusal names what is missing: {err}"
+    );
+    drop(Catalog::open(&db).expect("the writing open repairs it"));
+    assert!(backups(&db).is_empty(), "a repair takes no backup");
+    let reader = Catalog::open_reader(&db).expect("a repaired catalog reads");
+    assert!(reader.tag_reviews(1).expect("reviews").is_empty());
 }

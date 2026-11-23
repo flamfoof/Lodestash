@@ -2,7 +2,7 @@
   import type { TagCount } from "../../api/generated";
   import { Button, Chip, Dialog, IconButton, Input, SectionHeading, Text, TraitChip } from "../../ui";
   import type { AssetSummary, TraitDef } from "../asset/model";
-  import { parseTag, refusal, rowProvenance, suggestions, tagKey, tagRows, type TagName, type TagRow } from "./tags";
+  import { parseTag, refusal, rowProvenance, suggestions, tagKey, tagRows, type TagName, type TagRow, type Writable } from "./tags";
 
   /**
    * Edit tags… (UI-SPEC §2.4a): the tags one asset — or every asset of a pick set — carries, each
@@ -22,6 +22,7 @@
     targets,
     vocabulary = [],
     traits = [],
+    namespaces = null,
     busy = false,
     onadd,
     onremove,
@@ -34,6 +35,8 @@
     vocabulary?: readonly TagCount[];
     /** The person's traits (`list_traits`): offered first. */
     traits?: readonly TraitDef[];
+    /** The namespaces the person may write in (`get_vocabulary`'s `writable_namespaces.person`); null until read. */
+    namespaces?: Writable;
     /** A write is on its way: nothing can be pressed twice. */
     busy?: boolean;
     onadd?: (tag: TagName, ids: number[]) => void;
@@ -51,14 +54,14 @@
   const rows = $derived(tagRows(targets));
   /** What every target carries already is not offered again. */
   const carried = $derived(new Set(rows.filter((r) => r.on.length === targets.length).map((r) => r.key)));
-  const offers = $derived(suggestions(text, vocabulary, traits, carried));
+  const offers = $derived(suggestions(text, vocabulary, traits, carried, namespaces));
   const typed = $derived(parseTag(text));
   /** Why what is typed cannot be written (a namespace the person may not write in), or null. */
-  const refused = $derived(typed ? refusal(typed) : null);
+  const refused = $derived(typed ? refusal(typed, namespaces) : null);
   const title = $derived(many ? `Edit tags — ${targets.length} assets` : `Edit tags — ${targets[0]?.name ?? ""}`);
 
   function add(tag: TagName | null) {
-    if (!tag || busy || refusal(tag) !== null) return;
+    if (!tag || busy || refusal(tag, namespaces) !== null) return;
     onadd?.(tag, ids);
     text = "";
   }
@@ -86,10 +89,10 @@
           <li class="row" data-tag={row.key}>
             <span class="chip"><TraitChip name={row.key} source={who} confidence={row.confidence} size="md" /></span>
             <span class="note"><Text variant="note">{sourceLine(row)}</Text></span>
-            {#if theirs.length > 0 && refusal(row) === null}
+            {#if theirs.length > 0 && refusal(row, namespaces) === null}
               <Button size="xs" variant="outline-gold" disabled={busy} title="Keep it as yours — written beside what {who === 'ai' ? 'the model' : 'the importer'} wrote" onclick={() => onadd?.(row, theirs)}>✓ keep</Button>
             {/if}
-            {#if lacking.length > 0 && refusal(row) === null}
+            {#if lacking.length > 0 && refusal(row, namespaces) === null}
               <Button size="xs" disabled={busy} title="Add it to the {lacking.length} that lack it" onclick={() => onadd?.(row, lacking)}>+ all</Button>
             {/if}
             <IconButton icon="action-clear" label="Remove {row.key}" disabled={busy} onclick={() => onremove?.(row)} />

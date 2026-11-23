@@ -346,6 +346,12 @@ pub struct App {
 
 impl App {
     pub fn start() -> App {
+        Self::start_with(|_, _, _| {})
+    }
+
+    /// [`Self::start`], with more seeded before the engine starts: `seed` gets the catalog, the
+    /// library's folder (its files go there) and the library's id.
+    pub fn start_with(seed: impl FnOnce(&mut lodestash_core::catalog::Catalog, &Path, i64)) -> App {
         use lodestash_core::catalog::{Catalog, CrawlRecord};
         use lodestash_engine::{appraise::Models, Engine, EngineConfig, EngineStatus};
 
@@ -399,6 +405,7 @@ impl App {
                 &["11aa".to_string()],
             )
             .unwrap();
+            seed(&mut c, dir.path(), src);
         }
         std::fs::write(dir.path().join("mossy_wall.png"), FILE).unwrap();
         let preview = dir.path().join("preview.png");

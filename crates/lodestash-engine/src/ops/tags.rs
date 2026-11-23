@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use lodestash_core::catalog::{
     ai_source, validate_assignments, HistoryOrigin, TagAssignment, TagBatch, TagBatchItem, TagMode,
-    TagReceiptKey, MAX_BATCH_ASSETS, MAX_DESCRIPTION_CHARS,
+    TagReceiptKey, VocabularyGuard, VocabularyPolicy, MAX_BATCH_ASSETS, MAX_DESCRIPTION_CHARS,
 };
 use lodestash_protocol::dto::{AddTagArgs, TagBatchRequest};
 use lodestash_protocol::{ApiError, Caller};
@@ -115,6 +115,24 @@ pub(crate) fn digest(req: &TagBatchRequest) -> (String, usize) {
         blake3::hash(text.as_bytes()).to_hex().to_string(),
         text.len(),
     )
+}
+
+/// What an agent's write is held to: the vocabulary revision it carried (required — ENGINE-API
+/// §8.5), under the policy in force.
+pub(crate) fn vocabulary_guard(
+    revision: Option<&str>,
+    policy: VocabularyPolicy,
+) -> Result<VocabularyGuard, ApiError> {
+    let revision = revision
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .ok_or_else(|| {
+            invalid("vocabulary_revision is required — read get_vocabulary and carry its revision")
+        })?;
+    Ok(VocabularyGuard {
+        revision: revision.to_string(),
+        policy,
+    })
 }
 
 impl Engine {
@@ -224,6 +242,7 @@ impl Engine {
             validate_assignments(&source, &tags)
                 .map_err(|e| invalid(format!("asset {}: {e}", a.asset_id)))?;
         }
+        let policy = self.config_store().read(|c| c.vocabulary_policy());
         let (receipt, detail) = self.with_reader(|cat| {
             for a in &req.assets {
                 if cat
@@ -238,6 +257,22 @@ impl Engine {
                 }
             }
             let receipt = cat.tag_request_receipt(&req.request_id).map_err(core_err)?;
+            // A committed request replays from its receipt whatever the vocabulary is now; only
+            // a new one is held to it — here, and again inside the write's transaction.
+            if receipt.is_none() {
+                let guard = vocabulary_guard(req.vocabulary_revision.as_deref(), policy)?;
+                let terms: Vec<(i64, &str, &str)> = req
+                    .assets
+                    .iter()
+                    .flat_map(|a| {
+                        a.tags
+                            .iter()
+                            .map(move |t| (a.asset_id, t.namespace.as_str(), t.value.as_str()))
+                    })
+                    .collect();
+                cat.validate_vocabulary_assignments(&guard, &terms)
+                    .map_err(core_err)?;
+            }
             // What the approval prompt shows: per asset, this producer's current tags and the
             // proposal, and the proposed caption.
             let assets: Vec<Value> = req
@@ -313,12 +348,32 @@ impl Engine {
 
     /// Run an approved request through the writer, then answer from its receipt — the catalog's
     /// own record of what committed, not this process's memory of it.
+    ///
+    /// The worker claims the job first ([`Job::start`]): a cancel that came between the approval
+    /// and here has already ended it `cancelled`, and nothing is written. A cancel after this is
+    /// heard once, just before the write; once the write is under way the job ends as the write
+    /// did — `done` with its receipt, not `cancelled` over a committed change.
     pub(crate) fn run_tag_batch(&self, job: Arc<Job>, req: TagBatchRequest, digest: String) {
-        job.set_state(JobState::Running);
+        if !job.start() {
+            return;
+        }
+        if job.is_cancelled() {
+            return job.set_state(JobState::Cancelled);
+        }
+        // The tool switched off while the request waited: the person's later "no" wins.
+        if job.origin == crate::changes::Origin::Agent && !self.agent_tool_enabled("write_tags") {
+            return job.fail("tool_disabled: write_tags was switched off before it ran");
+        }
         let request_id = req.request_id.clone();
+        let policy = self.config_store().read(|c| c.vocabulary_policy());
+        let guard = match vocabulary_guard(req.vocabulary_revision.as_deref(), policy) {
+            Ok(guard) => guard,
+            Err(e) => return job.fail(format!("{}: {}", e.code, e.message)),
+        };
         let written = self.writer().run_as(
-            Op::TagBatch {
+            Op::GuardedTagBatch {
                 batch: to_core_batch(&req, &digest),
+                guard,
             },
             job.origin,
         );

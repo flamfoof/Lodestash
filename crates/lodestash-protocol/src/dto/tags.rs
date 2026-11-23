@@ -72,7 +72,9 @@ pub struct TagBatchAsset {
 pub struct TagBatchRequest {
     /// A fresh UUID per request. Reuse it only to retry the same body after a lost response.
     pub request_id: String,
-    /// The vocabulary revision the proposals were checked against (enforced once review lands).
+    /// get_vocabulary's revision. Required: a request without it, or with a stale one, is
+    /// refused (`vocabulary_conflict`). Optional in the type only so a v1 request's receipt
+    /// digest still matches.
     #[serde(default)]
     pub vocabulary_revision: Option<String>,
     /// 1 to 100 assets.

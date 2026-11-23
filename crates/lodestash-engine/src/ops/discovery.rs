@@ -430,12 +430,34 @@ impl Engine {
                 "height_px": row.metrics.height_px, "duration_ms": row.metrics.duration_ms,
             });
             body["dependencies"] = json!({ "count": deps.len(), "asset_ids": deps });
-            body["annotation_revision"] = json!(cat.annotation_revision(id).map_err(core_err)?);
+            let annotation = cat.annotation_revision(id).map_err(core_err)?;
             body["analysis_revision"] = json!(cat.analysis_revision(id).map_err(core_err)?);
             body["description"] = json!(cat.asset_description(id).map_err(core_err)?);
             body["tag_provenance"] =
                 serde_json::to_value(cat.asset_tag_rows(id).map_err(core_err)?)
                     .map_err(|e| core_err(e.into()))?;
+            // The review decisions kept for it (M42), each saying whether it still describes the
+            // asset's assignments — a stale decision is history, not a claim about now.
+            body["tag_reviews"] = cat
+                .tag_reviews(id)
+                .map_err(core_err)?
+                .into_iter()
+                .map(|r| {
+                    json!({
+                        "operation_id": r.op_id,
+                        "reviewer": r.reviewer,
+                        "namespace": r.namespace,
+                        "value": r.value,
+                        "source": r.source,
+                        "action": r.action,
+                        "reason": r.reason,
+                        "reviewed_revision": r.reviewed_revision,
+                        "reviewed_at": r.created_at,
+                        "matches_current_revision": r.reviewed_revision == annotation,
+                    })
+                })
+                .collect();
+            body["annotation_revision"] = json!(annotation);
             Ok(Some(body))
         })
     }

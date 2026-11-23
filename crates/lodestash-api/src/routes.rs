@@ -643,6 +643,7 @@ pub fn status_for(code: &str) -> StatusCode {
         | "invalid_cursor"
         | "path_traversal"
         | "forbidden_destination"
+        | "review_target_missing"
         | "write_failed" => StatusCode::BAD_REQUEST,
         "unauthorized" => StatusCode::UNAUTHORIZED,
         "misdirected_request" => StatusCode::MISDIRECTED_REQUEST,
@@ -651,11 +652,14 @@ pub fn status_for(code: &str) -> StatusCode {
         | "tool_disabled"
         | "bytes_not_released"
         | "producer_mismatch"
+        | "protected_assignment"
+        | "vocabulary_policy_denied"
         | "evidence_denied" => StatusCode::FORBIDDEN,
         codes::NOT_FOUND | "asset_not_found" | "job_not_found" => StatusCode::NOT_FOUND,
         codes::CONFLICT
         | "request_conflict"
         | "revision_conflict"
+        | "vocabulary_conflict"
         | "producer_not_configured"
         | "project_not_registered"
         | "editor_unavailable"
@@ -665,7 +669,9 @@ pub fn status_for(code: &str) -> StatusCode {
             StatusCode::PAYLOAD_TOO_LARGE
         }
         "unsupported_media_type" => StatusCode::UNSUPPORTED_MEDIA_TYPE,
-        codes::INVALID | "unsupported_evidence" => StatusCode::UNPROCESSABLE_ENTITY,
+        codes::INVALID | "unsupported_evidence" | "vocabulary_term_unknown" => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
         codes::BUSY => StatusCode::TOO_MANY_REQUESTS,
         "ai_unavailable" => StatusCode::NOT_IMPLEMENTED,
         codes::UNAVAILABLE | "not_local" | "archive_missing" => StatusCode::SERVICE_UNAVAILABLE,

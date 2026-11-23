@@ -187,6 +187,7 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
         "api_key_configured": true, "api_max_per_run": 40,
         "remote_image_bytes": true, "mcp_bytes_enabled": true,
         "mcp_http_enabled": true, "mcp_http_port": 4320,
+        "mcp_vocabulary_policy": "controlled",
     });
     let fields = full.as_object().unwrap();
     let parsed: Settings = serde_json::from_value(full.clone()).unwrap();
@@ -214,6 +215,7 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
             "api_base_url",
             "api_max_per_run",
             "mcp_http_port",
+            "mcp_vocabulary_policy",
             // Absent is "no": nothing is removed, enabled, started or released.
             "clear_api_key",
             "api_tagging_enabled",
@@ -247,6 +249,7 @@ fn every_field_a_settings_write_may_omit_fails_closed() {
     assert!(!s.agents.mcp_bytes_enabled);
     assert!(!s.agents.mcp_http_enabled, "absent never starts a server");
     assert_eq!(s.agents.mcp_http_port, None, "unchanged");
+    assert_eq!(s.agents.mcp_vocabulary_policy, None, "unchanged");
     assert_eq!(s.cloud.api_model, None);
     assert_eq!(s.identify.tagger_model, None);
     assert_eq!(s.identify.tagger_vision_model, None);

@@ -167,6 +167,9 @@ export function libraryResources(client: Client) {
     tray: (): ResourceSpec<Tray> =>
       through(opResource(client, "staging_tray", {}, ["catalog"]), (t) => ({ assets: t.assets.map(asSummary), closure: t.closure, project: t.project ?? null })),
     traits: () => opResource(client, "list_traits", {}, ["catalog"]),
+    /** The namespaces the person may write a tag in — the engine's one list (`get_vocabulary`). */
+    writableNamespaces: (): ResourceSpec<string[]> =>
+      through(opResource(client, "get_vocabulary", { limit: 1 }, ["catalog", "config"]), (v) => v.writable_namespaces.person),
     settings: () => opResource(client, "get_settings", {}, ["config"]),
     /** Which models are installed and what inference runs on (the top bar's chip). */
     models: () => opResource(client, "models_status", {}, ["config", "jobs"]),

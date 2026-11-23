@@ -101,10 +101,97 @@ fn run(app: &App, transport: &str, op: &OpSpec, input: &Value) -> CallToolResult
             if op.name == "get_server_info" {
                 describe_this_server(&mut result, app, port, transport);
             }
+            attach_images(app, &mut result);
             result
         }
         Err(e) => refusal(e),
     }
+}
+
+/// Most images, and image bytes in all, one tool result carries (ENGINE-API §8.2).
+const MAX_ATTACHED_IMAGES: usize = 4;
+const MAX_ATTACHED_IMAGE_BYTES: usize = 4 << 20;
+
+/// **Images that come with an answer** (MCP-AND-ENGINES §2): a JSON answer whose top-level
+/// `representations` lists images — `{mime_type: "image/…", url: "/v1/…"}`, as
+/// `get_asset_evidence` answers — gets each of them fetched from the app (GET, with this server's
+/// token) and appended as an image block, so the host's model sees the pixels the manifest names.
+/// One generic rule on the answer's shape, not code per tool: REST clients fetch the same URLs
+/// themselves. Bounded — at most [`MAX_ATTACHED_IMAGES`] and [`MAX_ATTACHED_IMAGE_BYTES`] — and
+/// confined to the app's own `/v1/` paths. An image the app will not give is said in a text
+/// block, never silently dropped.
+fn attach_images(app: &App, result: &mut CallToolResult) {
+    if result.is_error == Some(true) {
+        return;
+    }
+    let Some(Value::Array(items)) = result
+        .structured_content
+        .as_ref()
+        .and_then(|c| c.get("representations"))
+        .cloned()
+    else {
+        return;
+    };
+    let mut total = 0usize;
+    let mut attached = 0usize;
+    for item in &items {
+        let (Some(url), Some(mime)) = (item["url"].as_str(), item["mime_type"].as_str()) else {
+            continue;
+        };
+        if !mime.starts_with("image/") || !is_app_path(url) {
+            continue;
+        }
+        if attached == MAX_ATTACHED_IMAGES {
+            result.content.push(ContentBlock::text(format!(
+                "{url}: not attached — at most {MAX_ATTACHED_IMAGES} images come with one answer"
+            )));
+            continue;
+        }
+        let request = lodestash_protocol::WireRequest {
+            method: lodestash_protocol::HttpMethod::Get,
+            target: url.to_string(),
+            body: None,
+        };
+        match app.call(&request) {
+            Ok((reply, _))
+                if (200..300).contains(&reply.status)
+                    && reply.content_type.starts_with("image/") =>
+            {
+                if total + reply.body.len() > MAX_ATTACHED_IMAGE_BYTES {
+                    result.content.push(ContentBlock::text(format!(
+                        "{url}: not attached — past {MAX_ATTACHED_IMAGE_BYTES} bytes of images"
+                    )));
+                    continue;
+                }
+                total += reply.body.len();
+                attached += 1;
+                result.content.push(ContentBlock::image(
+                    base64::engine::general_purpose::STANDARD.encode(&reply.body),
+                    &reply.content_type,
+                ));
+            }
+            Ok((reply, _)) => {
+                let body = envelope(&reply);
+                let why = body["error"]["message"].as_str().unwrap_or("refused");
+                result
+                    .content
+                    .push(ContentBlock::text(format!("{url}: not attached — {why}")));
+            }
+            Err(e) => result.content.push(ContentBlock::text(format!(
+                "{url}: not attached — {}",
+                e.message
+            ))),
+        }
+    }
+}
+
+/// A path on the app's own `/v1` surface — never another host, and never `..`.
+fn is_app_path(url: &str) -> bool {
+    url.starts_with("/v1/")
+        && !url.contains("://")
+        && !url.contains("..")
+        && !url.contains('\\')
+        && !url.chars().any(char::is_whitespace)
 }
 
 /// The app's answer as a tool result.
@@ -367,6 +454,24 @@ mod tests {
         assert_eq!(result.is_error, Some(false));
         assert!(result.structured_content.is_none());
         assert_eq!(result.content[0].as_text().unwrap().text, "[1,2]");
+    }
+
+    /// An answer's image links are followed only onto the app's own `/v1` paths.
+    #[test]
+    fn only_the_apps_own_paths_are_fetched_as_images() {
+        assert!(is_app_path(
+            "/v1/assets/7/preview?kind=model_views&view=0&views=2&max_dimension=64"
+        ));
+        for url in [
+            "http://evil.example/x.png",
+            "//evil.example/x.png",
+            "/v1/../secret",
+            "/v2/assets/7/preview",
+            "/v1/assets/7/preview?x=a b",
+            "v1/assets/7/preview",
+        ] {
+            assert!(!is_app_path(url), "{url}");
+        }
     }
 
     #[test]

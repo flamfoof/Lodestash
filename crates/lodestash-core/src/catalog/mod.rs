@@ -552,6 +552,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (39, MIGRATION_39_BONES_AND_COLOR_SPACE),
     (40, MIGRATION_40_ENTRY_COLOR_SPACE),
     (41, MIGRATION_41_NAME_KEY),
+    (42, MIGRATION_42_TAG_REVIEWS),
 ];
 
 /// The data steps written in Rust, by version: each runs after its version's SQL, inside the same
@@ -564,7 +565,7 @@ type DataStep = fn(&Connection) -> Result<()>;
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 41;
+pub const SCHEMA_VERSION: u32 = 42;
 
 /// Columns a catalog at or past a version must have, as `(version, table, column, definition)`,
 /// the definition exactly as that version's step declares it. `user_version` alone cannot prove a
@@ -598,6 +599,54 @@ const EXPECTED_COLUMNS: &[(u32, &str, &str, &str)] = &[
     // idle lane backfills it, and the reads take the Rust path until it has.
     (41, "asset", "name_key", "TEXT"),
 ];
+
+/// Tables a catalog at or past a version must have, as `(version, table, that version's step)` —
+/// [`EXPECTED_COLUMNS`]' twin for a step that adds a whole table, which `ALTER TABLE` cannot
+/// re-add. A step listed here creates only what is missing (`IF NOT EXISTS`), so a writing open
+/// runs it again to repair a catalog whose version says it ran ([`Catalog::repair_missing_columns`]);
+/// a reader refuses ([`CoreError::SchemaIncomplete`]). Only a step that adds new tables (and their
+/// indexes) and changes no row belongs here.
+const EXPECTED_TABLES: &[(u32, &str, &str)] = &[(42, "tag_review", MIGRATION_42_TAG_REVIEWS)];
+
+/// The [`EXPECTED_TABLES`] entries the catalog on `conn` should have, by its version, and lacks.
+fn missing_tables(conn: &Connection) -> Result<Vec<&'static (u32, &'static str, &'static str)>> {
+    let version: u32 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|e| CoreError::Catalog(format!("user_version query: {e}")))?;
+    let mut missing = Vec::new();
+    for expected in EXPECTED_TABLES {
+        let &(since, table, _) = expected;
+        if since > version {
+            continue;
+        }
+        let present: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                params![table],
+                |r| r.get(0),
+            )
+            .map_err(|e| CoreError::Catalog(format!("schema check {table}: {e}")))?;
+        if !present {
+            missing.push(expected);
+        }
+    }
+    Ok(missing)
+}
+
+/// What a catalog's version says it has and it lacks: [`missing_tables`] then
+/// [`missing_columns`], each named `table` or `table.column`.
+fn missing_schema(conn: &Connection) -> Result<Vec<String>> {
+    let mut missing: Vec<String> = missing_tables(conn)?
+        .iter()
+        .map(|(_, table, _)| format!("table {table}"))
+        .collect();
+    missing.extend(
+        missing_columns(conn)?
+            .iter()
+            .map(|(_, table, column, _)| format!("{table}.{column}")),
+    );
+    Ok(missing)
+}
 
 /// The [`EXPECTED_COLUMNS`] entries the catalog on `conn` should have, by its version, and lacks.
 fn missing_columns(
@@ -869,13 +918,22 @@ impl Catalog {
     /// column, so no row changes and nothing needs a backup; a catalog that needs none takes no
     /// write lock. Under the write lock the check runs again, as a migration step's does.
     fn repair_missing_columns(&mut self) -> Result<()> {
-        if missing_columns(&self.conn)?.is_empty() {
+        if missing_schema(&self.conn)?.is_empty() {
             return Ok(());
         }
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| CoreError::Catalog(format!("schema repair begin: {e}")))?;
+        for &(version, table, step) in missing_tables(&tx)? {
+            tracing::warn!(
+                version,
+                table,
+                "the catalog's version says this table exists and it does not — creating it"
+            );
+            tx.execute_batch(step)
+                .map_err(|e| CoreError::Catalog(format!("schema repair {table}: {e}")))?;
+        }
         for &(version, table, column, definition) in missing_columns(&tx)? {
             tracing::warn!(
                 version,
@@ -2937,6 +2995,35 @@ CREATE TABLE duplicate_dismissal (
 const MIGRATION_41_NAME_KEY: &str = "
 ALTER TABLE asset ADD COLUMN name_key TEXT;
 CREATE INDEX idx_asset_name_key ON asset(name_key);
+";
+
+/// M42 — an agent's tag review decisions, kept (v2 MCP analysis port; DATA-MODEL §4, ENGINE-API
+/// §8.5).
+///
+/// One row per decision of a `review_tags` review that committed: the association it named
+/// (`namespace`, `value`, `source` — the reviewed producer, never the reviewer), `accept` or
+/// `reject` and why, who reviewed (`ai:<configured producer>`), and the asset's annotation
+/// revision **after** the review (`reviewed_revision`) — so `get_asset` can say whether a decision
+/// still describes the asset's assignments. `op_id` is the review's `tag_batch` history row: a
+/// review undone is not read back (and is again once redone); it is not a foreign key, because the
+/// history's tail is pruned and the decision outlives it. A removed asset's decisions go with its
+/// row. A new table; no row changes. A rejection is not a suppression rule: nothing reads this
+/// table to stop identification proposing the term again.
+const MIGRATION_42_TAG_REVIEWS: &str = "
+CREATE TABLE IF NOT EXISTS tag_review (
+    id                INTEGER PRIMARY KEY,
+    op_id             INTEGER NOT NULL,
+    asset_id          INTEGER NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    namespace         TEXT    NOT NULL,
+    value             TEXT    NOT NULL,
+    source            TEXT    NOT NULL,
+    action            TEXT    NOT NULL CHECK (action IN ('accept', 'reject')),
+    reason            TEXT    NOT NULL,
+    reviewer          TEXT    NOT NULL,
+    reviewed_revision TEXT    NOT NULL,
+    created_at        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tag_review_asset ON tag_review(asset_id, id);
 ";
 
 /// M40 — a pack entry's import colour space (v2 P7 pack previews; DATA-MODEL §7, §14).
@@ -7492,11 +7579,14 @@ mod tests_name_key;
 #[cfg(test)]
 mod tests_relink;
 #[cfg(test)]
+mod tests_review;
+#[cfg(test)]
 mod tests_slices;
 #[cfg(test)]
 mod tests_snapshots;
 #[cfg(test)]
 mod tests_tagbatch;
+mod vocabulary;
 
 pub use browse::{AssetScope, LibraryRow, TagState};
 pub use dismissals::duplicate_member_key;
@@ -7516,6 +7606,8 @@ pub use snapshots::{clear_resident_snapshots, resident_snapshot_count, Embedding
 pub use tagbatch::{
     ai_source, assignment_problem, is_ai_source, source_problem, validate_assignments, AssetTagRow,
     HistoryOrigin, TagBatch, TagBatchItem, TagBatchOutcome, TagMode, TagReceipt, TagReceiptKey,
-    AI_NAMESPACES, HUMAN_NAMESPACES, LEGACY_AI_SOURCE, MAX_AI_ASSIGNMENTS, MAX_AI_PER_NAMESPACE,
-    MAX_BATCH_ASSETS, MAX_DESCRIPTION_CHARS, MAX_LABEL_CHARS,
+    TagReviewAction, TagReviewBatch, TagReviewDecision, TagReviewRecord, AI_NAMESPACES,
+    HUMAN_NAMESPACES, LEGACY_AI_SOURCE, MAX_AI_ASSIGNMENTS, MAX_AI_PER_NAMESPACE, MAX_BATCH_ASSETS,
+    MAX_DESCRIPTION_CHARS, MAX_LABEL_CHARS,
 };
+pub use vocabulary::{VocabularyChange, VocabularyGuard, VocabularyPolicy, VocabularyProposal};

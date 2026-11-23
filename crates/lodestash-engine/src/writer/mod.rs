@@ -418,6 +418,23 @@ pub enum Op {
     TagBatch {
         batch: lodestash_core::catalog::TagBatch,
     },
+    /// An approved agent `write_tags` batch, checked against the vocabulary in its own
+    /// transaction (ENGINE-API §8.5): the revision the agent read, under the policy in force now.
+    GuardedTagBatch {
+        batch: lodestash_core::catalog::TagBatch,
+        guard: lodestash_core::catalog::VocabularyGuard,
+    },
+    /// An approved agent `review_tags` review (ENGINE-API §8.5), checked the same way.
+    TagReview {
+        batch: lodestash_core::catalog::TagReviewBatch,
+        guard: lodestash_core::catalog::VocabularyGuard,
+    },
+    /// An approved `propose_vocabulary_changes` proposal, with its receipt digest.
+    VocabularyProposal {
+        proposal: lodestash_core::catalog::VocabularyProposal,
+        policy: lodestash_core::catalog::VocabularyPolicy,
+        digest: String,
+    },
     /// A scripted command — how the tests reach the writer's supervision (review U9, findings 2,
     /// 7 and 11): it can say it started, open a tray job, commit a real row, hold the writer, and
     /// then succeed, fail or panic.
@@ -2720,6 +2737,33 @@ fn run(
             .map(|out| WriteResult {
                 changed: out.changed_assets.len(),
                 op_id: out.op_id,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
+        Op::GuardedTagBatch { batch, guard } => catalog
+            .apply_tag_batch_guarded(&batch, Some(&guard))
+            .map(|out| WriteResult {
+                changed: out.changed_assets.len(),
+                op_id: out.op_id,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
+        Op::TagReview { batch, guard } => catalog
+            .apply_tag_review_guarded(&batch, Some(&guard))
+            .map(|out| WriteResult {
+                changed: out.changed_assets.len(),
+                op_id: out.op_id,
+                ..Default::default()
+            })
+            .map_err(|e| e.to_string()),
+        Op::VocabularyProposal {
+            proposal,
+            policy,
+            digest,
+        } => catalog
+            .apply_vocabulary_proposal(&proposal, policy, &digest)
+            .map(|result| WriteResult {
+                changed: result["changes"].as_array().map_or(0, Vec::len),
                 ..Default::default()
             })
             .map_err(|e| e.to_string()),

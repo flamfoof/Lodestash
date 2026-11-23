@@ -563,10 +563,21 @@ pub struct AppConfig {
     /// hand (MCP-AND-ENGINES §2).
     #[serde(default = "default_mcp_http_port")]
     pub mcp_http_port: u16,
+    /// How an agent's tag terms are admitted (ENGINE-API §8.5): `open`, `controlled` or
+    /// `extend_with_approval` (the default). Read through [`AppConfig::vocabulary_policy`], which
+    /// takes a value it does not know as `controlled` — the closed direction (ADR-0024).
+    #[serde(default = "default_mcp_vocabulary_policy")]
+    pub mcp_vocabulary_policy: String,
 }
 
 fn default_mcp_http_port() -> u16 {
     lodestash_protocol::dto::MCP_HTTP_PORT_DEFAULT
+}
+
+fn default_mcp_vocabulary_policy() -> String {
+    lodestash_core::catalog::VocabularyPolicy::default()
+        .as_str()
+        .to_string()
 }
 
 fn default_api_max_per_run() -> u32 {
@@ -618,12 +629,20 @@ impl Default for AppConfig {
             agent_producer_id: None,
             mcp_http_enabled: false,
             mcp_http_port: default_mcp_http_port(),
+            mcp_vocabulary_policy: default_mcp_vocabulary_policy(),
         }
     }
 }
 
 impl AppConfig {
     const MAX_RECENT: usize = 10;
+
+    /// The vocabulary policy in force: the stored one, or `controlled` for a value this build does
+    /// not know — a hand-edited config can only make agent writes stricter.
+    pub fn vocabulary_policy(&self) -> lodestash_core::catalog::VocabularyPolicy {
+        lodestash_core::catalog::VocabularyPolicy::parse(&self.mcp_vocabulary_policy)
+            .unwrap_or(lodestash_core::catalog::VocabularyPolicy::Controlled)
+    }
 
     /// The enabled agent tools as a set, or `None` when nothing is disabled (every tool live —
     /// the default). Feeds the API's `ServerState::set_allowed`; `None` leaves the state's

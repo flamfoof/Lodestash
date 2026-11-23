@@ -46,6 +46,16 @@ pub enum CoreError {
         actual: String,
     },
 
+    /// A refusal that carries its own stable code (ENGINE-API §8.4, §8.5) — `vocabulary_conflict`,
+    /// `vocabulary_term_unknown`, `vocabulary_policy_denied`, `protected_assignment`,
+    /// `review_target_missing`. The code leads the text, so a job that fails with it says it too.
+    #[error("{code}: {message}")]
+    Coded {
+        code: &'static str,
+        kind: ErrorKind,
+        message: String,
+    },
+
     /// The catalog was written by a newer Lodestash than this one.
     #[error(
         "the catalog is at schema v{found}, newer than this build (v{supported}) — update Lodestash"
@@ -81,11 +91,29 @@ pub enum ErrorKind {
 }
 
 impl CoreError {
+    /// A refusal with its own code: see [`CoreError::Coded`].
+    pub fn coded(code: &'static str, kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self::Coded {
+            code,
+            kind,
+            message: message.into(),
+        }
+    }
+
+    /// The stable code a [`CoreError::Coded`] carries; `None` for every other variant.
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Coded { code, .. } => Some(code),
+            _ => None,
+        }
+    }
+
     pub fn kind(&self) -> ErrorKind {
         match self {
             Self::NotFound(_) => ErrorKind::NotFound,
             Self::Invalid(_) => ErrorKind::Invalid,
             Self::Conflict(_) | Self::RevisionConflict { .. } => ErrorKind::Conflict,
+            Self::Coded { kind, .. } => *kind,
             Self::SchemaTooNew { .. }
             | Self::SchemaTooOld { .. }
             | Self::SchemaIncomplete { .. }

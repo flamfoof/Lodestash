@@ -44,11 +44,11 @@ fn find_op_finds_exactly_the_declared_operations() {
     assert!(find_op("delete_everything").is_none());
 }
 
-/// The surface: the 27 agent tools, the three Unity-plugin routes, and the UI's own operations
+/// The surface: the 31 agent tools, the three Unity-plugin routes, and the UI's own operations
 /// (P3: the first, the status notice's dismissal).
 #[test]
 fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
-    assert_eq!(names(|o| o.audience == Audience::Agent).len(), 27);
+    assert_eq!(names(|o| o.audience == Audience::Agent).len(), 31);
     assert_eq!(
         names(|o| o.audience == Audience::Engine),
         BTreeSet::from([
@@ -217,6 +217,8 @@ fn effects_name_the_approval_gate_and_the_jobs() {
             "export_asset",
             "import_staged",
             "import_to_project",
+            "propose_vocabulary_changes",
+            "review_tags",
             "write_tags"
         ])
     );

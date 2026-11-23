@@ -190,7 +190,7 @@ async fn the_bridge_reports_what_agents_can_reach() {
         (Some(true), Some(u64::from(PORT)), Some(true))
     );
     let total = bridge["tools_total"].as_u64().unwrap();
-    assert_eq!(total, 27);
+    assert_eq!(total, 31);
     assert_eq!(bridge["tools_enabled"], total);
     assert_eq!(bridge["bytes_released"], false);
     assert!(

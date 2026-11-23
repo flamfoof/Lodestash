@@ -10,6 +10,7 @@
 //!   `with_dependencies`); a limit's default and cap belong to the operation, because they come as a
 //!   pair and differ per operation.
 
+mod analysis;
 mod bridge;
 mod collections;
 mod common;
@@ -26,6 +27,13 @@ mod stats;
 mod system;
 mod tags;
 
+pub use analysis::{
+    AssetEvidence, EvidenceArgs, EvidenceDependency, EvidenceImage, EvidenceKind,
+    EvidenceLimitation, EvidenceText, PreviewArgs, TagReviewAsset, TagReviewDecisionIn,
+    TagReviewRequest, Vocabulary, VocabularyAlias, VocabularyArgs, VocabularyCategory,
+    VocabularyChangeIn, VocabularyProposalRequest, VocabularyRule, VocabularyTrait,
+    WritableNamespaces,
+};
 pub use bridge::{
     AssetRelinkArgs, AssetRelinkVerdict, BatchArgs, BatchesArgs, BridgeStatus, ExportBatch,
     ExportBatches, ImportBatch, ImportBatches, ImportBatchesArgs, MatchCount, MissingFileRow,

@@ -193,6 +193,38 @@ pub fn generate_model_from_untrusted_bytes(
     Ok(dest.to_path_buf())
 }
 
+/// `count` (1 to 4) orbit views of a model **read from its bytes alone**, each `side` × `side` on
+/// the encoder's light studio backdrop — an agent's evidence (ENGINE-API §8.2, ADR-0031). The
+/// parse is [`crate::mesh::load_untrusted`]'s, with its bounds: no other file is opened (no
+/// `.mtl`, `.fbm`, texture or external buffer), so the views are **geometry only** and the caller
+/// says so. Collision hulls are dropped and the meshes decimated to `proxy`; the views are evenly
+/// spread over [`crate::render3d::DEFAULT_VIEWS`].
+pub fn render_model_views_from_untrusted_bytes(
+    bytes: &[u8],
+    ext: &str,
+    side: u32,
+    count: usize,
+    proxy: crate::decimate::Budget,
+) -> Result<Vec<image::RgbaImage>, String> {
+    let all = crate::render3d::DEFAULT_VIEWS;
+    let count = count.clamp(1, all.len());
+    let mut meshes = crate::mesh::load_untrusted(bytes, ext)?;
+    if meshes
+        .iter()
+        .any(|m| !crate::mesh::is_collision_hull(&m.name))
+    {
+        meshes.retain(|m| !crate::mesh::is_collision_hull(&m.name));
+    }
+    let proxy = crate::decimate::decimate_meshes(&meshes, proxy);
+    let views: Vec<crate::render3d::View> =
+        (0..count).map(|i| all[i * all.len() / count]).collect();
+    let images = crate::render3d::render_views(&proxy, side.max(1), &views);
+    if images.is_empty() {
+        return Err(crate::mesh::NO_MESHES.to_string());
+    }
+    Ok(images)
+}
+
 /// The widest or tallest image [`generate_from_untrusted_bytes`] decodes.
 pub const ENTRY_PREVIEW_MAX_SIDE: u32 = 8192;
 /// The most memory its decode may allocate (an 8192² RGBA image is 256 MiB).

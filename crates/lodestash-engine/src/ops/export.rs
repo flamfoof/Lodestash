@@ -125,7 +125,9 @@ impl Engine {
     }
 
     pub(crate) fn run_export(&self, job: Arc<Job>, req: ExportArgs, dest: PathBuf) {
-        job.set_state(JobState::Running);
+        if !job.start() {
+            return;
+        }
         let report = match self.copy_export(&req, &dest, &job) {
             Ok(r) => r,
             Err(e) => return job.fail(e),

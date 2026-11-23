@@ -218,17 +218,58 @@ impl Job {
         self.progress.is_cancelled()
     }
 
+    /// Move the job from `from` to `to`, and only from `from`: a compare-and-swap, so of two
+    /// threads racing for one transition exactly one wins (v1 3a91d29, ported). `false`: the job
+    /// was not in `from` — someone else moved it first.
+    fn claim(&self, from: JobState, to: JobState) -> bool {
+        let moved = self
+            .state
+            .compare_exchange(from as u8, to as u8, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok();
+        if moved {
+            if to.is_terminal() {
+                self.finished_ms.store(unix_now_ms(), Ordering::Relaxed);
+            }
+            self.changes.jobs();
+        }
+        moved
+    }
+
+    /// The person's answer to a job `awaiting_approval`: approved, it is `queued`; denied,
+    /// `cancelled`. Only one decision can claim a waiting job — a late denial cannot cancel an
+    /// approved request whose work is already going, nor an approval revive a denied one, and a
+    /// cancel that got there first wins over both. `false`: it was not waiting any more.
+    pub fn resolve_approval(&self, approved: bool) -> bool {
+        let to = if approved {
+            JobState::Queued
+        } else {
+            JobState::Cancelled
+        };
+        self.claim(JobState::AwaitingApproval, to)
+    }
+
+    /// A worker claims its `queued` job: `running`, and the work is its to do. `false`: a cancel
+    /// got there first — the job is already `cancelled` and the worker must do nothing.
+    pub fn start(&self) -> bool {
+        self.claim(JobState::Queued, JobState::Running)
+    }
+
     /// Ask the job to stop. One that has not started flips straight to `cancelled`; a running one
-    /// is asked, and flips when its worker notices; a finished one is left alone. Idempotent.
+    /// is asked, and ends as its worker decides — `cancelled` if it stopped, `done` with its result
+    /// if the work had already committed; a finished one is left alone. Idempotent.
+    ///
+    /// The flip is a compare-and-swap from `awaiting_approval` or `queued` only, so a worker that
+    /// has just claimed the job ([`Self::start`]) is never relabelled `cancelled` under work that
+    /// goes on to commit.
     pub fn cancel(&self) {
-        let state = self.state();
-        if state.is_terminal() {
+        if self.state().is_terminal() {
             return;
         }
         self.progress.cancelled.store(true, Ordering::Relaxed);
-        if state != JobState::Running {
-            self.set_state(JobState::Cancelled);
-        } else {
+        let flipped = [JobState::AwaitingApproval, JobState::Queued]
+            .into_iter()
+            .any(|from| self.claim(from, JobState::Cancelled));
+        if !flipped {
             self.changes.jobs();
         }
     }
@@ -657,6 +698,95 @@ mod tests {
 
     fn registry() -> JobRegistry {
         JobRegistry::default()
+    }
+
+    /// One owner per decision (v1 3a91d29, ported): of two approval decisions racing for one
+    /// waiting job exactly one wins; a cancel that came first beats an approval; a worker claims
+    /// only a queued job; and a cancel never relabels a job its worker has claimed.
+    #[test]
+    fn approval_dispatch_and_cancel_each_claim_a_job_once() {
+        let jobs = registry();
+        for decisions in [[true, true], [true, false], [false, false]] {
+            let job = jobs.create(
+                "write_tags",
+                "one asset".into(),
+                Origin::Agent,
+                JobState::AwaitingApproval,
+                true,
+            );
+            let gate = Arc::new(std::sync::Barrier::new(2));
+            let racers: Vec<_> = decisions
+                .into_iter()
+                .map(|approved| {
+                    let (job, gate) = (job.clone(), gate.clone());
+                    std::thread::spawn(move || {
+                        gate.wait();
+                        (approved, job.resolve_approval(approved))
+                    })
+                })
+                .collect();
+            let won: Vec<bool> = racers
+                .into_iter()
+                .map(|r| r.join().unwrap())
+                .filter(|(_, won)| *won)
+                .map(|(approved, _)| approved)
+                .collect();
+            assert_eq!(won.len(), 1, "{decisions:?}");
+            let want = if won[0] {
+                JobState::Queued
+            } else {
+                JobState::Cancelled
+            };
+            assert_eq!(job.state(), want);
+            assert!(!job.resolve_approval(true) && !job.resolve_approval(false));
+        }
+
+        let cancelled_first = jobs.create(
+            "write_tags",
+            "x".into(),
+            Origin::Agent,
+            JobState::AwaitingApproval,
+            true,
+        );
+        cancelled_first.cancel();
+        assert!(!cancelled_first.resolve_approval(true));
+        assert_eq!(cancelled_first.state(), JobState::Cancelled);
+
+        // Approved, then cancelled before the worker claimed it: the worker does nothing.
+        let between = jobs.create(
+            "write_tags",
+            "x".into(),
+            Origin::Agent,
+            JobState::AwaitingApproval,
+            true,
+        );
+        assert!(between.resolve_approval(true));
+        between.cancel();
+        assert!(!between.start(), "a cancelled job is not the worker's");
+        assert_eq!(between.state(), JobState::Cancelled);
+
+        // Claimed, then cancelled: still the worker's, asked to stop — it ends as its work did.
+        let running = jobs.create(
+            "write_tags",
+            "x".into(),
+            Origin::Agent,
+            JobState::Queued,
+            true,
+        );
+        assert!(running.start());
+        running.cancel();
+        assert_eq!(
+            running.state(),
+            JobState::Running,
+            "never relabelled under its worker"
+        );
+        assert!(running.is_cancelled());
+        running.finish(serde_json::json!({"operation_id": 1}));
+        assert_eq!(
+            running.state(),
+            JobState::Done,
+            "a committed write ends done"
+        );
     }
 
     #[test]

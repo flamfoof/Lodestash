@@ -18,12 +18,14 @@
 //! origin (ADR-0016). The per-tool allow-list is the adapter's (it gates a request before it
 //! reaches the engine).
 
+mod analysis;
 mod bridge;
 mod collections;
 mod connect;
 mod discovery;
 mod drops;
 mod entries;
+mod evidence;
 mod export;
 mod files;
 mod frame;
@@ -214,6 +216,11 @@ pub(crate) fn invalid(message: impl Into<String>) -> ApiError {
 /// a caller can act on carry core's sentence; anything else is a fault of ours — `job_failed`, its
 /// text logged and not sent.
 pub fn core_err(e: CoreError) -> ApiError {
+    // A refusal that carries its own stable code answers it (ENGINE-API §8.4, §8.5).
+    if let CoreError::Coded { code, message, .. } = &e {
+        tracing::debug!(%e, "request refused");
+        return ApiError::new(*code, message.clone());
+    }
     let code = match e.kind() {
         ErrorKind::NotFound => codes::NOT_FOUND,
         ErrorKind::Invalid => codes::INVALID,
@@ -608,8 +615,37 @@ impl Operations for Engine {
         })
     }
 
-    fn get_asset_preview(&self, caller: &Caller, input: AssetArgs) -> Result<FileAnswer, ApiError> {
-        self.preview_answer(caller, input.id)
+    fn get_asset_preview(
+        &self,
+        caller: &Caller,
+        input: PreviewArgs,
+    ) -> Result<FileAnswer, ApiError> {
+        self.preview_with(caller, input)
+    }
+
+    fn get_asset_evidence(
+        &self,
+        caller: &Caller,
+        input: EvidenceArgs,
+    ) -> Result<AssetEvidence, ApiError> {
+        self.evidence(caller, input)
+    }
+
+    fn get_vocabulary(&self, _: &Caller, input: VocabularyArgs) -> Result<Vocabulary, ApiError> {
+        self.vocabulary(input)
+    }
+
+    fn review_tags(&self, caller: &Caller, input: TagReviewRequest) -> Result<Value, ApiError> {
+        self.request_tag_review(caller, input).map(|k| k.to_json())
+    }
+
+    fn propose_vocabulary_changes(
+        &self,
+        caller: &Caller,
+        input: VocabularyProposalRequest,
+    ) -> Result<Value, ApiError> {
+        self.request_vocabulary_proposal(caller, input)
+            .map(|k| k.to_json())
     }
 
     fn find_similar(&self, caller: &Caller, input: SimilarArgs) -> Result<Value, ApiError> {

@@ -137,6 +137,22 @@ function respond(req: Sent): Reply | undefined {
   }
   if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true }, gen };
   if (path === "/v1/traits") return { json: { traits: TRAITS }, gen };
+  // The engine's one list of the namespaces a person may write (`get_vocabulary`).
+  if (path === "/v1/vocabulary")
+    return {
+      json: {
+        revision: "v2-test",
+        policy: "extend_with_approval",
+        writable_namespaces: { person: ["subject", "style", "material", "color", "mood", "usage", "audio", "free"], agent: ["subject", "style", "material", "mood", "usage", "free"] },
+        taxonomy_id: null,
+        traits: [],
+        categories: [],
+        aliases: [],
+        rules: [],
+        next_cursor: null,
+      },
+      gen,
+    };
   if (path === "/v1/stage/tray") return { json: { assets: page([...server.staged]), closure: { files: server.staged.size, missing: 0 }, project: PROJECT }, gen };
   if (path === "/v1/stage" || path === STAGE) {
     if (req.method === "DELETE") server.staged.clear();

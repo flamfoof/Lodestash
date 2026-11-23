@@ -183,6 +183,22 @@ reads! {
     fn list_source_excludes(&self, source_id: i64) -> Result<Vec<SourceExclude>>;
     fn list_taxonomies(&self) -> Result<Vec<TaxonomyRow>>;
     fn list_categories(&self, taxonomy_id: i64) -> Result<Vec<(i64, String, String)>>;
+    fn list_category_aliases(&self, category_id: i64) -> Result<Vec<CategoryAliasRow>>;
+    fn active_taxonomy(&self) -> Result<Option<i64>>;
+    fn taxonomy_meta(&self, taxonomy_id: i64) -> Result<Option<(String, i64)>>;
+    fn vocabulary_revision(&self, policy: VocabularyPolicy) -> Result<String>;
+    fn validate_vocabulary_assignments(
+        &self,
+        guard: &VocabularyGuard,
+        tags: &[(i64, &str, &str)],
+    ) -> Result<()>;
+    fn validate_vocabulary_proposal(
+        &self,
+        proposal: &VocabularyProposal,
+        policy: VocabularyPolicy,
+    ) -> Result<()>;
+    fn tag_reviews(&self, asset_id: i64) -> Result<Vec<TagReviewRecord>>;
+    fn model_material_inputs(&self, model_id: i64) -> Result<ModelMaterialInputs>;
     fn recent_ops(&self, limit: usize) -> Result<Vec<OpLogRow>>;
     fn redo_candidates(&self, limit: usize) -> Result<Vec<OpLogRow>>;
     fn related_assets(&self, asset_id: i64) -> Result<Vec<RelatedAsset>>;
@@ -308,15 +324,11 @@ impl Catalog {
                 supported: SCHEMA_VERSION,
             });
         }
-        let missing = missing_columns(&catalog.conn)?;
+        let missing = missing_schema(&catalog.conn)?;
         if !missing.is_empty() {
             return Err(CoreError::SchemaIncomplete {
                 version: found,
-                missing: missing
-                    .iter()
-                    .map(|(_, table, column, _)| format!("{table}.{column}"))
-                    .collect::<Vec<_>>()
-                    .join(", "),
+                missing: missing.join(", "),
             });
         }
         Ok(CatalogReader(catalog))

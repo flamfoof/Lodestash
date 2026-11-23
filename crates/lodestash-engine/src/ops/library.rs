@@ -1040,6 +1040,14 @@ impl Engine {
                 ports.end()
             )));
         }
+        if let Some(policy) = settings.agents.mcp_vocabulary_policy.as_deref() {
+            if lodestash_core::catalog::VocabularyPolicy::parse(policy).is_none() {
+                return Err(super::invalid(format!(
+                    "mcp_vocabulary_policy {policy:?} is not open, controlled or \
+                     extend_with_approval"
+                )));
+            }
+        }
         let stored = self.config_store().set_settings(settings).map_err(|e| {
             ApiError::new(
                 codes::UNAVAILABLE,

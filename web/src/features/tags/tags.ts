@@ -22,16 +22,18 @@ export interface TagName {
 export const FREE = "free";
 
 /**
- * The namespaces a person may write a tag in — every facet but `technical`, which is measured,
- * never typed. The engine's list is `HUMAN_NAMESPACES` (`lodestash-core` `catalog/tagbatch.rs`);
- * no operation answers it yet, so it is repeated here, and the engine still refuses any other.
+ * The namespaces a person may write a tag in, as the engine answers them: `get_vocabulary`'s
+ * `writable_namespaces.person` (the engine's `HUMAN_NAMESPACES` — every facet but `technical`,
+ * which is measured, never typed). Null while that answer has not come: nothing is refused here
+ * then, and the engine still refuses any other namespace.
  */
-export const PERSON_NAMESPACES = ["subject", "style", "material", "color", "mood", "usage", "audio", "free"] as const;
+export type Writable = readonly string[] | null;
 
-/** Why `tag` cannot be written by the person, or null when it can. */
-export function refusal(tag: TagName): string | null {
-  if ((PERSON_NAMESPACES as readonly string[]).includes(tag.namespace)) return null;
-  return `"${tag.namespace}" is not a namespace you can write in — use ${PERSON_NAMESPACES.slice(0, -1).join(", ")} or free`;
+/** Why `tag` cannot be written by the person, or null when it can (or `writable` is not known yet). */
+export function refusal(tag: TagName, writable: Writable): string | null {
+  if (writable === null || writable.includes(tag.namespace)) return null;
+  const others = writable.filter((n) => n !== FREE);
+  return `"${tag.namespace}" is not a namespace you can write in — use ${others.join(", ")} or ${FREE}`;
 }
 
 /** `free:rock`. */
@@ -106,14 +108,15 @@ export interface Suggestion extends TagName {
  * first — each once, leaving out what every target already carries (`carried`: keys). Typed
  * `ns:` narrows to that namespace; otherwise the value is matched, a value starting with the text
  * ahead of one only containing it. Nothing typed offers the head of the list. At most `limit`.
+ * Only what `writable` lets the person write is offered.
  */
-export function suggestions(text: string, vocabulary: readonly TagCount[], traits: readonly TraitDef[], carried: ReadonlySet<string>, limit = 8): Suggestion[] {
+export function suggestions(text: string, vocabulary: readonly TagCount[], traits: readonly TraitDef[], carried: ReadonlySet<string>, writable: Writable, limit = 8): Suggestion[] {
   const seen = new Set<string>(carried);
   const all: Suggestion[] = [];
   const offer = (s: Omit<Suggestion, "key">) => {
     const key = tagKey(s);
     // Only what the person can write is offered: an importer's or a measured namespace is not.
-    if (seen.has(key) || refusal(s) !== null) return;
+    if (seen.has(key) || refusal(s, writable) !== null) return;
     seen.add(key);
     all.push({ ...s, key });
   };

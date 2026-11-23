@@ -707,7 +707,21 @@ fn wall() -> (Fixture, i64) {
             .unwrap();
         id = c.assets_needing_tags(1).unwrap()[0].asset_id;
     });
+    // These tests are about the batch contract, not the vocabulary (`analysis.rs` is): any
+    // in-schema term is admitted.
+    f.engine
+        .config_store()
+        .update(|c| c.mcp_vocabulary_policy = "open".into())
+        .unwrap();
     (f, id)
+}
+
+/// The revision of an empty vocabulary under `open` — the wall fixture's: no trait, no taxonomy.
+fn open_vocabulary() -> String {
+    lodestash_core::catalog::Catalog::open_in_memory()
+        .unwrap()
+        .vocabulary_revision(lodestash_core::catalog::VocabularyPolicy::Open)
+        .unwrap()
 }
 
 fn batch_body(
@@ -719,6 +733,7 @@ fn batch_body(
 ) -> Value {
     json!({
         "request_id": request_id,
+        "vocabulary_revision": open_vocabulary(),
         "assets": [{
             "asset_id": asset_id,
             "expected_revision": revision,

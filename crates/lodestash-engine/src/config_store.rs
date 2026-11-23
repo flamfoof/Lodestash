@@ -687,6 +687,7 @@ pub fn settings_of(c: &AppConfig) -> Settings {
             mcp_bytes_enabled: c.mcp_bytes_enabled,
             mcp_http_enabled: c.mcp_http_enabled,
             mcp_http_port: Some(c.mcp_http_port),
+            mcp_vocabulary_policy: Some(c.vocabulary_policy().as_str().to_string()),
         },
         storage: StorageSettings {
             cache_extracted: c.cache_extracted,
@@ -762,6 +763,9 @@ pub fn apply_agents(s: AgentSettings, c: &mut AppConfig) {
     c.mcp_disabled_tools = s.mcp_disabled_tools;
     c.mcp_bytes_enabled = s.mcp_bytes_enabled;
     c.mcp_http_enabled = s.mcp_http_enabled;
+    if let Some(policy) = s.mcp_vocabulary_policy {
+        c.mcp_vocabulary_policy = policy;
+    }
     if let Some(port) = s.mcp_http_port {
         c.mcp_http_port = port;
     }

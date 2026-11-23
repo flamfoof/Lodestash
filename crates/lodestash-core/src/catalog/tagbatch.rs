@@ -113,6 +113,76 @@ pub struct TagBatch {
     pub receipt: Option<TagReceiptKey>,
 }
 
+/// What a review decides about one existing AI association (ENGINE-API §8.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TagReviewAction {
+    /// Checked and kept: recorded, the association untouched — not its source, model or
+    /// confidence, and never the asset's confirmation.
+    Accept,
+    /// Removed: that one association of that one source, and nothing else.
+    Reject,
+}
+
+impl TagReviewAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Accept => "accept",
+            Self::Reject => "reject",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "accept" => Some(Self::Accept),
+            "reject" => Some(Self::Reject),
+            _ => None,
+        }
+    }
+}
+
+/// One decision on one `(asset, namespace:value, source)` association.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TagReviewDecision {
+    pub asset_id: i64,
+    /// The asset's annotation revision the reviewer read; anything changed since refuses the
+    /// whole review.
+    pub expected_revision: String,
+    pub namespace: String,
+    pub value: String,
+    /// The association's source — an AI source; any other is `protected_assignment`.
+    pub source: String,
+    pub action: TagReviewAction,
+    /// Why, 1 to [`MAX_DESCRIPTION_CHARS`] characters.
+    pub reason: String,
+}
+
+/// One review: every decision commits together, with one history row and its receipt.
+#[derive(Debug, Clone)]
+pub struct TagReviewBatch {
+    /// Who reviewed, as a source: `ai:<the configured producer>`. Recorded beside each decision;
+    /// it never replaces the reviewed association's own source.
+    pub reviewer: String,
+    pub decisions: Vec<TagReviewDecision>,
+    pub receipt: Option<TagReceiptKey>,
+}
+
+/// A review decision as the catalog keeps it (M42): readback for `get_asset(s)`'s `tag_reviews`.
+/// `reviewed_revision` is the asset's annotation revision **after** the review committed, so a
+/// decision describes the current assignments exactly while the asset is still at it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TagReviewRecord {
+    pub op_id: i64,
+    pub asset_id: i64,
+    pub namespace: String,
+    pub value: String,
+    pub source: String,
+    pub action: String,
+    pub reason: String,
+    pub reviewer: String,
+    pub reviewed_revision: String,
+    pub created_at: i64,
+}
+
 /// A request's identity: the id its caller chose and a digest of the validated body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TagReceiptKey {
@@ -441,6 +511,23 @@ pub(super) fn annotation_revision_in(conn: &Connection, asset_id: i64) -> Result
         )
         .map_err(|e| CoreError::Catalog(format!("revision prep: {e}")))?;
     let mut hasher = blake3::Hasher::new();
+    // An approved annotation must still describe the same catalogued source (ADR-0031): a rescan
+    // that changes the primary file, or a removal, invalidates a revision read before it.
+    let identity: Option<String> = conn
+        .query_row(
+            "SELECT json_array(a.primary_file_id, af.size_bytes, af.mtime, a.content_hash,
+                               af.package_entry_id, af.workspace_rel, a.deleted_at)
+               FROM asset a LEFT JOIN asset_file af ON af.id = a.primary_file_id
+              WHERE a.id = ?1",
+            params![asset_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| CoreError::Catalog(format!("revision identity: {e}")))?;
+    if let Some(identity) = identity {
+        hasher.update(identity.as_bytes());
+        hasher.update(b"\n");
+    }
     let rows = stmt
         .query_map(params![asset_id], |r| {
             Ok(format!(
@@ -489,9 +576,39 @@ fn finish_asset(conn: &Connection, asset_id: i64, caption: Option<Option<&str>>)
     }
 }
 
+/// Does asset `id` exist — and, for an agent's guarded write, is it still live: not in the Trash,
+/// still with a primary file?
+fn asset_exists_in(conn: &Connection, id: i64, live: bool) -> Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM asset WHERE id = ?1
+                         AND (?2 = 0 OR (deleted_at IS NULL AND primary_file_id IS NOT NULL)))",
+        params![id, live],
+        |r| r.get(0),
+    )
+    .map_err(|e| CoreError::Catalog(format!("asset lookup: {e}")))
+}
+
+/// A review refusal with its own code (ENGINE-API §8.5): the request named something it may not
+/// review, or something that is not there.
+fn review_refusal(code: &'static str, message: impl Into<String>) -> CoreError {
+    CoreError::coded(code, crate::error::ErrorKind::Invalid, message)
+}
+
 impl Catalog {
     /// Apply one tag batch atomically (v1 plan S04). See the module header for the contract.
     pub fn apply_tag_batch(&mut self, batch: &TagBatch) -> Result<TagBatchOutcome> {
+        self.apply_tag_batch_guarded(batch, None)
+    }
+
+    /// [`Self::apply_tag_batch`] for an agent's approved request (ENGINE-API §8.5): inside the
+    /// same transaction the vocabulary is still at `guard`'s revision and every proposed
+    /// assignment is admissible under its policy, and every asset is still live — not removed
+    /// to the Trash, still with a file — since it was approved.
+    pub fn apply_tag_batch_guarded(
+        &mut self,
+        batch: &TagBatch,
+        guard: Option<&VocabularyGuard>,
+    ) -> Result<TagBatchOutcome> {
         // ---- the whole batch is validated before anything is written ----
         let mut assets: Vec<i64> = batch.items.iter().map(|i| i.asset_id).collect();
         assets.sort_unstable();
@@ -542,17 +659,21 @@ impl Catalog {
             .conn
             .transaction()
             .map_err(|e| CoreError::Catalog(format!("tag batch begin: {e}")))?;
+        if let Some(guard) = guard {
+            super::vocabulary::validate_assignments_in(
+                &tx,
+                guard,
+                batch.items.iter().flat_map(|item| {
+                    item.tags
+                        .iter()
+                        .map(move |t| (item.asset_id, t.namespace.as_str(), t.value.as_str()))
+                }),
+            )?;
+        }
         // Existence is checked inside the transaction, so nothing can delete an asset between the
         // check and the write. One missing id refuses the whole batch.
         for id in &assets {
-            let exists: bool = tx
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM asset WHERE id = ?1)",
-                    params![id],
-                    |r| r.get(0),
-                )
-                .map_err(|e| CoreError::Catalog(format!("asset lookup: {e}")))?;
-            if !exists {
+            if !asset_exists_in(&tx, *id, guard.is_some())? {
                 return Err(invalid(format!("asset {id} does not exist")));
             }
         }
@@ -737,6 +858,268 @@ impl Catalog {
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("tag batch commit: {e}")))?;
         Ok(outcome)
+    }
+
+    /// Review existing AI associations (ENGINE-API §8.5), atomically: every decision's target and
+    /// every expected revision are checked inside the transaction; acceptances are recorded even
+    /// when the review changes no row; a rejection removes exactly the named association of the
+    /// named source — a person's, an importer's, another producer's copy of the same term stays.
+    /// One `tag_batch` history row (undoable like any batch), one `tag_review` row per decision
+    /// (M42) carrying the asset's revision after the review, and the receipt, in one commit.
+    pub fn apply_tag_review(&mut self, batch: &TagReviewBatch) -> Result<TagBatchOutcome> {
+        self.apply_tag_review_guarded(batch, None)
+    }
+
+    /// [`Self::apply_tag_review`] with the vocabulary checked as [`Self::apply_tag_batch_guarded`]
+    /// checks it: an **accepted** term must be admissible under the policy — rejecting is always
+    /// allowed — and every asset must still be live.
+    pub fn apply_tag_review_guarded(
+        &mut self,
+        batch: &TagReviewBatch,
+        guard: Option<&VocabularyGuard>,
+    ) -> Result<TagBatchOutcome> {
+        if batch.reviewer.trim().is_empty() {
+            return Err(invalid("a review needs a reviewer"));
+        }
+        let mut asset_ids: Vec<i64> = batch.decisions.iter().map(|d| d.asset_id).collect();
+        asset_ids.sort_unstable();
+        asset_ids.dedup();
+        if batch.decisions.is_empty() || asset_ids.len() > MAX_BATCH_ASSETS {
+            return Err(invalid(format!(
+                "{} assets; a review holds 1 to {MAX_BATCH_ASSETS}",
+                asset_ids.len()
+            )));
+        }
+        let mut seen = HashSet::new();
+        let mut expected: HashMap<i64, &str> = HashMap::new();
+        let mut norms = Vec::with_capacity(batch.decisions.len());
+        for d in &batch.decisions {
+            if !is_ai_source(&d.source) {
+                return Err(review_refusal(
+                    "protected_assignment",
+                    format!(
+                        "asset {}: {}:{} from {} is not an AI assignment — only AI assignments \
+                         are reviewable; a person's or an importer's tags are theirs",
+                        d.asset_id, d.namespace, d.value, d.source
+                    ),
+                ));
+            }
+            if d.expected_revision.trim().is_empty() {
+                return Err(invalid("expected_revision is required"));
+            }
+            if d.reason.trim().is_empty() || d.reason.chars().count() > MAX_DESCRIPTION_CHARS {
+                return Err(invalid(format!(
+                    "a review reason is 1 to {MAX_DESCRIPTION_CHARS} characters"
+                )));
+            }
+            let Some((norm, _)) = normalize_tag(&d.namespace, &d.value) else {
+                return Err(invalid("a reviewed tag needs a value"));
+            };
+            if !seen.insert((d.asset_id, d.source.as_str(), norm.clone())) {
+                return Err(invalid(format!(
+                    "asset {} reviews {norm} from {} twice",
+                    d.asset_id, d.source
+                )));
+            }
+            match expected.insert(d.asset_id, d.expected_revision.as_str()) {
+                Some(previous) if previous != d.expected_revision => {
+                    return Err(invalid(format!(
+                        "asset {} names two expected revisions",
+                        d.asset_id
+                    )))
+                }
+                _ => {}
+            }
+            norms.push(norm);
+        }
+
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|e| CoreError::Catalog(format!("tag review begin: {e}")))?;
+        if let Some(guard) = guard {
+            super::vocabulary::validate_assignments_in(
+                &tx,
+                guard,
+                batch
+                    .decisions
+                    .iter()
+                    .filter(|d| d.action == TagReviewAction::Accept)
+                    .map(|d| (d.asset_id, d.namespace.as_str(), d.value.as_str())),
+            )?;
+        }
+        for asset_id in &asset_ids {
+            if !asset_exists_in(&tx, *asset_id, guard.is_some())? {
+                return Err(invalid(format!("asset {asset_id} does not exist")));
+            }
+            let current = annotation_revision_in(&tx, *asset_id)?;
+            if current != expected[asset_id] {
+                return Err(CoreError::RevisionConflict {
+                    asset_id: *asset_id,
+                    expected: expected[asset_id].to_string(),
+                    actual: current,
+                });
+            }
+        }
+        let mut target_ids = Vec::with_capacity(batch.decisions.len());
+        for (d, norm) in batch.decisions.iter().zip(&norms) {
+            let tag_id: Option<i64> = tx
+                .query_row(
+                    "SELECT at.tag_id FROM asset_tag at JOIN tag t ON t.id = at.tag_id
+                      WHERE at.asset_id = ?1 AND at.source = ?2 AND t.norm_name = ?3",
+                    params![d.asset_id, d.source, norm],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| CoreError::Catalog(format!("review target lookup: {e}")))?;
+            target_ids.push(tag_id.ok_or_else(|| {
+                review_refusal(
+                    "review_target_missing",
+                    format!(
+                        "asset {} has no {}:{} from {}",
+                        d.asset_id, d.namespace, d.value, d.source
+                    ),
+                )
+            })?);
+        }
+
+        let mut outcome = TagBatchOutcome::default();
+        let mut changes = Vec::new();
+        for asset_id in &asset_ids {
+            let mine: Vec<usize> = (0..batch.decisions.len())
+                .filter(|&i| batch.decisions[i].asset_id == *asset_id)
+                .collect();
+            let mut sources: Vec<String> = mine
+                .iter()
+                .map(|&i| batch.decisions[i].source.clone())
+                .collect();
+            sources.sort();
+            sources.dedup();
+            let before = rows_for(&tx, *asset_id, &sources)?;
+            let mut after = before.clone();
+            for &i in &mine {
+                if batch.decisions[i].action == TagReviewAction::Reject {
+                    let source = &batch.decisions[i].source;
+                    after.retain(|row| !(row.source == *source && row.tag_id == target_ids[i]));
+                }
+            }
+            if same_rows(&before, &after) {
+                outcome.unchanged_assets.push(*asset_id);
+                continue;
+            }
+            write_rows(&tx, *asset_id, &before, &after)?;
+            finish_asset(&tx, *asset_id, None)?;
+            changes.push(AssetChange {
+                asset_id: *asset_id,
+                sources,
+                caption: false,
+                before: Side {
+                    rows: before,
+                    description: None,
+                },
+                after: Side {
+                    rows: after,
+                    description: None,
+                },
+            });
+            outcome.changed_assets.push(*asset_id);
+        }
+        // A review is a history event even when it only accepted: it is what the agent did.
+        let payload = serde_json::to_string(&BatchPayload {
+            v: PAYLOAD_VERSION,
+            changes,
+        })?;
+        let op_id = record_op_in(
+            &tx,
+            "tag_batch",
+            &payload,
+            None,
+            HistoryOrigin::Agent.as_str(),
+        )?;
+        outcome.op_id = Some(op_id);
+        let now = unix_now();
+        let mut revisions = HashMap::new();
+        for asset_id in &asset_ids {
+            revisions.insert(*asset_id, annotation_revision_in(&tx, *asset_id)?);
+        }
+        for d in &batch.decisions {
+            tx.execute(
+                "INSERT INTO tag_review (op_id, asset_id, namespace, value, source, action, reason,
+                                         reviewer, reviewed_revision, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    op_id,
+                    d.asset_id,
+                    d.namespace.trim().to_lowercase(),
+                    d.value.trim(),
+                    d.source,
+                    d.action.as_str(),
+                    d.reason.trim(),
+                    batch.reviewer,
+                    revisions[&d.asset_id],
+                    now
+                ],
+            )
+            .map_err(|e| CoreError::Catalog(format!("review record: {e}")))?;
+        }
+        if let Some(key) = &batch.receipt {
+            let result = serde_json::json!({
+                "operation_id": outcome.op_id,
+                "changed_assets": outcome.changed_assets,
+                "unchanged_assets": outcome.unchanged_assets,
+                "asset_ids": asset_ids,
+                "reviewed_decisions": batch.decisions.len(),
+            });
+            tx.execute(
+                "INSERT INTO tag_request (request_id, body_digest, op_id, result_json, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    key.request_id,
+                    key.digest,
+                    outcome.op_id,
+                    result.to_string(),
+                    now
+                ],
+            )
+            .map_err(|e| CoreError::Catalog(format!("review receipt: {e}")))?;
+        }
+        tx.commit()
+            .map_err(|e| CoreError::Catalog(format!("tag review commit: {e}")))?;
+        Ok(outcome)
+    }
+
+    /// The review decisions kept for one asset (M42), newest first — a decision whose review was
+    /// undone is left out (and back once it is redone). Whether one still describes the asset is
+    /// its `reviewed_revision` against the asset's current annotation revision.
+    pub fn tag_reviews(&self, asset_id: i64) -> Result<Vec<TagReviewRecord>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT r.op_id, r.asset_id, r.namespace, r.value, r.source, r.action, r.reason,
+                        r.reviewer, r.reviewed_revision, r.created_at
+                   FROM tag_review r LEFT JOIN op_log o ON o.id = r.op_id
+                  WHERE r.asset_id = ?1 AND o.undone_at IS NULL
+                  ORDER BY r.id DESC",
+            )
+            .map_err(|e| CoreError::Catalog(format!("tag reviews prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![asset_id], |r| {
+                Ok(TagReviewRecord {
+                    op_id: r.get(0)?,
+                    asset_id: r.get(1)?,
+                    namespace: r.get(2)?,
+                    value: r.get(3)?,
+                    source: r.get(4)?,
+                    action: r.get(5)?,
+                    reason: r.get(6)?,
+                    reviewer: r.get(7)?,
+                    reviewed_revision: r.get(8)?,
+                    created_at: r.get(9)?,
+                })
+            })
+            .map_err(|e| CoreError::Catalog(format!("tag reviews: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("tag review row: {e}")))
     }
 
     /// The opaque revision of one asset's annotations — every association (source, tag, score,

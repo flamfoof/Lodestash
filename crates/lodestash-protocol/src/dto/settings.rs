@@ -139,6 +139,11 @@ pub struct AgentSettings {
     /// stored port. The access token is never here: see `reveal_mcp_token`.
     #[serde(default)]
     pub mcp_http_port: Option<u16>,
+    /// How an agent's tag terms are admitted (ENGINE-API §8.5): `open` | `controlled` |
+    /// `extend_with_approval` (the default). Always present on a read. On a write, absent (or
+    /// `null`) keeps the stored policy; any other value is `400 invalid_argument`.
+    #[serde(default)]
+    pub mcp_vocabulary_policy: Option<String>,
 }
 
 /// The default port of the MCP server's Streamable HTTP transport (MCP-AND-ENGINES §2).

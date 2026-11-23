@@ -14,7 +14,7 @@ use lodestash_protocol::{codes, ApiError, Caller};
 use serde_json::{json, Value};
 
 use super::{core_err, gate::Parked, lock, refusal};
-use crate::jobs::{Job, JobState};
+use crate::jobs::Job;
 use crate::writer::Op;
 use crate::Engine;
 
@@ -259,7 +259,9 @@ impl Engine {
     /// resolved (the same resolver as export) and the job stays `running` until the plugin acks.
     /// With no editor connected it simply stays in flight — pending, not failed.
     pub(crate) fn enqueue_import(&self, job: Arc<Job>, req: ImportRequest, project_id: i64) {
-        job.set_state(JobState::Running);
+        if !job.start() {
+            return;
+        }
         let ids = if req.with_dependencies {
             match self.with_reader(|cat| cat.dependency_closure(&req.asset_ids).map_err(core_err)) {
                 Ok(ids) => ids,
