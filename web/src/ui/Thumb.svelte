@@ -135,14 +135,22 @@
     filter: grayscale(var(--gray-80));
   }
 
-  /* UI-SPEC §11.1's plate: a stated absence in the recess, in the warning colour — shape (✕) and
-     words, not colour alone. */
+  /* UI-SPEC §11.1's plate (DESIGN-GUIDELINES "Unreachable file"): the drive is out, not the app
+     failing — 45° stripes over the background, a red ✕ and the words; shape, not colour alone. */
+  .unavailable {
+    background: repeating-linear-gradient(45deg, var(--ls-bg) 0 var(--space-6), var(--ls-thumb) var(--space-6) var(--space-12));
+  }
+
   .plate {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--space-4);
-    color: var(--ls-warning);
+    color: var(--ls-text-dim);
+  }
+
+  .x {
+    color: var(--ls-danger);
   }
 
   .x {

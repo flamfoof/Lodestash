@@ -540,7 +540,9 @@ ENGINE-API `relink_asset`): pointing a missing row at a file of its own library 
 was catalogued with moves it there — the same `repoint` a scan's match makes — and a path held by
 an untouched duplicate is taken over as in step 6. Other bytes, another library, or a holder that
 carries user data are refused; the rule above is not relaxed, only answered where it declined to
-guess.
+guess. A missing loose row is still a library row — listed, counted and searched, drawn as
+unreachable (`AssetSummary.unreachable`, since 2026-11-23); only the reads that are about files
+that exist (exact and near duplicates, a rescan's skip list) leave it out.
 
 ---
 

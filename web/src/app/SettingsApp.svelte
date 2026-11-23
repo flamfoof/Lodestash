@@ -119,17 +119,22 @@
 
   /** The folder dialog, asked of the app; null when cancelled or refused (the refusal is said). */
   async function pickFolder(title: string): Promise<string | null> {
-    return (await askFolder(title)).path;
+    const { path, none } = await askFolder(title);
+    if (none) services.report(none);
+    return path;
   }
 
-  /** The folder dialog: what was chosen, or whether the app has no dialog at all (`503`). */
-  async function askFolder(title: string): Promise<{ path: string | null; none: boolean }> {
+  /**
+   * The folder dialog: what was chosen, or — when the app has no dialog at all (`503`) — that
+   * refusal, for the caller to say or to answer with a typed path. Any other refusal is said here.
+   */
+  async function askFolder(title: string): Promise<{ path: string | null; none: ApiError | null }> {
     try {
-      return { path: (await client.call("pick_folder", { title }, { signal: signal() })).data.path ?? null, none: false };
+      return { path: (await client.call("pick_folder", { title }, { signal: signal() })).data.path ?? null, none: null };
     } catch (e) {
-      if (e instanceof ApiError && (e.code === "unavailable" || e.status === 503)) return { path: null, none: true };
+      if (e instanceof ApiError && (e.code === "unavailable" || e.status === 503)) return { path: null, none: e };
       services.report(e as ApiError);
-      return { path: null, none: false };
+      return { path: null, none: null };
     }
   }
 

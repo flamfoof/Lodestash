@@ -92,7 +92,7 @@
     font-family: var(--ff-mono);
     font-size: var(--fs-28);
     line-height: 1;
-    color: var(--ls-warning);
+    color: var(--ls-danger);
   }
 
   .path {

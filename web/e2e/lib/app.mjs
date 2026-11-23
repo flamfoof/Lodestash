@@ -2214,6 +2214,7 @@ export async function runApp({ ROOT, WEB }) {
       const why = await stage.getAttribute("title");
       if (!/the import would skip it/.test(why ?? "")) throw new Error(`⟡ says "${why}"`);
       // ⤢ stays live: Quick Look's honest panel, then Locate… from there.
+      await ember.hover();
       await ember.getByRole("button", { name: "Quick Look" }).click();
       const ql = page.locator('[data-unreachable-panel="missing"]');
       await ql.waitFor({ timeout: 4000 });
