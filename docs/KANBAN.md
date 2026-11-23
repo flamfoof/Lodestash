@@ -769,7 +769,7 @@ tracking; these cards track phases).
 ## In Review
 
 - [x] **V2-MH** Merge hardening — three findings of the merge-to-main readiness review
-  *(2026-11-23, branch `v2/merge-hardening`; awaiting merge)*. **The way back to v1 survives:** a
+  *(2026-11-23, branch `v2/merge-hardening`; merged)*. **The way back to v1 survives:** a
   backup of a catalog at schema ≤ 31 (`LAST_V1_SCHEMA`) is never pruned and does not count toward
   the two rotated v2-era backups, so `<catalog>.v31.bak` outlives interrupted upgrades and later
   schema bumps (`the_v1_era_backup_survives_every_later_rotation`; DATA-MODEL §13, HANDOFF §3 say
@@ -778,6 +778,17 @@ tracking; these cards track phases).
   no UI; `dev:release` runs it first. **CI** runs the web, design and gallery gates on a Windows
   runner, `cargo fmt --check`, and installs Tauri 2's apt libraries on Ubuntu; macOS is advisory
   (never built); the app gate runs on the Windows leg, advisory. Not run on GitHub yet (HANDOFF §4).
+- [x] **V2-PD** Ctrl-K command palette and drag-in import, back in v2 — found missing by the
+  merge-readiness review *(2026-11-23, branch `v2/palette-dropin`,
+  [plan](superpowers/plans/2026-11-23-v2-palette-dropin.md); merged)*. The palette
+  (`features/palette/palette.ts`, `CommandPalette.svelte`): the engine's name search, tags, the
+  selection's actions as `actions.ts` intents, the eleven screens, the Library's view and Settings'
+  cards — a `Dialog`, so the keymap's overlay stack stops it behind a modal. Drag-in: the shell
+  hands the window's own drop events to the engine (`Engine::take_drop`), the feed's `drop` event
+  tells the UI session alone, `dropped_paths` gives each path a verdict and `answer_drop` adds the
+  new folders through `add_source`'s scan — a question first, nothing copied or moved
+  (UI-SPEC §0.6, ENGINE-API §2). The OS drag itself is tested at the engine/API level only.
+
 - [x] **V2-ST** *(merged into `rewrite/v2`; checked 2026-11-23)* The Tags / AI search toggle stays, with escalation — owner decision 2026-11-23,
   [ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md) (supersedes ADR-0007)
   *(2026-11-23, branch `v2/search-toggle`, web only; awaiting merge)*. An empty Tags result offers

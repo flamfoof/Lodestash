@@ -11208,6 +11208,233 @@
     {
       "audience": "ui",
       "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
+        "title": "NoInput",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "dropped_paths",
+      "output": {
+        "$defs": {
+          "DropVerdict": {
+            "description": "What one dropped path would become if the drop is added (UI-SPEC §0.6). Only `add` is added;\neverything else is said and left alone.",
+            "oneOf": [
+              {
+                "const": "add",
+                "description": "A folder that is no library and overlaps none: it becomes a new library.",
+                "type": "string"
+              },
+              {
+                "const": "library",
+                "description": "The folder is already a library (`library` names it). A rescan is Settings' to start.",
+                "type": "string"
+              },
+              {
+                "const": "inside",
+                "description": "The folder is inside a library (`library`): what it holds is in that library already.",
+                "type": "string"
+              },
+              {
+                "const": "contains",
+                "description": "The folder holds a library (`library`): added, it would list that library's assets twice.",
+                "type": "string"
+              },
+              {
+                "const": "file",
+                "description": "A file, not a folder: a library is a folder.",
+                "type": "string"
+              },
+              {
+                "const": "missing",
+                "description": "Nothing is there any more, or it could not be read.",
+                "type": "string"
+              }
+            ]
+          },
+          "DroppedItem": {
+            "description": "One dropped path and what adding it would do.",
+            "properties": {
+              "library": {
+                "description": "The library the path is, sits in or holds (`library`, `inside`, `contains`); else `null`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "path": {
+                "description": "The path as the desktop gave it.",
+                "type": "string"
+              },
+              "verdict": {
+                "$ref": "#/$defs/DropVerdict"
+              }
+            },
+            "required": [
+              "path",
+              "verdict"
+            ],
+            "type": "object"
+          },
+          "DroppedSet": {
+            "description": "A drop waiting for the person's answer.",
+            "properties": {
+              "id": {
+                "description": "What `answer_drop` names it by. A later drop replaces this one, with a new id.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "items": {
+                "description": "The first 64 dropped paths, in the order the desktop gave them.",
+                "items": {
+                  "$ref": "#/$defs/DroppedItem"
+                },
+                "type": "array"
+              },
+              "more": {
+                "description": "Paths dropped beyond the first 64: not listed, and never added.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "items",
+              "more"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`dropped_paths` — the window's drag-in state.",
+        "properties": {
+          "drop": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DroppedSet"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The drop waiting for an answer; `null` when there is none."
+          },
+          "over": {
+            "description": "Files or folders are being dragged over the window now.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "over"
+        ],
+        "title": "DropState",
+        "type": "object"
+      },
+      "path": "/v1/system/drop",
+      "summary": "What is being dragged over the app's window, and the drop waiting for an answer: each dropped path with what adding it would do."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "job",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`answer_drop`.",
+        "properties": {
+          "add": {
+            "description": "`true`: add every folder whose verdict is `add` as a library, each scanned as a job.\n`false`: forget the drop; nothing is added.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The drop's id (`DroppedSet.id`).",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "add"
+        ],
+        "title": "AnswerDropArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "answer_drop",
+      "output": {
+        "$defs": {
+          "JobStatus": {
+            "description": "One job (ENGINE-API §3 `Job`) — what `get_job_status`, `cancel_job` and the operations that\nstart a job answer.",
+            "properties": {
+              "detail": {
+                "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
+              },
+              "error": {
+                "description": "Why it failed — a string exactly when `state` is `error`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "job_id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "progress": {
+                "description": "0–1; `0` while the amount of work is not known.",
+                "format": "float",
+                "type": "number"
+              },
+              "result": {
+                "description": "What the job produced, once `done`; `null` before."
+              },
+              "state": {
+                "description": "awaiting_approval | queued | running | done | error | cancelled.",
+                "type": "string"
+              },
+              "summary": {
+                "description": "One line saying what the job is.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "job_id",
+              "kind",
+              "state",
+              "summary",
+              "progress"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`answer_drop`'s answer: the scan job each added folder started (none when declined).",
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/$defs/JobStatus"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "title": "DropAnswer",
+        "type": "object"
+      },
+      "path": "/v1/system/drop/{id}",
+      "summary": "Answer a drop: add its new folders as libraries (a scan job each), or forget it."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
       "effect": "write",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

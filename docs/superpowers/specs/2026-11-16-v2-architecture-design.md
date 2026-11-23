@@ -383,9 +383,14 @@ REST paths under the same conventions.
     the `config` domain (ADR-0016 amendment). A connection's queue holds 16 events; when it is full
     the feed ends rather than buffer. `GET /v1/status` is the catalog operation `get_status`
     (`Audience::Engine`: HTTP only, either caller, not on the allow-list). `X-Lodestash-Gen` is on
-    every successful `Effect::Read` JSON answer (§4.3).
+    every successful `Effect::Read` JSON answer (§4.3). (2026-11-23, plan
+    [palette and drag-in](../plans/2026-11-23-v2-palette-dropin.md): the UI session's stream also
+    carries `drop` — `{over, id}`, the window's drag-in, never a path; an agent's stream never does.)
 - **System operations** (UI audience): pick folder/file, reveal in Explorer, open external URL.
-  They run in-process via `rfd`/`opener`. With these, the UI needs no Tauri IPC at all.
+  They run in-process via `rfd`/`opener`. With these, the UI needs no Tauri IPC at all. *(2026-11-23:)*
+  what is dropped on the window is the shell's too — it hears the window's own drag-and-drop
+  events and hands the paths to the engine (`Engine::take_drop`); the UI reads and answers the drop
+  with `dropped_paths` / `answer_drop` (ENGINE-API §2), still with no IPC.
 
 ## 7. MCP server (`lodestash-mcp`)
 

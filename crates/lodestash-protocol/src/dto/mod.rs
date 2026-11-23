@@ -79,6 +79,7 @@ pub use sources::{
     PickedFile, SourceArgs, SourceExcludeArgs, SourceExcludeRow, SourceExcludes, SourceList,
     SourceRow, SourceWatchArgs,
 };
+pub use sources::{AnswerDropArgs, DropAnswer, DropState, DropVerdict, DroppedItem, DroppedSet};
 pub use stats::{
     DependencyEdge, DuplicateGroup, DuplicateGroupArgs, DuplicateGroups, DuplicatesArgs,
     GraphAsset, LibraryStats, PackStat, TagGraph, TagLink, TagNode, TypeStat,

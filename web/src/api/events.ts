@@ -1,8 +1,9 @@
 // The change feed: `GET /v1/events` (spec §6; `crates/lodestash-api/src/events.rs`).
 //
-// The server sends `status` (the engine's status — first on connect, then on every change) and
+// The server sends `status` (the engine's status — first on connect, then on every change),
 // `changed` (`{catalog_gen, jobs_gen, config_gen, origins}` — generations and who moved them,
-// nothing that names an asset). It drops a client that falls 16 events behind rather than buffer
+// nothing that names an asset) and, to the UI session only, `drop` (the window's drag-in, `{over,
+// id}` — never a path). It drops a client that falls 16 events behind rather than buffer
 // for it, so a dropped connection is normal, not exceptional — and **any reconnect means events
 // were missed**: `onOpen` says `reconnect: true`, and the cache re-validates what is on screen.
 //
@@ -36,11 +37,23 @@ export interface ChangedEvent {
   origins: Origin[];
 }
 
+/**
+ * The window's drag-in (UI-SPEC §0.6) — sent to the UI session only, never a path: whether files
+ * are being dragged over the window, and the id of the drop waiting for an answer (`null`: none).
+ * The paths are read with `dropped_paths`.
+ */
+export interface DropSignal {
+  over: boolean;
+  id: number | null;
+}
+
 export type FeedState = "connecting" | "open" | "down";
 
 export interface FeedHandlers {
   status?(report: StatusReport): void;
   changed?(event: ChangedEvent): void;
+  /** The window's drag-in changed (the UI session's stream only). */
+  drop?(signal: DropSignal): void;
   /** A connection opened. `reconnect`: an earlier one existed, so events may have been missed. */
   open?(info: { reconnect: boolean }): void;
   /** The connection failed; another attempt follows after `retryInMs`. */
@@ -80,6 +93,10 @@ function parse<T>(raw: string): T | null {
 const isChanged = (v: unknown): v is ChangedEvent => {
   const c = v as Partial<ChangedEvent> | null;
   return !!c && [c.catalog_gen, c.jobs_gen, c.config_gen].every((g) => typeof g === "number") && Array.isArray(c.origins);
+};
+const isDrop = (v: unknown): v is DropSignal => {
+  const d = v as Partial<DropSignal> | null;
+  return !!d && typeof d.over === "boolean" && (d.id === null || typeof d.id === "number");
 };
 const STATES: readonly string[] = ["starting", "migrating", "ready", "failed"];
 
@@ -135,6 +152,12 @@ export function connectFeed(handlers: FeedHandlers, options: FeedOptions = {}): 
       const event = parse<unknown>(e.data);
       if (isChanged(event)) handlers.changed?.(event);
       else malformed("changed", e.data);
+    });
+    es.addEventListener("drop", (e) => {
+      if (source !== es) return;
+      const signal = parse<unknown>(e.data);
+      if (isDrop(signal)) handlers.drop?.(signal);
+      else malformed("drop", e.data);
     });
     es.addEventListener("error", () => {
       if (source !== es) return;

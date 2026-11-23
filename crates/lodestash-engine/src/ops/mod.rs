@@ -22,6 +22,7 @@ mod bridge;
 mod collections;
 mod connect;
 mod discovery;
+mod drops;
 mod entries;
 mod export;
 mod files;
@@ -61,6 +62,7 @@ use crate::engine::{EngineStatus, ReadError};
 use crate::writer::{Op, WriteError};
 use crate::Engine;
 
+pub use drops::{DropSignal, DROP_LIMIT};
 pub use export::ExportReport;
 pub use files::{PayloadFn, PreviewFn, PreviewSubject, QueryEmbedFn, HEAVY_DEADLINE, HEAVY_SLOTS};
 pub use frame::external_url;
@@ -91,6 +93,8 @@ pub(crate) struct Agents {
     recycle: RwLock<Option<Arc<dyn crate::recycle::RecycleBin>>>,
     /// The desktop's own actions — reveal, open, the folder dialog — when a shell attached them.
     desktop: RwLock<Option<Arc<dyn Desktop>>>,
+    /// What was dragged over and dropped on the window (`drops.rs`), from the shell.
+    drops: drops::Drops,
     /// What each folder's last pack discovery found, by folder (`packages.rs`). In memory, like
     /// the jobs: a restart forgets it and the folder is searched again.
     discovered: Mutex<std::collections::HashMap<String, packages::Discovery>>,
@@ -153,6 +157,7 @@ impl Agents {
             query: RwLock::new(query.map(Arc::new)),
             recycle: RwLock::new(None),
             desktop: RwLock::new(None),
+            drops: drops::Drops::default(),
             discovered: Mutex::default(),
             unity_roots: Mutex::new(None),
             unity_hub: Mutex::new(None),
@@ -1186,6 +1191,14 @@ impl Operations for Engine {
 
     fn pick_file(&self, _: &Caller, input: PickFileArgs) -> Result<PickedFile, ApiError> {
         self.file_dialog(input)
+    }
+
+    fn dropped_paths(&self, _: &Caller, _: NoInput) -> Result<DropState, ApiError> {
+        self.drop_state()
+    }
+
+    fn answer_drop(&self, _: &Caller, input: AnswerDropArgs) -> Result<DropAnswer, ApiError> {
+        self.answer_dropped(input)
     }
 
     // Traits and Mapping (slice 6a, `mapping.rs`).

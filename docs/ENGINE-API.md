@@ -65,7 +65,9 @@ pointer to it.
   (`ServerState::idle_for`), or on Ctrl-C.
 - **Who acts on the desktop.** The folder and file dialogs, reveal, open and external links
   (`pick_folder`, `pick_file`, `reveal_asset`, `open_asset`, `open_external`, §2) are the shell's
-  actions on the person's screen. A process **with a window** has them. A **window-less** one
+  actions on the person's screen, and so is what is dropped on its window (`dropped_paths`,
+  `answer_drop`: the shell hands the window's own drag-and-drop events to the engine —
+  `Engine::drag_over`, `Engine::take_drop` — since the page has no IPC and a DOM drop has no path). A process **with a window** has them. A **window-less** one
   (`--serve`, `--background`) has them only as the person's own app; under any profile override
   (`LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`, `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`) it
   is a test, a gate run or a fixture, nobody is in front of it, and it has none: those
@@ -307,6 +309,8 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `discovered_packages` | `GET /v1/packages/discovered?path=` | `{path, packages: [{group, publisher, name, abs_path, size_bytes, version, assets, category, duplicate_of}]}` from that folder's last finished discovery; `404` when it has not been searched |
 | `import_packages` | `POST /v1/packages/import` | `{path, packs: [{abs_path, name?, publisher?, category?}]}` — the named packs become pinned libraries in place (nothing copied or unpacked). Packs are named by archive path and their locators come from the engine's own discovery: a folder not searched, or a pack that search did not find, is `409 conflict` |
 | `pick_file` | `POST /v1/system/pick-file` | `{title?, extensions?}` → `{path}` (`null`: cancelled); the native file dialog, owned by the app's window; `extensions` are letters and digits, no dot |
+| `dropped_paths` | `GET /v1/system/drop` | drag-in (UI-SPEC §0.6): `{over, drop}` — `over` while files are dragged over the window; `drop` the one waiting for an answer, `null` when none: `{id, items: [{path, verdict, library}], more}`. The first 64 paths, in the order the shell gave them (`more` counts the rest, never added). `verdict` is judged when read, against the libraries there are: `add` (a folder that is no library and overlaps none), `library` (it is the library `library`), `inside` (inside the library `library`), `contains` (holds the library `library` — added, its assets would be listed twice), `file` (a library is a folder), `missing` (gone, unreadable, not absolute). Comparison is by path components, ignoring case on Windows. A later drop replaces one not answered. `503 unavailable` with no shell attached (§1 "Who acts on the desktop") |
+| `answer_drop` | `POST /v1/system/drop/{id}` | `{add}` → `{jobs: [JobStatus]}`. `add: true`: every path whose verdict — judged again now — is `add` becomes a library through `add_source`'s scan, a job each (a folder with nothing indexable ends its job `error` and adds no library); `false`: the drop is forgotten. Either way nothing dropped is copied, moved or written to, and the drop is gone; an id that is not the waiting drop's is `409 conflict` and adds nothing. `503` with no shell |
 | `upsert_trait` | `POST /v1/traits` | `{namespace?, value, scope?, usage?, teach?}` — creates a trait, or promotes a tag already in use (it keeps its assignments). `scope` is `any`\|`model`\|`sound`\|`image` |
 | `update_trait` | `PUT /v1/traits/{trait_id}` | `{teach?, color?, icon?}` — only what is named; `""` clears a colour or icon. A colour is one of the six palette tokens or `#RRGGBB` (`422` otherwise: it is drawn into CSS) |
 | `demote_trait` | `POST /v1/traits/{trait_id}/demote` | back to a plain tag; assets keep it |
@@ -371,8 +375,11 @@ integer. Favourite, collection, link, staging and active-project writes are not 
 > **The change feed** (v2 plan Task 3.3, `crates/lodestash-api/src/events.rs`). Events:
 > `status` — `GET /v1/status`'s body, first on connect and again whenever it changes;
 > `changed` — `{catalog_gen, jobs_gen, config_gen, origins}`, at most one per 250 ms window
-> (ADR-0016), `origins` ⊆ `user|agent|background`; and a `: heartbeat` comment every 15 s. A
-> payload names no operation, asset or setting — one stream serves both callers. **A slow
+> (ADR-0016), `origins` ⊆ `user|agent|background`; `drop` — **the UI session's stream only** —
+> `{over, id}`: a drag over the app's window, and the id of the drop waiting for `answer_drop`
+> (`null`: none), first on connect when either is set and on every change, never a path; and a
+> `: heartbeat` comment every 15 s. A payload names no operation, asset or setting — one stream
+> serves both callers. **A slow
 > consumer is dropped:** each connection has a 16-event queue, and when it is full (the client and
 > the socket's buffers have stopped taking events) the stream ends instead of buffering; the client
 > reconnects and re-reads.

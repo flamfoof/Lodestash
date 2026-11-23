@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from "vitest";
+import { ASSETS } from "../../fixtures/library";
+import { asSummary } from "../asset/model";
+import { assetCommand, buildCommands, listFor, score, type PaletteHost } from "./palette";
+
+function host(over: Partial<PaletteHost> = {}): PaletteHost {
+  return {
+    route: "library",
+    targets: [],
+    project: null,
+    tags: [
+      { name: "rock", count: 3 },
+      { name: "moss", count: 1 },
+    ],
+    layout: "grid",
+    favoritesOnly: false,
+    mode: "tags",
+    navigate: vi.fn(),
+    category: vi.fn(),
+    view: vi.fn(),
+    searchMode: vi.fn(),
+    clearFilters: vi.fn(),
+    filterTag: vi.fn(),
+    intent: vi.fn(),
+    settings: vi.fn(),
+    addSource: vi.fn(),
+    focusSearch: vi.fn(),
+    undo: vi.fn(),
+    redo: vi.fn(),
+    ...over,
+  };
+}
+
+const labels = (q: string, h = host()) => listFor(buildCommands(h), q).map((c) => c.label);
+const rock = asSummary(ASSETS.find((a) => a.name === "Rock_Mossy_03")!);
+
+describe("the command palette's model (UI-SPEC §0.6)", () => {
+  it("opens on every screen and what can be done, never on a disabled command or the tag list", () => {
+    const shown = listFor(buildCommands(host()), "");
+    expect(shown.filter((c) => c.group === "go").map((c) => c.label)).toEqual(["Library", "Favorites", "Identify", "Collections", "Packages", "Unity Assets", "Traits", "Stats", "Duplicates", "Trash", "Settings"]);
+    expect(shown.some((c) => c.group === "tags")).toBe(false);
+    expect(shown.some((c) => c.group === "selection")).toBe(false); // nothing is selected
+    expect(shown.every((c) => !c.disabled)).toBe(true);
+  });
+
+  it("finds by the start of the label first, then a word of it, then anywhere, then keywords", () => {
+    expect(score({ label: "Trash" }, "tra")).toBe(0);
+    expect(score({ label: "Show Models" }, "mod")).toBe(1);
+    expect(score({ label: "Unity Assets" }, "ty as")).toBe(2);
+    expect(score({ label: "Storage", keywords: "cache workspace" }, "cache")).toBe(3);
+    expect(score({ label: "Trash" }, "zzz")).toBeNull();
+    // Every word must be there, in any order.
+    expect(score({ label: "Settings › Cloud tagging", keywords: "endpoint" }, "endpoint cloud")).not.toBeNull();
+    expect(labels("dup")).toEqual(["Duplicates"]);
+  });
+
+  it("lists tags when typed for, and a tag chosen filters the Library by it", () => {
+    const h = host();
+    const shown = listFor(buildCommands(h), "ro");
+    const tag = shown.find((c) => c.id === "tag:rock")!;
+    expect(tag.hint).toBe("3 assets");
+    tag.run();
+    expect(h.filterTag).toHaveBeenCalledWith("rock");
+  });
+
+  it("offers the selection's actions through actions.ts — the intent it runs is that module's", () => {
+    const h = host({ targets: [rock] });
+    const shown = listFor(buildCommands(h), "");
+    const fav = shown.find((c) => c.id === "action:favorite")!;
+    expect(fav.label).toBe(rock.favorite ? "Remove from Favorites" : "Add to Favorites");
+    expect(fav.hint).toBe("Rock_Mossy_03");
+    fav.run();
+    expect(h.intent).toHaveBeenCalledWith(expect.objectContaining({ action: "favorite", ids: [rock.id] }));
+    // A model does not play: not listed until typed for, then listed with the reason.
+    expect(shown.some((c) => c.id === "action:play")).toBe(false);
+    const play = listFor(buildCommands(h), "play").find((c) => c.id === "action:play")!;
+    expect(play.disabled).toBe("Only sounds play");
+    // Import needs a project — the reason actions.ts gives.
+    expect(listFor(buildCommands(h), "import").find((c) => c.id === "action:import")?.disabled).toContain("No project is connected");
+  });
+
+  it("leaves out what a screen does not offer at all (Identify has no Stage)", () => {
+    const shown = buildCommands(host({ route: "identify", targets: [rock], without: ["stage"] }));
+    expect(shown.some((c) => c.id === "action:stage")).toBe(false);
+  });
+
+  it("puts found assets first, and an asset chosen is revealed", () => {
+    const reveal = vi.fn();
+    const found = assetCommand(rock, reveal);
+    const shown = listFor([...buildCommands(host()), found], "rock");
+    expect(shown[0]).toBe(found);
+    expect(found.hint).toBe("model 3d");
+    found.run();
+    expect(reveal).toHaveBeenCalledWith(rock);
+  });
+
+  it("jumps to a Settings card by its data-settings name, and words the mode switch by the mode", () => {
+    const h = host({ mode: "ai" });
+    listFor(buildCommands(h), "mcp").find((c) => c.id === "settings:mcp")!.run();
+    expect(h.settings).toHaveBeenCalledWith("mcp");
+    expect(labels("search by", h)).toContain("Search by name and tags");
+    expect(labels("search by")).toContain("Search by meaning (AI)");
+  });
+});

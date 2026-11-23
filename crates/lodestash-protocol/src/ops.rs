@@ -81,6 +81,8 @@ json_answers!(
     PackageTree,
     DiscoveredPackages,
     PickedFile,
+    DropState,
+    DropAnswer,
     TaxonomyList,
     TaxonomyDetail,
     ModelsStatus,
@@ -531,6 +533,11 @@ operations! {
         "Import discovered packs as libraries, in place: nothing is copied or unpacked.";
     pick_file: POST "/v1/system/pick-file" (PickFileArgs) -> PickedFile, Ui, Read,
         "The native file dialog, on the person's screen.";
+    dropped_paths: GET "/v1/system/drop" (NoInput) -> DropState, Ui, Read,
+        "What is being dragged over the app's window, and the drop waiting for an answer: each \
+         dropped path with what adding it would do.";
+    answer_drop: POST "/v1/system/drop/{id}" (AnswerDropArgs) -> DropAnswer, Ui, Job,
+        "Answer a drop: add its new folders as libraries (a scan job each), or forget it.";
 
     upsert_trait: POST "/v1/traits" (UpsertTraitArgs) -> WriteAnswer, Ui, Write,
         "Create a trait, or promote a tag already in use to one.";

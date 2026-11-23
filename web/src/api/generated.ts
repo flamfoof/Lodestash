@@ -77,6 +77,17 @@ export interface AgentTools {
   tools: AgentTool[];
 }
 
+/** `answer_drop`. */
+export interface AnswerDropArgs {
+  /**
+   * `true`: add every folder whose verdict is `add` as a library, each scanned as a job.
+   * `false`: forget the drop; nothing is added.
+   */
+  add: boolean;
+  /** The drop's id (`DroppedSet.id`). */
+  id: number;
+}
+
 /** One endpoint preset of the CLOUD card. */
 export interface ApiPreset {
   base_url: string;
@@ -517,6 +528,44 @@ export type Done = Record<string, unknown>;
 export interface DownloadModelArgs {
   /** siglip | clap | ort. */
   model: string;
+}
+
+/** `answer_drop`'s answer: the scan job each added folder started (none when declined). */
+export interface DropAnswer {
+  jobs: JobStatus[];
+}
+
+/** `dropped_paths` — the window's drag-in state. */
+export interface DropState {
+  /** The drop waiting for an answer; `null` when there is none. */
+  drop?: DroppedSet | null;
+  /** Files or folders are being dragged over the window now. */
+  over: boolean;
+}
+
+/**
+ * What one dropped path would become if the drop is added (UI-SPEC §0.6). Only `add` is added;
+ * everything else is said and left alone.
+ */
+export type DropVerdict = "add" | "library" | "inside" | "contains" | "file" | "missing";
+
+/** One dropped path and what adding it would do. */
+export interface DroppedItem {
+  /** The library the path is, sits in or holds (`library`, `inside`, `contains`); else `null`. */
+  library?: string | null;
+  /** The path as the desktop gave it. */
+  path: string;
+  verdict: DropVerdict;
+}
+
+/** A drop waiting for the person's answer. */
+export interface DroppedSet {
+  /** What `answer_drop` names it by. A later drop replaces this one, with a new id. */
+  id: number;
+  /** The first 64 dropped paths, in the order the desktop gave them. */
+  items: DroppedItem[];
+  /** Paths dropped beyond the first 64: not listed, and never added. */
+  more: number;
 }
 
 /** One group of duplicates. A review queue — nothing here is ever resolved for the person. */
@@ -2616,6 +2665,10 @@ export interface Operations {
   import_packages: { input: ImportPackagesArgs; output: WriteAnswer };
   /** The native file dialog, on the person's screen. */
   pick_file: { input: PickFileArgs; output: PickedFile };
+  /** What is being dragged over the app's window, and the drop waiting for an answer: each dropped path with what adding it would do. */
+  dropped_paths: { input: NoInput; output: DropState };
+  /** Answer a drop: add its new folders as libraries (a scan job each), or forget it. */
+  answer_drop: { input: AnswerDropArgs; output: DropAnswer };
   /** Create a trait, or promote a tag already in use to one. */
   upsert_trait: { input: UpsertTraitArgs; output: WriteAnswer };
   /** Make a trait a plain tag again; assets keep it. */
@@ -2822,6 +2875,8 @@ export const OPERATIONS = {
   discovered_packages: { method: "GET", path: "/v1/packages/discovered", audience: "ui", effect: "read", bytes: false },
   import_packages: { method: "POST", path: "/v1/packages/import", audience: "ui", effect: "write", bytes: false },
   pick_file: { method: "POST", path: "/v1/system/pick-file", audience: "ui", effect: "read", bytes: false },
+  dropped_paths: { method: "GET", path: "/v1/system/drop", audience: "ui", effect: "read", bytes: false },
+  answer_drop: { method: "POST", path: "/v1/system/drop/{id}", audience: "ui", effect: "job", bytes: false },
   upsert_trait: { method: "POST", path: "/v1/traits", audience: "ui", effect: "write", bytes: false },
   demote_trait: { method: "POST", path: "/v1/traits/{trait_id}/demote", audience: "ui", effect: "write", bytes: false },
   update_trait: { method: "PUT", path: "/v1/traits/{trait_id}", audience: "ui", effect: "write", bytes: false },

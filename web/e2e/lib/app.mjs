@@ -2337,6 +2337,71 @@ export async function runApp({ ROOT, WEB }) {
     return `${base(sound)}: ${wave.peaks.length} bars, ${length}, still in the archive only · ${base(picture)}: "${countLine.slice(0, 60)}…" · ⇢ Add (Enter) → "${said}"`;
   });
 
+  // ---- the command palette and drag-in (UI-SPEC §0.6) ----
+
+  const palette = () => page.locator("[data-palette]");
+  const paletteField = () => palette().getByRole("combobox");
+  const paletteActive = () => palette().locator('[role="option"][aria-selected="true"] .label').textContent();
+
+  await behaviour("palette: Ctrl+K opens it from the search box with focus in its field; typed for, Enter goes to that screen; Escape closes it and gives focus back; behind a dialog it never opens", async () => {
+    const box = page.locator(`${q("topbar.search")} input`);
+    await box.focus();
+    await page.keyboard.press("Control+k");
+    await palette().waitFor({ timeout: 4000 });
+    if (!(await paletteField().evaluate((el) => el === document.activeElement))) throw new Error("the palette's field does not have focus");
+    await page.keyboard.press("Escape");
+    await palette().waitFor({ state: "detached", timeout: 4000 });
+    if (!(await box.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not give focus back to the search box");
+    await page.keyboard.press("Control+k");
+    await paletteField().fill("tras");
+    const first = (await paletteActive()).trim();
+    if (first !== "Trash") throw new Error(`"tras" put the cursor on ${first}`);
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="trash"]').waitFor({ timeout: 4000 });
+    // A modal's blocking scope stops the key: Remove's question is up, Ctrl+K opens nothing.
+    await page.locator('nav[aria-label="Main"] button', { hasText: "Library" }).click();
+    await card("Fern_Cluster_01").locator(".open").click();
+    await page.keyboard.press("Delete");
+    const ask = page.getByRole("dialog", { name: "Remove from the library?" });
+    await ask.waitFor({ timeout: 4000 });
+    await page.keyboard.press("Control+k");
+    await page.waitForTimeout(200);
+    if (await palette().count()) throw new Error("Ctrl+K opened the palette over a dialog");
+    await page.keyboard.press("Escape");
+    await ask.waitFor({ state: "detached", timeout: 4000 });
+    return 'opened from the box, closed by Escape (focus back), "tras" → Trash, stopped behind Remove\'s question';
+  });
+
+  await behaviour("palette: an asset found by the engine's name search is shown in the Library, selected; an action on it runs through the asset intents and is stored", async () => {
+    await page.keyboard.press("Control+k");
+    await paletteField().fill("cart_wood");
+    await palette().locator('[data-command^="asset:"]').first().waitFor({ timeout: 4000 });
+    const found = (await paletteActive()).trim();
+    if (found !== "Cart_Wooden") throw new Error(`the palette's first asset is ${found}`);
+    await page.keyboard.press("Enter");
+    await until("the inspector describes Cart_Wooden", (s) => document.querySelector(s)?.textContent?.includes("Cart_Wooden"), q("inspector.name"));
+    await page.keyboard.press("Control+k");
+    await paletteField().fill("add to fav");
+    await palette().locator('[data-command="action:favorite"]').waitFor({ timeout: 4000 });
+    await afterFeed(() => page.keyboard.press("Enter"));
+    const starred = (await api("GET", "/v1/library/assets?favorites=true&limit=50")).assets.map((a) => a.name);
+    if (starred.join() !== "Cart_Wooden") throw new Error(`favorites after the palette's action: ${starred}`);
+    return `"cart_wood" → Cart_Wooden selected; "add to fav" → set_favorite stored`;
+  });
+
+  if (setupError) report.notRun("drag-in: under the gate's profile the window-less app has no desktop — dropped_paths is refused, and the page never asked", setupError);
+  else
+    await report.check("drag-in: under the gate's profile the window-less app has no desktop — dropped_paths is refused, and the page never asked", async () => {
+      // The OS drag itself cannot be driven from a browser: the engine and API tests cover the
+      // drop with temp folders (`crates/lodestash-api/tests/drops.rs`). What the gate can see is
+      // that the seam stays shut here, and that no check's page asked it anything.
+      const res = await fetch(`${origin}/v1/system/drop`, { headers: { cookie } });
+      if (res.status !== 503) throw new Error(`dropped_paths answered ${res.status}`);
+      const asked = fenced.filter((r) => r.pathname.startsWith("/v1/system/drop"));
+      if (asked.length) throw new Error(`the page asked for a drop no feed announced: ${asked.map((r) => r.pathname).join()}`);
+      return "503 unavailable; no page request";
+    });
+
   if (setupError) report.notRun("the page reached the desktop seam only where a check expected it, and the app refused every time", setupError);
   else {
     await report.check("the page reached the desktop seam only where a check expected it, and the app refused every time", async () => {

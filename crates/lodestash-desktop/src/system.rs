@@ -120,9 +120,34 @@ impl Desktop for System {
     }
 }
 
-/// Give `engine` this desktop's actions; `window` is the dialogs' parent.
+/// Give `engine` this desktop's actions; `window` is the dialogs' parent, and what is dragged
+/// onto it is handed to the engine ([`hand_drops_to`]).
 pub fn attach(engine: &Engine, window: Option<tauri::WebviewWindow>) {
+    if let Some(window) = &window {
+        hand_drops_to(engine, window);
+    }
     engine.set_desktop(Arc::new(System { window }));
+}
+
+/// Drag-in (UI-SPEC §0.6): the window's own drag-and-drop events, handed to the engine — the
+/// only way a dropped file's **path** reaches it. The page cannot do this: the window has no IPC
+/// (ADR-0021), and a DOM drop gives a page a `File` with no path. The engine keeps the paths and
+/// tells the UI session on its change feed; nothing is added until the person answers
+/// (`answer_drop`), and nothing dropped is ever opened, moved or written to here.
+fn hand_drops_to(engine: &Engine, window: &tauri::WebviewWindow) {
+    let engine = engine.clone();
+    window.on_window_event(move |event| {
+        let tauri::WindowEvent::DragDrop(drag) = event else {
+            return;
+        };
+        match drag {
+            tauri::DragDropEvent::Enter { paths, .. } => engine.drag_over(!paths.is_empty()),
+            tauri::DragDropEvent::Drop { paths, .. } => engine.take_drop(paths.clone()),
+            tauri::DragDropEvent::Leave => engine.drag_over(false),
+            // `Over` moves the pointer; nothing to say about it.
+            _ => {}
+        }
+    });
 }
 
 #[cfg(test)]

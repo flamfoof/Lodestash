@@ -7,6 +7,10 @@
 //!   most one per publication window (250 ms). Generations and origins only: nothing in a payload
 //!   names an operation, an asset or a setting, so one stream serves both callers and an agent
 //!   learns nothing it could not learn by polling the reads it may make.
+//! - `drop` — the app window's drag-in (UI-SPEC §0.6), `{over, id}`: whether files are being
+//!   dragged over it, and the id of the drop waiting for an answer (`null`: none). **The UI
+//!   session's only** — sent first on connect when either is set, then on every change — and never
+//!   a path: the UI reads those with `dropped_paths`, which is its alone too.
 //! - a `: heartbeat` comment every 15 s, so a dead connection is noticed.
 //!
 //! **A slow consumer is dropped, never buffered for.** Events reach the response through a small
@@ -52,6 +56,12 @@ impl Default for EventTiming {
     }
 }
 
+/// `drop`: whether a drag is over the window, and the pending drop's id — nothing else.
+fn drop_event(s: &lodestash_engine::ops::DropSignal) -> Event {
+    let data = json!({ "over": s.over, "id": s.pending });
+    Event::default().event("drop").data(data.to_string())
+}
+
 /// `changed`: the generations and who moved them — nothing else.
 fn changed(e: &ChangedEvent) -> Event {
     let data = json!({
@@ -74,6 +84,9 @@ pub(crate) async fn events(
     let timing = st.event_timing();
     let engine = st.engine().clone();
     let mut bus = engine.subscribe();
+    // The window's drag-in is the person's: an agent's stream never hears of it.
+    let mut ui = matches!(caller, lodestash_protocol::Caller::Ui);
+    let mut drops = engine.drop_signal();
     let (tx, rx) = tokio::sync::mpsc::channel::<Event>(timing.queue.max(1));
     let dropped = Arc::new(AtomicBool::new(false));
     let drop_flag = dropped.clone();
@@ -82,6 +95,13 @@ pub(crate) async fn events(
         let start = tokio::time::Instant::now() + timing.heartbeat;
         let mut heartbeat = tokio::time::interval_at(start, timing.heartbeat);
         let mut last: Option<Value> = None;
+        if ui {
+            let now = *drops.borrow_and_update();
+            if now != Default::default() && tx.try_send(drop_event(&now)).is_err() {
+                drop_flag.store(true, Ordering::SeqCst);
+                return;
+            }
+        }
         loop {
             let event = tokio::select! {
                 // The client went away: stop listening.
@@ -101,6 +121,14 @@ pub(crate) async fn events(
                     last = Some(now);
                     Event::default().event("status").data(data)
                 }
+                changed = drops.changed(), if ui => match changed {
+                    Ok(()) => drop_event(&drops.borrow_and_update()),
+                    // The engine is gone: no more drops to say.
+                    Err(_) => {
+                        ui = false;
+                        continue;
+                    }
+                },
                 _ = heartbeat.tick() => Event::default().comment("heartbeat"),
             };
             if tx.try_send(event).is_err() {

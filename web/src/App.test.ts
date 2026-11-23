@@ -45,6 +45,8 @@ let server: {
 
 /** The registered projects and their import runs, as `list_projects` / `recent_imports` answer them. */
 let wire: { projects: ProjectInfo[]; batches: ImportBatch[]; candidates: ProjectFolder[] } = { projects: [], batches: [], candidates: [] };
+/** The drop waiting on the window, as `dropped_paths` answers it (UI-SPEC §0.6); null: none. */
+let dropped: { id: number; items: { path: string; verdict: string; library: string | null }[]; more: number } | null = null;
 
 const row = (a: (typeof ASSETS)[number]) => ({ ...a, status: server.identified.has(a.id) ? "identified" : a.status, favorite: server.favorites.has(a.id), staged: server.staged.has(a.id), trashed: server.trashed.has(a.id), delete_blocked: server.blocked.get(a.id) ?? null });
 const page = (ids: number[]) => ASSETS.filter((a) => ids.includes(a.id) && !server.trashed.has(a.id) && !server.deleted.has(a.id)).map(row);
@@ -130,6 +132,21 @@ function respond(req: Sent): Reply | undefined {
   }
   if (path === "/v1/identify/cloud-estimate") return { json: server.estimate, gen };
   if (path === "/v1/identify/backlog") return { status: 202, json: { job_id: "b1", kind: "identify", state: "queued", progress: 0, summary: "Identify the backlog" } };
+  if (path === "/v1/library/assets" && new URL(req.url, "http://x").searchParams.get("limit") === "6") {
+    // The command palette's asset search: the names that hold the text.
+    const text = (new URL(req.url, "http://x").searchParams.get("text") ?? "").toLowerCase();
+    const assets = page(ASSETS.filter((a) => a.name.toLowerCase().includes(text)).map((a) => a.id));
+    return { json: { assets, total: assets.length, next_cursor: null }, gen };
+  }
+  if (path === "/v1/system/drop") return { json: { over: false, drop: dropped }, gen };
+  const answered = /^\/v1\/system\/drop\/(\d+)$/.exec(path);
+  if (answered) {
+    if (!dropped || dropped.id !== Number(answered[1])) return { status: 409, json: { error: { code: "conflict", message: "that drop was answered already, or another drop replaced it" } } };
+    const add = (req.body as { add: boolean }).add;
+    const jobs = add ? dropped.items.filter((i) => i.verdict === "add").map((i, n) => ({ job_id: `scan${n}`, kind: "scan", state: "queued", progress: 0, summary: `Scan ${i.path}` })) : [];
+    dropped = null;
+    return { json: { jobs } };
+  }
   if (path === "/v1/library/assets" && new URL(req.url, "http://x").searchParams.get("text") === "lantern") {
     // No name holds "lantern"; by meaning, the mossy rock is the nearest thing in the hoard.
     const assets = req.url.includes("mode=ai") ? page([2]) : [];
@@ -285,6 +302,7 @@ function respond(req: Sent): Reply | undefined {
 beforeEach(() => {
   ENTRY_PAGE_CUT = 500;
   installed = [];
+  dropped = null;
   FakeEventSource.reset();
   keymap.reset();
   detachKeys = keymap.attach(window); // as `main.ts` does: the keys are the app's
@@ -1384,5 +1402,174 @@ describe("Projects: RECENT EXPORTS and the Connect wizard (UI-SPEC §16.1, §17)
     await flush();
     // What the folder's files do not say, the catalog's record of it does; no new dot.
     expect(net.to("/v1/projects/register").map((s) => s.body)).toEqual([{ project_path: "D:\\Unity\\MyRPG", unity_version: "6000.0.23f1", dest_subfolder: "Imported" }]);
+  });
+});
+
+describe("the command palette (UI-SPEC §0.6)", () => {
+  const palette = () => document.querySelector<HTMLElement>("[data-palette]");
+  const field = () => palette()!.querySelector<HTMLInputElement>('input[role="combobox"]')!;
+  const active = () => palette()!.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
+  const options = () => [...palette()!.querySelectorAll<HTMLElement>('[role="option"]')].map((o) => o.querySelector(".label")?.textContent);
+  async function flush() {
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      flushSync();
+    }
+  }
+  /** A key as the person presses it: at whatever has focus, bubbling to the window's keymap. */
+  async function key(k: string, init: KeyboardEventInit = {}) {
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init }));
+    await flush();
+  }
+  const ctrlK = () => key("k", { ctrlKey: true });
+  async function type(text: string) {
+    field().value = text;
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    // The asset search is asked once typing has paused.
+    await new Promise((r) => setTimeout(r, 150));
+    await flush();
+  }
+
+  it("Ctrl+K opens it anywhere — the search box too — with focus in its field; Escape closes it and gives focus back", async () => {
+    await ready();
+    const box = document.querySelector<HTMLInputElement>('[data-anchor="topbar.search"] input')!;
+    box.focus();
+    await ctrlK();
+    expect(palette()).not.toBeNull();
+    expect(document.activeElement).toBe(field());
+    expect(field().getAttribute("aria-activedescendant")).toBe(active()!.id);
+    await key("Escape");
+    expect(palette()).toBeNull();
+    expect(document.activeElement).toBe(box);
+    // Nothing was asked of the engine for a palette opened and closed with nothing typed.
+    expect(net.to("/v1/library/assets").filter((s) => s.url.includes("limit=6"))).toEqual([]);
+  });
+
+  it("finds a screen by what is typed, the arrows move, and Enter goes there", async () => {
+    await ready();
+    await ctrlK();
+    await type("tras");
+    expect(active()!.textContent).toContain("Trash");
+    await key("ArrowDown");
+    await key("ArrowUp");
+    expect(active()!.textContent).toContain("Trash");
+    await key("Enter");
+    expect(palette()).toBeNull();
+    expect(document.querySelector('[data-screen="trash"]')).not.toBeNull();
+  });
+
+  it("an asset found by name is listed first; Enter shows it in the Library, selected", async () => {
+    await ready();
+    await ctrlK();
+    await type("sword");
+    expect(net.to("/v1/library/assets").filter((s) => s.url.includes("limit=6")).map((s) => new URL(s.url, "http://x").searchParams.get("text"))).toEqual(["sword"]);
+    expect(options()[0]).toBe("Sword_Iron_02");
+    await key("Enter");
+    await flush();
+    expect(document.querySelector<HTMLInputElement>('[data-anchor="topbar.search"] input')!.value).toBe("Sword_Iron_02");
+    expect(net.to("/v1/assets/3/detail")).not.toEqual([]); // the inspector describes it
+  });
+
+  it("runs an action on the selection through the asset intent path; a disabled one says why and runs nothing", async () => {
+    await ready();
+    cards()[1].querySelector<HTMLElement>(".open")!.click();
+    await flush();
+    await ctrlK();
+    await type("play");
+    const play = palette()!.querySelector<HTMLElement>('[data-command="action:play"]')!;
+    expect(play.getAttribute("aria-disabled")).toBe("true");
+    await key("Enter");
+    expect(palette()).not.toBeNull();
+    expect(palette()!.querySelector('[role="status"]')?.textContent).toContain("Only sounds play");
+    await type("add to fav");
+    await key("Enter");
+    await flush();
+    expect(net.to("/v1/assets/favorite").map((s) => s.body)).toEqual([{ asset_ids: [2], on: true }]);
+  });
+
+  it("is stopped by an open modal: Ctrl+K behind a dialog opens nothing", async () => {
+    await ready();
+    cards()[1].querySelector<HTMLElement>(".open")!.click();
+    await flush();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    await flush();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Remove from the library?");
+    await ctrlK();
+    expect(palette()).toBeNull();
+  });
+
+  it("a tag typed for filters the Library by it; a Settings section is a jump to its card", async () => {
+    await ready();
+    await ctrlK();
+    await type("rock");
+    palette()!.querySelector<HTMLElement>('[data-command="tag:rock"]')!.click();
+    await flush();
+    expect(palette()).toBeNull();
+    expect(net.to("/v1/library/assets").some((s) => new URL(s.url, "http://x").searchParams.getAll("tags").includes("rock"))).toBe(true);
+    await ctrlK();
+    await type("storage");
+    await key("Enter");
+    await flush();
+    expect(document.querySelector('[data-screen="settings"]')).not.toBeNull();
+    expect(document.activeElement?.getAttribute("data-settings")).toBe("storage");
+  });
+});
+
+describe("drag-in (UI-SPEC §0.6)", () => {
+  async function flush() {
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      flushSync();
+    }
+  }
+  const dropDialog = () => document.querySelector<HTMLElement>("[data-drop-dialog]");
+  const button = (text: string) => [...dropDialog()!.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text)!;
+
+  it("asks nothing of the desktop until the feed announces a drop; a drag over the window shows the overlay", async () => {
+    await ready();
+    expect(net.to("/v1/system/drop")).toEqual([]);
+    feed().emit("drop", { over: true, id: null });
+    flushSync();
+    expect(document.querySelector("[data-drop-overlay]")?.textContent).toContain("Files stay where they are");
+    feed().emit("drop", { over: false, id: null });
+    flushSync();
+    expect(document.querySelector("[data-drop-overlay]")).toBeNull();
+    expect(net.to("/v1/system/drop")).toEqual([]);
+  });
+
+  it("a drop lists each path with what adding it does; Add answers it, and only the new folders start scans", async () => {
+    await ready();
+    dropped = {
+      id: 4,
+      items: [
+        { path: "D:\\Assets\\Forest", verdict: "add", library: null },
+        { path: "D:\\Assets\\Synty\\Props", verdict: "inside", library: "Synty" },
+        { path: "D:\\Assets\\rock.png", verdict: "file", library: null },
+      ],
+      more: 0,
+    };
+    feed().emit("drop", { over: false, id: 4 });
+    await flush();
+    expect(dropDialog()!.textContent).toContain("Nothing is copied, moved or changed");
+    expect([...dropDialog()!.querySelectorAll("[data-verdict]")].map((li) => li.getAttribute("data-verdict"))).toEqual(["add", "inside", "file"]);
+    expect(dropDialog()!.textContent).toContain("inside the library Synty");
+    button("Add 1 folder").click();
+    await flush();
+    expect(net.to("/v1/system/drop/4").map((s) => s.body)).toEqual([{ add: true }]);
+    expect(dropDialog()).toBeNull();
+    expect(toasts()[0]).toContain("Adding 1 folder");
+  });
+
+  it("Escape forgets the drop and adds nothing; a drop with nothing to add offers only Close", async () => {
+    await ready();
+    dropped = { id: 5, items: [{ path: "D:\\Assets\\rock.png", verdict: "file", library: null }], more: 0 };
+    feed().emit("drop", { over: false, id: 5 });
+    await flush();
+    expect(button("Close — nothing to add")).toBeDefined();
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await flush();
+    expect(net.to("/v1/system/drop/5").map((s) => s.body)).toEqual([{ add: false }]);
+    expect(dropDialog()).toBeNull();
   });
 });

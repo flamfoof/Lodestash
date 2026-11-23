@@ -453,3 +453,71 @@ pub struct PickFileArgs {
 pub struct PickedFile {
     pub path: Option<String>,
 }
+
+// ---------------------------------------------------------------------------------------------
+// Drag-in (UI-SPEC §0.6): what was dropped on the app's window
+
+/// What one dropped path would become if the drop is added (UI-SPEC §0.6). Only `add` is added;
+/// everything else is said and left alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DropVerdict {
+    /// A folder that is no library and overlaps none: it becomes a new library.
+    Add,
+    /// The folder is already a library (`library` names it). A rescan is Settings' to start.
+    Library,
+    /// The folder is inside a library (`library`): what it holds is in that library already.
+    Inside,
+    /// The folder holds a library (`library`): added, it would list that library's assets twice.
+    Contains,
+    /// A file, not a folder: a library is a folder.
+    File,
+    /// Nothing is there any more, or it could not be read.
+    Missing,
+}
+
+/// One dropped path and what adding it would do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DroppedItem {
+    /// The path as the desktop gave it.
+    pub path: String,
+    pub verdict: DropVerdict,
+    /// The library the path is, sits in or holds (`library`, `inside`, `contains`); else `null`.
+    pub library: Option<String>,
+}
+
+/// A drop waiting for the person's answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DroppedSet {
+    /// What `answer_drop` names it by. A later drop replaces this one, with a new id.
+    pub id: u64,
+    /// The first 64 dropped paths, in the order the desktop gave them.
+    pub items: Vec<DroppedItem>,
+    /// Paths dropped beyond the first 64: not listed, and never added.
+    pub more: usize,
+}
+
+/// `dropped_paths` — the window's drag-in state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DropState {
+    /// Files or folders are being dragged over the window now.
+    pub over: bool,
+    /// The drop waiting for an answer; `null` when there is none.
+    pub drop: Option<DroppedSet>,
+}
+
+/// `answer_drop`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AnswerDropArgs {
+    /// The drop's id (`DroppedSet.id`).
+    pub id: u64,
+    /// `true`: add every folder whose verdict is `add` as a library, each scanned as a job.
+    /// `false`: forget the drop; nothing is added.
+    pub add: bool,
+}
+
+/// `answer_drop`'s answer: the scan job each added folder started (none when declined).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DropAnswer {
+    pub jobs: Vec<super::JobStatus>,
+}

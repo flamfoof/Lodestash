@@ -254,7 +254,7 @@ Library with that filter.
 | `F2` | grid, focus on a card | move focus to the card's own buttons; inside, `← → ↑ ↓` step through them, `Home`/`End` jump to the ends, `Esc` or `F2` returns to the card |
 | `Menu` key / `Shift-F10` | grid, focus on a card | open the context menu at the card |
 | `Ctrl/Cmd-Z / Shift-Z` | catalog mutations | undo / redo (DESIGN-GUIDELINES §7) |
-| `Ctrl/Cmd-K` | anywhere | open the command palette: asset search + navigation (ROADMAP P7) |
+| `Ctrl/Cmd-K` | anywhere | open the command palette: asset search + navigation (ROADMAP P7; §0.6) |
 | `/` | anywhere | focus the search box |
 | `Delete` | asset selected | move it to Trash (through the §11.7 confirm gate) |
 | `Shift+Delete` | asset selected | **Delete file…** for the pick set, else the lead: the §7 danger modal, always ([ADR-0027](decisions/ADR-0027-remove-and-delete.md)) |
@@ -313,6 +313,62 @@ catalog, the grid does **not** re-read under the user; the bar shows **Library u
 counts and every open screen's query, and clears only what it had seen when it started — a change
 landing mid-read stays pending. The user's own writes refresh where they were made and are never
 announced back. `reload` is the same action, always offered.
+
+### 0.6 Command palette and drag-in
+
+*(v2 web UI, 2026-11-23 — plan [palette and drag-in](superpowers/plans/2026-11-23-v2-palette-dropin.md).
+The prototype draws neither; `design/DEVIATIONS.md` has both rows.)*
+
+**The command palette** (`Ctrl/Cmd-K`, §0.4) is one box over the library and the app — v1's
+(`Palette.svelte` on `main`) and what P7's "keyboard-first" card asks for:
+
+- **Assets** — the engine's own name search (`query_assets` `text`, six at most), asked once typing
+  pauses (120 ms) and never while the palette is closed. Chosen, an asset is **shown, not opened**:
+  the Library, every other constraint cleared, searched to its name, the asset the lead — so the
+  inspector, Quick Look and the asset keys are one key away.
+- **Tags** — the tag facet (`library_counts.tags`), listed only when typed for; chosen, the Library
+  on that tag, as a Tag Graph tag opens it.
+- **Selection** — the asset actions on the pick set, or with none the lead (the keys' rule, §0.4):
+  each is `actions.ts`'s label, shortcut and intent, carried out by the screen's owner exactly as
+  the context menu's. With nothing typed only what can run is listed; typed for, an action that
+  cannot run is listed dim with `actions.ts`'s reason, and Enter on it says the reason instead of
+  running. A screen's omissions hold (Identify has no Stage).
+- **Go to** — the eleven destinations (§0.2); **Library** — a type tab, grid or list, ★ only
+  Favorites, Clear all filters, focus the search box, Tags/AI mode; **Settings** — a jump to one
+  of §11's cards (it scrolls into view and takes focus); **App** — Add a folder to the library…
+  (the folder dialog, then `add_source`), Undo, Redo.
+
+Keys: the palette is a modal dialog, so its keymap scope blocks every global key behind it, a
+dialog already open blocks `Ctrl/Cmd-K` itself (it does not open over a modal), `Esc` or a click
+outside closes it and focus returns to where it was. It is the ARIA combobox pattern: focus stays
+in the field, `↑ ↓` (`Page Up/Down`, `Ctrl+Home/End`) move the active option
+(`aria-activedescendant`), `Enter` runs it. The cursor starts on the best match across groups —
+a label that starts with the text, then a word of it that does, then the text anywhere, then a
+keyword — and follows it as results arrive, until the person moves it. A command runs after the
+palette has closed, so one that opens a dialog opens it over the app.
+
+**Drag-in** (DESIGN-GUIDELINES §7 "Drag & drop"): folders dropped on the window become libraries,
+**in place**. The page never sees a dropped path — the window has no IPC and a DOM drop carries
+none — so the desktop shell hands the window's drag-and-drop events to the engine, and the change
+feed tells the UI session (`drop`, ENGINE-API §2 "The change feed").
+
+- While files are dragged over the window: a full-window overlay with a gold dashed border,
+  "Drop folders to add them to your library · Files stay where they are — Lodestash only
+  references them." It takes no input; the drag is the shell's.
+- Dropped: **a question, never an immediate add** — the conservative reading of a spec that says
+  only "add a source and ingest" (a stray drop of a drive root would index it). The dialog lists
+  each path with what adding it would do (`dropped_paths`' verdicts): *becomes a new library*;
+  *already the library X*; *inside the library X — already in your library*; *holds the library X
+  — its assets would be listed twice, so it is not added*; *a file — drop the folder that holds
+  it*; *not found*. **Add N folders** adds only the first kind (`answer_drop`, a scan job each,
+  in the tray, a failure said when it ends); **Cancel**, `Esc` or ✕ forget the drop. With nothing
+  to add the only button is **Close**. Nothing dropped is copied, moved or written to — the dialog
+  says so.
+- A file is not added and its folder is not guessed at (v1's rule: dropping a file is not a
+  request to index everything beside it). A `.unitypackage` is a file too: packs come in through
+  Unity Assets → Add Unity packages….
+- No shell, no drag-in: a window-less app under a `LODESTASH_*` override (the gate's) answers the
+  drop operations `503` and the page asks them nothing until a drop is announced.
 
 ---
 
@@ -1528,6 +1584,8 @@ default — where §2 says 50; the engine's stored value is what the pager shows
 | Unity Assets: import packs | `pick_folder`, `discover_packages` → `discovered_packages` → `import_packages`; `unity_cache_candidates`, `sync_unity_cache` |
 | Watched sources (Settings, onboarding) | `list_sources`, `add_source`, `rescan_source`, `refresh_source_health`, `set_source_watch`, `list_source_excludes` / `add_source_exclude` / `remove_source_exclude` |
 | Native dialogs | `pick_folder`, `pick_file` |
+| Drag-in (§0.6) | `dropped_paths`, `answer_drop`, the feed's `drop` event |
+| Command palette (§0.6) | `query_assets` (`text`, `limit` 6), `library_counts` (tags), and each command's own operation |
 | Settings: models, and the top bar's inference-device chip | `models_status`, `download_model`, `remove_models` |
 | Settings: storage | `storage_usage`, `reclaim_workspace`, `clear_preview_cache` |
 | Settings: cloud endpoint | `api_presets`, `test_tagger`, `cloud_run_estimate` |

@@ -11,7 +11,7 @@
 // operation's, and it is a toast.
 
 import { ApiError, api, type Client } from "../api/client";
-import { asStatus, type StatusReport } from "../api/events";
+import { asStatus, type DropSignal, type StatusReport } from "../api/events";
 import { connectLive, type LiveOptions } from "../data/live";
 import { Mutations, opUndo } from "../data/mutations";
 import { QueryCache } from "../data/query.svelte";
@@ -65,6 +65,20 @@ export class EngineState {
   }
 }
 
+/**
+ * The window's drag-in, as the feed last said it (UI-SPEC §0.6): a drag over the window, and the
+ * drop waiting for an answer. Never a path — `DropFlow` reads those with `dropped_paths`.
+ */
+export class DropWatch {
+  over = $state(false);
+  id = $state<number | null>(null);
+
+  heard(signal: DropSignal): void {
+    this.over = signal.over;
+    this.id = signal.id;
+  }
+}
+
 export interface Services {
   client: Client;
   cache: QueryCache;
@@ -73,6 +87,8 @@ export interface Services {
   /** Jobs whose end a screen asked to have said — kept here so it is said after that screen is gone. */
   follows: JobFollows;
   engine: EngineState;
+  /** The window's drag-in, from the feed. */
+  drops: DropWatch;
   /** The window's view preferences, kept by the engine (`state/prefs.svelte.ts`). */
   prefs: ViewPrefs;
   /** Ask the engine its state now (the engine screen's Retry). Resolves true when it answered. */
@@ -97,6 +113,7 @@ export function createServices(options: ServiceOptions = {}): Services {
   const client = options.client ?? api;
   const toasts = new Toasts();
   const engine = new EngineState();
+  const drops = new DropWatch();
   let probing: Promise<boolean> | null = null;
 
   function probe(): Promise<boolean> {
@@ -136,6 +153,7 @@ export function createServices(options: ServiceOptions = {}): Services {
   const feed = connectLive(cache, {
     ...options.live,
     status: (r) => engine.status(r),
+    drop: (signal) => drops.heard(signal),
     // The feed cannot say why it is down (an `EventSource` error carries nothing): ask.
     down: () => void probe(),
   });
@@ -167,6 +185,7 @@ export function createServices(options: ServiceOptions = {}): Services {
     toasts,
     follows: new JobFollows(),
     engine,
+    drops,
     prefs,
     probe,
     report,
