@@ -25,6 +25,8 @@
    * with its mark and step): it is handed the id its title must carry, so the dialog stays
    * labelled by it, and a `close` that does what the built-in ✕ does. `wizard` is that dialog's
    * size: 540 px of content inside 22 px of padding and the hairline (the prototype's box).
+   * `frame` is the first-run panel's (UI-SPEC §1): 640 px, a gold hairline, the JRPG frame's
+   * clipped corners (DESIGN-GUIDELINES §4) and 32 px of padding, over a lighter scrim.
    *
    * `keys` are bound in the dialog's own keymap scope for as long as it is open (Quick Look's
    * Space and ← →): a handler that returns `false` leaves the key to whatever has focus.
@@ -48,7 +50,7 @@
     open?: boolean;
     title: string;
     description?: string;
-    size?: "sm" | "md" | "wide" | "wizard";
+    size?: "sm" | "md" | "wide" | "wizard" | "frame";
     bare?: boolean;
     dismissable?: boolean;
     keys?: Record<string, KeyHandler>;
@@ -99,7 +101,7 @@
   <div class="layer" {@attach modal}>
     <!-- The scrim is a pointer target only; Escape is its keyboard equivalent. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="scrim" onclick={() => dismissable && close()} {...scrimAttrs}></div>
+    <div class="scrim" class:frame={size === "frame"} onclick={() => dismissable && close()} {...scrimAttrs}></div>
     <div
       class="panel {size}"
       class:bare
@@ -190,6 +192,24 @@
     box-sizing: content-box;
     width: var(--dialog-w-wide);
     max-width: 94vw;
+  }
+
+  .scrim.frame {
+    background: var(--ls-backdrop-a60);
+    backdrop-filter: blur(var(--space-3));
+  }
+
+  /* The width is the content's, as the prototype's panel measures (640 px inside 32 px and the hairline). */
+  .panel.frame {
+    box-sizing: content-box;
+    width: var(--dialog-w-frame);
+    max-width: 90vw;
+    padding: var(--space-32);
+    border-color: var(--ls-gold);
+    border-radius: 0;
+    box-shadow: none; /* the clipped corners would cut a shadow off */
+    clip-path: polygon(var(--space-16) 0, 100% 0, 100% calc(100% - var(--space-16)), calc(100% - var(--space-16)) 100%, 0 100%, 0 var(--space-16));
+    animation-duration: var(--dur-300);
   }
 
   .bare {

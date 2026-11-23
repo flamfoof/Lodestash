@@ -36,3 +36,5 @@ tracing-subscriber = { workspace = true }
 # built with the crates ingest reads it with.
 tar    = { workspace = true }
 flate2 = { workspace = true }
+# A file's content hash as the crawler writes it, so a fixture's catalogued asset is the file.
+blake3 = { workspace = true }

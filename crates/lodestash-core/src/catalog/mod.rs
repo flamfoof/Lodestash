@@ -7467,6 +7467,7 @@ mod moves;
 mod oplog;
 mod prefab;
 mod reader;
+mod relink;
 mod snapshots;
 mod tagbatch;
 mod taxonomy;
@@ -7489,6 +7490,8 @@ mod tests_moves;
 #[cfg(test)]
 mod tests_name_key;
 #[cfg(test)]
+mod tests_relink;
+#[cfg(test)]
 mod tests_slices;
 #[cfg(test)]
 mod tests_snapshots;
@@ -7508,6 +7511,7 @@ pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelM
 pub use moves::{Reconciled, SUPERSEDED_DIR};
 pub use prefab::{PrefabBindingRow, PrefabFileScan, LEGACY_PREFAB_SCOPE};
 pub use reader::{CatalogReader, CatalogWriter};
+pub use relink::{MissingFile, RelinkJudgement, RelinkPlace, RelinkSubject};
 pub use snapshots::{clear_resident_snapshots, resident_snapshot_count, EmbeddingSnapshot};
 pub use tagbatch::{
     ai_source, assignment_problem, is_ai_source, source_problem, validate_assignments, AssetTagRow,

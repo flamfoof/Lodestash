@@ -30,6 +30,67 @@ pub struct RelinkArgs {
     pub path: String,
 }
 
+/// `missing_files` input: one library, and how many of its missing files to list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MissingFilesArgs {
+    pub source_id: i64,
+    /// How many to list, by path (default 50, maximum 500); `total` counts them all.
+    pub limit: Option<usize>,
+}
+
+/// One asset of a library whose file a scan could not find (`asset_file.missing`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MissingFileRow {
+    pub asset_id: i64,
+    pub name: String,
+    /// Where the catalog last had it, relative to the library's folder.
+    pub rel_path: String,
+    /// model_3d | texture | audio | image | sprite | material | font.
+    pub media_type: String,
+    pub size_bytes: Option<i64>,
+}
+
+/// `missing_files` — a library's assets whose files are missing, by path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MissingFiles {
+    pub source_id: i64,
+    /// Every missing file of the library, not only those listed.
+    pub total: usize,
+    pub files: Vec<MissingFileRow>,
+}
+
+/// A file — or the folder it is in now — to judge relinking one asset to:
+/// `relink_asset_preview`, `relink_asset`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AssetRelinkArgs {
+    pub asset_id: i64,
+    /// An absolute path: the file, or a folder holding a file of the asset's file name.
+    pub path: String,
+}
+
+/// What relinking one asset to a file would do, judged before anything is written. Identity
+/// follows content (ADR-0025): only a file with the bytes the asset was catalogued with is the
+/// same asset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct AssetRelinkVerdict {
+    /// same | absorbs — `relink_asset` writes; or why it would not: different | unverified |
+    /// held | outside | other_library | not_found | not_missing | in_pack | trashed |
+    /// library_unavailable.
+    pub verdict: String,
+    /// `relink_asset` would write (`same`, `absorbs`).
+    pub ok: bool,
+    /// One sentence for the person: what would happen, or why not and what to do instead.
+    pub message: String,
+    /// The file judged — a folder resolves to the asset's file name in it; `null` when none.
+    pub path: Option<String>,
+    /// Its path inside the asset's library; `null` when it is not inside it.
+    pub rel_path: Option<String>,
+    /// The asset holding that path (`absorbs`: the untouched duplicate whose entry a relink
+    /// removes; `held`: the asset that keeps it).
+    pub other_id: Option<i64>,
+    pub other_name: Option<String>,
+}
+
 /// An archive to judge a retarget against — `retarget_preview`, `retarget_package`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RetargetArgs {

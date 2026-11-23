@@ -505,3 +505,167 @@ async fn an_import_run_is_listed_and_undone() {
     let (_, detail) = b.get(&format!("/v1/assets/{oak}/detail")).await;
     assert_eq!(detail["imported_in"], json!([]));
 }
+
+/// One asset whose file went missing, pointed at its file where it is now (UI-SPEC §11.1
+/// "Missing files"): the verdict first and nothing written, then the relink keeps the asset. A
+/// different file, a file outside the library, a folder without the file, an asset that is not
+/// missing — each refused with its reason, at the preview and at the write — and the files on
+/// disk are never touched.
+#[tokio::test]
+async fn a_missing_file_is_judged_then_relinked_to_the_same_bytes_only() {
+    let f = Fixture::new(|cat, dir| {
+        let lib = dir.join("lib");
+        std::fs::create_dir_all(lib.join("moved")).unwrap();
+        std::fs::write(lib.join("oak.png"), b"oak").unwrap();
+        let rec = |rel: &str, bytes: &[u8]| CrawlRecord {
+            rel_path: rel.into(),
+            name: rel.rsplit('/').next().unwrap().into(),
+            media_type: "image".into(),
+            size_bytes: bytes.len() as i64,
+            mtime: 1,
+            workspace_rel: None,
+            content_hash: Some(blake3::hash(bytes).to_hex().to_string()),
+        };
+        let src = cat
+            .upsert_import_source("lib", &lib.to_string_lossy(), "folder")
+            .unwrap();
+        cat.record_crawl(
+            src,
+            None,
+            &[rec("stone.png", b"stone"), rec("oak.png", b"oak")],
+        )
+        .unwrap();
+        // The scan after `stone.png` left: it is flagged missing, its row kept.
+        let present = ["oak.png".to_string()].into_iter().collect();
+        cat.reconcile_missing(src, &present).unwrap();
+        // Where it went (not scanned since), a different file, and one outside the library.
+        std::fs::write(lib.join("moved").join("stone.png"), b"stone").unwrap();
+        std::fs::write(lib.join("edited.png"), b"stone, edited").unwrap();
+        std::fs::write(dir.join("stone.png"), b"stone").unwrap();
+    });
+    let cookie = sign_in(&f).await;
+    let get = |uri: String| send(f.app(), ui(Method::GET, &uri, &cookie, None, None));
+    let post = |uri: String, path: &Path| {
+        send(
+            f.app(),
+            ui(
+                Method::POST,
+                &uri,
+                &cookie,
+                Some(ORIGIN),
+                Some(json!({ "path": text(path) })),
+            ),
+        )
+    };
+    let lib = f.dir.path().join("lib");
+    let (_, sources) = get("/v1/sources".into()).await;
+    let src = sources["sources"][0]["id"].as_i64().unwrap();
+    assert_eq!(sources["sources"][0]["missing"], 1);
+    let (s, missing) = get(format!("/v1/sources/{src}/missing")).await;
+    assert_eq!(s, StatusCode::OK, "{missing}");
+    assert_eq!(missing["total"], 1);
+    let stone = &missing["files"][0];
+    assert_eq!(
+        (stone["rel_path"].as_str(), stone["name"].as_str()),
+        (Some("stone.png"), Some("stone.png"))
+    );
+    let id = stone["asset_id"].as_i64().unwrap();
+    let oak = {
+        let cat = lodestash_core::catalog::Catalog::open_reader(&f.cfg.catalog).unwrap();
+        let ids = cat.recent_asset_ids(10).unwrap();
+        cat.asset_summaries_with_trash(&ids)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.name == "oak.png")
+            .unwrap()
+            .id
+    };
+    let judge = |asset: i64, path: &Path| {
+        get(format!(
+            "/v1/assets/{asset}/relink-preview?path={}",
+            query(path)
+        ))
+    };
+    let bytes_before: Vec<(PathBuf, Vec<u8>)> = [
+        lib.join("oak.png"),
+        lib.join("moved").join("stone.png"),
+        lib.join("edited.png"),
+        f.dir.path().join("stone.png"),
+    ]
+    .into_iter()
+    .map(|p| (p.clone(), std::fs::read(&p).unwrap()))
+    .collect();
+
+    for (path, verdict) in [
+        (lib.join("edited.png"), "different"),
+        (f.dir.path().join("stone.png"), "outside"),
+        (lib.clone(), "not_found"),
+        (lib.join("nothing.png"), "not_found"),
+    ] {
+        let (s, v) = judge(id, &path).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        assert_eq!(
+            (v["verdict"].as_str(), v["ok"].as_bool()),
+            (Some(verdict), Some(false)),
+            "{path:?}: {v}"
+        );
+        assert!(!v["message"].as_str().unwrap().is_empty());
+        // And the write refuses with the same reason.
+        let (s, e) = post(format!("/v1/assets/{id}/relink"), &path).await;
+        assert_eq!(
+            (s, code(&e)),
+            (StatusCode::CONFLICT, Some("conflict")),
+            "{e}"
+        );
+        assert_eq!(e["error"]["message"], v["message"]);
+    }
+    let (_, v) = judge(oak, &lib.join("oak.png")).await;
+    assert_eq!(v["verdict"], "not_missing", "{v}");
+
+    // The folder it moved to: the file of its name in it, the same bytes.
+    let (s, v) = judge(id, &lib.join("moved")).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (v["verdict"].as_str(), v["ok"].as_bool()),
+        (Some("same"), Some(true)),
+        "{v}"
+    );
+    assert_eq!(v["rel_path"], "moved/stone.png");
+    assert_eq!(
+        get(format!("/v1/sources/{src}/missing")).await.1["total"],
+        1,
+        "a verdict writes nothing"
+    );
+    let (s, w) = post(format!("/v1/assets/{id}/relink"), &lib.join("moved")).await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["changed"], 1);
+    assert_eq!(
+        get(format!("/v1/sources/{src}/missing")).await.1["total"],
+        0
+    );
+    let (_, detail) = get(format!("/v1/assets/{id}/detail")).await;
+    assert_eq!(detail["id"], id, "the same asset");
+    assert_eq!(detail["name"], "stone.png");
+    assert_eq!(
+        Path::new(detail["abs_path"].as_str().unwrap())
+            .components()
+            .collect::<Vec<_>>(),
+        lib.join("moved")
+            .join("stone.png")
+            .components()
+            .collect::<Vec<_>>()
+    );
+    for (p, bytes) in bytes_before {
+        assert_eq!(std::fs::read(&p).unwrap(), bytes, "{p:?} was touched");
+    }
+    assert!(!lib.join("stone.png").exists(), "nothing was written back");
+
+    // Unknown asset; a relative path.
+    let (s, e) = judge(999, &lib).await;
+    assert_eq!((s, code(&e)), (StatusCode::NOT_FOUND, Some("not_found")));
+    let (s, e) = get(format!("/v1/assets/{id}/relink-preview?path=relative")).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid"))
+    );
+}

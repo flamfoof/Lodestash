@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { SourceExcludeRow, SourceRow } from "../../api/generated";
+  import type { AssetRelinkVerdict, MissingFileRow, SourceExcludeRow, SourceRow } from "../../api/generated";
+  import MissingFiles from "./MissingFiles.svelte";
   import { Button, Icon, Input, PillButton, SectionCard, SettingRow, Spinner, Switch, Text } from "../../ui";
   import { excludesChip, sourceDot, sourceMeta } from "./settings";
 
@@ -7,7 +8,8 @@
    * WATCHED SOURCES (UI-SPEC §11.1): a row per library source — its state dot, name, folder, what
    * it holds, its exclusions (a disclosure: the folders and files a scan skips, each removable, and
    * a field to add one) and the switch that pauses watching. **+ Add source** asks for a folder.
-   * An unavailable source says so and offers **Relink…**; every source offers **Rescan**.
+   * An unavailable source says so and offers **Relink…**; every source offers **Rescan**. A source
+   * with files a scan could not find has an amber `N missing` chip opening them (`MissingFiles`).
    *
    * It holds which source's exclusions are open and what is typed there; every change is an intent.
    */
@@ -25,6 +27,9 @@
     onrescan,
     onrelink,
     onretry,
+    missing = null,
+    onmissing,
+    missingActions = {},
   }: {
     sources: readonly SourceRow[];
     loading?: boolean;
@@ -41,6 +46,23 @@
     onrescan?: (source: SourceRow) => void;
     onrelink?: (source: SourceRow) => void;
     onretry?: () => void;
+    /** The open source's missing files: its id, the rows, and a verdict waiting; null while none is open. */
+    missing?: {
+      id: number;
+      rows: readonly MissingFileRow[] | null;
+      total: number;
+      judged: { asset_id: number; verdict: AssetRelinkVerdict } | null;
+      typingFor: number | null;
+      busy: boolean;
+    } | null;
+    /** Open (or, with null, close) a source's missing files. */
+    onmissing?: (source: SourceRow | null) => void;
+    missingActions?: {
+      onlocate?: (row: MissingFileRow) => void;
+      onpath?: (row: MissingFileRow, path: string) => void;
+      onrelink?: (row: MissingFileRow, verdict: AssetRelinkVerdict) => void;
+      oncancel?: () => void;
+    };
   } = $props();
 
   let draft = $state("");
@@ -65,6 +87,7 @@
         {@const open = excludes?.id === source.id}
         {@const waiting = busy.includes(source.id)}
         {@const chip = excludesChip(source)}
+        {@const lost = missing?.id === source.id}
         <SettingRow
           title={source.name}
           line={source.root_path}
@@ -84,18 +107,26 @@
               onclick={() => onopen?.(open ? null : source)}
               data-anchor={source.id === second ? "settings.source.excludes" : undefined}><Icon name="action-exclude" size="16" box="15" bleed /><span>{chip.label}</span><Icon name={open ? "action-expand-open" : "action-expand-closed"} size="8" box="6" /></PillButton
             >
+            {#if (source.missing ?? 0) > 0}
+              <PillButton size="chip" tone={lost ? "on" : "caution"} pressed={lost} title="Files a scan could not find" aria-label="Missing files of {source.name}" onclick={() => onmissing?.(lost ? null : source)}
+                ><span>{source.missing} missing</span><Icon name={lost ? "action-expand-open" : "action-expand-closed"} size="8" box="6" /></PillButton
+              >
+            {/if}
           {/snippet}
           {#snippet control()}
             <Switch checked={source.watch_enabled} labelledby="source-{source.id}" disabled={waiting} onchange={(on) => onwatch?.(source, on)} data-anchor={first ? "settings.source.switch" : undefined} />
           {/snippet}
           {#snippet below()}
-            {#if source.state === "unavailable" || open}
+            {#if source.state === "unavailable" || open || lost}
               <div class="below">
                 {#if source.state === "unavailable"}
                   <div class="line">
                     <Text variant="warning">This folder cannot be reached — its assets stay listed. Point the library at where it is now; nothing is re-scanned.</Text>
                     <Button size="sm" disabled={waiting} onclick={() => onrelink?.(source)}>Relink…</Button>
                   </div>
+                {/if}
+                {#if lost && missing}
+                  <MissingFiles rows={missing.rows} total={missing.total} judged={missing.judged} typingFor={missing.typingFor} busy={missing.busy || waiting} {...missingActions} />
                 {/if}
                 {#if open}
                   {#if excludes?.rows === null}

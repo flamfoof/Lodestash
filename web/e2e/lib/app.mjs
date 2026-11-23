@@ -765,9 +765,15 @@ export async function runApp({ ROOT, WEB }) {
         return path.relative(ROOT, file);
       }
     }, { budget: 15_000 }); // a page load, a handful of clicks and each write's change event
+    tally.push({ state, passed: await measureAnchors(state, reached.ok), of: anchors.length });
+  }
+
+  /** Every anchor of `state` on the page as it is now, against the contract; how many matched. */
+  async function measureAnchors(state, reached) {
+    const real = REAL_DATA[state] ?? {};
     let passed = 0;
-    for (const name of anchors) {
-      if (!reached.ok) {
+    for (const name of Object.keys(ANCHORS[state])) {
+      if (!reached) {
         report.notRun(`${state}: ${name}`, "the state was not reached");
         continue;
       }
@@ -795,7 +801,125 @@ export async function runApp({ ROOT, WEB }) {
       });
       if (r.ok) passed++;
     }
-    tally.push({ state, passed, of: anchors.length });
+    return passed;
+  }
+
+  /**
+   * A third app on a **first run** (`fixture-catalog --empty`: no library, the panel on, a folder
+   * of two files beside it to add). While `fn` runs, the page, the session and the feed the
+   * helpers use are this instance's; the page has loaded with the first-run panel showing.
+   */
+  async function onEmptyFixture(fn) {
+    const dir = path.join(sandbox, "first-run");
+    const built = JSON.parse((await run(bin("fixture-catalog"), [dir, "--empty"])).trim().split("\n").at(-1));
+    if (!built.first_library || !inside(dir, built.first_library)) throw new Error(`fixture-catalog --empty printed no folder inside its directory (${built.first_library})`);
+    const env3 = fixtureEnv(built, dir, WEB);
+    for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
+      if (!env3[key] || !inside(dir, env3[key])) throw new Error(`${key} (${env3[key]}) is not inside the first-run fixture's temp directory — refusing to start the app`);
+    }
+    const third = startApp(bin("lodestash-desktop"), env3);
+    const saved = { page, origin, cookie, feed };
+    const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    try {
+      const url = await third.url;
+      page = await ctx.newPage();
+      page.setDefaultTimeout(6000);
+      page.on("response", (r) => {
+        const pathname = new URL(r.url()).pathname;
+        if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
+      });
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("response", (r) => r.status() >= 400 && !expected.some((part) => r.url().includes(part)) && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
+      await page.goto(url, { waitUntil: "load", timeout: 20_000 });
+      origin = new URL(url).origin;
+      cookie = (await ctx.cookies(origin)).map((c) => `${c.name}=${c.value}`).join("; ");
+      feed = await listen(origin, cookie);
+      await page.locator('[data-onboarding="1"]').waitFor({ timeout: 8000 });
+      await page.evaluate(() => document.fonts.ready);
+      return await fn(dir, built);
+    } finally {
+      feed?.close();
+      ({ page, origin, cookie, feed } = saved);
+      await ctx.close();
+      await Promise.race([third.stop(), new Promise((r) => setTimeout(r, 5000))]);
+      third.kill();
+    }
+  }
+
+  // ---- first-run onboarding (UI-SPEC §1), on its own fixture: the contract state, then the flow ----
+  {
+    const state = "onboarding";
+    if (setupError) {
+      for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
+      tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+    } else {
+      /** The folder the first-run fixture holds, as typed; its files' bytes before anything ran. */
+      let first = null;
+      const passed = await onEmptyFixture(async (_dir, built) => {
+        first = built.first_library;
+        const before = Object.fromEntries(fs.readdirSync(first).map((f) => [f, fs.readFileSync(path.join(first, f)).toString("base64")]));
+        const panel = page.locator('[data-onboarding="1"]');
+        errors.length = 0;
+        const reached = await report.check(`${state}: the app reaches the state on a first run, cleanly — no folder dialog, so the path is typed`, async () => {
+          // The folder dialog is the desktop's, refused under the gate's profile: the panel asks for the path.
+          expected.push("/v1/system/pick-folder");
+          const asked = fenced.length;
+          await panel.getByRole("button", { name: "+ Add another folder…" }).click();
+          const field = panel.locator("[data-onboarding-path]");
+          await field.waitFor({ timeout: 4000 });
+          if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-folder 503") throw new Error("+ Add another folder… did not ask the desktop, or was answered");
+          await field.fill(first);
+          await panel.getByRole("button", { name: "Add folder", exact: true }).click();
+          await panel.locator('[data-source^="pending:"]').waitFor({ timeout: 4000 });
+          const listed = await panel.locator('[data-source^="pending:"]').getAttribute("data-source");
+          if (listed !== `pending:${first}`) throw new Error(`the row is ${listed}`);
+          if ((await api("GET", "/v1/sources")).sources.length) throw new Error("a folder was added before ⌕ Scan");
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(400); // the row's entry animation
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          const file = path.join(ROOT, "test-reports", "screens", "onboarding.png");
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          await page.screenshot({ path: file });
+          return path.relative(ROOT, file);
+        }, { budget: 15_000 });
+        const passed = await measureAnchors(state, reached.ok);
+
+        errors.length = 0;
+        await report.check("onboarding: ⌕ Scan adds the folder (a job, followed to its end); Open library → is the Library on it, and the panel never opens again — the engine keeps that, and the folder's files are untouched", async () => {
+          if (!reached.ok) throw new Error("the first run was not reached");
+          await panel.getByRole("button", { name: "⌕ Scan 1 new source" }).click();
+          const step2 = page.locator('[data-onboarding="2"]');
+          await step2.waitFor({ timeout: 4000 });
+          await step2.getByRole("heading", { name: "Scan complete." }).waitFor({ timeout: 12_000 });
+          const log = (await step2.locator("[data-onboarding-log]").textContent()).trim();
+          if (!/✓ .*2 assets indexed/.test(log)) throw new Error(`the log reads "${log}"`);
+          const sources = (await api("GET", "/v1/sources")).sources;
+          if (sources.length !== 1 || path.resolve(sources[0].root_path) !== path.resolve(first)) throw new Error(`the libraries are ${JSON.stringify(sources.map((s) => s.root_path))}`);
+          await step2.getByRole("button", { name: "Open library →" }).click();
+          await step2.waitFor({ state: "detached", timeout: 4000 });
+          await page.locator('[role="gridcell"]').first().waitFor({ timeout: 6000 });
+          const drawn = (await names()).sort();
+          if (drawn.length !== 2 || !/^Chime/.test(drawn[0]) || !/^Pebble/.test(drawn[1])) throw new Error(`the Library shows ${drawn}`);
+          const settings = await api("GET", "/v1/settings");
+          if (settings.skip_onboarding !== true) throw new Error("dismissing it did not write skip_onboarding");
+          await page.reload({ waitUntil: "load" });
+          await page.locator('[role="gridcell"]').first().waitFor({ timeout: 6000 });
+          await page.waitForTimeout(500);
+          if (await page.locator("[data-onboarding]").count()) throw new Error("the panel opened again after a reload");
+          const after = Object.fromEntries(fs.readdirSync(first).map((f) => [f, fs.readFileSync(path.join(first, f)).toString("base64")]));
+          if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`the folder changed: ${Object.keys(after)}`);
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          return `${log.split("\n")[0]}; Library: ${drawn.join(", ")}; skip_onboarding stored, not shown after a reload`;
+        }, { budget: 30_000 }); // a real scan of two files in a debug build, then a reload
+        return passed;
+      }).catch((e) => {
+        report.check(`${state}: the first-run app started`, async () => {
+          throw e;
+        });
+        return 0;
+      });
+      tally.push({ state, passed, of: Object.keys(ANCHORS[state]).length });
+    }
   }
 
   // ---- (b) behaviour, read back from the UI after the change feed fires ----
@@ -1826,15 +1950,16 @@ export async function runApp({ ROOT, WEB }) {
    * so the 19 stay exactly what every contract state measures. While `fn` runs, the page, the
    * session and the feed the helpers use are this instance's.
    */
-  async function onLooseFixture(fn) {
-    const dir = path.join(sandbox, "loose");
-    const built = JSON.parse((await run(bin("fixture-catalog"), [dir, "--loose-files"])).trim().split("\n").at(-1));
-    if (!built.loose?.length) throw new Error("fixture-catalog --loose-files printed no loose assets");
+  async function onLooseFixture(fn, flags = ["--loose-files"]) {
+    const dir = path.join(sandbox, `loose${flags.join("")}`);
+    const built = JSON.parse((await run(bin("fixture-catalog"), [dir, ...flags])).trim().split("\n").at(-1));
+    if (flags.includes("--loose-files") && !built.loose?.length) throw new Error("fixture-catalog --loose-files printed no loose assets");
+    if (flags.includes("--missing-file") && !built.missing) throw new Error("fixture-catalog --missing-file printed no missing asset");
     const env2 = fixtureEnv(built, dir, WEB);
     for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
       if (!env2[key] || !inside(dir, env2[key])) throw new Error(`${key} (${env2[key]}) is not inside the loose fixture's temp directory — refusing to start the app`);
     }
-    for (const l of built.loose) if (!inside(dir, l.path)) throw new Error(`${l.name}'s file (${l.path}) is not inside the loose fixture's temp directory`);
+    for (const l of built.loose ?? []) if (!inside(dir, l.path)) throw new Error(`${l.name}'s file (${l.path}) is not inside the loose fixture's temp directory`);
     const second = startApp(bin("lodestash-desktop"), env2);
     const saved = { page, origin, cookie, feed };
     const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
@@ -1903,6 +2028,44 @@ export async function runApp({ ROOT, WEB }) {
     if ((await api("GET", "/v1/library/assets?limit=500")).assets.some((a) => a.id === loose.id)) throw new Error("the deleted asset is back in the library");
     return `${loose.name}: modal (count, Recycle Bin, path) → Esc → confirmed → ${path.relative(sandbox, binned[0])}`;
     }),
+  );
+
+  await behaviour("relink: a missing file (a fourth fixture, --missing-file) is listed in Settings, a different file is refused with its reason, the same bytes in the folder it moved to are relinked — the same asset, drawn again — and no file is touched", () =>
+    onLooseFixture(async (dir, built) => {
+      const m = built.missing;
+      for (const p of [m.was, m.moved_to, m.edited]) if (!inside(dir, p)) throw new Error(`${p} is not inside the fixture's temp directory`);
+      const bytes = () => [m.moved_to, m.edited].map((p) => fs.readFileSync(p).toString("base64")).join();
+      const before = bytes();
+      const shown = (await api("GET", "/v1/library/counts")).total;
+      await goTo("Settings");
+      await page.getByRole("button", { name: "Missing files of Moved files" }).click();
+      const panel = page.locator("[data-missing-files]");
+      await panel.getByText("Ember.png", { exact: true }).first().waitFor({ timeout: 4000 });
+      // The file dialog is the desktop's, refused here: the path is typed under the row.
+      expected.push("/v1/system/pick-file");
+      const asked = fenced.length;
+      await panel.getByRole("button", { name: "Locate…" }).click();
+      const field = panel.locator("[data-missing-path]");
+      await field.waitFor({ timeout: 4000 });
+      if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-file 503") throw new Error("Locate… did not ask the desktop, or was answered");
+      await field.fill(m.edited);
+      await panel.getByRole("button", { name: "Check" }).click();
+      await panel.locator('[data-verdict="different"]').waitFor({ timeout: 4000 });
+      const refused = (await panel.locator('[data-verdict="different"]').textContent()).trim();
+      if (await panel.getByRole("button", { name: "Relink Ember.png" }).count()) throw new Error("a different file offers Relink");
+      await field.fill(path.dirname(m.moved_to));
+      await panel.getByRole("button", { name: "Check" }).click();
+      await panel.locator('[data-verdict="same"]').waitFor({ timeout: 4000 });
+      if ((await api("GET", `/v1/sources`)).sources.find((s) => s.name === "Moved files").missing !== 1) throw new Error("a verdict wrote something");
+      await afterFeed(() => panel.getByRole("button", { name: "Relink Ember.png" }).click());
+      await page.locator("[data-toasts]").getByText("Ember.png relinked to Moved/Ember.png", { exact: false }).waitFor({ timeout: 4000 });
+      const detail = await api("GET", `/v1/assets/${m.id}/detail`);
+      if (path.resolve(detail.abs_path) !== path.resolve(m.moved_to)) throw new Error(`the asset points at ${detail.abs_path}`);
+      if ((await api("GET", "/v1/library/counts")).total !== shown + 1) throw new Error("the relinked asset is not drawn again");
+      if ((await api("GET", `/v1/sources`)).sources.find((s) => s.name === "Moved files").missing !== 0) throw new Error("it is still missing");
+      if (bytes() !== before || fs.existsSync(m.was)) throw new Error("a file was written, moved or restored");
+      return `refused "${refused.slice(0, 70)}…"; relinked ${m.name} → Moved/${m.name}, asset ${m.id} kept`;
+    }, ["--missing-file"]),
   );
 
   // ---- Unity Assets (plan P7 Screens B, item 2; UI-SPEC §0.2, §19) ----

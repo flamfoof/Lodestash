@@ -94,6 +94,8 @@ json_answers!(
     TaggerTest,
     BridgeStatus,
     MatchCount,
+    MissingFiles,
+    AssetRelinkVerdict,
     ImportBatches,
     ExportBatches,
     UndoneBatch,
@@ -611,6 +613,14 @@ operations! {
         "How many of a library's files a folder has, before relinking to it.";
     relink_source: POST "/v1/sources/{source_id}/relink" (RelinkArgs) -> WriteAnswer, Ui, Write,
         "Point a library at the folder it moved to; every asset keeps its identity.";
+    missing_files: GET "/v1/sources/{source_id}/missing" (MissingFilesArgs) -> MissingFiles, Ui, Read,
+        "A library's assets whose files a scan could not find, by path.";
+    relink_asset_preview: GET "/v1/assets/{asset_id}/relink-preview" (AssetRelinkArgs) -> AssetRelinkVerdict, Ui, Read,
+        "What pointing one asset at a file (or the folder it is in now) would do, before anything \
+         is written: the same bytes are the same asset; anything else is refused and said why.";
+    relink_asset: POST "/v1/assets/{asset_id}/relink" (AssetRelinkArgs) -> WriteAnswer, Ui, Write,
+        "Point one asset whose file is missing at the same file where it is now; it keeps its \
+         identity. Judged again before writing; a refused relink writes nothing.";
     retarget_preview: GET "/v1/packages/{package_id}/retarget-preview" (RetargetArgs) -> MatchCount, Ui, Read,
         "How many of a pack's entries another archive has, before retargeting to it.";
     retarget_package: POST "/v1/packages/{package_id}/retarget" (RetargetArgs) -> WriteAnswer, Ui, Write,

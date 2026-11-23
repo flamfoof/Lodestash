@@ -535,6 +535,13 @@ stem). Everything keyed by `asset_id` stays with it and needs no rewrite:
   turn up at a new path (step 3) or the ambiguity goes away (step 6 runs on every scan).
 - **A trashed or package row's path is never taken.** A row whose bytes land on one goes missing.
 
+**What a scan leaves missing, the person may answer** (UI-SPEC §11.1 "Missing files";
+ENGINE-API `relink_asset`): pointing a missing row at a file of its own library with the bytes it
+was catalogued with moves it there — the same `repoint` a scan's match makes — and a path held by
+an untouched duplicate is taken over as in step 6. Other bytes, another library, or a holder that
+carries user data are refused; the rule above is not relaxed, only answered where it declined to
+guess.
+
 ---
 
 ## 7. Asset Store packages (Unity download library)

@@ -211,6 +211,44 @@ export interface AssetPage {
   total_is_lower_bound?: boolean;
 }
 
+/**
+ * A file — or the folder it is in now — to judge relinking one asset to:
+ * `relink_asset_preview`, `relink_asset`.
+ */
+export interface AssetRelinkArgs {
+  asset_id: number;
+  /** An absolute path: the file, or a folder holding a file of the asset's file name. */
+  path: string;
+}
+
+/**
+ * What relinking one asset to a file would do, judged before anything is written. Identity
+ * follows content (ADR-0025): only a file with the bytes the asset was catalogued with is the
+ * same asset.
+ */
+export interface AssetRelinkVerdict {
+  /** One sentence for the person: what would happen, or why not and what to do instead. */
+  message: string;
+  /** `relink_asset` would write (`same`, `absorbs`). */
+  ok: boolean;
+  /**
+   * The asset holding that path (`absorbs`: the untouched duplicate whose entry a relink
+   * removes; `held`: the asset that keeps it).
+   */
+  other_id?: number | null;
+  other_name?: string | null;
+  /** The file judged — a folder resolves to the asset's file name in it; `null` when none. */
+  path?: string | null;
+  /** Its path inside the asset's library; `null` when it is not inside it. */
+  rel_path?: string | null;
+  /**
+   * same | absorbs — `relink_asset` writes; or why it would not: different | unverified |
+   * held | outside | other_library | not_found | not_missing | in_pack | trashed |
+   * library_unavailable.
+   */
+  verdict: string;
+}
+
 /** Modality-specific metrics. A field that is absent is "not known yet". */
 export interface AssetStats {
   /** Distinct bones that skin a 3D model's meshes (`0`: not skinned). */
@@ -1305,6 +1343,32 @@ export interface McpToken {
   token: string;
 }
 
+/** One asset of a library whose file a scan could not find (`asset_file.missing`). */
+export interface MissingFileRow {
+  asset_id: number;
+  /** model_3d | texture | audio | image | sprite | material | font. */
+  media_type: string;
+  name: string;
+  /** Where the catalog last had it, relative to the library's folder. */
+  rel_path: string;
+  size_bytes?: number | null;
+}
+
+/** `missing_files` — a library's assets whose files are missing, by path. */
+export interface MissingFiles {
+  files: MissingFileRow[];
+  source_id: number;
+  /** Every missing file of the library, not only those listed. */
+  total: number;
+}
+
+/** `missing_files` input: one library, and how many of its missing files to list. */
+export interface MissingFilesArgs {
+  /** How many to list, by path (default 50, maximum 500); `total` counts them all. */
+  limit?: number | null;
+  source_id: number;
+}
+
 /** One downloadable AI component. */
 export interface ModelRow {
   /** siglip | clap | ort — what `download_model` takes. */
@@ -2050,6 +2114,11 @@ export interface SourceRow {
   last_scanned_at?: number | null;
   /** Unix seconds the folder last resolved ("unavailable since …"); `null` when never. */
   last_seen_at?: number | null;
+  /**
+   * Its assets whose files a scan could not find (`missing_files`). Optional in the schema;
+   * always sent.
+   */
+  missing?: number;
   name: string;
   /** The folder on this machine. */
   root_path: string;
@@ -2819,6 +2888,12 @@ export interface Operations {
   relink_preview: { input: RelinkArgs; output: MatchCount };
   /** Point a library at the folder it moved to; every asset keeps its identity. */
   relink_source: { input: RelinkArgs; output: WriteAnswer };
+  /** A library's assets whose files a scan could not find, by path. */
+  missing_files: { input: MissingFilesArgs; output: MissingFiles };
+  /** What pointing one asset at a file (or the folder it is in now) would do, before anything is written: the same bytes are the same asset; anything else is refused and said why. */
+  relink_asset_preview: { input: AssetRelinkArgs; output: AssetRelinkVerdict };
+  /** Point one asset whose file is missing at the same file where it is now; it keeps its identity. Judged again before writing; a refused relink writes nothing. */
+  relink_asset: { input: AssetRelinkArgs; output: WriteAnswer };
   /** How many of a pack's entries another archive has, before retargeting to it. */
   retarget_preview: { input: RetargetArgs; output: MatchCount };
   /** Point a pack at the .unitypackage it moved to. */
@@ -2997,6 +3072,9 @@ export const OPERATIONS = {
   set_agent_tool: { method: "PUT", path: "/v1/settings/mcp/tools/{name}", audience: "ui", effect: "write", bytes: false },
   relink_preview: { method: "GET", path: "/v1/sources/{source_id}/relink-preview", audience: "ui", effect: "read", bytes: false },
   relink_source: { method: "POST", path: "/v1/sources/{source_id}/relink", audience: "ui", effect: "write", bytes: false },
+  missing_files: { method: "GET", path: "/v1/sources/{source_id}/missing", audience: "ui", effect: "read", bytes: false },
+  relink_asset_preview: { method: "GET", path: "/v1/assets/{asset_id}/relink-preview", audience: "ui", effect: "read", bytes: false },
+  relink_asset: { method: "POST", path: "/v1/assets/{asset_id}/relink", audience: "ui", effect: "write", bytes: false },
   retarget_preview: { method: "GET", path: "/v1/packages/{package_id}/retarget-preview", audience: "ui", effect: "read", bytes: false },
   retarget_package: { method: "POST", path: "/v1/packages/{package_id}/retarget", audience: "ui", effect: "write", bytes: false },
   recent_imports: { method: "GET", path: "/v1/history/imports", audience: "ui", effect: "read", bytes: false },

@@ -2918,6 +2918,7 @@ name = "lodestash-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "blake3",
  "dirs 5.0.1",
  "flate2",
  "futures-util",

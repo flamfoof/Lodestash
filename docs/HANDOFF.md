@@ -99,7 +99,14 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
-- **P7:** Onboarding (UI-SPEC §1); the Library's Folders view, list virtualisation, relink, similar and compare; the collection picker and tag editor (`gaps.ts`); UI-SPEC
+- **Built, awaiting merge:** first-run onboarding (UI-SPEC §1) and relinking one missing file
+  (§11.1 "Missing files"; `missing_files`, `relink_asset_preview`, `relink_asset`) — branch
+  `v2/onboarding-relink`, [its plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md) (its
+  *Not done* lists what stays open).
+
+- **P7:** the Library's Folders view, list virtualisation, similar and compare; the collection
+  picker and tag editor (`gaps.ts`); a missing file shown in the Library itself (the §11.1 card
+  plate and Quick Look panel); UI-SPEC
   §5's Duplicates queue (a design to draw in the prototype first); the command palette and the
   drop overlay drawn in the prototype (both built — branch `v2/palette-dropin`,
   [its plan](superpowers/plans/2026-11-23-v2-palette-dropin.md), UI-SPEC §0.6 — and listed in

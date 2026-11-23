@@ -172,6 +172,10 @@ reads! {
     fn recent_export_batches(&self, limit: usize) -> Result<Vec<ExportBatch>>;
     fn recent_import_batches(&self, limit: usize, project_id: Option<i64>) -> Result<Vec<ImportBatch>>;
     fn relink_preview(&self, source_id: i64, new_root: &Path) -> Result<RelinkPreview>;
+    fn missing_files(&self, source_id: i64, limit: usize) -> Result<(usize, Vec<MissingFile>)>;
+    fn missing_file_counts(&self) -> Result<HashMap<i64, usize>>;
+    fn relink_subject(&self, asset_id: i64) -> Result<Option<RelinkSubject>>;
+    fn relink_judgement(&self, asset_id: i64, place: &RelinkPlace) -> Result<RelinkJudgement>;
     fn retarget_match(&self, package_id: i64, candidate_guids: &[String]) -> Result<(usize, usize)>;
     fn list_vocabulary(&self) -> Result<Vec<VocabTrait>>;
     fn list_rules(&self, taxonomy_id: i64) -> Result<Vec<MappingRuleRow>>;

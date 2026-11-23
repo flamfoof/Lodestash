@@ -95,6 +95,9 @@ design system disagree, **the design system (`DESIGN-GUIDELINES.md`) wins.**
   straight to the library, skipping the panel entirely** (the prototype always shows onboarding for
   demo purposes, so there the checkbox only reflects/persists the preference). Persist in
   `config.json` (`AppConfig`).
+  *v2 (2026-11-23, owner rule):* the panel opens only on a catalog with no library and any
+  dismissal sets the flag, so the checkbox is drawn as **Skip setup** instead; the flag is the
+  engine's Settings (UI-SPEC §1 "When it shows"; `DEVIATIONS.md`).
 
 ### 2. Library toolbar (the strip above the grid)
 
@@ -261,7 +264,8 @@ below and maps onto those.
 - **Show the first-run setup screen** toggle — the Settings-side control for the onboarding
   `skip_onboarding` flag (view 1). Toggling it here and checking "Don't show this next time" in the
   onboarding panel drive the **same** persisted boolean (inverse of each other); keep them bound to
-  one source of truth. Off = the app opens straight into the library on launch.
+  one source of truth. Off = the app opens straight into the library on launch. *v2:* on = the panel opens at
+  the next launch whose catalog has no library (UI-SPEC §1).
 
 ---
 

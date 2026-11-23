@@ -32,6 +32,7 @@
   import { ConfirmDialog, EmptyState, Spinner } from "../ui";
   import DeleteFlow from "./DeleteFlow.svelte";
   import DropFlow from "./DropFlow.svelte";
+  import OnboardingFlow from "./OnboardingFlow.svelte";
   import DuplicatesApp from "./DuplicatesApp.svelte";
   import { useIdentify } from "./identifyRun.svelte";
   import JobsDock from "./JobsDock.svelte";
@@ -97,6 +98,9 @@
   let deletion = $state<ReturnType<typeof DeleteFlow>>();
   /** The project switcher: whether it is open, and the chip it hangs from. */
   let switcher = $state<{ open: boolean; chip: HTMLElement | null }>({ open: false, chip: null });
+  /** The project menu (its Connect wizard is what onboarding's + Connect opens), and whether that wizard is open. */
+  let projectMenu = $state<ReturnType<typeof ProjectMenu>>();
+  let connectWizard = $state(false);
 
   /** The command palette (UI-SPEC §0.6): open, and the text its asset search asks for. */
   let paletteOpen = $state(false);
@@ -922,9 +926,18 @@
   />
 {/if}
 
-<ProjectMenu {services} bind:open={switcher.open} anchor={switcher.chip} />
+<ProjectMenu bind:this={projectMenu} {services} bind:open={switcher.open} bind:wizard={connectWizard} anchor={switcher.chip} />
 <DeleteFlow bind:this={deletion} {services} />
 <DropFlow {services} />
+<OnboardingFlow
+  {services}
+  settings={settings.data ?? null}
+  counts={counts.data ?? null}
+  models={models.data ?? null}
+  parked={connectWizard}
+  onconnect={() => projectMenu?.connectProject()}
+  onidentify={() => navigate("identify")}
+/>
 <CommandPalette bind:open={paletteOpen} commands={paletteCommands} assets={paletteFound} searching={paletteSearching} onquery={(text) => (paletteText = text)} />
 
 <ConfirmDialog

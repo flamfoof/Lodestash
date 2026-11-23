@@ -768,6 +768,21 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-OR** First-run onboarding and relinking a missing file — HANDOFF §5's missing v2
+  Onboarding (UI-SPEC §1) and relink *(2026-11-23, branch `v2/onboarding-relink`,
+  [plan](superpowers/plans/2026-11-23-v2-onboarding-relink.md); awaiting merge)*. **Onboarding**
+  (`app/OnboardingFlow.svelte`, `features/onboarding/`): opens when the engine's `skip_onboarding`
+  is false and the catalog has no library; any dismissal writes the flag, so it never opens again.
+  Step 1 lists the detected Unity cache, the libraries and the folders chosen (a typed path where
+  `pick_folder` answers `503`); nothing is written until ⌕ Scan (`add_source`, `sync_unity_cache`,
+  followed to their end in step 2); the local appraisal switch, the cloud said off, + Connect a
+  Unity project… (the wizard), Skip setup. Contract state `onboarding` measured in the gallery and
+  the app (a third app on `fixture-catalog --empty`). **Relink one file** (`catalog/relink.rs`;
+  `missing_files`, `relink_asset_preview`, `relink_asset`, `SourceRow.missing`; Settings' `N missing`
+  chip): the verdict before any write, only the bytes it was catalogued with (ADR-0025), an
+  untouched duplicate's path taken over as a scan's step 6, everything else refused with its
+  reason; no file touched (HTTP test on real files; the app gate on `--missing-file`). Not built:
+  a missing file shown in the Library itself, a hand bulk relink of a sub-folder.
 - [x] **V2-OV** Quick Look's orbit viewport — HANDOFF §5's missing v2 `Viewer3D`
   *(2026-11-23, branch `v2/orbit-viewport`, web only,
   [plan](superpowers/plans/2026-11-23-v2-orbit-viewport.md); awaiting merge)*. An identified

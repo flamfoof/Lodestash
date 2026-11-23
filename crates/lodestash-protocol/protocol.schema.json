@@ -9029,6 +9029,13 @@
                   "null"
                 ]
               },
+              "missing": {
+                "default": 0,
+                "description": "Its assets whose files a scan could not find (`missing_files`). Optional in the schema;\nalways sent.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "name": {
                 "type": "string"
               },
@@ -13974,6 +13981,247 @@
       },
       "path": "/v1/sources/{source_id}/relink",
       "summary": "Point a library at the folder it moved to; every asset keeps its identity."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`missing_files` input: one library, and how many of its missing files to list.",
+        "properties": {
+          "limit": {
+            "description": "How many to list, by path (default 50, maximum 500); `total` counts them all.",
+            "format": "uint",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id"
+        ],
+        "title": "MissingFilesArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "missing_files",
+      "output": {
+        "$defs": {
+          "MissingFileRow": {
+            "description": "One asset of a library whose file a scan could not find (`asset_file.missing`).",
+            "properties": {
+              "asset_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "media_type": {
+                "description": "model_3d | texture | audio | image | sprite | material | font.",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "rel_path": {
+                "description": "Where the catalog last had it, relative to the library's folder.",
+                "type": "string"
+              },
+              "size_bytes": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "asset_id",
+              "name",
+              "rel_path",
+              "media_type"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`missing_files` — a library's assets whose files are missing, by path.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/$defs/MissingFileRow"
+            },
+            "type": "array"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Every missing file of the library, not only those listed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id",
+          "total",
+          "files"
+        ],
+        "title": "MissingFiles",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/missing",
+      "summary": "A library's assets whose files a scan could not find, by path."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A file — or the folder it is in now — to judge relinking one asset to:\n`relink_asset_preview`, `relink_asset`.",
+        "properties": {
+          "asset_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "description": "An absolute path: the file, or a folder holding a file of the asset's file name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "path"
+        ],
+        "title": "AssetRelinkArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "relink_asset_preview",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What relinking one asset to a file would do, judged before anything is written. Identity\nfollows content (ADR-0025): only a file with the bytes the asset was catalogued with is the\nsame asset.",
+        "properties": {
+          "message": {
+            "description": "One sentence for the person: what would happen, or why not and what to do instead.",
+            "type": "string"
+          },
+          "ok": {
+            "description": "`relink_asset` would write (`same`, `absorbs`).",
+            "type": "boolean"
+          },
+          "other_id": {
+            "description": "The asset holding that path (`absorbs`: the untouched duplicate whose entry a relink\nremoves; `held`: the asset that keeps it).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "other_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "description": "The file judged — a folder resolves to the asset's file name in it; `null` when none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rel_path": {
+            "description": "Its path inside the asset's library; `null` when it is not inside it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verdict": {
+            "description": "same | absorbs — `relink_asset` writes; or why it would not: different | unverified |\nheld | outside | other_library | not_found | not_missing | in_pack | trashed |\nlibrary_unavailable.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "ok",
+          "message"
+        ],
+        "title": "AssetRelinkVerdict",
+        "type": "object"
+      },
+      "path": "/v1/assets/{asset_id}/relink-preview",
+      "summary": "What pointing one asset at a file (or the folder it is in now) would do, before anything is written: the same bytes are the same asset; anything else is refused and said why."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A file — or the folder it is in now — to judge relinking one asset to:\n`relink_asset_preview`, `relink_asset`.",
+        "properties": {
+          "asset_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "description": "An absolute path: the file, or a folder holding a file of the asset's file name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "path"
+        ],
+        "title": "AssetRelinkArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "relink_asset",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/assets/{asset_id}/relink",
+      "summary": "Point one asset whose file is missing at the same file where it is now; it keeps its identity. Judged again before writing; a refused relink writes nothing."
     },
     {
       "audience": "ui",
