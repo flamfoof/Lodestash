@@ -1223,10 +1223,20 @@ transaction, in order, on open.
   connection writes, written under a temporary name of that connection's own and renamed, so a
   backup is whole or absent and two connections opening one old catalog do not collide; a snapshot
   that is no longer at the old version (the other connection's first step landed first) is
-  discarded, never filed under the old number. **Two backups are kept: the one just written, which
-  is never pruned, and the most recently written other** — by modification time, not schema
-  number, because a catalog restored from an older copy migrates again under a *lower* number.
-  Failing to take the backup fails the open; pruning is housekeeping — a backup that cannot be
+  discarded, never filed under the old number. **Two v2-era backups are kept: the one just
+  written, which is never pruned, and the most recently written other** — by modification time,
+  not schema number, because a catalog restored from an older copy migrates again under a *lower*
+  number.
+- **A v1-era backup is permanent.** A backup of a catalog at schema **31 or below**
+  (`LAST_V1_SCHEMA` in `catalog/mod.rs` — the newest schema a v1 build on `main` writes), i.e. the
+  one taken before M32, is never pruned and does not count toward the two: it is the only way back
+  to v1, and v1 opens a newer catalog for writing without complaint rather than refusing it. Two
+  interrupted upgrades or two later schema bumps no longer rotate it out. **To roll back to v1:**
+  close Lodestash (and any `lodestash-mcp` host that launched it), move `<catalog>` and its `-wal`
+  and `-shm` files aside, and copy `<catalog>.v31.bak` (or the `.v<N>.bak` with the highest `N`
+  ≤ 31) to `<catalog>`; what was done under v2 since is not in it. Opening that file with v2 again
+  migrates it again and rewrites the same backup from it.
+- Failing to take the backup fails the open; pruning is housekeeping — a backup that cannot be
   removed or a folder that cannot be listed is logged and the catalog still opens. A catalog named
   by a bare relative path backs up into the current directory. A new file and a current one are
   not backed up.

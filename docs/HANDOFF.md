@@ -57,6 +57,11 @@ All of it on branch `rewrite/v2`, **not merged to `main`**, and pushed only when
 - **A fixture catalog** — the prototype's 19 assets — for looking at the app or driving it:
   `cargo run -p lodestash-engine --bin fixture-catalog -- <empty dir>` prints the environment to run
   `--serve` with (`crates/lodestash-engine/fixture/fixture-catalog.rs`).
+- **Rolling back to v1.** The first v2 open of a v1 catalog leaves `<catalog>.v31.bak` beside it,
+  and that backup is never pruned. To go back to `main`'s v1 build: close the app, move the
+  catalog and its `-wal`/`-shm` aside, and copy `<catalog>.v31.bak` to `<catalog>`. Do not just
+  run v1 on the migrated file — it opens a newer catalog for writing without complaint.
+  DATA-MODEL §13 "Lifecycle".
 - **The AI parts** need ONNX Runtime 1.22.x: on win-x64 Settings downloads Microsoft's NuGet
   package (1.22.1, pinned by its SHA-512 and each DLL's SHA-256) into the person's runtime folder;
   elsewhere it is installed by hand ([`AI-MODELS-BY-GPU.md`](AI-MODELS-BY-GPU.md), "ONNX Runtime —

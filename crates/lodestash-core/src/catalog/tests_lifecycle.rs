@@ -169,18 +169,159 @@ fn the_backup_just_written_is_never_pruned() {
     );
 }
 
+/// Every row of every table in the catalog at `path`, as text, table by table — what "the same
+/// rows" is compared on.
+fn all_rows(path: &Path) -> Vec<(String, Vec<String>)> {
+    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .expect("open read-only");
+    let mut stmt = conn
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+             ORDER BY name",
+        )
+        .expect("tables");
+    let tables: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .expect("tables")
+        .collect::<rusqlite::Result<_>>()
+        .expect("tables");
+    tables
+        .into_iter()
+        .map(|table| {
+            let mut stmt = conn
+                .prepare(&format!("SELECT * FROM \"{table}\" ORDER BY rowid"))
+                .or_else(|_| conn.prepare(&format!("SELECT * FROM \"{table}\"")))
+                .expect("select");
+            let width = stmt.column_count();
+            let mut rows: Vec<String> = stmt
+                .query_map([], |r| {
+                    (0..width)
+                        .map(|i| {
+                            r.get::<_, rusqlite::types::Value>(i)
+                                .map(|v| format!("{v:?}"))
+                        })
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                        .map(|cells| cells.join("|"))
+                })
+                .expect("rows")
+                .collect::<rusqlite::Result<_>>()
+                .expect("rows");
+            rows.sort();
+            (table, rows)
+        })
+        .collect()
+}
+
+/// What an upgrade interrupted after reaching `to` leaves behind: the backup of `from` taken, the
+/// steps up to `to` applied, the rest not.
+fn interrupted_upgrade(db: &Path, to: u32) {
+    let conn = Connection::open(db).expect("open");
+    configure_connection(&conn).expect("pragmas");
+    let mut c = Catalog {
+        conn,
+        db_path: Some(db.to_path_buf()),
+        appraise_focus: AppraiseFocus::default(),
+    };
+    let from = c.schema_version().expect("version");
+    c.backup_before_migration(db, from)
+        .expect("backup")
+        .expect("a backup was taken");
+    c.apply_migrations_up_to(to)
+        .unwrap_or_else(|e| panic!("migrations to v{to}: {e}"));
+}
+
+/// The backup taken before a v1-era catalog's first v2 step is the only way back to v1 (which
+/// opens a newer catalog for writing without complaint), so the rotation never reaches it: a v31
+/// catalog whose upgrade is interrupted twice and then completed — four backups in all — still
+/// has its `.v31.bak`, unchanged since it was written and holding exactly the v31 rows. The
+/// rotation still keeps only the two newest v2-era backups.
+#[test]
+fn the_v1_era_backup_survives_every_later_rotation() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    file_catalog_at(&db, LAST_V1_SCHEMA);
+    {
+        let mut c = Catalog {
+            conn: Connection::open(&db).expect("open"),
+            db_path: Some(db.clone()),
+            appraise_focus: AppraiseFocus::default(),
+        };
+        configure_connection(&c.conn).expect("pragmas");
+        c.seed_media_types().expect("seed");
+        let src = c.source_infos().expect("sources")[0].id;
+        c.record_crawl(
+            src,
+            None,
+            &[CrawlRecord {
+                rel_path: "a.png".into(),
+                name: "a.png".into(),
+                media_type: "image".into(),
+                size_bytes: 1,
+                mtime: 1,
+                workspace_rel: None,
+                content_hash: Some("h-a".into()),
+            }],
+        )
+        .expect("crawl");
+    }
+    let v1_rows = all_rows(&db);
+    assert!(
+        v1_rows
+            .iter()
+            .any(|(t, rows)| t == "asset" && rows.len() == 1),
+        "the fixture holds an asset"
+    );
+
+    let v1_backup = backup_path(&db, LAST_V1_SCHEMA);
+    // Upgrade 1, interrupted after M33; upgrade 2, interrupted after M36; then a complete one.
+    interrupted_upgrade(&db, 33);
+    let written = std::fs::read(&v1_backup).expect("the v31 backup was taken");
+    set_age(&v1_backup, 3 * 3600);
+    interrupted_upgrade(&db, 36);
+    set_age(&backup_path(&db, 33), 2 * 3600);
+    drop(Catalog::open(&db).expect("complete the upgrade"));
+    set_age(&backup_path(&db, 36), 3600);
+    assert_eq!(user_version(&db), SCHEMA_VERSION);
+    assert_eq!(backups(&db), vec![LAST_V1_SCHEMA, 33, 36]);
+
+    // A later schema bump: the catalog is put back a step (as a restored v2 copy would be) and
+    // migrated again — one more v2-era backup, and the oldest v2-era one rotates out.
+    remove_catalog(&db);
+    file_catalog_at(&db, back(1));
+    drop(Catalog::open(&db).expect("bump again"));
+    assert_eq!(
+        backups(&db),
+        vec![LAST_V1_SCHEMA, 36, back(1)],
+        "two v2-era backups rotate; the v1-era one stays"
+    );
+
+    assert_eq!(
+        std::fs::read(&v1_backup).expect("still there"),
+        written,
+        "the v31 backup was never rewritten"
+    );
+    assert_eq!(user_version(&v1_backup), LAST_V1_SCHEMA);
+    assert_eq!(
+        all_rows(&v1_backup),
+        v1_rows,
+        "the v31 backup holds the v31 rows"
+    );
+}
+
 /// Pruning is housekeeping: a backup that cannot be removed (here a directory wearing a backup's
 /// name), or a folder that cannot be listed, is logged and the catalog still opens.
 #[test]
 fn a_backup_that_cannot_be_pruned_does_not_fail_the_open() {
     let dir = tempfile::tempdir().expect("tmp");
     let db = dir.path().join("catalog.db");
-    let stuck = backup_path(&db, 1);
+    // v2-era numbers: a v1-era backup is never pruned at all.
+    let stuck = backup_path(&db, LAST_V1_SCHEMA + 1);
     std::fs::create_dir(&stuck).expect("a directory where a backup would be");
     std::fs::write(stuck.join("keeps-it-non-empty"), b"x").expect("fill");
     // Newer than the directory, so the directory is the one pruning reaches for.
-    std::fs::write(backup_path(&db, 2), b"an earlier backup").expect("backup");
-    set_age(&backup_path(&db, 2), -60);
+    let newer = backup_path(&db, LAST_V1_SCHEMA + 2);
+    std::fs::write(&newer, b"an earlier backup").expect("backup");
+    set_age(&newer, -60);
     file_catalog_at(&db, back(1));
 
     let c = Catalog::open(&db).expect("a failed prune must not fail the open");

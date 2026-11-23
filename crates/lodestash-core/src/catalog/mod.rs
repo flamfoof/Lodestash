@@ -622,8 +622,14 @@ fn missing_columns(
     Ok(missing)
 }
 
-/// How many `<catalog>.v<N>.bak` files a migration leaves beside the catalog.
+/// How many v2-era `<catalog>.v<N>.bak` files (`N` > [`LAST_V1_SCHEMA`]) a migration leaves
+/// beside the catalog. v1-era backups are not counted: they are never pruned.
 const KEEP_BACKUPS: usize = 2;
+
+/// The newest schema a v1 build (`main`) writes. A backup taken from this version or below is
+/// the catalog as v1 last left it — the only real way back to v1, which opens a newer catalog for
+/// writing without complaint — so [`prune_backups`] never removes one (DATA-MODEL §13).
+const LAST_V1_SCHEMA: u32 = 31;
 
 /// How old a `<catalog>.v<N>.bak.partial…` file must be before a later open sweeps it. A partial
 /// that young may belong to another connection backing up right now.
@@ -638,8 +644,11 @@ fn folder_of(path: &Path) -> &Path {
     }
 }
 
-/// Keep `just_written` and the newest other backups of `name` in `dir`, [`KEEP_BACKUPS`] in all,
-/// and sweep partials an interrupted backup left behind.
+/// Keep `just_written` and the newest other v2-era backups of `name` in `dir`, [`KEEP_BACKUPS`]
+/// v2-era backups in all, and sweep partials an interrupted backup left behind. A v1-era backup
+/// (schema ≤ [`LAST_V1_SCHEMA`]) is never pruned and does not count toward the rotation: two
+/// interrupted upgrades or two later schema bumps used to delete `<catalog>.v31.bak`, the one way
+/// back to v1.
 ///
 /// "Newest" is by modification time, not by schema number: a catalog restored from an older copy
 /// migrates again and writes a backup with a *lower* number than the ones already there, and
@@ -665,8 +674,13 @@ fn prune_backups(dir: &Path, name: &str, just_written: &Path) {
             .metadata()
             .and_then(|m| m.modified())
             .unwrap_or(std::time::UNIX_EPOCH);
-        if let Some(version) = rest.strip_suffix(".bak").and_then(|v| v.parse().ok()) {
-            if Some(entry.file_name().as_os_str()) != just_written.file_name() {
+        if let Some(version) = rest
+            .strip_suffix(".bak")
+            .and_then(|v| v.parse::<u32>().ok())
+        {
+            if version > LAST_V1_SCHEMA
+                && Some(entry.file_name().as_os_str()) != just_written.file_name()
+            {
                 others.push((modified, version, path));
             }
         } else if rest.contains(".bak.partial")
@@ -679,7 +693,16 @@ fn prune_backups(dir: &Path, name: &str, just_written: &Path) {
     }
     // Newest first; two written in the same instant fall back to the higher schema number.
     others.sort_unstable_by_key(|(modified, version, _)| std::cmp::Reverse((*modified, *version)));
-    for (_, _, old) in others.into_iter().skip(KEEP_BACKUPS.saturating_sub(1)) {
+    // The backup just written takes one of the rotation's places only when it is in the rotation.
+    let just_written_rotates = just_written
+        .file_name()
+        .and_then(|f| f.to_str())
+        .and_then(|f| f.strip_prefix(&prefix))
+        .and_then(|rest| rest.strip_suffix(".bak"))
+        .and_then(|v| v.parse::<u32>().ok())
+        .is_some_and(|v| v > LAST_V1_SCHEMA);
+    let keep_others = KEEP_BACKUPS.saturating_sub(usize::from(just_written_rotates));
+    for (_, _, old) in others.into_iter().skip(keep_others) {
         if let Err(e) = std::fs::remove_file(&old) {
             tracing::warn!(path = %old.display(), %e, "an old catalog backup could not be pruned");
         }
@@ -713,9 +736,10 @@ impl Catalog {
     }
 
     /// Copy a catalog at schema `from` to `<file>.v<from>.bak` before a migration changes it, and
-    /// keep only the newest [`KEEP_BACKUPS`] ([`prune_backups`]). `None` when there is nothing to
-    /// keep: a new, empty file (`from == 0`), one already current, or one another connection has
-    /// already begun migrating (that connection took the backup).
+    /// keep only the newest [`KEEP_BACKUPS`] v2-era ones and every v1-era one ([`prune_backups`]).
+    /// `None` when there is nothing to keep: a new, empty file (`from == 0`), one already
+    /// current, or one another connection has already begun migrating (that connection took the
+    /// backup).
     ///
     /// `VACUUM INTO` reads one consistent snapshot even while another connection writes (WAL), and
     /// it writes a complete database, so a backup is either whole or absent: it goes to a temporary
