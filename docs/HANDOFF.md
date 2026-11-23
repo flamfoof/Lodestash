@@ -1,6 +1,6 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-23**, on `rewrite/v2` (4eca334). The state
+> Last updated: **2026-11-23**, on `v2/merge-hardening` (off `rewrite/v2` 540ff36). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -46,6 +46,9 @@ All of it on branch `rewrite/v2`, **not merged to `main`**, and pushed only when
   `--mcp` — and the `bun run` scripts:
   [`crates/lodestash-desktop/README.md`](../crates/lodestash-desktop/README.md). The wire side of
   the same (handshake, session, who acts on the desktop): [`ENGINE-API.md`](ENGINE-API.md) §1.
+- **A release is one command: `bun run release`** — `web/`, then `lodestash-desktop` and
+  `lodestash-mcp` side by side in `<target>/release`. A bare `cargo build --release` skips the UI
+  and the window says "This build has no interface". The desktop README's "Running it".
 - **Never on your real library.** The `LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`,
   `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`, `LODESTASH_WEB_DIST` and `LODESTASH_MODELS_DIR`
   overrides and what each changes: the desktop README's "Not your real library". Two more that
@@ -73,14 +76,23 @@ Green before a phase or a slice is called done (spec §1 item 7; CLAUDE.md):
 
 | Gate | Command |
 |---|---|
-| Rust | `cargo test --workspace`; `cargo clippy --workspace --tests -- -D warnings` |
-| Web | `bun run web:check` (svelte-check, styles, imports, icons, generated API types); `bun run web:test` |
+| Rust | `cargo test --workspace`; `cargo clippy --workspace --tests -- -D warnings`; `cargo fmt --all --check` |
+| Web | `bun run web:check` (svelte-check, styles, imports, icons, generated API types); `bun run web:test`; `bun run scripts:test` |
 | Design | `bun run design:tokens`; `bun run design:check` |
 | Contract gate | `bun run web:gate -- --gallery` (specimens); `node web/e2e/gate.mjs --app` (the app on a fixture catalog) |
 | Docs and board | `node scripts/check-docs.mjs` (0 dead); `node scripts/check-board.mjs` (0 stale) |
 
 A run writes `test-reports/MM-DD-HH-MM.csv`; a check over 5 s without a declared budget is a
-failure. The environment traps that cost real time — one `CARGO_TARGET_DIR` per worktree, never
+failure.
+
+**CI** ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml); runs on pushes and pull
+requests to `main` only, so not on `rewrite/v2` until it merges) runs the Rust row on Windows,
+Ubuntu (with Tauri 2's apt libraries) and macOS — **macOS is advisory** (`continue-on-error`):
+v2 has never been built on a Mac — and the Web, Design, gallery and Docs rows on a Windows
+runner, where the headless Edge the design contract was measured in is preinstalled. The app gate
+runs on the Windows Rust leg (it reuses that leg's debug binaries) as an **advisory** step: its
+per-check time budgets were set on a workstation and have not met a shared runner. None of the
+workflow has run on GitHub yet. The environment traps that cost real time — one `CARGO_TARGET_DIR` per worktree, never
 two — are in CLAUDE.md; the v1 traps that still bite (`git add -A`, `cargo fmt`, a running app
 holding the binary) are [`HANDOFF-V1.md`](HANDOFF-V1.md) §6. Before starting from a board card,
 confirm its claim against the code (CLAUDE.md rule 9).
