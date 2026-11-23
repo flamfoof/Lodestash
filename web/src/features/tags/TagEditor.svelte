@@ -2,7 +2,7 @@
   import type { TagCount } from "../../api/generated";
   import { Button, Chip, Dialog, IconButton, Input, SectionHeading, Text, TraitChip } from "../../ui";
   import type { AssetSummary, TraitDef } from "../asset/model";
-  import { parseTag, rowProvenance, suggestions, tagKey, tagRows, type TagName, type TagRow } from "./tags";
+  import { parseTag, refusal, rowProvenance, suggestions, tagKey, tagRows, type TagName, type TagRow } from "./tags";
 
   /**
    * Edit tags… (UI-SPEC §2.4a): the tags one asset — or every asset of a pick set — carries, each
@@ -53,10 +53,12 @@
   const carried = $derived(new Set(rows.filter((r) => r.on.length === targets.length).map((r) => r.key)));
   const offers = $derived(suggestions(text, vocabulary, traits, carried));
   const typed = $derived(parseTag(text));
+  /** Why what is typed cannot be written (a namespace the person may not write in), or null. */
+  const refused = $derived(typed ? refusal(typed) : null);
   const title = $derived(many ? `Edit tags — ${targets.length} assets` : `Edit tags — ${targets[0]?.name ?? ""}`);
 
   function add(tag: TagName | null) {
-    if (!tag || busy) return;
+    if (!tag || busy || refusal(tag) !== null) return;
     onadd?.(tag, ids);
     text = "";
   }
@@ -84,10 +86,10 @@
           <li class="row" data-tag={row.key}>
             <span class="chip"><TraitChip name={row.key} source={who} confidence={row.confidence} size="md" /></span>
             <span class="note"><Text variant="note">{sourceLine(row)}</Text></span>
-            {#if theirs.length > 0}
+            {#if theirs.length > 0 && refusal(row) === null}
               <Button size="xs" variant="outline-gold" disabled={busy} title="Keep it as yours — written beside what {who === 'ai' ? 'the model' : 'the importer'} wrote" onclick={() => onadd?.(row, theirs)}>✓ keep</Button>
             {/if}
-            {#if lacking.length > 0}
+            {#if lacking.length > 0 && refusal(row) === null}
               <Button size="xs" disabled={busy} title="Add it to the {lacking.length} that lack it" onclick={() => onadd?.(row, lacking)}>+ all</Button>
             {/if}
             <IconButton icon="action-clear" label="Remove {row.key}" disabled={busy} onclick={() => onremove?.(row)} />
@@ -105,10 +107,11 @@
     }}
   >
     <span class="field">
-      <Input label="Add a tag" hideLabel size="form" fill bind:value={text} placeholder="a name, or namespace:value" autocomplete="off" data-autofocus="" data-tag-field="" />
+      <Input label="Add a tag" hideLabel size="form" fill bind:value={text} placeholder="a name, or namespace:value" autocomplete="off" aria-invalid={refused ? "true" : undefined} aria-describedby={refused ? "tag-editor-refused" : undefined} data-autofocus="" data-tag-field="" />
     </span>
-    <Button type="submit" size="form" variant="primary" icon="tag-add" disabled={busy || typed === null} title={typed ? `Add ${tagKey(typed)}${many ? ` to all ${targets.length}` : ""}` : "Type a tag name first"}>Add</Button>
+    <Button type="submit" size="form" variant="primary" icon="tag-add" disabled={busy || typed === null || refused !== null} title={refused ?? (typed ? `Add ${tagKey(typed)}${many ? ` to all ${targets.length}` : ""}` : "Type a tag name first")}>Add</Button>
   </form>
+  {#if refused}<div id="tag-editor-refused" class="refused"><Text variant="warning">{refused}</Text></div>{/if}
 
   {#if offers.length > 0}
     <section aria-label="Suggestions" class="block">
@@ -170,6 +173,10 @@
   .field {
     flex: 1;
     min-width: 0;
+  }
+
+  .refused {
+    margin: calc(-1 * var(--space-8)) 0 var(--space-12);
   }
 
   .offers {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ASSETS } from "../../fixtures/library";
 import type { AssetSummary, AssetTag, TraitDef } from "../asset/model";
-import { parseTag, rowProvenance, suggestions, tagKey, tagRows } from "./tags";
+import { parseTag, refusal, rowProvenance, suggestions, tagKey, tagRows } from "./tags";
 
 const tag = (namespace: string, value: string, source: string, confidence?: number): AssetTag => ({ namespace, value, source, confidence: confidence ?? null });
 const asset = (id: number, tags: AssetTag[]): AssetSummary => ({ ...(ASSETS[0] as AssetSummary), id, tags });
@@ -71,6 +71,14 @@ describe("suggestions", () => {
   it("narrows to the namespace typed", () => {
     expect(suggestions("style:", vocab, [], new Set()).map(tagKey)).toEqual(["style:lowpoly"]);
     expect(suggestions("free:lo", vocab, [], new Set())).toEqual([]);
+  });
+
+  it("offers only what the person may write: an importer's or a measured namespace is not offered", () => {
+    const got = suggestions("", [...vocab, { namespace: "technical", value: "fbx", count: 20 }, { namespace: "unity", value: "Prop", count: 5 }], [], new Set());
+    expect(got.map(tagKey)).not.toContain("technical:fbx");
+    expect(got.map(tagKey)).not.toContain("unity:Prop");
+    expect(refusal({ namespace: "gate", value: "x" })).toMatch(/not a namespace you can write in/);
+    expect(refusal({ namespace: "style", value: "x" })).toBeNull();
   });
 
   it("leaves out what every target already carries, and stops at the limit", () => {

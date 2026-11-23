@@ -21,6 +21,19 @@ export interface TagName {
 /** The namespace a bare name is written in — `tag_assets`' own default. */
 export const FREE = "free";
 
+/**
+ * The namespaces a person may write a tag in — every facet but `technical`, which is measured,
+ * never typed. The engine's list is `HUMAN_NAMESPACES` (`lodestash-core` `catalog/tagbatch.rs`);
+ * no operation answers it yet, so it is repeated here, and the engine still refuses any other.
+ */
+export const PERSON_NAMESPACES = ["subject", "style", "material", "color", "mood", "usage", "audio", "free"] as const;
+
+/** Why `tag` cannot be written by the person, or null when it can. */
+export function refusal(tag: TagName): string | null {
+  if ((PERSON_NAMESPACES as readonly string[]).includes(tag.namespace)) return null;
+  return `"${tag.namespace}" is not a namespace you can write in — use ${PERSON_NAMESPACES.slice(0, -1).join(", ")} or free`;
+}
+
 /** `free:rock`. */
 export const tagKey = (t: TagName): string => `${t.namespace}:${t.value}`;
 
@@ -99,7 +112,8 @@ export function suggestions(text: string, vocabulary: readonly TagCount[], trait
   const all: Suggestion[] = [];
   const offer = (s: Omit<Suggestion, "key">) => {
     const key = tagKey(s);
-    if (seen.has(key)) return;
+    // Only what the person can write is offered: an importer's or a measured namespace is not.
+    if (seen.has(key) || refusal(s) !== null) return;
     seen.add(key);
     all.push({ ...s, key });
   };

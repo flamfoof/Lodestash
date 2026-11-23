@@ -831,6 +831,11 @@ describe("Edit tags…, Add to collection… and Find similar (UI-SPEC §2.4a, �
     expect(offered).toContain("Add style:lowpoly");
     expect(offered).not.toContain("Add free:rock");
 
+    // A namespace the person may not write in is said under the field, and nothing is sent.
+    await submit(editor, "tag-field", "gate:edited");
+    expect(editor.querySelector("#tag-editor-refused")?.textContent).toContain('"gate" is not a namespace you can write in');
+    expect(net.to("/v1/tags/assign")).toHaveLength(0);
+
     // Typed with its namespace: written in that namespace, as the person.
     await submit(editor, "tag-field", "style:lowpoly");
     expect(net.to("/v1/tags/assign").map((s) => s.body)).toEqual([{ asset_ids: [2], namespace: "style", value: "lowpoly" }]);
