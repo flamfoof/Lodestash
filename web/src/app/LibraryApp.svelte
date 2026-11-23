@@ -7,7 +7,7 @@
   import { opMutation } from "../data/mutations";
   import { useResource } from "../data/query.svelte";
   import { stableKey } from "../data/resources";
-  import type { AssetIntent } from "../features/asset/actions";
+  import { intentFor, type AssetIntent } from "../features/asset/actions";
   import { thresholdsOf, type AssetSummary, type PackageRef } from "../features/asset/model";
   import { deviceLabel, engineLabel } from "../features/asset/present";
   import CollectionsApp from "./CollectionsApp.svelte";
@@ -32,6 +32,9 @@
   import { Selection } from "../state/selection.svelte";
   import { ConfirmDialog, EmptyState, Spinner } from "../ui";
   import DeleteFlow from "./DeleteFlow.svelte";
+  import CollectFlow from "./CollectFlow.svelte";
+  import TagEditFlow from "./TagEditFlow.svelte";
+  import SimilarScreen from "../screens/SimilarScreen.svelte";
   import DropFlow from "./DropFlow.svelte";
   import OnboardingFlow from "./OnboardingFlow.svelte";
   import DuplicatesApp from "./DuplicatesApp.svelte";
@@ -105,6 +108,9 @@
   let trayOpen = $state(false);
   /** The assets a Remove is waiting on the person's answer for. */
   let removing = $state<readonly number[] | null>(null);
+  /** Edit tags… and Add to collection… (UI-SPEC §2.4a–b): each its own dialog, whoever asks. */
+  let tagEditor = $state<ReturnType<typeof TagEditFlow>>();
+  let collector = $state<ReturnType<typeof CollectFlow>>();
   /** Delete's one path to the Recycle Bin (ADR-0027): the danger modal, whoever asks. */
   let deletion = $state<ReturnType<typeof DeleteFlow>>();
   /** The project switcher: whether it is open, and the chip it hangs from. */
@@ -146,10 +152,14 @@
   // Favorites and Identify each ask one fixed question — what is starred, what is still
   // Unidentified — whatever the Library is filtered by.
   // The Library asks nothing while AI search waits for Enter or has no model to run on (ADR-0029).
+  /** Find similar (UI-SPEC §2.8): the Library ranked by the asset's embedding neighbours. */
+  let similarTo = $state.raw<AssetSummary | null>(null);
+  const finding = $derived(route === "library" && similarTo !== null);
+  const similar = useResource(cache, () => (finding && similarTo ? reads.similar(similarTo.id) : null));
   const libraryState = $derived(asking === null ? null : { query: asking.query, mode: asking.mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort });
   // The Folders view (the view toggle's third stop): its tree counts by the Library's facets, and
   // its folder narrows the page — at the top no asset is listed, every one being in a library.
-  const inFolders = $derived(route === "library" && view.layout === "folders");
+  const inFolders = $derived(route === "library" && view.layout === "folders" && similarTo === null);
   const folders = useFolders(cache, reads, {
     active: () => inFolders,
     facets: () => (libraryState === null ? null : folderFacets(queryArgs(libraryState))),
@@ -162,7 +172,7 @@
       ? { favorites: true }
       : route === "identify"
         ? { statuses: ["unidentified"] }
-        : libraryState === null
+        : libraryState === null || finding
           ? null
           : !inFolders
             ? queryArgs(libraryState)
@@ -198,6 +208,8 @@
   );
   // Identify's session set: what is still Unidentified, then what was identified since it opened.
   const assets = $derived.by(() => {
+    // Find similar: the engine's neighbours, nearest first, in place of a page.
+    if (finding) return similar.data?.assets ?? [];
     const listed = result?.assets ?? [];
     if (route !== "identify") return listed;
     const here = new Set(listed.map((a) => a.id));
@@ -296,12 +308,14 @@
     pack = null;
     collection = null;
     filters = NO_FILTERS;
+    similarTo = null;
     prefs.setView({ favoritesOnly: false });
   }
 
   function navigate(id: NavId) {
     if (id === "library" && route === "library") clearFilters();
     if (id !== route) {
+      similarTo = null;
       // Another screen lists other assets: what was selected, or being looked at, stays behind.
       selection.clear();
       showQuickLook(null);
@@ -318,7 +332,7 @@
   }
 
   /** Search for `text` by name (a tag chip, a trait's ⌕ find tagged, a Stats asset). */
-  const findByName = (text: string) => (search = searchFor(text));
+  const findByName = (text: string) => ((similarTo = null), (search = searchFor(text)));
 
   const setView = (patch: Partial<LibraryView>) => prefs.setView(patch);
   const setPerPage = (next: number) => prefs.setPerPage(next);
@@ -477,6 +491,18 @@
         return copy(ids.map((id) => assets.find((a) => a.id === id)?.name ?? "").join("\n"), plural(ids.length, "name"));
       case "copy-path":
         return copyPaths(ids);
+      case "edit-tags":
+        return tagEditor?.edit(ids);
+      case "collect":
+        return collector?.collect(ids);
+      case "find-similar":
+        // The Library, ranked by this asset's neighbours (UI-SPEC §2.8); its filters wait behind it.
+        if (!first) return;
+        selection.clear();
+        showQuickLook(null);
+        route = "library";
+        similarTo = first;
+        return;
       default:
         // Every other action is disabled with its reason before it can be asked for (gaps.ts).
         toasts.show(`${intent.action} is not available yet`, { tone: "muted" });
@@ -707,15 +733,17 @@
   onnavigate={navigate}
   onaddsource={() => void addSource()}
   onmode={(m) => (search = switched(search, m))}
-  onquery={(q) => (search = typed(search, q))}
+  onquery={(q) => ((similarTo = null), (search = typed(search, q)))}
   onsubmit={submit}
-  oncategory={(c) => (category = c)}
+  oncategory={(c) => ((similarTo = null), (category = c))}
   onstatus={(s) => {
     // A facet is a Library filter: choosing one on any screen goes there (UI-SPEC §0.2).
+    similarTo = null;
     status = s;
     route = "library";
   }}
   onlibrary={(l) => {
+    similarTo = null;
     library = l;
     route = "library";
   }}
@@ -882,6 +910,40 @@
         navigate("library");
       }}
     />
+  {:else if finding && similarTo}
+    {@const source = similarTo}
+    <SimilarScreen
+      {source}
+      embedded={similar.data?.embedded}
+      why={aiUnavailable(models.data)}
+      {assets}
+      {view}
+      {selection}
+      {project}
+      traits={traitLibrary.data?.traits ?? []}
+      {thresholds}
+      {quickLook}
+      playback={player.current}
+      peaks={wave.data?.peaks ?? null}
+      {meshes}
+      loading={similar.data === undefined && similar.error === null}
+      failure={similar.data === undefined ? (similar.error?.message ?? null) : null}
+      onretry={() => void similar.refetch()}
+      onintent={carryOut}
+      onquicklook={showQuickLook}
+      onseek={seek}
+      onback={() => (similarTo = null)}
+      onsettings={() => navigate("settings")}
+      onidentify={() => {
+        const intent = intentFor("identify", { targets: [source], project });
+        if (intent) void carryOut(intent);
+      }}
+      onpack={(p: PackageRef) => {
+        similarTo = null;
+        pack = p;
+      }}
+      onsearchtag={findByName}
+    />
   {:else}
     <LibraryScreen
       {assets}
@@ -949,6 +1011,8 @@
 
 <ProjectMenu bind:this={projectMenu} {services} bind:open={switcher.open} bind:wizard={connectWizard} anchor={switcher.chip} />
 <DeleteFlow bind:this={deletion} {services} />
+<TagEditFlow bind:this={tagEditor} {services} live={[...assets, ...(tray.data?.assets ?? [])]} />
+<CollectFlow bind:this={collector} {services} live={[...assets, ...(tray.data?.assets ?? [])]} />
 <DropFlow {services} />
 <OnboardingFlow
   {services}

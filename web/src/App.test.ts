@@ -64,8 +64,11 @@ let lost: {
 /** The drop waiting on the window, as `dropped_paths` answers it (UI-SPEC §0.6); null: none. */
 let dropped: { id: number; items: { path: string; verdict: string; library: string | null }[]; more: number } | null = null;
 
+/** Tags, collections and neighbours the tests below change (`tag_assets`, `collection_add`, `similar_assets`). */
+let shelf: { tags: Map<number, { namespace: string; value: string; source: string; confidence?: number | null }[]>; collections: { id: number; name: string }[]; members: Map<number, Set<number>>; similar: { assets: number[]; embedded: boolean } } = { tags: new Map(), collections: [{ id: 1, name: "Dungeon tileset picks" }], members: new Map(), similar: { assets: [], embedded: false } };
 const row = (a: (typeof ASSETS)[number]) => ({
   ...a,
+  tags: shelf.tags.get(a.id) ?? a.tags,
   status: server.identified.has(a.id) ? "identified" : a.status,
   favorite: server.favorites.has(a.id),
   staged: server.staged.has(a.id),
@@ -168,7 +171,35 @@ function respond(req: Sent): Reply | undefined {
     for (const id of (req.body as { asset_ids: number[] }).asset_ids) server.staged.delete(id);
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
   }
-  if (path === "/v1/collections") return { json: { collections: [{ id: 1, name: "Dungeon tileset picks", is_staging: false, asset_count: 0, preview: [] }] }, gen };
+  if (path === "/v1/collections" && req.method === "POST") {
+    const name = (req.body as { name: string }).name.trim();
+    if (shelf.collections.some((c) => c.name.toLowerCase() === name.toLowerCase())) return { status: 409, json: { error: { code: "conflict", message: `A collection named "${name}" already exists.` } } };
+    const id = shelf.collections.length + 1;
+    shelf.collections = [...shelf.collections, { id, name }];
+    return { json: { op_id: 40 + id, changed: 1, gen: ++server.gen, id, name } };
+  }
+  if (path === "/v1/collections") return { json: { collections: shelf.collections.map((c) => ({ ...c, is_staging: false, asset_count: shelf.members.get(c.id)?.size ?? 0, preview: [] })) }, gen };
+  const member = /^\/v1\/collections\/(\d+)\/(add|remove)$/.exec(path);
+  if (member) {
+    const set = shelf.members.get(Number(member[1])) ?? new Set<number>();
+    const ids = (req.body as { asset_ids: number[] }).asset_ids;
+    const changed = ids.filter((id) => (member[2] === "add" ? !set.has(id) : set.has(id))).length;
+    for (const id of ids) (member[2] === "add" ? set.add(id) : set.delete(id));
+    shelf.members.set(Number(member[1]), set);
+    return { json: { op_id: null, changed, gen: ++server.gen } };
+  }
+  if (path === "/v1/tags") return { json: { tags: [{ namespace: "free", value: "rock", count: 4 }, { namespace: "style", value: "lowpoly", count: 3 }] }, gen };
+  if (path === "/v1/tags/assign" || path === "/v1/tags/unassign") {
+    const body = req.body as { asset_ids: number[]; namespace: string; value: string };
+    for (const id of body.asset_ids) {
+      const now = shelf.tags.get(id) ?? ASSETS.find((a) => a.id === id)!.tags;
+      const others = now.filter((t) => !(t.namespace === body.namespace && t.value === body.value && (path.endsWith("unassign") || t.source === "manual")));
+      shelf.tags.set(id, path.endsWith("unassign") ? others : [...others, { namespace: body.namespace, value: body.value, source: "manual", confidence: null }]);
+    }
+    return { json: { op_id: 31, changed: body.asset_ids.length, gen: ++server.gen } };
+  }
+  const near = /^\/v1\/library\/similar\/(\d+)$/.exec(path);
+  if (near) return { json: { assets: shelf.similar.assets.flatMap((id) => page([id])), embedded: shelf.similar.embedded }, gen };
   if (path === "/v1/library/assets" && req.url.includes("trash=true")) {
     const assets = ASSETS.filter((a) => server.trashed.has(a.id)).map(row);
     return { json: { assets, total: assets.length, next_cursor: null }, gen };
@@ -208,7 +239,7 @@ function respond(req: Sent): Reply | undefined {
     return { json: { assets, total: assets.length, next_cursor: null }, gen };
   }
   const detail = /^\/v1\/assets\/(\d+)\/detail$/.exec(path);
-  if (detail) return { json: { ...row(ASSETS.find((a) => a.id === Number(detail[1]))!), abs_path: pathOf(Number(detail[1])) }, gen };
+  if (detail) return { json: { ...row(ASSETS.find((a) => a.id === Number(detail[1]))!), abs_path: pathOf(Number(detail[1])), collection_ids: [...shelf.members].filter(([, m]) => m.has(Number(detail[1]))).map(([c]) => c) }, gen };
   if (path === "/v1/assets/trash" || path === "/v1/assets/restore") {
     const ids = (req.body as { asset_ids: number[] }).asset_ids;
     for (const id of ids) (path.endsWith("trash") ? server.trashed.add(id) : server.trashed.delete(id));
@@ -352,6 +383,7 @@ function respond(req: Sent): Reply | undefined {
 
 beforeEach(() => {
   ENTRY_PAGE_CUT = 500;
+  shelf = { tags: new Map(), collections: [{ id: 1, name: "Dungeon tileset picks" }], members: new Map(), similar: { assets: [], embedded: false } };
   installed = [];
   dropped = null;
   firstRun = { on: false, sources: [], settings: {}, candidates: [] };
@@ -779,6 +811,144 @@ describe("the app", () => {
     flushSync();
     expect(document.querySelector('[data-screen="library"]')).toBeNull();
     expect(document.querySelector("[data-engine]")?.textContent).toContain("The library file cannot be read. (catalog_unreadable)");
+  });
+});
+
+describe("Edit tags…, Add to collection… and Find similar (UI-SPEC §2.4a, §2.4b, §2.8)", () => {
+  async function menu(name: string, item: string) {
+    cards().find((c) => c.textContent?.includes(name))!.querySelector<HTMLElement>(".open")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    flushSync();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes(item))!.click();
+    flushSync();
+    await settle();
+    flushSync();
+  }
+  const dialog = (mark: string) => document.querySelector<HTMLElement>(`[data-${mark}]`);
+  const button = (root: HTMLElement, text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text)!;
+  const press = async (b: HTMLElement) => {
+    b.click();
+    flushSync();
+    await settle();
+    flushSync();
+  };
+  const submit = async (root: HTMLElement, field: string, text: string) => {
+    const input = root.querySelector<HTMLInputElement>(`[data-${field}]`)!;
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    flushSync();
+    root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    flushSync();
+    await settle();
+    flushSync();
+  };
+
+  it("Edit tags… shows each tag as stored and by who wrote it; add, keep and remove are the person's writes, each undoable", async () => {
+    await ready();
+    await menu("Rock_Mossy_03", "Edit tags…");
+    const editor = dialog("tag-editor")!;
+    const rows = () => [...editor.querySelectorAll<HTMLElement>("[data-tag]")].map((r) => r.dataset.tag);
+    expect(rows()).toEqual(["free:environment", "free:moss", "free:rock"]);
+    expect(editor.querySelector('[data-tag="free:rock"]')!.textContent).toContain("AI 96%");
+    expect(editor.querySelector('[data-tag="free:environment"]')!.textContent).toContain("yours");
+    // The vocabulary is offered, without what the asset already carries.
+    const offered = [...editor.querySelectorAll<HTMLButtonElement>('section[aria-label="Suggestions"] button')].map((b) => b.getAttribute("aria-label"));
+    expect(offered).toContain("Add style:lowpoly");
+    expect(offered).not.toContain("Add free:rock");
+
+    // A namespace the person may not write in is said under the field, and nothing is sent.
+    await submit(editor, "tag-field", "gate:edited");
+    expect(editor.querySelector("#tag-editor-refused")?.textContent).toContain('"gate" is not a namespace you can write in');
+    expect(net.to("/v1/tags/assign")).toHaveLength(0);
+
+    // Typed with its namespace: written in that namespace, as the person.
+    await submit(editor, "tag-field", "style:lowpoly");
+    expect(net.to("/v1/tags/assign").map((s) => s.body)).toEqual([{ asset_ids: [2], namespace: "style", value: "lowpoly" }]);
+    expect(rows()).toContain("style:lowpoly");
+    expect(toasts()).toContain('Added "style:lowpoly" to Rock_Mossy_03');
+
+    // ✓ keep writes a model's tag again as the person's; ✕ takes it off from every source.
+    await press(button(editor.querySelector('[data-tag="free:moss"]')!, "✓ keep"));
+    expect(net.to("/v1/tags/assign").at(-1)?.body).toEqual({ asset_ids: [2], namespace: "free", value: "moss" });
+    expect(editor.querySelector('[data-tag="free:moss"]')!.textContent).toContain("yours");
+    await press(button(editor.querySelector('[data-tag="free:rock"]')!, "Remove free:rock"));
+    expect(net.to("/v1/tags/unassign").map((s) => s.body)).toEqual([{ asset_ids: [2], namespace: "free", value: "rock" }]);
+    expect(rows()).not.toContain("free:rock");
+    const undo = [...document.querySelectorAll<HTMLElement>("[data-toasts] [role='status']")].find((t) => t.textContent?.includes('Removed "free:rock"'))!;
+    await press(button(undo, "Undo"));
+    expect(net.to("/v1/undo").map((s) => s.body)).toEqual([{ op_id: 31 }]);
+  });
+
+  it("Edit tags… on a pick set says how many carry each tag, and + all adds it to the rest", async () => {
+    await ready();
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03"]) cards().find((c) => c.textContent?.includes(name))!.querySelector<HTMLElement>(".open")!.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+    flushSync();
+    await menu("Rock_Mossy_03", "Edit tags…");
+    const editor = dialog("tag-editor")!;
+    expect(editor.textContent).toContain("Edit tags — 2 assets");
+    const env = editor.querySelector<HTMLElement>('[data-tag="free:environment"]')!;
+    expect(env.textContent).toContain("on 1 of 2");
+    await press(button(env, "+ all"));
+    expect(net.to("/v1/tags/assign").map((s) => s.body)).toEqual([{ asset_ids: [1], namespace: "free", value: "environment" }]);
+    expect(editor.querySelector('[data-tag="free:environment"]')!.textContent).toContain("on 2 of 2");
+  });
+
+  it("Add to collection… toggles the asset's membership, and makes a new collection with it in — a taken name is said under the field", async () => {
+    await ready();
+    await menu("Sword_Iron_02", "Add to collection…");
+    const picker = dialog("collection-picker")!;
+    await press(button(picker, "Add to Dungeon tileset picks"));
+    expect(net.to("/v1/collections/1/add").map((s) => s.body)).toEqual([{ asset_ids: [3] }]);
+    await press(button(picker, "Remove from Dungeon tileset picks"));
+    expect(net.to("/v1/collections/1/remove")).toHaveLength(1);
+    expect(button(picker, "Add to Dungeon tileset picks")).toBeTruthy();
+
+    await submit(picker, "collection-field", "dungeon TILESET picks");
+    expect(picker.querySelector("#collection-picker-error")?.textContent).toContain("already exists");
+    expect(toasts().some((t) => t?.includes("already exists"))).toBe(false);
+
+    await submit(picker, "collection-field", "Blades");
+    expect(net.to("/v1/collections/2/add").map((s) => s.body)).toEqual([{ asset_ids: [3] }]);
+    expect(button(picker, "Remove from Blades")).toBeTruthy();
+    expect(picker.querySelector("#collection-picker-error")).toBeNull();
+    expect(toasts()).toContain('⟡ Created "Blades" and added Sword_Iron_02');
+  });
+
+  it("Find similar opens the Library ranked by the engine's neighbours, and ← Library goes back to the page as it was", async () => {
+    shelf.similar = { assets: [3, 1], embedded: true };
+    await ready();
+    await menu("Rock_Mossy_03", "Find similar");
+    expect(net.to("/v1/library/similar/2").map((s) => s.url)).toEqual(["/v1/library/similar/2?limit=50"]);
+    expect(document.querySelector('[data-screen="similar"]')).not.toBeNull();
+    expect(document.querySelector("[data-similar-head]")?.textContent).toContain("Similar to Rock_Mossy_03");
+    expect(names()).toEqual(["Sword_Iron_02", "Beaver_LowPoly"]);
+    await press(button(document.querySelector<HTMLElement>("[data-similar-head]")!, "← Library"));
+    expect(names()).toEqual(["Beaver_LowPoly", "Rock_Mossy_03", "Sword_Iron_02"]);
+  });
+
+  it("Find similar says why it has nothing: no model to encode the asset, the asset not encoded yet, or nothing close", async () => {
+    await ready();
+    await menu("Rock_Mossy_03", "Find similar");
+    await settle();
+    flushSync();
+    const why = () => document.querySelector<HTMLElement>("[data-similar]");
+    expect(why()?.dataset.similar).toBe("no-model");
+    expect(why()?.textContent).toContain("Find similar needs a model");
+    expect(why()?.textContent).toContain("No search model is installed");
+
+    installed = ["siglip", "ort"];
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 0, config_gen: 9, origins: ["engine"] });
+    await settle();
+    flushSync();
+    expect(why()?.dataset.similar).toBe("not-embedded");
+    await press(button(why()!, "✦ Identify it"));
+    expect(net.to("/v1/identify").map((s) => s.body)).toEqual([{ asset_ids: [2] }]);
+
+    shelf.similar = { assets: [], embedded: true };
+    feed().emit("changed", { catalog_gen: ++server.gen, jobs_gen: 0, config_gen: 9, origins: ["engine"] });
+    await settle();
+    flushSync();
+    expect(why()?.dataset.similar).toBe("none");
+    expect(why()?.textContent).toContain("Nothing close in your hoard");
   });
 });
 

@@ -49,6 +49,7 @@ macro_rules! json_answers {
 
 json_answers!(
     AssetPage,
+    SimilarAssets,
     LibraryFolders,
     LibraryCounts,
     AssetDetail,
@@ -371,6 +372,9 @@ operations! {
         "The status, library and type facets and the nav badges.";
     asset_detail: GET "/v1/assets/{id}/detail" (AssetArgs) -> AssetDetail, Ui, Read,
         "Everything the inspector shows for one asset: links, collections, licence, library.";
+    similar_assets: GET "/v1/library/similar/{id}" (SimilarAssetsArgs) -> SimilarAssets, Ui, Read,
+        "Find similar: the live assets nearest one asset in its own embedding space, nearest \
+         first, as the grid draws them — and whether the asset has an embedding at all.";
     staging_tray: GET "/v1/stage/tray" (NoInput) -> StagingTray, Ui, Read,
         "The active project's staging tray in staged order, and what importing it would copy.";
     asset_waveform: GET "/v1/assets/{id}/waveform" (WaveformArgs) -> Waveform, Ui, Read,

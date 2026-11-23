@@ -27,14 +27,20 @@ describe("what the app cannot carry out yet (app/gaps.ts)", () => {
   });
 
   it("a blocked action is unavailable, with its reason, wherever actions.ts is asked", () => {
+    blockActions({ collect: () => "Not built in this test" });
+    const why = whyNot("collect", ctx([beaver]));
+    expect(why).toBe("Not built in this test");
+    expect(intentFor("collect", ctx([beaver]))).toBeNull();
+    const entry = menuFor(ctx([beaver])).find((e) => "id" in e && e.id === "collect") as { disabled?: boolean; hint?: string };
+    expect([entry.disabled, entry.hint]).toEqual([true, why]);
+  });
+
+  it("nothing is blocked in the app any more: the collection picker, the tag editor and Find similar are built", () => {
+    expect(ACTION_GAPS).toEqual({});
     blockActions(ACTION_GAPS);
-    for (const id of ["collect", "edit-tags", "find-similar"] as const) {
-      const why = whyNot(id, ctx([beaver]));
-      expect(why, id).toBeTruthy();
-      expect(intentFor(id, ctx([beaver])), id).toBeNull();
-      const entry = menuFor(ctx([beaver])).find((e) => "id" in e && e.id === id) as { disabled?: boolean; hint?: string };
-      expect([entry.disabled, entry.hint], id).toEqual([true, why]);
-    }
+    expect(intentFor("collect", ctx([beaver, rock]))).toMatchObject({ action: "collect", ids: [beaver.id, rock.id] });
+    expect(intentFor("edit-tags", ctx([beaver]))).toMatchObject({ action: "edit-tags", ids: [beaver.id] });
+    expect(intentFor("find-similar", ctx([beaver]))).toMatchObject({ action: "find-similar", ids: [beaver.id] });
     // Import is offered: its answer is typed (ImportAnswer), so the window can say what it did.
     expect(whyNot("import", ctx([beaver]))).toBeUndefined();
   });

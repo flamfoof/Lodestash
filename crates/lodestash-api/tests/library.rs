@@ -878,3 +878,69 @@ async fn bones_and_color_space_are_in_an_assets_stats() {
         .expect("in the page");
     assert_eq!(row["stats"]["bones"], 24, "{row}");
 }
+
+/// Find similar (`similar_assets`): the nearest first in the asset's own space, the asset itself
+/// and removed assets never among them, bounded by `limit`; an asset with no embedding says so
+/// (`embedded: false`) rather than answering "nothing close"; an unknown id is `404`. The vectors
+/// are written straight into the catalog — no model is loaded.
+#[tokio::test]
+async fn similar_assets_ranks_the_neighbours_and_says_when_it_cannot() {
+    let l = Lib::new().await;
+    let [acorn, bark, cedar, elm, fern] =
+        ["acorn.png", "bark.png", "cedar.png", "elm.png", "fern.png"].map(|n| l.id(n));
+    {
+        let mut cat = lodestash_core::catalog::Catalog::open(&l.f.cfg.catalog).unwrap();
+        for (id, v) in [
+            (acorn, [1.0, 0.0, 0.0]),
+            (bark, [0.0, 1.0, 0.0]),
+            (cedar, [0.9, 0.1, 0.0]),
+            (elm, [0.7, 0.3, 0.0]),
+            (fern, [0.95, 0.05, 0.0]),
+        ] {
+            cat.upsert_embedding(id, "m", "image", None, None, &v)
+                .unwrap();
+        }
+    }
+    let ids = |b: &Value| -> Vec<i64> {
+        b["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["id"].as_i64().unwrap())
+            .collect()
+    };
+
+    let (s, b) = l.get(&format!("/v1/library/similar/{acorn}")).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["embedded"], true);
+    assert_eq!(
+        ids(&b),
+        [fern, cedar, elm, bark],
+        "nearest first, itself left out"
+    );
+    assert_eq!(
+        b["assets"][0]["name"], "fern.png",
+        "the grid's summary: {b}"
+    );
+
+    let (_, b) = l.get(&format!("/v1/library/similar/{acorn}?limit=2")).await;
+    assert_eq!(ids(&b), [fern, cedar], "bounded by limit");
+
+    let (s, _) = l
+        .post("/v1/assets/trash", json!({ "asset_ids": [fern] }))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, b) = l.get(&format!("/v1/library/similar/{acorn}?limit=2")).await;
+    assert_eq!(ids(&b), [cedar, elm], "a removed asset spends no slot");
+
+    let drum = l.id("drum.wav");
+    let (s, b) = l.get(&format!("/v1/library/similar/{drum}")).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!((b["embedded"].clone(), ids(&b)), (json!(false), vec![]));
+
+    let (s, b) = l.get("/v1/library/similar/999999").await;
+    assert_eq!(
+        (s, b["error"]["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("not_found"))
+    );
+}

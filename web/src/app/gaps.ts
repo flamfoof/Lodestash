@@ -14,12 +14,10 @@
 import { OPERATIONS } from "../api/generated";
 import type { AssetActionId, Blocker } from "../features/asset/actions";
 
-export const ACTION_GAPS: Partial<Record<AssetActionId, Blocker>> = {
-  // The operations exist (`collection_add`, `tag_assets`, `find_similar`); their own surfaces do not.
-  collect: () => "The collection picker is not rebuilt yet (v2 plan P7) — use the inspector's COLLECTIONS chips",
-  "edit-tags": () => "The tag editor is not rebuilt yet (v2 plan P7) — use the bulk bar, or the inspector's quick-add chips",
-  "find-similar": () => "The similar-assets panel is not rebuilt yet (v2 plan P7)",
-};
+// Empty since 2026-11-23: the collection picker, the tag editor and Find similar were the last
+// (plan 2026-11-23-v2-tags-collections-similar). An action drawn ahead of what carries it out is
+// listed here, with its reason, until it is built.
+export const ACTION_GAPS: Partial<Record<AssetActionId, Blocker>> = {};
 
 /**
  * Whether the engine in this tree has an operation — read from the generated catalog, so a

@@ -1305,15 +1305,70 @@ export async function runApp({ ROOT, WEB }) {
     return "favourited and unfavourited from outside the page; the card followed both";
   });
 
-  await behaviour("an action the app cannot carry out yet is disabled, with its reason", async () => {
-    await card("Beaver_LowPoly").locator(".open").click({ button: "right" });
-    const item = page.getByRole("menuitem", { name: /Find similar/ });
-    await item.waitFor({ timeout: 4000 });
-    if ((await item.getAttribute("aria-disabled")) !== "true" && !(await item.isDisabled())) throw new Error("Find similar is offered though its panel is not rebuilt");
-    const why = await item.getAttribute("title");
-    if (!why || !/not rebuilt/.test(why)) throw new Error(`Find similar is disabled without its reason (title: ${why})`);
+  // ---- Edit tags…, Add to collection…, Find similar (plan 2026-11-23-v2-tags-collections-similar) ----
+
+  const fromMenu = async (name, item) => {
+    await card(name).locator(".open").click({ button: "right" });
+    await page.getByRole("menuitem", { name: item }).click();
+  };
+  const tagsOf = async (name) => {
+    const id = Number(await card(name).getAttribute("data-id"));
+    return (await api("GET", `/v1/assets/${id}/detail`)).tags.map((t) => `${t.namespace}:${t.value}:${t.source}`);
+  };
+
+  await behaviour("edit tags: a tag typed with its namespace is written as the person's, read back from the engine, and ✕ takes it off", async () => {
+    await fromMenu("Cart_Wooden", "Edit tags…");
+    const editor = page.locator("[data-tag-editor]");
+    await editor.locator("[data-tag-field]").fill("style:gate-edited");
+    await afterFeed(() => editor.locator("[data-tag-field]").press("Enter"));
+    await editor.locator('[data-tag="style:gate-edited"]').waitFor({ timeout: 4000 });
+    if (!(await tagsOf("Cart_Wooden")).includes("style:gate-edited:manual")) throw new Error(`the engine does not hold style:gate-edited as the person's: ${await tagsOf("Cart_Wooden")}`);
+    await afterFeed(() => editor.getByRole("button", { name: "Remove style:gate-edited" }).click());
+    await editor.locator('[data-tag="style:gate-edited"]').waitFor({ state: "detached", timeout: 4000 });
+    if ((await tagsOf("Cart_Wooden")).some((t) => t.startsWith("style:gate-edited"))) throw new Error("the engine still holds style:gate-edited after ✕");
     await page.keyboard.press("Escape");
-    return "Find similar: disabled, says why";
+    return "style:gate-edited written as manual, read back, removed";
+  });
+
+  await behaviour("add to collection: a new collection is made with the asset in it, and a taken name is refused under the field", async () => {
+    await fromMenu("Cart_Wooden", "Add to collection…");
+    const picker = page.locator("[data-collection-picker]");
+    await picker.locator("[data-collection-field]").fill("Gate shelf");
+    await afterFeed(() => picker.locator("[data-collection-field]").press("Enter"));
+    await picker.getByRole("button", { name: "Remove from Gate shelf" }).waitFor({ timeout: 4000 });
+    const made = (await api("GET", "/v1/collections")).collections.find((c) => c.name === "Gate shelf");
+    if (made?.asset_count !== 1) throw new Error(`Gate shelf holds ${made?.asset_count} assets, not 1`);
+    expected.push("/v1/collections"); // the 409 below is the engine's refusal, said where it was typed
+    await picker.locator("[data-collection-field]").fill("forest AMBIENCE");
+    await picker.locator("[data-collection-field]").press("Enter");
+    await picker.locator("#collection-picker-error").waitFor({ timeout: 4000 });
+    if ((await page.locator("[data-toasts] .msg").allTextContents()).some((t) => /already/.test(t))) throw new Error("the refusal was also a toast");
+    await page.keyboard.press("Escape");
+    return "Gate shelf made with Cart_Wooden in it; a taken name refused in place";
+  });
+
+  await behaviour("find similar: the Library ranked by the asset's neighbours in the engine's order (similar_assets), and ← Library goes back", async () => {
+    const before = (await names()).length;
+    const id = Number(await card("Rock_Mossy_03").getAttribute("data-id"));
+    const answer = await api("GET", `/v1/library/similar/${id}`);
+    await fromMenu("Rock_Mossy_03", "Find similar");
+    await page.locator('[data-screen="similar"] [data-similar-head]').waitFor({ timeout: 4000 });
+    if (!(await page.locator("[data-similar-head]").textContent()).includes("Similar to Rock_Mossy_03")) throw new Error("the head does not name the asset");
+    let said;
+    if (answer.assets.length > 0) {
+      // The fixture's assets carry stand-in vectors: the cards are the engine's ranking, in order.
+      const want = answer.assets.map((a) => a.name);
+      await until("the cards are the engine's neighbours, nearest first", (w) => JSON.stringify([...document.querySelectorAll('[data-screen="similar"] [role="gridcell"] .open')].map((e) => e.textContent)) === JSON.stringify(w), want);
+      if (want.includes("Rock_Mossy_03")) throw new Error("the asset is among its own neighbours");
+      said = `${want.length} neighbours in the engine's order, nearest ${want[0]}`;
+    } else {
+      const state = answer.embedded ? "none" : "no-model";
+      await page.locator(`[data-similar="${state}"]`).waitFor({ timeout: 4000 });
+      said = `nothing listed, said as ${state}`;
+    }
+    await page.locator("[data-similar-head]").getByRole("button", { name: "← Library" }).click();
+    await until("the Library is back", (n) => document.querySelectorAll('[role="gridcell"]').length === n, before);
+    return `${said}; back to the page`;
   });
   // ---- the frame (plan P7 Screens A, item 0) ----
 

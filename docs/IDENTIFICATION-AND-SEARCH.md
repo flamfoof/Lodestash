@@ -208,6 +208,14 @@ Two stages, so the embedding does the semantic lift while constraints stay cheap
    the agent planes answer `ai_unavailable` (ENGINE-API §2); so the app does not ask for an AI
    search it cannot get, and says why instead.
 
+   **More like this** — the app's *Find similar* (UI-SPEC §2 item 8; `similar_assets`) and the
+   agents' `find_similar` — is this path with an asset in place of a sentence: the asset's own
+   stored embedding is the query, scored by cosine against the same resident snapshot in that
+   asset's space, over the assets eligible now. Nothing is encoded at query time, so it needs no
+   loaded model; it needs only that the asset *was* encoded. An asset with no embedding has no
+   neighbours to give, and the app says which of the two reasons holds — no model installed to
+   encode it, or not encoded yet — rather than "nothing close".
+
 > Why this is fast at 100k+: the parser converts "under 5k tris" into a cheap indexed filter instead of
 > hoping the vector encodes it; pre-filtering means the ANN only scores a small candidate set
 > (sqlite-vec partition keys + metadata filter in one query, DATA-MODEL §2). The query parse itself is

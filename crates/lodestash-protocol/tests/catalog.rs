@@ -164,6 +164,7 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "set_favorite",
             "set_package_keep_cached",
             "set_package_pinned",
+            "similar_assets",
             "stage_failures",
             "set_source_watch",
             "stage_assets",

@@ -135,7 +135,14 @@ export const ACTIONS: Record<AssetActionId, ActionDef> = {
   },
   export: { label: () => "Export to folder…", icon: "download", unavailable: (ctx) => reachable(ctx, "there is nothing to copy") },
   collect: { label: () => "Add to collection…", icon: "nav-collections" },
-  "edit-tags": { label: () => "Edit tags…", icon: "tag-add" },
+  // Opens the tag editor on the identified targets (UI-SPEC §2.4a); Unidentified ones are left out,
+  // as the bulk bar leaves them out.
+  "edit-tags": {
+    label: () => "Edit tags…",
+    icon: "tag-add",
+    unavailable: (ctx) => (ctx.targets.some(identified) ? undefined : "Unidentified assets are skipped — identify them first"),
+    applies: identified,
+  },
   // The bulk bar's two: a named tag onto, or off, every identified asset in the set.
   "tag-add": { label: () => "Add tag", icon: "tag-add", unavailable: taggable, applies: identified },
   "tag-remove": { label: () => "Remove tag", unavailable: taggable, applies: identified },

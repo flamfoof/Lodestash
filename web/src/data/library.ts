@@ -159,6 +159,11 @@ export function libraryResources(client: Client) {
     /** One page of one level of the Folders view's tree (`features/library/folders.ts` `levelArgs`). */
     folders: (args: LibraryFoldersArgs) => opResource(client, "library_folders", args, ["catalog", "config"]),
     detail: (id: number): ResourceSpec<AssetDetail> => through(opResource(client, "asset_detail", { id }, ["catalog"]), asDetail),
+    /** Find similar: the asset's embedding neighbours, nearest first, and whether it has an embedding. */
+    similar: (id: number): ResourceSpec<{ assets: AssetSummary[]; embedded: boolean }> =>
+      through(opResource(client, "similar_assets", { id, limit: 50 }, ["catalog"]), (s) => ({ assets: s.assets.map(asSummary), embedded: s.embedded })),
+    /** The tags in use, by namespace and value, most used first — what the tag editor offers. */
+    vocabulary: () => opResource(client, "list_tags", { limit: 500 }, ["catalog"]),
     tray: (): ResourceSpec<Tray> =>
       through(opResource(client, "staging_tray", {}, ["catalog"]), (t) => ({ assets: t.assets.map(asSummary), closure: t.closure, project: t.project ?? null })),
     traits: () => opResource(client, "list_traits", {}, ["catalog"]),
@@ -181,6 +186,8 @@ export function libraryMutations(client: Client) {
     untag: opMutation(client, "untag_assets", catalog),
     collect: opMutation(client, "collection_add", catalog),
     uncollect: opMutation(client, "collection_remove", catalog),
+    /** A named collection; answers its id. Undoable. */
+    createCollection: opMutation(client, "create_collection", catalog),
     /** Add the assets named to the active tray, in one write. */
     stage: opMutation(client, "stage_assets", catalog),
     /** Take the assets named out of the active tray; an empty list is refused (ADR-0024). */
