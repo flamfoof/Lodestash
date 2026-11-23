@@ -135,7 +135,19 @@ confirm its claim against the code (CLAUDE.md rule 9).
 | The top bar's Tags / AI toggle: the prototype and the app have it, UI-SPEC §0.1 and ADR-0007 say it was removed | rewrite plan, "Owner decisions" |
 | An Identify tier setting and GPU model sets | P7 API gaps plan |
 | When `rewrite/v2` merges to `main` | — |
-| Whether a Library page may answer an approximate total past some size (what a stored name key would need to make a page cost its size) | read-model plan, *As built, steps 5–8* |
-| MCP over HTTP: ever beyond loopback; browser origins; when to claim MCP 2026-07-28 | MCP HTTP plan, *Open questions* |
+| MCP over HTTP: browser origins; when to claim MCP 2026-07-28 | MCP HTTP plan, *Open questions* |
 | The MCP token kept until regenerated (built) or one per start; a credential store on Linux/macOS; restarting a server that died | MCP settings plan, *Open questions* |
 | Whether a switched-off agent tool should also leave `tools/list` (built: listed, refused at the call) | MCP allowed-actions plan, *Open questions* |
+
+**Decided by the owner (2026-11-23):**
+
+- **Approximate totals are fine.** A Library page past some size may answer an approximate total
+  ("1–100 of 100,000+"), so read-model step 8 (a stored name key) can make a page cost its own
+  size ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md)).
+- **MCP over HTTP stays on this machine (loopback only) for now.** Listening on a LAN — for a home
+  lab or a local server — may become an option later; it would need TLS and stronger auth and is
+  a future decision, not a flag.
+- **An animation-only clip stays open** (it still cannot count as Identified). Direction for later:
+  play the clip on an existing low-poly proxy model in the preview frame, so the clip can be
+  seen and identified like a model.
+
