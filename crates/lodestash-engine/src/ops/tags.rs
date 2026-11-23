@@ -146,24 +146,39 @@ pub(crate) fn vocabulary_guard(
 }
 
 impl Engine {
-    /// `add_tag` — one `(namespace, value)` on one asset, through the writer.
+    /// `add_tag` — one `(namespace, value)` on one asset, through the writer, at once.
+    ///
+    /// Held to the vocabulary policy as `write_tags` is (ENGINE-API §8.5, ADR-0033), or it would
+    /// be the way around it: under `open` it writes as it always has; under `controlled` and
+    /// `extend_with_approval` the term must be a trait that applies to the asset — checked here,
+    /// so the refusal is `vocabulary_term_unknown`, and again inside the write's transaction.
     pub(crate) fn legacy_add_tag(
         &self,
         caller: &Caller,
         input: AddTagArgs,
     ) -> Result<Value, ApiError> {
-        let r = self.write_as(
-            caller,
-            Op::TagBatch {
-                batch: legacy_agent_batch(
-                    input.asset_id,
-                    input.namespace,
-                    input.value,
-                    TagMode::Append,
-                ),
-            },
-            ("write_failed", "The tag write failed."),
-        )?;
+        let policy = self.config_store().read(|c| c.vocabulary_policy());
+        let batch = legacy_agent_batch(
+            input.asset_id,
+            input.namespace,
+            input.value,
+            TagMode::Append,
+        );
+        let op = if policy == VocabularyPolicy::Open {
+            Op::TagBatch { batch }
+        } else {
+            let guard = vocabulary_guard(None, false, policy)?;
+            let tag = &batch.items[0].tags[0];
+            self.with_reader(|cat| {
+                cat.validate_vocabulary_assignments(
+                    &guard,
+                    &[(input.asset_id, tag.namespace.as_str(), tag.value.as_str())],
+                )
+                .map_err(core_err)
+            })?;
+            Op::GuardedTagBatch { batch, guard }
+        };
+        let r = self.write_as(caller, op, ("write_failed", "The tag write failed."))?;
         Ok(json!({ "changed": r.changed }))
     }
 

@@ -90,7 +90,8 @@ against the `claude-api` skill before implementing.
   `api_version` is not `v1` is refused. When the file is missing, stale, or its port refuses, the
   server launches the app with `--background` — `LODESTASH_APP`, else `lodestash-desktop` beside
   the MCP binary, else the handshake's `exe` (only as an absolute local path to a file named
-  `lodestash-desktop`) — and each call waits up to 20 s for a handshake that answers. **One app is
+  `lodestash-desktop`), with a cleared environment refilled from a short allow-list (v2 spec §7) —
+  and each call waits up to 20 s for a handshake that answers. **One app is
   launched at a time**: while the one this server started is still coming up, later calls wait for
   it and answer `app_starting` (ask again) instead of starting another; otherwise the tool answers
   `app_unavailable`. Both are `isError` results, not protocol errors, and their `detail` names the
@@ -144,8 +145,9 @@ against the `claude-api` skill before implementing.
   with the host — `codex mcp add …` / `claude mcp add …` and a generic stdio config are in
   [`crates/lodestash-mcp/README.md`](../crates/lodestash-mcp/README.md); see also
   [USER-GUIDE](USER-GUIDE.md#using-an-llm-through-mcp). Do not configure Vite's port as an MCP
-  endpoint. **Until v2 plan P5** the desktop does not implement `--background`: a launch opens the
-  normal window, which serves `/v1` as usual.
+  endpoint. The app the server launches runs `--background`; on the person's own profile,
+  opening Lodestash normally while it runs opens its window (ADR-0034), so a request waiting for
+  approval can be approved.
 
 > **Implementation status (v2 plan P4, 2026-11-16).** The 27 tools are the catalog's `Agent`
 > operations, listed over stdio by the built binary and compared with the catalog in
@@ -174,7 +176,7 @@ against the `claude-api` skill before implementing.
 | `review_tags` | `request_id`, `vocabulary_revision`, `assets[]` (revision, decisions: namespace/value/source/action/reason) | job `awaiting_approval` → receipt; accept keeps, reject removes that one AI association (§8.5) |
 | `propose_vocabulary_changes` | `request_id`, `expected_revision`, `changes[]` (trait / category) | job `awaiting_approval` → receipt with the real ids (§8.5) |
 | `list_tags` | `prefix?` | tags with counts |
-| `add_tag` / `retag` | `id`, `tags[]` | updated asset *(mutating — confirm)*; written as `ai:legacy-agent` |
+| `add_tag` / `retag` | `id`, `tags[]` | updated asset *(mutating — confirm)*; written as `ai:legacy-agent`; held to the vocabulary policy like `write_tags` ([ENGINE-API §8.5](ENGINE-API.md#85-vocabulary-guided-identification-and-review)) |
 | `write_tags` | `request_id`, `assets[]` (revision, producer, mode, tags, description) | job `awaiting_approval` → receipt; same contract as `POST /v1/tags/batch` ([ENGINE-API §8.3](ENGINE-API.md#83-attributed-result-writes)) |
 | `list_collections` | — | collections (id, name, count) |
 | `apply_mapping` | `taxonomy_id` | what the run did: assets assigned, pinned assignments kept, assets unmatched, rules run / skipped ([ENGINE-API §2](ENGINE-API.md)) |

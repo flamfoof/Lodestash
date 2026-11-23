@@ -333,3 +333,98 @@ fn the_mcp_server_launches_the_real_app_in_the_background() {
     let _ = mcp.kill();
     let _ = mcp.wait();
 }
+
+/// `--background` holding a single-instance lock under its windowless event loop (ADR-0034),
+/// on the sandbox's own lock — `LODESTASH_INSTANCE_ID` on a private profile, never the person's
+/// lock, and no window anywhere: it publishes and serves as the headless one did; a second
+/// `--background` of the same profile reaches it through the OS's single-instance channel, is
+/// ignored there and exits at once without publishing; the first serves on, its handshake its
+/// own. (A *normal* second launch would open the first one's window, so it is not run here: that
+/// decision is `window::on_second_launch`'s, unit-tested.)
+#[cfg(windows)]
+#[test]
+fn a_background_instance_holds_its_lock_and_a_second_background_launch_leaves_it_alone() {
+    let sandbox = Sandbox::new();
+    let instance = format!(
+        "test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    let background = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lodestash-desktop"));
+        cmd.arg("--background")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        sandbox.env(&mut cmd);
+        cmd.env("LODESTASH_INSTANCE_ID", &instance)
+            .env("RUST_LOG", "lodestash_desktop=info")
+            .env("NO_COLOR", "1");
+        cmd
+    };
+    let mut first = background().spawn().expect("spawn the first --background");
+    let _guard = KillOnDrop(Some(first.id()));
+    let mut stderr = first.stderr.take().unwrap();
+    let log = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = stderr.read_to_string(&mut s);
+        s
+    });
+
+    let until = Instant::now() + START;
+    let port = loop {
+        if let Ok(bytes) = std::fs::read(sandbox.handshake()) {
+            if let Ok(hs) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                if hs["pid"] == first.id() {
+                    break hs["port"].as_u64().unwrap() as u16;
+                }
+            }
+        }
+        assert!(
+            first.try_wait().unwrap().is_none(),
+            "the background app exited before publishing"
+        );
+        assert!(Instant::now() < until, "no handshake within {START:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let token = read_handshake(&sandbox.handshake())["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let bearer = format!("Bearer {token}");
+    let (status, _, body) = http(port, "GET", "/v1/status", &[("Authorization", &bearer)]);
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+
+    // The second launch meets the lock: handed over and gone, well inside a step.
+    let began = Instant::now();
+    let mut second = background().spawn().expect("spawn the second --background");
+    let exit = loop {
+        if let Some(status) = second.try_wait().unwrap() {
+            break status;
+        }
+        if began.elapsed() > STEP {
+            let _ = second.kill();
+            panic!("the second --background did not leave within {STEP:?}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(exit.success(), "{exit:?}");
+    assert_eq!(
+        read_handshake(&sandbox.handshake())["pid"],
+        first.id(),
+        "the second launch published nothing"
+    );
+    assert!(first.try_wait().unwrap().is_none(), "the first one left");
+    let (status, _, _) = http(port, "GET", "/v1/status", &[("Authorization", &bearer)]);
+    assert_eq!(status, 200, "the first one still serves");
+
+    drop(_guard);
+    let log = log.join().unwrap();
+    assert!(
+        log.contains("another headless launch of this profile: ignored"),
+        "the first instance heard the second through the lock:\n{log}"
+    );
+}

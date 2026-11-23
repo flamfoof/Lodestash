@@ -55,6 +55,7 @@ fn id(f: &Fixture, name: &str) -> i64 {
 #[tokio::test]
 async fn the_newly_typed_answers_keep_their_fields() {
     let f = fixture();
+    f.open_vocabulary();
     let token = f.token();
     let (oak, pine) = (id(&f, "oak.png"), id(&f, "pine.png"));
 

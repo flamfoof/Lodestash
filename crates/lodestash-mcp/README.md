@@ -64,12 +64,15 @@ longer than one call's 20 s to come up, that call and the ones after it answer `
 wait for the same process — none starts a second app. A start that exits with a failure before
 publishing is reported at once as `app_unavailable`.
 
-The launched app is given `LODESTASH_ENGINE_JSON` naming the file the server waits on.
+The launched app is given `LODESTASH_ENGINE_JSON` naming the file the server waits on, and
+**otherwise a cleared environment** refilled from a short allow-list (`launch::inherited`): the
+system and user folder variables, Unity's `ASSETSTORE_CACHE_PATH` and `LODESTASH_*` (never the
+HTTP access token). An agent host's `ORT_DYLIB_PATH`, proxy, certificate, `WEBVIEW2_*` and `PATH`
+variables do not reach the app (v2 spec §7).
 
-> **Today's app (until v2 plan P5).** `lodestash-desktop` does not implement `--background` yet: a
-> launch opens the normal window, which then serves `/v1` as usual. It also writes its handshake to
-> the platform path only and does not record `exe` — so set `LODESTASH_ENGINE_JSON` only for tests,
-> and install `lodestash-mcp` beside the app (or set `LODESTASH_APP`) for launching to work.
+On the person's own profile the launched app holds their single-instance lock under a windowless
+event loop, so opening Lodestash normally while it runs opens *its* window rather than meeting a
+held catalog ([`lodestash-desktop`'s README](../lodestash-desktop/README.md), ADR-0034).
 
 ## Build
 

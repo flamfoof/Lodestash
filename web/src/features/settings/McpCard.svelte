@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AgentTool, McpServerStatus } from "../../api/generated";
-  import { Button, CopyField, Input, SectionCard, SectionHeading, SettingRow, StatePill, Switch, Text } from "../../ui";
-  import { agentToolLine, agentToolsCount, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome } from "./settings";
+  import { Button, CopyField, Input, SectionCard, SectionHeading, SegmentedControl, SettingRow, StatePill, Switch, Text } from "../../ui";
+  import { agentToolLine, agentToolsCount, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, VOCABULARY_POLICIES, vocabularyLine, type VocabularyPolicy } from "./settings";
 
   /**
    * MODEL CONTEXT PROTOCOL (UI-SPEC §11.5): the app's MCP server over HTTP. The pill and the line
@@ -15,6 +15,10 @@
    * **ALLOWED ACTIONS** is one switch per agent tool, as the engine lists them (`list_agent_tools`,
    * the operation catalog's order). It is shown whether or not the HTTP server is on: the switches
    * decide what every agent caller may call — this server, a host's own stdio server, the REST API.
+   *
+   * **Agent vocabulary** (ENGINE-API §8.5) is the person's `mcp_vocabulary_policy`: open, controlled
+   * or extend with approval — for every agent plane, like the switches. Not yet drawn in the
+   * prototype (`docs/design/DEVIATIONS.md`): a `SegmentedControl` in a `SettingRow` until it is.
    *
    * It holds what is typed in the port field; the token it is handed is shown only while `token` is
    * set (the screen forgets it on Hide, a regenerate and leaving the screen).
@@ -34,6 +38,8 @@
     oncopytoken,
     onregenerate,
     ontool,
+    policy = null,
+    onpolicy,
   }: {
     /** The toggle as stored. */
     enabled: boolean;
@@ -55,6 +61,9 @@
     onregenerate?: () => void;
     /** Switch the agent tool `name` on or off. */
     ontool?: (name: string, on: boolean) => void;
+    /** The vocabulary policy as stored; null while the settings are read. */
+    policy?: VocabularyPolicy | null;
+    onpolicy?: (policy: VocabularyPolicy) => void;
   } = $props();
 
   let typed = $state("");
@@ -114,6 +123,11 @@
         </CopyField>
       {/each}
       <Text variant="note">Each command reads the token from LODESTASH_MCP_TOKEN — set it to the copied token first. Lodestash registers nothing itself.</Text>
+    {/if}
+    {#if policy}
+      <SettingRow title="Agent vocabulary" titleId="set-mcp-vocabulary" line={vocabularyLine(policy)}>
+        {#snippet control()}<SegmentedControl size="sm" label="Agent vocabulary" options={VOCABULARY_POLICIES} value={policy} onchange={(v) => onpolicy?.(v)} data-mcp-vocabulary />{/snippet}
+      </SettingRow>
     {/if}
     <div class="tools" data-mcp-tools>
       <SectionHeading text="ALLOWED ACTIONS" size="sm" note={count} flush textAttrs={{ "data-anchor": "settings.mcp.tools.label" }} />

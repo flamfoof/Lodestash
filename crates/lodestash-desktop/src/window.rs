@@ -10,7 +10,10 @@
 //! engine's origin, or in a debug build the dev server's (`devserver.rs`).
 //!
 //! **One window.** A second launch of the person's app focuses this window and exits
-//! (`tauri-plugin-single-instance`). A process on another profile ([`Profile`]) is not this app.
+//! (`tauri-plugin-single-instance`); a second `--background` launch is ignored rather than raising
+//! the window over the person's work ([`on_second_launch`]). A process on another profile
+//! ([`Profile`]) is not this app. The same lock is held by a `--background` instance on the
+//! person's profile, which opens this window when a normal launch wakes it (`background.rs`).
 //!
 //! **Navigation.** The window may go to the shell's page and to the origin the shell opened
 //! ([`Gate`]); a new window is never opened.
@@ -20,14 +23,14 @@ use std::time::{Duration, Instant};
 
 use lodestash_engine::{Engine, EngineStatus};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 use tauri_plugin_window_state::AppHandleExt;
 
 use crate::boot::{self, Profile};
 use crate::landing::{self, Gate, Notice};
 
 /// The one window's label.
-const MAIN: &str = "main";
+pub(crate) const MAIN: &str = "main";
 /// The design's default and floor (ADR-0009; `--window-min-w/h` in `tokens.css`).
 const SIZE: (f64, f64) = (1440.0, 900.0);
 const MIN_SIZE: (f64, f64) = (900.0, 600.0);
@@ -40,18 +43,75 @@ const STATUS_POLL: Duration = Duration::from_millis(250);
 /// at most every 300ms.
 static LAST_GEOMETRY_SAVE: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// Run the window until it is closed.
-pub fn run() {
-    let profile = Profile::from_env();
-    let gate = Arc::new(Gate::default());
+/// Who a second launch of the person's app is, as its arguments say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Launch {
+    /// A plain launch: the person, from a shortcut or a file manager.
+    Person,
+    /// `--background` (what `lodestash-mcp` starts) or `--serve`: nobody is asking for a window.
+    Headless,
+}
 
+impl Launch {
+    /// The second launch's arguments, its program first (as the single-instance plugin hands
+    /// them over).
+    pub fn of(args: &[String]) -> Self {
+        if args
+            .iter()
+            .skip(1)
+            .any(|a| a == "--background" || a == "--serve")
+        {
+            Launch::Headless
+        } else {
+            Launch::Person
+        }
+    }
+}
+
+/// What the instance holding the person's single-instance lock does about a second launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wake {
+    /// Nothing: a headless launch asks for no window, and raising one over the person's work
+    /// because an agent started a process would be a window nobody asked for.
+    Ignore,
+    /// Bring the window that is already open to the front.
+    Focus,
+    /// Open the window — the instance has none yet (`--background`).
+    Open,
+}
+
+/// The decision, kept apart from Tauri so it is tested without a window or the real lock.
+pub fn on_second_launch(launch: Launch, has_window: bool) -> Wake {
+    match (launch, has_window) {
+        (Launch::Headless, _) => Wake::Ignore,
+        (Launch::Person, true) => Wake::Focus,
+        (Launch::Person, false) => Wake::Open,
+    }
+}
+
+/// The shell's Tauri context. One call site: it embeds the shell's own page.
+pub(crate) fn context() -> tauri::Context<Wry> {
+    tauri::generate_context!()
+}
+
+/// The Tauri builder both window-holding modes start from: with `lock`, the single-instance
+/// lock (named by the context's identifier), `on_second` deciding what a second launch does; with
+/// `geometry`, the remembered window geometry. Both are the person's own profile's — the lock
+/// also a private profile's own when it names one (`Profile::instance`, `background.rs`).
+pub(crate) fn builder(
+    lock: bool,
+    geometry: bool,
+    on_second: impl Fn(&AppHandle, Launch) + Send + Sync + 'static,
+) -> tauri::Builder<Wry> {
     let mut app = tauri::Builder::default();
-    if profile.own {
+    if lock {
+        // First, as the plugin asks: a second launch stops here, before anything starts.
+        app = app.plugin(tauri_plugin_single_instance::init(
+            move |app, args, _cwd| on_second(app, Launch::of(&args)),
+        ));
+    }
+    if geometry {
         app = app
-            // First, as the plugin asks: a second launch stops here, before anything starts.
-            .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-                focus(app)
-            }))
             // Window geometry (size/position/maximized) is remembered across launches and
             // restored before the window is shown.
             .plugin(tauri_plugin_window_state::Builder::default().build())
@@ -76,6 +136,22 @@ pub fn run() {
                 }
             });
     }
+    app
+}
+
+/// Run the window until it is closed.
+pub fn run() {
+    let profile = Profile::from_env();
+    let gate = Arc::new(Gate::default());
+
+    let app = builder(
+        profile.own,
+        profile.own,
+        |app, launch| match on_second_launch(launch, app.get_webview_window(MAIN).is_some()) {
+            Wake::Focus | Wake::Open => focus(app),
+            Wake::Ignore => tracing::info!("a headless launch of this profile: nothing to show"),
+        },
+    );
 
     app.setup(move |app| {
         let window = open(app, &profile, gate.clone())?;
@@ -86,7 +162,7 @@ pub fn run() {
     })
     // `build` + `run`, not `run` alone: Tauri ends the process when the last window closes, so
     // anything after a bare `.run(...)` never executes. The exit event is where cleanup lands.
-    .build(tauri::generate_context!())
+    .build(context())
     .expect("error while running Lodestash")
     .run(|_handle, event| {
         if matches!(event, tauri::RunEvent::Exit) {
@@ -102,7 +178,7 @@ pub fn run() {
 }
 
 /// Bring the window to the person: what a second launch asks of the first.
-fn focus(app: &AppHandle) {
+pub(crate) fn focus(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN) else {
         return;
     };
@@ -112,7 +188,11 @@ fn focus(app: &AppHandle) {
 }
 
 /// Open the window on the "starting" notice.
-fn open(app: &tauri::App, profile: &Profile, gate: Arc<Gate>) -> tauri::Result<WebviewWindow> {
+pub(crate) fn open<M: Manager<Wry>>(
+    app: &M,
+    profile: &Profile,
+    gate: Arc<Gate>,
+) -> tauri::Result<WebviewWindow> {
     let mut window =
         WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App(Notice::starting().page().into()))
             .title("Lodestash")
@@ -176,25 +256,40 @@ fn boot(window: &WebviewWindow, gate: &Gate) {
                 "api_unavailable",
                 &format!("The local server the window talks to could not start: {e}"),
             )),
-            Ok((state, port)) => match ui_origin(&state, port) {
-                Err(notice) => show(&notice),
-                Ok(origin) => {
-                    let url = landing::session_url(&origin, &state.mint_ui_code());
-                    match url.filter(|_| gate.open(&origin)) {
-                        Some(url) => go(window, url),
-                        None => show(&Notice::failed(
-                            "api_unavailable",
-                            &format!("{origin} is not an address this window may open."),
-                        )),
-                    }
-                }
-            },
+            Ok((state, port)) => sign_in(window, gate, &state, port),
         },
     }
 }
 
+/// Take the window to the UI: a one-time sign-in code minted here, in the process that serves
+/// it, and handed to this window alone (ENGINE-API §1) — or to the reason there is no UI.
+pub(crate) fn sign_in(
+    window: &WebviewWindow,
+    gate: &Gate,
+    state: &lodestash_api::ServerState,
+    port: u16,
+) {
+    let show = |notice: &Notice| {
+        tracing::info!(state = notice.state, code = ?notice.code, title = %notice.title, "notice");
+        go(window, notice.url());
+    };
+    match ui_origin(state, port) {
+        Err(notice) => show(&notice),
+        Ok(origin) => {
+            let url = landing::session_url(&origin, &state.mint_ui_code());
+            match url.filter(|_| gate.open(&origin)) {
+                Some(url) => go(window, url),
+                None => show(&Notice::failed(
+                    "api_unavailable",
+                    &format!("{origin} is not an address this window may open."),
+                )),
+            }
+        }
+    }
+}
+
 /// Wait for the engine to be ready or failed, keeping the notice in step meanwhile.
-fn settle(engine: &Engine, show: &impl Fn(&Notice)) -> EngineStatus {
+pub(crate) fn settle(engine: &Engine, show: &impl Fn(&Notice)) -> EngineStatus {
     let mut shown = Notice::starting();
     loop {
         let status = engine.wait_settled(STATUS_POLL);
@@ -227,9 +322,49 @@ fn ui_origin(state: &lodestash_api::ServerState, port: u16) -> Result<String, No
     }
 }
 
-fn go(window: &WebviewWindow, url: Url) {
+pub(crate) fn go(window: &WebviewWindow, url: Url) {
     let to = landing::loggable(&url);
     if let Err(e) = window.navigate(url) {
         tracing::error!(%e, %to, "the window could not be taken to its page");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The program is the first argument and never counts: only a flag after it makes a launch
+    /// headless.
+    #[test]
+    fn a_second_launch_is_the_person_unless_it_asks_for_no_window() {
+        assert_eq!(Launch::of(&args(&["lodestash-desktop"])), Launch::Person);
+        assert_eq!(Launch::of(&args(&[])), Launch::Person);
+        assert_eq!(
+            Launch::of(&args(&["lodestash-desktop", "--background"])),
+            Launch::Headless
+        );
+        assert_eq!(
+            Launch::of(&args(&["lodestash-desktop", "--serve"])),
+            Launch::Headless
+        );
+        assert_eq!(
+            Launch::of(&args(&[r"C:\--background\lodestash-desktop.exe"])),
+            Launch::Person,
+            "the program's own path is not a flag"
+        );
+    }
+
+    /// The person's launch shows the window — focusing the one there is, or opening one where a
+    /// background instance has none; a headless launch never raises anything.
+    #[test]
+    fn what_a_second_launch_does_to_the_instance_holding_the_lock() {
+        assert_eq!(on_second_launch(Launch::Person, true), Wake::Focus);
+        assert_eq!(on_second_launch(Launch::Person, false), Wake::Open);
+        assert_eq!(on_second_launch(Launch::Headless, true), Wake::Ignore);
+        assert_eq!(on_second_launch(Launch::Headless, false), Wake::Ignore);
     }
 }

@@ -80,12 +80,14 @@ Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The f
   before its first paint — on the shell's own start-up page: *Lodestash is starting*, *Updating
   your library* (a migration, with the two schema versions), or a failure with its title, the
   engine's sentence and its code. Three failures carry their own title: another instance holds the
-  catalog (`catalog_locked`, *Lodestash is already open* — if no window is open, an agent started
-  Lodestash in the background and it closes 30 minutes after its last request), the local server
+  catalog (`catalog_locked`, *Lodestash is already open* — if no window is open, a Lodestash
+  without one has it: a `--serve`, or a background one where no window can open; a background one
+  closes 30 minutes after its last request), the local server
   could not start (`api_unavailable`), and a build with no web UI (`ui_missing`)
   (`crates/lodestash-desktop/src/landing.rs`). Once the engine is ready the window signs in with a one-time code
   (`/session?code=`) and lands on the Library. Its size and position are remembered; a second
-  launch focuses it.
+  launch focuses it. While an agent's background Lodestash runs, launching the app opens *that*
+  one's window, signed in by it (ADR-0034) — so a request waiting for approval can be approved.
 - **The engine screen.** Inside the UI, while the engine is not serving a library — connecting,
   starting, migrating, failed, unreachable (the app closed or restarting), this window signed out,
   or the window refused (wrong address or origin) — the whole window is the engine screen
@@ -1208,6 +1210,15 @@ stdio, HTTP or REST alike. The section is shown **whether or not the HTTP server
 the switches govern every agent transport, stdio included. Defaults: every tool on. Where this
 differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 
+**Shipped 2026-11-23 — Agent vocabulary**
+([ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md); not yet drawn in the
+prototype — DEVIATIONS.md). A row above ALLOWED ACTIONS: **Agent vocabulary** and a three-way
+choice — **Open** (any term the schema allows), **Controlled** (only the person's traits for the
+asset's kind; no proposals), **Extend with approval** (those traits, plus proposals the person
+approves) — with a line saying what the chosen one admits. It is `update_settings`'
+`mcp_vocabulary_policy` (ENGINE-API §8.5) and governs every agent plane, like the switches. A new
+install starts on Extend with approval; an install that predates the setting on Open.
+
 **Shipped 2026-11-22 — the server's switch, port and token**
 ([plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)). **Enable MCP server**
 (`mcp_http_enabled`) runs `lodestash-mcp --http <port>` as the app's child and stops it; the port
@@ -1281,6 +1292,11 @@ confirmation gate.
 Agent tag writes (`write_tags`, ENGINE-API §8.3) wait on the same gate. The job tray's approval row
 lists, per asset, that producer's current tags → the proposal, and any proposed caption, so the
 person approves what will actually be written. Approving never confirms an asset.
+
+**Approve cannot be clicked into** (2026-11-23, owner decision): it ignores activation for one
+second after the window gains focus or becomes visible — a click or key that lands as the window
+appears was aimed at whatever was in front of it a moment before. Deny is never held back
+(`web/src/features/settings/focusGuard.ts`, Settings' AGENT REQUESTS).
 
 ### 11.7 ENGINE BRIDGE
 Live status row (verdant dot glow when bridged): `Live — bridged to <project>` / `Bridge paused`,

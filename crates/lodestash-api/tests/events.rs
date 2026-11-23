@@ -21,6 +21,7 @@ fn wall() -> (Fixture, i64) {
             .unwrap();
         id = c.assets_needing_tags(1).unwrap()[0].asset_id;
     });
+    f.open_vocabulary();
     (f, id)
 }
 
