@@ -1219,6 +1219,23 @@ approves) — with a line saying what the chosen one admits. It is `update_setti
 `mcp_vocabulary_policy` (ENGINE-API §8.5) and governs every agent plane, like the switches. A new
 install starts on Extend with approval; an install that predates the setting on Open.
 
+**Shipped 2026-11-23 — AGENT DESTINATIONS**
+([ADR-0032](decisions/ADR-0032-agent-destination-consent.md); a minimal control, not yet drawn in
+the prototype — DEVIATIONS.md; a designer is drawing the section). Above ALLOWED ACTIONS, and
+shown whether or not the HTTP server is on: a note — what an agent may receive besides metadata
+and links; Lodestash cannot tell which host is asking, so every agent gets only what every
+destination allows; **Remote** is the person's label, not something Lodestash can check (a host
+on this machine may still send what it receives to a cloud model), and a remote destination
+never receives sound — then a line saying what agents receive now, the engine's own answer
+(`agent_bytes_released`; "metadata and links only" with why: ENGINE BRIDGE's **Agents may
+receive asset bytes** off, no destination, no modality every destination allows). One row per
+destination: its name (a field; empty is "Unnamed destination"), **Remote**, **Pictures**,
+**Sound** (disabled while Remote) and **Remove**; **+ Add destination** adds one with no consent.
+Each change writes the whole list (`update_settings`' `agent_destinations`; the person's session
+only). A destination carried over from the old single switch shows **Carried over — review** with
+**Reviewed** (keep it as it is) until the person answers — Reviewed, or any change to it, clears
+the flag. A new install has none and the switch off.
+
 **Shipped 2026-11-22 — the server's switch, port and token**
 ([plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)). **Enable MCP server**
 (`mcp_http_enabled`) runs `lodestash-mcp --http <port>` as the app's child and stops it; the port

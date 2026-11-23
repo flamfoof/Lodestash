@@ -768,6 +768,19 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-BC** Agent byte consent per destination and modality *(2026-11-23, branch
+  `v2/byte-consent`, [plan](superpowers/plans/2026-11-23-v2-byte-consent.md); awaiting merge)*:
+  [ADR-0032](decisions/ADR-0032-agent-destination-consent.md) accepted as built —
+  `mcp_bytes_enabled` is the master switch over Settings' `agent_destinations` (visual and audio
+  consent each, a `remote` label), applied most restrictively because a request's destination
+  cannot be established (`egress::agent_may_receive`); a new install releases nothing, a one-switch
+  config carries over as one unnamed visual+audio destination flagged `carried_over`
+  (`AppConfig::settle_agent_destinations`); a remote-labelled destination never gets audio; every
+  agent byte path asks before and after its work (`Engine::agent_bytes_for`), refusing
+  `bytes_not_released` with `detail.missing_consent`; Settings' AGENT DESTINATIONS in the MCP card
+  (DEVIATIONS until drawn). Proven over REST (`lodestash-api/tests/consent.rs`) and the built
+  `lodestash-mcp`, stdio and `--http` (`lodestash-mcp/tests/consent.rs`). *Not done:* a credential
+  per destination (so destinations could be told apart), the designer's drawing of the section
 - [x] **V2-PH** Policy and handoff — three owner decisions of 2026-11-23 *(branch
   `v2/policy-handoff`, [plan](superpowers/plans/2026-11-23-v2-policy-handoff.md); awaiting merge)*: the vocabulary policy
   decided once — a config without the key loads `open`, a new one is written `extend_with_approval`
@@ -792,7 +805,7 @@ tracking; these cards track phases).
   editor, the bulk bar and the inspector's quick-add read the person's namespaces from `get_vocabulary`
   (`PERSON_NAMESPACES` deleted; `refusal`, `tagFor`, `quickAddTraits` take the list).
   [ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md);
-  destination consent deferred, [ADR-0032](decisions/ADR-0032-agent-destination-consent.md).
+  destination consent deferred, [ADR-0032](decisions/ADR-0032-agent-destination-consent.md) (built 2026-11-23, V2-BC).
   Proven over the built binary, stdio and `--http` (`crates/lodestash-mcp/tests/analysis.rs`).
   *Not done:* Codex registration and the ten-model pilot (the owner's), ~~a Settings control for
   `mcp_vocabulary_policy`~~ (built 2026-11-23, V2-PH), textured evidence views

@@ -101,6 +101,15 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Built: agent byte consent per destination and modality** — `mcp_bytes_enabled` is now the
+  master switch over Settings' agent destinations, each with visual and audio consent and a
+  `remote` label of the person's; the engine cannot tell which destination asks, so the most
+  restrictive consent applies; a new install releases nothing, a one-switch config carries over
+  flagged for review — branch `v2/byte-consent`,
+  [its plan](superpowers/plans/2026-11-23-v2-byte-consent.md) (*Not done*: a credential per
+  destination; the designer's drawing),
+  [ADR-0032](decisions/ADR-0032-agent-destination-consent.md) (accepted).
+
 - **Built: three owner decisions** — the vocabulary policy decided once (an
   upgraded config keeps `open`, a new one `extend_with_approval`; `add_tag` held to it; Settings'
   **Agent vocabulary**), a normal launch waking an agent's `--background` instance into its window,
@@ -199,6 +208,16 @@ confirm its claim against the code (CLAUDE.md rule 9).
 | MCP HTTP: a credential store on Linux/macOS | MCP settings plan, *Open questions* |
 
 **Decided by the owner (2026-11-23):**
+
+- **Byte consent is per modality and per destination**, `/v1` only growing: a new install
+  releases nothing; an existing `mcp_bytes_enabled: true` carries over as visual + audio for one
+  unnamed destination, flagged "carried over — review"; "remote" is the person's label, not a
+  security boundary, and a destination so marked never gets audio; enforced by the engine on every
+  agent byte path, fail closed; agents can neither read nor change it. *Built 2026-11-23*
+  ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md); the destination a request comes
+  from cannot be established, so the most restrictive consent applies; the card section's drawing
+  is the designer's, DEVIATIONS until then). Before the pilot, the person adds a destination for
+  the host with Pictures consent — the switch alone no longer releases anything.
 
 - **`rewrite/v2` merged into `main`** (2026-11-23), after the readiness review and a second
   opinion on the decisions above. **Before the first launch of the v2 build on the real profile**
