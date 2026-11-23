@@ -1,8 +1,11 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
-  import type { Renderer } from "./renderer";
-  import { CONTEXT_LOST, KEY_ORBIT_RAD, KEY_PAN_SHARE, KEY_ZOOM_DELTA, NO_WEBGL, whyNoView, type MeshSource, type ViewerStatus } from "./source";
+  import { KEY_ORBIT_RAD, KEY_PAN_SHARE, KEY_ZOOM_DELTA } from "./camera";
+  import { parseLsm1, triangleCount } from "./lsm1";
+  import { createRenderer, type Renderer } from "./renderer";
+  import type { MeshSource, ViewerStatus } from "./source";
+  import { CONTEXT_LOST, NO_WEBGL, whyNoView } from "./why";
 
   /**
    * The orbit viewport (UI-SPEC §14, TECH-STACK §5.3): one model, drawn live, turned with the
@@ -35,14 +38,10 @@
   } = $props();
 
   let status = $state<ViewerStatus>({ state: "loading" });
-  /** The renderer, once the chunk is loaded and the context made (null: no WebGL2). */
-  let renderer = $state<Promise<Renderer | null> | null>(null);
-  /** The same, once settled — what the pointer and the keys act on. */
-  let live: Renderer | null = null;
+  /** The renderer, once the canvas is attached (null: no WebGL2 — the still picture stays). */
+  let renderer = $state.raw<Renderer | null | undefined>(undefined);
   let drag: { pointer: number; x: number; y: number; pan: boolean } | null = null;
   let dragging = $state(false);
-  /** The renderer chunk's own exports, for parsing. */
-  let chunk: typeof import("./renderer") | null = null;
 
   const ready = $derived(status.state === "ready");
 
@@ -53,26 +52,16 @@
 
   /** Back to the whole model at the home angle. False when there is no model in view. */
   export function fit(): boolean {
-    if (!live || status.state !== "ready") return false;
-    live.camera.fit(live.aspect());
-    live.invalidate();
+    if (!renderer || status.state !== "ready") return false;
+    renderer.camera.fit(renderer.aspect());
+    renderer.invalidate();
     return true;
   }
 
   // The canvas's lifetime is the renderer's: made when it is attached, freed when it goes.
   function viewport(canvas: HTMLCanvasElement) {
-    let made: Renderer | null = null;
-    let gone = false;
-    renderer = import("./renderer").then(
-      (mod) => {
-        chunk = mod;
-        if (gone) return null;
-        made = mod.createRenderer(canvas);
-        live = made;
-        return made;
-      },
-      () => null, // the chunk did not load: the same as no WebGL — the still picture stays
-    );
+    const made = createRenderer(canvas);
+    renderer = made;
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => made?.invalidate());
     resize?.observe(canvas);
     const lost = () => {
@@ -89,13 +78,11 @@
     canvas.addEventListener("webglcontextlost", lost);
     canvas.addEventListener("wheel", wheel, { passive: false });
     return () => {
-      gone = true;
       resize?.disconnect();
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("wheel", wheel);
       made?.dispose();
-      if (live === made) live = null;
-      renderer = null;
+      renderer = undefined;
     };
   }
 
@@ -103,30 +90,25 @@
   $effect(() => {
     const id = assetId;
     const from = source;
-    const pending = renderer;
-    if (!pending) return;
+    const r = renderer;
+    if (r === undefined) return;
+    if (r === null) {
+      // No context, so nothing is asked of the engine.
+      untrack(() => report({ state: "failed", why: NO_WEBGL }));
+      return;
+    }
     const stop = new AbortController();
     const { signal } = stop;
     untrack(() => report({ state: "loading" }));
 
     (async () => {
-      // The mesh is asked for while the context is being made; with no context it is dropped.
-      const mesh = from.mesh(id, signal);
-      mesh.catch(() => undefined);
-      const r = await pending;
-      if (signal.aborted) return;
-      if (!r || !chunk) {
-        stop.abort();
-        report({ state: "failed", why: NO_WEBGL });
-        return;
-      }
       let slots: number[];
       try {
-        const meshes = chunk.parseLsm1(await mesh);
+        const meshes = parseLsm1(await from.mesh(id, signal));
         if (signal.aborted) return;
         r.load(meshes);
         slots = r.slots();
-        report({ state: "ready", triangles: chunk.triangleCount(meshes), slots: slots.length, painted: 0 });
+        report({ state: "ready", triangles: triangleCount(meshes), slots: slots.length, painted: 0 });
       } catch (e) {
         if (signal.aborted) return;
         r.load([]); // the last model must not stand in for this one
@@ -159,7 +141,7 @@
   });
 
   function onpointerdown(e: PointerEvent) {
-    if (!live || !ready) return;
+    if (!renderer || !ready) return;
     const pan = e.button === 1 || e.button === 2 || (e.button === 0 && e.shiftKey);
     if (e.button !== 0 && !pan) return;
     drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, pan };
@@ -168,14 +150,14 @@
   }
 
   function onpointermove(e: PointerEvent) {
-    if (!drag || !live || e.pointerId !== drag.pointer) return;
+    if (!drag || !renderer || e.pointerId !== drag.pointer) return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     drag.x = e.clientX;
     drag.y = e.clientY;
-    if (drag.pan) live.camera.panBy(dx, dy, (e.currentTarget as HTMLCanvasElement).clientHeight);
-    else live.camera.orbit(dx, dy);
-    live.invalidate();
+    if (drag.pan) renderer.camera.panBy(dx, dy, (e.currentTarget as HTMLCanvasElement).clientHeight);
+    else renderer.camera.orbit(dx, dy);
+    renderer.invalidate();
   }
 
   function onpointerup(e: PointerEvent) {
@@ -188,18 +170,18 @@
   const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
   function onkeydown(e: KeyboardEvent) {
-    if (!live || !ready || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!renderer || !ready || e.ctrlKey || e.metaKey || e.altKey) return;
     const arrow = ARROWS[e.key];
     if (arrow && e.shiftKey) {
       const h = (e.currentTarget as HTMLCanvasElement).clientHeight;
-      live.camera.panBy(arrow[0] * h * KEY_PAN_SHARE, arrow[1] * h * KEY_PAN_SHARE, h);
-    } else if (arrow) live.camera.orbitBy(arrow[0] * KEY_ORBIT_RAD, arrow[1] * KEY_ORBIT_RAD);
-    else if (e.key === "+" || e.key === "=") live.camera.zoom(KEY_ZOOM_DELTA);
-    else if (e.key === "-" || e.key === "_") live.camera.zoom(-KEY_ZOOM_DELTA);
+      renderer.camera.panBy(arrow[0] * h * KEY_PAN_SHARE, arrow[1] * h * KEY_PAN_SHARE, h);
+    } else if (arrow) renderer.camera.orbitBy(arrow[0] * KEY_ORBIT_RAD, arrow[1] * KEY_ORBIT_RAD);
+    else if (e.key === "+" || e.key === "=") renderer.camera.zoom(KEY_ZOOM_DELTA);
+    else if (e.key === "-" || e.key === "_") renderer.camera.zoom(-KEY_ZOOM_DELTA);
     else return;
     // Handled here: the keymap leaves a prevented key alone, so ← → orbit instead of stepping.
     e.preventDefault();
-    live.invalidate();
+    renderer.invalidate();
   }
 </script>
 

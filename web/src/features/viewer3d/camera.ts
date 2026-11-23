@@ -16,6 +16,13 @@ export const PITCH_LIMIT = 1.54;
 export const ZOOM_PER_DELTA = 0.002;
 export const DIST_MIN_FACTOR = 0.05;
 export const DIST_MAX_FACTOR = 40;
+/** One arrow press: 7.5° of orbit. */
+export const KEY_ORBIT_RAD = Math.PI / 24;
+/** One Shift+arrow press pans this share of the view's height. */
+export const KEY_PAN_SHARE = 0.05;
+/** One + or − press: the wheel delta of one notch. */
+export const KEY_ZOOM_DELTA = 120;
+
 export const HOME_YAW = 0.9;
 export const HOME_PITCH = 0.45;
 /** Room left around the model's bounding sphere when fitting it. */

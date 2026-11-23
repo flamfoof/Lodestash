@@ -9,7 +9,8 @@ import { keymap } from "../app/keymap.svelte";
 import { resetOverlays, setAppRoot } from "../app/overlay";
 import type { AssetSummary } from "../features/asset/model";
 import { MAX_TRIANGLES } from "../features/viewer3d/lsm1";
-import { NO_WEBGL, type MeshSource } from "../features/viewer3d/source";
+import type { MeshSource } from "../features/viewer3d/source";
+import { NO_WEBGL } from "../features/viewer3d/why";
 import { fakeGl, manualClock, type FakeGl } from "../features/viewer3d/test/fakeGl";
 import { DEFAULT_VIEW } from "../features/library/view";
 import { ASSETS, PROJECT, SIZE_THRESHOLDS, TRAITS } from "../fixtures/library";
@@ -234,7 +235,7 @@ describe("Quick Look — the orbit viewport", () => {
     expect(caption()).toBe("low-res pre-render · no 3D view: over 300,000 triangles");
   });
 
-  it("with no WebGL2 the pre-render stays, the caption says so, and the mesh read is dropped", async () => {
+  it("with no WebGL2 the pre-render stays, the caption says so, and the engine is asked nothing", async () => {
     webgl = false;
     const { meshes, asked } = source();
     const props = render(meshes);
@@ -243,7 +244,7 @@ describe("Quick Look — the orbit viewport", () => {
     await settle("failed");
     expect(caption()).toBe(`low-res pre-render · no 3D view: ${NO_WEBGL}`);
     expect(stage().querySelector("img")).not.toBeNull();
-    expect(asked.every((a) => a.signal.aborted)).toBe(true);
+    expect(asked).toEqual([]);
   });
 
   it("an unidentified model keeps the Unidentified picture: no viewport, as the prototype draws it", () => {

@@ -96,8 +96,9 @@ export function fixtureFigure(): MeshInput[] {
         const b = at(r + 1, s);
         const c = at(r + 1, s + 1);
         const d = at(r, s + 1);
-        if (r > 0) emit(a, c, b);
-        if (r < rings - 1) emit(a, d, c);
+        // At a pole two corners of the quad are one point: one triangle of the two is a sliver.
+        if (r < rings - 1) emit(a, c, b);
+        if (r > 0) emit(a, d, c);
       }
     }
   });

@@ -6,7 +6,6 @@
   import type { AssetSummary, ProjectRef, TraitDef } from "../asset/model";
   import { chipOf, formatClock, importedState, peekLabel, statRows, typeTone, userStatus } from "../asset/present";
   import type { MeshSource, ViewerStatus } from "../viewer3d/source";
-  import Viewer3D from "../viewer3d/Viewer3D.svelte";
 
   /**
    * Quick Look (UI-SPEC §14, FEATURES §7.3): a closer look at one asset without leaving where you
@@ -71,7 +70,25 @@
   const orbitable = $derived(asset?.media_type === "model_3d" && !unidentified && meshes !== null);
   /** What the viewport last reported, and for which asset — a report about the last one is stale. */
   let reported = $state<{ id: number; status: ViewerStatus } | null>(null);
-  const view: ViewerStatus = $derived(reported && reported.id === asset?.id ? reported.status : { state: "loading" });
+  /** The viewport's chunk failed to load (the app was replaced under the window, say). */
+  let unloadable = $state(false);
+  const view: ViewerStatus = $derived(
+    unloadable ? { state: "failed", why: "the 3D view could not be loaded" } : reported && reported.id === asset?.id ? reported.status : { state: "loading" },
+  );
+  /**
+   * The viewport — renderer, camera, parser — is its own chunk, fetched the first time a model is
+   * shown, so the Library's bundle does not carry it.
+   */
+  let Viewer3D = $state.raw<typeof import("../viewer3d/Viewer3D.svelte").default | null>(null);
+  let fetching = false;
+  $effect(() => {
+    if (!orbitable || Viewer3D || fetching) return;
+    fetching = true;
+    import("../viewer3d/Viewer3D.svelte").then(
+      (m) => (Viewer3D = m.default),
+      () => (unloadable = true),
+    );
+  });
   let viewer = $state<{ fit(): boolean }>();
   const caption = $derived.by(() => {
     if (!orbitable) return "low-res pre-render";
@@ -131,7 +148,7 @@
           />
         </div>
       {:else if asset.media_type === "model_3d" && !unidentified}
-        {#if orbitable && meshes}
+        {#if orbitable && meshes && Viewer3D}
           <Viewer3D bind:this={viewer} assetId={asset.id} source={meshes} label={asset.name} onstatus={(status) => (reported = { id: asset.id, status })} />
         {/if}
         <span class="caption"><Text variant="caption" data-anchor="quicklook.caption">{caption}</Text></span>

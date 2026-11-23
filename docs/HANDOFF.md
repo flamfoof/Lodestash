@@ -99,8 +99,8 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
-- **P7:** Onboarding (UI-SPEC §1); the Library's Folders view, list virtualisation, the 3D orbit
-  viewport, relink, similar and compare; the collection picker and tag editor (`gaps.ts`); UI-SPEC
+- **P7:** Onboarding (UI-SPEC §1); the Library's Folders view, list virtualisation, relink,
+  similar and compare; the collection picker and tag editor (`gaps.ts`); UI-SPEC
   §5's Duplicates queue (a design to draw in the prototype first); v1's Ctrl-K command palette and drag-in import (`Palette.svelte`, `DropZone.svelte` on `main`), found missing by the merge-readiness review 2026-11-23. The Connect wizard and RECENT
   EXPORTS are built ([Screens D](superpowers/plans/2026-11-21-v2-p7-screens-d.md), on
   [P7 API gaps 2](superpowers/plans/2026-11-21-v2-p7-api-gaps-2.md)); the pack browser's folders,
@@ -121,7 +121,11 @@ confirm its claim against the code (CLAUDE.md rule 9).
   archived `.meta`'s colour space (M40) — branch `v2/p7-pack-previews`,
   [its plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md), which also fixes five review
   findings in the pack code (extraction header check, Sync's gone locators, per-entry minting, a
-  cancelled walk, heavy-work slots).
+  cancelled walk, heavy-work slots). **The 3D orbit viewport** (v1's `Viewer3D`) is rebuilt in
+  Quick Look — branch `v2/orbit-viewport`,
+  [its plan](superpowers/plans/2026-11-23-v2-orbit-viewport.md); still open from it: a
+  material's shader ball in the viewport (no operation names a material's albedo) and an
+  in-archive model entry in the pack browser (no mesh route for an entry).
 - **P8:** MCP streamable HTTP is built end to end — the transport (`lodestash-mcp --http`,
   [its plan](superpowers/plans/2026-11-22-v2-p8-mcp-http.md)) and the app's side, Settings → MCP's
   switch, port and token running it as the app's child (branch `v2/p8-mcp-settings`,
