@@ -768,6 +768,13 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-BS1** Bug sweep 1 — five leftovers of the 2026-11-23 slices *(2026-11-23, branch
+  `v2/bug-sweep-1`, [plan](superpowers/plans/2026-11-23-v2-bug-sweep-1.md); awaiting merge)*:
+  a read with its own transaction joins `consistent` (`Catalog::read_txn`; `similar_page` back on
+  the library reader); a trait is written in its own namespace by `+ trait`, the bulk bar and the
+  editor's field (`tagFor`); a relink stays not undoable, the reason written in DATA-MODEL §6.1;
+  the arrows cross a page boundary (`leavesPage`); the Folders tree folds under 900 px of the
+  view's width behind ▤ Folders.
 - [x] **V2-TCS** Edit tags…, Add to collection… and Find similar — the three `gaps.ts` entries,
   HANDOFF §5's missing v2 tag editor, collection picker and similar *(2026-11-23, branch
   `v2/tags-collections-similar`, [plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md);

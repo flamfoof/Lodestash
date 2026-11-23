@@ -1,6 +1,6 @@
 # Handoff — picking up Lodestash (v2)
 
-> Last updated: **2026-11-23**, on `v2/unreachable-audio` (off `rewrite/v2` 136ad05, 4391b68 merged in). The state
+> Last updated: **2026-11-23**, on `v2/bug-sweep-1` (off `rewrite/v2` 89da374). The state
 > of play for a new session — not a design spec. Every fact below has one home elsewhere; this
 > page points at it. The v1 handoff (the Tauri-command app, 2026-08) is archived whole in
 > [`HANDOFF-V1.md`](HANDOFF-V1.md).
@@ -98,6 +98,12 @@ holding the binary) are [`HANDOFF-V1.md`](HANDOFF-V1.md) §6. Before starting fr
 confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
+
+- **Built, awaiting merge:** **bug sweep 1** — `similar_page`'s failure inside a consistent read
+  found (a nested `BEGIN`; reads with their own transaction now join it), a trait written in its
+  own namespace from every tag input, why a relink is not undoable (DATA-MODEL §6.1), the arrows
+  crossing a page boundary, and the Folders tree's narrow fold — branch `v2/bug-sweep-1`,
+  [its plan](superpowers/plans/2026-11-23-v2-bug-sweep-1.md) (*Not done*).
 
 - **Built, awaiting merge:** first-run onboarding (UI-SPEC §1) and relinking one missing file
   (§11.1 "Missing files"; `missing_files`, `relink_asset_preview`, `relink_asset`) — branch
