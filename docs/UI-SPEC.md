@@ -1040,9 +1040,13 @@ differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 ([plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)). **Enable MCP server**
 (`mcp_http_enabled`) runs `lodestash-mcp --http <port>` as the app's child and stops it; the port
 (`mcp_http_port`, 1024–65535) is a field of its own. The pill and a status line say what the
-server is doing — `● listening · 127.0.0.1:<port>`, `◌ starting`, `✕ stopped` with its last words,
-`— unavailable` with why (no `lodestash-mcp` beside the app; a profile that shares the person's
-config or handshake), `○ offline` (`mcp_server_status`; announced on the change feed). The
+server is doing — `● listening · 127.0.0.1:<port>`, `◌ starting`, `↻ restarting` (since
+2026-11-23: it stopped by itself and is started again after a growing wait — 1, 2, 4, 8, 16 s;
+the line says why it stopped, when and which try, "try 2 of 5"), `✕ stopped` with its last words
+(it could not start, or its tries are used up; it stays off until the person changes the switch,
+the port or the token), `— unavailable` with why (no `lodestash-mcp` beside the app; a profile that
+shares the person's config or handshake), `○ offline` (`mcp_server_status`; announced on the
+change feed). The
 **access token** is the app's: minted on first need, **kept until ↻ Regenerate** (in the OS
 credential store on the person's own profile on Windows; elsewhere held for the run — and when
 the store will not take a regenerated token, the new one is held for the run and the old one is

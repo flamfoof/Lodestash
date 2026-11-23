@@ -90,7 +90,7 @@
     <SettingRow title="Enable MCP server" titleId="set-mcp" line="Serves the Lodestash tools over a local MCP endpoint on port {port}." attrs={{ row: "settings.mcp.toggle", main: "settings.mcp.toggle.main", title: "settings.mcp.toggle.title", line: "settings.mcp.toggle.line" }}>
       {#snippet control()}<Switch checked={enabled} labelledby="set-mcp" disabled={busy} onchange={(on) => ontoggle?.(on)} data-anchor="settings.mcp.switch" />{/snippet}
     </SettingRow>
-    <Text variant={status?.state === "failed" ? "warning" : "label"} data-mcp-line>{mcpLine(status)}</Text>
+    <Text variant={status?.state === "failed" || status?.state === "restarting" ? "warning" : "label"} data-mcp-line>{mcpLine(status)}</Text>
     <form class="line" onsubmit={savePort}>
       <Input label="Port (1024–65535)" size="dense" inputmode="numeric" bind:value={typed} />
       <Button size="sm" type="submit" disabled={busy || wanted === null || wanted === status?.port}>Save port</Button>

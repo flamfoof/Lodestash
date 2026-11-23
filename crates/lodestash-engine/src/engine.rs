@@ -403,6 +403,12 @@ impl Engine {
         self.inner.mcp.attach(launch);
     }
 
+    /// Restart an MCP server that stops by itself by `policy` instead of the app's
+    /// ([`crate::mcp_server::RESTART_WAITS`]) — a test's short waits.
+    pub fn set_mcp_restart_policy(&self, policy: crate::mcp_server::RestartPolicy) {
+        self.inner.mcp.set_restart_policy(policy);
+    }
+
     /// This process may not run the MCP server; `mcp_server_status` says `why`.
     pub fn refuse_mcp_server(&self, why: impl Into<String>) {
         self.inner.mcp.refuse(why.into());

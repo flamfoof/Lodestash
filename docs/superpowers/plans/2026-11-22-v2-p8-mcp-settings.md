@@ -43,7 +43,9 @@ environment only, stdin piped and held open, stdout read for the endpoint line �
 Off, a new port or a new token: close the child's stdin (it leaves), kill it after 3 s, reap it,
 and start again if still wanted. A child that exits on its own, or prints nothing within 10 s, is
 `failed` with its last stderr line and is **not restarted** until the person changes something (the
-toggle, the port, the token) — a crash loop never runs unattended. Every state change bumps the
+toggle, the port, the token) — a crash loop never runs unattended. *(Superseded 2026-11-23 by the
+owner's decision: it is now restarted a few times first — As built, "Automatic restart".)* Every
+state change bumps the
 change feed's `config_gen`: the feed carries generations only, and the card re-reads
 `mcp_server_status` when the config generation moves, which also covers a child that dies with no
 config write at all. The app leaving stops the child (`boot::leave` on the window's exit and
@@ -103,7 +105,7 @@ from the prototype are in DEVIATIONS.md (`settings+mcp`).
 | A test or fixture touching the person's credential store or port | any `LODESTASH_*` override holds the token in memory; a partial override may not run the server at all | `only_the_persons_own_profile_uses_the_os_credential_store`, `the_mcp_server_runs_only_where_its_config_and_handshake_are_this_profiles` |
 | The token reaching the app's own environment, or another child | set on the one `Command` only; `lodestash-mcp` drops it from an app it launches (transport plan) | the fake child reports its environment; this process's has no `LODESTASH_MCP_TOKEN` |
 | A child outliving the app | stopped on the way out; otherwise its stdin pipe closes with the process | `leaving_stops_the_server`, `leaving_stops_a_child_that_never_said_it_listens` |
-| A crash loop | a failed child waits for the person | `a_server_that_dies_is_failed_with_why_and_waits_for_the_person` |
+| A crash loop | five tries with a growing wait (31 s in all), then a failed child waits for the person; nothing is tried while it is switched off or the app is leaving (2026-11-23) | `a_server_that_dies_is_restarted_a_few_times_then_waits_for_the_person`, `switching_it_off_or_leaving_cancels_a_pending_restart` |
 | A forgotten host still holding an old token after ↻ Regenerate | the running server restarts on the new token; the old one is 401 | `regenerating_restarts_the_server_on_the_new_token`; `supervised.rs` and the app gate, against the real binary |
 
 ## Open questions for the owner
@@ -112,8 +114,11 @@ from the prototype are in DEVIATIONS.md (`settings+mcp`).
    per-start token is one line in `TokenSlot::get` — but breaks every host on every restart.
 2. **Linux and macOS** hold the token in memory (a new one each start), since no credential store
    is wired there; wiring Secret Service / Keychain is a dependency decision (TECH-STACK).
-3. **No automatic restart** of a child that died. A restart-with-backoff is easy to add; the
-   failure is shown instead so a broken port or binary is not retried behind the person's back.
+3. ~~**No automatic restart** of a child that died. A restart-with-backoff is easy to add; the
+   failure is shown instead so a broken port or binary is not retried behind the person's back.~~
+   **Decided 2026-11-23: it restarts by itself** — a few tries with a growing wait, then it stays
+   off with the error until the person changes a setting. Built the same day (*As built*,
+   "Automatic restart").
 4. **ALLOWED ACTIONS** (the per-tool allow-list's toggles, card 178) — built the same day,
    [its own plan](2026-11-22-v2-p8-mcp-allowed.md).
 
@@ -157,3 +162,40 @@ from the prototype are in DEVIATIONS.md (`settings+mcp`).
   real HTTP with the shown token (27 tools), 401 without, ↻ Regenerate asked and the old token
   refused, the token in no read and not on the page after Hide, off releasing the port.
 - **Dependencies:** none new (`keyring` and `uuid` were already the engine's).
+
+### Automatic restart (2026-11-23, branch `v2/p8-ort-nuget`)
+
+The owner's decision (HANDOFF §6): a crashed server restarts by itself, a few times with a growing
+wait, then stays off with its error until the person changes a setting.
+
+- **Policy** (`mcp_server::RESTART_WAITS`, `STEADY`): five tries, waiting **1, 2, 4, 8 and 16 s**
+  before each (31 s in all — long enough for a port to be released, short enough that a server
+  that will not run is reported within a minute). A server that has **listened for 60 s** has
+  recovered: should it stop again, its tries start over. After the fifth try it is `failed` —
+  "… it stopped 6 times in a row, so it stays off until a setting changes" — and the toggle, the
+  port or the token is the person asking again, with five fresh tries.
+- **What counts as stopping by itself:** the child exits, or never prints its endpoint within
+  `START_WAIT`. A program that **cannot be started at all** is `failed` at once — another try
+  would change nothing.
+- **Never** while it is switched off (the pending try is dropped and the state is `off`), nor once
+  the app is leaving (`shutdown` wakes the supervisor out of its wait at once; nothing is started).
+- **Over `/v1`:** a new state `restarting` (waiting for the next try; `error` says why it
+  stopped) and an optional `McpServerStatus.restart` — `{attempt, max_attempts, in_ms?}` —
+  present while a restart is under way: waited for (`in_ms`), starting, or listening until it has
+  stayed up for `STEADY`. Every step is a `config_gen` on the feed, as before. Additions only:
+  `restart` is optional in the schema; the web's union gained `restarting`.
+- **The card:** `↻ restarting` (warning) and "Not running: *why*. Starting it again in *n* s (try
+  *a* of *m*)…"; while a restarted child starts, "Starting on port *p*… (try *a* of *m*)". The
+  wait is as read when the status changed — the card re-reads on each step, not each second.
+- **Tests** (`mcp_server::tests`, the stand-in child): the app's policy is five growing waits; a
+  dying child is restarted after each wait (gaps measured), shown `restarting` with its try and
+  why, announced, then `failed` after the last and left alone — a save of something else does not
+  restart it, a new port does; with no tries it is `failed` at once; switching off during a wait
+  and leaving during a wait both end it with no try (leaving within 0.5 s); a `flaky` stand-in that
+  listens then crashes gets its tries back after `STEADY` (one try allowed, three starts; its
+  stand-ins are checked to have exited). Every test stops the engine's server before it ends.
+  `lodestash-mcp`'s `supervised.rs` now expects the real server on a taken port to be tried twice
+  (short waits) before `failed`. Web (vitest): the pill and the line for `restarting` and for a
+  restarted start.
+- `Engine::set_mcp_restart_policy` (and `RestartPolicy`, re-exported) is how a test shortens the
+  waits; the app never calls it.

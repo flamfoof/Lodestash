@@ -19,12 +19,14 @@ use crate::{Engine, EngineConfig};
 
 const FAKE_MODE: &str = "LODESTASH_FAKE_MCP";
 const FAKE_OUT: &str = "LODESTASH_FAKE_MCP_OUT";
+const FAKE_LIFE: &str = "LODESTASH_FAKE_MCP_LIFE";
 const PATIENCE: Duration = Duration::from_secs(10);
 
 /// The stand-in server. Run as a test it does nothing; run by a supervisor (`FAKE_MODE` set) it
 /// appends `start <pid> <port> <token>` to `FAKE_OUT`, then — by mode — prints its endpoint
-/// (`listen`), says nothing (`silent`) or writes a bind error and exits 1 (`die`); then waits for
-/// its stdin to close, appends `left <pid>` and exits.
+/// (`listen`), says nothing (`silent`), writes a bind error and exits 1 (`die`), or prints its
+/// endpoint and crashes after `FAKE_LIFE` milliseconds (`flaky`); then waits for its stdin to
+/// close, appends `left <pid>` and exits.
 #[test]
 fn fake_server() {
     let Some(mode) = std::env::var_os(FAKE_MODE) else {
@@ -49,6 +51,20 @@ fn fake_server() {
             std::process::exit(1);
         }
         Some("silent") => {}
+        Some("flaky") => {
+            let life: u64 = std::env::var(FAKE_LIFE)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let mut stdout = std::io::stdout();
+            let _ = writeln!(stdout, "\nhttp://127.0.0.1:{port}/mcp");
+            let _ = stdout.flush();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(life));
+                eprintln!("thread 'main' panicked: the stand-in crashed");
+                std::process::exit(101);
+            });
+        }
         _ => {
             let mut stdout = std::io::stdout();
             // On a line of its own: the harness has already written `test … ... ` without one.
@@ -264,30 +280,231 @@ fn regenerating_restarts_the_server_on_the_new_token() {
     all_left(&out);
 }
 
-/// A child that dies is `failed` with its last stderr line, and is not restarted behind the
-/// person's back; a new port is the person asking again.
+/// The app's restart policy, as the owner decided it (2026-11-23): a few tries, each wait longer.
 #[test]
-fn a_server_that_dies_is_failed_with_why_and_waits_for_the_person() {
+fn the_apps_restart_policy_is_a_few_tries_with_a_growing_wait() {
+    let policy = RestartPolicy::default();
+    assert_eq!(
+        policy.waits,
+        [1, 2, 4, 8, 16].map(Duration::from_secs).to_vec()
+    );
+    assert!(policy.waits.windows(2).all(|w| w[0] < w[1]), "growing");
+    assert!(policy.steady > *policy.waits.last().unwrap());
+}
+
+/// This test's waits: short, but each longer than the last.
+fn quick(waits_ms: &[u64], steady_ms: u64) -> RestartPolicy {
+    RestartPolicy {
+        waits: waits_ms
+            .iter()
+            .copied()
+            .map(Duration::from_millis)
+            .collect(),
+        steady: Duration::from_millis(steady_ms),
+    }
+}
+
+/// The status, read now.
+fn status_of(engine: &Engine) -> McpServerStatus {
+    engine.mcp_server().status()
+}
+
+/// A child that dies is started again after each wait of the policy — `restarting`, saying which
+/// try and why it stopped, announced on the feed — and after the last try is `failed` with its
+/// last stderr line, and waits for the person: saving something else is not asking again; a new
+/// port is.
+#[test]
+fn a_server_that_dies_is_restarted_a_few_times_then_waits_for_the_person() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("fake.log");
     let engine = engine(dir.path());
+    let waits = [150, 300, 600];
+    engine.set_mcp_restart_policy(quick(&waits, 60_000));
     engine.attach_mcp_server(fake("die", &out));
+    let changes = engine.jobs().changes().clone();
+    let before = changes.take_pending().config_gen;
     switch(&engine, true, 47_313);
-    until("failed", || state_of(&engine) == McpServerState::Failed);
-    let error = engine.mcp_server().status().error.unwrap();
-    assert!(error.contains("address in use"), "{error}");
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(notes(&out).starts.len(), 1, "restarted on its own");
 
+    // Each start's time, as the stand-ins' notes appear.
+    let mut seen = vec![];
+    let mut restarting = None;
+    until("failed", || {
+        let starts = notes(&out).starts.len();
+        while seen.len() < starts {
+            seen.push(Instant::now());
+        }
+        let status = status_of(&engine);
+        if status.state == McpServerState::Restarting && restarting.is_none() {
+            restarting = Some(status.clone());
+        }
+        status.state == McpServerState::Failed
+    });
+
+    let status = restarting.expect("it was restarting between tries");
+    let restart = status.restart.clone().expect("which try");
+    assert_eq!(restart.max_attempts, 3);
+    assert!((1..=3).contains(&restart.attempt), "{restart:?}");
+    assert!(restart.in_ms.is_some_and(|ms| ms <= 600), "{restart:?}");
+    assert!(
+        status
+            .error
+            .as_deref()
+            .unwrap_or("")
+            .contains("address in use"),
+        "why it stopped: {status:?}"
+    );
+    assert!(
+        changes.take_pending().config_gen >= before + 4,
+        "the save and each step are announced"
+    );
+
+    assert_eq!(
+        notes(&out).starts.len(),
+        4,
+        "the first start and three tries"
+    );
+    seen.truncate(4);
+    for (i, wait) in waits.iter().enumerate() {
+        let gap = seen[i + 1] - seen[i];
+        assert!(
+            gap + Duration::from_millis(40) >= Duration::from_millis(*wait),
+            "try {} came {gap:?} after the last start, before its {wait} ms wait",
+            i + 1
+        );
+    }
+    let failed = status_of(&engine);
+    assert_eq!(failed.restart, None);
+    let error = failed.error.unwrap();
+    assert!(
+        error.contains("address in use") && error.contains("4 times"),
+        "{error}"
+    );
+
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(notes(&out).starts.len(), 4, "restarted after its last try");
     // Saving something else is not asking again.
     engine.config_store().update(|c| c.volume = 0.3).unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(notes(&out).starts.len(), 1);
+    assert_eq!(notes(&out).starts.len(), 4);
 
     switch(&engine, true, 47_314);
-    until("a second start", || notes(&out).starts.len() == 2);
-    assert_eq!(notes(&out).starts[1].1, 47_314);
+    until("a fifth start", || notes(&out).starts.len() == 5);
+    assert_eq!(notes(&out).starts[4].1, 47_314);
     engine.stop_mcp_server();
+    let stopped = notes(&out).starts.len();
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(notes(&out).starts.len(), stopped, "a try after leaving");
+}
+
+/// No policy at all: a child that dies is `failed` at once, as before the owner's decision.
+#[test]
+fn with_no_tries_a_server_that_dies_is_failed_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("fake.log");
+    let engine = engine(dir.path());
+    engine.set_mcp_restart_policy(quick(&[], 60_000));
+    engine.attach_mcp_server(fake("die", &out));
+    switch(&engine, true, 47_316);
+    until("failed", || state_of(&engine) == McpServerState::Failed);
+    let error = status_of(&engine).error.unwrap();
+    assert!(
+        error.contains("address in use") && !error.contains("times"),
+        "{error}"
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(notes(&out).starts.len(), 1);
+    engine.stop_mcp_server();
+}
+
+/// A restart waits on nobody the person has switched off, and on no app that is leaving: either
+/// one ends the wait with no try.
+#[test]
+fn switching_it_off_or_leaving_cancels_a_pending_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("fake.log");
+    let engine = engine(dir.path());
+    engine.set_mcp_restart_policy(quick(&[700, 700], 60_000));
+    engine.attach_mcp_server(fake("die", &out));
+
+    switch(&engine, true, 47_317);
+    until("restarting", || {
+        state_of(&engine) == McpServerState::Restarting
+    });
+    switch(&engine, false, 47_317);
+    until("off", || state_of(&engine) == McpServerState::Off);
+    assert_eq!(status_of(&engine).restart, None);
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(notes(&out).starts.len(), 1, "restarted while switched off");
+
+    // On again is the person asking: a start at once, its own tries.
+    switch(&engine, true, 47_317);
+    until("a second start", || notes(&out).starts.len() == 2);
+    until("restarting", || {
+        status_of(&engine).restart.is_some_and(|r| r.attempt == 1)
+    });
+    let started = Instant::now();
+    engine.stop_mcp_server();
+    assert!(
+        started.elapsed() < Duration::from_millis(500),
+        "leaving waited {:?} for a pending restart",
+        started.elapsed()
+    );
+    assert_eq!(state_of(&engine), McpServerState::Off);
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(notes(&out).starts.len(), 2, "restarted while leaving");
+}
+
+/// A restarted server that stays up for the policy's steady time has recovered: when it crashes
+/// again its tries start over. With one try allowed, a second crash would otherwise be final.
+#[test]
+fn a_server_that_stays_up_long_enough_gets_its_tries_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("fake.log");
+    let engine = engine(dir.path());
+    engine.set_mcp_restart_policy(quick(&[100], 300));
+    let mut launch = fake("flaky", &out);
+    launch.env.push((FAKE_LIFE.into(), "700".into()));
+    engine.attach_mcp_server(launch);
+    switch(&engine, true, 47_318);
+
+    until("a restart that listens", || {
+        let status = status_of(&engine);
+        status.state == McpServerState::Listening && status.restart.is_some_and(|r| r.attempt == 1)
+    });
+    // Up for longer than `steady`: recovered — the try is no longer shown.
+    until("recovered", || {
+        let status = status_of(&engine);
+        status.state == McpServerState::Listening && status.restart.is_none()
+    });
+    // It crashes again, and is tried again (the first try again) — not `failed`.
+    until("a third start", || notes(&out).starts.len() == 3);
+    assert_ne!(state_of(&engine), McpServerState::Failed);
+    engine.stop_mcp_server();
+    all_left_or_crashed(&out);
+}
+
+/// Every start has left or crashed by itself (a `flaky` stand-in exits on its own): none
+/// outlives its test.
+fn all_left_or_crashed(out: &Path) {
+    until("every child to end", || {
+        notes(out).starts.iter().all(|(pid, ..)| !alive(*pid))
+    });
+}
+
+/// Is process `pid` still running?
+fn alive(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        let filter = format!("PID eq {pid}");
+        std::process::Command::new("tasklist")
+            .args(["/FI", &filter, "/NH", "/FO", "CSV"])
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(&format!("\"{pid}\"")))
+    }
+    #[cfg(not(windows))]
+    {
+        Path::new(&format!("/proc/{pid}")).exists()
+    }
 }
 
 /// A child that never says it listens is stopped after [`START_WAIT`] and reported. Too slow for

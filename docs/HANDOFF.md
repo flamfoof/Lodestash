@@ -163,5 +163,8 @@ confirm its claim against the code (CLAUDE.md rule 9).
   listens beyond this machine (a home lab or local server), where per-start or shorter-lived
   tokens would matter more.
 - **A crashed MCP HTTP server restarts by itself**: a few tries with a growing wait, then it stays
-  off and the card shows the error until the person changes a setting.
+  off and the card shows the error until the person changes a setting. *Built 2026-11-23*: waits
+  of 1, 2, 4, 8 and 16 s, tries back after 60 s up, `restarting` over `/v1`
+  ([MCP settings plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md), *As built*,
+  "Automatic restart").
 

@@ -12807,6 +12807,38 @@
       "name": "mcp_server_status",
       "output": {
         "$defs": {
+          "McpRestart": {
+            "description": "An automatic restart of the MCP server (`McpServerStatus::restart`).",
+            "properties": {
+              "attempt": {
+                "description": "Which try this is, from 1.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "in_ms": {
+                "default": null,
+                "description": "While `restarting`: how long until this try, in milliseconds. Absent once it is started.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "max_attempts": {
+                "description": "How many tries it gets; after the last, it stays `failed` until the person changes a\nsetting.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "attempt",
+              "max_attempts"
+            ],
+            "type": "object"
+          },
           "McpServerState": {
             "description": "What the app's MCP server child is doing — `mcp_server_status` (UI-SPEC §11.5).",
             "oneOf": [
@@ -12826,8 +12858,13 @@
                 "type": "string"
               },
               {
+                "const": "restarting",
+                "description": "It stopped by itself and is started again after a wait (`restart` says which try and\nwhen; `error` why it stopped). Added 2026-11-23.",
+                "type": "string"
+              },
+              {
                 "const": "failed",
-                "description": "It could not start, or it stopped by itself; `error` says why. Switching it off and on, a\nnew port or a new token tries again — nothing restarts it on its own.",
+                "description": "It could not start, or it stopped by itself and its automatic restarts are used up;\n`error` says why. Switching it off and on, a new port or a new token tries again.",
                 "type": "string"
               },
               {
@@ -12850,7 +12887,7 @@
             "type": "string"
           },
           "error": {
-            "description": "Why it is `failed` or `unavailable`.",
+            "description": "Why it is `failed` or `unavailable`, or why it stopped while `restarting`.",
             "type": [
               "string",
               "null"
@@ -12862,6 +12899,18 @@
             "maximum": 65535,
             "minimum": 0,
             "type": "integer"
+          },
+          "restart": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/McpRestart"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The automatic restart under way, after the server stopped by itself: waited for\n(`restarting`), or the child it started (`starting` / `listening`, until it has stayed up\nlong enough to count as recovered). Absent otherwise."
           },
           "state": {
             "$ref": "#/$defs/McpServerState"
@@ -12927,6 +12976,38 @@
       "name": "regenerate_mcp_token",
       "output": {
         "$defs": {
+          "McpRestart": {
+            "description": "An automatic restart of the MCP server (`McpServerStatus::restart`).",
+            "properties": {
+              "attempt": {
+                "description": "Which try this is, from 1.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "in_ms": {
+                "default": null,
+                "description": "While `restarting`: how long until this try, in milliseconds. Absent once it is started.",
+                "format": "uint64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "max_attempts": {
+                "description": "How many tries it gets; after the last, it stays `failed` until the person changes a\nsetting.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "attempt",
+              "max_attempts"
+            ],
+            "type": "object"
+          },
           "McpServerState": {
             "description": "What the app's MCP server child is doing — `mcp_server_status` (UI-SPEC §11.5).",
             "oneOf": [
@@ -12946,8 +13027,13 @@
                 "type": "string"
               },
               {
+                "const": "restarting",
+                "description": "It stopped by itself and is started again after a wait (`restart` says which try and\nwhen; `error` why it stopped). Added 2026-11-23.",
+                "type": "string"
+              },
+              {
                 "const": "failed",
-                "description": "It could not start, or it stopped by itself; `error` says why. Switching it off and on, a\nnew port or a new token tries again — nothing restarts it on its own.",
+                "description": "It could not start, or it stopped by itself and its automatic restarts are used up;\n`error` says why. Switching it off and on, a new port or a new token tries again.",
                 "type": "string"
               },
               {
@@ -12970,7 +13056,7 @@
             "type": "string"
           },
           "error": {
-            "description": "Why it is `failed` or `unavailable`.",
+            "description": "Why it is `failed` or `unavailable`, or why it stopped while `restarting`.",
             "type": [
               "string",
               "null"
@@ -12982,6 +13068,18 @@
             "maximum": 65535,
             "minimum": 0,
             "type": "integer"
+          },
+          "restart": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/McpRestart"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The automatic restart under way, after the server stopped by itself: waited for\n(`restarting`), or the child it started (`starting` / `listening`, until it has stayed up\nlong enough to count as recovered). Absent otherwise."
           },
           "state": {
             "$ref": "#/$defs/McpServerState"

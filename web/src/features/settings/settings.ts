@@ -78,6 +78,8 @@ export function mcpPill(status: Pick<McpServerStatus, "state" | "port"> | null):
       return { label: `● listening · 127.0.0.1:${status.port}`, tone: "on" };
     case "starting":
       return { label: `◌ starting · 127.0.0.1:${status.port}`, tone: "warning" };
+    case "restarting":
+      return { label: "↻ restarting", tone: "warning" };
     case "failed":
       return { label: "✕ stopped", tone: "danger" };
     case "unavailable":
@@ -94,7 +96,12 @@ export function mcpLine(status: McpServerStatus | null): string {
     case "listening":
       return `Listening on ${status.endpoint}. A host on this machine connects with the access token.`;
     case "starting":
-      return `Starting on port ${status.port}…`;
+      return `Starting on port ${status.port}…${mcpTry(status)}`;
+    case "restarting": {
+      const r = status.restart;
+      const when = r?.in_ms != null ? ` in ${Math.max(1, Math.ceil(r.in_ms / 1000))} s` : "";
+      return `Not running${status.error ? `: ${status.error}` : ""}. Starting it again${when}${mcpTry(status)}…`;
+    }
     case "failed":
       return `Not running${status.error ? `: ${status.error}` : ""}. Switch it off and on, or choose another port, to try again.`;
     case "unavailable":
@@ -103,6 +110,9 @@ export function mcpLine(status: McpServerStatus | null): string {
       return `Off — nothing listens on port ${status.port}.`;
   }
 }
+
+/** Which automatic restart this is, when one is under way: " (try 2 of 5)". */
+const mcpTry = (status: McpServerStatus): string => (status.restart ? ` (try ${status.restart.attempt} of ${status.restart.max_attempts})` : "");
 
 /** Where the token rests, said under it. */
 export const mcpTokenHome = (kept: boolean): string =>

@@ -20,8 +20,15 @@
 //! port or a new token, it stops the child and (if still wanted) starts another. Stopping closes
 //! the child's stdin, which the server leaves on, and kills it after [`STOP_WAIT`]. The stdin pipe
 //! is also what ends the child when this process dies without stopping it: the OS closes the pipe.
-//! A child that fails to start or exits on its own is `failed`, with its last stderr line; it is not
-//! restarted until the person changes something (the toggle, the port or the token).
+//!
+//! **A child that stops by itself** (it exits, or never says it listens) is started again after a
+//! growing wait — [`RESTART_WAITS`]: 1, 2, 4, 8 and 16 s, five tries — and is `restarting` while
+//! it waits, with its last stderr line. One that then stays up for [`STEADY`] has recovered: its
+//! tries start over should it stop again. After the last try it is `failed` and stays off until the
+//! person changes something (the toggle, the port or the token) — a crash loop never runs
+//! unattended for long (owner decision 2026-11-23). A program that cannot be started at all is
+//! `failed` at once: trying it again would change nothing. Nothing restarts while the person has
+//! switched it off, or once the app is leaving.
 
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
@@ -31,7 +38,7 @@ use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use lodestash_protocol::dto::{McpServerState, McpServerStatus};
+use lodestash_protocol::dto::{McpRestart, McpServerState, McpServerStatus};
 
 use crate::changes::Changes;
 use crate::config_store::ConfigStore;
@@ -48,6 +55,45 @@ pub const START_WAIT: Duration = Duration::from_secs(10);
 pub const STOP_WAIT: Duration = Duration::from_secs(3);
 /// How often a running child is looked at.
 const POLL: Duration = Duration::from_millis(100);
+/// The wait before each automatic restart of a server that stopped by itself: five tries, the wait
+/// doubling from 1 s (31 s in all) — long enough for a port to be released or a host to settle,
+/// short enough that a server that will not run is reported within a minute.
+pub const RESTART_WAITS: [Duration; 5] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(16),
+];
+/// A restarted server that has listened this long has recovered: should it stop again, its tries
+/// start over rather than continue the count.
+pub const STEADY: Duration = Duration::from_secs(60);
+
+/// How a server that stops by itself is restarted: [`RESTART_WAITS`] and [`STEADY`] in the app; a
+/// test makes them short.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestartPolicy {
+    /// The wait before each try; as many tries as waits. None: a stop is `failed` at once.
+    pub waits: Vec<Duration>,
+    /// How long a server must listen to count as recovered.
+    pub steady: Duration,
+}
+
+impl Default for RestartPolicy {
+    fn default() -> Self {
+        Self {
+            waits: RESTART_WAITS.to_vec(),
+            steady: STEADY,
+        }
+    }
+}
+
+/// The automatic restart under way: which try, and — while it is waited for — when.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Try {
+    attempt: u32,
+    at: Option<Instant>,
+}
 
 /// How to run the server — what the desktop knows and the engine does not.
 #[derive(Debug, Clone)]
@@ -161,6 +207,9 @@ struct State {
     /// What the child is doing, and why when it failed.
     state: McpServerState,
     error: Option<String>,
+    /// The automatic restart under way, if any.
+    restart: Option<Try>,
+    policy: RestartPolicy,
     /// The toggle and port the config said last, to tell a change the person made.
     seen: Option<(bool, u16)>,
     /// Something changed: the supervisor looks again.
@@ -187,16 +236,23 @@ impl Shared {
     /// Set what the child is doing; a change is announced on the feed (`config_gen`: a client
     /// re-reads the settings and what they gate).
     fn set(&self, state: McpServerState, error: Option<String>) {
+        self.set_try(state, error, None);
+    }
+
+    /// [`Self::set`], within an automatic restart.
+    fn set_try(&self, state: McpServerState, error: Option<String>, restart: Option<Try>) {
         let mut s = self.lock();
-        if s.state == state && s.error == error {
+        if s.state == state && s.error == error && s.restart == restart {
             return;
         }
+        let attempt = restart.map(|t| t.attempt);
         match &error {
-            Some(why) => tracing::warn!(?state, %why, "MCP server"),
-            None => tracing::info!(?state, "MCP server"),
+            Some(why) => tracing::warn!(?state, ?attempt, %why, "MCP server"),
+            None => tracing::info!(?state, ?attempt, "MCP server"),
         }
         s.state = state;
         s.error = error;
+        s.restart = restart;
         drop(s);
         self.changes.config();
     }
@@ -230,6 +286,8 @@ impl McpServer {
                 token: TokenSlot::new(token_store, durable),
                 state: McpServerState::Off,
                 error: None,
+                restart: None,
+                policy: RestartPolicy::default(),
                 seen: None,
                 nudged: false,
                 retry: false,
@@ -260,6 +318,12 @@ impl McpServer {
     pub(crate) fn set_token_store(&self, store: Box<dyn SecretStore>, durable: bool) {
         self.shared.lock().token = TokenSlot::new(store, durable);
         self.shared.nudge(true);
+    }
+
+    /// Restart a server that stops by itself by `policy` from now on (a test's short waits).
+    pub(crate) fn set_restart_policy(&self, policy: RestartPolicy) {
+        self.shared.lock().policy = policy;
+        self.shared.nudge(false);
     }
 
     /// The desktop says how to run the server; the supervisor starts and follows the config.
@@ -330,6 +394,7 @@ impl McpServer {
             .config
             .read(|c| (c.mcp_http_enabled, c.mcp_http_port));
         let s = self.shared.lock();
+        let mut restart = None;
         let (state, error) = if s.shutdown {
             (McpServerState::Off, None)
         } else if let Err(why) = &s.launch {
@@ -351,6 +416,14 @@ impl McpServer {
             // Switched on a moment ago; the supervisor has not looked yet.
             (McpServerState::Starting, None)
         } else {
+            let now = Instant::now();
+            restart = s.restart.map(|t| McpRestart {
+                attempt: t.attempt,
+                max_attempts: u32::try_from(s.policy.waits.len()).unwrap_or(u32::MAX),
+                in_ms: t.at.map(|at| {
+                    u64::try_from(at.saturating_duration_since(now).as_millis()).unwrap_or(u64::MAX)
+                }),
+            });
             (s.state, s.error.clone())
         };
         McpServerStatus {
@@ -360,6 +433,7 @@ impl McpServer {
             endpoint: endpoint(port),
             error,
             token_kept: s.token.kept || (s.token.held.is_none() && s.token.durable),
+            restart,
         }
     }
 
@@ -392,7 +466,8 @@ struct Running {
     /// The endpoint line, once printed.
     endpoint: mpsc::Receiver<String>,
     started: Instant,
-    listening: bool,
+    /// Since when it has been listening.
+    listening: Option<Instant>,
     /// The last line the child wrote to stderr: why it stopped, usually.
     last_err: Arc<Mutex<Option<String>>>,
 }
@@ -406,19 +481,80 @@ impl Running {
     }
 }
 
+/// What the supervisor remembers between looks, besides the child.
+#[derive(Default)]
+struct Tries {
+    /// The key a start failed for, its restarts used up: not tried again until the person asks
+    /// again.
+    failed: Option<Key>,
+    /// Automatic restarts used since the server last ran steadily (or the person last asked).
+    used: u32,
+    /// The next automatic restart: for which key, and when.
+    next: Option<(Key, Instant)>,
+}
+
+impl Tries {
+    /// The person asked again, or the server is not wanted: everything starts over.
+    fn forget(&mut self) {
+        *self = Tries::default();
+    }
+
+    /// The automatic restart under way, as the status shows it.
+    fn under_way(&self) -> Option<Try> {
+        (self.used > 0).then_some(Try {
+            attempt: self.used,
+            at: self.next.as_ref().map(|(_, at)| *at),
+        })
+    }
+
+    /// The child for `key` stopped by itself, `why`: schedule the next try, or — its tries used
+    /// up, or none allowed — give up until the person asks again.
+    fn stopped(&mut self, shared: &Shared, policy: &RestartPolicy, key: Key, why: String) {
+        match policy.waits.get(self.used as usize) {
+            Some(wait) => {
+                self.used += 1;
+                self.next = Some((key, Instant::now() + *wait));
+                shared.set_try(McpServerState::Restarting, Some(why), self.under_way());
+            }
+            None => {
+                let why = if self.used == 0 {
+                    why
+                } else {
+                    format!(
+                        "{why} — it stopped {} times in a row, so it stays off until a setting \
+                         changes",
+                        self.used + 1
+                    )
+                };
+                self.failed = Some(key);
+                self.used = 0;
+                self.next = None;
+                shared.set(McpServerState::Failed, Some(why));
+            }
+        }
+    }
+}
+
 /// The supervisor thread: follow the config until shutdown.
 fn supervise(shared: Arc<Shared>) {
     let mut running: Option<Running> = None;
-    // The key a start failed for: not tried again until the person asks again.
-    let mut failed: Option<Key> = None;
+    let mut tries = Tries::default();
     loop {
-        let (desired, launch, shutdown) = {
+        let (desired, launch, shutdown, policy) = {
             let mut s = shared.lock();
             if !s.nudged && !s.shutdown {
                 s = if running.is_some() {
                     shared
                         .wake
                         .wait_timeout(s, POLL)
+                        .unwrap_or_else(|p| p.into_inner())
+                        .0
+                } else if let Some((_, at)) = &tries.next {
+                    // Waiting to restart: woken early by the person or by leaving.
+                    let left = at.saturating_duration_since(Instant::now());
+                    shared
+                        .wake
+                        .wait_timeout(s, left)
                         .unwrap_or_else(|p| p.into_inner())
                         .0
                 } else {
@@ -430,7 +566,7 @@ fn supervise(shared: Arc<Shared>) {
             }
             s.nudged = false;
             if std::mem::take(&mut s.retry) {
-                failed = None;
+                tries.forget();
             }
             let shutdown = s.shutdown;
             let launch = s.launch.clone().ok();
@@ -446,7 +582,7 @@ fn supervise(shared: Arc<Shared>) {
                 port,
                 token: s.token.get(),
             });
-            (desired, launch, shutdown)
+            (desired, launch, shutdown, s.policy.clone())
         };
 
         if running
@@ -464,31 +600,39 @@ fn supervise(shared: Arc<Shared>) {
                         Some(line) => format!("it stopped ({exit}): {line}"),
                         None => format!("it stopped ({exit})"),
                     };
-                    failed = Some(r.key.clone());
+                    let key = r.key.clone();
                     running = None;
-                    shared.set(McpServerState::Failed, Some(why));
+                    tries.stopped(&shared, &policy, key, why);
                 }
-                Ok(None) if !r.listening => {
-                    if let Ok(line) = r.endpoint.try_recv() {
-                        r.listening = true;
-                        if line != endpoint(r.key.port) {
-                            tracing::warn!(%line, "the MCP server printed an unexpected endpoint");
+                Ok(None) => match r.listening {
+                    None => {
+                        if let Ok(line) = r.endpoint.try_recv() {
+                            r.listening = Some(Instant::now());
+                            if line != endpoint(r.key.port) {
+                                tracing::warn!(%line, "the MCP server printed an unexpected endpoint");
+                            }
+                            shared.set_try(McpServerState::Listening, None, tries.under_way());
+                        } else if r.started.elapsed() > START_WAIT {
+                            let key = r.key.clone();
+                            stop(running.take().expect("checked"));
+                            tries.stopped(
+                                &shared,
+                                &policy,
+                                key,
+                                format!(
+                                    "it did not start listening within {} s",
+                                    START_WAIT.as_secs()
+                                ),
+                            );
                         }
-                        shared.set(McpServerState::Listening, None);
-                    } else if r.started.elapsed() > START_WAIT {
-                        let key = r.key.clone();
-                        stop(running.take().expect("checked"));
-                        failed = Some(key);
-                        shared.set(
-                            McpServerState::Failed,
-                            Some(format!(
-                                "it did not start listening within {} s",
-                                START_WAIT.as_secs()
-                            )),
-                        );
                     }
-                }
-                Ok(None) => {}
+                    // Up long enough to count as recovered: a later stop starts the tries over.
+                    Some(since) if tries.used > 0 && since.elapsed() >= policy.steady => {
+                        tries.forget();
+                        shared.set(McpServerState::Listening, None);
+                    }
+                    Some(_) => {}
+                },
                 Err(e) => tracing::warn!(%e, "could not look at the MCP server's process"),
             }
         }
@@ -497,23 +641,39 @@ fn supervise(shared: Arc<Shared>) {
             if let Some(r) = running.take() {
                 stop(r);
             }
+            tries.forget();
             shared.set(McpServerState::Off, None);
             break;
         }
 
         match (&running, desired, launch) {
-            (None, Some(key), Some(launch)) if failed.as_ref() != Some(&key) => {
-                shared.set(McpServerState::Starting, None);
-                match spawn(&launch, &key) {
-                    Ok(r) => running = Some(r),
-                    Err(why) => {
-                        failed = Some(key);
-                        shared.set(McpServerState::Failed, Some(why));
+            (None, Some(key), Some(launch)) if tries.failed.as_ref() != Some(&key) => {
+                let due = match &tries.next {
+                    Some((next, at)) if *next == key => Instant::now() >= *at,
+                    // Something else is wanted now: a start of its own, not this try.
+                    Some(_) => {
+                        tries.forget();
+                        true
+                    }
+                    None => true,
+                };
+                if due {
+                    tries.next = None;
+                    shared.set_try(McpServerState::Starting, None, tries.under_way());
+                    match spawn(&launch, &key) {
+                        Ok(r) => running = Some(r),
+                        Err(why) => {
+                            // The program cannot be started: another try would change nothing.
+                            tries.forget();
+                            tries.failed = Some(key);
+                            shared.set(McpServerState::Failed, Some(why));
+                        }
                     }
                 }
             }
             (None, None, _) => {
-                failed = None;
+                // Switched off (or not runnable here): no restart is pending.
+                tries.forget();
                 shared.set(McpServerState::Off, None);
             }
             _ => {}
@@ -598,7 +758,7 @@ fn spawn(launch: &McpLaunch, key: &Key) -> Result<Running, String> {
         stdin,
         endpoint,
         started: Instant::now(),
-        listening: false,
+        listening: None,
         last_err,
     })
 }

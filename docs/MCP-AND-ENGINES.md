@@ -110,8 +110,10 @@ against the `claude-api` skill before implementing.
   port (`mcp_http_port`, 1024–65535), with the app's own token in the child's environment only —
   forwarding to this app's handshake — and stop it when switched off, when the port or token
   changes, and when the app leaves. The token is kept until ↻ Regenerate (in the OS credential
-  store on the person's own profile; held for the run on any other); a child that dies is reported,
-  not restarted. Only the person's own profile, or one whose config and handshake are both its
+  store on the person's own profile; held for the run on any other); a child that dies is reported
+  and restarted after a growing wait (1, 2, 4, 8, 16 s; the count starts over once it has stayed
+  up 60 s), then left off with its error until the person changes a setting — never while it is
+  switched off or the app is leaving (2026-11-23). Only the person's own profile, or one whose config and handshake are both its
   own, runs it. The Settings → MCP card ([`UI-SPEC.md`](UI-SPEC.md) §11.5) shows
   endpoint + rotating token and gates tools by **literal per-tool allow-list** — enforced by the app
   on every call, so a switched-off tool answers `tool_disabled`; side-effecting import/export tools

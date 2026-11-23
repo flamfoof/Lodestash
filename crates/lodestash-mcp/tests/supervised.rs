@@ -1,7 +1,8 @@
 //! Settings → MCP end to end (UI-SPEC §11.5): the app's engine runs the **built** `lodestash-mcp
 //! --http` as its child — the toggle starts it, the token the engine minted lets a client in and
-//! nothing else does, ↻ Regenerate locks the old token out, a taken port is `failed` with why, the
-//! toggle stops it — against today's `/v1` router on a temp catalog (`common::App`).
+//! nothing else does, ↻ Regenerate locks the old token out, a taken port is tried again and then
+//! `failed` with why, the toggle stops it — against today's `/v1` router on a temp catalog
+//! (`common::App`).
 //!
 //! The engine is on a temp profile, so its token is held in memory and never reaches the OS
 //! credential store; the child gets the test's handshake file and an app binary that does not
@@ -17,7 +18,7 @@ use std::time::{Duration, Instant};
 use common::{App, STEP};
 use lodestash_engine::protocol::dto::{McpServerState, NoInput};
 use lodestash_engine::protocol::{Caller, Operations};
-use lodestash_engine::{Engine, McpLaunch};
+use lodestash_engine::{Engine, McpLaunch, RestartPolicy};
 use serde_json::{json, Value};
 
 fn until(what: &str, mut ok: impl FnMut() -> bool) {
@@ -160,7 +161,12 @@ fn the_settings_switch_runs_the_real_server_on_the_apps_token() {
         "the old token"
     );
 
-    // A port something else holds: `failed`, saying so — and nothing restarts it on its own.
+    // A port something else holds: the real server exits, is tried again after each wait of the
+    // policy (short here; the app's are 1–16 s), and is then `failed`, saying so.
+    engine.set_mcp_restart_policy(RestartPolicy {
+        waits: vec![Duration::from_millis(50), Duration::from_millis(100)],
+        steady: Duration::from_secs(60),
+    });
     let held = TcpListener::bind("127.0.0.1:0").unwrap();
     let taken = held.local_addr().unwrap().port();
     switch(&engine, true, taken);
@@ -171,6 +177,7 @@ fn the_settings_switch_runs_the_real_server_on_the_apps_token() {
         .error
         .unwrap_or_default();
     assert!(!error.is_empty() && !error.contains(&fresh), "{error}");
+    assert!(error.contains("3 times"), "two tries, then failed: {error}");
     drop(held);
 
     // Off: the child leaves and its port is free again.

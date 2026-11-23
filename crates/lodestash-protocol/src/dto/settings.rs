@@ -154,8 +154,11 @@ pub enum McpServerState {
     Starting,
     /// Listening on `endpoint`.
     Listening,
-    /// It could not start, or it stopped by itself; `error` says why. Switching it off and on, a
-    /// new port or a new token tries again — nothing restarts it on its own.
+    /// It stopped by itself and is started again after a wait (`restart` says which try and
+    /// when; `error` why it stopped). Added 2026-11-23.
+    Restarting,
+    /// It could not start, or it stopped by itself and its automatic restarts are used up;
+    /// `error` says why. Switching it off and on, a new port or a new token tries again.
     Failed,
     /// This app cannot run it: no `lodestash-mcp` binary beside it, or a profile that is not the
     /// person's own (`error` says which).
@@ -172,12 +175,30 @@ pub struct McpServerStatus {
     pub state: McpServerState,
     /// `http://127.0.0.1:<port>/mcp` — what a host is configured with.
     pub endpoint: String,
-    /// Why it is `failed` or `unavailable`.
+    /// Why it is `failed` or `unavailable`, or why it stopped while `restarting`.
     pub error: Option<String>,
     /// The access token is kept in the OS credential store and stays until ↻ Regenerate. `false`:
     /// it is held in memory for this run only (a profile that is not the person's own, or no
     /// credential store on this OS) and the next start makes a new one.
     pub token_kept: bool,
+    /// The automatic restart under way, after the server stopped by itself: waited for
+    /// (`restarting`), or the child it started (`starting` / `listening`, until it has stayed up
+    /// long enough to count as recovered). Absent otherwise.
+    #[serde(default)]
+    pub restart: Option<McpRestart>,
+}
+
+/// An automatic restart of the MCP server (`McpServerStatus::restart`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct McpRestart {
+    /// Which try this is, from 1.
+    pub attempt: u32,
+    /// How many tries it gets; after the last, it stays `failed` until the person changes a
+    /// setting.
+    pub max_attempts: u32,
+    /// While `restarting`: how long until this try, in milliseconds. Absent once it is started.
+    #[serde(default)]
+    pub in_ms: Option<u64>,
 }
 
 /// `reveal_mcp_token`: the MCP server's access token, for the person to copy into a host.

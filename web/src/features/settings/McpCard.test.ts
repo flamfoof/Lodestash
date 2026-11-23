@@ -38,6 +38,12 @@ describe("MCP card (UI-SPEC §11.5)", () => {
     expect(mcpPill({ state: "starting", port: 5000 }).label).toBe("◌ starting · 127.0.0.1:5000");
     expect(mcpLine({ ...LISTENING, state: "failed", error: "it stopped (exit code: 1): address in use" })).toContain("address in use");
     expect(mcpLine({ ...LISTENING, state: "unavailable", error: "lodestash-mcp.exe is not installed beside the app" })).toContain("not installed");
+    // It stopped by itself: the engine tries again after a wait, and the card says which try.
+    const restarting = { ...LISTENING, state: "restarting" as const, error: "it stopped (exit code: 1): address in use", restart: { attempt: 2, max_attempts: 5, in_ms: 1500 } };
+    expect(mcpPill(restarting)).toEqual({ label: "↻ restarting", tone: "warning" });
+    expect(mcpLine(restarting)).toBe("Not running: it stopped (exit code: 1): address in use. Starting it again in 2 s (try 2 of 5)…");
+    expect(mcpLine({ ...LISTENING, state: "starting", restart: { attempt: 3, max_attempts: 5, in_ms: null } })).toBe("Starting on port 4319… (try 3 of 5)");
+    expect(mcpLine({ ...LISTENING, state: "starting" })).toBe("Starting on port 4319…");
     expect(mcpTokenHome(false)).toContain("this run only");
   });
 

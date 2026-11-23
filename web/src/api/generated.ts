@@ -1140,8 +1140,21 @@ export interface MatchCount {
   total: number;
 }
 
+/** An automatic restart of the MCP server (`McpServerStatus::restart`). */
+export interface McpRestart {
+  /** Which try this is, from 1. */
+  attempt: number;
+  /** While `restarting`: how long until this try, in milliseconds. Absent once it is started. */
+  in_ms?: number | null;
+  /**
+   * How many tries it gets; after the last, it stays `failed` until the person changes a
+   * setting.
+   */
+  max_attempts: number;
+}
+
 /** What the app's MCP server child is doing — `mcp_server_status` (UI-SPEC §11.5). */
-export type McpServerState = "off" | "starting" | "listening" | "failed" | "unavailable";
+export type McpServerState = "off" | "starting" | "listening" | "restarting" | "failed" | "unavailable";
 
 /** `mcp_server_status`: the MCP card's status line. The access token is never in it. */
 export interface McpServerStatus {
@@ -1149,10 +1162,16 @@ export interface McpServerStatus {
   enabled: boolean;
   /** `http://127.0.0.1:<port>/mcp` — what a host is configured with. */
   endpoint: string;
-  /** Why it is `failed` or `unavailable`. */
+  /** Why it is `failed` or `unavailable`, or why it stopped while `restarting`. */
   error?: string | null;
   /** The port it serves (or would serve) on. */
   port: number;
+  /**
+   * The automatic restart under way, after the server stopped by itself: waited for
+   * (`restarting`), or the child it started (`starting` / `listening`, until it has stayed up
+   * long enough to count as recovered). Absent otherwise.
+   */
+  restart?: McpRestart | null;
   state: McpServerState;
   /**
    * The access token is kept in the OS credential store and stays until ↻ Regenerate. `false`:
