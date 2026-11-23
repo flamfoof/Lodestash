@@ -94,7 +94,8 @@ const PAGES = [
   screen("favorites-empty", "#favorites-empty", "favorites+empty"),
   screen("collections", "#collections", "collections"),
   screen("identify", "#identify", "identify"),
-  screen("duplicates", "#duplicates", "duplicates"),
+  // (Duplicates: the prototype draws the review queue since 2026-11-23, the app the stacked cards
+  // — its specimen, gallery.html#duplicates, returns with the queue; DEFERRED below.)
   screen("stats", "#stats", "stats"),
   // The last screens (plan P7 Screens B).
   screen("packages", "#packages", "packages"),
@@ -121,10 +122,25 @@ const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).ma
 /**
  * Anchors no page reproduces yet, per state, and the plan task that will measure them:
  * `{ "<state>": { "<anchor>": "<what will measure it — plan task>" } }`. A new screen's anchors
- * start here and leave when its specimen page exists (the plan is
- * docs/superpowers/plans/2026-11-18-v2-p7b-library-overlays.md).
+ * start here and leave when its specimen page exists.
+ *
+ * The surfaces drawn into the prototype on 2026-11-23 (plan
+ * docs/superpowers/plans/2026-11-23-v2-designs-1.md) wait here for the app's conformance slice,
+ * which builds each to its drawing and gives it a specimen; the plan lists, per surface, what the
+ * app must change.
  */
-const DEFERRED = {};
+const CONFORM = "app conformance to the 2026-11-23 drawings — plan 2026-11-23-v2-designs-1";
+const DEFERRED = {
+  // Wave A: not built yet.
+  duplicates: defer("duplicates", `${CONFORM}, §1 (the review queue)`),
+  "duplicates+three": defer("duplicates+three", `${CONFORM}, §1`),
+  "duplicates+done": defer("duplicates+done", `${CONFORM}, §1`),
+  "library+compare": defer("library+compare", `${CONFORM}, §2 (compare)`),
+  "library+compare+4": defer("library+compare+4", `${CONFORM}, §2`),
+  "settings+mcp+review": defer("settings+mcp+review", `${CONFORM}, §3 (agent vocabulary and file bytes)`),
+  "settings+mcp+remote": defer("settings+mcp+remote", `${CONFORM}, §3`),
+  "settings+mcp+nobytes": defer("settings+mcp+nobytes", `${CONFORM}, §3`),
+};
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 
 // ---- run ----

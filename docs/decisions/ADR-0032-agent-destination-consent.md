@@ -36,3 +36,12 @@ without it.
 
 Whether to adopt it as v1 did (and with which defaults for an existing `mcp_bytes_enabled: true`
 profile), and the MCP card's design for it.
+
+**Card design and defaults drawn, 2026-11-23** (owner-approved defaults, relayed for the drawing;
+the decision to build stays open). The MCP card's FILE BYTES TO AGENTS section in the prototype
+([UI-SPEC §11.5](../UI-SPEC.md), plan
+[designs 1](../superpowers/plans/2026-11-23-v2-designs-1.md) §3): a **new install has everything
+off**; an existing `mcp_bytes_enabled: true` **carries over** as images and audio on for an
+**unnamed** destination, under a *carried over — review* notice; **remote is a label the person
+sets, not a security boundary**, and remote-audio-never applies only once they mark a destination
+remote; naming or re-marking the destination clears both consents, as above.

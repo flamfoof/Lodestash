@@ -369,28 +369,63 @@ const identify = {
   "staging.tab": library["staging.tab"],
 };
 
-// Duplicates, as the prototype opens it: one group — the keeper (Rock_Mossy_03) and its
-// duplicate (Rock_Mossy_L) side by side — and the three decisions under them.
+// Duplicates, the review queue (UI-SPEC §5, drawn 2026-11-23), as the prototype opens it: four
+// groups in the 280 px list, the first (Rock_Mossy_03 against Rock_Mossy_L) in the compare pane —
+// the keeper and the member side by side over the differ-is-gold stat table, then the three
+// decisions. Each name appears twice (the list row and the member card), so the card is the
+// second match.
 const DUPLICATES = '[data-screen-label="Duplicate review"]';
+const DUPLICATES_LIST = '[data-screen-label="Duplicate groups"]';
 const DUPLICATES_LINE = "Near-duplicates found across packs. Nothing is ever auto-deleted — you decide.";
 const inDuplicates = (text, up = 0) => ({ text, within: DUPLICATES, ...(up ? { up } : {}) });
-const keeperCard = (extra) => ({ ...inDuplicates("★ keeper", 1), ...extra });
+const inQueue = (text, up = 0) => ({ text, within: DUPLICATES_LIST, ...(up ? { up } : {}) });
+const duplicatesFrame = (progress) => ({
+  ...head(DUPLICATES, "Duplicate Review", DUPLICATES_LINE, 2),
+  "duplicates.progress.label": { proto: inDuplicates(progress), compare: ["pos", "type", "color"] },
+  "duplicates.progress": { proto: { ...inDuplicates(progress, 2), child: 1 }, compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.list": { proto: { css: DUPLICATES_LIST }, compare: ["box", "pos", "edge"] },
+  "duplicates.list.heading": { proto: inQueue("GROUPS"), compare: ["pos", "type", "color"] },
+});
 const duplicates = {
-  ...head(DUPLICATES, "Duplicate Review", DUPLICATES_LINE),
-  "duplicates.group": { proto: inDuplicates("Possible duplicate", 2), compare: ["box", "pos", "fill", "edge", "space"] },
-  "duplicates.group.head": { proto: inDuplicates("Possible duplicate", 1), compare: ["pos", "space"] },
-  "duplicates.group.mark": { proto: { ...inDuplicates("Possible duplicate", 1), child: 0 }, compare: ["pos", "color"] },
+  ...duplicatesFrame("0 / 4 groups reviewed"),
+  "duplicates.row.on": { proto: inQueue("Rock_Mossy_03", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "duplicates.row": { proto: inQueue("Sword_Iron_02", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "duplicates.row.name": { proto: inQueue("Sword_Iron_02"), compare: ["type", "color"] },
+  "duplicates.row.kind": { proto: inQueue("byte-identical"), compare: ["type", "color"] },
+  "duplicates.row.count": { proto: { ...inQueue("Sword_Iron_02", 3), child: 2 }, compare: ["type", "color"] },
   "duplicates.group.title": { proto: inDuplicates("Possible duplicate"), compare: ["pos", "type", "color"] },
-  "duplicates.group.reason": { proto: { ...inDuplicates("Possible duplicate", 1), child: 2 }, compare: ["type", "color"] },
-  "duplicates.member": { proto: keeperCard(), compare: ["box", "pos", "fill", "edge"] },
-  "duplicates.member.other": { proto: inDuplicates("Rock_Mossy_L", 3), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.group.reason": { proto: inDuplicates("perceptual hash · 96% similar · different packs"), compare: ["type", "color"] },
+  "duplicates.member": { proto: { ...inDuplicates("Rock_Mossy_03", 4), nth: 1 }, compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.member.other": { proto: inDuplicates("Rock_Mossy_L", 4), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.member.thumb": { proto: { ...inDuplicates("Rock_Mossy_03", 4), nth: 1, child: 1 }, compare: ["box", "pos", "fill"] },
+  "duplicates.member.name": { proto: { ...inDuplicates("Rock_Mossy_03"), nth: 1 }, compare: ["type", "color"] },
   "duplicates.keeper": { proto: inDuplicates("★ keeper"), compare: ["pos", ...control] },
-  "duplicates.member.thumb": { proto: keeperCard({ child: 1 }), compare: ["box", "pos", "fill"] },
-  "duplicates.member.name": { proto: inDuplicates("Rock_Mossy_03", 1), compare: ["pos", "type", "color"] },
-  "duplicates.member.meta": { proto: { ...inDuplicates("Rock_Mossy_03", 2), child: 1 }, compare: ["pos", "type", "color"] },
+  "duplicates.stats": { proto: inDuplicates("Format", 3), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.stat": { proto: inDuplicates("Format", 2), compare: ["box", "pos", "space"] },
+  "duplicates.stat.key": { proto: inDuplicates("Format"), compare: ["type", "color"] },
+  "duplicates.stat.differ": { proto: inDuplicates("FBX"), compare: ["pos", "type", "color"] },
+  "duplicates.stat.same": { proto: { ...inDuplicates("Materials", 2), child: 1 }, compare: ["type", "color"] },
   "duplicates.keep": { proto: inDuplicates("Keep both"), compare: ["pos", ...control] },
   "duplicates.merge": { proto: inDuplicates("Merge tags"), compare: ["pos", ...control] },
-  "duplicates.trash": { proto: inDuplicates("Move duplicate to Trash"), compare: ["pos", ...control] },
+  "duplicates.trash": { proto: inDuplicates("Remove duplicate"), compare: ["pos", ...control] },
+};
+// One group decided (Keep both), ↓ to the third: three members, so the pane's `2 of 3` cycle; the
+// decided row dimmed with its outcome. The focus ring on the row ↓ reached is a shadow, which the
+// ruler does not read — the screenshot shows it.
+const duplicatesThree = {
+  ...duplicatesFrame("1 / 4 groups reviewed"),
+  "duplicates.row.on": { proto: inQueue("grass_tile_02", 3), compare: ["box", "pos", "fill", "edge"] },
+  "duplicates.row.outcome": { proto: inQueue("✓ kept both"), compare: ["type", "color"] },
+  "duplicates.cycle": { proto: inDuplicates("2 of 3", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "duplicates.cycle.label": { proto: inDuplicates("2 of 3"), compare: ["type", "color"] },
+  "duplicates.member.other": { proto: inDuplicates("Grass_Ground_D", 4), compare: ["box", "pos", "fill", "edge"] },
+};
+// Every group decided: the list keeps its rows, the pane says there is nothing left.
+const duplicatesDone = {
+  ...duplicatesFrame("4 / 4 groups reviewed"),
+  "duplicates.row.outcome": { proto: inQueue("✓ kept both"), compare: ["type", "color"] },
+  "duplicates.empty.title": { proto: inDuplicates("No duplicates left to review."), compare: ["pos", "type", "color"] },
+  "duplicates.empty.line": { proto: inDuplicates("Lodestash flags byte-identical and near-identical assets across packs. Nothing is ever deleted for you."), compare: ["pos", "type", "color"] },
 };
 
 // Stats, as the prototype opens it (Overview): four tiles, then two rows of two sections. The
@@ -439,6 +474,37 @@ const stats = {
   "stats.insight.mark": { proto: statsRow(3, 1, {}, " > span"), compare: ["pos"] },
   "stats.insight.text": { proto: statsRow(3, 1, { nth: 1 }, " > span"), compare: ["type", "color"] },
   "stats.insight.action": { proto: statsRow(3, 1, { nth: 2 }, " > span"), compare: ["type"] },
+};
+
+// Compare (UI-SPEC §13, drawn 2026-11-23): two cards picked — Rock_Mossy_03 and Rock_Mossy_L — and
+// the inspector's column is the compare pane, 460 px: a preview per pick over one stat table with a
+// column each (gold where they differ), and a Keep per column. Four picked (⇔ Compare 4) widen it
+// by 120 px a pick past two.
+const COMPARE = '[data-screen-label="Compare"]';
+const inCompare = (text, up = 0) => ({ text, within: COMPARE, ...(up ? { up } : {}) });
+const compareFrame = (count) => ({
+  "compare": { proto: { css: COMPARE }, compare: ["box", "pos", "fill"] },
+  "compare.heading": { proto: inCompare("COMPARE"), compare: ["pos", "type", "color"] },
+  "compare.count": { proto: inCompare(count), compare: ["type", "color"] },
+  "compare.close": { proto: { ...inCompare("✕") }, compare: ["box", "pos", "color", "fill", "edge"] },
+});
+const compare = {
+  ...compareFrame("2 picked · 6 rows differ"),
+  "library.grid": library["library.grid"],
+  "compare.thumb": { proto: { ...inCompare("Rock_Mossy_03", 3), child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "compare.name": { proto: inCompare("Rock_Mossy_03"), compare: ["pos", "type", "color"] },
+  "compare.pack": { proto: inCompare("Synty · Forest Pack"), compare: ["type", "color"] },
+  "compare.table": { proto: inCompare("Format", 3), compare: ["box", "pos", "fill", "edge"] },
+  "compare.row": { proto: inCompare("Format", 2), compare: ["box", "space"] },
+  "compare.key": { proto: inCompare("Format"), compare: ["type", "color"] },
+  "compare.differ": { proto: inCompare("FBX"), compare: ["pos", "type", "color"] },
+  "compare.same": { proto: { ...inCompare("Materials", 2), child: 1 }, compare: ["type", "color"] },
+  "compare.keep": { proto: inCompare("Keep left", 1), compare: ["pos", ...control] },
+  "compare.keep.line": { proto: inCompare("Keep removes the other one from the library — to the Trash, catalog-only. Files stay on disk."), compare: ["type", "color"] },
+};
+const compare4 = {
+  ...compareFrame("4 picked · 12 rows differ"),
+  "compare.keep": { proto: inCompare("Keep this", 1), compare: ["pos", ...control] },
 };
 
 // ---- the last screens (plan P7 Screens B) ----
@@ -579,6 +645,48 @@ const settingsMcp = {
   "settings.mcp.tool.switch": { proto: { ...inMcp("identify_asset", 3), child: 1 }, compare: ["box", "fill"] },
 };
 
+// MODEL CONTEXT PROTOCOL's lower half (drawn 2026-11-23), scrolled to the top of the screen: AGENT
+// VOCABULARY (`mcp_vocabulary_policy`, ENGINE-API §8.5) and FILE BYTES TO AGENTS (ADR-0032 — the
+// master switch, the destination you name and mark local or remote, a consent per modality). No
+// positions: the states scroll, and the cards above are other designs. Three states: the sample
+// profile's carried-over consent under review (the focus ring on the destination's name is a
+// shadow, which the ruler does not read), the destination marked remote, and the master off.
+const mcpVocab = {
+  "settings.mcp.vocab.label": { proto: inMcp("AGENT VOCABULARY"), compare: ["type", "color"] },
+  "settings.mcp.vocab": { proto: inMcp("Tags an agent may write", 2), compare: ["fill", "edge", "space"] },
+  "settings.mcp.vocab.title": { proto: inMcp("Tags an agent may write"), compare: ["type", "color"] },
+  "settings.mcp.vocab.on": { proto: inMcp("Extend with approval", 1), compare: ["type", "color", "fill", "space"] },
+  "settings.mcp.vocab.off": { proto: inMcp("Controlled", 1), compare: ["type", "color", "fill", "space"] },
+  "settings.mcp.vocab.line": { proto: inMcp("An agent tags with your traits that apply to the asset; a new trait or category is a proposal you approve first. The default."), compare: ["type", "color"] },
+  "settings.mcp.bytes.label": { proto: inMcp("FILE BYTES TO AGENTS"), compare: ["type", "color"] },
+  "settings.mcp.bytes.master": { proto: inMcp("Send file bytes to agents", 2), compare: ["fill", "edge", "space"] },
+  "settings.mcp.dest": { proto: inMcp("Destination", 2), compare: ["fill", "edge", "space"] },
+  "settings.mcp.dest.field": { proto: { placeholder: "where the agent runs — e.g. Codex on this PC" }, compare: ["type", "color", "fill", "edge", "space"] },
+  "settings.mcp.dest.line": { proto: inMcp("A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Changing it clears both consents below."), compare: ["type", "color"] },
+  "settings.mcp.consent": { proto: inMcp("Images & 3D previews", 3), compare: ["fill", "edge", "space"] },
+  "settings.mcp.consent.key": { proto: inMcp("visual_bytes"), compare: ["type", "color"] },
+};
+const settingsMcpReview = {
+  ...mcpVocab,
+  "settings.mcp.carried": { proto: inMcp("Review →", 1), compare: ["fill", "edge", "space"] },
+  "settings.mcp.carried.action": { proto: inMcp("Review →"), compare: ["type", "color"] },
+  "settings.mcp.dest.where.on": { proto: inMcp("◉ Local", 1), compare: ["type", "color", "fill", "space"] },
+  "settings.mcp.consent.switch": { proto: { ...inMcp("Images & 3D previews", 3), child: 1 }, compare: ["box", "fill"] },
+  "settings.mcp.bytes.summary": { proto: inMcp("An unnamed local host may receive images and audio."), compare: ["type", "color"] },
+};
+const settingsMcpRemote = {
+  ...mcpVocab,
+  "settings.mcp.dest.where.on": { proto: inMcp("☁ Remote", 1), compare: ["type", "color", "fill", "space"] },
+  "settings.mcp.consent.switch": { proto: { ...inMcp("Images & 3D previews", 3), child: 1 }, compare: ["box", "fill"] },
+  "settings.mcp.consent.locked": { proto: inMcp("⊘ Never sent to a destination you marked remote."), compare: ["type", "color"] },
+  "settings.mcp.bytes.summary": { proto: inMcp("Agents get metadata only — never a preview or a file."), compare: ["type", "color"] },
+};
+const settingsMcpNoBytes = {
+  ...mcpVocab,
+  "settings.mcp.bytes.switch": { proto: { ...inMcp("Send file bytes to agents", 2), child: 1 }, compare: ["box", "fill"] },
+  "settings.mcp.bytes.summary": { proto: inMcp("Agents get metadata only — never a preview or a file."), compare: ["type", "color"] },
+};
+
 // The Connect wizard (UI-SPEC §17), opened from the switcher's "+ Connect Unity project…". The
 // panel is centred in the window, so every position is the dialog's own layout. `wizard` is what
 // both steps share. Step 1 measures the first candidate (a Unity project) and the last (not one);
@@ -663,6 +771,8 @@ export const ANCHORS = {
   "library+inspector": inspector,
   "library+filters": filters,
   "library+picks": picks,
+  "library+compare": compare,
+  "library+compare+4": compare4,
   "library+list": list,
   quicklook,
   "quicklook+sound": quicklookSound,
@@ -676,12 +786,17 @@ export const ANCHORS = {
   collections,
   identify,
   duplicates,
+  "duplicates+three": duplicatesThree,
+  "duplicates+done": duplicatesDone,
   stats,
   packages,
   unity,
   traits,
   settings,
   "settings+mcp": settingsMcp,
+  "settings+mcp+review": settingsMcpReview,
+  "settings+mcp+remote": settingsMcpRemote,
+  "settings+mcp+nobytes": settingsMcpNoBytes,
   connect,
   "connect+confirm": connectConfirm,
 };

@@ -768,6 +768,14 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [ ] **V2-D1** Designs 1 — the surfaces the prototype did not draw, drawn into it *(2026-11-23,
+  branch `v2/designs-1`, [plan](superpowers/plans/2026-11-23-v2-designs-1.md)): wave A — the
+  Duplicates review queue (UI-SPEC §5), Compare for 2–4 picks and SIMILAR IN YOUR HOARD by
+  embedding (§13), the MCP card's AGENT VOCABULARY and FILE BYTES TO AGENTS (ADR-0032, §11.5) —
+  each with contract states, their anchors deferred in the gallery gate until the app builds them,
+  and screenshots in `docs/design/screenshots/2026-11-23/`. Open: the app's conformance slice (the
+  plan's *App must change* per surface) and the wave B surfaces the plan lists as not yet drawn)*
+
 - [x] **V2-MCP** MCP asset analysis on v2 — the v1 branch `mcp-asset-analysis`'s six commits
   re-implemented on the operation catalog *(2026-11-23, branch `v2/mcp-analysis-port`,
   [plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md) — per-commit verdicts, *As built*;

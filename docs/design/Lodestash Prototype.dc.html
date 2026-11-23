@@ -301,6 +301,7 @@ input[type=range]{accent-color:#49C9E0}
                 <div onClick="{{ bulkAdd }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">+ Add tag</div>
                 <div onClick="{{ bulkRemove }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">− Remove tag</div>
                 <div onClick="{{ bulkStage }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">⟡ Stage all</div>
+                <sc-if value="{{ cmpOffer }}" hint-placeholder-val="{{ false }}"><div onClick="{{ cmpOpenIt }}" title="Side by side in the inspector's column" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ cmpOfferLabel }}</div></sc-if>
                 <div onClick="{{ clearMulti }}" style="margin-left:auto;cursor:pointer;color:#6E7689" style-hover="color:#E6E9F0">✕ Clear</div>
               </div>
             </sc-if>
@@ -692,46 +693,109 @@ input[type=range]{accent-color:#49C9E0}
         <!-- DUPLICATES -->
         <sc-if value="{{ showDups }}" hint-placeholder-val="{{ false }}">
           <div data-screen-label="Duplicate review" style="flex:1;min-height:0;display:flex;flex-direction:column">
-            <div style="padding:18px 20px;border-bottom:1px solid #2C3547;flex-shrink:0">
-              <div style="font-family:Cinzel,Georgia,serif;font-size:20px;font-weight:700;letter-spacing:.5px">Duplicate Review</div>
-              <div style="color:#A7B0C0;font-size:12px;margin-top:2px">Near-duplicates found across packs. Nothing is ever auto-deleted — you decide.</div>
-            </div>
-            <div style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px">
-              <sc-if value="{{ dupsEmpty }}" hint-placeholder-val="{{ false }}">
-                <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:80px 20px;color:#6E7689">
-                  <div style="font-size:30px">⧉</div>
-                  <div style="color:#A7B0C0">No duplicates left to review.</div>
+            <div style="display:flex;align-items:flex-end;gap:16px;padding:18px 20px;border-bottom:1px solid #2C3547;flex-shrink:0">
+              <div style="flex:1;min-width:0">
+                <div style="font-family:Cinzel,Georgia,serif;font-size:20px;font-weight:700;letter-spacing:.5px">Duplicate Review</div>
+                <div style="color:#A7B0C0;font-size:12px;margin-top:2px">Near-duplicates found across packs. Nothing is ever auto-deleted — you decide.</div>
+              </div>
+              <sc-if value="{{ dqHasGroups }}" hint-placeholder-val="{{ true }}">
+                <div title="Groups decided so far" style="width:180px;flex-shrink:0">
+                  <div style="text-align:right;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0;margin-bottom:5px">{{ dqProgressLabel }}</div>
+                  <div style="height:4px;border-radius:99px;background:#2C3547;overflow:hidden">
+                    <div style="height:100%;width:{{ dqPct }};background:linear-gradient(90deg,#E7B765,#FFD98A);transition:width .2s ease"></div>
+                  </div>
                 </div>
               </sc-if>
-              <sc-for list="{{ dupGroups }}" as="g" hint-placeholder-count="1">
-                <div style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px">
-                  <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:12px">
-                    <span style="color:#F2B84B">⧉</span>
-                    <span style="color:#E6E9F0;font-weight:600">Possible duplicate</span>
-                    <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689">{{ g.reason }}</span>
+            </div>
+            <sc-if value="{{ dqNone }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:80px 20px;color:#6E7689;text-align:center">
+                <div style="font-size:30px">⧉</div>
+                <div style="color:#A7B0C0">No duplicates left to review.</div>
+                <div style="font-size:12px">Lodestash flags byte-identical and near-identical assets across packs. Nothing is ever deleted for you.</div>
+              </div>
+            </sc-if>
+            <sc-if value="{{ dqHasGroups }}" hint-placeholder-val="{{ true }}">
+              <div style="flex:1;min-height:0;display:flex">
+                <!-- The queue: one row per group; one tab stop, ↑ ↓ move it (UI-SPEC §5) -->
+                <div data-screen-label="Duplicate groups" title="↑ ↓ move between groups" style="width:280px;flex-shrink:0;border-right:1px solid #2C3547;display:flex;flex-direction:column;min-height:0">
+                  <div style="display:flex;align-items:center;gap:8px;padding:12px 14px 8px">
+                    <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">GROUPS</div>
+                    <span style="margin-left:auto;font-size:10px;color:#6E7689">↑ ↓ to move</span>
                   </div>
-                  <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px">
-                    <sc-for list="{{ g.items }}" as="d" hint-placeholder-count="0">
-                      <div style="width:200px;background:#1E2533;border:1px solid {{ d.bd }};border-radius:8px;overflow:hidden;position:relative">
-                        <sc-if value="{{ d.keeper }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;top:6px;left:6px;z-index:2;font-size:10px;color:#171207;background:linear-gradient(180deg,#E7B765,#D9A54E);border-radius:4px;padding:1px 7px;font-weight:600">★ keeper</div></sc-if>
-                        <div style="height:80px;background:#20293A;position:relative;overflow:hidden">
-                          <sc-if value="{{ d.hasThumb }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-image:{{ d.thumbCss }};background-size:cover;background-position:center;image-rendering:pixelated"></div></sc-if>
+                  <div style="flex:1;overflow-y:auto;padding:0 8px 12px;display:flex;flex-direction:column;gap:2px">
+                    <sc-for list="{{ dqRows }}" as="r" hint-placeholder-count="4">
+                      <div onClick="{{ r.onPick }}" style="cursor:pointer;display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:6px;border-left:3px solid {{ r.bl }};background:{{ r.bg }};opacity:{{ r.op }};box-shadow:{{ r.ring }}" style-hover="background:#1E2533">
+                        <span style="width:8px;height:8px;transform:rotate(45deg);border-radius:2px;background:{{ r.typeColor }};flex-shrink:0"></span>
+                        <div style="flex:1;min-width:0">
+                          <div style="font-size:12px;font-weight:600;color:{{ r.nameFg }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.name }}</div>
+                          <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.kind }}</div>
                         </div>
-                        <div style="padding:8px 10px">
-                          <div style="font-weight:600;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.name }}</div>
-                          <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689">{{ d.pack }} · {{ d.stats }}</div>
-                        </div>
+                        <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:{{ r.outFg }};white-space:nowrap">{{ r.outcome }}</span>
                       </div>
                     </sc-for>
                   </div>
-                  <div style="display:flex;gap:8px">
-                    <div onClick="{{ g.onKeep }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:6px 14px;border-radius:6px;font-size:12px" style-hover="color:#E6E9F0;border-color:#6E7689">Keep both</div>
-                    <div onClick="{{ g.onMergeTags }}" style="cursor:pointer;color:#49D6C9;border:1px solid rgba(73,214,201,.35);padding:6px 14px;border-radius:6px;font-size:12px" style-hover="border-color:#49D6C9">Merge tags</div>
-                    <div onClick="{{ g.onTrash }}" style="cursor:pointer;color:#F2666E;border:1px solid rgba(242,102,110,.4);padding:6px 14px;border-radius:6px;font-size:12px" style-hover="border-color:#F2666E;box-shadow:0 0 10px rgba(242,102,110,.2)">Move duplicate to Trash</div>
-                  </div>
                 </div>
-              </sc-for>
-            </div>
+                <!-- The group, in the compare pane (UI-SPEC §13): the keeper against one other member -->
+                <div style="flex:1;min-width:0;overflow-y:auto;padding:16px 20px">
+                  <sc-if value="{{ dqAllDone }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:80px 20px;color:#6E7689;text-align:center">
+                      <div style="font-size:30px">⧉</div>
+                      <div style="color:#A7B0C0">No duplicates left to review.</div>
+                      <div style="font-size:12px">Lodestash flags byte-identical and near-identical assets across packs. Nothing is ever deleted for you.</div>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ dqHasCur }}" hint-placeholder-val="{{ true }}">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:12px">
+                      <span style="color:#F2B84B">⧉</span>
+                      <span style="color:#E6E9F0;font-weight:600">{{ dqTitle }}</span>
+                      <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689">{{ dqReason }}</span>
+                      <sc-if value="{{ dqCycles }}" hint-placeholder-val="{{ false }}">
+                        <div style="margin-left:auto;display:inline-flex;align-items:center;gap:2px;background:#232C3D;border:1px solid #3A465C;border-radius:6px;padding:2px">
+                          <div onClick="{{ dqPrevMember }}" title="The previous member against the keeper" style="cursor:pointer;padding:1px 8px;border-radius:4px;color:#A7B0C0;font-size:12px" style-hover="color:#E6E9F0">‹</div>
+                          <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#E6E9F0;padding:0 4px">{{ dqCycleLabel }}</span>
+                          <div onClick="{{ dqNextMember }}" title="The next member against the keeper" style="cursor:pointer;padding:1px 8px;border-radius:4px;color:#A7B0C0;font-size:12px" style-hover="color:#E6E9F0">›</div>
+                        </div>
+                      </sc-if>
+                    </div>
+                    <div style="display:grid;grid-template-columns:96px minmax(0,1fr) minmax(0,1fr);gap:12px;margin-bottom:12px">
+                      <div style="display:flex;flex-direction:column;justify-content:flex-end;gap:2px;padding-bottom:8px;font-size:10px;color:#6E7689">
+                        <span style="color:#E7B765">◆ keeper</span>
+                        <span>highest status, then first indexed</span>
+                      </div>
+                      <sc-for list="{{ dqMembers }}" as="d" hint-placeholder-count="2">
+                        <div style="background:#1E2533;border:1px solid {{ d.bd }};border-radius:8px;overflow:hidden;position:relative">
+                          <sc-if value="{{ d.keeper }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;top:6px;left:6px;z-index:2;font-size:10px;color:#171207;background:linear-gradient(180deg,#E7B765,#D9A54E);border-radius:4px;padding:1px 7px;font-weight:600">★ keeper</div></sc-if>
+                          <div style="height:160px;background:#20293A;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center">
+                            <sc-if value="{{ d.hasThumb }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-image:{{ d.thumbCss }};background-size:cover;background-position:center;image-rendering:pixelated;opacity:{{ d.thumbOpacity }};filter:{{ d.thumbFilter }}"></div></sc-if>
+                            <sc-if value="{{ d.isSound }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:5px;height:56px"><div style="width:7px;height:18px;border-radius:99px;background:#49C9E0"></div><div style="width:7px;height:38px;border-radius:99px;background:#49C9E0"></div><div style="width:7px;height:54px;border-radius:99px;background:#49C9E0"></div><div style="width:7px;height:30px;border-radius:99px;background:#49C9E0"></div><div style="width:7px;height:20px;border-radius:99px;background:#49C9E0"></div></div></sc-if>
+                            <sc-if value="{{ d.isUnid }}" hint-placeholder-val="{{ false }}"><div style="position:relative;font-size:44px;color:#8A93A6;font-family:JetBrains Mono,ui-monospace,monospace;text-shadow:0 0 12px rgba(14,17,23,.95)">?</div></sc-if>
+                          </div>
+                          <div style="padding:8px 10px">
+                            <div style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px"><span style="width:8px;height:8px;transform:rotate(45deg);border-radius:2px;background:{{ d.typeColor }};flex-shrink:0"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.name }}</span></div>
+                            <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ d.where }}</div>
+                          </div>
+                        </div>
+                      </sc-for>
+                    </div>
+                    <div style="background:#161B26;border:1px solid #2C3547;border-radius:8px;overflow:hidden;margin-bottom:6px">
+                      <sc-for list="{{ dqStats }}" as="t" hint-placeholder-count="7">
+                        <div style="display:grid;grid-template-columns:96px minmax(0,1fr) minmax(0,1fr);gap:12px;padding:6px 12px;border-top:1px solid {{ t.rule }};font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px">
+                          <span style="color:#6E7689">{{ t.k }}</span>
+                          <sc-for list="{{ t.vals }}" as="v" hint-placeholder-count="2"><span style="color:{{ v.fg }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ v.v }}</span></sc-for>
+                        </div>
+                      </sc-for>
+                    </div>
+                    <div style="font-size:10px;color:#6E7689;margin-bottom:14px">{{ dqDiffLabel }}</div>
+                    <div style="display:flex;align-items:center;gap:8px;border-top:1px solid #2C3547;padding-top:14px">
+                      <div onClick="{{ dqKeep }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:6px 14px;border-radius:6px;font-size:12px" style-hover="color:#E6E9F0;border-color:#6E7689">Keep both</div>
+                      <div onClick="{{ dqMerge }}" style="cursor:pointer;color:#49D6C9;border:1px solid rgba(73,214,201,.35);padding:6px 14px;border-radius:6px;font-size:12px" style-hover="border-color:#49D6C9">Merge tags</div>
+                      <div onClick="{{ dqRemove }}" style="cursor:pointer;color:#F2666E;border:1px solid rgba(242,102,110,.4);padding:6px 14px;border-radius:6px;font-size:12px" style-hover="border-color:#F2666E;box-shadow:0 0 10px rgba(242,102,110,.2)">Remove duplicate</div>
+                      <span style="margin-left:auto;font-size:11px;color:#6E7689">Remove is catalog-only — the file stays on disk, the asset waits in the Trash.</span>
+                    </div>
+                  </sc-if>
+                </div>
+              </div>
+            </sc-if>
           </div>
         </sc-if>
 
@@ -1194,6 +1258,63 @@ input[type=range]{accent-color:#49C9E0}
                         </div>
                       </div>
                     </sc-for>
+                    <!-- What an agent may add to the tag vocabulary (ENGINE-API §8.5, ADR-0031) -->
+                    <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-top:2px">AGENT VOCABULARY</div>
+                    <div style="background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                      <div style="display:flex;align-items:center;gap:11px;margin-bottom:6px">
+                        <div style="flex:1;min-width:0;font-size:12px;font-weight:600;color:#E6E9F0">Tags an agent may write</div>
+                        <div style="display:inline-flex;background:#232C3D;border:1px solid #3A465C;border-radius:6px;padding:2px;flex-shrink:0">
+                          <sc-for list="{{ vocabStops }}" as="v" hint-placeholder-count="3">
+                            <div onClick="{{ v.onPick }}" title="{{ v.tip }}" style="cursor:pointer;padding:3px 10px;border-radius:4px;font-size:11px;font-weight:500;color:{{ v.fg }};background:{{ v.bg }}">{{ v.label }}</div>
+                          </sc-for>
+                        </div>
+                      </div>
+                      <div style="font-size:10px;color:#6E7689">{{ vocabLine }}</div>
+                    </div>
+                    <!-- Which bytes an agent may receive, and where it runs (ADR-0032, ENGINE-API §8.2) -->
+                    <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-top:2px">FILE BYTES TO AGENTS</div>
+                    <sc-if value="{{ bytesCarried }}" hint-placeholder-val="{{ false }}">
+                      <div style="display:flex;align-items:center;gap:10px;background:rgba(242,184,75,.07);border:1px solid rgba(242,184,75,.3);border-radius:7px;padding:8px 12px;font-size:11px">
+                        <span style="color:#F2B84B;font-weight:600">!</span>
+                        <span style="flex:1;color:#E6E9F0">Carried over — this profile sent bytes to agents before destinations existed, so images and audio stay on for an unnamed host. Review: say where the agent runs.</span>
+                        <div onClick="{{ bytesReview }}" style="cursor:pointer;color:#F2B84B;font-weight:600;white-space:nowrap" style-hover="color:#FFD98A">Review →</div>
+                      </div>
+                    </sc-if>
+                    <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                      <div style="flex:1;min-width:0">
+                        <div style="font-size:12px;font-weight:600;color:#E6E9F0">Send file bytes to agents</div>
+                        <div style="font-size:10px;color:#6E7689">Off: an agent gets metadata only — names, tags and sizes, never a preview or a file.</div>
+                      </div>
+                      <div onClick="{{ bytesMaster.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ bytesMaster.trackBg }};flex-shrink:0;transition:background .15s ease">
+                        <div style="width:14px;height:14px;border-radius:99px;background:{{ bytesMaster.knobBg }};margin:2px 0 2px {{ bytesMaster.knobML }};transition:margin-left .15s ease"></div>
+                      </div>
+                    </div>
+                    <div title="{{ bytesInertTip }}" style="display:flex;flex-direction:column;gap:9px;opacity:{{ bytesDim }}">
+                      <div style="background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                          <span style="font-size:12px;font-weight:600;color:#E6E9F0;white-space:nowrap">Destination</span>
+                          <input value="{{ bytesHost }}" onChange="{{ setBytesHost }}" placeholder="where the agent runs — e.g. Codex on this PC" style="flex:1;min-width:0;background:#161B26;border:1px solid {{ bytesHostBd }};border-radius:5px;padding:3px 9px;color:#E6E9F0;font-size:11px;outline:none;box-shadow:{{ bytesHostRing }}">
+                          <div style="display:inline-flex;background:#232C3D;border:1px solid #3A465C;border-radius:6px;padding:2px;flex-shrink:0">
+                            <sc-for list="{{ bytesWheres }}" as="w" hint-placeholder-count="2">
+                              <div onClick="{{ w.onPick }}" title="{{ w.tip }}" style="cursor:pointer;padding:3px 10px;border-radius:4px;font-size:11px;font-weight:500;color:{{ w.fg }};background:{{ w.bg }}">{{ w.label }}</div>
+                            </sc-for>
+                          </div>
+                        </div>
+                        <div style="font-size:10px;color:#6E7689">A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Changing it clears both consents below.</div>
+                      </div>
+                      <sc-for list="{{ bytesMods }}" as="m" hint-placeholder-count="2">
+                        <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                          <div style="flex:1;min-width:0">
+                            <div style="font-size:12px;font-weight:600;color:#E6E9F0">{{ m.name }} <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;font-weight:400;color:#6E7689">{{ m.key }}</span></div>
+                            <div style="font-size:10px;color:{{ m.lineFg }}">{{ m.line }}</div>
+                          </div>
+                          <div onClick="{{ m.onToggle }}" title="{{ m.tip }}" style="cursor:{{ m.cursor }};width:34px;height:18px;border-radius:99px;background:{{ m.trackBg }};flex-shrink:0;opacity:{{ m.op }};transition:background .15s ease">
+                            <div style="width:14px;height:14px;border-radius:99px;background:{{ m.knobBg }};margin:2px 0 2px {{ m.knobML }};transition:margin-left .15s ease"></div>
+                          </div>
+                        </div>
+                      </sc-for>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:{{ bytesSumFg }}"><span>{{ bytesSumGlyph }}</span><span>{{ bytesSum }}</span></div>
                   </div>
                 </sc-if>
               </div>
@@ -1389,10 +1510,13 @@ input[type=range]{accent-color:#49C9E0}
             </sc-if>
             <sc-if value="{{ hasSims }}" hint-placeholder-val="{{ false }}">
               <div>
-                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">SIMILAR IN YOUR HOARD</div>
+                <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                  <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">SIMILAR IN YOUR HOARD</div>
+                  <span title="Ranked by the asset's own embedding — how it looks or sounds, not its tags" style="margin-left:auto;font-size:10px;color:#6E7689">by look</span>
+                </div>
                 <div style="display:flex;flex-direction:column;gap:6px">
                   <sc-for list="{{ selSims }}" as="m" hint-placeholder-count="0">
-                    <div onClick="{{ m.onOpen }}" style="cursor:pointer;display:flex;align-items:center;gap:9px;background:#1E2533;border:1px solid #2C3547;border-radius:6px;padding:5px 9px" style-hover="border-color:#49D6C9">
+                    <div onClick="{{ m.onOpen }}" title="{{ m.tip }}" style="cursor:pointer;display:flex;align-items:center;gap:9px;background:#1E2533;border:1px solid #2C3547;border-radius:6px;padding:5px 9px" style-hover="border-color:#49D6C9">
                       <div style="width:26px;height:26px;border-radius:4px;background:#20293A;overflow:hidden;position:relative;flex-shrink:0">
                         <sc-if value="{{ m.hasThumb }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-image:{{ m.thumbCss }};background-size:cover;background-position:center;image-rendering:pixelated"></div></sc-if>
                         <sc-if value="{{ m.isSound }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#49C9E0;font-size:12px">♪</div></sc-if>
@@ -1401,10 +1525,17 @@ input[type=range]{accent-color:#49C9E0}
                         <div style="font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ m.name }}</div>
                         <div style="font-size:10px;color:#6E7689;font-family:JetBrains Mono,ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ m.pack }}</div>
                       </div>
-                      <span style="color:#49D6C9;font-size:11px">→</span>
+                      <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#7BF0E5">{{ m.pct }}</span>
                     </div>
                   </sc-for>
                 </div>
+                <div onClick="{{ onFindSimilar }}" style="cursor:pointer;margin-top:6px;font-size:11px;color:#49D6C9" style-hover="color:#7BF0E5">⌕ Find similar →</div>
+              </div>
+            </sc-if>
+            <sc-if value="{{ simsPending }}" hint-placeholder-val="{{ false }}">
+              <div>
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">SIMILAR IN YOUR HOARD</div>
+                <div style="font-size:11px;color:#6E7689">Not encoded yet — similar assets appear once it is appraised.</div>
               </div>
             </sc-if>
             <div style="font-size:11px;color:#6E7689;border-top:1px solid #2C3547;padding-top:10px;display:flex;flex-direction:column;gap:3px">
@@ -1425,6 +1556,49 @@ input[type=range]{accent-color:#49C9E0}
                 <div onClick="{{ selReid }}" style="cursor:pointer;text-align:center;color:#49D6C9;border:1px solid rgba(73,214,201,.35);padding:7px 0;border-radius:6px;font-size:12px" style-hover="border-color:#49D6C9">✦ Re-identify</div>
               </sc-if>
             </div>
+          </div>
+        </div>
+      </sc-if>
+      <!-- Compare (UI-SPEC §13): two to four picked assets side by side, in the inspector's column -->
+      <sc-if value="{{ cmpShow }}" hint-placeholder-val="{{ false }}">
+        <div data-screen-label="Compare" style="width:{{ cmpW }};flex-shrink:0;background:#161B26;border-left:1px solid #2C3547;overflow-y:auto;display:flex;flex-direction:column;animation:lsRise .16s ease">
+          <div style="display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #2C3547;flex-shrink:0">
+            <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">COMPARE</div>
+            <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#A7B0C0">{{ cmpCountLabel }}</span>
+            <div onClick="{{ cmpClose }}" title="Clear the picks" style="margin-left:auto;cursor:pointer;width:22px;height:22px;border-radius:4px;background:rgba(14,17,23,.75);display:flex;align-items:center;justify-content:center;color:#A7B0C0;font-size:12px" style-hover="color:#E6E9F0">✕</div>
+          </div>
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:grid;grid-template-columns:{{ cmpCols }};gap:8px">
+              <div></div>
+              <sc-for list="{{ cmpItems }}" as="c" hint-placeholder-count="2">
+                <div style="min-width:0">
+                  <div style="height:96px;border-radius:6px;background:#20293A;border:1px solid #2C3547;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center">
+                    <sc-if value="{{ c.hasThumb }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-image:{{ c.thumbCss }};background-size:cover;background-position:center;image-rendering:pixelated;opacity:{{ c.thumbOpacity }};filter:{{ c.thumbFilter }}"></div></sc-if>
+                    <sc-if value="{{ c.isSound }}" hint-placeholder-val="{{ false }}"><div style="display:flex;align-items:center;gap:4px;height:30px"><div style="width:5px;height:10px;border-radius:99px;background:#49C9E0"></div><div style="width:5px;height:22px;border-radius:99px;background:#49C9E0"></div><div style="width:5px;height:30px;border-radius:99px;background:#49C9E0"></div><div style="width:5px;height:17px;border-radius:99px;background:#49C9E0"></div><div style="width:5px;height:12px;border-radius:99px;background:#49C9E0"></div></div></sc-if>
+                    <sc-if value="{{ c.isUnid }}" hint-placeholder-val="{{ false }}"><div style="position:relative;font-size:28px;color:#8A93A6;font-family:JetBrains Mono,ui-monospace,monospace;text-shadow:0 0 10px rgba(14,17,23,.95)">?</div></sc-if>
+                    <div onClick="{{ c.onUnpick }}" title="Take it out of the comparison" style="position:absolute;top:6px;right:6px;cursor:pointer;width:18px;height:18px;border-radius:4px;background:rgba(14,17,23,.8);display:flex;align-items:center;justify-content:center;color:#A7B0C0;font-size:11px;z-index:2" style-hover="color:#E6E9F0">✕</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px;margin-top:6px"><span style="width:8px;height:8px;transform:rotate(45deg);border-radius:2px;background:{{ c.typeColor }};flex-shrink:0"></span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ c.name }}</span></div>
+                  <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ c.pack }}</div>
+                </div>
+              </sc-for>
+            </div>
+            <div style="background:#0E1117;border:1px solid #2C3547;border-radius:7px;overflow:hidden">
+              <sc-for list="{{ cmpRows }}" as="t" hint-placeholder-count="7">
+                <div style="display:grid;grid-template-columns:{{ cmpCols }};gap:8px;padding:5px 10px;border-top:1px solid {{ t.rule }};font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px">
+                  <span style="color:#6E7689;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ t.k }}</span>
+                  <sc-for list="{{ t.vals }}" as="v" hint-placeholder-count="2"><span style="color:{{ v.fg }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ v.v }}</span></sc-for>
+                </div>
+              </sc-for>
+            </div>
+            <div style="font-size:10px;color:#6E7689">{{ cmpDiffLabel }}</div>
+            <div style="display:grid;grid-template-columns:{{ cmpCols }};gap:8px;border-top:1px solid #2C3547;padding-top:10px">
+              <div></div>
+              <sc-for list="{{ cmpItems }}" as="c" hint-placeholder-count="2">
+                <div onClick="{{ c.onKeep }}" title="{{ c.keepTip }}" style="cursor:pointer;text-align:center;color:#E7B765;border:1px solid rgba(231,183,101,.45);padding:6px 0;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap" style-hover="border-color:#E7B765;box-shadow:0 0 10px rgba(231,183,101,.25)">{{ c.keepLabel }}</div>
+              </sc-for>
+            </div>
+            <div style="font-size:10px;color:#6E7689">{{ cmpKeepLine }}</div>
           </div>
         </div>
       </sc-if>
@@ -1819,14 +1993,28 @@ class Component extends DCLogic {
     ],
     unityLibOpen: null, unitySel: null, unityPinned: [],
     aiThinking: false, aiResults: null,
-    selId: null, trayOpen: false,
+    selId: null, trayOpen: false, cmpOpen: false,
     projects: this.defaultProjects(),
     activePid: 'p1', stagedBy: { p1: [], p2: [], p3: [] }, projMenuOpen: false, exportRun: null,
     historyBy: { p1: [], p2: [], p3: [] }, wiz: null, relinkKey: null,
     audioPos: 0, audioPlaying: false, audioStarted: false, audioId: null,
     qlId: null, qlIds: [],
     identifyRunning: false, session: [], shimmer: {},
-    dupGroups: [{ gid: 'g1', keeper: 2, dupe: 19, reason: 'perceptual hash · 96% similar · different packs' }],
+    // The duplicate review queue (UI-SPEC §5): members[0] is the keeper (highest status, then first indexed).
+    // Members outside the library's 19 are the other packs' copies (dupExtras), drawn with the look of the asset they copy.
+    dupGroups: [
+      { gid: 'g1', kind: 'near', pct: '96%', members: [2, 19], reason: 'perceptual hash · 96% similar · different packs' },
+      { gid: 'g2', kind: 'exact', members: [3, 101], reason: 'BLAKE3 · byte-identical · 2 libraries' },
+      { gid: 'g3', kind: 'near', pct: '94%', members: [17, 102, 103], reason: 'perceptual hash · 94% similar · 3 packs' },
+      { gid: 'g4', kind: 'exact', members: [8, 104], reason: 'BLAKE3 · byte-identical · 2 libraries' }
+    ],
+    dupExtras: [
+      { id: 101, type: 'model', look: 3, name: 'Sword_Iron_02', pack: 'Weapons Mega Bundle', lib: 'Humble', status: 'id', statsShort: '2.1k tris · 3.2 MB', rows: [['Format','FBX'],['Tris','2,104'],['Materials','1'],['Size','3.2 MB']], tags: [{t:'sword',p:'ai',c:95},{t:'weapon',p:'ai',c:90}] },
+      { id: 102, type: 'image', look: 17, name: 'Grass_Ground_D', pack: 'POLYGON City', lib: 'Asset Store', status: 'unid', statsShort: '1024² · 1.4 MB', rows: [['Format','TGA'],['Resolution','1024 × 1024'],['Channels','RGB'],['Color space','sRGB'],['Size','1.4 MB']], tags: [] },
+      { id: 103, type: 'image', look: 17, name: 'grass_tile_02_old', pack: 'Mega Fantasy Pack', lib: 'Humble', status: 'id', statsShort: '512² · 0.6 MB', rows: [['Format','PNG'],['Resolution','512 × 512'],['Channels','RGB'],['Color space','sRGB'],['Size','0.6 MB']], tags: [{t:'grass',p:'ai',c:91},{t:'ground',p:'ai',c:77}] },
+      { id: 104, type: 'sound', name: 'rock_pickup_01', pack: 'RPG SFX', lib: 'Humble', status: 'id', statsShort: '0:01 · 44.1 kHz', rows: [['Format','WAV'],['Duration','0:01.2'],['Sample rate','44.1 kHz'],['Channels','mono'],['Size','210 KB']], tags: [{t:'rock',p:'ai',c:88},{t:'stone',p:'ai',c:71}] }
+    ],
+    dqCur: 0, dqSide: 1, dqDone: {}, dqKbd: false,
     toasts: [],
     collections: [
       { cid: 1, name: 'Dungeon tileset picks', items: [2, 3, 18] },
@@ -1852,7 +2040,10 @@ class Component extends DCLogic {
       skipOnboarding: false,
       sizeTiers: { m: 1024, l: 4096, xl: 8192 },
       sizeCapKB: 10240,
-      mcp: { enabled: false, token: 'lode-mcp-7f3a9c21', allowIdentify: true, allowTag: true, allowRead: true }
+      // vocab: mcp_vocabulary_policy. bytes: ADR-0032's consent — this sample profile sent bytes before
+      // destinations existed, so they carry over (images and audio, an unnamed host) for review; a new
+      // install starts with every one of them off.
+      mcp: { enabled: false, token: 'lode-mcp-7f3a9c21', allowIdentify: true, allowTag: true, allowRead: true, vocab: 'extend_with_approval', bytes: { master: true, host: '', where: 'local', visual: true, audio: true, carried: true } }
     }
   };
 
@@ -2021,6 +2212,10 @@ class Component extends DCLogic {
         if (s.qlId != null) this.closeQl();
         else if (s.selId != null) this.setState({ selId: null });
         this.stopAudio();
+      } else if (s.screen === 'dups' && s.qlId == null && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault();
+        const n = (s.dupGroups || []).length;
+        if (n) this.setState({ dqCur: (s.dqCur + (e.key === 'ArrowDown' ? 1 : -1) + n) % n, dqSide: 1, dqKbd: true });
       } else if (s.qlId != null && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
         e.preventDefault();
         this.qlStep(e.key === 'ArrowRight' ? 1 : -1);
@@ -3063,6 +3258,219 @@ class Component extends DCLogic {
     this.setState(x => ({ settings: { ...x.settings, sources: [...x.settings.sources, { id, name: 'New watched folder', path: 'D:/Downloads/HumbleBundle', meta: 'watched \u00b7 new files auto-import', dot: '#B8E07A', enabled: true }] } }));
     this.addSource();
   }
+  // ── duplicate review queue (UI-SPEC §5): one group at a time, keeper against one member ──
+  dqAsset(id) {
+    const s = this.state;
+    return s.assets.find(a => a.id === id) || (s.dupExtras || []).find(a => a.id === id) || (s.trash || []).find(a => a.id === id) || null;
+  }
+  dqOpen(g) { const d = (this.state.dqDone || {})[g.gid]; return !d || !d.closed; }
+  dqPending(g) {
+    const d = (this.state.dqDone || {})[g.gid] || { kept: [], removed: [] };
+    return g.members.slice(1).filter(id => !d.kept.includes(id) && !d.removed.includes(id));
+  }
+  dqDecide(g, id, how) {
+    const s = this.state;
+    const prev = (s.dqDone || {})[g.gid] || { kept: [], removed: [] };
+    const next = { kept: how === 'kept' ? [...prev.kept, id] : prev.kept, removed: how === 'removed' ? [...prev.removed, id] : prev.removed };
+    const left = g.members.slice(1).filter(m => !next.kept.includes(m) && !next.removed.includes(m));
+    next.closed = left.length === 0;
+    const done = { ...(s.dqDone || {}), [g.gid]: next };
+    const patch = { dqDone: done, dqSide: left.length ? g.members.indexOf(left[0]) : 1 };
+    if (next.closed) {
+      // the list keeps your place: the cursor moves to the next open group after this one, else the first
+      const groups = s.dupGroups;
+      const at = groups.findIndex(x => x.gid === g.gid);
+      const order = [...groups.slice(at + 1), ...groups.slice(0, at)];
+      const nxt = order.find(x => !(done[x.gid] && done[x.gid].closed));
+      if (nxt) { patch.dqCur = groups.indexOf(nxt); patch.dqSide = 1; }
+    }
+    if (how === 'removed') {
+      const a = this.dqAsset(id);
+      patch.assets = s.assets.filter(x => x.id !== id);
+      patch.trash = a && !s.trash.some(t => t.id === id) ? [...s.trash, a] : s.trash;
+      patch.stagedBy = Object.fromEntries(Object.entries(s.stagedBy || {}).map(([k, v]) => [k, v.filter(i2 => i2 !== id)]));
+      patch.selId = s.selId === id ? null : s.selId;
+    }
+    this.setState(patch);
+  }
+  dupQueueVals() {
+    const s = this.state;
+    const groups = s.dupGroups || [];
+    const done = s.dqDone || {};
+    const typeColor = t => ({ model: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' })[t] || '#8A93A6';
+    const statusLabel = st => ({ unid: 'Unidentified', id: 'Identified', conf: 'Confirmed' })[st] || '';
+    const closed = groups.filter(g => done[g.gid] && done[g.gid].closed).length;
+    const cur = groups[s.dqCur] && this.dqOpen(groups[s.dqCur]) ? groups[s.dqCur] : null;
+    const rows = groups.map((g, i) => {
+      const keeper = this.dqAsset(g.members[0]);
+      const d = done[g.gid];
+      const isClosed = !!(d && d.closed);
+      const on = i === s.dqCur;
+      return {
+        name: keeper ? keeper.name : '',
+        typeColor: typeColor(keeper && keeper.type),
+        kind: g.kind === 'exact' ? 'byte-identical' : 'near-identical · ' + g.pct,
+        outcome: isClosed ? (d.removed.length ? '✓ removed ' + d.removed.length : (g.members.length > 2 ? '✓ kept all' : '✓ kept both')) : '×' + g.members.length,
+        outFg: isClosed ? '#A7B0C0' : '#6E7689',
+        nameFg: on ? '#E6E9F0' : '#A7B0C0',
+        bg: on ? '#1E2533' : 'transparent',
+        bl: on ? '#E7B765' : 'transparent',
+        op: isClosed && !on ? '.6' : '1',
+        ring: on && s.dqKbd ? 'inset 0 0 0 2px #FFD98A' : 'none',
+        onPick: () => this.setState({ dqCur: i, dqSide: 1, dqKbd: false })
+      };
+    });
+    let members = [], stats = [], diffs = 0, side = 1, title = '', reason = '';
+    if (cur) {
+      const pend = this.dqPending(cur);
+      side = pend.includes(cur.members[s.dqSide]) ? s.dqSide : cur.members.indexOf(pend[0]);
+      const pair = [this.dqAsset(cur.members[0]), this.dqAsset(cur.members[side])];
+      members = pair.map((a, i) => {
+        const th = a && this.thumbs ? (this.thumbs[a.look || a.id] || '') : '';
+        return {
+          keeper: i === 0,
+          name: a.name, where: a.lib + ' · ' + a.pack,
+          typeColor: typeColor(a.type),
+          bd: i === 0 ? 'rgba(231,183,101,.5)' : '#2C3547',
+          hasThumb: !!th && a.type !== 'sound',
+          thumbCss: th ? "url('" + th + "')" : 'none',
+          thumbOpacity: a.status === 'unid' ? '.3' : '1',
+          thumbFilter: a.status === 'unid' ? 'grayscale(.8)' : 'none',
+          isSound: a.type === 'sound',
+          isUnid: a.status === 'unid'
+        };
+      });
+      const keys = [];
+      pair.forEach(a => a.rows.forEach(r => { if (!keys.includes(r[0])) keys.push(r[0]); }));
+      const table = [
+        ...keys.map(k => [k, pair.map(a => { const r = a.rows.find(x => x[0] === k); return r ? r[1] : '—'; })]),
+        ['Library', pair.map(a => a.lib)],
+        ['Pack', pair.map(a => a.pack)],
+        ['Status', pair.map(a => statusLabel(a.status))],
+        ['Tags', pair.map(a => String((a.tags || []).length))]
+      ];
+      stats = table.map(([k, vals], i) => {
+        const differ = vals.some(v => v !== vals[0]);
+        if (differ) diffs++;
+        return { k, rule: i === 0 ? 'transparent' : '#2C3547', vals: vals.map(v => ({ v, fg: differ ? '#E7B765' : '#6E7689' })) };
+      });
+      title = cur.kind === 'exact' ? 'Duplicate' : 'Possible duplicate';
+      reason = cur.reason;
+    }
+    const step = dir => {
+      if (!cur) return;
+      const pend = this.dqPending(cur).map(id => cur.members.indexOf(id));
+      const at = pend.indexOf(side);
+      this.setState({ dqSide: pend[(at + dir + pend.length) % pend.length] });
+    };
+    const curMember = cur ? this.dqAsset(cur.members[side]) : null;
+    return {
+      dqHasGroups: groups.length > 0,
+      dqNone: groups.length === 0,
+      dqAllDone: groups.length > 0 && closed === groups.length,
+      dqHasCur: !!cur,
+      dqProgressLabel: closed + ' / ' + groups.length + ' groups reviewed',
+      dqPct: (groups.length ? Math.round(closed / groups.length * 100) : 0) + '%',
+      dqRows: rows,
+      dqTitle: title, dqReason: reason,
+      dqCycles: !!cur && cur.members.length > 2,
+      dqCycleLabel: cur ? (side + 1) + ' of ' + cur.members.length : '',
+      dqPrevMember: () => step(-1),
+      dqNextMember: () => step(1),
+      dqMembers: members,
+      dqStats: stats,
+      dqDiffLabel: diffs ? diffs + (diffs === 1 ? ' row differs' : ' rows differ') + ' — gold. Rows that agree stay dim.' : 'Every row agrees.',
+      dqKeep: () => {
+        if (!cur) return;
+        this.dqDecide(cur, cur.members[side], 'kept');
+        this.toast(cur.members.length > 2 ? 'Kept ' + curMember.name + ' — next member' : 'Kept both — group dismissed', '#5AA9F0');
+      },
+      dqMerge: () => {
+        if (!cur || !curMember) return;
+        const keepId = cur.members[0];
+        this.setState(x => {
+          const keep = x.assets.find(a => a.id === keepId);
+          if (!keep) return {};
+          const names = keep.tags.map(t => t.t);
+          const merged = [...keep.tags, ...(curMember.tags || []).filter(t => !names.includes(t.t))];
+          return { assets: x.assets.map(a => a.id === keepId ? { ...a, tags: merged } : a) };
+        });
+        this.toast('✦ Tags merged onto keeper', '#49D6C9');
+      },
+      dqRemove: () => {
+        if (!cur || !curMember) return;
+        this.dqDecide(cur, cur.members[side], 'removed');
+        this.toast('Removed ' + curMember.name + ' — in the Trash; the file stays on disk', '#F2B84B');
+      }
+    };
+  }
+
+  // ── compare (UI-SPEC §13): two picked open it; three or four on request (the bulk bar's ⇔ Compare) ──
+  compareVals() {
+    const s = this.state;
+    const picks = (s.multi || []).map(id => s.assets.find(a => a.id === id)).filter(Boolean);
+    const n = picks.length;
+    const show = s.screen === 'library' && (n === 2 || (n >= 3 && n <= 4 && !!s.cmpOpen));
+    const typeColor = t => ({ model: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' })[t] || '#8A93A6';
+    const statusLabel = st => ({ unid: 'Unidentified', id: 'Identified', conf: 'Confirmed' })[st] || '';
+    let rows = [], diffs = 0;
+    if (show) {
+      const keys = [];
+      picks.forEach(a => a.rows.forEach(r => { if (!keys.includes(r[0])) keys.push(r[0]); }));
+      const table = [
+        ...keys.map(k => [k, picks.map(a => { const r = a.rows.find(x => x[0] === k); return r ? r[1] : '—'; })]),
+        ['Library', picks.map(a => a.lib)],
+        ['Pack', picks.map(a => a.pack)],
+        ['Status', picks.map(a => statusLabel(a.status))],
+        ['Tags', picks.map(a => String((a.tags || []).length))]
+      ];
+      rows = table.map(([k, vals], i) => {
+        const differ = vals.some(v => v !== vals[0]);
+        if (differ) diffs++;
+        return { k, rule: i === 0 ? 'transparent' : '#2C3547', vals: vals.map(v => ({ v, fg: differ ? '#E7B765' : '#6E7689' })) };
+      });
+    }
+    const keepAs = i => n === 2 ? ['Keep left', 'Keep right'][i] : 'Keep this';
+    return {
+      cmpShow: show,
+      cmpOffer: s.screen === 'library' && n >= 3 && n <= 4 && !s.cmpOpen,
+      cmpOfferLabel: '⇔ Compare ' + n,
+      cmpOpenIt: () => this.setState({ cmpOpen: true }),
+      cmpW: (460 + Math.max(0, n - 2) * 120) + 'px',
+      cmpCols: '80px repeat(' + Math.max(n, 2) + ', minmax(0,1fr))',
+      cmpCountLabel: n + ' picked · ' + diffs + (diffs === 1 ? ' row differs' : ' rows differ'),
+      cmpClose: () => this.setState({ multi: [], cmpOpen: false }),
+      cmpRows: rows,
+      cmpDiffLabel: diffs ? 'Gold rows differ; rows that agree stay dim.' : 'Every row agrees.',
+      cmpKeepLine: 'Keep removes the other ' + (n === 2 ? 'one' : (n - 1)) + ' from the library — to the Trash, catalog-only. Files stay on disk.',
+      cmpItems: show ? picks.map((a, i) => {
+        const th = this.thumbs ? (this.thumbs[a.id] || '') : '';
+        return {
+          name: a.name, pack: a.lib + ' · ' + a.pack,
+          typeColor: typeColor(a.type),
+          hasThumb: !!th && a.type !== 'sound',
+          thumbCss: th ? "url('" + th + "')" : 'none',
+          thumbOpacity: a.status === 'unid' ? '.3' : '1',
+          thumbFilter: a.status === 'unid' ? 'grayscale(.8)' : 'none',
+          isSound: a.type === 'sound',
+          isUnid: a.status === 'unid',
+          keepLabel: keepAs(i),
+          keepTip: 'Keep ' + a.name + '; Remove the other picks to the Trash',
+          onUnpick: () => this.setState(x => ({ multi: x.multi.filter(id => id !== a.id) })),
+          onKeep: () => {
+            const others = picks.filter(p => p.id !== a.id);
+            this.setState(x => ({
+              assets: x.assets.filter(p => !others.some(o => o.id === p.id)),
+              trash: [...x.trash, ...others],
+              multi: [], cmpOpen: false, selId: a.id
+            }));
+            this.toast('Kept ' + a.name + ' — removed ' + others.length + ' to the Trash; files stay on disk', '#F2B84B');
+          }
+        };
+      }) : []
+    };
+  }
+
   settingsVals() {
     const s = this.state, st = s.settings;
     const tog = (on, onToggle) => ({ on, onToggle, trackBg: on ? 'rgba(231,183,101,.5)' : '#2C3547', knobBg: on ? '#E7B765' : '#6E7689', knobML: on ? '18px' : '2px' });
@@ -3155,7 +3563,70 @@ class Component extends DCLogic {
         ['allowIdentify', 'identify_asset', 'Let an agent run appraisal on Unidentified files and write back status.'],
         ['allowTag', 'tag_trait', 'Let an agent apply, promote, and remove traits on your assets.'],
         ['allowRead', 'search_library', 'Let an agent read the catalog, tags, and metadata (read-only).']
-      ].map(([k, name, desc]) => ({ name, desc, ...tog(mc[k], () => this.setMcp({ [k]: !mc[k] })) }))
+      ].map(([k, name, desc]) => ({ name, desc, ...tog(mc[k], () => this.setMcp({ [k]: !mc[k] })) })),
+      // AGENT VOCABULARY: mcp_vocabulary_policy (ENGINE-API §8.5; default extend_with_approval)
+      vocabStops: [
+        ['open', 'Open', 'Any in-schema tag'],
+        ['extend_with_approval', 'Extend with approval', 'Your traits, plus proposals you approve'],
+        ['controlled', 'Controlled', 'Your traits only']
+      ].map(([k, label, tip]) => ({
+        label, tip,
+        fg: (mc.vocab || 'extend_with_approval') === k ? '#E7B765' : '#A7B0C0',
+        bg: (mc.vocab || 'extend_with_approval') === k ? 'rgba(231,183,101,.15)' : 'transparent',
+        onPick: () => { this.setMcp({ vocab: k }); this.toast('Agent vocabulary: ' + label + ' — an agent holding the old vocabulary revision re-reads it', '#49D6C9'); }
+      })),
+      vocabLine: {
+        open: 'An agent may write any in-schema tag, new words included. A trait scoped to another media type is still refused.',
+        extend_with_approval: 'An agent tags with your traits that apply to the asset; a new trait or category is a proposal you approve first. The default.',
+        controlled: 'An agent tags only with your traits that apply to the asset. Proposals for new ones are refused.'
+      }[mc.vocab || 'extend_with_approval'],
+      // FILE BYTES TO AGENTS (ADR-0032): the switch is a master deny; a destination you name; per-modality consent
+      ...(() => {
+        const b = mc.bytes || { master: false, host: '', where: 'local', visual: false, audio: false, carried: false };
+        const setB = patch => this.setMcp({ bytes: { ...b, ...patch } });
+        const remote = b.where === 'remote';
+        // A changed destination clears both consents (ADR-0032) — and answers the carried-over review.
+        const moveTo = patch => setB({ ...patch, visual: false, audio: false, carried: false, focus: false });
+        const mods = [
+          ['visual', 'Images & 3D previews', 'visual_bytes', 'Preview renders, textures and sprites — as MCP images, resource reads, REST previews and files.'],
+          ['audio', 'Audio', 'audio_bytes', 'Sound files and their waveforms.']
+        ].map(([k, name, key, line]) => {
+          const locked = k === 'audio' && remote;
+          const on = !!b[k] && !locked;
+          const t = tog(on, () => { if (b.master && !locked) setB({ [k]: !b[k] }); });
+          return {
+            ...t, name, key,
+            line: locked ? '⊘ Never sent to a destination you marked remote.' : line,
+            lineFg: locked ? '#A7B0C0' : '#6E7689',
+            cursor: locked || !b.master ? 'default' : 'pointer',
+            op: locked ? '.35' : '1',
+            tip: locked ? 'Audio never goes to a remote destination' : (b.master ? '' : 'Switch on Send file bytes to agents first')
+          };
+        });
+        const allowed = b.master ? mods.filter(m => m.on).map(m => m.name === 'Audio' ? 'audio' : 'images') : [];
+        const who = b.host ? b.host + ' (' + b.where + ')' : 'An unnamed ' + b.where + ' host';
+        return {
+          bytesCarried: !!b.carried,
+          bytesReview: () => setB({ focus: true }),
+          bytesMaster: tog(!!b.master, () => setB({ master: !b.master, focus: false })),
+          bytesDim: b.master ? '1' : '.6',
+          bytesInertTip: b.master ? '' : 'Switch on Send file bytes to agents first',
+          bytesHost: b.host,
+          setBytesHost: e => moveTo({ host: e.target.value }),
+          bytesHostBd: b.focus ? '#E7B765' : '#3A465C',
+          bytesHostRing: b.focus ? '0 0 0 2px #FFD98A' : 'none',
+          bytesWheres: [['local', '◉ Local', 'The agent runs on this machine'], ['remote', '☁ Remote', 'The agent sends what it reads to another machine']].map(([k, label, tip]) => ({
+            label, tip,
+            fg: b.where === k ? '#E7B765' : '#A7B0C0',
+            bg: b.where === k ? 'rgba(231,183,101,.15)' : 'transparent',
+            onPick: () => { if (b.master && b.where !== k) moveTo({ where: k }); }
+          })),
+          bytesMods: mods,
+          bytesSum: allowed.length ? who + ' may receive ' + allowed.join(' and ') + '.' : 'Agents get metadata only — never a preview or a file.',
+          bytesSumGlyph: allowed.length ? '●' : '○',
+          bytesSumFg: allowed.length ? '#49D6C9' : '#6E7689'
+        };
+      })()
     };
   }
 
@@ -3196,6 +3667,7 @@ class Component extends DCLogic {
     const selUnid = sel ? sel.status === 'unid' : false;
     // The screens whose cards open the inspector and stage: where its edge tab and the tray's tab are drawn.
     const libraryFamily = ['library', 'favorites', 'identify'].includes(s.screen);
+    const cmp = this.compareVals();
     // The last asset inspected, for the edge tab to reopen (not state: it changes nothing drawn).
     if (sel) this.lastSelId = sel.id;
     const lastSel = s.assets.find(a => a.id === this.lastSelId) || null;
@@ -3250,7 +3722,7 @@ class Component extends DCLogic {
       };
     }));
 
-    const dupCount = s.dupGroups.length;
+    const dupCount = s.dupGroups.filter(g => this.dqOpen(g)).length;
     const navDefs = [['library', 'Library', '⊞'], ['favorites', 'Favorites', '★'], ['identify', 'Identify', '✦'], ['collections', 'Collections', '⟡'], ['packages', 'Packages', '▤'], ['unity', 'Unity Assets', this.unityMark(15, s.screen === 'unity' ? '#5BD897' : '#8FE3B8')], ['traits', 'Traits', '❖'], ['stats', 'Stats', '◉'], ['dups', 'Duplicates', '⧉'], ['trash', 'Trash', '⊘'], ['settings', 'Settings', '⚙']];
     const badgeVals = { identify: unid.length, dups: dupCount, trash: s.trash.length };
     const navItems = navDefs.map(([k, label, glyph]) => ({
@@ -3293,50 +3765,6 @@ class Component extends DCLogic {
       }))
     }));
 
-    // duplicates
-    const dupGroups = s.dupGroups.map(g => {
-      const items = [g.keeper, g.dupe].map((id, i) => {
-        const a = s.assets.find(x => x.id === id);
-        return a ? {
-          name: a.name, pack: a.pack, stats: a.statsShort,
-          keeper: i === 0,
-          bd: i === 0 ? 'rgba(231,183,101,.5)' : '#2C3547',
-          hasThumb: !!(this.thumbs && this.thumbs[id]),
-          thumb: (this.thumbs && this.thumbs[id]) || '',
-          thumbCss: (this.thumbs && this.thumbs[id]) ? "url('" + this.thumbs[id] + "')" : 'none'
-        } : null;
-      }).filter(Boolean);
-      return {
-        reason: g.reason, items,
-        onKeep: () => {
-          this.setState(x => ({ dupGroups: x.dupGroups.filter(d => d.gid !== g.gid) }));
-          this.toast('Kept both — group dismissed', '#5AA9F0');
-        },
-        onMergeTags: () => {
-          this.setState(x => {
-            const keep = x.assets.find(a => a.id === g.keeper);
-            const dup = x.assets.find(a => a.id === g.dupe);
-            if (!keep || !dup) return {};
-            const names = keep.tags.map(t => t.t);
-            const merged = [...keep.tags, ...dup.tags.filter(t => !names.includes(t.t))];
-            return { assets: x.assets.map(a => a.id === g.keeper ? { ...a, tags: merged } : a) };
-          });
-          this.toast('✦ Tags merged onto keeper', '#49D6C9');
-        },
-        onTrash: () => {
-          const dup = s.assets.find(a => a.id === g.dupe);
-          this.setState(x => ({
-            assets: x.assets.filter(a => a.id !== g.dupe),
-            trash: dup ? [...x.trash, dup] : x.trash,
-            dupGroups: x.dupGroups.filter(d => d.gid !== g.gid),
-            stagedBy: Object.fromEntries(Object.entries(x.stagedBy || {}).map(([k, v]) => [k, v.filter(i2 => i2 !== g.dupe)])),
-            selId: x.selId === g.dupe ? null : x.selId
-          }));
-          this.toast('Moved ' + (dup ? dup.name : 'duplicate') + ' to Trash — file kept on disk', '#F2B84B');
-        }
-      };
-    });
-
     const ai = s.mode === 'ai';
     const stubs = {};
     const stub = stubs[s.screen];
@@ -3368,23 +3796,29 @@ class Component extends DCLogic {
       }
     }));
 
-    // similar assets for inspector
+    // similar assets for the inspector: by the asset's own embedding (UI-SPEC §13 item 8) — models and
+    // pictures share the visual space, sounds have their own; the prototype stands in a ranking by hue
+    // and shared tags for the cosine
     let selSims = [];
     if (sel && !selUnid) {
-      const selTagSet = sel.tags.map(t => t.t);
+      const space = t => t === 'sound' ? 'audio' : 'visual';
       selSims = s.assets
-        .filter(a => a.id !== sel.id && a.status !== 'unid')
+        .filter(a => a.id !== sel.id && a.status !== 'unid' && space(a.type) === space(sel.type))
         .map(a => {
-          const shared = a.tags.filter(t => selTagSet.includes(t.t)).length;
-          return { a, score: shared * 2 + (a.type === sel.type ? 1 : 0) };
+          const dh = Math.abs((a.hue ?? 200) - (sel.hue ?? 200));
+          const gap = Math.min(dh, 360 - dh);
+          const shared = a.tags.filter(t => sel.tags.some(x => x.t === t.t)).length;
+          const score = 0.93 - gap / 400 + shared * 0.03 - (a.type === sel.type ? 0 : 0.08) - ((a.id * 7 + sel.id * 3) % 5) / 100;
+          return { a, score: Math.max(0.5, Math.min(0.97, score)) };
         })
-        .filter(r => r.score >= 2)
         .sort((p, q2) => q2.score - p.score)
         .slice(0, 3)
         .map(r => {
           const th = (this.thumbs && this.thumbs[r.a.id]) || '';
           return {
             name: r.a.name, pack: r.a.pack,
+            pct: Math.round(r.score * 100) + '%',
+            tip: Math.round(r.score * 100) + '% alike by look — open it',
             hasThumb: !!th && r.a.type !== 'sound', thumb: th,
             thumbCss: th ? "url('" + th + "')" : 'none',
             isSound: r.a.type === 'sound',
@@ -3516,7 +3950,7 @@ class Component extends DCLogic {
     });
     const insightRows = [];
     if (unid.length) insightRows.push({ glyph: '?', accent: '#F2B84B', msg: unid.length + ' assets are Unidentified — they carry no tags, no stats confidence, and AI search can\u2019t see them.', hasAction: true, action: 'Identify →', onAction: () => this.setState({ screen: 'identify' }) });
-    if (s.dupGroups.length) insightRows.push({ glyph: '⧉', accent: '#F2B84B', msg: s.dupGroups.length + ' possible duplicate group' + (s.dupGroups.length === 1 ? '' : 's') + ' flagged — reviewing keeps the index lean.', hasAction: true, action: 'Review →', onAction: () => this.setState({ screen: 'dups' }) });
+    if (dupCount) insightRows.push({ glyph: '⧉', accent: '#F2B84B', msg: dupCount + ' possible duplicate group' + (dupCount === 1 ? '' : 's') + ' flagged — reviewing keeps the index lean.', hasAction: true, action: 'Review →', onAction: () => this.setState({ screen: 'dups' }) });
     const heaviestModel = [...s.assets].filter(a => a.type === 'model').sort((a, b) => this.trisOf(b) - this.trisOf(a))[0];
     if (heaviestModel && totalTris) insightRows.push({ glyph: '⬡', accent: '#A98BFF', msg: heaviestModel.name + ' alone is ' + Math.round(this.trisOf(heaviestModel) / totalTris * 100) + '% of all triangles in the library.', hasAction: true, action: 'View →', onAction: () => { this.resetAudio(); this.setState({ screen: 'library', selId: heaviestModel.id }); } });
     if (packAgg.length) insightRows.push({ glyph: '▤', accent: '#E7B765', msg: packAgg[0].name + ' is your heaviest pack at ' + this.fmtMB(packAgg[0].mb) + ' — ' + Math.round(packAgg[0].mb / (totalMB || 1) * 100) + '% of the hoard.', hasAction: true, action: 'Browse →', onAction: () => this.setState({ packF: packAgg[0].name, lib: 'all', screen: 'library' }) });
@@ -3904,13 +4338,12 @@ class Component extends DCLogic {
       identifyEmpty: unid.length === 0 && done === 0,
       // packages
       pubs,
-      // duplicates
-      dupGroups,
-      dupsEmpty: dupGroups.length === 0,
+      // duplicates: the review queue
+      ...this.dupQueueVals(),
       // inspector
-      hasSel: !!sel,
+      hasSel: !!sel && !cmp.cmpShow,
       // …collapsed: the edge tab, on the screens whose cards open the inspector
-      showInspTab: !sel && libraryFamily,
+      showInspTab: !sel && libraryFamily && !cmp.cmpShow,
       inspTabTip: lastSel ? 'Reopen the inspector — ' + lastSel.name : 'Inspector — select an asset to open it',
       reopenSel: () => { if (lastSel) { this.resetAudio(); this.setState({ selId: lastSel.id }); } },
       selName: sel ? sel.name : '',
@@ -3931,6 +4364,9 @@ class Component extends DCLogic {
       hasSelColls: selColls.length > 0,
       selSims,
       hasSims: selSims.length > 0,
+      simsPending: !!sel && selUnid,
+      onFindSimilar: () => this.toast('⌕ Find similar opens the Library ranked against ' + (sel ? sel.name : 'this asset'), '#49D6C9'),
+      ...cmp,
       selLinks, hasSelLinks: selLinks.length > 0, selLinksVia, selHasMissing,
       selIsUnid: selUnid,
       selIsKnown: !!sel && !selUnid,

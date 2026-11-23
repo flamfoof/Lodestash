@@ -847,6 +847,30 @@ changed since is refused, and said), undoable (2026-11-21). A line above the gro
 differ-is-gold stat table, and the `2 of 3 ›` cycle for larger groups. Pixels follow the
 prototype (ADR-0023); the queue is a design to draw there first.
 
+*(Drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md)
+§1; contract states `duplicates`, `duplicates+three`, `duplicates+done`.)* The drawing settles the
+points above that were open:
+- **Head:** the title block on the left; on the right, `n / N groups reviewed` (mono) over a
+  180 px gold bar. *Reviewed* means decided — Keep both or Remove; Merge tags alone decides nothing.
+- **Group list row:** type diamond, keeper name, a mono line — `byte-identical` or
+  `near-identical · 96%` — and, at the end, `×N` members while open, the outcome once decided
+  (`✓ kept both`, `✓ kept all` for three or more, `✓ removed N`), the row at 60 % opacity. The
+  active row is the overlay fill with a 3 px gold left edge; the list is one tab stop and the row
+  `↑ ↓` reached carries the focus ring inside it. After a decision the cursor moves to the next
+  open group (wrapping), so the list keeps your place.
+- **Pane:** ⧉ and the title — **Duplicate** for a byte-identical group, **Possible duplicate** for a
+  near one — then the reason (mono). The keeper and one member side by side (160 px previews, the
+  keeper's gold `★ keeper` ribbon and gold hairline), a 96 px legend column saying how the keeper
+  was chosen, then one table: each member's stat rows (§13.4 per modality) plus Library, Pack,
+  Status and Tags, gold where the two differ, dim where they agree, with a line counting the rows
+  that differ. A larger group shows `‹ 2 of 3 ›` at the head's end and walks the members that
+  are not decided yet.
+- **Footer:** Keep both · Merge tags · **Remove duplicate** (ADR-0027's verb), acting on the member
+  shown, and the line *"Remove is catalog-only — the file stays on disk, the asset waits in the
+  Trash."*
+- **Done:** the list keeps every row (dimmed, with its outcome) and the pane shows the empty state;
+  with no groups at all the empty state takes the whole body.
+
 ---
 
 ## 6. Collections
@@ -1230,6 +1254,34 @@ afterwards. Under the fields, each host's registration command to copy (Claude C
 crate README's), which reads `LODESTASH_MCP_TOKEN` instead of carrying the token; the app registers
 nothing itself. Where this differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 
+**Drawn 2026-11-23 — AGENT VOCABULARY and FILE BYTES TO AGENTS** (plan
+[designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §3; contract states
+`settings+mcp+review`, `settings+mcp+remote`, `settings+mcp+nobytes`). Two more sections close the
+switched-on card, after ALLOWED ACTIONS; neither is built yet.
+- **AGENT VOCABULARY** — *Tags an agent may write*: a three-stop control, **Open · Extend with
+  approval · Controlled** (`mcp_vocabulary_policy`: `open`, `extend_with_approval`, `controlled`;
+  ENGINE-API §8.5, ADR-0031), the chosen stop gold. Default **Extend with approval**. Under it one
+  line saying what the chosen stop allows. Changing it moves the vocabulary revision, so an agent's
+  pending write is refused and re-read — the toast says so.
+- **FILE BYTES TO AGENTS** ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md), still
+  *proposed*; the drawing is its card design). Top→bottom: **Send file bytes to agents** — the
+  master deny (v2's `mcp_bytes_enabled`; *off: metadata only — names, tags and sizes, never a
+  preview or a file*); **Destination** — a name the person types (*where the agent runs — e.g.
+  Codex on this PC*) and **◉ Local · ☁ Remote**, with the line *"A label you set: Lodestash cannot
+  see where a client runs, so this is not a security boundary. Changing it clears both consents
+  below."*; then a switch per modality, **Images & 3D previews** `visual_bytes` and **Audio**
+  `audio_bytes`. Only when the person marks the destination **Remote** does *remote audio never*
+  apply: the Audio switch is locked off at 35 % with *"⊘ Never sent to a destination you marked
+  remote."* While the master is off, destination and consents are inert at 60 % with the reason as
+  their tooltip. Last, a summary: *"● <name> (local) may receive images and audio."* in arcane, or
+  *"○ Agents get metadata only — never a preview or a file."* dim.
+  **Defaults:** a **new install has everything off**. A profile that had `mcp_bytes_enabled: true`
+  before this lands **carries over** as master on, images and audio on, for an **unnamed** local
+  destination, under an amber notice — *"Carried over — this profile sent bytes to agents before
+  destinations existed, so images and audio stay on for an unnamed host. Review: say where the
+  agent runs."* — whose **Review →** puts focus on the destination's name. Naming the destination or
+  changing local/remote answers the notice (and, being a destination change, clears both consents).
+
 ### 11.6 STORAGE
 
 **Two cards, not one** (reworked 2026-08-29). They were a single **STORAGE CAPS** card governing
@@ -1362,6 +1414,28 @@ group (§5); three or more falls back to the bulk bar. This is the pane §5 revi
 draw it, so it waits to be drawn there first (ADR-0023), as §5's queue does. The v2 inspector
 describes the lead whatever is picked. Nor is item 8's SIMILAR IN YOUR HOARD built: the prototype
 draws it, ranked by shared tags; the engine's `similar_assets` is what would answer it.
+
+*(Drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md)
+§2; contract states `library+compare`, `library+compare+4`.)* **Compare holds two to four** (owner
+request, widening the "exactly two" above): **two picked open it** in the inspector's column, as
+above; **three or four** are offered as **⇔ Compare N** in the bulk bar, and five or more are the
+bulk bar alone. The column is **460 px for two and 120 px wider per pick past two** (580, 700), a
+minimum the resize handle cannot go under while it is open. Top→bottom: `COMPARE · N picked · M rows
+differ` and ✕ (clears the picks); a 96 px preview per pick, each with its own ✕ (takes it out),
+the type diamond, name and `library · pack`; one table — an 80 px key column and a column per pick,
+the union of the picks' stat rows (`—` where a pick has none) plus Library, Pack, Status and Tags,
+gold where any two differ and dim where all agree; the line *"Gold rows differ; rows that agree stay
+dim."*; then a **Keep** per column, under its pick — **Keep left / Keep right** for two, **Keep this**
+for more — which keeps that pick and **Removes** the others (catalog-only, to the Trash, through
+confirm-before-Trash), said in the line under them. The same pane, at its own width, is the
+duplicate review's (§5).
+
+**SIMILAR IN YOUR HOARD is redrawn by embedding** (2026-11-23): the heading with *by look* at its
+end (its tooltip: the asset's own embedding — how it looks or sounds, not its tags), three rows,
+each ending in its **match %** in arcane mono instead of `→`, then **⌕ Find similar →** (§2 item
+8's screen, ranked against this asset). An Unidentified asset shows the heading and *"Not encoded
+yet — similar assets appear once it is appraised."* Models and pictures share one space, sounds
+their own. The app does not draw the section yet (DEVIATIONS `library+inspector`).
 
 Selected, one asset — top→bottom:
 

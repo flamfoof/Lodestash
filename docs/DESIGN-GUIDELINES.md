@@ -111,7 +111,7 @@ keep the palette calm — the type **icon** disambiguates within a hue family (�
 | `--ls-warning` | `#F2B84B` | Caution, "Unidentified backlog" nudges |
 | `--ls-danger` | `#F2666E` | Errors, destructive |
 | `--ls-info` | `#5AA9F0` | Neutral info (app-only) |
-| `--ls-focus` | `#FFD98A` | Focus colour; the ring itself is `--ring-focus` (app-only — the prototype is mouse-only) |
+| `--ls-focus` | `#FFD98A` | Focus colour; the ring itself is `--ring-focus` (drawn in the prototype since 2026-11-23 — the duplicate queue's rows, the MCP card's destination field; it was mouse-only before) |
 
 > **Dark-mode elevation rule:** surfaces get *lighter* as they rise (`bg → surface → raised →
 > overlay`). Reserve shadows for modals; use a 1px `--ls-border` + optional accent glow elsewhere.

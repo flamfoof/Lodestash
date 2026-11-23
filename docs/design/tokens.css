@@ -314,7 +314,7 @@
   /* app-only: values the app needs that the prototype has no instance of */
   --ls-type-font: #f2966e; /* media_type `font` exists; the prototype's data has no font asset */
   --ls-info: #5aa9f0; /* neutral notices; the prototype only draws warn/danger/success notices */
-  --ring-focus: 0 0 0 2px #ffd98a; /* keyboard focus; the prototype is mouse-only */
+  --ring-focus: 0 0 0 2px #ffd98a; /* keyboard focus — drawn in the prototype since 2026-11-23 (the MCP card's destination field); kept in this block beside its two stacked forms */
   /* Layers: one ladder so nothing invents a z-index. */
   --z-raised: 1;
   --z-sticky: 10;
@@ -395,7 +395,7 @@
   /* A list row's rings are drawn inside it: the list frame clips what is outside a row, so the
      prototype's outer selection ring shows only above and below. Focus has no prototype at all. */
   --ring-inset-gold-2: inset 0 0 0 2px #e7b765;
-  --ring-inset-focus: inset 0 0 0 2px #ffd98a;
+  --ring-inset-focus: inset 0 0 0 2px #ffd98a; /* drawn since 2026-11-23: the duplicate queue's row reached by ↑ ↓ */
   --ring-inset-focus-selected: inset 0 0 0 2px #ffd98a, inset 0 0 0 4px #e7b765;
   --field-h-sm: 19px; /* fields the prototype left as unstyled inputs: their heights as drawn */
   --field-h-bar: 22px;

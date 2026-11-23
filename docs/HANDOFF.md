@@ -99,6 +99,12 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Drawn, awaiting merge: designs 1** — the surfaces the prototype did not draw are drawn into it
+  (the Duplicates queue, Compare and SIMILAR, the MCP card's vocabulary and byte consent first),
+  with contract states deferred in the gallery gate until the app builds them — branch
+  `v2/designs-1`, [its plan](superpowers/plans/2026-11-23-v2-designs-1.md): per surface, what the
+  app must change (the next slice), and which surfaces are still undrawn.
+
 - **Built, awaiting merge: MCP asset analysis on v2** — `get_asset_evidence`, `get_vocabulary`,
   `review_tags`, `propose_vocabulary_changes`, the vocabulary-held `write_tags`, M42 — branch
   `v2/mcp-analysis-port`, [its plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md) (which
