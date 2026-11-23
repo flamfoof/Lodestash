@@ -121,7 +121,11 @@ app's own ALLOWED ACTIONS switches stay authoritative.
 0 failed (24 ignored); `cargo clippy --workspace --tests -D warnings` and `cargo fmt --all --check`
 clean; `protocol-schema --check` and `gen-api-types --check` current; `bun run web:check` 0 errors;
 vitest 751 passed; `node web/e2e/gate.mjs --app` 525 checks, 0 failed; `check-docs` 0 dead,
-`check-board` 0 stale.
+`check-board` 0 stale. Again after the lead's review (`write_tags`' revision optional) and merging
+`rewrite/v2` 9e188b0 (bug sweep 1 — its `tagFor`, the bulk bar and the inspector's quick-add now
+take the engine's namespace list too): `cargo test --workspace` 986 passed, 0 failed (24
+ignored); clippy, fmt, schema and types clean; `web:check` 0 errors; vitest 769 passed; the app
+gate 526 checks, 0 failed; docs 0 dead, board 0 stale.
 
 ## Not done
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ASSETS } from "../../fixtures/library";
 import type { AssetSummary, AssetTag, TraitDef } from "../asset/model";
-import { parseTag, refusal, rowProvenance, suggestions, tagKey, tagRows } from "./tags";
+import { parseTag, refusal, rowProvenance, suggestions, tagFor, tagKey, tagRows, traitTag } from "./tags";
 
 const tag = (namespace: string, value: string, source: string, confidence?: number): AssetTag => ({ namespace, value, source, confidence: confidence ?? null });
 const asset = (id: number, tags: AssetTag[]): AssetSummary => ({ ...(ASSETS[0] as AssetSummary), id, tags });
@@ -20,6 +20,33 @@ describe("parseTag", () => {
     expect(parseTag("   ")).toBeNull();
     expect(parseTag("style:")).toEqual({ namespace: "free", value: "style:" });
     expect(parseTag("12:30")).toEqual({ namespace: "free", value: "12:30" });
+  });
+});
+
+describe("tagFor and traitTag — a trait is written in its own namespace (bug sweep 1, item 2)", () => {
+  const traits = [trait("lowpoly", 0, "style"), trait("hero-prop"), trait("measured", 0, "technical"), trait("twice", 0, "style"), trait("twice", 0, "mood")];
+
+  it("a trait's tag is its namespace and name; no namespace is free", () => {
+    expect(traitTag(trait("lowpoly", 0, "style"))).toEqual({ namespace: "style", value: "lowpoly" });
+    expect(traitTag({ name: "rock", namespace: "" })).toEqual({ namespace: "free", value: "rock" });
+  });
+
+  it("a bare name that is one of the person's traits goes in that trait's namespace, whatever its case", () => {
+    expect(tagFor("lowpoly", traits, PERSON)).toEqual({ namespace: "style", value: "lowpoly" });
+    expect(tagFor(" LowPoly ", traits, PERSON)).toEqual({ namespace: "style", value: "LowPoly" });
+    expect(tagFor("hero-prop", traits, PERSON)).toEqual({ namespace: "free", value: "hero-prop" });
+  });
+
+  it("any other bare name goes in free; a typed namespace is kept as typed", () => {
+    expect(tagFor("rock", traits, PERSON)).toEqual({ namespace: "free", value: "rock" });
+    expect(tagFor("free:lowpoly", traits, PERSON)).toEqual({ namespace: "free", value: "lowpoly" });
+    expect(tagFor("mood:lowpoly", traits, PERSON)).toEqual({ namespace: "mood", value: "lowpoly" });
+    expect(tagFor("   ", traits, PERSON)).toBeNull();
+  });
+
+  it("a trait in a namespace the person cannot write in, or a name two namespaces share, decides nothing", () => {
+    expect(tagFor("measured", traits, PERSON)).toEqual({ namespace: "free", value: "measured" });
+    expect(tagFor("twice", traits, PERSON)).toEqual({ namespace: "free", value: "twice" });
   });
 });
 

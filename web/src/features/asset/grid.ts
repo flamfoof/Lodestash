@@ -29,6 +29,31 @@ export function columnsFor(width: number, minCard: number, gap: number): number 
 }
 
 /**
+ * Whether a navigation key at `index` leaves the page (UI-SPEC §2 *Pagination*: keyboard
+ * navigation follows the selection across page boundaries): `1` — → on the last item, or ↓ on the
+ * last row — goes to the next page's first item; `-1` — ← on the first item, or ↑ on the first
+ * row — to the previous page's last. Null for every other key and place: Home and End stay on the
+ * page, and ↓ from a row above a short last row lands on the last item first (`moveIndex`).
+ */
+export function leavesPage(index: number, key: string, columns: number, count: number): 1 | -1 | null {
+  if (count <= 0 || index < 0 || index >= count) return null;
+  const cols = Math.max(1, Math.floor(columns));
+  const last = count - 1;
+  switch (key) {
+    case "ArrowRight":
+      return index === last ? 1 : null;
+    case "ArrowDown":
+      return Math.floor(index / cols) === Math.floor(last / cols) ? 1 : null;
+    case "ArrowLeft":
+      return index === 0 ? -1 : null;
+    case "ArrowUp":
+      return index < cols ? -1 : null;
+    default:
+      return null;
+  }
+}
+
+/**
  * Where a navigation key takes focus from `index` in a grid of `count` items, `columns` wide.
  * ← → step by one; ↑ ↓ by a row (↓ from the last full row lands on the last item when the row
  * below is short); Home and End go to the ends. Returns null for a key that does not navigate.

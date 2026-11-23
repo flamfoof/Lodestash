@@ -777,13 +777,22 @@ tracking; these cards track phases).
   `writable_namespaces`), `review_tags`, `propose_vocabulary_changes`; `write_tags` held to the
   vocabulary; M42 `tag_review` (with `EXPECTED_TABLES`); approval/dispatch/cancel by
   compare-and-swap; `lodestash-mcp` attaches an answer's `representations` images; the web tag
-  editor reads the person's namespaces from `get_vocabulary` (`PERSON_NAMESPACES` deleted).
+  editor, the bulk bar and the inspector's quick-add read the person's namespaces from `get_vocabulary`
+  (`PERSON_NAMESPACES` deleted; `refusal`, `tagFor`, `quickAddTraits` take the list).
   [ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md);
   destination consent deferred, [ADR-0032](decisions/ADR-0032-agent-destination-consent.md).
   Proven over the built binary, stdio and `--http` (`crates/lodestash-mcp/tests/analysis.rs`).
   *Not done:* Codex registration and the ten-model pilot (the owner's), a Settings control for
   `mcp_vocabulary_policy`, textured evidence views
 
+
+- [x] **V2-BS1** Bug sweep 1 — five leftovers of the 2026-11-23 slices *(2026-11-23, branch
+  `v2/bug-sweep-1`, [plan](superpowers/plans/2026-11-23-v2-bug-sweep-1.md); awaiting merge)*:
+  a read with its own transaction joins `consistent` (`Catalog::read_txn`; `similar_page` back on
+  the library reader); a trait is written in its own namespace by `+ trait`, the bulk bar and the
+  editor's field (`tagFor`); a relink stays not undoable, the reason written in DATA-MODEL §6.1;
+  the arrows cross a page boundary (`leavesPage`); the Folders tree folds under 900 px of the
+  view's width behind ▤ Folders.
 - [x] **V2-TCS** Edit tags…, Add to collection… and Find similar — the three `gaps.ts` entries,
   HANDOFF §5's missing v2 tag editor, collection picker and similar *(2026-11-23, branch
   `v2/tags-collections-similar`, [plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md);

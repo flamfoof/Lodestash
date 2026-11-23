@@ -34,6 +34,7 @@
   import DeleteFlow from "./DeleteFlow.svelte";
   import CollectFlow from "./CollectFlow.svelte";
   import TagEditFlow from "./TagEditFlow.svelte";
+  import { FREE, refusal as tagRefusal, tagFor, tagKey, type TagName } from "../features/tags/tags";
   import SimilarScreen from "../screens/SimilarScreen.svelte";
   import DropFlow from "./DropFlow.svelte";
   import OnboardingFlow from "./OnboardingFlow.svelte";
@@ -129,6 +130,8 @@
   const counts = useResource(cache, () => reads.counts());
   const settings = useResource(cache, () => reads.settings());
   const traitLibrary = useResource(cache, () => reads.traits());
+  /** The namespaces the person may write a tag in — the engine's one list (`get_vocabulary`). */
+  const writable = useResource(cache, () => reads.writableNamespaces());
   const tray = useResource(cache, () => reads.tray());
   const collections = useResource(cache, () => reads.collections());
   const models = useResource(cache, () => reads.models());
@@ -396,9 +399,17 @@
     if (done) toasts.show(`Removed ${what} — in the Trash, files untouched`, { action: undoable(done.opId) });
   }
 
-  async function tagWrite(ids: readonly number[], value: string, on: boolean) {
-    const done = await attempt(() => mutations.run(on ? writes.tag : writes.untag, { asset_ids: [...ids], value }));
-    if (done) toasts.show(`${on ? "Added" : "Removed"} "${value}" ${on ? "to" : "from"} ${named(ids)}`, { action: undoable(done.opId) });
+  /**
+   * One tag on or off `ids`, as the person — in the tag's own namespace (a trait's, from its
+   * `+ trait` chip or named in the bulk bar: `tagFor`). A namespace the person cannot write in is
+   * said, and nothing is sent.
+   */
+  async function tagWrite(ids: readonly number[], tag: TagName, on: boolean) {
+    const why = tagRefusal(tag, writable.data ?? null);
+    if (why) return void toasts.show(why, { tone: "warning" });
+    const done = await attempt(() => mutations.run(on ? writes.tag : writes.untag, { asset_ids: [...ids], namespace: tag.namespace, value: tag.value }));
+    const said = tag.namespace === FREE ? tag.value : tagKey(tag);
+    if (done) toasts.show(`${on ? "Added" : "Removed"} "${said}" ${on ? "to" : "from"} ${named(ids)}`, { action: undoable(done.opId) });
   }
 
   /** A desktop action (reveal, open): asked of the app, which does it on the person's screen. */
@@ -481,8 +492,11 @@
         return;
       }
       case "tag-add":
-      case "tag-remove":
-        return intent.tag ? tagWrite(ids, intent.tag, intent.action === "tag-add") : undefined;
+      case "tag-remove": {
+        // A trait named bare is written in the trait's namespace, as its `+ trait` chip writes it.
+        const tag = intent.tag ? tagFor(intent.tag, traitLibrary.data?.traits ?? [], writable.data ?? null) : null;
+        return tag ? tagWrite(ids, tag, intent.action === "tag-add") : undefined;
+      }
       case "reveal":
         return desktop("reveal_asset", ids[0]);
       case "open-default":
@@ -693,12 +707,13 @@
       asset={inspected}
       collections={collections.data ?? []}
       traits={traitLibrary.data?.traits ?? []}
+      namespaces={writable.data ?? null}
       {project}
       anchored
       onintent={carryOut}
       onclose={() => (selection.lead = null)}
       oncollection={setCollection}
-      onaddtag={(name) => selection.lead !== null && void tagWrite([selection.lead], name, true)}
+      onaddtag={(tag) => selection.lead !== null && void tagWrite([selection.lead], tag, true)}
       onopenasset={openAsset}
       onsearchtag={findByName}
       onpack={(p) => (pack = p)}

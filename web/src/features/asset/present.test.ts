@@ -3,6 +3,9 @@ import { ASSETS, PROJECT, TRAITS } from "../../fixtures/library";
 import type { AssetLink, AssetTag } from "./model";
 import { channelsLabel, chipOf, colorSpaceLabel, formatBytes, importedState, linksCaption, linkState, quickAddTraits, sizeTier, statLine, statRows, typeLabel, typeTone, userStatus } from "./present";
 
+/** What `get_vocabulary`'s `writable_namespaces.person` answers (the engine's `HUMAN_NAMESPACES`). */
+const PERSON = ["subject", "style", "material", "color", "mood", "usage", "audio", "free"];
+
 const tag = (value: string, source: string, confidence: number | null = null): AssetTag => ({ namespace: "free", value, confidence, source });
 
 describe("present", () => {
@@ -81,9 +84,20 @@ describe("present", () => {
   });
 
   it("offers the library traits that fit an asset and are not on it", () => {
-    expect(quickAddTraits(ASSETS[0], TRAITS).map((t) => t.name)).toEqual(["hero-prop"]);
-    expect(quickAddTraits(ASSETS[7], TRAITS).map((t) => t.name)).toEqual(["loopable"]);
+    expect(quickAddTraits(ASSETS[0], TRAITS, PERSON).map((t) => t.name)).toEqual(["hero-prop"]);
+    expect(quickAddTraits(ASSETS[7], TRAITS, PERSON).map((t) => t.name)).toEqual(["loopable"]);
     const tagged = { ...ASSETS[0], tags: [...ASSETS[0].tags, tag("hero-prop", "manual")] };
-    expect(quickAddTraits(tagged, TRAITS)).toEqual([]);
+    expect(quickAddTraits(tagged, TRAITS, PERSON)).toEqual([]);
+  });
+
+  it("a quick-add trait is on the asset only in its own namespace, and one the person cannot write is not offered", () => {
+    const styled = TRAITS.map((t) => (t.name === "hero-prop" ? { ...t, namespace: "style" } : t));
+    // `free:hero-prop` is another tag: the style trait is still offered.
+    const freeTagged = { ...ASSETS[0], tags: [...ASSETS[0].tags, tag("hero-prop", "manual")] };
+    expect(quickAddTraits(freeTagged, styled, PERSON).map((t) => t.name)).toEqual(["hero-prop"]);
+    const styleTagged = { ...ASSETS[0], tags: [...ASSETS[0].tags, { ...tag("Hero-Prop", "manual"), namespace: "style" }] };
+    expect(quickAddTraits(styleTagged, styled, PERSON)).toEqual([]);
+    const measured = TRAITS.map((t) => (t.name === "hero-prop" ? { ...t, namespace: "technical" } : t));
+    expect(quickAddTraits(ASSETS[0], measured, PERSON)).toEqual([]);
   });
 });

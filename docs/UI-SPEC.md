@@ -247,7 +247,7 @@ Library with that filter.
 | `← →` | Quick Look open | step prev/next within the visible set |
 | `Backspace` | Folders view | up one level |
 | `Ctrl/Cmd-A` | grid | pick every card on the **current page** |
-| `← → ↑ ↓` | grid | move the lead selection (↑↓ by one row); focus follows it |
+| `← → ↑ ↓` | grid | move the lead selection (↑↓ by one row); focus follows it — off the page's edge onto the next page's first card or the previous page's last (§2 *Pagination*) |
 | `Shift` + arrow / click | grid | extend the **pick set** (what the bulk bar acts on) from the lead |
 | `Home` / `End` | grid | first / last of the visible page |
 | `Enter` | grid, focus on a card | open it: the card becomes the lead (the inspector describes it) |
@@ -482,6 +482,9 @@ The browse-everything grid. Composition top→bottom:
    the active-filter bar lists it as `! stage failed`.
 4. **Bulk bar** (when ≥1 card is check-picked): `N selected` + tag-name input + **+ Add tag** /
    **− Remove tag** (skips Unidentified) + **⟡ Stage all** + ✕ Clear. Bulk tag edits are undoable.
+   The name is read as the tag editor's field reads it (4a): `ns:value`, or a trait's name in the
+   trait's own namespace, or a bare name in `free`; a namespace the person may not write in is said
+   in a toast and nothing is sent.
 
    4a. **Edit tags…** (context menu, palette — DESIGN-GUIDELINES §7) opens a dialog on the asset, or
    on every identified asset of the pick set (Unidentified ones are left out, as above; with only
@@ -491,7 +494,9 @@ The browse-everything grid. Composition top→bottom:
    Per row: **✓ keep** (a tag only a model or importer wrote: written again as the person's,
    beside theirs), **+ all** (a set: onto the assets that lack it) and **✕** (off every asset that
    carries it, from every source — the person says it is wrong). A field adds a tag to every
-   target — typed `ns:value` names its namespace, a bare name goes in `free`; a namespace the
+   target — typed `ns:value` names its namespace, a bare name that is one of the person's traits
+   goes in that trait's namespace (as its `+ trait` chip writes it; a name two traits share across
+   namespaces decides nothing), any other bare name in `free`; a namespace the
    person may not write in (only the facets `subject style material color mood usage audio free`
    — `technical` is measured, an importer's is the importer's) is said under the field and nothing
    is sent — with the vocabulary offered under it as `+ ns:value` chips: the person's traits
@@ -611,7 +616,11 @@ total that may be a lower bound would have to accumulate pages client-side, whic
 not need.
 *As built in the web UI (v2 plan P6 Task 6.8):* pages are `query_assets`' keyset cursors — Prev
 walks back along the cursors of the pages already seen — and Custom… is a number field in the
-bar (1–500). Keyboard navigation does not yet cross a page boundary. *The list is virtualised
+bar (1–500). Keyboard navigation crosses a page boundary *(2026-11-23,
+[bug sweep 1](superpowers/plans/2026-11-23-v2-bug-sweep-1.md))*: → on the page's last card or ↓
+on its last row steps to the next page and the lead (and focus) lands on its first card; ← on the
+first card or ↑ on the first row steps back and lands on the last. Only when the pager has that
+page and none is on its way; Shift (extending the pick set) and Home/End stay on the page. *The list is virtualised
 (2026-11-23, [Folders view plan](superpowers/plans/2026-11-23-v2-folders-view.md)):* it draws
 only the rows in view of its scroller, eight rows either side, each at its own place on a track as
 tall as the page — plus the tab stop and the row focus is on, wherever they are — so the keyboard
@@ -634,7 +643,10 @@ decision 2026-11-19: the stop arrives with the view; built 2026-11-23,
   visible row, Home / End; → opens a folder or steps into an open one, ← closes it or steps out to
   its parent; a letter jumps to the next name starting with it; Enter / Space go to the folder, as a
   click does (the chevron only opens and closes). Each item states its level, its place in its
-  level and the level's whole size (`aria-setsize`), loaded or not.
+  level and the level's whole size (`aria-setsize`), loaded or not. In a view under 900 px wide
+  (its own width — DESIGN-GUIDELINES §4, "The Folders view's tree") it folds behind a **▤ Folders**
+  toggle before the breadcrumb, which opens it over the folder; Escape, a press outside or a folder
+  chosen folds it again.
 - **The folder** (right): a breadcrumb (`All libraries / <library> / <folder> / …`, each ancestor a
   link), the folder's own folders as tiles (name and count), then its own assets as cards — the
   grid's cards, selection, inspector, Quick Look and pager (`query_assets` `folder`). At the top the
@@ -1131,7 +1143,9 @@ refused with its reason — other bytes ("a different file is a different asset"
 outside every library, a path held by an asset with data of its own, an asset never read, one in
 the Trash or a pack, a library that is itself unreachable (relink the library above). A folder
 moved as a whole is the library relink above, or a Rescan when it moved inside the library.
-Non-destructive: no file is moved, renamed or written.
+Non-destructive: no file is moved, renamed or written. Neither relink offers **Undo** — each
+records where the files are, which an undo could only make false again (DATA-MODEL §6.1 "A relink
+is not undoable"); a wrong one is answered by relinking again.
 
 *(Shipped interim: watching is real but **library-wide**, not per source — a **SOURCES ▸ Watch
 sources for changes** checkbox (`AppConfig.watch_sources`, default on) drives one `notify` watcher
@@ -1363,7 +1377,9 @@ Selected, one asset — top→bottom:
    INGESTION §4 metadata).
 5. **TRAITS**: chips (manual = trait-colored w/ icon; AI = arcane outline + confidence underbar,
    AI-PIPELINE §6); Unidentified → *"No traits yet — run Identify."*; below, dashed **`+ trait`**
-   quick-add chips from the Trait Library (scope-matched, not yet applied).
+   quick-add chips from the Trait Library (scope-matched, not yet applied). A chip writes the
+   trait in the trait's own namespace; "applied" means that `namespace:value` is on the asset, and
+   a trait in a namespace the person may not write in (§2 item 4a) is not offered.
    *(Shipped 2026-07-23: the chips — one per facet value, coloured by facet (subject / style /
    material / mood / usage / audio / free), AI tags carrying a drawn confidence underbar and a
    hover reading `facet · NN% confident`. Empty state is "No traits yet — run Identify." Not yet:

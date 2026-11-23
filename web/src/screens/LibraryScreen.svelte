@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { keymap } from "../app/keymap.svelte";
   import { bindAssetKeys, type AssetIntent } from "../features/asset/actions";
   import AssetContextMenu from "../features/asset/AssetContextMenu.svelte";
@@ -49,7 +49,8 @@
    *
    * **Pages.** With `pager` the strip under the result steps through the pages and sets how many
    * assets one holds (UI-SPEC §2 "Pagination"); the owner holds the page, the screen reports the
-   * step. Without it the result is one page, as on the specimens. `loading` is the first answer of
+   * step — an arrow key off the grid's edge steps it too, and the lead follows onto the page that
+   * arrives. Without it the result is one page, as on the specimens. `loading` is the first answer of
    * a result still on its way, and `failure` a result that could not be read: in neither case is
    * anything claimed about what matches.
    *
@@ -286,6 +287,58 @@
   });
 
   /** A chip's ✕: each axis has one owner, and it is told. */
+  /**
+   * An arrow key stepped off the grid's page (UI-SPEC §2 *Pagination*): to the next or the
+   * previous page, when the pager has one and is not already fetching — the owner steps it, the
+   * grid moves the lead once it arrives.
+   */
+  function crossPage(dir: 1 | -1): boolean {
+    if (!pager || pager.busy || !onpage) return false;
+    const there = dir === 1 ? pager.page < pager.pages || !!pager.more : pager.page > 1;
+    if (there) onpage(dir);
+    return there;
+  }
+
+  // ---- the Folders tree's fold (a narrow view: DESIGN-GUIDELINES §4 ladder; bug sweep 1, item 5) ----
+  // Whether the tree is folded is the view's width, decided in CSS (a container query); whether
+  // it is opened over the folder is this. Wide, the toggle is not drawn and this changes nothing.
+  const treeId = `${uid}-tree`;
+  let treeOpen = $state(false);
+  let treePane = $state<HTMLElement>();
+  let treeToggle = $state<HTMLElement>();
+
+  async function toggleTree() {
+    treeOpen = !treeOpen;
+    if (!treeOpen) return;
+    // Opened, the keyboard goes where the tree's one tab stop is.
+    await tick();
+    treePane?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus();
+  }
+
+  // Opened, it folds as a popover closes: Escape inside it (that Escape clears no selection), or a
+  // press anywhere outside it and its toggle.
+  $effect(() => {
+    const pane = treePane;
+    if (!treeOpen || !pane) return;
+    const onkey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      treeOpen = false;
+      treeToggle?.querySelector<HTMLElement>("button")?.focus();
+    };
+    const onpress = (event: PointerEvent) => {
+      const at = event.target as Node;
+      if (!pane.contains(at) && !treeToggle?.contains(at)) treeOpen = false;
+    };
+    pane.addEventListener("keydown", onkey);
+    document.addEventListener("pointerdown", onpress, true);
+    return () => {
+      pane.removeEventListener("keydown", onkey);
+      document.removeEventListener("pointerdown", onpress, true);
+    };
+  });
+
   function removeFilter(filter: ActiveFilter) {
     if (filter.axis === "trait") onfilterschange?.(toggleFilter(filters, "traits", filter.value!));
     else if (filter.axis === "tris") onfilterschange?.(toggleFilter(filters, "tris", filter.value as TriBucket));
@@ -360,21 +413,36 @@
     <!-- What the folder holds is shown unless its folders say it all: no asset of its own, and nothing still on its way. -->
     {@const showResult = atTop ? folders.tiles.length === 0 && !folders.loading : folders.tiles.length === 0 || assets.length > 0 || loading || !!failure}
     <div class="folders">
-      <nav class="tree-pane" aria-label="Library folders">
-        <FolderTree rows={folders.rows} current={placeKey(here)} onchoose={onfolder} ontoggle={ontogglefolder} onmore={onmorefolders} />
+      <!-- In a narrow view the tree folds behind the toggle and opens over the folder (DESIGN-GUIDELINES §4 ladder). -->
+      <nav class="tree-pane" class:open={treeOpen} id={treeId} aria-label="Library folders" bind:this={treePane} data-folder-tree-pane data-open={treeOpen}>
+        <FolderTree
+          rows={folders.rows}
+          current={placeKey(here)}
+          onchoose={(place) => {
+            treeOpen = false;
+            onfolder?.(place);
+          }}
+          ontoggle={ontogglefolder}
+          onmore={onmorefolders}
+        />
       </nav>
       <div class="pane">
         <div class="body" aria-busy={pager?.busy ?? loading}>
-          <nav class="crumbs" aria-label="Folder path" data-folder-crumbs>
-            {#each folders.crumbs as crumb, i (placeKey(crumb.place))}
-              {#if i > 0}<Text variant="hint" aria-hidden="true">/</Text>{/if}
-              {#if samePlace(crumb.place, here)}
-                <span aria-current="location"><Text>{crumb.label}</Text></span>
-              {:else}
-                <TextLink onclick={() => onfolder?.(crumb.place)}>{crumb.label}</TextLink>
-              {/if}
-            {/each}
-          </nav>
+          <div class="where">
+            <span class="tree-toggle" bind:this={treeToggle}>
+              <Button size="bar" icon={treeOpen ? "folder-open" : "folder"} aria-expanded={treeOpen} aria-controls={treeId} title="Show the folder tree" onclick={toggleTree} data-folder-tree-toggle>Folders</Button>
+            </span>
+            <nav class="crumbs" aria-label="Folder path" data-folder-crumbs>
+              {#each folders.crumbs as crumb, i (placeKey(crumb.place))}
+                {#if i > 0}<Text variant="hint" aria-hidden="true">/</Text>{/if}
+                {#if samePlace(crumb.place, here)}
+                  <span aria-current="location"><Text>{crumb.label}</Text></span>
+                {:else}
+                  <TextLink onclick={() => onfolder?.(crumb.place)}>{crumb.label}</TextLink>
+                {/if}
+              {/each}
+            </nav>
+          </div>
           {#if folders.tiles.length > 0}
             <div class="tiles" role="group" aria-label={atTop ? "Libraries" : "Folders here"} data-folder-tiles>
               {#each folders.tiles as tile (placeKey(nodePlace(tile)))}
@@ -453,6 +521,7 @@
         }}
         {onpack}
         ontag={onsearchtag}
+        onedge={crossPage}
       />
     {/if}
 {/snippet}
@@ -494,9 +563,11 @@
 
   /* The Folders view: the tree, then the folder it is in (the pager under that, not the tree). */
   .folders {
+    position: relative;
     display: flex;
     flex: 1;
     min-height: 0;
+    container: folders / inline-size;
   }
 
   .tree-pane {
@@ -505,6 +576,41 @@
     overflow-y: auto;
     padding: var(--space-8) 0;
     border-right: 1px solid var(--ls-border);
+  }
+
+  .where {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin-bottom: var(--space-12);
+  }
+
+  /* Wide, the tree is always there and the toggle is not drawn. */
+  .tree-toggle {
+    display: none;
+  }
+
+  /* Narrow (DESIGN-GUIDELINES §4 ladder: the view under 900 px of its own width), the tree folds
+     behind the toggle — the folder keeps the width — and opens over the folder's left edge. */
+  @container folders (width < 900px) {
+    .tree-toggle {
+      display: contents;
+    }
+
+    .tree-pane {
+      display: none;
+    }
+
+    .tree-pane.open {
+      display: block;
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: var(--z-popover);
+      background: var(--ls-surface-raised);
+      box-shadow: var(--shadow-8-24-a45);
+    }
   }
 
   .pane {
@@ -520,7 +626,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-6);
-    margin-bottom: var(--space-12);
   }
 
   .tiles {

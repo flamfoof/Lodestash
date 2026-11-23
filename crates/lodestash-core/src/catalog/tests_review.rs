@@ -372,13 +372,19 @@ fn a_guard_without_a_revision_still_holds_terms_to_the_current_vocabulary() {
         revision: None,
         policy: VocabularyPolicy::Controlled,
     };
-    let arch = batch(vec![item(ids[0], "ai:test", TagMode::Append, vec![ai("arch", 0.8)])]);
+    let arch = batch(vec![item(
+        ids[0],
+        "ai:test",
+        TagMode::Append,
+        vec![ai("arch", 0.8)],
+    )]);
     let err = c
         .apply_tag_batch_guarded(&arch, Some(&unpinned))
         .unwrap_err();
     assert_eq!(err.code(), Some("vocabulary_term_unknown"), "{err}");
     assert!(c.asset_tag_rows(ids[0]).unwrap().is_empty());
-    c.upsert_trait("subject", "arch", None, None, false).unwrap();
+    c.upsert_trait("subject", "arch", None, None, false)
+        .unwrap();
     c.upsert_trait("subject", "unrelated", None, None, false)
         .unwrap();
     c.apply_tag_batch_guarded(&arch, Some(&unpinned))

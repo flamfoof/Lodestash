@@ -2,6 +2,7 @@
 // derived here from the model, so two places can never format the same fact two ways.
 
 import type { Status, Tier } from "../../ui";
+import { refusal, tagKey, traitTag, type Writable } from "../tags/tags";
 import type { AssetDetail, AssetLink, AssetStatus, AssetSummary, AssetTag, MediaType, ProjectRef, SizeThresholds, TraitDef } from "./model";
 
 /** The three statuses a person sees (DATA-MODEL §8: discovered and indexed are Unidentified). */
@@ -235,9 +236,19 @@ export function destSubfolder(typed: string): string {
     .replace(/^\/+|\/+$/g, "");
 }
 
-/** Traits from the library that fit this asset and are not on it yet: the quick-add chips. */
-export function quickAddTraits(asset: AssetDetail, traits: readonly TraitDef[]): TraitDef[] {
+/**
+ * Traits from the library that fit this asset and are not on it yet: the quick-add chips. A chip
+ * writes the trait in its own namespace (`traitTag`), so "on it" is that `namespace:value` — a
+ * `free:rock` does not stand in for a `style:rock` trait — and a trait in a namespace the person
+ * cannot write in (`writable`, `get_vocabulary`'s) is not offered, as the tag editor's suggestions are not
+ * (UI-SPEC §13 item 5).
+ */
+export function quickAddTraits(asset: AssetDetail, traits: readonly TraitDef[], writable: Writable): TraitDef[] {
   const tone = typeTone(asset.media_type);
   const scope = tone === "model" || tone === "sound" ? tone : isPicture(asset.media_type) ? "image" : null;
-  return traits.filter((t) => (t.scope === "any" || t.scope === scope) && !asset.tags.some((x) => x.value === t.name));
+  const carried = new Set(asset.tags.map((x) => tagKey(x).toLowerCase()));
+  return traits.filter((t) => {
+    const tag = traitTag(t);
+    return (t.scope === "any" || t.scope === scope) && refusal(tag, writable) === null && !carried.has(tagKey(tag).toLowerCase());
+  });
 }

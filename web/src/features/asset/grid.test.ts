@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnsFor, moveIndex } from "./grid";
+import { columnsFor, leavesPage, moveIndex } from "./grid";
 
 describe("columnsFor", () => {
   it("matches auto-fill at the prototype's library width for the three grid sizes", () => {
@@ -58,5 +58,36 @@ describe("moveIndex", () => {
   it("is a list with one column", () => {
     expect(moveIndex(2, "ArrowDown", 1, 4)).toBe(3);
     expect(moveIndex(2, "ArrowUp", 1, 4)).toBe(1);
+  });
+});
+
+describe("leavesPage — keyboard navigation crosses a page boundary (UI-SPEC §2 Pagination; bug sweep 1, item 4)", () => {
+  // 12 items, 5 wide: rows 0–4, 5–9, 10–11.
+  it("→ on the last item and ↓ anywhere on the last row go to the next page", () => {
+    expect(leavesPage(11, "ArrowRight", 5, 12)).toBe(1);
+    expect(leavesPage(10, "ArrowDown", 5, 12)).toBe(1);
+    expect(leavesPage(11, "ArrowDown", 5, 12)).toBe(1);
+  });
+
+  it("← on the first item and ↑ anywhere on the first row go to the previous page", () => {
+    expect(leavesPage(0, "ArrowLeft", 5, 12)).toBe(-1);
+    expect(leavesPage(0, "ArrowUp", 5, 12)).toBe(-1);
+    expect(leavesPage(4, "ArrowUp", 5, 12)).toBe(-1);
+  });
+
+  it("stays on the page everywhere else — ↓ above a short last row lands on its last item first; Home and End stay", () => {
+    expect(leavesPage(10, "ArrowRight", 5, 12)).toBeNull();
+    expect(leavesPage(8, "ArrowDown", 5, 12)).toBeNull();
+    expect(leavesPage(1, "ArrowLeft", 5, 12)).toBeNull();
+    expect(leavesPage(5, "ArrowUp", 5, 12)).toBeNull();
+    expect(leavesPage(11, "End", 5, 12)).toBeNull();
+    expect(leavesPage(0, "Home", 5, 12)).toBeNull();
+    expect(leavesPage(0, "ArrowLeft", 5, 0)).toBeNull();
+  });
+
+  it("is a list with one column", () => {
+    expect(leavesPage(3, "ArrowDown", 1, 4)).toBe(1);
+    expect(leavesPage(0, "ArrowUp", 1, 4)).toBe(-1);
+    expect(leavesPage(2, "ArrowDown", 1, 4)).toBeNull();
   });
 });

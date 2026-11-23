@@ -950,7 +950,7 @@
           },
           "vocabulary_revision": {
             "default": null,
-            "description": "get_vocabulary's revision. Required: a request without it, or with a stale one, is\nrefused (`vocabulary_conflict`). Optional in the type only so a v1 request's receipt\ndigest still matches.",
+            "description": "get_vocabulary's revision — recommended. Sent, the write is refused if the vocabulary has\nchanged since (`vocabulary_conflict`). Either way every tag must be admissible under the\nvocabulary policy as it stands when the request is made and when it is written.",
             "type": [
               "string",
               "null"
@@ -971,7 +971,7 @@
         "title": "AnyValue"
       },
       "path": "/v1/tags/batch",
-      "summary": "Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Carry get_vocabulary's revision: each term must be admissible under its policy. Never confirms an asset."
+      "summary": "Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Each term must be admissible under the vocabulary policy (get_vocabulary); carrying its revision is recommended, so a vocabulary that changed meanwhile refuses the write instead of judging it by rules you did not read. Never confirms an asset."
     },
     {
       "audience": "agent",

@@ -102,3 +102,77 @@ describe("AssetGrid — the focused card leaves the page", () => {
     expect(document.activeElement).toBe(outside);
   });
 });
+
+describe("AssetGrid — the arrows cross a page boundary (UI-SPEC §2 Pagination; bug sweep 1, item 4)", () => {
+  const pages = [ASSETS.slice(0, 6), ASSETS.slice(6, 12)] as AssetSummary[][];
+  const key = (k: string, extra: KeyboardEventInit = {}) => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...extra }));
+    flushSync();
+  };
+
+  function paged() {
+    const selection = new Selection();
+    const asked: number[] = [];
+    let at = 0;
+    const props = $state({
+      assets: pages[0],
+      selection,
+      columns: 3,
+      onedge: (dir: 1 | -1) => {
+        asked.push(dir);
+        const there = at + dir >= 0 && at + dir < pages.length;
+        if (there) at += dir;
+        return there;
+      },
+    });
+    app = mount(GridHarness, { target: document.body, props });
+    flushSync();
+    // The owner answers with the page asked for, a moment later.
+    const arrive = () => {
+      props.assets = pages[at];
+      flushSync();
+    };
+    return { selection, asked, arrive };
+  }
+
+  it("→ on the last card leads to the next page's first card, focus with it; ← from there leads back to the last", () => {
+    const { selection, asked, arrive } = paged();
+    selection.moveTo(6);
+    cell(6).focus();
+    key("ArrowRight");
+    expect(asked).toEqual([1]);
+    expect(selection.lead).toBe(6); // nothing moves until the page is here
+    arrive();
+    expect(selection.lead).toBe(7);
+    expect(document.activeElement).toBe(cell(7));
+    key("ArrowLeft");
+    expect(asked).toEqual([1, -1]);
+    arrive();
+    expect(selection.lead).toBe(6);
+    expect(document.activeElement).toBe(cell(6));
+  });
+
+  it("↓ on the last row and ↑ on the first row cross too; with no page there the key stays on the page", () => {
+    const { selection, asked, arrive } = paged();
+    selection.moveTo(1);
+    cell(1).focus();
+    key("ArrowUp");
+    expect(asked).toEqual([-1]); // no previous page: answered false
+    expect(selection.lead).toBe(1);
+    key("ArrowDown");
+    expect(selection.lead).toBe(4); // inside the page: one row down
+    key("ArrowDown");
+    expect(asked).toEqual([-1, 1]);
+    arrive();
+    expect(selection.lead).toBe(7);
+    expect(document.activeElement).toBe(cell(7));
+  });
+
+  it("Shift extends the pick set and never leaves its page", () => {
+    const { selection, asked } = paged();
+    selection.moveTo(6);
+    cell(6).focus();
+    key("ArrowRight", { shiftKey: true });
+    expect(asked).toEqual([]);
+  });
+});

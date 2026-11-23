@@ -65,7 +65,7 @@ let lost: {
 let dropped: { id: number; items: { path: string; verdict: string; library: string | null }[]; more: number } | null = null;
 
 /** Tags, collections and neighbours the tests below change (`tag_assets`, `collection_add`, `similar_assets`). */
-let shelf: { tags: Map<number, { namespace: string; value: string; source: string; confidence?: number | null }[]>; collections: { id: number; name: string }[]; members: Map<number, Set<number>>; similar: { assets: number[]; embedded: boolean } } = { tags: new Map(), collections: [{ id: 1, name: "Dungeon tileset picks" }], members: new Map(), similar: { assets: [], embedded: false } };
+let shelf: { tags: Map<number, { namespace: string; value: string; source: string; confidence?: number | null }[]>; collections: { id: number; name: string }[]; members: Map<number, Set<number>>; similar: { assets: number[]; embedded: boolean }; traits?: typeof TRAITS } = { tags: new Map(), collections: [{ id: 1, name: "Dungeon tileset picks" }], members: new Map(), similar: { assets: [], embedded: false } };
 const row = (a: (typeof ASSETS)[number]) => ({
   ...a,
   tags: shelf.tags.get(a.id) ?? a.tags,
@@ -160,7 +160,7 @@ function respond(req: Sent): Reply | undefined {
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
   }
   if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true }, gen };
-  if (path === "/v1/traits") return { json: { traits: TRAITS }, gen };
+  if (path === "/v1/traits") return { json: { traits: shelf.traits ?? TRAITS }, gen };
   // The engine's one list of the namespaces a person may write (`get_vocabulary`).
   if (path === "/v1/vocabulary")
     return {
@@ -892,6 +892,48 @@ describe("Edit tags…, Add to collection… and Find similar (UI-SPEC §2.4a, �
     const undo = [...document.querySelectorAll<HTMLElement>("[data-toasts] [role='status']")].find((t) => t.textContent?.includes('Removed "free:rock"'))!;
     await press(button(undo, "Undo"));
     expect(net.to("/v1/undo").map((s) => s.body)).toEqual([{ op_id: 31 }]);
+  });
+
+  it("a trait is written in its own namespace by its + trait chip, by the bulk bar and by the editor's field (bug sweep 1, item 2)", async () => {
+    shelf.traits = TRAITS.map((t) => (t.name === "hero-prop" ? { ...t, namespace: "style" } : t));
+    await ready();
+    // The inspector's + trait chip.
+    cards().find((c) => c.textContent?.includes("Beaver_LowPoly"))!.querySelector<HTMLElement>(".open")!.click();
+    flushSync();
+    await settle();
+    flushSync();
+    await press(document.querySelector<HTMLElement>('[aria-label="Add trait hero-prop"]')!);
+    expect(net.to("/v1/tags/assign").map((s) => s.body)).toEqual([{ asset_ids: [1], namespace: "style", value: "hero-prop" }]);
+    expect(toasts()).toContain('Added "style:hero-prop" to Beaver_LowPoly');
+
+    // The bulk bar: the trait named bare goes in its namespace; another name in free; a namespace
+    // the person cannot write in is said, and nothing is sent.
+    for (const name of ["Rock_Mossy_03", "Sword_Iron_02"]) cards().find((c) => c.textContent?.includes(name))!.querySelector<HTMLElement>(".open")!.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+    flushSync();
+    const anchor = document.querySelector<HTMLElement>('[data-anchor="bulk.tag"]')!;
+    const field = anchor.matches("input") ? (anchor as HTMLInputElement) : anchor.querySelector("input")!;
+    const bulk = async (text: string, action: "bulk.add" | "bulk.remove") => {
+      field.value = text;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      flushSync();
+      await press(document.querySelector<HTMLElement>(`[data-anchor="${action}"]`)!);
+    };
+    await bulk("Hero-Prop", "bulk.add");
+    expect(net.to("/v1/tags/assign").at(-1)?.body).toEqual({ asset_ids: [2, 3], namespace: "style", value: "Hero-Prop" });
+    await bulk("hero-prop", "bulk.remove");
+    expect(net.to("/v1/tags/unassign").at(-1)?.body).toEqual({ asset_ids: [2, 3], namespace: "style", value: "hero-prop" });
+    await bulk("mossy", "bulk.add");
+    expect(net.to("/v1/tags/assign").at(-1)?.body).toEqual({ asset_ids: [2, 3], namespace: "free", value: "mossy" });
+    const sent = net.to("/v1/tags/assign").length;
+    await bulk("technical:tris", "bulk.add");
+    expect(net.to("/v1/tags/assign")).toHaveLength(sent);
+    expect(toasts().some((t) => t?.includes('"technical" is not a namespace you can write in'))).toBe(true);
+
+    // The editor's field: the same rule.
+    await menu("Rock_Mossy_03", "Edit tags…");
+    const editor = dialog("tag-editor")!;
+    await submit(editor, "tag-field", "hero-prop");
+    expect(net.to("/v1/tags/assign").at(-1)?.body).toEqual({ asset_ids: [2, 3], namespace: "style", value: "hero-prop" });
   });
 
   it("Edit tags… on a pick set says how many carry each tag, and + all adds it to the rest", async () => {

@@ -130,19 +130,18 @@ pub(crate) fn vocabulary_guard(
     required: bool,
     policy: VocabularyPolicy,
 ) -> Result<VocabularyGuard, ApiError> {
-    let revision = match revision.map(str::trim) {
-        Some("") => {
-            return Err(invalid(
+    let revision =
+        match revision.map(str::trim) {
+            Some("") => return Err(invalid(
                 "vocabulary_revision is empty — carry get_vocabulary's revision, or leave it out",
-            ))
-        }
-        None if required => {
-            return Err(invalid(
-                "vocabulary_revision is required — read get_vocabulary and carry its revision",
-            ))
-        }
-        other => other.map(str::to_string),
-    };
+            )),
+            None if required => {
+                return Err(invalid(
+                    "vocabulary_revision is required — read get_vocabulary and carry its revision",
+                ))
+            }
+            other => other.map(str::to_string),
+        };
     Ok(VocabularyGuard { revision, policy })
 }
 

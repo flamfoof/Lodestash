@@ -4,6 +4,7 @@
   import type { AssetDetail, Collection, PackageRef, ProjectRef, TraitDef } from "../asset/model";
   import { chipOf, importedState, quickAddTraits, statRows, typeLabel, typeTone, userStatus } from "../asset/present";
   import { failureLine } from "../identify/failures";
+  import { traitTag, type TagName, type Writable } from "../tags/tags";
   import CollectionsPicker from "./CollectionsPicker.svelte";
   import LinkedFiles from "./LinkedFiles.svelte";
 
@@ -22,6 +23,7 @@
     asset,
     collections = [],
     traits = [],
+    namespaces = null,
     project,
     anchored = false,
     onintent,
@@ -40,14 +42,16 @@
     collections?: readonly Collection[];
     /** The user's trait library: a manual chip's colour, and the quick-add offers. */
     traits?: readonly TraitDef[];
+    /** The namespaces the person may write in (`get_vocabulary`'s `writable_namespaces.person`); null until read. */
+    namespaces?: Writable;
     project: ProjectRef | null;
     /** Mark the parts the contract gate measures. */
     anchored?: boolean;
     onintent?: (intent: AssetIntent) => void;
     onclose?: () => void;
     oncollection?: (id: number, on: boolean) => void;
-    /** Apply a trait from the library to this asset. */
-    onaddtag?: (name: string) => void;
+    /** Apply a trait from the library to this asset — as its tag, in the trait's own namespace. */
+    onaddtag?: (tag: TagName) => void;
     onopenasset?: (id: number) => void;
     onsearchtag?: (value: string) => void;
     onpack?: (pack: PackageRef) => void;
@@ -66,7 +70,7 @@
   const unidentified = $derived(status === "unidentified");
   const ctx = $derived({ targets: [asset], project });
   const imported = $derived(importedState(asset, project));
-  const offers = $derived(unidentified ? [] : quickAddTraits(asset, traits));
+  const offers = $derived(unidentified ? [] : quickAddTraits(asset, traits, namespaces));
   /** LINKED FILES lists what this asset uses; the edges that point *at* it are not its files. */
   const links = $derived(asset.links.filter((l) => l.outbound));
   const anchor = (name?: string) => (anchored ? name : undefined);
@@ -163,7 +167,7 @@
               label="+ {trait.name}"
               title={trait.usage || "From your trait library"}
               aria-label="Add trait {trait.name}"
-              onclick={() => onaddtag?.(trait.name)}
+              onclick={() => onaddtag?.(traitTag(trait))}
               data-anchor={i === 0 ? anchor("inspector.trait.add") : undefined}
             />
           {/each}

@@ -2422,9 +2422,9 @@ export interface TagBatchRequest {
   /** A fresh UUID per request. Reuse it only to retry the same body after a lost response. */
   request_id: string;
   /**
-   * get_vocabulary's revision. Required: a request without it, or with a stale one, is
-   * refused (`vocabulary_conflict`). Optional in the type only so a v1 request's receipt
-   * digest still matches.
+   * get_vocabulary's revision — recommended. Sent, the write is refused if the vocabulary has
+   * changed since (`vocabulary_conflict`). Either way every tag must be admissible under the
+   * vocabulary policy as it stands when the request is made and when it is written.
    */
   vocabulary_revision?: string | null;
 }
@@ -2931,7 +2931,7 @@ export interface Operations {
   list_tags: { input: TagsArgs; output: TagList };
   /** Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. */
   add_tag: { input: AddTagArgs; output: unknown };
-  /** Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Carry get_vocabulary's revision: each term must be admissible under its policy. Never confirms an asset. */
+  /** Write tags (and optionally a short description) on 1-100 assets as this host's configured producer. Read each asset's annotation_revision with get_asset first. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status); retrying the same request_id and body returns the original result. Each term must be admissible under the vocabulary policy (get_vocabulary); carrying its revision is recommended, so a vocabulary that changed meanwhile refuses the write instead of judging it by rules you did not read. Never confirms an asset. */
   write_tags: { input: TagBatchRequest; output: unknown };
   /** The vocabulary to tag against: the traits (with scope, usage guidance and teaching), the taxonomy's categories, aliases and rules, the policy (open | controlled | extend_with_approval) and the namespaces each author may write — paged, with one revision for the whole vocabulary to carry into write_tags, review_tags and propose_vocabulary_changes. */
   get_vocabulary: { input: VocabularyArgs; output: Vocabulary };

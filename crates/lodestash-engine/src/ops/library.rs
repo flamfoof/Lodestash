@@ -665,45 +665,40 @@ impl Engine {
     /// slot), the asset itself dropped. Its stored vector is the query, so no model has to be
     /// loaded; an asset with none answers `embedded: false` and nothing else. Bounded by `limit`.
     pub(crate) fn similar_page(&self, id: i64, limit: usize) -> Result<SimilarAssets, ApiError> {
-        // The ranking reads the resident embedding snapshot on the agents' reader, as
-        // `find_similar` does; the summaries are drawn in one read transaction, as a page's are.
-        let ranked = self.with_reader(|cat| {
-            if cat
-                .asset_summaries_with_trash(&[id])
-                .map_err(core_err)?
-                .is_empty()
-            {
-                return Err(refusal(
-                    codes::NOT_FOUND,
-                    "No such asset.",
-                    "The catalog may have moved on since the id was issued.",
-                ));
-            }
-            let Some((model_id, query)) = cat.embedding_of(id).map_err(core_err)? else {
-                return Ok(None);
-            };
-            let snapshot = cat.embedding_snapshot(&model_id).map_err(core_err)?;
-            let eligible = cat.eligible_for_search(None).map_err(core_err)?;
-            Ok(Some(
-                snapshot
+        // One read transaction on the library reader, as a page: the ranking (the resident
+        // embedding snapshot over the assets eligible now) and the summaries drawn for it see the
+        // same catalog, so an asset removed between the two cannot reach a card. The snapshot's
+        // own build joins this transaction (`Catalog::read_txn`; bug sweep 1, item 1).
+        let workspace = self.config().workspace_dir.clone();
+        self.with_library_reader(|cat| {
+            cat.consistent(|cat| {
+                if cat
+                    .asset_summaries_with_trash(&[id])
+                    .map_err(core_err)?
+                    .is_empty()
+                {
+                    return Err(refusal(
+                        codes::NOT_FOUND,
+                        "No such asset.",
+                        "The catalog may have moved on since the id was issued.",
+                    ));
+                }
+                let Some((model_id, query)) = cat.embedding_of(id).map_err(core_err)? else {
+                    return Ok(SimilarAssets {
+                        assets: Vec::new(),
+                        embedded: false,
+                    });
+                };
+                let snapshot = cat.embedding_snapshot(&model_id).map_err(core_err)?;
+                let eligible = cat.eligible_for_search(None).map_err(core_err)?;
+                let ids = snapshot
                     .index
                     .knn_eligible(&query, limit + 1, &eligible)
                     .into_iter()
                     .map(|(other, _)| other)
                     .filter(|&other| other != id)
                     .take(limit)
-                    .collect::<Vec<i64>>(),
-            ))
-        })?;
-        let Some(ids) = ranked else {
-            return Ok(SimilarAssets {
-                assets: Vec::new(),
-                embedded: false,
-            });
-        };
-        let workspace = self.config().workspace_dir.clone();
-        self.with_library_reader(|cat| {
-            cat.consistent(|cat| {
+                    .collect::<Vec<i64>>();
                 let facts = Facts::of_catalog(cat, &ids, &workspace)?;
                 Ok(SimilarAssets {
                     assets: self.ui_summaries(&facts, cat, &ids)?,

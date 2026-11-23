@@ -136,11 +136,9 @@
     );
   }
 
-  function addTag(name: string) {
+  function addTag(tag: { namespace: string; value: string }) {
     const lead = selection.lead;
-    assets = assets.map((a) =>
-      a.id === lead ? { ...a, tags: [...a.tags, { namespace: "free", value: name, confidence: null, source: "manual" }] } : a,
-    );
+    assets = assets.map((a) => (a.id === lead ? { ...a, tags: [...a.tags, { ...tag, confidence: null, source: "manual" }] } : a));
   }
 
   function openAsset(id: number) {

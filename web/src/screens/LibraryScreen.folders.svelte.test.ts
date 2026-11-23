@@ -1,6 +1,6 @@
 // The Library's third stop, the Folders view (UI-SPEC §2): the tree beside the folder the view is
 // in — its breadcrumb, its folders as tiles, its own assets as cards. Runes are allowed here.
-import { flushSync, mount, unmount } from "svelte";
+import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FolderNode, LibraryFolders } from "../api/generated";
 import { keymap } from "../app/keymap.svelte";
@@ -95,5 +95,45 @@ describe("LibraryScreen — the Folders view", () => {
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
     expect(onup).toHaveBeenCalledTimes(1);
     detach();
+  });
+});
+
+// The fold itself is a container query on the view (< 900 px of its own width: DESIGN-GUIDELINES
+// §4's ladder), which this DOM does not lay out; the app gate measures it in a narrow window. Here:
+// the toggle's behaviour, which holds at any width.
+describe("LibraryScreen — the Folders tree folds behind a toggle in a narrow view (bug sweep 1, item 5)", () => {
+  const toggle = () => document.querySelector<HTMLButtonElement>("[data-folder-tree-toggle]")!;
+  const pane = () => document.querySelector<HTMLElement>("[data-folder-tree-pane]")!;
+
+  it("the toggle opens the tree over the folder with focus in it; Escape folds it and focus goes back", async () => {
+    render({ libraryId: 1, path: "Props" }, ASSETS.slice(0, 2) as AssetSummary[]);
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().getAttribute("aria-controls")).toBe(pane().id);
+    toggle().click();
+    flushSync();
+    await tick();
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(pane().dataset.open).toBe("true");
+    expect(document.activeElement?.getAttribute("role")).toBe("treeitem");
+    expect(document.activeElement?.getAttribute("data-key")).toBe("1:Props");
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    flushSync();
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it("choosing a folder in the opened tree goes there and folds it; a press on the folder folds it too", () => {
+    const { onfolder } = render({ libraryId: 1, path: "Props" }, ASSETS.slice(0, 2) as AssetSummary[]);
+    toggle().click();
+    flushSync();
+    document.querySelector<HTMLElement>('[role="treeitem"][data-key="1:Props/Big"]')!.click();
+    flushSync();
+    expect(onfolder).toHaveBeenCalledWith({ libraryId: 1, path: "Props/Big" });
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    toggle().click();
+    flushSync();
+    document.querySelector<HTMLElement>("[data-folder-crumbs]")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    flushSync();
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
   });
 });
