@@ -576,7 +576,9 @@ at every level. Two **browse views**, toggled in the view/sort toolbar and persi
   a native file drag of the underlying path(s). Complements `import_to_project` (drag = a manual drop;
   the panel = a *tracked* import with provenance).
 - **Drag in:** drop files/folders onto the window to add a source and ingest (the "Open folder" path).
-  Show a full-window drop overlay with a gold dashed border.
+  Show a full-window drop overlay with a gold dashed border. A drop is answered before anything is
+  added: a folder that overlaps no library becomes one, in place; a file, a library, a folder inside
+  or holding one is said and left alone ([`UI-SPEC.md`](UI-SPEC.md) §0.6).
 
 ### Quick Look (preview peek)
 **Space** on the focused/selected asset opens a centered, dismissible large-preview overlay (the

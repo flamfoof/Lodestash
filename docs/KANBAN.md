@@ -768,6 +768,17 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-PD** Ctrl-K command palette and drag-in import, back in v2 — found missing by the
+  merge-readiness review *(2026-11-23, branch `v2/palette-dropin`,
+  [plan](superpowers/plans/2026-11-23-v2-palette-dropin.md); awaiting merge)*. The palette
+  (`features/palette/palette.ts`, `CommandPalette.svelte`): the engine's name search, tags, the
+  selection's actions as `actions.ts` intents, the eleven screens, the Library's view and Settings'
+  cards — a `Dialog`, so the keymap's overlay stack stops it behind a modal. Drag-in: the shell
+  hands the window's own drop events to the engine (`Engine::take_drop`), the feed's `drop` event
+  tells the UI session alone, `dropped_paths` gives each path a verdict and `answer_drop` adds the
+  new folders through `add_source`'s scan — a question first, nothing copied or moved
+  (UI-SPEC §0.6, ENGINE-API §2). The OS drag itself is tested at the engine/API level only.
+
 - [x] **V2-ST** *(merged into `rewrite/v2`; checked 2026-11-23)* The Tags / AI search toggle stays, with escalation — owner decision 2026-11-23,
   [ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md) (supersedes ADR-0007)
   *(2026-11-23, branch `v2/search-toggle`, web only; awaiting merge)*. An empty Tags result offers
