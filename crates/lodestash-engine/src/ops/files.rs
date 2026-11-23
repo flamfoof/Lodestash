@@ -46,14 +46,6 @@ pub type PayloadFn = Box<dyn Fn(&InPackEntry) -> Result<PathBuf, ApiError> + Sen
 /// `(model_id, vector)` pairs. Empty means semantic search is unavailable.
 pub type QueryEmbedFn = Box<dyn Fn(&str) -> Vec<(String, Vec<f32>)> + Send + Sync>;
 
-fn bytes_not_released() -> ApiError {
-    ApiError::new(
-        "bytes_not_released",
-        "this agent may read metadata and links; serving asset bytes needs `mcp_bytes_enabled` in \
-         Settings",
-    )
-}
-
 fn no_such_asset() -> ApiError {
     refusal(
         codes::NOT_FOUND,
@@ -127,12 +119,10 @@ impl Engine {
         *super::lock(&self.agents().heavy_deadline) = d;
     }
 
-    /// `get_asset_preview`: the cached preview PNG, rendered on a miss. An agent needs bytes
-    /// released; the person does not.
+    /// `get_asset_preview`: the cached preview PNG, rendered on a miss. An agent needs the
+    /// asset's modality released (ADR-0032); the person does not.
     pub(crate) fn preview_answer(&self, caller: &Caller, id: i64) -> Result<FileAnswer, ApiError> {
-        if !self.bytes_released_to(caller) {
-            return Err(bytes_not_released());
-        }
+        self.agent_bytes_for(caller, id)?;
         let not_found = || {
             refusal(
                 codes::NOT_FOUND,
@@ -277,13 +267,11 @@ impl Engine {
     /// Where an asset's bytes can be read right now (ENGINE-API §8.2) — the one resolver behind
     /// the file route and MCP `asset://{id}/file` reads.
     ///
-    /// Byte release is checked first (for an agent). A file on disk is served where it is; an
+    /// Byte consent is checked first (for an agent, by the asset's modality — ADR-0032). A file on disk is served where it is; an
     /// in-pack asset is pulled — verified, capped, into a scratch file — without unpacking the
     /// package or changing the catalog. Anything else is `not_local`.
     pub(crate) fn resolve_file(&self, caller: &Caller, id: i64) -> Result<PathBuf, ApiError> {
-        if !self.bytes_released_to(caller) {
-            return Err(bytes_not_released());
-        }
+        self.agent_bytes_for(caller, id)?;
         let row = self.asset_row(id)?.ok_or_else(|| {
             ApiError::new("asset_not_found", format!("no live asset has id {id}"))
         })?;
@@ -397,9 +385,8 @@ impl Engine {
     /// A model's is its stored traced-contour preview (SVG) — a raster model thumbnail costs a
     /// full mesh parse, and a grid page would ask for a hundred; a sound's is its waveform PNG.
     pub(crate) fn thumb_answer(&self, caller: &Caller, id: i64) -> Result<FileAnswer, ApiError> {
-        if !self.bytes_released_to(caller) {
-            return Err(bytes_not_released());
-        }
+        // A sound's thumb is its waveform: pixels drawn from audio answer for audio.
+        self.agent_bytes_for(caller, id)?;
         let quality = self.config_store().read(|c| c.preview_quality);
         let found = self.byte_row(caller, id, |cat, row, ws| {
             let job = crate::read_sql::thumb_job(cat, row, Some(ws)).map_err(core_err)?;
@@ -432,9 +419,7 @@ impl Engine {
     /// `asset_mesh`: a model's geometry as `LSM1`, cached on the model's stamp; a material's is
     /// the shader ball. An in-pack model is parsed from its one pulled payload, never an unpack.
     pub(crate) fn mesh_answer(&self, caller: &Caller, id: i64) -> Result<FileAnswer, ApiError> {
-        if !self.bytes_released_to(caller) {
-            return Err(bytes_not_released());
-        }
+        self.agent_bytes_for(caller, id)?;
         let found = self.byte_row(caller, id, |cat, row, ws| {
             crate::read_sql::thumb_job(cat, row, Some(ws)).map_err(core_err)
         })?;
@@ -471,9 +456,7 @@ impl Engine {
         id: i64,
         slot: u32,
     ) -> Result<FileAnswer, ApiError> {
-        if !self.bytes_released_to(caller) {
-            return Err(bytes_not_released());
-        }
+        self.agent_bytes_for(caller, id)?;
         let found = self.byte_row(caller, id, |cat, _, ws| {
             Ok(cat
                 .model_slot_texture_paths(id, Some(ws))

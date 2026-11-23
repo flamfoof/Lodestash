@@ -12,8 +12,9 @@
 //! sidecar, texture or external buffer is opened), so its views are geometry and the manifest says
 //! so; material slots are listed as references, never as inputs that were drawn. At most four
 //! images and 4 MiB per call; the read and the render take a heavy-work slot (two at once, a
-//! 30-second answer). An agent needs bytes released (`mcp_bytes_enabled`): without it the manifest
-//! is `denied`, before anything is read or rendered.
+//! 30-second answer). An agent needs the asset's modality released (the person's byte consent,
+//! ADR-0032): without it the manifest is `denied`, before anything is read or rendered, and its
+//! limitation names the missing consent.
 
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
@@ -344,11 +345,10 @@ impl Engine {
                 format!("only the first 32 material slots are listed ({alternatives} more)"),
             ));
         }
-        if !self.bytes_released_to(caller) {
+        if let Err(refused) = self.agent_bytes(caller, &row.media_type) {
             manifest.limitations.push(limitation(
                 "bytes_not_released",
-                "the person has not released asset bytes to agents (mcp_bytes_enabled in \
-                 Settings): metadata and links only — nothing was read or rendered",
+                format!("{} — nothing was read or rendered", refused.message),
             ));
             return Ok(manifest);
         }
@@ -491,6 +491,21 @@ impl Engine {
                 "evidence_unavailable",
                 "nothing viewable could be made of this asset",
             ));
+        }
+        // Asked again before anything is delivered: the read and the render take time, and a
+        // revocation meanwhile withholds the text and the image links (ADR-0032).
+        if let Err(refused) = self.agent_bytes(caller, &row.media_type) {
+            manifest.status = "denied".into();
+            manifest.text = None;
+            manifest.representations.clear();
+            manifest.limitations.push(limitation(
+                "bytes_not_released",
+                format!(
+                    "{} — the consent changed while the evidence was made",
+                    refused.message
+                ),
+            ));
+            return Ok(manifest);
         }
         manifest.representations = images.into_iter().map(|(img, _)| img).collect();
         Ok(manifest)

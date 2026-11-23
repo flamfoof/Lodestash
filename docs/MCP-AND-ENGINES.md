@@ -16,8 +16,15 @@ integration target;** Unreal editor integration is planned for a later phase (§
 > *Shipped on v2 2026-11-23:* `get_asset_evidence`, `get_vocabulary`, `review_tags` and
 > `propose_vocabulary_changes` are catalog operations — tools and routes together, ENGINE-API
 > §8.2 and §8.5 ([MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md)).
-> The destination/modality byte consent stays deferred
-> ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md)).
+> *Shipped on v2 2026-11-23:* the destination/modality byte consent
+> ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md); ENGINE-API §8.2 "Byte release") —
+> enforced by the app on every byte path, so this server needs no policy of its own: an image it
+> fetches for an answer, a preview and a resource read are each refused `bytes_not_released`
+> without the asset's modality consented to. No tool reads or changes the consent. The app cannot
+> tell which host is asking (one token for every agent; a host's `clientInfo` is its own say-so),
+> so the most restrictive consent among the person's destinations applies; and a host the person
+> labels **remote** — a label, not something Lodestash can check, since a host on this machine may
+> still forward bytes to a cloud model — never receives audio.
 
 Verify MCP protocol specifics against the current spec (revision **2025-11-25**) and Claude specifics
 against the `claude-api` skill before implementing.
@@ -224,7 +231,7 @@ embedded `resource`.
 - **A missing preview is a readable answer, never no content.** *v2 (P4):* `get_asset_preview` is
   the app's preview route — the image block when there is a preview; otherwise an `isError` result
   carrying the route's code (`not_found` when nothing could be rendered, `bytes_not_released` while
-  asset bytes are withheld; `not_found` too for a Removed asset, whose bytes no agent route serves —
+  the asset's modality is withheld — `detail.missing_consent` says which consent; `not_found` too for a Removed asset, whose bytes no agent route serves —
   ENGINE-API §2's byte-route note). It no longer adds a `resource_link` or a metadata block of its own:
   `get_asset` carries `file_url` and `file_resource_uri` (`asset://{id}/file`) for the bytes and the
   metadata to reason from. *(The v1 tool returned what it had — image, link and a JSON block naming

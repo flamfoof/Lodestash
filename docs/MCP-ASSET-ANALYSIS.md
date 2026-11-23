@@ -12,9 +12,12 @@ except the attributed write, `write_tags`, which shipped 2026-09-11 (v1 plan S05
 > `lodestash-mcp` binary (stdio and `--http`) against the real `/v1` router on a temp catalog —
 > [MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md), which also says
 > which v1-branch work was ported, superseded or deferred. **Not done:** registration with the
-> real host (Codex) and the ten-model pilot — both the owner's to run; the destination/modality
-> byte consent ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md), deferred); textured
-> evidence views. The *Interaction* steps below are the workflow those operations serve; "the
+> real host (Codex) and the ten-model pilot — both the owner's to run; textured evidence views.
+> The destination/modality byte consent shipped on 2026-11-23
+> ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md), ENGINE-API §8.2 "Byte release"):
+> for the pilot the person adds a destination for the host in Settings → MODEL CONTEXT PROTOCOL
+> with **Pictures** consent (and turns "Agents may receive asset bytes" on); without it every
+> evidence answer is `denied` and names the missing consent. The *Interaction* steps below are the workflow those operations serve; "the
 > stdio server", "`lodestash-desktop --mcp`" and the diagram describe v1.
 The user requested this design and plan, including search, single/list retrieval, evidence and
 file access, surgical Unity-package extraction, and LLM-authored tag updates.

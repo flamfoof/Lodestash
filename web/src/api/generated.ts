@@ -55,6 +55,48 @@ export interface AddTagArgs {
   value: string;
 }
 
+/**
+ * One agent destination (ADR-0032): an agent host the person names, and what it may receive.
+ *
+ * **Which destination a request comes from is not known.** Every agent caller presents the same
+ * bearer token and a host's name in the MCP handshake is its own say-so, so the engine applies the
+ * most restrictive consent among all destinations to every agent request; with none, nothing is
+ * released. **`remote` is a label the person sets**, not a fact the engine measured: a local host
+ * may still forward bytes to a cloud model. A destination marked remote never receives audio.
+ *
+ * Every field a write leaves out is the closed answer: no consent, not carried over.
+ */
+export interface AgentDestination {
+  /**
+   * May it receive sound, and pixels drawn from sound (a waveform)? Always `false` on a
+   * destination marked remote.
+   */
+  audio_bytes?: boolean;
+  /**
+   * Carried over from a config that had only the one switch (`mcp_bytes_enabled: true`), and
+   * not yet reviewed: the UI shows a notice until the person answers. On a write, `false`
+   * clears it; `true` keeps it only on a destination that already had it.
+   */
+  carried_over?: boolean;
+  /**
+   * Stable id, assigned by the engine. On a write, empty (or one the list already used) is a
+   * new destination.
+   */
+  id?: string;
+  /** The host as the person calls it (`Codex on this PC`); empty = unnamed. */
+  name?: string;
+  /**
+   * The person says this host sends what it receives off this machine. Audio is never released
+   * while any destination is marked remote.
+   */
+  remote?: boolean;
+  /**
+   * May it receive pictures: images, textures, sprites, fonts, and the pixels drawn from models
+   * and materials?
+   */
+  visual_bytes?: boolean;
+}
+
 /** One row of ALLOWED ACTIONS (UI-SPEC §11.5): an agent tool and its switch. */
 export interface AgentTool {
   effect: AgentToolEffect;
@@ -2092,6 +2134,18 @@ export interface SetFavoriteArgs {
 /** Everything the Settings screen edits. */
 export interface Settings {
   /**
+   * Read-only: what an agent receives now — `visual`, `audio`, both or neither — after the
+   * master switch and the most restrictive consent among the destinations; absent is neither.
+   * Ignored on a write. Added 2026-11-23.
+   */
+  agent_bytes_released?: string[];
+  /**
+   * The agent destinations — the hosts the person names — and each one's byte consent, per
+   * modality (ADR-0032; ENGINE-API §8.2). Always present on a read. On a write, absent (or
+   * `null`) keeps the stored list; a list replaces it. Added 2026-11-23.
+   */
+  agent_destinations?: AgentDestination[] | null;
+  /**
    * The OpenAI-compatible endpoint. Always present on a read. On a write, absent (or `null`)
    * keeps the stored endpoint — it is never swapped for another the stored key would then be
    * sent to.
@@ -2132,7 +2186,11 @@ export interface Settings {
    * to that invariant, so what is read back can differ from what was sent.
    */
   m_kb: number;
-  /** May an agent plane receive asset bytes (previews, originals), not only metadata and links? */
+  /**
+   * The master switch over asset bytes (previews, originals) to agents: off, an agent receives
+   * metadata and links only, whatever `agent_destinations` consents to. On, it receives the
+   * modalities every destination consents to (ADR-0032) — this switch alone releases nothing.
+   */
   mcp_bytes_enabled?: boolean;
   /** Agent tools switched off — the disabled half of the allow-list. Empty = every tool live. */
   mcp_disabled_tools: string[];

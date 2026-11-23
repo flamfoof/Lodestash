@@ -26,6 +26,10 @@ pub const MAX_PAGE: usize = 500;
 pub const DEFAULT_FOLDERS: usize = 200;
 pub const MAX_FOLDERS: usize = 1000;
 
+/// Most agent destinations a Settings write may name, and the longest name (ADR-0032).
+pub const MAX_AGENT_DESTINATIONS: usize = 16;
+pub const MAX_DESTINATION_NAME: usize = 80;
+
 /// A folder path as the Folders view names it: `/`-separated (a `\` read as one), with no `/` at
 /// either end, and no empty, `.` or `..` segment — it is a place in the catalog's paths, never one
 /// on disk.
@@ -1090,6 +1094,24 @@ impl Engine {
                 return Err(super::invalid(format!(
                     "mcp_vocabulary_policy {policy:?} is not open, controlled or \
                      extend_with_approval"
+                )));
+            }
+        }
+        if let Some(list) = settings.agents.agent_destinations.as_deref() {
+            if list.len() > MAX_AGENT_DESTINATIONS {
+                return Err(super::invalid(format!(
+                    "{} agent destinations: at most {MAX_AGENT_DESTINATIONS}",
+                    list.len()
+                )));
+            }
+            if let Some(d) = list
+                .iter()
+                .find(|d| d.name.trim().chars().count() > MAX_DESTINATION_NAME)
+            {
+                return Err(super::invalid(format!(
+                    "the agent destination name {:?} is longer than {MAX_DESTINATION_NAME} \
+                     characters",
+                    d.name.trim()
                 )));
             }
         }

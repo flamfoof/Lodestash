@@ -184,7 +184,7 @@ impl Engine {
         let (enabled, bytes_released, agent_producer) = self.config_store().read(|c| {
             (
                 c.mcp_enabled_tools().map_or(total, |on| on.len()),
-                c.mcp_bytes_enabled,
+                !crate::egress::agent_release(c).is_empty(),
                 c.agent_producer_id.clone(),
             )
         });

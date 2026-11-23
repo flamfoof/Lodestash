@@ -5599,6 +5599,42 @@
       "name": "get_settings",
       "output": {
         "$defs": {
+          "AgentDestination": {
+            "description": "One agent destination (ADR-0032): an agent host the person names, and what it may receive.\n\n**Which destination a request comes from is not known.** Every agent caller presents the same\nbearer token and a host's name in the MCP handshake is its own say-so, so the engine applies the\nmost restrictive consent among all destinations to every agent request; with none, nothing is\nreleased. **`remote` is a label the person sets**, not a fact the engine measured: a local host\nmay still forward bytes to a cloud model. A destination marked remote never receives audio.\n\nEvery field a write leaves out is the closed answer: no consent, not carried over.",
+            "properties": {
+              "audio_bytes": {
+                "default": false,
+                "description": "May it receive sound, and pixels drawn from sound (a waveform)? Always `false` on a\ndestination marked remote.",
+                "type": "boolean"
+              },
+              "carried_over": {
+                "default": false,
+                "description": "Carried over from a config that had only the one switch (`mcp_bytes_enabled: true`), and\nnot yet reviewed: the UI shows a notice until the person answers. On a write, `false`\nclears it; `true` keeps it only on a destination that already had it.",
+                "type": "boolean"
+              },
+              "id": {
+                "default": "",
+                "description": "Stable id, assigned by the engine. On a write, empty (or one the list already used) is a\nnew destination.",
+                "type": "string"
+              },
+              "name": {
+                "default": "",
+                "description": "The host as the person calls it (`Codex on this PC`); empty = unnamed.",
+                "type": "string"
+              },
+              "remote": {
+                "default": false,
+                "description": "The person says this host sends what it receives off this machine. Audio is never released\nwhile any destination is marked remote.",
+                "type": "boolean"
+              },
+              "visual_bytes": {
+                "default": false,
+                "description": "May it receive pictures: images, textures, sprites, fonts, and the pixels drawn from models\nand materials?",
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
           "PreviewQuality": {
             "description": "Grid-only preview render quality (UI-SPEC §11.3). Quick Look always renders full detail.",
             "enum": [
@@ -5612,6 +5648,24 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Everything the Settings screen edits.",
         "properties": {
+          "agent_bytes_released": {
+            "description": "Read-only: what an agent receives now — `visual`, `audio`, both or neither — after the\nmaster switch and the most restrictive consent among the destinations; absent is neither.\nIgnored on a write. Added 2026-11-23.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agent_destinations": {
+            "default": null,
+            "description": "The agent destinations — the hosts the person names — and each one's byte consent, per\nmodality (ADR-0032; ENGINE-API §8.2). Always present on a read. On a write, absent (or\n`null`) keeps the stored list; a list replaces it. Added 2026-11-23.",
+            "items": {
+              "$ref": "#/$defs/AgentDestination"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "api_base_url": {
             "default": null,
             "description": "The OpenAI-compatible endpoint. Always present on a read. On a write, absent (or `null`)\nkeeps the stored endpoint — it is never swapped for another the stored key would then be\nsent to.",
@@ -5691,7 +5745,7 @@
           },
           "mcp_bytes_enabled": {
             "default": false,
-            "description": "May an agent plane receive asset bytes (previews, originals), not only metadata and links?",
+            "description": "The master switch over asset bytes (previews, originals) to agents: off, an agent receives\nmetadata and links only, whatever `agent_destinations` consents to. On, it receives the\nmodalities every destination consents to (ADR-0032) — this switch alone releases nothing.",
             "type": "boolean"
           },
           "mcp_disabled_tools": {
@@ -6674,6 +6728,42 @@
       "effect": "write",
       "input": {
         "$defs": {
+          "AgentDestination": {
+            "description": "One agent destination (ADR-0032): an agent host the person names, and what it may receive.\n\n**Which destination a request comes from is not known.** Every agent caller presents the same\nbearer token and a host's name in the MCP handshake is its own say-so, so the engine applies the\nmost restrictive consent among all destinations to every agent request; with none, nothing is\nreleased. **`remote` is a label the person sets**, not a fact the engine measured: a local host\nmay still forward bytes to a cloud model. A destination marked remote never receives audio.\n\nEvery field a write leaves out is the closed answer: no consent, not carried over.",
+            "properties": {
+              "audio_bytes": {
+                "default": false,
+                "description": "May it receive sound, and pixels drawn from sound (a waveform)? Always `false` on a\ndestination marked remote.",
+                "type": "boolean"
+              },
+              "carried_over": {
+                "default": false,
+                "description": "Carried over from a config that had only the one switch (`mcp_bytes_enabled: true`), and\nnot yet reviewed: the UI shows a notice until the person answers. On a write, `false`\nclears it; `true` keeps it only on a destination that already had it.",
+                "type": "boolean"
+              },
+              "id": {
+                "default": "",
+                "description": "Stable id, assigned by the engine. On a write, empty (or one the list already used) is a\nnew destination.",
+                "type": "string"
+              },
+              "name": {
+                "default": "",
+                "description": "The host as the person calls it (`Codex on this PC`); empty = unnamed.",
+                "type": "string"
+              },
+              "remote": {
+                "default": false,
+                "description": "The person says this host sends what it receives off this machine. Audio is never released\nwhile any destination is marked remote.",
+                "type": "boolean"
+              },
+              "visual_bytes": {
+                "default": false,
+                "description": "May it receive pictures: images, textures, sprites, fonts, and the pixels drawn from models\nand materials?",
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
           "PreviewQuality": {
             "description": "Grid-only preview render quality (UI-SPEC §11.3). Quick Look always renders full detail.",
             "enum": [
@@ -6687,6 +6777,24 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Everything the Settings screen edits.",
         "properties": {
+          "agent_bytes_released": {
+            "description": "Read-only: what an agent receives now — `visual`, `audio`, both or neither — after the\nmaster switch and the most restrictive consent among the destinations; absent is neither.\nIgnored on a write. Added 2026-11-23.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agent_destinations": {
+            "default": null,
+            "description": "The agent destinations — the hosts the person names — and each one's byte consent, per\nmodality (ADR-0032; ENGINE-API §8.2). Always present on a read. On a write, absent (or\n`null`) keeps the stored list; a list replaces it. Added 2026-11-23.",
+            "items": {
+              "$ref": "#/$defs/AgentDestination"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "api_base_url": {
             "default": null,
             "description": "The OpenAI-compatible endpoint. Always present on a read. On a write, absent (or `null`)\nkeeps the stored endpoint — it is never swapped for another the stored key would then be\nsent to.",
@@ -6766,7 +6874,7 @@
           },
           "mcp_bytes_enabled": {
             "default": false,
-            "description": "May an agent plane receive asset bytes (previews, originals), not only metadata and links?",
+            "description": "The master switch over asset bytes (previews, originals) to agents: off, an agent receives\nmetadata and links only, whatever `agent_destinations` consents to. On, it receives the\nmodalities every destination consents to (ADR-0032) — this switch alone releases nothing.",
             "type": "boolean"
           },
           "mcp_disabled_tools": {
@@ -6865,6 +6973,42 @@
       "name": "update_settings",
       "output": {
         "$defs": {
+          "AgentDestination": {
+            "description": "One agent destination (ADR-0032): an agent host the person names, and what it may receive.\n\n**Which destination a request comes from is not known.** Every agent caller presents the same\nbearer token and a host's name in the MCP handshake is its own say-so, so the engine applies the\nmost restrictive consent among all destinations to every agent request; with none, nothing is\nreleased. **`remote` is a label the person sets**, not a fact the engine measured: a local host\nmay still forward bytes to a cloud model. A destination marked remote never receives audio.\n\nEvery field a write leaves out is the closed answer: no consent, not carried over.",
+            "properties": {
+              "audio_bytes": {
+                "default": false,
+                "description": "May it receive sound, and pixels drawn from sound (a waveform)? Always `false` on a\ndestination marked remote.",
+                "type": "boolean"
+              },
+              "carried_over": {
+                "default": false,
+                "description": "Carried over from a config that had only the one switch (`mcp_bytes_enabled: true`), and\nnot yet reviewed: the UI shows a notice until the person answers. On a write, `false`\nclears it; `true` keeps it only on a destination that already had it.",
+                "type": "boolean"
+              },
+              "id": {
+                "default": "",
+                "description": "Stable id, assigned by the engine. On a write, empty (or one the list already used) is a\nnew destination.",
+                "type": "string"
+              },
+              "name": {
+                "default": "",
+                "description": "The host as the person calls it (`Codex on this PC`); empty = unnamed.",
+                "type": "string"
+              },
+              "remote": {
+                "default": false,
+                "description": "The person says this host sends what it receives off this machine. Audio is never released\nwhile any destination is marked remote.",
+                "type": "boolean"
+              },
+              "visual_bytes": {
+                "default": false,
+                "description": "May it receive pictures: images, textures, sprites, fonts, and the pixels drawn from models\nand materials?",
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
           "PreviewQuality": {
             "description": "Grid-only preview render quality (UI-SPEC §11.3). Quick Look always renders full detail.",
             "enum": [
@@ -6878,6 +7022,24 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "Everything the Settings screen edits.",
         "properties": {
+          "agent_bytes_released": {
+            "description": "Read-only: what an agent receives now — `visual`, `audio`, both or neither — after the\nmaster switch and the most restrictive consent among the destinations; absent is neither.\nIgnored on a write. Added 2026-11-23.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "agent_destinations": {
+            "default": null,
+            "description": "The agent destinations — the hosts the person names — and each one's byte consent, per\nmodality (ADR-0032; ENGINE-API §8.2). Always present on a read. On a write, absent (or\n`null`) keeps the stored list; a list replaces it. Added 2026-11-23.",
+            "items": {
+              "$ref": "#/$defs/AgentDestination"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "api_base_url": {
             "default": null,
             "description": "The OpenAI-compatible endpoint. Always present on a read. On a write, absent (or `null`)\nkeeps the stored endpoint — it is never swapped for another the stored key would then be\nsent to.",
@@ -6957,7 +7119,7 @@
           },
           "mcp_bytes_enabled": {
             "default": false,
-            "description": "May an agent plane receive asset bytes (previews, originals), not only metadata and links?",
+            "description": "The master switch over asset bytes (previews, originals) to agents: off, an agent receives\nmetadata and links only, whatever `agent_destinations` consents to. On, it receives the\nmodalities every destination consents to (ADR-0032) — this switch alone releases nothing.",
             "type": "boolean"
           },
           "mcp_disabled_tools": {

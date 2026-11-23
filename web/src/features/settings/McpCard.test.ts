@@ -1,8 +1,8 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AgentTool, McpServerStatus } from "../../api/generated";
+import type { AgentDestination, AgentTool, McpServerStatus } from "../../api/generated";
 import McpCard from "./McpCard.svelte";
-import { agentToolLine, agentToolsCount, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, vocabularyLine } from "./settings";
+import { agentToolLine, agentToolsCount, destinationEdit, destinationsReviewed, mcpHostCommands, mcpLine, mcpPill, mcpPort, mcpTokenHome, releasedLine, vocabularyLine } from "./settings";
 
 let app: ReturnType<typeof mount> | null = null;
 let root: HTMLElement;
@@ -165,5 +165,47 @@ describe("MCP card (UI-SPEC §11.5)", () => {
     if (app) unmount(app);
     render({ policy: null });
     expect(card().querySelector("[data-mcp-vocabulary]")).toBeNull();
+  });
+
+  const CODEX: AgentDestination = { id: "d1", name: "Codex", remote: false, visual_bytes: true, audio_bytes: false, carried_over: false };
+  const CARRIED: AgentDestination = { id: "carried-over", name: "", remote: false, visual_bytes: true, audio_bytes: true, carried_over: true };
+
+  it("AGENT DESTINATIONS (ADR-0032): what agents receive is the engine's answer, and each change is the whole list", () => {
+    const h = { ondestinations: vi.fn() };
+    render({ destinations: [CODEX], released: ["visual"], bytesOn: true, ...h });
+    expect(card().querySelector("[data-mcp-released]")!.textContent).toBe("Agents receive pictures, besides metadata and links.");
+    expect(card().textContent).toContain("“Remote” is your label");
+    expect(card().querySelector("[data-mcp-carried]")).toBeNull();
+    card().querySelector<HTMLInputElement>("[data-mcp-destination='d1'] [data-mcp-audio]")!.click();
+    expect(h.ondestinations).toHaveBeenLastCalledWith([{ ...CODEX, audio_bytes: true }]);
+    card().querySelector<HTMLInputElement>("[data-mcp-destination='d1'] [data-mcp-remote]")!.click();
+    expect(h.ondestinations).toHaveBeenLastCalledWith([{ ...CODEX, remote: true, audio_bytes: false }]);
+    card().querySelector<HTMLButtonElement>("[data-mcp-add-destination]")!.click();
+    expect(h.ondestinations).toHaveBeenLastCalledWith([CODEX, { id: "", name: "", remote: false, visual_bytes: false, audio_bytes: false, carried_over: false }]);
+    press("Remove the destination Codex");
+    expect(h.ondestinations).toHaveBeenLastCalledWith([]);
+  });
+
+  it("a remote destination's sound cannot be switched on, and nothing is released without the master switch or a destination", () => {
+    render({ destinations: [{ ...CODEX, remote: true }], released: ["visual"], bytesOn: true });
+    expect(card().querySelector<HTMLInputElement>("[data-mcp-audio]")!.disabled).toBe(true);
+    expect(releasedLine(["visual", "audio"], false, 1)).toContain("is off");
+    expect(releasedLine([], true, 0)).toContain("no destination");
+    expect(releasedLine([], true, 2)).toContain("metadata and links only");
+    expect(releasedLine(["visual", "audio"], true, 1)).toBe("Agents receive pictures and sound, besides metadata and links.");
+  });
+
+  it("a carried-over destination shows its notice until it is answered — Reviewed keeps it as it is", () => {
+    const h = { ondestinations: vi.fn() };
+    render({ destinations: [CARRIED], released: ["visual", "audio"], bytesOn: true, ...h });
+    expect(card().querySelector("[data-mcp-carried]")!.textContent).toContain("Carried over — review");
+    press("Reviewed");
+    expect(h.ondestinations).toHaveBeenLastCalledWith([{ ...CARRIED, carried_over: false }]);
+    // Changing it answers the notice too.
+    expect(destinationEdit([CARRIED], 0, { name: "Codex" })).toEqual([{ ...CARRIED, name: "Codex", carried_over: false }]);
+    expect(destinationsReviewed([CARRIED])[0].carried_over).toBe(false);
+    if (app) unmount(app);
+    render({ destinations: null });
+    expect(card().querySelector("[data-mcp-destinations]")).toBeNull();
   });
 });

@@ -9,6 +9,12 @@
 //!   read as permission, and metadata access never implies permission to upload the file.
 //! - **Audio bytes do not leave.** Neither do pixels derived from audio: a spectrogram is evidence
 //!   about the clip, and routing it to a remote model would be the prohibition with an extra step.
+//!
+//! **Agents** ([`agent_may_receive`], ADR-0032) are asked the same two questions with what the
+//! person configured instead of a parsed endpoint: a master switch, then consent per modality for
+//! each named destination. Which destination a request comes from cannot be established — every
+//! agent caller presents the one bearer token, and a host's name in the MCP handshake is its own
+//! say-so — so the most restrictive consent among the destinations answers every agent request.
 
 use lodestash_ai::endpoint::{locality, Locality};
 /// The one gate every outbound request passes: a process can be switched offline
@@ -34,6 +40,32 @@ impl Modality {
             _ => None,
         }
     }
+
+    /// The modality an agent's byte consent is asked for (ADR-0032): [`Self::of`], and a font —
+    /// glyphs drawn as a picture — is visual. `None` for a type no consent covers, which is never
+    /// released.
+    pub fn for_agent(media_code: &str) -> Option<Self> {
+        match media_code {
+            "font" => Some(Self::Image),
+            other => Self::of(other),
+        }
+    }
+
+    /// The modality's name in agent consent: `visual` or `audio`.
+    pub fn consent_name(self) -> &'static str {
+        match self {
+            Self::Image => "visual",
+            Self::Audio => "audio",
+        }
+    }
+
+    /// The destination field that consents to it: `visual_bytes` or `audio_bytes`.
+    pub fn consent_field(self) -> &'static str {
+        match self {
+            Self::Image => "visual_bytes",
+            Self::Audio => "audio_bytes",
+        }
+    }
 }
 
 /// Why bytes stayed here. Carries what the user would have to change, so a caller can say it.
@@ -43,8 +75,31 @@ pub enum Denied {
     NeedsConsent { host: String, modality: Modality },
     /// Audio bytes — including pixels derived from audio — never go to a remote endpoint.
     AudioNeverLeaves { host: String },
-    /// An agent asked for bytes and byte release to agents is off.
+    /// An agent asked for bytes and the master switch (`mcp_bytes_enabled`) is off.
     AgentBytesOff,
+    /// No agent destination is configured, so no consent exists to release anything under.
+    NoAgentDestination,
+    /// Some destination has not consented to this modality.
+    AgentNeedsConsent { modality: Modality },
+    /// Audio, and a destination is marked remote.
+    AgentAudioToRemote,
+    /// The asset's type is covered by no consent.
+    AgentNoModality { media_type: String },
+}
+
+impl Denied {
+    /// The consent that is missing, as an agent refusal's `detail.missing_consent` names it.
+    pub fn missing_consent(&self) -> &'static str {
+        match self {
+            Denied::NeedsConsent { .. } => "remote_image_bytes",
+            Denied::AudioNeverLeaves { .. } => "audio_never_leaves",
+            Denied::AgentBytesOff => "mcp_bytes_enabled",
+            Denied::NoAgentDestination => "agent_destination",
+            Denied::AgentNeedsConsent { modality } => modality.consent_field(),
+            Denied::AgentAudioToRemote => "remote_audio",
+            Denied::AgentNoModality { .. } => "modality",
+        }
+    }
 }
 
 impl std::fmt::Display for Denied {
@@ -63,8 +118,31 @@ impl std::fmt::Display for Denied {
             }
             Denied::AgentBytesOff => write!(
                 f,
-                "this agent may read metadata and links; sending it asset bytes needs \
-                 `mcp_bytes_enabled` in Settings"
+                "this agent may read metadata and links; asset bytes to agents are switched off \
+                 (`mcp_bytes_enabled` in Settings)"
+            ),
+            Denied::NoAgentDestination => write!(
+                f,
+                "this agent may read metadata and links; no agent destination has byte consent \
+                 (Settings, Model Context Protocol, agent destinations)"
+            ),
+            Denied::AgentNeedsConsent { modality } => write!(
+                f,
+                "this agent may read metadata and links; {} bytes need `{}` consent on every \
+                 agent destination in Settings — which destination is asking cannot be told \
+                 apart, so the most restrictive consent applies",
+                modality.consent_name(),
+                modality.consent_field()
+            ),
+            Denied::AgentAudioToRemote => write!(
+                f,
+                "this agent may read metadata and links; audio is never released while an agent \
+                 destination is marked remote in Settings"
+            ),
+            Denied::AgentNoModality { media_type } => write!(
+                f,
+                "this agent may read metadata and links; no byte consent covers a {media_type} \
+                 asset"
             ),
         }
     }
@@ -89,16 +167,58 @@ pub fn may_send(cfg: &AppConfig, endpoint: &str, modality: Modality) -> Result<(
     }
 }
 
-/// May an agent — REST or MCP, whatever it claims to be — receive asset bytes?
+/// May an agent — REST or MCP, whatever it claims to be — receive the bytes of a `media_code`
+/// asset (ADR-0032)?
 ///
 /// A stdio connection proves the *client process* is local; it says nothing about the model behind
-/// it, which is why this is a configured choice rather than an inference from the transport.
-pub fn agent_may_read_bytes(cfg: &AppConfig) -> Result<(), Denied> {
-    if cfg.mcp_bytes_enabled {
+/// it, which is why this is a configured choice rather than an inference from the transport. In
+/// order: the master switch; at least one destination; a modality the asset has; then every
+/// destination's consent to it — the most restrictive, because the asking destination is unknown —
+/// and, for audio, no destination marked remote.
+pub fn agent_may_receive(cfg: &AppConfig, media_code: &str) -> Result<(), Denied> {
+    if !cfg.mcp_bytes_enabled {
+        return Err(Denied::AgentBytesOff);
+    }
+    let destinations = cfg.destinations();
+    if destinations.is_empty() {
+        return Err(Denied::NoAgentDestination);
+    }
+    let Some(modality) = Modality::for_agent(media_code) else {
+        return Err(Denied::AgentNoModality {
+            media_type: media_code.to_string(),
+        });
+    };
+    if modality == Modality::Audio && destinations.iter().any(|d| d.remote) {
+        return Err(Denied::AgentAudioToRemote);
+    }
+    let consented = destinations.iter().all(|d| match modality {
+        Modality::Image => d.visual_bytes,
+        Modality::Audio => d.audio_bytes,
+    });
+    if consented {
         Ok(())
     } else {
-        Err(Denied::AgentBytesOff)
+        Err(Denied::AgentNeedsConsent { modality })
     }
+}
+
+/// May an agent receive the bytes of *any* asset now? Asked before an asset is even looked up, so
+/// with nothing released an agent learns nothing from a byte route but the refusal: the master
+/// switch, then a destination, then — when no modality is released — the visual refusal.
+pub fn agent_may_receive_any(cfg: &AppConfig) -> Result<(), Denied> {
+    match agent_may_receive(cfg, "image") {
+        Ok(()) => Ok(()),
+        Err(denied) => agent_may_receive(cfg, "audio").map_err(|_| denied),
+    }
+}
+
+/// The modalities an agent receives now — what [`agent_may_receive`] answers yes for.
+pub fn agent_release(cfg: &AppConfig) -> Vec<Modality> {
+    [("image", Modality::Image), ("audio", Modality::Audio)]
+        .into_iter()
+        .filter(|(code, _)| agent_may_receive(cfg, code).is_ok())
+        .map(|(_, m)| m)
+        .collect()
 }
 
 #[cfg(test)]
@@ -109,6 +229,30 @@ mod tests {
         AppConfig {
             remote_image_bytes: images,
             mcp_bytes_enabled: audio_setting_that_should_not_matter,
+            ..AppConfig::default()
+        }
+    }
+
+    fn destination(
+        name: &str,
+        remote: bool,
+        visual: bool,
+        audio: bool,
+    ) -> lodestash_protocol::dto::AgentDestination {
+        lodestash_protocol::dto::AgentDestination {
+            id: name.into(),
+            name: name.into(),
+            remote,
+            visual_bytes: visual,
+            audio_bytes: audio,
+            carried_over: false,
+        }
+    }
+
+    fn agents(on: bool, list: Vec<lodestash_protocol::dto::AgentDestination>) -> AppConfig {
+        AppConfig {
+            mcp_bytes_enabled: on,
+            agent_destinations: Some(list),
             ..AppConfig::default()
         }
     }
@@ -157,13 +301,115 @@ mod tests {
         assert_eq!(Modality::of("font"), None);
     }
 
-    /// Metadata is not bytes: reading one never implies the other.
+    /// Metadata is not bytes: a new config releases nothing, the master switch alone releases
+    /// nothing, and the cloud tagger's consent is not an agent's.
     #[test]
-    fn an_agent_reads_bytes_only_when_that_is_configured() {
+    fn a_new_config_releases_nothing_to_agents() {
+        let new = AppConfig::default();
         assert!(matches!(
-            agent_may_read_bytes(&cfg(true, false)),
+            agent_may_receive(&new, "texture"),
             Err(Denied::AgentBytesOff)
         ));
-        assert_eq!(agent_may_read_bytes(&cfg(false, true)), Ok(()));
+        assert!(matches!(
+            agent_may_receive(&cfg(true, false), "texture"),
+            Err(Denied::AgentBytesOff)
+        ));
+        assert!(matches!(
+            agent_may_receive(&cfg(false, true), "texture"),
+            Err(Denied::NoAgentDestination)
+        ));
+        assert!(agent_release(&cfg(false, true)).is_empty());
+    }
+
+    /// Consent is per modality, and the most restrictive destination answers: the engine cannot
+    /// tell which destination is asking.
+    #[test]
+    fn each_modality_needs_every_destinations_consent() {
+        let visual_only = agents(true, vec![destination("codex", false, true, false)]);
+        assert_eq!(agent_may_receive(&visual_only, "model_3d"), Ok(()));
+        assert_eq!(agent_may_receive(&visual_only, "font"), Ok(()));
+        assert_eq!(
+            agent_may_receive(&visual_only, "audio"),
+            Err(Denied::AgentNeedsConsent {
+                modality: Modality::Audio
+            })
+        );
+        let two = agents(
+            true,
+            vec![
+                destination("codex", false, true, true),
+                destination("claude", false, false, true),
+            ],
+        );
+        assert_eq!(
+            agent_may_receive(&two, "texture"),
+            Err(Denied::AgentNeedsConsent {
+                modality: Modality::Image
+            }),
+            "one destination without visual consent withholds pictures from every agent"
+        );
+        assert_eq!(agent_may_receive(&two, "audio"), Ok(()));
+        assert_eq!(agent_release(&two), vec![Modality::Audio]);
+        // Master off wins over every consent.
+        let off = agents(false, vec![destination("codex", false, true, true)]);
+        assert!(matches!(
+            agent_may_receive(&off, "texture"),
+            Err(Denied::AgentBytesOff)
+        ));
+        // A type no consent covers is never released.
+        let all = agents(true, vec![destination("codex", false, true, true)]);
+        assert!(matches!(
+            agent_may_receive(&all, "prefab"),
+            Err(Denied::AgentNoModality { .. })
+        ));
+    }
+
+    /// A destination the person marks remote never gets audio — even one whose stored consent says
+    /// yes (a hand-edited config) — and its mark withholds audio from every agent.
+    #[test]
+    fn a_remote_destination_never_gets_audio() {
+        let remote = agents(true, vec![destination("cloud", true, true, true)]);
+        assert_eq!(
+            agent_may_receive(&remote, "audio"),
+            Err(Denied::AgentAudioToRemote)
+        );
+        assert_eq!(agent_may_receive(&remote, "image"), Ok(()));
+        let mixed = agents(
+            true,
+            vec![
+                destination("codex", false, true, true),
+                destination("cloud", true, true, false),
+            ],
+        );
+        assert_eq!(
+            agent_may_receive(&mixed, "audio"),
+            Err(Denied::AgentAudioToRemote)
+        );
+        assert_eq!(Denied::AgentAudioToRemote.missing_consent(), "remote_audio");
+    }
+
+    /// A config saved before the destinations existed carries its one switch over: on, as visual
+    /// and audio to one unnamed local destination flagged for review; off, as none.
+    #[test]
+    fn the_one_switch_carries_over() {
+        let mut on = AppConfig {
+            mcp_bytes_enabled: true,
+            agent_destinations: None,
+            ..AppConfig::default()
+        };
+        assert_eq!(agent_release(&on), vec![Modality::Image, Modality::Audio]);
+        assert!(on.settle_agent_destinations());
+        let list = on.agent_destinations.clone().unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(list[0].carried_over && list[0].name.is_empty() && !list[0].remote);
+        assert!(!on.settle_agent_destinations(), "decided once");
+
+        let mut off = AppConfig {
+            mcp_bytes_enabled: false,
+            agent_destinations: None,
+            ..AppConfig::default()
+        };
+        off.settle_agent_destinations();
+        assert_eq!(off.agent_destinations, Some(Vec::new()));
     }
 }

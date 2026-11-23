@@ -159,7 +159,7 @@ Startup sequence:
    SameSite=Strict; Path=/` (no `Max-Age`: good until the app exits), or `401 unauthorized` for a
    code that is unknown, used or expired. The cookie is never in a response body or a log line.
    **The person is not an agent:** no tool switch (§8.4) and no approval gate (§2) applies to a
-   cookie caller, and bytes are theirs without `mcp_bytes_enabled`; the UI's own operations
+   cookie caller, and bytes are theirs without any byte consent (§8.2); the UI's own operations
    (`Audience::Ui`) refuse a bearer caller, **`403 denied`**.
 
    **Who may call what** is the operation's audience in the catalog: `Agent` — an MCP tool and a
@@ -231,7 +231,9 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 > served file's stamp (path, length, mtime) and `If-None-Match` naming it is `304`. Every answer
 > carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` with `sandbox`, so an
 > asset's SVG or HTML opened as a page cannot run as this origin. An agent passes the byte-release
-> gate on each (`403 bytes_not_released` without `mcp_bytes_enabled`); the person does not. A
+> gate on each — the asset's modality consented to by every agent destination, under the master
+> switch `mcp_bytes_enabled` (§8.2 "Byte release", ADR-0032), else `403 bytes_not_released` — and
+> once more when the file is ready; the person does not. A
 > **Removed** asset (the Trash, ADR-0027) is no longer listed, so to an agent with bytes released
 > every byte route answers it `404 not_found`, as for an id that never existed; the person's
 > Trash still draws it (`thumb`, `mesh`, `slottex`). The
@@ -273,7 +275,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `staging_tray` | `GET /v1/stage/tray` | the active project's tray in staged order, `{project, assets, closure: {files, missing}}` |
 | `asset_waveform` | `GET /v1/assets/{id}/waveform?bars=` | a sound's normalised peaks and duration |
 | `recent_ops` | `GET /v1/history?limit=` | `{undo, redo}` — op ids, kinds, times |
-| `get_settings` / `update_settings` | `GET` / `PUT /v1/settings` | the `Settings` DTO; the PUT answers what is stored |
+| `get_settings` / `update_settings` | `GET` / `PUT /v1/settings` | the `Settings` DTO; the PUT answers what is stored. Its agent byte consent (§8.2 "Byte release", 2026-11-23): `agent_destinations` `[{id, name, remote, visual_bytes, audio_bytes, carried_over}]` — always on a read; on a write absent keeps the list, a list replaces it (an empty or repeated `id` is a new destination the engine names; a `remote` one's `audio_bytes` is stored `false`; `carried_over` can be cleared, never raised; more than 16, or a name over 80 characters, is `400 invalid_argument`) — and the read-only `agent_bytes_released` (`visual`, `audio`; absent is neither). `Ui` only: an agent can neither read nor change consent |
 | `list_traits` | `GET /v1/traits` | `{traits, tags}` — the trait vocabulary (name, namespace, scope, usage, colour, icon, `count`, `manual_count`, `ai_count`, `teach`), and under `tags` the tags in use that are not traits (what **promote** offers), most used first |
 | `set_favorite` | `POST /v1/assets/favorite` | `{asset_ids, on}` |
 | `trash_assets` / `restore_assets` | `POST /v1/assets/trash` / `…/restore` | the UI's **Remove** / **Restore** (ADR-0027); undoable |
@@ -354,7 +356,7 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `project_candidates` | `GET /v1/projects/candidates` | the Connect wizard's step 1 (UI-SPEC §17): `{candidates: [ProjectFolder], searched}`, most likely first — Unity Hub's recent projects (its `projects-v1.json`, newest first), then folders beside the registered projects, then a library root that is a project or a project directly inside one. Only folders with a `ProjectSettings/`; registered projects and folders that are gone are left out; at most 30, and at most 200 entries of any one folder are looked at. **Read only.** An engine that is not the person's own profile (a `LODESTASH_*` override, a test, the gate's fixture) reads none of their Hub data or folders: `{candidates: [], searched: false}` |
 | `inspect_project_folder` | `GET /v1/projects/inspect?path=` | a folder the person chose (step 2) → one `ProjectFolder`; `path` absolute (`422`), a folder that exists (`404`). Read under any profile: the path came from the person |
 | `approve_job` / `deny_job` | `POST /v1/jobs/{job_id}/approve` / `…/deny` | the person's answer to a job in `awaiting_approval` (the tray's rows carry its `detail`) → the job. Approving starts the parked work; denying cancels it for good. A job that is not waiting is `409 conflict`, an unknown one `404 job_not_found`. **Never an agent operation**: a bearer holder would be approving its own request |
-| `bridge_status` | `GET /v1/bridge` | `{live, port, token_set, tools_enabled, tools_total, bytes_released, agent_producer}` — what an agent or the Unity plugin can reach; the token itself is never in an answer |
+| `bridge_status` | `GET /v1/bridge` | `{live, port, token_set, tools_enabled, tools_total, bytes_released, agent_producer}` — what an agent or the Unity plugin can reach (`bytes_released`: some modality is released to agents, §8.2); the token itself is never in an answer |
 | `mcp_server_status` | `GET /v1/settings/mcp` | the app's MCP server over HTTP (UI-SPEC §11.5): `{enabled, port, state, endpoint, error, token_kept, restart?}` — `state` `off`\|`starting`\|`listening`\|`restarting`\|`failed`\|`unavailable`, `error` why it failed or cannot run here (or, `restarting`, why it stopped), `token_kept` whether the access token survives a restart (the OS credential store) or is held for this run; `restart` (optional, 2026-11-23) the automatic restart under way after it stopped by itself — `{attempt, max_attempts, in_ms?}`, `in_ms` while it waits — absent once it has stayed up long enough or when none is under way. Its changes are announced as a `config_gen` on the feed. Never the token. Switched with `get_settings`/`update_settings`' `mcp_http_enabled` and `mcp_http_port` (absent keeps the port; outside 1024–65535 is `400 invalid_argument`). The same Settings carry `mcp_vocabulary_policy` (`open`\|`controlled`\|`extend_with_approval`, §8.5; absent keeps it, another word is `400`; a new config is `extend_with_approval`, one that predates the setting `open` — [ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)), drawn as Settings → MODEL CONTEXT PROTOCOL's **Agent vocabulary** (UI-SPEC §11.5) |
 | `reveal_mcp_token` | `POST /v1/settings/mcp/token` | `{token}` — the MCP server's access token, for the person to paste into a host; minted on first need, kept until regenerated. The only answer that carries it; refused to an agent twice over (`Ui` audience at the adapter, and the engine) — a bearer holder must not be able to open itself a second door |
 | `regenerate_mcp_token` | `POST /v1/settings/mcp/token/regenerate` | a new token; a running server restarts on it and the old one is refused → `mcp_server_status`'s answer |
@@ -659,7 +661,8 @@ are unchanged — the §3 shape plus §8.1's additions — and keep their own fi
   degrade gracefully. The handshake file's `api_version` lets a client pick the right prefix.
 - **Capabilities** (v1 plan S11, §8.4): `server-info` also reports `catalog_id`; `writer` —
   `in_process` inside the app, `none` when nothing can write (the `app`/`app_unavailable` values
-  belonged to the v1 headless server); `bytes_released` (ADR-0020); and `enabled_tools`, the agent
+  belonged to the v1 headless server); `bytes_released` (some modality is released to agents —
+  ADR-0032, §8.2 "Byte release"); and `enabled_tools`, the agent
   operations the allow-list leaves on. A client checks these instead of assuming support. Through
   `lodestash-mcp`, `get_server_info` adds `mcp: {version, transport, handshake, port}` — the MCP
   server's version and the handshake file (home directory shown as `~`) and port it reached (v2
@@ -880,8 +883,10 @@ with the notes at the end of §8.1; **§8.2's file access shipped with S12b** (n
 `propose_vocabulary_changes` and the vocabulary-held `write_tags` — shipped on v2 on 2026-11-23**
 ([MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md), re-implementing
 the v1 branch `mcp-asset-analysis` on the operation catalog; the *As shipped on v2* notes in §8.2
-and §8.5). Still proposed: the destination/modality byte consent (§8.2, deferred —
-[ADR-0032](decisions/ADR-0032-agent-destination-consent.md)). This section owns the wire
+and §8.5). **§8.2's destination/modality byte consent shipped on v2 on 2026-11-23**
+([ADR-0032](decisions/ADR-0032-agent-destination-consent.md),
+[byte consent plan](superpowers/plans/2026-11-23-v2-byte-consent.md); "Byte release" in §8.2).
+This section owns the wire
 contract for [MCP asset analysis](MCP-ASSET-ANALYSIS.md). It refines the v1 architecture plan's
 S04/S05/S10/S11/S12. Existing §2 operations retain their current containers and required parameters;
 the rows below are additive unless explicitly described as an extension. New fields are not evidence
@@ -1019,9 +1024,37 @@ metadata only; deny remote audio bytes. Use an app-configured producer profile f
 and authenticated REST policy on the shared server; request arguments cannot widen permission.
 The token protects the API against unauthenticated clients, not malicious software running as the
 same OS user. Hosts remain responsible for what they do with bytes after authorized delivery.
-*Not built on v2:* the destination and per-modality profile is deferred
-([ADR-0032](decisions/ADR-0032-agent-destination-consent.md)); byte release is the one switch
-`mcp_bytes_enabled` (ADR-0020), applied to evidence, previews, files and resource reads alike.
+
+*Byte release — as shipped on v2 (2026-11-23)*
+([ADR-0032](decisions/ADR-0032-agent-destination-consent.md); `egress::agent_may_receive`,
+`Engine::agent_bytes`):
+
+- **What is asked.** The master switch `mcp_bytes_enabled` (off: nothing); then at least one agent
+  destination (Settings `agent_destinations`, §2's `get_settings` row); then the asset's
+  modality — **visual** (`image`, `texture`, `sprite`, `font`, and pixels drawn from `model_3d` and
+  `material`) or **audio** (`audio`, and pixels drawn from it); another type is never released —
+  consented to by **every** destination; and, for audio, no destination marked `remote`.
+- **Destination identity is not established.** Every agent caller presents the one `engine.json`
+  token, the `--http` server's access token is shared by every host given it, and an MCP
+  `clientInfo` name is the host's own say-so — so the engine applies the **most restrictive**
+  consent among the destinations to every agent request, and with none releases nothing.
+- **`remote` is the person's label, not a boundary.** Lodestash cannot see where a host sends what
+  it receives; a host on this machine may forward bytes to a cloud model. Marking a destination
+  remote withholds audio from every agent (a remote destination's `audio_bytes` is stored `false`).
+- **Defaults, decided once.** A new config: switch off, no destinations. A config saved before
+  destinations existed is settled on load: `mcp_bytes_enabled: true` carries over as one unnamed
+  local destination with visual and audio consent and `carried_over: true` — the UI's
+  "carried over — review" notice until the person writes the list — and `false` as none. The
+  first save writes it down.
+- **Where it is enforced.** `get_asset_preview`, `get_asset_evidence` (images and text),
+  `asset_file` (and so `asset://{id}/file`), `asset_thumb`, `asset_mesh`, `asset_slot_texture` —
+  before any source work (with nothing released at all, before the asset is looked up), and the
+  byte routes again once their file is ready. Listing answers (`search_assets`, `list_assets`,
+  `get_asset`) say `file_availability: denied` per asset by the same rule. The refusal is
+  `403 bytes_not_released`, its message naming the missing consent and
+  `detail: {missing_consent, media_type}` — `missing_consent` one of `mcp_bytes_enabled`,
+  `agent_destination`, `visual_bytes`, `audio_bytes`, `remote_audio`, `modality`. The person is
+  never asked. `get_server_info`'s `bytes_released` is "some modality is released".
 
 *As shipped on v2 (2026-11-23) — the evidence manifest*
 ([ADR-0031](decisions/ADR-0031-bounded-agent-evidence-and-global-vocabulary-revisions.md);
@@ -1033,8 +1066,10 @@ same OS user. Hosts remain responsible for what they do with bytes after authori
   message}], text?}`. `kind`, `max_dimension` (1–1024) and `views` (1–4) are checked
   (`invalid_argument`); `model_views` or `views > 1` on anything but a `model_3d` is
   `unsupported_evidence` (422); an id that is no live asset is `asset_not_found`.
-- **Denied first.** Without byte release the answer is `status: denied` with a
-  `bytes_not_released` limitation, before any file is read or rendered.
+- **Denied first.** Without byte release for the asset's modality ("Byte release", above) the
+  answer is `status: denied` with a `bytes_not_released` limitation naming the missing consent,
+  before any file is read or rendered; a consent withdrawn while the evidence was made is `denied`
+  too, its text and image links withheld.
 - **Model views** are drawn from the model's own bytes only — `mesh::load_untrusted` (FBX, OBJ,
   GLB; no `.mtl`, `.fbm`, texture or external buffer opened), collision hulls dropped, decimated to
   the preview-quality budget, rendered by the CPU rasteriser on the studio backdrop, `views` spread
@@ -1064,7 +1099,7 @@ same OS user. Hosts remain responsible for what they do with bytes after authori
   v2 plan Task 3.1) behind `GET /v1/assets/{id}/file` and MCP
   `resources/read` of `asset://{id}/file` (template listed by `resources/templates/list`; since v2
   plan P4 `lodestash-mcp` reads it through that route, MIME type `application/octet-stream`). Byte
-  release is checked first (`bytes_not_released`, 403); an on-disk file is served in place; an
+  release ("Byte release", above) is checked first (`bytes_not_released`, 403); an on-disk file is served in place; an
   in-pack asset is pulled; anything else is `not_local` (503).
 - **An in-pack pull is verified against the archive itself.** There is no stored archive revision:
   the 512-byte tar header before the catalogued offset must name `<guid>/asset` with exactly the
@@ -1325,7 +1360,8 @@ not rolled back when a later review batch fails; report the completed and failed
 
 **Bytes are their own permission** (v1 plan S10, [ADR-0020](decisions/ADR-0020-egress-is-a-parsed-endpoint-and-a-per-modality-consent.md)). `GET /v1/assets/{id}/preview`
 and `GET /v1/assets/{id}/file` — and MCP's `get_asset_preview` — serve bytes only when the user has
-switched on `mcp_bytes_enabled`; otherwise they answer `403 bytes_not_released` (the MCP tool returns
+released the asset's modality ("Byte release", §8.2 — the master switch `mcp_bytes_enabled`, then
+every agent destination's consent); otherwise they answer `403 bytes_not_released` (the MCP tool returns
 its metadata and links with the image withheld). A Removed asset's bytes are not an agent's at all:
 every byte route answers it `404 not_found` (§2's byte-route note). Metadata access never implied permission to upload
 files, and a local stdio transport says where the client program runs, not where its model does.

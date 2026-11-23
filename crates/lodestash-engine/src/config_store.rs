@@ -528,7 +528,12 @@ fn load(path: &Path, move_aside: bool) -> Loaded {
         }
     };
     let parse = match serde_json::from_slice::<AppConfig>(&bytes) {
-        Ok(config) => return Loaded::Config(Box::new(config)),
+        Ok(mut config) => {
+            // A config that predates the agent destinations is decided here, in memory; the first
+            // save writes the answer down (ADR-0032).
+            config.settle_agent_destinations();
+            return Loaded::Config(Box::new(config));
+        }
         Err(e) => e,
     };
     tracing::error!(e = %parse, path = %path.display(), "config does not parse");
@@ -703,6 +708,11 @@ pub fn settings_of(c: &AppConfig) -> Settings {
         agents: AgentSettings {
             mcp_disabled_tools: c.mcp_disabled_tools.clone(),
             mcp_bytes_enabled: c.mcp_bytes_enabled,
+            agent_destinations: Some(c.destinations()),
+            agent_bytes_released: crate::egress::agent_release(c)
+                .iter()
+                .map(|m| m.consent_name().to_string())
+                .collect(),
             mcp_http_enabled: c.mcp_http_enabled,
             mcp_http_port: Some(c.mcp_http_port),
             mcp_vocabulary_policy: Some(c.vocabulary_policy().as_str().to_string()),
@@ -780,6 +790,9 @@ pub fn apply_cloud(s: CloudSettings, c: &mut AppConfig) {
 pub fn apply_agents(s: AgentSettings, c: &mut AppConfig) {
     c.mcp_disabled_tools = s.mcp_disabled_tools;
     c.mcp_bytes_enabled = s.mcp_bytes_enabled;
+    if let Some(list) = s.agent_destinations {
+        c.agent_destinations = Some(settled_destinations(list, &c.destinations()));
+    }
     c.mcp_http_enabled = s.mcp_http_enabled;
     if let Some(policy) = s.mcp_vocabulary_policy {
         c.mcp_vocabulary_policy = policy;
@@ -787,6 +800,46 @@ pub fn apply_agents(s: AgentSettings, c: &mut AppConfig) {
     if let Some(port) = s.mcp_http_port {
         c.mcp_http_port = port;
     }
+}
+
+/// A destination list as the person wrote it, made consistent (ADR-0032): every destination gets
+/// a unique id (a new one for an empty or repeated id), a remote one has no audio consent, and
+/// `carried_over` survives only on a destination that already had it — a write can clear the
+/// notice, never raise it. The engine refuses a list too long or a name too long before it gets
+/// here (`Engine::save_settings`).
+pub fn settled_destinations(
+    list: Vec<lodestash_protocol::dto::AgentDestination>,
+    prior: &[lodestash_protocol::dto::AgentDestination],
+) -> Vec<lodestash_protocol::dto::AgentDestination> {
+    let mut used: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut out = Vec::with_capacity(list.len());
+    // Fresh ids never reuse one from the list being written or the list before it.
+    let taken: std::collections::HashSet<String> = list
+        .iter()
+        .map(|d| d.id.clone())
+        .chain(prior.iter().map(|d| d.id.clone()))
+        .collect();
+    let mut next = 1u32;
+    for mut d in list {
+        let id = d.id.trim().to_string();
+        d.id = if id.is_empty() || used.contains(&id) {
+            loop {
+                let fresh = format!("d{next}");
+                next += 1;
+                if !taken.contains(&fresh) && !used.contains(&fresh) {
+                    break fresh;
+                }
+            }
+        } else {
+            id
+        };
+        used.insert(d.id.clone());
+        d.name = d.name.trim().to_string();
+        d.audio_bytes = d.audio_bytes && !d.remote;
+        d.carried_over = d.carried_over && prior.iter().any(|p| p.id == d.id && p.carried_over);
+        out.push(d);
+    }
+    out
 }
 
 pub fn apply_storage(s: StorageSettings, c: &mut AppConfig) {
@@ -798,7 +851,7 @@ pub fn apply_storage(s: StorageSettings, c: &mut AppConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::egress::{agent_may_read_bytes, may_send, Modality};
+    use crate::egress::{agent_may_receive, agent_release, may_send, Modality};
 
     fn store_in(dir: &Path) -> (ConfigStore, PathBuf) {
         let path = dir.join("config.json");
@@ -1293,12 +1346,14 @@ mod tests {
         let (store, path) = store_in(dir.path());
         let remote = "https://api.example.com/v1";
         assert!(may_send(&store.get(), remote, Modality::Image).is_err());
-        assert!(agent_may_read_bytes(&store.get()).is_err());
+        assert!(agent_may_receive(&store.get(), "texture").is_err());
 
-        // What a client sends: the flat JSON object it read, two switches flipped.
+        // What a client sends: the flat JSON object it read, two switches flipped and one
+        // destination with visual consent added.
         let mut wire = serde_json::to_value(store.settings()).unwrap();
         wire["remote_image_bytes"] = true.into();
         wire["mcp_bytes_enabled"] = true.into();
+        wire["agent_destinations"] = serde_json::json!([{"name": "Codex", "visual_bytes": true}]);
         let settings: Settings = serde_json::from_value(wire).expect("the DTO reads it");
         let seen = Arc::new(Mutex::new(None));
         let observed = seen.clone();
@@ -1306,10 +1361,131 @@ mod tests {
         store.set_settings(settings).expect("set");
 
         assert_eq!(may_send(&store.get(), remote, Modality::Image), Ok(()));
-        assert_eq!(agent_may_read_bytes(&store.get()), Ok(()));
+        assert_eq!(agent_may_receive(&store.get(), "texture"), Ok(()));
+        assert!(agent_may_receive(&store.get(), "audio").is_err());
         assert_eq!(*seen.lock().unwrap(), Some(true), "observers heard it");
         let reread = ConfigStore::open(&path, false).settings();
         assert!(reread.cloud.remote_image_bytes && reread.agents.mcp_bytes_enabled);
+        assert_eq!(
+            reread.agents.agent_bytes_released,
+            vec!["visual".to_string()]
+        );
+        let list = reread.agents.agent_destinations.expect("always read");
+        assert_eq!(list.len(), 1);
+        assert_eq!(
+            (list[0].id.as_str(), list[0].name.as_str()),
+            ("d1", "Codex"),
+            "the engine names the new destination"
+        );
+    }
+
+    /// ADR-0032: a new install releases nothing to agents, and says so on disk at once.
+    #[test]
+    fn a_new_config_releases_no_bytes_to_agents() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (store, path) = store_in(dir.path());
+        assert!(agent_release(&store.get()).is_empty());
+        let s = store.settings();
+        assert!(!s.agents.mcp_bytes_enabled);
+        assert_eq!(s.agents.agent_destinations, Some(Vec::new()));
+        assert!(s.agents.agent_bytes_released.is_empty());
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).expect("written at first open")).unwrap();
+        assert_eq!(written["agent_destinations"], serde_json::json!([]));
+    }
+
+    /// ADR-0032: a config saved with only the one switch on carries over as visual and audio to
+    /// one unnamed destination, flagged for review — decided when it is loaded, written down by the
+    /// first save, and the flag cleared only by the person's write.
+    #[test]
+    fn a_one_switch_config_carries_over_and_is_flagged_until_reviewed() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("config.json");
+        let mut older = serde_json::to_value(AppConfig::default()).unwrap();
+        let obj = older.as_object_mut().unwrap();
+        obj.remove("agent_destinations");
+        obj.insert("mcp_bytes_enabled".into(), true.into());
+        let older = serde_json::to_vec_pretty(&older).unwrap();
+        std::fs::write(&path, &older).unwrap();
+
+        let store = ConfigStore::open(&path, false);
+        assert_eq!(
+            agent_release(&store.get()),
+            vec![Modality::Image, Modality::Audio]
+        );
+        let s = store.settings();
+        let list = s.agents.agent_destinations.clone().unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(list[0].carried_over, "flagged for review");
+        assert!(list[0].visual_bytes && list[0].audio_bytes && !list[0].remote);
+        assert_eq!(std::fs::read(&path).unwrap(), older, "loading never writes");
+
+        store.update(|c| c.volume = 0.5).expect("an unrelated save");
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["agent_destinations"][0]["carried_over"], true);
+        assert_eq!(saved["agent_destinations"][0]["audio_bytes"], true);
+
+        // A write of the whole Settings object as read keeps the flag; clearing it reviews it.
+        store
+            .set_settings(s.clone())
+            .expect("an unrelated settings save");
+        assert!(store.settings().agents.agent_destinations.unwrap()[0].carried_over);
+        let mut reviewed = s;
+        reviewed.agents.agent_destinations.as_mut().unwrap()[0].carried_over = false;
+        store.set_settings(reviewed).expect("reviewed");
+        let again = ConfigStore::open(&path, false).settings();
+        let list = again.agents.agent_destinations.unwrap();
+        assert!(!list[0].carried_over, "reviewed stays reviewed");
+        assert!(
+            list[0].visual_bytes && list[0].audio_bytes,
+            "consent unchanged"
+        );
+
+        // An older config with the switch off carries over as nothing.
+        let off = dir.path().join("off.json");
+        let mut older = serde_json::to_value(AppConfig::default()).unwrap();
+        older.as_object_mut().unwrap().remove("agent_destinations");
+        std::fs::write(&off, serde_json::to_vec(&older).unwrap()).unwrap();
+        assert_eq!(
+            ConfigStore::open(&off, false)
+                .settings()
+                .agents
+                .agent_destinations,
+            Some(Vec::new())
+        );
+    }
+
+    /// A destination list as written is made consistent: unique ids, no audio consent on a remote
+    /// destination, and the carried-over flag never raised by a write.
+    #[test]
+    fn a_written_destination_list_is_settled() {
+        use lodestash_protocol::dto::AgentDestination;
+        let d = |id: &str, remote: bool, audio: bool, carried: bool| AgentDestination {
+            id: id.into(),
+            name: format!("  {id}  "),
+            remote,
+            visual_bytes: true,
+            audio_bytes: audio,
+            carried_over: carried,
+        };
+        let prior = vec![d("d1", false, true, false)];
+        let out = settled_destinations(
+            vec![
+                d("d1", false, true, true),
+                d("d1", true, true, false),
+                d("", false, false, false),
+            ],
+            &prior,
+        );
+        let ids: Vec<&str> = out.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(ids, ["d1", "d2", "d3"]);
+        assert!(!out[0].carried_over, "a write cannot raise the flag");
+        assert!(
+            !out[1].audio_bytes,
+            "a remote destination has no audio consent"
+        );
+        assert_eq!(out[0].name, "d1", "names are trimmed");
     }
 
     /// A write that cannot reach the disk changes nothing — not even in memory.

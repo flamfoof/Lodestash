@@ -1,6 +1,7 @@
 # ADR-0020 — Egress is a parsed endpoint and a per-modality consent
 
-- **Status:** accepted
+- **Status:** accepted; its agent-switch-only permission is superseded by
+  [ADR-0032](ADR-0032-agent-destination-consent.md) (2026-11-23) — the cloud-tagger policy stands
 - **Date:** 2026-09-12
 - **Amends:** [AI-PIPELINE](../AI-PIPELINE.md) §5's single "cloud tagging is opt-in" switch, and the
   engine planes' assumption that metadata access implies byte access.
@@ -44,7 +45,8 @@
 - **Bytes to agents are their own switch.** `mcp_bytes_enabled`, off by default, gates REST's
   preview/file routes (`403 bytes_not_released`) and MCP's preview tool, which still answers with
   metadata and links. A stdio transport proves the client *process* is local and nothing about the
-  model behind it.
+  model behind it. *Superseded:* the switch is now the master over per-destination, per-modality
+  consent ([ADR-0032](ADR-0032-agent-destination-consent.md)).
 
 ## Consequences
 

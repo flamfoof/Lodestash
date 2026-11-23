@@ -33,8 +33,21 @@ impl Fixture {
     /// An engine over a catalog `seed` filled before it started — nothing on the idle lane the
     /// test did not ask for, no model loaded — and the API state serving it.
     pub fn new(seed: impl FnOnce(&mut Catalog, &Path)) -> Fixture {
+        Self::with_config_file(None, seed)
+    }
+
+    /// [`Self::new`] over a `config.json` that is already there — `config`, as an older build
+    /// wrote it — instead of a new install's.
+    pub fn with_config_file(
+        config: Option<Value>,
+        seed: impl FnOnce(&mut Catalog, &Path),
+    ) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let cfg = EngineConfig::under(dir.path());
+        if let Some(config) = config {
+            std::fs::create_dir_all(&cfg.config_dir).unwrap();
+            std::fs::write(cfg.config_path(), serde_json::to_vec(&config).unwrap()).unwrap();
+        }
         cfg.open_config()
             .update(|c| {
                 c.auto_identify = false;
@@ -96,10 +109,28 @@ impl Fixture {
             .unwrap();
     }
 
+    /// Release bytes to agents (`on`): the master switch and one local destination with visual
+    /// and audio consent (ADR-0032). Off switches the master off and leaves the destinations.
     pub fn release_bytes(&self, on: bool) {
         self.engine
             .config_store()
-            .update(|c| c.mcp_bytes_enabled = on)
+            .update(|c| {
+                c.mcp_bytes_enabled = on;
+                if on {
+                    c.agent_destinations = Some(vec![test_destination()]);
+                }
+            })
+            .unwrap();
+    }
+
+    /// The agent destinations, as the person would set them in Settings.
+    pub fn set_destinations(&self, list: Vec<lodestash_protocol::dto::AgentDestination>) {
+        self.engine
+            .config_store()
+            .update(|c| {
+                c.mcp_bytes_enabled = true;
+                c.agent_destinations = Some(list);
+            })
             .unwrap();
     }
 
@@ -258,4 +289,17 @@ pub fn write_unitypackage(path: &Path, files: &[(&str, &str, &[u8])]) {
         }
     }
     tar.into_inner().unwrap().finish().unwrap();
+}
+
+/// One local destination with visual and audio consent — what a test that releases bytes means.
+#[allow(dead_code)]
+pub fn test_destination() -> lodestash_protocol::dto::AgentDestination {
+    lodestash_protocol::dto::AgentDestination {
+        id: "test".into(),
+        name: "test host".into(),
+        remote: false,
+        visual_bytes: true,
+        audio_bytes: true,
+        carried_over: false,
+    }
 }
