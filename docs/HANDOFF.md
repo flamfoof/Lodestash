@@ -125,7 +125,8 @@ confirm its claim against the code (CLAUDE.md rule 9).
   Folders narrow fold, the confirm on Collections' and Traits' ✕, a refused collection name,
   Trash's row with no file to delete and the jobs dock (merged, `62166bb`), then Traits' Mapping tab
   and Identify as built (merged, `6214ad4`), then Settings' cloud, storage, requests and history
-  cards, Pack stats' folders and switches and Unity's cache card — 96 states, 1077 anchors, 45 new
+  cards, Pack stats' folders and switches, Unity's cache card, the Tag Graph's label and a collection
+  renamed in place — 98 states, 1084 anchors, 47 new
   states, of which conform 4 built 27 (the `onboarding` `h`, `y` exemption is retired); the rest
   are deferred in the gallery gate — branch `v2/designs-2`,
   [its plan](superpowers/plans/2026-11-25-v2-designs-2.md): *App must change* per surface, §9 for

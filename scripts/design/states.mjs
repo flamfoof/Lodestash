@@ -522,6 +522,11 @@ export const STATES = {
   // Unity Assets' ASSET STORE CACHE card, under the pack cards: the cache that is a library, and
   // one found that is not yet (Use as a library).
   "unity+cache": { screen: "Asset Store cache", steps: nav("Unity Assets") },
+  // Stats' Tag Graph (UI-SPEC §8.2), in a state for the first time: the canvas, its zoom control,
+  // the legend as the app words it, and the label that says what is drawn and how the keys walk it.
+  "stats+graph": { screen: "Tag graph label", steps: async (page) => { await nav("Stats")(page); await clickText(page, "◉ Tag Graph"); } },
+  // A collection's name pressed: it is a field holding the name, focused.
+  "collections+rename": { screen: "Collections", steps: async (page) => { await nav("Collections")(page); await clickText(page, "Dungeon tileset picks"); await settle(page, 300); } },
 };
 
 async function settingsAt(page, heading) {

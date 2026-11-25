@@ -218,6 +218,8 @@ const DEFERRED = {
       ["settings+requests", "§16 (AGENT REQUESTS, RECENT IMPORTS AND EXPORTS)"],
       ["packstats", "§17 (Pack stats: folders and switches)"],
       ["unity+cache", "§18 (the ASSET STORE CACHE card)"],
+      ["stats+graph", "§19 (the Tag Graph as built)"],
+      ["collections+rename", "§20 (a collection renamed in place)"],
     ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
   ),
 };

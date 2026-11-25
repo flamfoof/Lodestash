@@ -967,7 +967,8 @@ input[type=range]{accent-color:#49C9E0}
                 <div style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px">
                   <div style="display:flex;align-items:center;gap:8px">
                     <span style="color:#E7B765">⟡</span>
-                    <span style="flex:1;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ col.name }}</span>
+                    <sc-if value="{{ col.showName }}" hint-placeholder-val="{{ true }}"><span onClick="{{ col.onRename }}" title="Rename — press, or F2" style="flex:1;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text">{{ col.name }}</span></sc-if>
+                    <sc-if value="{{ col.renaming }}" hint-placeholder-val="{{ false }}"><input data-coll-rename value="{{ col.draft }}" onChange="{{ col.onDraft }}" onKeyDown="{{ col.onRenameKey }}" onBlur="{{ col.onRenameEnd }}" style="flex:1;min-width:0;background:#0E1117;border:1px solid #E7B765;box-shadow:0 0 0 2px #FFD98A;border-radius:4px;padding:2px 6px;color:#E6E9F0;font-family:Inter,system-ui,sans-serif;font-size:13px;font-weight:600;outline:none"></sc-if>
                     <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;white-space:nowrap">{{ col.count }}</span>
                   </div>
                   <div style="display:flex;gap:6px">
@@ -1129,8 +1130,13 @@ input[type=range]{accent-color:#49C9E0}
                   <span style="display:flex;align-items:center;gap:5px"><span style="width:7px;height:7px;border-radius:99px;background:#A98BFF"></span>model</span>
                   <span style="display:flex;align-items:center;gap:5px"><span style="width:7px;height:7px;border-radius:99px;background:#49C9E0"></span>sound</span>
                   <span style="display:flex;align-items:center;gap:5px"><span style="width:7px;height:7px;border-radius:99px;background:#6FB1FF"></span>image</span>
-                  <span style="display:flex;align-items:center;gap:5px"><span style="width:14px;height:0;border-top:1px dashed #49D6C9"></span>texture link</span>
+                  <span style="display:flex;align-items:center;gap:5px"><span style="width:14px;height:0;border-top:1px dashed #49D6C9"></span>dependency link</span>
                   <span style="color:#6E7689">scroll to zoom · drag to untangle · click a tag to search</span>
+                </div>
+                <!-- As built: what is drawn of how much (the engine sends at most 400 assets, the 160 most used tags), and the keyboard's way in -->
+                <div data-screen-label="Tag graph label" style="position:absolute;left:14px;top:12px;display:flex;gap:14px;align-items:center;background:rgba(14,17,23,.7);border:1px solid #2C3547;border-radius:6px;padding:5px 12px;font-size:10px;color:#A7B0C0;pointer-events:none">
+                  <span style="font-family:JetBrains Mono,ui-monospace,monospace">{{ graphDrawn }}</span>
+                  <span style="color:#6E7689">arrow keys walk the tags, then the assets · Enter opens · + − 0 zoom</span>
                 </div>
                 <sc-if value="{{ graphHasUnid }}" hint-placeholder-val="{{ false }}">
                   <div style="position:absolute;right:14px;bottom:12px;font-size:10px;color:#F2B84B;background:rgba(14,17,23,.7);border:1px solid rgba(242,184,75,.35);border-radius:6px;padding:5px 12px;pointer-events:none">? {{ unidCount }} Unidentified assets have no tags yet — they're not in the graph</div>
@@ -5185,6 +5191,19 @@ class Component extends DCLogic {
     // collections
     const collectionRows = s.collections.map(col => ({
       name: col.name,
+      // rename in place (rename_collection): Enter commits, Escape or leaving puts the name back
+      showName: s.collRename !== col.cid, renaming: s.collRename === col.cid, draft: s.collDraft || '',
+      onRename: () => { this.setState({ collRename: col.cid, collDraft: col.name }); setTimeout(() => { const f = document.querySelector('[data-coll-rename]'); if (f) { f.focus(); f.select(); } }, 30); },
+      onDraft: e => this.setState({ collDraft: e.target.value }),
+      onRenameEnd: () => this.setState({ collRename: null }),
+      onRenameKey: e => {
+        if (e.key === 'Escape') { this.setState({ collRename: null }); return; }
+        if (e.key !== 'Enter') return;
+        const name = (s.collDraft || '').trim();
+        if (!name || s.collections.some(c => c.cid !== col.cid && c.name.toLowerCase() === name.toLowerCase())) return;
+        this.setState(x => ({ collRename: null, collections: x.collections.map(c => c.cid === col.cid ? { ...c, name } : c) }));
+        if (name !== col.name) this.toast('⟡ Renamed to "' + name + '"', '#E7B765');
+      },
       count: col.items.length + (col.items.length === 1 ? ' asset' : ' assets'),
       thumbs: col.items.slice(0, 5).map(id => {
         const a2 = s.assets.find(x => x.id === id);
@@ -5707,6 +5726,7 @@ class Component extends DCLogic {
       })),
       onAddSource: () => this.openAddSource(),
       graphRef: (this.graphRefFn = this.graphRefFn || (el => this.setGraphCanvas(el))),
+      graphDrawn: ((known) => { const tags = new Set(); known.forEach(a => a.tags.forEach(t => tags.add(t.t))); return tags.size + ' of ' + tags.size + ' tags · ' + known.length + ' of ' + known.length + ' assets drawn'; })(s.assets.filter(a => a.status !== 'unid')),
       graphStats: this.gStats ? this.gStats.tags + ' tags · ' + this.gStats.links + ' links · ' + this.gStats.assets + ' assets' : '',
       graphHasUnid: unid.length > 0,
       showSettings: s.screen === 'settings',

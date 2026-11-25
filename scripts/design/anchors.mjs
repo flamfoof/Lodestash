@@ -1415,6 +1415,21 @@ const unityCache = {
   "unity.cache.use": { proto: inCache("Use as a library"), compare: ["pos", ...control] },
 };
 
+// Stats' Tag Graph: the canvas's box, the zoom control, the legend and its words, the label.
+const GRAPH_LABEL = '[data-screen-label="Tag graph label"]';
+const statsGraph = {
+  "graph.canvas": { proto: { css: `${STATS} canvas` }, compare: ["box", "pos"] },
+  "graph.zoom": { proto: { css: `${STATS} [title="Zoom out"]`, up: 1 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "graph.legend": { proto: { text: "dependency link", within: STATS, up: 1 }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+  "graph.legend.link": { proto: { text: "dependency link", within: STATS }, compare: ["type", "color"] },
+  "graph.label": { proto: { css: GRAPH_LABEL }, compare: ["pos", "type", "color", "fill", "edge", "space"] },
+  "graph.label.keys": { proto: { text: "arrow keys walk the tags, then the assets · Enter opens · + − 0 zoom", within: GRAPH_LABEL }, compare: ["type", "color"] },
+};
+// A collection's name being renamed in place: the field where the name was.
+const collectionsRename = {
+  "collections.rename": { proto: { css: `${COLLECTIONS} [data-coll-rename]` }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+};
+
 export const FRAME_ANCHORS = Object.keys(frame);
 
 /** Anchors per state. A state not listed here still contributes to the vocabulary. */
@@ -1514,4 +1529,6 @@ export const ANCHORS = {
   "settings+requests": settingsRequests,
   packstats: packStats,
   "unity+cache": unityCache,
+  "stats+graph": statsGraph,
+  "collections+rename": collectionsRename,
 };
