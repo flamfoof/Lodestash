@@ -135,8 +135,8 @@ describe("CollectionsScreen", () => {
     cards()[0].querySelector<HTMLButtonElement>('button[aria-label="Delete Dungeon tileset picks"]')!.click();
     flushSync();
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("Delete this collection?");
-    expect(dialog.textContent).toContain("Its 3 assets stay in the library, untouched");
+    expect(dialog.textContent).toContain("Delete »Dungeon tileset picks«?");
+    expect(dialog.textContent).toContain("the 3 assets in it stay in your library, untouched");
     expect(ondelete).not.toHaveBeenCalled();
     expect(document.activeElement?.textContent?.trim()).toBe("Cancel"); // the safe answer has focus
     [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Delete collection")!.click();

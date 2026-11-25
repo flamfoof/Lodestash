@@ -1191,6 +1191,75 @@ const connectRefused = {
   "connect.connect": { proto: inConnect("Connect project →"), compare: ["pos", ...control] },
 };
 
+// The Folders view's narrow fold: the ▤ Folders toggle at the head of the breadcrumb, and — once
+// pressed — the tree over the folder's left edge (raised, with its shadow) and the folder shown.
+const TREE_OVER = '[data-screen-label="Folder tree overlay"]';
+const foldersNarrow = {
+  "folders.crumbs": { proto: { css: BREADCRUMB }, compare: ["box", "pos", "space"] },
+  "folders.toggle": { proto: { text: "▤ Folders", within: BREADCRUMB }, compare: ["pos", ...control] },
+};
+const foldersNarrowOpen = {
+  "folders.toggle": { proto: { text: "▤ Folders", within: BREADCRUMB }, compare: ["pos", ...control] },
+  "folders.overlay": { proto: { css: TREE_OVER }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "folders.overlay.heading": { proto: { text: "FOLDERS", within: TREE_OVER }, compare: ["pos", "type", "color"] },
+  "folders.overlay.row.on": { proto: { text: "RPG SFX", within: TREE_OVER, up: 2 }, compare: ["box", "pos", "color", "fill", "space"] },
+  "folders.overlay.row": { proto: { text: "Humble", within: TREE_OVER, up: 2 }, compare: ["box", "pos", "color", "fill", "space"] },
+};
+
+// The destructive confirm with other words (the panel is `settings+models+ask`'s): its frame,
+// title, message and the danger answer.
+const confirmWith = (title, message, yes) => ({
+  "confirm": settingsModelsAsk["confirm"],
+  "confirm.title": { proto: inConfirm(title, 1), compare: ["pos", "type", "color"] },
+  "confirm.message": { proto: inConfirm(message, 1), compare: ["pos", "type", "color"] },
+  "confirm.cancel": settingsModelsAsk["confirm.cancel"],
+  "confirm.yes": { proto: inConfirm(yes, 1), compare: ["pos", ...control] },
+});
+const collectionsAsk = confirmWith("Delete »Dungeon tileset picks«?", "The collection goes; the 3 assets in it stay in your library, untouched. This cannot be undone.", "Delete collection");
+const traitsAsk = confirmWith("Remove the trait »hero-prop«?", "It leaves your trait library and is no longer taught to the identifier. The tags on assets are kept.", "Remove trait");
+// A collection name that is taken: the field's red edge and the reason under it (hung from the
+// field's row, so nothing in the head moves).
+const collectionsRefused = {
+  "collections.name": { proto: { css: `${COLLECTIONS} input` }, compare: ["box", "pos", "color", "fill", "edge", "space"] },
+  "collections.name.why": { proto: inCollections("A collection named »Forest ambience« exists — a name is used once.", 1), compare: ["pos", "type", "color"] },
+};
+// Trash with an asset inside a package: Restore, then the reason where Delete file… would be.
+const trashPacked = {
+  "trash.row": { proto: { text: "Grass_Ground_D", within: TRASH, up: 2 }, compare: ["box", "pos", "fill"] },
+  "trash.restore": { proto: { text: "↩ Restore", within: TRASH }, compare: ["pos", ...control] },
+  "trash.nodelete": { proto: { text: "inside a package — no file of its own to delete", within: TRASH }, compare: ["pos", "type", "color"] },
+};
+// The jobs dock (UI-SPEC §18): the staging tray's primitive without its gold, bottom-left of the
+// main pane — the head and its count, the meter over what is running, a job's well (mark, label,
+// mono line, its own bar, Stop); ended, the meter and Stop go and `dismiss` comes.
+const JOBS = '[data-screen-label="Jobs"]';
+const inJobs = (text, up = 0) => ({ text, within: JOBS, ...(up ? { up } : {}) });
+const JOB = "Extract 2 entries · POLYGON - City Pack";
+const jobsFrame = (count, line) => ({
+  "jobs": { proto: { css: JOBS }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "jobs.title": { proto: inJobs("Jobs"), compare: ["pos", "type", "color"] },
+  "jobs.count": { proto: inJobs(count, 1), compare: ["type", "color"] },
+  "jobs.row": { proto: inJobs(JOB, 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "jobs.row.mark": { proto: { ...inJobs(JOB, 3), child: 0 }, compare: ["type", "color"] },
+  "jobs.row.label": { proto: inJobs(JOB, 1), compare: ["type", "color"] },
+  "jobs.row.line": { proto: inJobs(line, 1), compare: ["type", "color"] },
+});
+const jobsRunning = {
+  ...jobsFrame("1 running", "you · 1 / 2"),
+  "jobs.meter": { proto: { css: `${JOBS} > div:nth-child(2)` }, compare: ["box", "pos", "fill", "edge"] },
+  "jobs.meter.fill": { proto: { css: `${JOBS} > div:nth-child(2) > div` }, compare: ["box", "fill"] },
+  "jobs.row.bar": { proto: { ...inJobs(JOB, 2), child: 2 }, compare: ["box", "fill", "edge"] },
+  "jobs.stop": { proto: inJobs("Stop"), compare: ["pos", ...control] },
+};
+const jobsDone = {
+  ...jobsFrame("none running", "2 entries in the workspace — the archive was only read"),
+  "jobs.dismiss": { proto: inJobs("dismiss"), compare: ["pos", "type", "color"] },
+};
+const jobsStopped = {
+  ...jobsFrame("none running", "stopped — 1 of 2 extracted; nothing is undone"),
+  "jobs.dismiss": { proto: inJobs("dismiss"), compare: ["pos", "type", "color"] },
+};
+
 export const FRAME_ANCHORS = Object.keys(frame);
 
 /** Anchors per state. A state not listed here still contributes to the vocabulary. */
@@ -1269,4 +1338,13 @@ export const ANCHORS = {
   "settings+missing+verdict": settingsMissingVerdict,
   "settings+missing+refused": settingsMissingRefused,
   "connect+refused": connectRefused,
+  "library+folders+narrow": foldersNarrow,
+  "library+folders+narrow+open": foldersNarrowOpen,
+  "collections+ask": collectionsAsk,
+  "collections+refused": collectionsRefused,
+  "traits+ask": traitsAsk,
+  "trash+packed": trashPacked,
+  jobs: jobsRunning,
+  "jobs+done": jobsDone,
+  "jobs+stopped": jobsStopped,
 };

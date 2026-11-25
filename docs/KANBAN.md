@@ -783,12 +783,21 @@ tracking; these cards track phases).
   behind Unity Assets → Open → (UI-SPEC §4: folder rail, paged entries, the preview pane's four
   forms, Extract, ⇢ Add to project, ↻ Sync's toast) and first-run onboarding as built (§1: step 1
   with the typed path, the appraisal and cloud lines, Connect; step 2 running and ended) — ten new
-<<<<<<< HEAD
-  contract states (61 states, 845 anchors), deferred in the gallery gate, screenshots in
-  `docs/design/screenshots/2026-11-25/`; `onboarding` redrawn. Open: the plan's *What remains* (the
-  Folders narrow fold, the needs-a-model states, the drop's Close, Settings' missing files and
-  Locate, the Connect wizard as built, the rows that say the prototype does not draw) and the
-  app's conformance (*App must change*, §1–§2)
+  contract states, `onboarding` redrawn; then IDENTIFY PROFILE's local models and the
+  destructive confirm, the Library's empty states (✦ Ask AI, *Press Enter to ask AI*, *AI search
+  needs a model* — ADR-0029), Find similar's *needs a model* and *Nothing close*, the drop with
+  nothing to add, Settings' missing files with Locate… and the verdict before Relink (ADR-0025),
+  the Connect wizard's refused destination — fourteen more; then, on `main` with conform 3, the
+  Folders narrow fold, the confirm on Collections' and Traits' ✕ with a refused collection name,
+  Trash's row with no file to delete, and the jobs dock — nine more (84 states, 978 anchors), all
+  33 deferred in the gallery gate, screenshots in `docs/design/screenshots/2026-11-25/`.
+  DEVIATIONS argues, on their rows, that the app should move for ON-SCREEN QUALITY's tiles,
+  FILE-SIZE LABELS' track and Stats' Pack stats modal. Open: the plan's *What remains* (the rows
+  that still say the prototype does not draw) and the app's conformance (*App must change*,
+  §1–§13; §1–§9 are `v2/conform-4`'s)
+- [ ] **V2-C4** Conform 4 — what designs 2 drew, built to the drawings *(2026-11-25, branch
+  `v2/conform-4`, [plan](superpowers/plans/2026-11-25-v2-conform-4.md); in progress — the plan's
+  *As built* says what is done and its *What remains* what is not)*
 - [x] **V2-C3** Conform 3 — the Folders view, Edit tags…, Add to collection…, Find similar and the
   unreachable file built to the 2026-11-23 drawings *(2026-11-25, branch `v2/conform-3`,
   [plan](superpowers/plans/2026-11-25-v2-conform-3.md); awaiting merge)*: the tree from *All
@@ -802,18 +811,6 @@ tracking; these cards track phases).
   list's and the tag graph's timing tests count work and compare with a calibration run instead of
   a wall-clock ceiling. *Not done:* a tile's sub-folder count; the match chip on list rows and AI
   results
-=======
-  contract states, `onboarding` redrawn; then (second commit) IDENTIFY PROFILE's local models and
-  the destructive confirm, the Library's empty states (✦ Ask AI, *Press Enter to ask AI*, *AI
-  search needs a model* — ADR-0029), Find similar's *needs a model* and *Nothing close*, the drop
-  with nothing to add, Settings' missing files with Locate… and the verdict before Relink
-  (ADR-0025), and the Connect wizard's refused destination — fourteen more states (75 states, 929
-  anchors), all deferred in the gallery gate, screenshots in
-  `docs/design/screenshots/2026-11-25/`. DEVIATIONS argues, on their rows, that the app should
-  move for ON-SCREEN QUALITY's tiles, FILE-SIZE LABELS' track and Stats' Pack stats modal. Open:
-  the plan's *What remains* (the Folders narrow fold, held for `v2/conform-3`; the rows that say
-  the prototype does not draw) and the app's conformance (*App must change*, §1–§9)
->>>>>>> main
 - [x] **V2-C2** Conform 2 — the MCP card's lower half, the command palette and drag-in built to the
   2026-11-23 drawings *(2026-11-23, branch `v2/conform-2`,
   [plan](superpowers/plans/2026-11-23-v2-conform-2.md); awaiting merge)*: AGENT VOCABULARY after

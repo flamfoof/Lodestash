@@ -16,7 +16,7 @@
     | "favorite"
     | "success"
     | "success-line";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini" | "strip" | "strip-sm" | "strip-wide" | "strip-cta" | "pager" | "block-lg" | "state";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini" | "strip" | "strip-sm" | "strip-wide" | "strip-cta" | "pager" | "block-lg" | "state" | "field";
 </script>
 
 <script lang="ts">
@@ -336,6 +336,13 @@
     padding: var(--space-7) var(--space-14);
     font-size: var(--fs-12);
     font-weight: var(--fw-600);
+  }
+
+  /* Beside a field it submits ("Check"): the field's own 5/10 px and 11 px type. */
+  .field {
+    padding: var(--space-5) var(--space-10);
+    font-size: var(--fs-11);
+    border-radius: var(--r-4);
   }
 
   .pager {

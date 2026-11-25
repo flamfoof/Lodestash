@@ -163,12 +163,13 @@
       <Input label="Destination folder" hideLabel size="form" mono fill bind:value={dest} aria-invalid={!checked.ok} data-anchor={a("connect.dest.field")} />
     </div>
     {#if !checked.ok}
-      <p class="problem" role="alert"><Text variant="warning">{checked.why}</Text></p>
+      <!-- Refused as drawn (contract state `connect+refused`): the field's edge red, why under it, Connect waiting. -->
+      <p class="problem" role="alert"><Text variant="refusal" data-anchor={a("connect.dest.why")}>{checked.why}</Text></p>
     {/if}
     <div class="actions">
       <Button variant="secondary" size="step" onclick={() => onback?.()} data-anchor={a("connect.back")}>← Back</Button>
       <span class="go">
-        <Button variant="primary" size="block" disabled={busy || !checked.ok} onclick={() => checked.ok && onconnect?.(checked.value)} data-anchor={a("connect.go")}>
+        <Button variant="primary" size="block" disabled={busy || !checked.ok} onclick={() => checked.ok && onconnect?.(checked.value)} data-anchor={a(checked.ok ? "connect.go" : "connect.connect")}>
           {busy ? "Connecting…" : "Connect project →"}
         </Button>
       </span>
@@ -231,7 +232,7 @@
   }
 
   .problem {
-    margin: calc(-1 * var(--space-10)) 0 var(--space-10);
+    margin: calc(-1 * var(--space-10)) 0 var(--space-16);
   }
 
   .actions {

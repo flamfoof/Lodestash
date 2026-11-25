@@ -11,7 +11,7 @@
    * (`#connect-confirm`, SpaceMiner picked). `#connect-none` is step 1 as the app draws it on a
    * profile that does not look (`project_candidates` `searched: false`): none, and the step says why.
    */
-  let { step = "pick", none = false }: { step?: "pick" | "confirm"; none?: boolean } = $props();
+  let { step = "pick", none = false, refused = false }: { step?: "pick" | "confirm"; none?: boolean; refused?: boolean } = $props();
 
   const shell: ShellData = shellData();
   const CANDIDATES: ProjectCandidate[] = [
@@ -22,7 +22,9 @@
   let open = $state(true);
   // svelte-ignore state_referenced_locally
   let picked = $state<ProjectCandidate | null>(step === "confirm" ? CANDIDATES[0] : null);
-  let dest = $state("Assets/Imported");
+  // `refused` (contract state `connect+refused`): a destination that leaves Assets/.
+  // svelte-ignore state_referenced_locally
+  let dest = $state(refused ? "../Shared/Art" : "Assets/Imported");
 </script>
 
 <Shell data={shell}><div></div></Shell>

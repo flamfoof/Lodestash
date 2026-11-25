@@ -107,9 +107,14 @@ const PAGES = [
   // The screens after the Library (plan P7 Screens A), each the whole of its state.
   screen("trash", "#trash", "trash"),
   screen("trash-empty", "#trash-empty", "trash+empty"),
+  // An asset inside a package: the reason where Delete file… would be (designs 2 §12).
+  screen("trash-packed", "#trash-packed", "trash+packed"),
   screen("favorites", "#favorites", "favorites"),
   screen("favorites-empty", "#favorites-empty", "favorites+empty"),
   screen("collections", "#collections", "collections"),
+  // A collection's ✕ and a trait's ✕ ask first: the drawn confirm (designs 2 §11).
+  screen("collections-ask", "#collections-ask", "collections+ask"),
+  screen("traits-ask", "#traits-ask", "traits+ask"),
   screen("identify", "#identify", "identify"),
   // The duplicate review's queue (drawn 2026-11-23; plan 2026-11-23-v2-conform-1 §1).
   screen("duplicates", "#duplicates", "duplicates"),
@@ -138,9 +143,16 @@ const PAGES = [
   screen("settings-models", "#settings-models", "settings+models"),
   screen("settings-models-ask", "#settings-models-ask", "settings+models+ask"),
   screen("settings-models-none", "#settings-models-none", "settings+models+none"),
+  // A library's missing files and Locate… (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §7).
+  screen("settings-missing", "#settings-missing", "settings+missing"),
+  screen("settings-missing-locate", "#settings-missing-locate", "settings+missing+locate"),
+  screen("settings-missing-verdict", "#settings-missing-verdict", "settings+missing+verdict"),
+  screen("settings-missing-refused", "#settings-missing-refused", "settings+missing+refused"),
   // The Connect wizard (plan P7 Screens C), each step the whole of its state.
   screen("connect", "#connect", "connect"),
   screen("connect-confirm", "#connect-confirm", "connect+confirm"),
+  // …and a refused destination (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §8).
+  screen("connect-refused", "#connect-refused", "connect+refused"),
   // First-run onboarding (plan 2026-11-23-v2-onboarding-relink): step 1, the whole of its state.
   screen("onboarding", "#onboarding", "onboarding"),
   // …and as built (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §2): the typed path, then step 2.
@@ -188,11 +200,12 @@ const DEFERRED = {
   // were drawn; each waits for the conformance slice that gives it a specimen.
   ...Object.fromEntries(
     [
-      ["settings+missing", "§7 (missing files and Locate…)"],
-      ["settings+missing+locate", "§7"],
-      ["settings+missing+verdict", "§7"],
-      ["settings+missing+refused", "§7"],
-      ["connect+refused", "§8 (the Connect wizard)"],
+      ["library+folders+narrow", "§10 (the Folders narrow fold)"],
+      ["library+folders+narrow+open", "§10"],
+      ["collections+refused", "§11 (a refused collection name)"],
+      ["jobs", "§13 (the jobs dock)"],
+      ["jobs+done", "§13"],
+      ["jobs+stopped", "§13"],
     ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
   ),
 };

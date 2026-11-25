@@ -1990,8 +1990,8 @@ describe("Settings → missing files (UI-SPEC §11.1)", () => {
     expect(panel.textContent).toContain("Rocks/Rock_Mossy_03.fbx");
     byText(panel, "Locate…").click();
     await flush();
-    const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
     const check = (path: string) => {
+      const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
       field.value = path;
       field.dispatchEvent(new Event("input", { bubbles: true }));
       flushSync();
@@ -2001,6 +2001,12 @@ describe("Settings → missing files (UI-SPEC §11.1)", () => {
     await flush();
     expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("different");
     expect([...panel.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Relink"))).toBe(false);
+    // The verdict stands in the field's place: Close, then Locate… again for another path.
+    expect(panel.querySelector("[data-missing-path]")).toBeNull();
+    byText(panel, "Close").click();
+    await flush();
+    byText(panel, "Locate…").click();
+    await flush();
     check("D:\\Libraries\\Moved");
     await flush();
     expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("same");
@@ -2085,8 +2091,8 @@ describe("an unreachable file in the Library and Quick Look (UI-SPEC §11.1)", (
     byText(panel, "⌕ Locate…")!.click();
     await flush();
     expect(net.to("/v1/system/pick-file")).toHaveLength(1);
-    const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
     const check = (path: string) => {
+      const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
       field.value = path;
       field.dispatchEvent(new Event("input", { bubbles: true }));
       flushSync();
@@ -2096,6 +2102,10 @@ describe("an unreachable file in the Library and Quick Look (UI-SPEC §11.1)", (
     await flush();
     expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("different");
     expect(byText(panel, "Relink Rock_Mossy_03")).toBeUndefined();
+    byText(panel, "Close")!.click();
+    await flush();
+    byText(panel, "⌕ Locate…")!.click();
+    await flush();
     check("D:\\Libraries\\Moved");
     await flush();
     expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("same");

@@ -8,7 +8,8 @@
    * (+ rock · 3). Tones:
    * - `off` — muted on the strong hairline; `on` — gold-bright on a gold hairline (the chosen one);
    * - `arcane` — the identifier's colour (teaching; a tag to promote); `dim` — paused;
-   * - `quiet` / `caution` — a disclosure on the faint hairline, dim or amber (a source's exclusions).
+   * - `quiet` / `caution` — a disclosure on the faint hairline, dim or amber (a source's exclusions);
+   * - `missing` — amber on an amber hairline, filled faintly while pressed (a source's `N missing`).
    * Sizes: `sm` 10 px type (a card's actions), `md` 11 px (a choice), `lg` 11 px with more room (an
    * offer), `action` 11 px wide (a card's head action), `chip` 10 px with a gap (a disclosure), `path` 11 px mono (a folder preset — the Connect wizard's
    * destinations). `pressed` makes it a toggle (`aria-pressed`) — state is said, not only coloured.
@@ -20,7 +21,7 @@
     children,
     ...rest
   }: HTMLButtonAttributes & {
-    tone?: "off" | "on" | "arcane" | "dim" | "quiet" | "caution";
+    tone?: "off" | "on" | "arcane" | "dim" | "quiet" | "caution" | "missing";
     size?: "sm" | "md" | "lg" | "action" | "chip" | "path";
     pressed?: boolean;
     children: Snippet;
@@ -83,6 +84,19 @@
 
   .caution {
     color: var(--ls-warning);
+  }
+
+  .missing {
+    color: var(--ls-warning);
+    border-color: var(--ls-warning-a40);
+  }
+
+  .missing[aria-pressed="true"] {
+    background: var(--ls-warning-a8);
+  }
+
+  .missing:hover:not(:disabled) {
+    border-color: var(--ls-warning);
   }
 
   .off:hover:not(:disabled) {

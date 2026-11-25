@@ -1892,6 +1892,13 @@ edge red, the reason under it, **Connect project →** at 35 %.)*
 
 ## 18. Toasts & jobs
 
+*(The jobs dock drawn in the prototype 2026-11-25 — plan
+[designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §13; states `jobs`, `jobs+done`,
+`jobs+stopped`: 300 px over the main pane's bottom-left corner, the staging tray's primitive
+without its gold; the gold meter is the aggregate, a job's own bar arcane; **dismiss** only when
+nothing runs. The destructive confirm is drawn in §3 and §11 of that plan, the Folders narrow fold
+in §10.)*
+
 Toasts: bottom-right (left of the tray), `--ls-overlay`, 3px accent left-border by intent
 (success verdant / warn amber / info blue / AI arcane / action gold), ~3.2s, `lsRise` in. Every
 mutating action confirms itself with a toast naming the object (*"⟡ Staged Beaver_LowPoly →

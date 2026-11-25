@@ -90,7 +90,7 @@
                 ↩ Restore
               </Button>
               {#if asset.delete_blocked}
-                <span class="blocked" data-delete-blocked="" title={asset.delete_blocked}><Text variant="note">inside a package — no file of its own to delete</Text></span>
+                <span class="blocked" data-delete-blocked="" title={asset.delete_blocked}><Text variant="hint" data-anchor={mark("trash.nodelete", i === 0)}>inside a package — no file of its own to delete</Text></span>
               {:else}
                 <Button variant="danger" size="row" disabled={busy.includes(asset.id)} aria-label="Delete file… {asset.name}" onclick={() => ondelete?.(asset)} data-anchor={mark("trash.delete", i === 0)}>
                   Delete file…

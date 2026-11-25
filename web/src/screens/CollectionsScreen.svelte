@@ -123,8 +123,8 @@
 
 <ConfirmDialog
   open={asking !== null}
-  title="Delete this collection?"
-  message={asking ? `"${asking.name}" will be deleted. Its ${count(asking.asset_count)} stay in the library, untouched — only the grouping goes.` : ""}
+  title={asking ? `Delete »${asking.name}«?` : ""}
+  message={asking ? `The collection goes; the ${count(asking.asset_count)} in it ${asking.asset_count === 1 ? "stays" : "stay"} in your library, untouched. This cannot be undone.` : ""}
   confirmLabel="Delete collection"
   destructive
   onconfirm={() => {

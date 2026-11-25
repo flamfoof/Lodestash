@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AssetRelinkVerdict, MissingFileRow } from "../../api/generated";
-  import { Button, Spinner, Text } from "../../ui";
+  import { Button, FileWell, Spinner, SubPanel, Text } from "../../ui";
   import LocateSteps from "../relink/LocateSteps.svelte";
 
   /**
@@ -10,6 +10,9 @@
    * only the same bytes offer **Relink** (identity follows content, ADR-0025). Where the app has
    * no file dialog the path is typed under the row instead (`LocateSteps`, which Quick Look's
    * unreachable panel shares). Nothing on disk is moved or changed.
+   *
+   * Drawn as the prototype draws it (contract states `settings+missing`, `+locate`, `+verdict`,
+   * `+refused`): a panel under the source's line, a well per file.
    *
    * It holds nothing; every choice is an intent.
    */
@@ -42,64 +45,56 @@
   } = $props();
 </script>
 
-<div class="missing" data-missing-files="">
-  <Text variant="note">A scan could not find these files. Point each at where it is now — the same bytes keep the asset, its tags and its history; a different file is refused. A file moved inside the library is also found by Rescan.</Text>
+<SubPanel
+  heading="MISSING FILES"
+  note="· a scan could not find these"
+  line="Point each at where it is now — the same bytes keep the asset, its tags and its history; a different file is refused. A file moved inside the library is also found by Rescan."
+  headingAttrs={{ "data-anchor": "missing.heading" }}
+  lineAttrs={{ "data-anchor": "missing.note" }}
+  data-missing-files=""
+  data-anchor="missing.panel"
+>
   {#if rows === null}
     <Spinner label="Loading missing files" size="12" />
   {:else}
     <ul class="list" aria-label="Missing files">
-      {#each rows as row (row.asset_id)}
+      {#each rows as row, i (row.asset_id)}
         {@const still = waiting?.asset_id === row.asset_id ? waiting : null}
-        <li class="item" data-missing={row.asset_id}>
-          <div class="line">
-            <Text variant="label">{row.name}</Text>
-            <Text variant="code">{row.rel_path}</Text>
-            <span class="grow"></span>
-            <Button size="sm" disabled={busy} onclick={() => onlocate?.(row)}>Locate…</Button>
-          </div>
+        {@const first = i === 0}
+        <FileWell name={row.name} path={row.rel_path} attrs={first ? { name: "missing.file.name", path: "missing.file.path" } : {}} data-missing={row.asset_id} data-anchor={first ? "missing.file" : undefined}>
+          {#snippet action()}
+            <Button size="line" disabled={busy} onclick={() => onlocate?.(row)} data-anchor={first ? "missing.locate" : undefined}>Locate…</Button>
+          {/snippet}
           <LocateSteps
             name={row.name}
             typing={typingFor === row.asset_id}
             verdict={judged?.asset_id === row.asset_id ? judged.verdict : null}
             waiting={still?.message ?? null}
             {busy}
+            anchored={first}
             onpath={(path) => onpath?.(row, path)}
             onretry={() => still && onpath?.(row, still.path)}
             onrelink={(verdict) => onrelink?.(row, verdict)}
             oncancel={() => oncancel?.()}
           />
-        </li>
+        </FileWell>
       {/each}
     </ul>
-    {#if total > rows.length}<Text variant="note">{rows.length} of {total} shown — relink these, and the rest follow.</Text>{/if}
+    {#if total > rows.length}<div class="more"><Text variant="explain">{rows.length} of {total} shown — relink these, and the rest follow.</Text></div>{/if}
   {/if}
-</div>
+</SubPanel>
 
 <style>
   /* Layout only. */
-  .missing,
-  .list,
-  .item {
+  .list {
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
-  }
-
-  .list {
     margin: 0;
     padding: 0;
-    list-style: none;
-    gap: var(--space-10);
   }
 
-  .line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-8);
-  }
-
-  .grow {
-    flex: 1;
+  .more {
+    margin-top: var(--space-6);
   }
 </style>

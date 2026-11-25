@@ -87,6 +87,8 @@ const TRASH: Record<string, ComponentProps<typeof TrashSpecimen>> = {
   // Rock_Mossy_L removed — what the prototype's duplicate review leaves in the Trash
   "#trash": { removed: [19] },
   "#trash-empty": {},
+  // `trash+packed`: Grass_Ground_D — the Asset Store copy the duplicate review removed — has no file of its own
+  "#trash-packed": { removed: [102], packed: true },
 };
 
 // `#shell` is the frame alone; anything else that is not a screen's page is the primitive sheet.
@@ -95,6 +97,9 @@ function page() {
   if (library) return mount(LibrarySpecimen, { target: target!, props: library });
   // contract state `collections`: the prototype's two
   if (location.hash === "#collections") return mount(CollectionsSpecimen, { target: target! });
+  // contract states `collections+ask`, `traits+ask`: a collection's ✕ and a trait's ✕ ask first
+  if (location.hash === "#collections-ask") return mount(CollectionsSpecimen, { target: target!, props: { ask: true } });
+  if (location.hash === "#traits-ask") return mount(TraitsSpecimen, { target: target!, props: { ask: true } });
   // contract states `duplicates`, `duplicates+three`, `duplicates+done`: the prototype's four groups,
   // as opened; the first kept and ↓ to the three-member one; every one decided
   if (location.hash === "#duplicates") return mount(DuplicatesSpecimen, { target: target! });
@@ -130,9 +135,15 @@ function page() {
   if (location.hash === "#settings-models") return mount(SettingsSpecimen, { target: target!, props: { local: "installed" } });
   if (location.hash === "#settings-models-ask") return mount(SettingsSpecimen, { target: target!, props: { local: "ask" } });
   if (location.hash === "#settings-models-none") return mount(SettingsSpecimen, { target: target!, props: { local: "none" } });
+  // contract states `settings+missing`, `+locate`, `+verdict`, `+refused`: the Humble source's missing file —
+  // the panel; Locate… where there is no file dialog; the verdict on the same bytes, and on another file
+  const lost = /^#settings-missing(?:-(locate|verdict|refused))?$/.exec(location.hash);
+  if (lost) return mount(SettingsSpecimen, { target: target!, props: { lost: (lost[1] ?? "open") as "open" | "locate" | "verdict" | "refused" } });
   // contract states `connect` and `connect+confirm`: the wizard's two steps; and step 1 with no candidates
   if (location.hash === "#connect") return mount(ConnectSpecimen, { target: target! });
   if (location.hash === "#connect-confirm") return mount(ConnectSpecimen, { target: target!, props: { step: "confirm" } });
+  // contract state `connect+refused`: step 2 with a destination outside Assets/
+  if (location.hash === "#connect-refused") return mount(ConnectSpecimen, { target: target!, props: { step: "confirm", refused: true } });
   if (location.hash === "#connect-none") return mount(ConnectSpecimen, { target: target!, props: { none: true } });
   // contract state `onboarding`: the first-run panel, step 1, on the prototype's two sources
   if (location.hash === "#onboarding") return mount(OnboardingSpecimen, { target: target! });

@@ -24,6 +24,8 @@
    * - `code` — a file name or path inside running text: mono, in the text colour, at its line's size;
    * - `state` / `state-on` — what a group of settings comes to, under it ("Agents get metadata
    *   only…"): 11 px, dim — arcane when it lets something happen.
+   * - `explain` / `explain-warning` — a sentence that explains what is beside it, or a verdict (Locate…'s
+   *   note and the engine's answer): 11 px, a block, slate — amber when it refuses.
    * `center` centres a block variant in its container (a caption under a full-width button).
    * `wrap` lets a one-line variant wrap where its row runs out of room (the Library toolbar's hint
    * beside a wide inspector column).
@@ -35,7 +37,7 @@
     children,
     ...rest
   }: HTMLAttributes<HTMLSpanElement> & {
-    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "accent" | "empty" | "nothing" | "warning" | "refusal" | "caption" | "lead" | "code" | "state" | "state-on";
+    variant?: "explain" | "explain-warning" | "label" | "selection" | "hint" | "count" | "prefix" | "note" | "accent" | "empty" | "nothing" | "warning" | "refusal" | "caption" | "lead" | "code" | "state" | "state-on";
     center?: boolean;
     wrap?: boolean;
     children: Snippet;
@@ -146,6 +148,17 @@
   .state-on {
     font-size: var(--fs-11);
     color: var(--ls-arcane);
+  }
+
+  .explain,
+  .explain-warning {
+    display: block;
+    font-size: var(--fs-11);
+    color: var(--ls-status-unidentified);
+  }
+
+  .explain-warning {
+    color: var(--ls-warning);
   }
 
   .caption {

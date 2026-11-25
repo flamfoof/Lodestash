@@ -5,7 +5,7 @@
   import type { AssetDetail } from "../features/asset/model";
   import DeleteDialog from "../features/trash/DeleteDialog.svelte";
   import { deletedToast } from "../features/trash/trash";
-  import { ASSETS, LIBRARIES, shellData } from "../fixtures/library";
+  import { ASSETS, COPIES, LIBRARIES, shellData } from "../fixtures/library";
   import TrashScreen from "../screens/TrashScreen.svelte";
   import { Toast } from "../ui";
 
@@ -18,9 +18,9 @@
    * the app does on the engine: Restore and Delete change its copy, and the danger modal is the
    * real one, fed stand-in paths.
    */
-  let { removed = [] }: { /** The assets in the Trash when the page loads. */ removed?: readonly number[] } = $props();
+  let { removed = [], packed = false }: { /** The assets in the Trash when the page loads. */ removed?: readonly number[]; /** They are inside a package: no file of their own to delete (contract state `trash+packed`). */ packed?: boolean } = $props();
 
-  let trashed = $state<AssetDetail[]>(untrack(() => ASSETS.filter((a) => removed.includes(a.id)).map((a) => ({ ...a, trashed: true }))));
+  let trashed = $state<AssetDetail[]>(untrack(() => [...ASSETS, ...COPIES].filter((a) => removed.includes(a.id)).map((a) => ({ ...a, trashed: true, delete_blocked: packed ? "This asset is inside a package and has no file of its own to delete." : a.delete_blocked }))));
   let deleting = $state<AssetDetail | null>(null);
   let said = $state<string | null>(null);
 

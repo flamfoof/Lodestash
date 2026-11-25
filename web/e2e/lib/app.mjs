@@ -100,6 +100,8 @@ const WHY = {
     "the gate's profile is not the person's own, so project_candidates does not look (searched: false — the owner's Unity Hub data is never read under an override): step 1 lists none and says why (connect.ts noCandidatesLine) — the panel is shorter, and being centred, everything in it sits lower",
   inPack:
     "the prototype's 19, which every state is measured on, are all pack members — extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7). The files of their own are a second fixture (--loose-files), where Delete is driven into the bin",
+  fifthSource:
+    "the --missing-file fixture lists the lost file in a library of its own, Moved files — the fourth row of five sources, where the prototype's is its third of three — so its row, and the panel under it, start one 52 px row and its 8 px gap lower",
   firstRun:
     "a first run on the gate's profile has no source to list: unity_cache_candidates finds no cache (the owner's Unity folders are never read under an override) and no folder is chosen yet, so the panel says \"No folder yet — …\" where the prototype's first run lists a cache and a folder — two 57 px rows shorter, and being centred, it starts lower",
   oneSource:
@@ -212,6 +214,27 @@ const REAL_DATA = {
   "onboarding+typed": {
     onboarding: { ignore: ["h", "y"], why: WHY.oneSource },
   },
+  // A library's missing files, on the `--missing-file` fixture: everything in the panel sits a row
+  // and a gap lower; the buttons after a verdict follow the file's own name.
+  ...Object.fromEntries(
+    [
+      ["settings+missing", []],
+      ["settings+missing+locate", ["missing.path", "missing.check", "missing.path.note"]],
+      ["settings+missing+refused", ["missing.verdict", "missing.cancel"]],
+      ["settings+missing+verdict", ["missing.verdict"]],
+    ].map(([state, more]) => [
+      state,
+      {
+        ...Object.fromEntries(["missing.chip", "missing.panel", "missing.heading", "missing.note", "missing.file", "missing.file.name", "missing.locate", ...more].map((name) => [name, { ignore: ["y"], why: WHY.fifthSource }])),
+        ...(state === "settings+missing+verdict"
+          ? {
+              "missing.relink": { ignore: ["y", "w"], why: `${WHY.fifthSource}; and the button names the file, Relink Ember.png, a shorter name than ui_frame_gold` },
+              "missing.cancel": { ignore: ["x", "y"], why: `${WHY.fifthSource}; and Cancel follows Relink Ember.png, a narrower button than Relink ui_frame_gold` },
+            }
+          : {}),
+      },
+    ]),
+  ),
   // The pack browser, on the fixture's sealed pack (Stone Cliffs).
   "unity+pack": {
     "pack.kind": { absent: true, why: WHY.sealed },
@@ -702,6 +725,38 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     { state: "trash+empty", reach: () => goTo("Trash") },
+    {
+      // An asset inside a package has no file of its own to delete: on the fixture that is every
+      // one of the 19 (WHY.inPack), so the same removal reaches the drawn row — Restore, then the reason.
+      state: "trash+packed",
+      reach: async () => {
+        await removeFromLibrary("Rock_Mossy_L");
+        await goTo("Trash");
+        await page.locator(q("trash.nodelete")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      // A collection's ✕ asks first: the drawn confirm, Cancel focused (designs 2 §11).
+      state: "collections+ask",
+      reach: async () => {
+        await goTo("Collections");
+        await page.locator('[data-screen="collections"] article').first().getByRole("button", { name: /^Delete / }).click();
+        await page.locator(q("confirm")).waitFor({ timeout: 4000 });
+        await page.waitForTimeout(250); // the panel's rise
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // …and a trait's ✕.
+      state: "traits+ask",
+      reach: async () => {
+        await goTo("Traits");
+        await page.locator('[data-screen="traits"] article').first().getByRole("button", { name: /^Remove the trait / }).click();
+        await page.locator(q("confirm")).waitFor({ timeout: 4000 });
+        await page.waitForTimeout(250);
+        await page.mouse.move(0, 0);
+      },
+    },
     {
       // The prototype's three: starred from their cards in the Library, then the screen.
       state: "favorites",
@@ -1406,7 +1461,7 @@ export async function runApp({ ROOT, WEB }) {
   // a library of its own — the 19 are unchanged). `library+missing` is that library, where its card
   // is the plate; `quicklook+unreachable` its Quick Look, the panel over the hatched stage.
   if (wants("missing")) {
-    const LOST_STATES = ["library+missing", "quicklook+unreachable"];
+    const LOST_STATES = ["library+missing", "quicklook+unreachable", "settings+missing", "settings+missing+locate", "settings+missing+refused", "settings+missing+verdict"];
     if (setupError) {
       for (const state of LOST_STATES) {
         for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
@@ -1450,6 +1505,53 @@ export async function runApp({ ROOT, WEB }) {
             return shot("quicklook+unreachable");
           }, { budget: 15_000 });
           measured["quicklook+unreachable"] = await measureAnchors("quicklook+unreachable", r.ok);
+          // Settings → the library's missing files (UI-SPEC §11.1): the chip, the panel, Locate…
+          // where there is no file dialog, and the engine's verdict — refused, then the same bytes.
+          // Nothing is relinked here: the behaviour check `relink:` does that on its own fixture.
+          const lost = async (name, what, reach) => {
+            errors.length = 0;
+            const r = await report.check(`${name}: ${what}`, async () => {
+              await reach();
+              await page.mouse.move(0, 0);
+              await settled();
+              if (errors.length) throw new Error([...new Set(errors)].join("; "));
+              return shot(name);
+            }, { budget: 15_000 });
+            measured[name] = await measureAnchors(name, r.ok);
+          };
+          const panel = page.locator("[data-missing-files]");
+          const field = panel.locator("[data-missing-path]");
+          const locate = async () => {
+            expected.push("/v1/system/pick-file");
+            await panel.getByRole("button", { name: "Locate…" }).click();
+            await field.waitFor({ timeout: 4000 });
+          };
+          await lost("settings+missing", "the library's amber chip opens its missing files — a well for the file a scan lost", async () => {
+            await page.keyboard.press("Escape");
+            await page.locator(q("quicklook")).waitFor({ state: "detached", timeout: 4000 });
+            await goTo("Settings");
+            await page.getByRole("button", { name: "Missing files of Moved files" }).click();
+            await panel.getByText(m.name, { exact: true }).first().waitFor({ timeout: 4000 });
+          });
+          await lost("settings+missing+locate", "Locate… — the file dialog refused — opens the path field in the well, focused, Check waiting", async () => {
+            await locate();
+            if (!(await field.evaluate((el) => el === document.activeElement))) throw new Error("the path field did not take the focus");
+            if (!(await panel.getByRole("button", { name: "Check" }).isDisabled())) throw new Error("Check is not waiting on an empty field");
+          });
+          await lost("settings+missing+refused", "another file's path, checked: the verdict stands in the field's place, in amber, with Close alone — nothing written", async () => {
+            await field.fill(m.edited);
+            await panel.getByRole("button", { name: "Check" }).click();
+            await panel.locator('[data-verdict="different"]').waitFor({ timeout: 4000 });
+            if (await panel.getByRole("button", { name: /^Relink / }).count()) throw new Error("a different file offers Relink");
+          });
+          await lost("settings+missing+verdict", "the folder it moved to, checked: the same bytes — Relink and Cancel — and still nothing written", async () => {
+            await panel.getByRole("button", { name: "Close" }).click();
+            await locate();
+            await field.fill(path.dirname(m.moved_to));
+            await panel.getByRole("button", { name: "Check" }).click();
+            await panel.locator('[data-verdict="same"]').waitFor({ timeout: 4000 });
+            if ((await api("GET", "/v1/sources")).sources.find((s) => s.name === "Moved files").missing !== 1) throw new Error("a verdict wrote something");
+          });
           return measured;
         },
         ["--missing-file"],
@@ -2875,9 +2977,9 @@ export async function runApp({ ROOT, WEB }) {
     await until("the card counts its member", (n) => document.querySelector(`[data-screen="collections"] article[aria-label="${n}"]`)?.textContent?.includes("1 asset"), "Gate delete");
     const opener = card.getByRole("button", { name: "Delete Gate delete" });
     await opener.click();
-    const dialog = page.getByRole("dialog", { name: "Delete this collection?" });
+    const dialog = page.getByRole("dialog", { name: "Delete »Gate delete«?" });
     await dialog.waitFor({ timeout: 4000 });
-    if (!/stay in the library, untouched/.test(await dialog.textContent())) throw new Error("the question does not say the assets stay");
+    if (!/stays in your library, untouched/.test(await dialog.textContent())) throw new Error("the question does not say the assets stay");
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached", timeout: 4000 });
     if (!(await opener.evaluate((el) => el === document.activeElement))) throw new Error("Escape did not return focus to ✕");
@@ -3051,6 +3153,12 @@ export async function runApp({ ROOT, WEB }) {
       await panel.locator('[data-verdict="different"]').waitFor({ timeout: 4000 });
       const refused = (await panel.locator('[data-verdict="different"]').textContent()).trim();
       if (await panel.getByRole("button", { name: "Relink Ember.png" }).count()) throw new Error("a different file offers Relink");
+      // The verdict stands in the field's place: Close, then Locate… again for the other path.
+      if (await field.count()) throw new Error("the path field is still drawn under a verdict");
+      await panel.getByRole("button", { name: "Close" }).click();
+      expected.push("/v1/system/pick-file");
+      await panel.getByRole("button", { name: "Locate…" }).click();
+      await field.waitFor({ timeout: 4000 });
       await field.fill(path.dirname(m.moved_to));
       await panel.getByRole("button", { name: "Check" }).click();
       await panel.locator('[data-verdict="same"]').waitFor({ timeout: 4000 });
@@ -3093,6 +3201,10 @@ export async function runApp({ ROOT, WEB }) {
       await ql.getByRole("button", { name: "Check" }).click();
       await ql.locator('[data-verdict="different"]').waitFor({ timeout: 4000 });
       if (await ql.getByRole("button", { name: "Relink Ember.png" }).count()) throw new Error("a different file offers Relink in Quick Look");
+      await ql.locator("button").filter({ hasText: /^\s*Close\s*$/ }).click();
+      expected.push("/v1/system/pick-file");
+      await ql.getByRole("button", { name: "Locate…" }).click();
+      await typed.waitFor({ timeout: 4000 });
       await typed.fill(path.dirname(m.moved_to));
       await ql.getByRole("button", { name: "Check" }).click();
       await ql.locator('[data-verdict="same"]').waitFor({ timeout: 4000 });
@@ -3277,7 +3389,7 @@ export async function runApp({ ROOT, WEB }) {
     if (styled.color !== "#5bd897" || styled.icon !== "⚑") throw new Error(`the engine stored ${styled.color} ${styled.icon}`);
     const remove = card.getByRole("button", { name: "Remove the trait gate-style" });
     await remove.click();
-    const dialog = page.getByRole("dialog", { name: "Remove this trait?" });
+    const dialog = page.getByRole("dialog", { name: "Remove the trait »gate-style«?" });
     await dialog.waitFor({ timeout: 4000 });
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached", timeout: 4000 });

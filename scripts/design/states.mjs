@@ -425,7 +425,58 @@ export const STATES = {
       await settle(page, 300);
     },
   },
+
+  // ---- drawn 2026-11-25, third commit (plan designs 2 §10 on) ----
+
+  // The Folders view's narrow fold (DESIGN-GUIDELINES §4): two cards picked, Compare's 460 px
+  // leave the view 770 px, under 900 — the tree folds behind ▤ Folders at the head of the
+  // breadcrumb; pressed, the tree opens over the folder's left edge, the focus on the folder shown.
+  "library+folders+narrow": { screen: "Breadcrumb", steps: narrowFolders },
+  "library+folders+narrow+open": { screen: "Folder tree overlay", steps: async (page) => { await narrowFolders(page); await clickText(page, "▤ Folders"); } },
+  // The destructive confirm on a collection's ✕ and a trait's ✕ (they asked nothing before), and
+  // a collection name that is taken, refused under the field.
+  "collections+ask": { screen: "Confirm", steps: async (page) => { await nav("Collections")(page); await clickCss(page, '[data-screen-label="Collections"] [title="Delete this collection"]'); } },
+  "collections+refused": {
+    screen: "Collections",
+    steps: async (page) => {
+      await nav("Collections")(page);
+      await page.fill('[data-screen-label="Collections"] input', "forest ambience");
+      await clickText(page, "+ Create");
+    },
+  },
+  "traits+ask": { screen: "Confirm", steps: async (page) => { await nav("Traits")(page); await clickCss(page, '[data-screen-label="Trait library"] [title="Remove this trait"]'); } },
+  // Trash with an asset that is inside a package (the three-member group's Asset Store copy,
+  // removed in the duplicate review): no Delete file…, the reason written in its place.
+  "trash+packed": {
+    screen: "Trash",
+    steps: async (page) => {
+      await nav("Duplicates")(page);
+      await clickText(page, "grass_tile_02");
+      await clickText(page, "Remove duplicate");
+      await clickText(page, "Trash");
+      await page.waitForTimeout(3400);
+    },
+  },
+  // The jobs dock (UI-SPEC §18): two entries ticked in the pack browser and ▶ Extract selected —
+  // a job, one of its two entries done (the second takes 6 s); then ended; and one stopped half-way.
+  jobs: { screen: "Jobs", steps: async (page) => { await extractTwo(page); await page.waitForTimeout(900); } }, // the bars' .4 s ease has ended
+  "jobs+done": { screen: "Jobs", steps: async (page) => { await extractTwo(page); await page.waitForTimeout(5800); } },
+  "jobs+stopped": { screen: "Jobs", steps: async (page) => { await extractTwo(page); await clickText(page, "Stop"); } },
 };
+
+async function extractTwo(page) {
+  await openPack(page);
+  for (const i of [0, 1]) await clickCss(page, '[data-screen-label="Pack entries"] [title="Pick for Extract selected"]', i);
+  await clickText(page, "▶ Extract selected (2)");
+}
+
+async function narrowFolders(page) {
+  await openLibrary(page);
+  await clickText(page, "🗀");
+  await clickText(page, "Asset Store", 1);
+  await clickText(page, "RPG SFX");
+  for (const i of [0, 1]) await clickCss(page, `${LIBRARY} [title="Select for bulk actions"]`, i);
+}
 
 async function openMissing(page) {
   await nav("Settings")(page);
