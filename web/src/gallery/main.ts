@@ -124,6 +124,10 @@ function page() {
   // and an extracted texture; a sound; a prefab (no picture, the walk stopped); ↻ Sync's toast
   const pack = /^#unity-pack(?:-(model|image|sound|nopreview|synced))?$/.exec(location.hash);
   if (pack) return mount(UnitySpecimen, { target: target!, props: { pack: (pack[1] ?? "open") as "open" | "model" | "image" | "sound" | "nopreview" | "synced" } });
+  // contract states `jobs`, `jobs+done`, `jobs+stopped`: the City Pack's browser with the jobs dock over
+  // it — an extraction of two entries one in, ended, and stopped half-way
+  const job = /^#jobs(?:-(done|stopped))?$/.exec(location.hash);
+  if (job) return mount(UnitySpecimen, { target: target!, props: { pack: "open", jobs: (job[1] ?? "running") as "running" | "done" | "stopped" } });
   // contract state `traits`: the prototype's vocabulary; and the Mapping tab (not in the prototype)
   if (location.hash === "#traits") return mount(TraitsSpecimen, { target: target! });
   if (location.hash === "#traits-mapping") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping" } });

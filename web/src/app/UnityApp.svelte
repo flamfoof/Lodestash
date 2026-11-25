@@ -269,13 +269,15 @@
     }
   }
 
-  /** Extract selected: only those entries into the workspace — a job in the same queue as a whole-pack unpack. */
+  /**
+   * Extract selected: only those entries into the workspace — a job in the same queue as a
+   * whole-pack unpack. Long work is a row, not a toast (designs 2 §13): the jobs dock shows it.
+   */
   async function extractEntries(pack: PackageRow, guids: string[]) {
     if (guids.length === 0) return;
     extracting = true;
     try {
-      if (await attempt(() => mutations.run(writes.extractEntries, { package_id: pack.id, guids })))
-        toasts.show(`Extracting ${guids.length === 1 ? "1 file" : `${guids.length} files`} from ${pack.name} — the archive is only read; the tray follows it`);
+      await attempt(() => mutations.run(writes.extractEntries, { package_id: pack.id, guids }));
     } finally {
       extracting = false;
     }

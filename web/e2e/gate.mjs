@@ -136,6 +136,10 @@ const PAGES = [
   screen("unity-pack-sound", "#unity-pack-sound", "unity+pack+sound"),
   screen("unity-pack-nopreview", "#unity-pack-nopreview", "unity+pack+nopreview"),
   screen("unity-pack-synced", "#unity-pack-synced", "unity+pack+synced"),
+  // The jobs dock over it (drawn 2026-11-25; plan 2026-11-25-v2-conform-5 §3).
+  screen("jobs", "#jobs", "jobs"),
+  screen("jobs-done", "#jobs-done", "jobs+done"),
+  screen("jobs-stopped", "#jobs-stopped", "jobs+stopped"),
   screen("traits", "#traits", "traits"),
   screen("settings", "#settings", "settings"),
   // Settings → MCP switched on (plan 2026-11-22-v2-p8-mcp-settings).
@@ -205,9 +209,6 @@ const DEFERRED = {
   // were drawn; each waits for the conformance slice that gives it a specimen.
   ...Object.fromEntries(
     [
-      ["jobs", "§13 (the jobs dock)"],
-      ["jobs+done", "§13"],
-      ["jobs+stopped", "§13"],
       ["traits+mapping", "§14 (Traits' Mapping tab)"],
       ["traits+mapping+rules", "§14"],
       ["identify+paused", "§15 (Identify: the run's row)"],

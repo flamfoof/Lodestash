@@ -128,6 +128,11 @@
     color: var(--ls-text);
   }
 
+  /* The jobs tray's head sits 8 px over its meter (or its first row). */
+  .neutral .head {
+    margin-bottom: var(--space-8);
+  }
+
   .head {
     display: flex;
     align-items: center;

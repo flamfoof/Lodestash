@@ -5,7 +5,8 @@
    * A thin progress meter: the top bar's library-health meter ("Identified 14 / 19" over a gold
    * bar) and job progress. `role="progressbar"` with its value; `label` names it and is shown
    * above the bar with `valueText` right-aligned in mono, unless `hideLabel`.
-   * `labelAttrs` reaches the visible label (the contract measures it).
+   * `labelAttrs` reaches the visible label, `trackAttrs` and `fillAttrs` the bar and its fill (the
+   * contract measures them). `size="thin"` is a job's own bar in the jobs tray: 4 px, no edge.
    */
   let {
     value,
@@ -14,7 +15,10 @@
     valueText,
     hideLabel = false,
     tone = "gold",
+    size = "md",
     labelAttrs = {},
+    trackAttrs = {},
+    fillAttrs = {},
     ...rest
   }: HTMLAttributes<HTMLDivElement> & {
     value: number;
@@ -23,7 +27,10 @@
     valueText?: string;
     hideLabel?: boolean;
     tone?: "gold" | "arcane";
+    size?: "md" | "thin";
     labelAttrs?: Record<string, string | undefined>;
+    trackAttrs?: Record<string, string | undefined>;
+    fillAttrs?: Record<string, string | undefined>;
   } = $props();
 
   const pct = $derived(max > 0 ? Math.round((Math.max(0, Math.min(value, max)) / max) * 100) : 0);
@@ -37,15 +44,16 @@
     </div>
   {/if}
   <div
-    class="track"
+    class="track {size}"
     role="progressbar"
     aria-label={label}
     aria-valuenow={value}
     aria-valuemin={0}
     aria-valuemax={max}
     aria-valuetext={valueText}
+    {...trackAttrs}
   >
-    <div class="fill {tone}" style:width="{pct}%"></div>
+    <div class="fill {tone}" style:width="{pct}%" {...fillAttrs}></div>
   </div>
 </div>
 
@@ -74,6 +82,11 @@
     background: var(--ls-overlay);
     border: 1px solid var(--ls-border);
     overflow: hidden;
+  }
+
+  .thin {
+    height: var(--space-4);
+    border: none;
   }
 
   .fill {

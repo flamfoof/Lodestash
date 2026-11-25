@@ -1384,7 +1384,8 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     extract.click();
     await flush();
     expect(net.to("/v1/packages/1/extract").map((s) => s.body)).toEqual([{ guids: ["g2", "g3"] }]);
-    expect(toasts()).toContain("Extracting 2 files from Forest Pack — the archive is only read; the tray follows it");
+    // Long work is a row in the jobs dock, not a toast (designs 2 §13).
+    expect(toasts().filter((t) => t.startsWith("Extracting"))).toEqual([]);
     [...browser.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Browse in Library"))!.click();
     await flush();
     expect(document.querySelector('[data-screen="library"]')).not.toBeNull();

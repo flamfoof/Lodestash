@@ -1917,6 +1917,14 @@ over a meter of the measured jobs; each row has the job's label, who asked (you 
 background), a bar — or a spinner while the amount of work is not known (`total: 0`) — and **Stop**
 where `cancellable`; a finished row says what it changed, or why it failed. The change feed's
 `jobs_gen` re-reads it. It is a dock, not an overlay: no keymap scope, Escape hands focus back.
+*As built to the drawing (2026-11-25, plan [conform 5](superpowers/plans/2026-11-25-v2-conform-5.md)
+§3):* each job is a well — its mark (◌ arcane while it waits or runs, ✓ green done, ◼ amber
+stopped, ✕ red failed), the label, a mono line (`you · done / total` while it runs; then what it
+did — a stop keeps what was done, *nothing is undone*), its own arcane bar and **Stop**; ended, the
+well is quieter, and the head says `none running` beside **dismiss**. An extraction's progress is
+in bytes, so its ended line says where its entries went (*in the workspace — the archive was only
+read*), not how many — its label counts them. **Extract selected** and **▶ Extract this file**
+start such a job and say nothing in a toast: long work is a row, not a toast.
 
 **The engine's config notices** sit across the top of the main pane on every screen: where an
 unreadable settings file was set aside (`config_recovered`, dismissed with ✕ →

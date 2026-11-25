@@ -1628,7 +1628,7 @@ export async function runApp({ ROOT, WEB }) {
   // an app of its own, because reaching `unity+pack+image` extracts a texture for real (a 20th
   // asset), and every other state measures the prototype's 19.
   if (wants("pack")) {
-    const PACK_STATES = ["unity+pack", "unity+pack+model", "unity+pack+sound", "unity+pack+nopreview", "unity+pack+image", "unity+pack+synced"];
+    const PACK_STATES = ["unity+pack", "unity+pack+model", "unity+pack+sound", "unity+pack+nopreview", "unity+pack+image", "unity+pack+synced", "jobs+done"];
     if (setupError) {
       for (const state of PACK_STATES) {
         for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
@@ -1720,6 +1720,24 @@ export async function runApp({ ROOT, WEB }) {
           await state("unity+pack+synced", "↻ Sync in the browser's head: a job, said in a toast", async () => {
             await browser.getByRole("button", { name: "Sync Stone Cliffs" }).click();
             await page.locator(q("toast")).waitFor({ timeout: 6000 });
+          });
+          // The jobs dock (designs 2 §13): what ran before is dismissed once it has ended, then the
+          // first two entries are ticked and ▶ Extract selected (2) pressed — a job, followed to its
+          // end in the dock. `jobs` (one of two in) and `jobs+stopped` are the gallery's: two small
+          // entries are extracted before a running row, or a Stop, could be held.
+          await state("jobs+done", "two entries ticked and ▶ Extract selected (2): a job, a row in the dock — no toast — that ends saying the archive was only read", async () => {
+            const dock = page.locator("[data-jobs]");
+            if (await dock.count()) {
+              await dock.locator("[data-jobs-dismiss]").click({ timeout: 10_000 }); // offered once nothing runs
+              await dock.waitFor({ state: "detached", timeout: 4000 });
+            }
+            for (const e of wire.entries.slice(0, 2)) await row(e).locator("input").check();
+            await browser.getByRole("button", { name: "▶ Extract selected (2)" }).click();
+            await dock.locator('[data-job][data-state="done"]').waitFor({ timeout: 10_000 });
+            const said = (await dock.locator("[data-job]").first().textContent()).replace(/\s+/g, " ").trim();
+            if (!/^✓ Extract 2 entries from Stone Cliffs in the workspace — the archive was only read$/.test(said)) throw new Error(`the row reads "${said}"`);
+            if (await page.locator("[data-toasts]").getByText(/^Extracting/).count()) throw new Error("the extraction was said in a toast too");
+            await page.mouse.move(0, 0);
           });
           return measured;
         },
@@ -3365,7 +3383,9 @@ export async function runApp({ ROOT, WEB }) {
     await browser.locator(`[data-entry="${pick.guid}"] input`).check();
     const extracts = (await api("GET", "/v1/jobs")).recent.length + (await api("GET", "/v1/jobs")).active.length;
     await browser.locator("[data-extract-selected]").click();
-    await page.locator("[data-toasts]").getByText(`Extracting 1 file from ${wire[0].name}`).first().waitFor({ timeout: 4000 });
+    // Long work is a row in the jobs dock, not a toast (designs 2 §13).
+    await page.locator("[data-jobs] [data-job]").getByText(`Extract 1 entry from ${wire[0].name}`).first().waitFor({ timeout: 4000 });
+    if (await page.locator("[data-toasts]").getByText(/^Extracting/).count()) throw new Error("Extract selected still says it in a toast");
     const after = await api("GET", "/v1/jobs");
     if (after.recent.length + after.active.length <= extracts) throw new Error("Extract selected started no job");
     // Browse in Library →: the Library on that pack.
@@ -3847,7 +3867,7 @@ export async function runApp({ ROOT, WEB }) {
     // Extract this file, on the picture: a job; the entry then reads extracted and is an asset.
     await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
     await browser.locator(`[data-entry-preview="${picture.guid}"]`).getByRole("button", { name: "▶ Extract this file" }).click();
-    await page.locator("[data-toasts]").getByText("Extracting 1 file from Stone Cliffs").first().waitFor({ timeout: 4000 });
+    await page.locator("[data-jobs] [data-job]").getByText("Extract 1 entry from Stone Cliffs").first().waitFor({ timeout: 4000 });
     await browser.locator(`[data-entry="${picture.guid}"]`).getByText("✓ extracted", { exact: true }).waitFor({ timeout: 8000 }); // the job, then the writer's materialisation
     const after = (await api("GET", `/v1/packages/${sealed.id}/entries`)).entries.find((e) => e.guid === picture.guid);
     if (!after.extracted || after.asset_id == null) throw new Error(`after the extraction package_entries says ${JSON.stringify(after)}`);

@@ -3,7 +3,11 @@
 
 import type { ExportResult, JobRow, Jobs } from "../../api/generated";
 
-/** AI work is arcane; ingest, I/O and import are gold (DESIGN-GUIDELINES §7). */
+/**
+ * AI work is arcane; ingest, I/O and import are gold (DESIGN-GUIDELINES §7). The tray's own bars
+ * do not use it: the head's meter is the gold aggregate and each row's bar is arcane — two
+ * measures, two colours (designs 2 §13).
+ */
 export const jobTone = (job: Pick<JobRow, "kind">): "arcane" | "gold" => (["identify", "appraise", "write_tags", "embed"].includes(job.kind) ? "arcane" : "gold");
 
 export const isActive = (job: Pick<JobRow, "state">): boolean => ["awaiting_approval", "queued", "running"].includes(job.state);
@@ -16,8 +20,12 @@ const ORIGIN: Record<string, string> = { user: "you", agent: "an agent", backgro
 /** Who asked, as the row's note. An origin this build does not know is shown as sent. */
 export const originLabel = (job: Pick<JobRow, "origin">): string => ORIGIN[job.origin] ?? job.origin;
 
+/** An extraction from a pack (`unpack`: the whole pack, or the entries ticked in its browser). */
+const isExtraction = (job: Pick<JobRow, "kind">) => job.kind === "unpack";
+
 /** One line saying where the job is, after its label. */
 export function stateLine(job: JobRow): string {
+  const changed = job.changed === null || job.changed === undefined ? null : job.changed;
   switch (job.state) {
     case "awaiting_approval":
       return "waiting for your approval";
@@ -26,14 +34,32 @@ export function stateLine(job: JobRow): string {
     case "running":
       return isMeasured(job) ? `${job.done} / ${job.total}` : "working…";
     case "done":
-      return job.changed === null || job.changed === undefined ? "done" : `done · ${job.changed} changed`;
+      // What it changed — for an extraction, that the archive was only read (UI-SPEC §18).
+      // (An extraction measures bytes, and `changed` counts the assets that came of it — how many
+      // entries is its label's to say.)
+      if (isExtraction(job)) return "in the workspace — the archive was only read";
+      return changed === null ? "done" : `done · ${changed} changed`;
     case "cancelled":
-      return "stopped";
+      // A stop keeps what was done: nothing is undone.
+      if (isExtraction(job)) return "stopped — what was extracted stays; nothing is undone";
+      if (!isMeasured(job)) return "stopped — nothing is undone";
+      return `stopped — ${Math.min(job.done, job.total)} of ${job.total} done; nothing is undone`;
     case "error":
       return job.error?.trim() || "failed";
     default:
       return job.state;
   }
+}
+
+/** A row's mono line: who asked and where it is while it runs (`you · 1 / 2`); then what it did. */
+export const rowLine = (job: JobRow): string => (isActive(job) ? `${originLabel(job)} · ${stateLine(job)}` : stateLine(job));
+
+/** A row's mark: ◌ while it waits or runs, ✓ done, ◼ stopped, ✕ failed. */
+export function jobMark(job: Pick<JobRow, "state">): { glyph: string; tone: "arcane" | "success" | "warning" | "danger" } {
+  if (job.state === "done") return { glyph: "✓", tone: "success" };
+  if (job.state === "cancelled") return { glyph: "◼", tone: "warning" };
+  if (job.state === "error") return { glyph: "✕", tone: "danger" };
+  return { glyph: "◌", tone: "arcane" };
 }
 
 /** The head's meter over every measured running job: [done, total]; null when none is measured. */
@@ -43,9 +69,9 @@ export function aggregate(active: readonly JobRow[]): { done: number; total: num
   return { done: measured.reduce((n, j) => n + Math.min(j.done, j.total), 0), total: measured.reduce((n, j) => n + j.total, 0) };
 }
 
-/** "2 running", "1 waiting", "all done" — the head's count. */
+/** "2 running", "1 waiting", "none running" — the head's count. */
 export function headline(active: readonly JobRow[]): string {
-  if (active.length === 0) return "all done";
+  if (active.length === 0) return "none running";
   const waiting = active.filter((j) => j.state !== "running").length;
   const running = active.length - waiting;
   return [running ? `${running} running` : "", waiting ? `${waiting} waiting` : ""].filter(Boolean).join(" · ");

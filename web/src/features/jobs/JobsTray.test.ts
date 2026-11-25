@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JobRow } from "../../api/generated";
-import { aggregate, exportLine, headline, isActive, jobTone, originLabel, stateLine, unseen } from "./jobs";
+import { aggregate, exportLine, headline, isActive, jobMark, jobTone, originLabel, rowLine, stateLine, unseen } from "./jobs";
 import JobsTray from "./JobsTray.svelte";
 
 let app: ReturnType<typeof mount> | null = null;
@@ -39,7 +39,11 @@ describe("what a job says (jobs.ts)", () => {
     expect(stateLine(job({ state: "awaiting_approval" }))).toBe("waiting for your approval");
     expect(stateLine(job({ state: "done", changed: 3 }))).toBe("done · 3 changed");
     expect(stateLine(job({ state: "done", changed: null }))).toBe("done");
-    expect(stateLine(job({ state: "cancelled" }))).toBe("stopped");
+    expect(stateLine(job({ state: "cancelled" }))).toBe("stopped — 1 of 3 done; nothing is undone");
+    expect(stateLine(job({ state: "cancelled", total: 0, done: 0 }))).toBe("stopped — nothing is undone");
+    // An extraction measures bytes: its line says where the entries went, not how many (its label does).
+    expect(stateLine(job({ kind: "unpack", state: "done", done: 8940, total: 8940, changed: 1 }))).toBe("in the workspace — the archive was only read");
+    expect(stateLine(job({ kind: "unpack", state: "cancelled", done: 4000, total: 8940 }))).toBe("stopped — what was extracted stays; nothing is undone");
     expect(stateLine(job({ state: "error", error: "The pack could not be read." }))).toBe("The pack could not be read.");
     expect(stateLine(job({ state: "error", error: null }))).toBe("failed");
   });
@@ -54,7 +58,10 @@ describe("what a job says (jobs.ts)", () => {
     expect(aggregate([job({}), job({ job_id: "j2", done: 4, total: 10 }), job({ job_id: "j3", total: 0 }), job({ job_id: "j4", state: "queued", total: 9 })])).toEqual({ done: 5, total: 13 });
     expect(aggregate([job({ total: 0 })])).toBeNull();
     expect(headline([job({}), job({ state: "queued" })])).toBe("1 running · 1 waiting");
-    expect(headline([])).toBe("all done");
+    expect(headline([])).toBe("none running");
+    expect(rowLine(job({}))).toBe("you · 1 / 3");
+    expect(rowLine(job({ state: "done", changed: 3 }))).toBe("done · 3 changed");
+    expect([jobMark(job({})), jobMark(job({ state: "queued" })), jobMark(job({ state: "done" })), jobMark(job({ state: "cancelled" })), jobMark(job({ state: "error" }))].map((m) => m.glyph + " " + m.tone)).toEqual(["◌ arcane", "◌ arcane", "✓ success", "◼ warning", "✕ danger"]);
   });
 
   it("a finished job is news only if it ended after the tray was last dismissed, to the millisecond", () => {
@@ -108,8 +115,8 @@ describe("JobsTray", () => {
   it("finished jobs say what they changed or why they failed, and dismiss is offered once nothing is running", () => {
     const { ondismiss } = render({ finished: [job({ state: "done", changed: 3, finished_at: 10 }), job({ job_id: "j2", state: "error", error: "No embedding model is loaded.", finished_at: 9 })] });
     expect(rows().map((r) => [r.dataset.state, r.textContent?.replace(/\s+/g, " ").trim()])).toEqual([
-      ["done", "Identify 3 assets done · 3 changed"],
-      ["error", "Identify 3 assets No embedding model is loaded."],
+      ["done", "✓ Identify 3 assets done · 3 changed"],
+      ["error", "✕ Identify 3 assets No embedding model is loaded."],
     ]);
     document.querySelector<HTMLButtonElement>("[data-jobs-dismiss]")!.click();
     expect(ondismiss).toHaveBeenCalledTimes(1);
