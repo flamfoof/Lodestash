@@ -16,7 +16,7 @@
     | "favorite"
     | "success"
     | "success-line";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini" | "strip" | "strip-sm" | "strip-wide" | "strip-cta" | "pager" | "block-lg" | "state" | "field";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini" | "strip" | "strip-sm" | "strip-wide" | "strip-cta" | "pager" | "block-lg" | "state" | "field" | "crumb";
 </script>
 
 <script lang="ts">
@@ -348,6 +348,18 @@
   .pager {
     padding: var(--space-4) var(--space-11);
     font-size: var(--fs-11);
+  }
+
+  /* At the head of a breadcrumb ("▤ Folders", the narrow Folders view's fold): 3/10 px, 12 px. */
+  .crumb {
+    gap: var(--space-6);
+    padding: var(--space-3) var(--space-10);
+    font-size: var(--fs-12);
+  }
+
+  /* Open, it is lit, not filtering: the faint fill. */
+  .crumb.active {
+    background: var(--ls-gold-a8);
   }
 
   .block-lg {

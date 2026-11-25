@@ -88,6 +88,9 @@ const PAGES = [
   // The Folders view (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §1).
   screen("folders", "#library-folders", "library+folders"),
   screen("folders-pack", "#library-folders-pack", "library+folders+pack"),
+  // …and its narrow fold (drawn 2026-11-25; plan 2026-11-25-v2-conform-5 §1).
+  screen("folders-narrow", "#library-folders-narrow", "library+folders+narrow"),
+  screen("folders-narrow-open", "#library-folders-narrow-open", "library+folders+narrow+open"),
   screen("quicklook", "#quicklook", "quicklook"),
   screen("quicklook-sound", "#quicklook-sound", "quicklook+sound"),
   screen("quicklook-image", "#quicklook-image", "quicklook+image"),
@@ -200,8 +203,6 @@ const DEFERRED = {
   // were drawn; each waits for the conformance slice that gives it a specimen.
   ...Object.fromEntries(
     [
-      ["library+folders+narrow", "§10 (the Folders narrow fold)"],
-      ["library+folders+narrow+open", "§10"],
       ["collections+refused", "§11 (a refused collection name)"],
       ["jobs", "§13 (the jobs dock)"],
       ["jobs+done", "§13"],

@@ -106,6 +106,8 @@ const WHY = {
     "a first run on the gate's profile has no source to list: unity_cache_candidates finds no cache (the owner's Unity folders are never read under an override) and no folder is chosen yet, so the panel says \"No folder yet — …\" where the prototype's first run lists a cache and a folder — two 57 px rows shorter, and being centred, it starts lower",
   oneSource:
     "the typed folder is the only source (no Unity cache is found under an override), where the prototype lists the cache above it: the panel is one 57 px row and its 8 px gap shorter, and being centred, starts lower",
+  deeper:
+    "the fixture's RPG SFX keeps its sounds a folder down (RPG SFX/RPG SFX — the pack lists a tile, not cards), so the two are picked there: the toolbar's count names that place and wraps to a third line, so everything under the toolbar starts 17.5 px lower",
   sealed: "Stone Cliffs is the fixture's sealed pack — its archive is on disk and nothing of it is extracted or catalogued — so it has no asset to take a kind from and no entry reads ✓ extracted; the City Pack is 1,240 models with two entries extracted",
   packFolders: "Stone Cliffs' archive is Assets/Stone Cliffs — one folder under Assets, a level less deep than the City Pack's Assets/PolygonCity/Models — so the rail's measured folder is the third row, at the second level's indent",
   packFirst: "package_entries lists by pathname and Stone Cliffs' first entry is one Lodestash does not catalogue: no type diamond (the 8 px slot is empty), and neither a length nor dimensions in the third column; the City Pack's first is a sound",
@@ -146,6 +148,18 @@ const REAL_DATA = {
   },
   "library+folders+pack": {
     "library.grid": { absent: true, why: "the fixture's packs keep their files in folders of their own (RPG SFX/Audio/…), so the pack lists a tile and no asset of its own; the prototype's folders stop at the pack, whose assets are its cards" },
+  },
+  // The narrow fold, a folder down in the fixture's RPG SFX (its sounds are in RPG SFX/RPG SFX).
+  "library+folders+narrow": {
+    "folders.crumbs": { ignore: ["y"], why: WHY.deeper },
+    "folders.toggle": { ignore: ["y"], why: WHY.deeper },
+  },
+  "library+folders+narrow+open": {
+    "folders.toggle": { ignore: ["y"], why: WHY.deeper },
+    "folders.overlay": { ignore: ["h", "y"], why: WHY.deeper },
+    "folders.overlay.heading": { ignore: ["y"], why: WHY.deeper },
+    "folders.overlay.row.on": { ignore: ["y", "padding"], why: `${WHY.deeper}; the folder shown is a level deeper, so it is indented 12 px more and drawn a row lower` },
+    "folders.overlay.row": { ignore: ["y"], why: `${WHY.deeper}; and a row lower, under the deeper folder` },
   },
   "tags+set": {
     "tags.dialog": { ignore: ["h", "y"], why: "the engine's vocabulary offers eight suggestions (two lines of chips) where the prototype's fixed four fill one: the dialog is a line taller, and being centred, starts higher" },
@@ -270,7 +284,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4", "library+folders", "library+folders+pack", "tags", "tags+set", "tags+refused", "collect", "collect+refused", "similar", "similar+nomodel", "library+nomatch", "library+ai+nomodel"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4", "library+folders", "library+folders+pack", "library+folders+narrow", "library+folders+narrow+open", "tags", "tags+set", "tags+refused", "collect", "collect+refused", "similar", "similar+nomodel", "library+nomatch", "library+ai+nomodel"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -908,6 +922,19 @@ export async function runApp({ ROOT, WEB }) {
         await page.mouse.move(0, 0);
       },
     },
+    // ---- the narrow fold (designs 2 §10; plan 2026-11-25-v2-conform-5 §1): in RPG SFX, its first two
+    // cards picked — Compare's 460 px leave the view under 900 px, so the tree folds behind
+    // ▤ Folders; then the toggle pressed, the keyboard on the folder shown ----
+    { state: "library+folders+narrow", reach: () => narrowFolders() },
+    {
+      state: "library+folders+narrow+open",
+      reach: async () => {
+        await narrowFolders();
+        await page.locator("[data-folder-tree-toggle]").click();
+        await page.locator('[data-folder-tree-pane][data-open="true"] [role="treeitem"][aria-selected="true"]:focus').waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
     // ---- Edit tags… and Add to collection… (§2–§3), from the entry points the prototype draws:
     // the inspector's TRAITS and COLLECTIONS headings, and the bulk bar ----
     {
@@ -1044,6 +1071,21 @@ export async function runApp({ ROOT, WEB }) {
     await page.getByRole("button", { name: "Folders view" }).click();
     await page.locator("[data-folder-tree] [role='treeitem']").nth(1).waitFor({ timeout: 4000 });
     await settled();
+  }
+  /** The Folders view in RPG SFX with its first two cards picked: Compare narrows the view, the tree folds. */
+  async function narrowFolders() {
+    await openFolders();
+    await treeItem("Asset Store").click();
+    await page.locator(q("folders.tile")).waitFor({ timeout: 4000 });
+    await treeItem("RPG SFX").click();
+    await until("the breadcrumb ends at RPG SFX", () => document.querySelector("[data-folder-crumbs] [aria-current]")?.textContent?.trim() === "RPG SFX");
+    // The fixture's pack keeps its sounds a folder down (REAL_DATA "library+folders+pack").
+    await page.locator("[data-folder-tile]").first().click();
+    await page.locator('[role="gridcell"]').nth(1).waitFor({ timeout: 4000 });
+    for (const cell of (await page.locator('[role="gridcell"]').all()).slice(0, 2)) await pick(cell);
+    await page.locator(q("compare")).waitFor({ timeout: 4000 });
+    await page.locator("[data-folder-tree-toggle]").waitFor({ timeout: 4000 });
+    await page.mouse.move(0, 0);
   }
   /** A row of the Folders tree, by the folder's name. */
   const treeItem = (name) => page.locator("[data-folder-tree] [role='treeitem']").filter({ has: page.locator(".label", { hasText: new RegExp(`^${name}$`) }) });

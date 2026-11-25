@@ -48,6 +48,10 @@ const LIBRARY: Record<string, LibraryProps> = {
   // as tiles), then its RPG SFX pack (the pack's assets as cards)
   "#library-folders": { layout: "folders", folder: { libraryId: 3, path: "" } },
   "#library-folders-pack": { layout: "folders", folder: { libraryId: 3, path: "RPG SFX" } },
+  // `library+folders+narrow`, `+open`: in RPG SFX with its first two picked — Compare's 460 px leave
+  // the view under 900 px, so the tree folds behind ▤ Folders; and the toggle pressed
+  "#library-folders-narrow": { layout: "folders", folder: { libraryId: 3, path: "RPG SFX" }, picks: [8, 9] },
+  "#library-folders-narrow-open": { layout: "folders", folder: { libraryId: 3, path: "RPG SFX" }, picks: [8, 9], open: "folders" },
   // `similar`, `similar+unencoded`: Find similar on Beaver_LowPoly (nine neighbours, nearest first)
   // and on SM_Asset_0117, which is Unidentified and so not encoded
   "#similar": { similar: 1 },

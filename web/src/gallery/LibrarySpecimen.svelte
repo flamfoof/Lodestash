@@ -108,7 +108,7 @@
     /** Assets in the staging tray when the page loads. */
     staged?: readonly number[];
     /** An overlay to open once the page is up, the way a person would. */
-    open?: "filters" | null;
+    open?: "filters" | "folders" | null;
   } = $props();
 
   const selection = new Selection();
@@ -177,6 +177,7 @@
   onMount(() => {
     // Opened by pressing the real button, so the popover is anchored and focused as in use.
     if (open === "filters") document.querySelector<HTMLElement>('[data-anchor="library.filters"]')?.click();
+    if (open === "folders") document.querySelector<HTMLElement>("[data-folder-tree-toggle]")?.click();
   });
 
   // The inspector describes the lead — looked up in the data every time, never kept.

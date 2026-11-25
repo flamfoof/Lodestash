@@ -30,8 +30,11 @@
     /** The key of the folder the view is in (`placeKey`). */
     current: string;
     label?: string;
-    /** Mark the contract's anchors (`folders.node`, `folders.node.on`, `folders.node.count`). */
-    anchored?: boolean;
+    /**
+     * Mark the contract's anchors (`folders.node`, `folders.node.on`, `folders.node.count`); `"overlay"`
+     * the folded tree's, opened over the folder (`folders.overlay.row.on`, `folders.overlay.row`).
+     */
+    anchored?: boolean | "overlay";
     onchoose?: (place: FolderPlace) => void;
     /** Open (`true`) or close a folder, by key. */
     ontoggle?: (key: string, open: boolean) => void;
@@ -42,6 +45,25 @@
   // The measured rows: the first library that is not the folder shown (the prototype's Synty), and its count.
   const nodeAt = $derived(rows.find((r) => r.kind === "folder" && r.place.libraryId !== null && r.place.path === "" && r.key !== current)?.key ?? null);
   const countAt = $derived(nodeAt);
+  // Opened over the folder: the folder shown, and the first library after it (the prototype's Humble).
+  const overlayAt = $derived.by(() => {
+    const from = rows.findIndex((r) => r.key === current);
+    return rows.slice(from + 1).find((r) => r.kind === "folder" && r.place.libraryId !== null && r.place.path === "")?.key ?? null;
+  });
+  const anchorOf = (key: string) =>
+    anchored === "overlay"
+      ? key === current
+        ? "folders.overlay.row.on"
+        : key === overlayAt
+          ? "folders.overlay.row"
+          : undefined
+      : anchored
+        ? key === current
+          ? "folders.node.on"
+          : key === nodeAt
+            ? "folders.node"
+            : undefined
+        : undefined;
 
   let tree = $state<HTMLElement>();
   /** The item focus was last on. */
@@ -97,8 +119,8 @@
       <TreeRow
         treeitem
         variant="folders"
-        countAnchor={anchored && row.key === countAt ? "folders.node.count" : undefined}
-        data-anchor={anchored ? (row.key === current ? "folders.node.on" : row.key === nodeAt ? "folders.node" : undefined) : undefined}
+        countAnchor={anchored === true && row.key === countAt ? "folders.node.count" : undefined}
+        data-anchor={anchorOf(row.key)}
         label={row.name}
         level={row.level - 1}
         expanded={row.expandable ? row.expanded : undefined}

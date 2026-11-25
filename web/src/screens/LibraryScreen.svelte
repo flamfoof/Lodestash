@@ -320,9 +320,9 @@
   async function toggleTree() {
     treeOpen = !treeOpen;
     if (!treeOpen) return;
-    // Opened, the keyboard goes where the tree's one tab stop is.
+    // Opened, the keyboard goes to the folder shown (else the tree's one tab stop).
     await tick();
-    treePane?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus();
+    (treePane?.querySelector<HTMLElement>('[role="treeitem"][aria-selected="true"]') ?? treePane?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]'))?.focus();
   }
 
   // Opened, it folds as a popover closes: Escape inside it (that Escape clears no selection), or a
@@ -424,10 +424,10 @@
     {@const showResult = atTop ? folders.tiles.length === 0 && !folders.loading : folders.tiles.length === 0 || assets.length > 0 || loading || !!failure}
     <div class="folders" data-folders-view>
       <!-- In a narrow view the tree folds behind the toggle and opens over the folder (DESIGN-GUIDELINES §4 ladder). -->
-      <nav class="tree-pane" class:open={treeOpen} id={treeId} aria-label="Library folders" bind:this={treePane} data-folder-tree-pane data-open={treeOpen} data-anchor="folders.tree">
-        <RailHeading text="FOLDERS" inset="tree" data-anchor="folders.tree.heading" />
+      <nav class="tree-pane" class:open={treeOpen} id={treeId} aria-label="Library folders" bind:this={treePane} data-folder-tree-pane data-open={treeOpen} data-anchor={treeOpen ? "folders.overlay" : "folders.tree"}>
+        <RailHeading text="FOLDERS" inset="tree" data-anchor={treeOpen ? "folders.overlay.heading" : "folders.tree.heading"} />
         <FolderTree
-          anchored
+          anchored={treeOpen ? "overlay" : true}
           rows={folders.rows}
           current={placeKey(here)}
           onchoose={(place) => {
@@ -440,9 +440,9 @@
       </nav>
       <div class="pane">
         <div class="body" aria-busy={pager?.busy ?? loading}>
-          <div class="where">
+          <div class="where" data-anchor="folders.crumbs">
             <span class="tree-toggle" bind:this={treeToggle}>
-              <Button size="bar" icon={treeOpen ? "folder-open" : "folder"} aria-expanded={treeOpen} aria-controls={treeId} title="Show the folder tree" onclick={toggleTree} data-folder-tree-toggle>Folders</Button>
+              <Button size="crumb" active={treeOpen} icon={treeOpen ? "folder-open" : "folder"} iconBox="10" aria-expanded={treeOpen} aria-controls={treeId} title="Show the folder tree" onclick={toggleTree} data-folder-tree-toggle data-anchor="folders.toggle">Folders</Button>
             </span>
             <div class="crumbs">
               <Breadcrumb
@@ -613,7 +613,7 @@
   .where {
     display: flex;
     align-items: center;
-    gap: var(--space-8);
+    gap: var(--space-6);
     margin-bottom: var(--space-12);
   }
 
@@ -641,7 +641,18 @@
       left: 0;
       z-index: var(--z-popover);
       background: var(--ls-surface-raised);
+      border-right-color: var(--ls-border-strong);
       box-shadow: var(--shadow-8-24-a45);
+    }
+
+    /* On the raised fill the folder shown takes the overlay's; the keyboard is on it as it opens
+       (the inset ring: the pane scrolls, and clips what is outside a row). */
+    .tree-pane.open :global(.tree-row.current) {
+      background: var(--ls-overlay);
+    }
+
+    .tree-pane.open :global([role="treeitem"]:focus) {
+      box-shadow: var(--ring-inset-focus) !important;
     }
   }
 
