@@ -759,10 +759,12 @@
         if (intent) void carryOut(intent);
         else {
           // An Unidentified asset: Find similar says it is not encoded, with Identify now (UI-SPEC §2 item 8).
+          // Kept before the selection is cleared: `inspected` is the lead, and goes with it.
+          const source = inspected;
           selection.clear();
           showQuickLook(null);
           route = "library";
-          similarTo = inspected;
+          similarTo = source;
         }
       }}
       retrying={identify.retrying}

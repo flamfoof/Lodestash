@@ -138,6 +138,10 @@ const REAL_DATA = {
     "tags.dialog": { ignore: ["h", "y"], why: "the engine's vocabulary offers eight suggestions (two lines of chips) where the prototype's fixed four fill one: the dialog is a line taller, and being centred, starts higher" },
     "tags.title": { ignore: ["y"], why: "the same: the taller dialog starts higher" },
   },
+  "similar+unencoded": {
+    "similar.empty.title": { absent: true, why: "the gate's profile has no model installed, so an asset with no embedding is said as *Find similar needs a model* with Open Settings (UI-SPEC §2 item 8, ADR-0029) — the not-encoded state needs a model that could encode it; the head, measured here, is the same" },
+    "similar.empty.action": { absent: true, why: "the gate's profile has no model installed, so an asset with no embedding is said as *Find similar needs a model* with Open Settings (UI-SPEC §2 item 8, ADR-0029) — the not-encoded state needs a model that could encode it; the head, measured here, is the same" },
+  },
   "quicklook+unreachable": {
     "quicklook.unreachable.panel": { ignore: ["h", "y"], why: "the declared path is the fixture's own — a temp directory's, a line longer than the prototype's sample path — so the panel is taller and, centred on the stage, starts higher" },
   },
