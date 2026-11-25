@@ -408,6 +408,9 @@
   --state-dot: 9px; /* a source's state dot (Settings) */
   --settings-max-w: 800px; /* the Settings column, with its 20 px gutters: 760 px of cards */
   --empty-line-max: 640px; /* an empty state's line wraps here, centred (the Library's block, as drawn 2026-11-25) */
+  --sizetrack-h: 48px; /* FILE-SIZE LABELS' track: the tier letters, the bar, the handles and their values (as drawn) */
+  --sizetrack-value-top: 35px; /* a threshold's value under its handle */
+  --sizetrack-cap-w: 56px; /* the track's cap field: 44 px of figures inside its padding and edge */
   --option-tile-min: 150px; /* an option tile's minimum width in its row (ON-SCREEN QUALITY, as the prototype's `min-width:150px`) */
   --empty-mark: 38px; /* the tilted frame of a screen-sized empty state, inside its 2 px edge */
   /* A list row's rings are drawn inside it: the list frame clips what is outside a row, so the

@@ -929,10 +929,7 @@
       onquicklook={showQuickLook}
       onseek={seek}
       onbrowse={() => navigate("library")}
-      onpack={(p: PackageRef) => {
-        pack = p;
-        navigate("library");
-      }}
+      onpack={showPackStats}
       onsearchtag={(tag) => {
         findByName(tag);
         navigate("library");
@@ -973,10 +970,7 @@
       onretryfailed={() => void identify.retry(null)}
       retrying={identify.retrying}
       onbrowse={() => navigate("library")}
-      onpack={(p: PackageRef) => {
-        pack = p;
-        navigate("library");
-      }}
+      onpack={showPackStats}
     />
   {:else if finding && similarTo}
     {@const source = similarTo}
@@ -1007,10 +1001,7 @@
         const intent = intentFor("identify", { targets: [source], project });
         if (intent) void carryOut(intent);
       }}
-      onpack={(p: PackageRef) => {
-        similarTo = null;
-        pack = p;
-      }}
+      onpack={showPackStats}
       onsearchtag={findByName}
     />
   {:else}
@@ -1059,7 +1050,7 @@
       onclearfilters={clearFilters}
       onidentify={() => navigate("identify")}
       ondismissnudge={() => (nudgeDismissed = true)}
-      onpack={(p: PackageRef) => (pack = p)}
+      onpack={showPackStats}
       onsearchtag={findByName}
       compareOffer={route === "library" && picked.length >= 3 && picked.length <= 4 && !compareAsked ? picked.length : null}
       oncompare={() => (compareAsked = true)}

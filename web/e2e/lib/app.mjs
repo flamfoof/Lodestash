@@ -2829,10 +2829,10 @@ export async function runApp({ ROOT, WEB }) {
     try {
       await goTo("Identify");
       const head = page.locator(q("screen.head"));
-      const row = head.getByRole("status");
+      const row = head.locator(q("identify.run"));
       await row.filter({ hasText: "Paused" }).waitFor({ timeout: 4000 });
       const said = (await row.textContent()).replace(/\s+/g, " ").trim();
-      if (!said.startsWith("Paused — nothing is lost")) throw new Error(`the head says "${said}"`);
+      if (!said.startsWith("Paused — what is appraised stays appraised")) throw new Error(`the head says "${said}"`);
       const stop = head.getByRole("button", { name: "Stop", exact: true });
       if (await stop.isDisabled()) {
         const why = await stop.getAttribute("title");
@@ -2840,7 +2840,7 @@ export async function runApp({ ROOT, WEB }) {
       }
       await head.getByRole("button", { name: "▶ Resume", exact: true }).focus();
       await page.keyboard.press("Enter");
-      await page.locator("[data-identify-pass]").waitFor({ state: "detached", timeout: 4000 });
+      await page.locator(q("identify.run")).waitFor({ state: "detached", timeout: 4000 }); // the run's row goes; the last pass's bar may stay
       const progress = await api("GET", "/v1/identify/progress");
       if (progress.paused) throw new Error("▶ Resume did not lift the pause");
       return `"${said.slice(0, 45)}…" · Stop explained · Resume (Enter) → identify_progress paused: false`;
@@ -2918,6 +2918,27 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator(q("stats.insights")).getByRole("button", { name: "Identify →" }).click();
     await page.locator('[data-screen="identify"]').waitFor({ timeout: 4000 });
     return `${want[0]} assets · ${want[2]} tris · ${want[4]} identified · ${packs.length} packs · pack → Library, ${heavy[0]} → inspector, insight → Identify`;
+  });
+
+  await behaviour("library: a card's pack name, and a list row's, open that pack's Pack stats (UI-SPEC §15) — Packages with the modal up", async () => {
+    const opened = [];
+    for (const layout of ["Grid view", "List view"]) {
+      await page.getByRole("button", { name: layout }).click();
+      const link = page.locator('[data-screen="library"] button[title="Open pack stats"]').first();
+      await link.waitFor({ timeout: 4000 });
+      const name = (await link.textContent()).trim();
+      await link.click();
+      const modal = page.getByRole("dialog");
+      await modal.waitFor({ timeout: 4000 });
+      await page.locator('[data-screen="packages"]').waitFor({ timeout: 4000 });
+      if (!(await modal.textContent()).includes(name)) throw new Error(`the modal ${layout} opened is not ${name}'s`);
+      await page.keyboard.press("Escape");
+      await modal.waitFor({ state: "detached", timeout: 4000 });
+      opened.push(name);
+      await goTo("Library");
+    }
+    await page.getByRole("button", { name: "Grid view" }).click();
+    return `card → ${opened[0]}, list row → ${opened[1]}: Pack stats on Packages`;
   });
 
   await behaviour("stats: ◉ Tag Graph — by keyboard — counts tag_graph's tags, links and assets in the head, names every tag and asset it draws, says the Unidentified left out, and a tag walked to and pressed opens the Library on that tag", async () => {

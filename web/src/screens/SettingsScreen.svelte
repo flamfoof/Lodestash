@@ -3,7 +3,8 @@
   import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
-  import { ago, endpointLocality, kbToMb, mbToKb, SIZE_DEFAULTS, vocabularyPolicy } from "../features/settings/settings";
+  import { ago, endpointLocality, SIZE_DEFAULTS, vocabularyPolicy } from "../features/settings/settings";
+  import SizeTrack from "../features/settings/SizeTrack.svelte";
   import { focusGuard } from "../features/settings/focusGuard";
   import McpCard from "../features/settings/McpCard.svelte";
   import SourcesCard from "../features/settings/SourcesCard.svelte";
@@ -155,14 +156,12 @@
     });
   });
   let endpoint = $state({ url: "", model: "", key: "", cap: "" });
-  let sizes = $state({ m: "", l: "", xl: "", cap: "" });
   let seeded = $state(false);
 
   // The fields start from what is stored, once it is known; after that they are the person's.
   $effect(() => {
     if (!settings || seeded) return;
     endpoint = { url: settings.api_base_url ?? "", model: settings.api_model ?? "", key: "", cap: String(settings.api_max_per_run ?? 0) };
-    sizes = { m: kbToMb(settings.m_kb), l: kbToMb(settings.l_kb), xl: kbToMb(settings.xl_kb), cap: kbToMb(settings.cap_kb) };
     seeded = true;
   });
 
@@ -183,13 +182,6 @@
     const cap = Number(endpoint.cap);
     onsettings?.({ api_base_url: endpoint.url.trim(), api_model: endpoint.model.trim() || null, api_max_per_run: Number.isFinite(cap) && cap >= 0 ? Math.round(cap) : undefined, ...(endpoint.key.trim() ? { api_key: endpoint.key.trim() } : {}) });
     endpoint = { ...endpoint, key: "" };
-  }
-
-  function saveSizes(event: Event) {
-    event.preventDefault();
-    const patch = { m_kb: mbToKb(sizes.m), l_kb: mbToKb(sizes.l), xl_kb: mbToKb(sizes.xl), cap_kb: mbToKb(sizes.cap) };
-    if (Object.values(patch).some((v) => v === null)) return;
-    onsettings?.(patch as Pick<Settings, "m_kb" | "l_kb" | "xl_kb" | "cap_kb">);
   }
 
   /** ON-SCREEN QUALITY's three tiles (UI-SPEC §11.3): each says what it costs. */
@@ -284,15 +276,13 @@
           <OptionTiles label="On-screen quality" options={QUALITY} value={settings.preview_quality as PreviewQuality} disabled={isBusy("settings")} onchange={(v) => onsettings?.({ preview_quality: v })} data-settings="quality" />
         </SectionCard>
 
-        <SectionCard heading="FILE-SIZE LABELS" description="The thresholds behind the S / M / L / XL badge on every thumbnail, in MB. Larger tiers keep a 128 KB gap, so what is stored can differ a little from what is typed." data-settings="sizes">
+        <SectionCard heading="FILE-SIZE LABELS" description="Set the byte thresholds behind the S / M / L / XL badge shown on every thumbnail. Drag a handle to redraw the boundaries — larger tiers always keep a 128 KB gap, so ranges never overlap." data-settings="sizes">
           {#snippet actions()}<Button size="sm" onclick={() => onsettings?.(SIZE_DEFAULTS)}>Reset defaults</Button>{/snippet}
-          <form class="line" onsubmit={saveSizes}>
-            <Input label="S → M, MB" size="dense" inputmode="decimal" bind:value={sizes.m} />
-            <Input label="M → L, MB" size="dense" inputmode="decimal" bind:value={sizes.l} />
-            <Input label="L → XL, MB" size="dense" inputmode="decimal" bind:value={sizes.xl} />
-            <Input label="Cap, MB" size="dense" inputmode="decimal" bind:value={sizes.cap} />
-            <Button size="sm" type="submit">Save</Button>
-          </form>
+          <SizeTrack
+            tiers={{ m: settings.m_kb, l: settings.l_kb, xl: settings.xl_kb, cap: settings.cap_kb }}
+            disabled={isBusy("settings")}
+            onchange={(t) => onsettings?.({ m_kb: t.m, l_kb: t.l, xl_kb: t.xl, cap_kb: t.cap })}
+          />
         </SectionCard>
 
         <McpCard

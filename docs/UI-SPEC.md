@@ -1300,6 +1300,12 @@ The S/M/L/XL thresholds (already implemented — `SizeTiers`): draggable 3-handl
 segments, numeric S→M / M→L / L→XL fields, editable cap, **Reset defaults**
 (1 / 4 / 8 MB, cap 10 MB). Invariants: 128 KB step, ≥128 KB gap, cap ≥ XL + 128 KB. Legend chips
 show live ranges. Feeds the card badge, the ⚑ FILE SIZE filter, and Stats tier badges.
+*Built to the drawing 2026-11-25 ([conform 5](superpowers/plans/2026-11-25-v2-conform-5.md) §6):*
+each handle is a slider (← → by 128 KB, PageUp / PageDown by 1 MB, Home / End) as well as a drag;
+a drag, a key, a field or the cap commits the thresholds already within the invariant (on the
+128 KB step; a boundary moved up pushes those above it, one moved down stops 128 KB over the one
+under it); XL's legend chip has no upper end (`8 MB+`), as ⚑'s chip — the cap only ends the
+drawing.
 
 ### 11.5 MODEL CONTEXT PROTOCOL
 Status pill (`● listening · 127.0.0.1:<port>` verdant / `○ offline`). Body: **Enable MCP server**

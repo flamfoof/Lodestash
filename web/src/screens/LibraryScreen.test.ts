@@ -402,7 +402,7 @@ describe("LibraryScreen — the ⚑ filters and the active-filter bar", () => {
     const { onfilterschange } = render();
     openFilters();
     const failed = () => [...popover()!.querySelectorAll<HTMLButtonElement>('[aria-label="Appraisal"] button')][0];
-    expect([failed().textContent?.trim(), failed().getAttribute("aria-pressed")]).toEqual(["!stage failed", "false"]);
+    expect([failed().textContent?.trim(), failed().getAttribute("aria-pressed")]).toEqual(["! stage failed", "false"]);
     failed().click();
     expect(onfilterschange).toHaveBeenLastCalledWith({ traits: [], tris: [], sizes: [], failed: true });
     unmount(app!);
