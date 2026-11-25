@@ -19,7 +19,8 @@
    * the library by that tag — otherwise a plain `<span>`.
    * `confidence` (0–1) draws the bar machine tags carry. `color` is a trait's own colour (data,
    * not a design value): the chip tints itself from it the way the prototype does.
-   * `size`: `sm` is the card chip (1/8 px), `md` the filter-popover chip (2/9 px).
+   * `size`: `sm` is the card chip (1/8 px), `md` the filter-popover chip (2/9 px), `lg` a dialog's
+   * membership chip (Add to collection…: 3/11 px, 12 px type; gold on a faint gold fill when in).
    */
   let {
     label,
@@ -35,7 +36,7 @@
     tone?: ChipTone;
     confidence?: number;
     color?: string;
-    size?: "sm" | "md";
+    size?: "sm" | "md" | "lg";
     /** A filter chip that is on (`aria-pressed`). */
     selected?: boolean;
     onclick?: (event: MouseEvent) => void;
@@ -76,6 +77,12 @@
 
   .md {
     padding: var(--space-2) var(--space-9);
+  }
+
+  .lg {
+    padding: var(--space-3) var(--space-11);
+    font-size: var(--fs-12);
+    white-space: pre;
   }
 
   .trait {
@@ -127,6 +134,12 @@
   .toggle.selected {
     color: var(--ls-gold-bright);
     border-color: var(--ls-gold-a50);
+  }
+
+  .toggle.lg.selected {
+    color: var(--ls-gold);
+    background: var(--ls-gold-a10);
+    border-color: var(--ls-gold);
   }
 
   button.chip:hover {

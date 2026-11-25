@@ -49,7 +49,7 @@ function render(here: FolderPlace, assets: AssetSummary[]) {
 }
 
 const tiles = () => [...document.querySelectorAll<HTMLElement>("[data-folder-tile]")].map((el) => el.dataset.folderTile);
-const crumbs = () => [...document.querySelectorAll("[data-folder-crumbs] > *")].map((el) => el.textContent?.trim()).filter((t) => t !== "/");
+const crumbs = () => [...document.querySelectorAll("[data-folder-crumbs] > button, [data-folder-crumbs] > [aria-current]")].map((el) => el.textContent?.trim());
 
 describe("LibraryScreen — the Folders view", () => {
   it("draws the tree, the breadcrumb, the folder's folders as tiles and its own assets as cards", () => {

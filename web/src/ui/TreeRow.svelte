@@ -14,6 +14,11 @@
    * `treeitem` it is one item of an ARIA tree (the owner is the `role="tree"` and handles every
    * key — the APG tree pattern, `FolderTree.svelte`): a focusable `div` with that role, whose
    * `aria-level`, `aria-setsize`, `aria-posinset`, `aria-selected` and `tabindex` the owner gives.
+   *
+   * `variant="folders"` is the Library's Folders tree as the prototype draws it (contract states
+   * `library+folders`, `library+folders+pack`): a rounded row inside the tree's own padding, 12 px
+   * a level, a 10 px caret, the count in the small mono; the folder shown on the raised fill with
+   * the gold left edge.
    */
   let {
     label,
@@ -23,6 +28,8 @@
     count,
     current = false,
     treeitem = false,
+    variant = "rail",
+    countAnchor,
     ontoggle,
     trailing,
     ...rest
@@ -35,6 +42,9 @@
     current?: boolean;
     /** One item of an ARIA tree whose owner handles the keys. */
     treeitem?: boolean;
+    variant?: "rail" | "folders";
+    /** The contract anchor the count answers for (`data-anchor`), on a measured row. */
+    countAnchor?: string;
     ontoggle?: () => void;
     trailing?: Snippet;
   } = $props();
@@ -60,18 +70,18 @@
       ontoggle?.();
     }}
   >
-    {#if expanded !== undefined}<Icon name={expanded ? "action-expand-open" : "action-expand-closed"} size="12" />{/if}
+    {#if expanded !== undefined}<Icon name={expanded ? "action-expand-open" : "action-expand-closed"} size={variant === "folders" ? "10" : "12"} />{/if}
   </span>
   {#if icon}<Icon name={icon} size="16" />{/if}
   <span class="label">{label}</span>
-  {#if count !== undefined}<span class="count">{count}</span>{/if}
+  {#if count !== undefined}<span class="count" data-anchor={countAnchor}>{count}</span>{/if}
   {@render trailing?.()}
 {/snippet}
 
 {#if treeitem}
   <!-- The tree that owns the item handles its keys (APG tree pattern); a click chooses it. -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="tree-row" class:current style:--level={level} role="treeitem" aria-expanded={expanded} {...rest as Record<string, unknown>}>
+  <div class="tree-row" class:current class:folders={variant === "folders"} style:--level={level} role="treeitem" aria-expanded={expanded} {...rest as Record<string, unknown>}>
     {@render body()}
   </div>
 {:else}
@@ -79,6 +89,7 @@
     type="button"
     class="tree-row"
     class:current
+    class:folders={variant === "folders"}
     style:--level={level}
     aria-expanded={expanded}
     aria-current={current ? "true" : undefined}
@@ -116,6 +127,22 @@
     color: var(--ls-text);
     border-left-color: var(--ls-gold);
     background: var(--ls-surface-raised);
+  }
+
+  /* The Folders tree's row (the prototype's): rounded, inside the tree's padding. */
+  .folders {
+    gap: var(--space-6);
+    padding: var(--space-4) var(--space-8) var(--space-4) calc(var(--space-8) + var(--level) * var(--space-12));
+    border-left-width: var(--bw-3);
+    border-radius: var(--r-4);
+  }
+
+  .folders .chevron {
+    width: var(--space-10);
+  }
+
+  .folders .count {
+    font-size: var(--fs-10);
   }
 
   .chevron {

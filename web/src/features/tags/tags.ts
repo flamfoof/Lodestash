@@ -32,8 +32,7 @@ export type Writable = readonly string[] | null;
 /** Why `tag` cannot be written by the person, or null when it can (or `writable` is not known yet). */
 export function refusal(tag: TagName, writable: Writable): string | null {
   if (writable === null || writable.includes(tag.namespace)) return null;
-  const others = writable.filter((n) => n !== FREE);
-  return `"${tag.namespace}" is not a namespace you can write in — use ${others.join(", ")} or ${FREE}`;
+  return `»${tag.namespace}« is not a namespace you can write in — ${writable.join(", ")}.`;
 }
 
 /** `free:rock`. */
@@ -129,13 +128,22 @@ export interface Suggestion extends TagName {
 }
 
 /**
- * What the field offers for `text`: the person's traits first, then the tags in use, most used
- * first — each once, leaving out what every target already carries (`carried`: keys). Typed
+ * What the field offers for `text`: the person's traits first (those that apply to every target:
+ * `applies`), then the tags in use, most used first — each once, leaving out what a target
+ * already carries (`carried`: keys — its row is there, with **+ all** for a set). Typed
  * `ns:` narrows to that namespace; otherwise the value is matched, a value starting with the text
  * ahead of one only containing it. Nothing typed offers the head of the list. At most `limit`.
  * Only what `writable` lets the person write is offered.
  */
-export function suggestions(text: string, vocabulary: readonly TagCount[], traits: readonly TraitDef[], carried: ReadonlySet<string>, writable: Writable, limit = 8): Suggestion[] {
+export function suggestions(
+  text: string,
+  vocabulary: readonly TagCount[],
+  traits: readonly TraitDef[],
+  carried: ReadonlySet<string>,
+  writable: Writable,
+  limit = 8,
+  applies: (trait: TraitDef) => boolean = () => true,
+): Suggestion[] {
   const seen = new Set<string>(carried);
   const all: Suggestion[] = [];
   const offer = (s: Omit<Suggestion, "key">) => {
@@ -145,7 +153,7 @@ export function suggestions(text: string, vocabulary: readonly TagCount[], trait
     seen.add(key);
     all.push({ ...s, key });
   };
-  for (const t of traits) offer({ ...traitTag(t), count: t.count, trait: true });
+  for (const t of traits) if (applies(t)) offer({ ...traitTag(t), count: t.count, trait: true });
   for (const t of vocabulary) offer({ namespace: t.namespace, value: t.value, count: t.count, trait: false });
 
   const typed = text.trim().toLowerCase();

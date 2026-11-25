@@ -20,6 +20,9 @@
    *
    * With three or four picked it offers **⇔ Compare N** (`compare`; UI-SPEC §13): two picks open
    * Compare by themselves, more only when asked, so picking for a bulk action never reflows the grid.
+   *
+   * **✎ Edit tags…** and **⟡ Collection…** open the tag editor and Add to collection… on the pick
+   * set (UI-SPEC §2 items 4a, 4b) — the same intents the context menu sends.
    */
   let {
     targets,
@@ -84,6 +87,8 @@
     {#if compare}
       <Button size="bar" title="Side by side in the inspector's column" onclick={() => oncompare?.()} data-bulk-compare>⇔ Compare {compare}</Button>
     {/if}
+    <Button size="bar" disabled={whyNot("edit-tags", ctx) !== undefined} title={whyNot("edit-tags", ctx) ?? "Every tag on the picks, and on how many"} onclick={() => run("edit-tags")} data-bulk-edit-tags>✎ Edit tags…</Button>
+    <Button size="bar" title="Add the picks to a collection" onclick={() => run("collect")} data-bulk-collect>⟡ Collection…</Button>
     {#if reason}<Text variant="warning" role="status">{reason}</Text>{/if}
     <span class="clear">
       <TextLink tone="dim" hover="text" size="12" title="Clear the selection" onclick={() => onclear?.()} data-anchor="bulk.clear">
@@ -101,10 +106,10 @@
     flex-shrink: 0;
   }
 
+  /* Where the bar runs out of room (a wide Compare column beside it) ✕ Clear gives way first:
+     it wraps onto two lines, as the prototype draws it, rather than leave the bar. */
   .clear {
-    display: flex;
-    flex-shrink: 0;
+    min-width: min-content;
     margin-left: auto;
-    white-space: nowrap;
   }
 </style>

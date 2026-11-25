@@ -5,7 +5,8 @@
 
   /**
    * The Folders view's tree (UI-SPEC §2): the libraries, and under each one opened its folders,
-   * with how many assets are at or under each — an ARIA `tree` of `treeitem`s (the APG tree
+   * under **All libraries** (the top is a place too: the tree's first row), with how many assets
+   * are at or under each — an ARIA `tree` of `treeitem`s (the APG tree
    * pattern). Rows come in already flattened (`treeRows`); what the person does goes out.
    *
    * **One tab stop.** The item focus was last on, else the chosen folder, else the first, has
@@ -20,6 +21,7 @@
     rows,
     current,
     label = "Folders",
+    anchored = false,
     onchoose,
     ontoggle,
     onmore,
@@ -28,12 +30,18 @@
     /** The key of the folder the view is in (`placeKey`). */
     current: string;
     label?: string;
+    /** Mark the contract's anchors (`folders.node`, `folders.node.on`, `folders.node.count`). */
+    anchored?: boolean;
     onchoose?: (place: FolderPlace) => void;
     /** Open (`true`) or close a folder, by key. */
     ontoggle?: (key: string, open: boolean) => void;
     /** Read the next page of a level, by the level's key. */
     onmore?: (level: string) => void;
   } = $props();
+
+  // The measured rows: the first library that is not the folder shown (the prototype's Synty), and its count.
+  const nodeAt = $derived(rows.find((r) => r.kind === "folder" && r.place.libraryId !== null && r.place.path === "" && r.key !== current)?.key ?? null);
+  const countAt = $derived(nodeAt);
 
   let tree = $state<HTMLElement>();
   /** The item focus was last on. */
@@ -88,6 +96,9 @@
     {#if row.kind === "folder"}
       <TreeRow
         treeitem
+        variant="folders"
+        countAnchor={anchored && row.key === countAt ? "folders.node.count" : undefined}
+        data-anchor={anchored ? (row.key === current ? "folders.node.on" : row.key === nodeAt ? "folders.node" : undefined) : undefined}
         label={row.name}
         level={row.level - 1}
         expanded={row.expandable ? row.expanded : undefined}
@@ -111,6 +122,7 @@
     {:else}
       <TreeRow
         treeitem
+        variant="folders"
         label="Show {Math.min(row.remaining, FOLDER_PAGE)} more…"
         level={row.level - 1}
         onclick={() => activate(row)}

@@ -13,6 +13,9 @@
    *   stronger edge, a 6 px corner): Collections' new-collection name.
    * - `form` — a field in a dialog's form, the Connect wizard's destination (5/9 px, 11 px, the
    *   stronger edge, a 4 px corner).
+   * - `dialog` — the field a dialog adds with, the tag editor's and Add to collection…'s (6/11 px,
+   *   12 px, on the background's colour inside the stronger edge, a 6 px corner); `aria-invalid`
+   *   turns its edge red (what was typed is refused, and the reason is under it).
    * - `row` — a field inside a setting's box, the MCP card's destination name (3/9 px, 11 px, the
    *   stronger edge, a gold edge while it has focus).
    * `sm`, `bar`, `dense`, `head` and `form` have a stated height: the prototype drew them as unstyled inputs, whose height
@@ -33,7 +36,7 @@
     label: string;
     hideLabel?: boolean;
     value?: string;
-    size?: "sm" | "md" | "bar" | "dense" | "head" | "form" | "row";
+    size?: "sm" | "md" | "bar" | "dense" | "head" | "form" | "row" | "dialog";
     mono?: boolean;
     fill?: boolean;
     /** On a card rather than a screen's head: the field is the recess colour (Traits' NEW TRAIT). */
@@ -130,6 +133,20 @@
     padding: var(--space-3) var(--space-9);
     border-color: var(--ls-border-strong);
     font-size: var(--fs-11);
+  }
+
+  .dialog {
+    padding: var(--space-6) var(--space-11);
+    background: var(--ls-bg);
+    border-color: var(--ls-border-strong);
+    border-radius: var(--r-6);
+    font-size: var(--fs-12);
+    /* The prototype styled this field's type but not its line: its height is the font's own. */
+    line-height: normal;
+  }
+
+  .dialog[aria-invalid="true"] {
+    border-color: var(--ls-danger);
   }
 
   .row:focus {

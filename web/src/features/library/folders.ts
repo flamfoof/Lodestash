@@ -24,6 +24,9 @@ export const samePlace = (a: FolderPlace, b: FolderPlace): boolean => a.libraryI
 
 export const nodePlace = (n: Pick<FolderNode, "library_id" | "path">): FolderPlace => ({ libraryId: n.library_id, path: n.path });
 
+/** What a folder's tile says it holds: the matches at or under it ("3 assets"). */
+export const tileMeta = (n: Pick<FolderNode, "recursive">): string => `${n.recursive} ${n.recursive === 1 ? "asset" : "assets"}`;
+
 /** One level up: a folder's parent, a library's top's the top; null at the top. */
 export function parentOf(p: FolderPlace): FolderPlace | null {
   if (p.libraryId === null) return null;
@@ -97,7 +100,7 @@ export type TreeRow =
       name: string;
       /** Matches at or under it. */
       count: number;
-      /** 1 for a library. */
+      /** 1 for a library — or, in a tree that starts at All libraries, for that row (a library is 2). */
       level: number;
       setsize: number;
       posinset: number;
@@ -121,18 +124,28 @@ export type TreeRow =
       remaining: number;
     };
 
+/** The tree's first row with `root`: the top, every library under it. */
+export const ROOT_KEY = placeKey(TOP);
+
 /**
  * The tree the levels make: each library, then — under every open one — its folders, depth
  * first, in the engine's order. `only` keeps one library (the sidebar's library facet). A level
  * with folders not read yet ends in a "more" row. `aria-setsize` is the level's whole size, so a
  * level read in pages says how long it is.
+ *
+ * With `root` the tree starts at **All libraries** (the prototype's first row: the top is a place
+ * like any other, and the tree shows where the view is) — one row at level 1, the libraries under
+ * it at level 2, hidden while it is closed (`expanded` without `ROOT_KEY`). Never with `only`:
+ * the view cannot be at the top while the sidebar holds it to one library.
  */
-export function treeRows(levels: Levels, expanded: ReadonlySet<string>, only: number | null = null): TreeRow[] {
+export function treeRows(levels: Levels, expanded: ReadonlySet<string>, only: number | null = null, root = false): TreeRow[] {
   const rows: TreeRow[] = [];
+  const rooted = root && only === null;
+  const base = rooted ? 2 : 1;
   const visit = (key: string, parent: string | null, level: number, keep: (n: FolderNode) => boolean) => {
     const { folders, total, more } = levelFolders(levels.get(key));
     const shown = folders.filter(keep);
-    const setsize = parent === null && only !== null ? shown.length : Math.max(total, shown.length);
+    const setsize = key === ROOT_KEY && only !== null ? shown.length : Math.max(total, shown.length);
     shown.forEach((n, i) => {
       const place = nodePlace(n);
       const k = placeKey(place);
@@ -153,9 +166,28 @@ export function treeRows(levels: Levels, expanded: ReadonlySet<string>, only: nu
       });
       if (open) visit(k, k, level + 1, () => true);
     });
-    if (more && !(parent === null && only !== null)) rows.push({ kind: "more", key: `${key}#more`, parent, level, setsize, posinset: shown.length + 1, remaining: total - shown.length });
+    if (more && !(key === ROOT_KEY && only !== null)) rows.push({ kind: "more", key: `${key}#more`, parent, level, setsize, posinset: shown.length + 1, remaining: total - shown.length });
   };
-  visit("top", null, 1, (n) => only === null || n.library_id === only);
+  if (rooted) {
+    const top = levelFolders(levels.get(ROOT_KEY));
+    const open = expanded.has(ROOT_KEY);
+    rows.push({
+      kind: "folder",
+      key: ROOT_KEY,
+      place: TOP,
+      name: "All libraries",
+      count: top.folders.reduce((n, f) => n + f.recursive, 0),
+      level: 1,
+      setsize: 1,
+      posinset: 1,
+      expandable: true,
+      expanded: open,
+      loading: open && top.loading,
+      parent: null,
+    });
+    if (!open) return rows;
+  }
+  visit(ROOT_KEY, rooted ? ROOT_KEY : null, base, (n) => only === null || n.library_id === only);
   return rows;
 }
 

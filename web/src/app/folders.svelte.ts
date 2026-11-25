@@ -10,7 +10,7 @@ import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import type { FolderNode, LibraryFolders, LibraryFoldersArgs } from "../api/generated";
 import type { libraryResources } from "../data/library";
 import { useResources, type QueryCache } from "../data/query.svelte";
-import { crumbsOf, levelArgs, levelFolders, lineage, parentOf, placeKey, placeLabel, TOP, treeRows, type Crumb, type FolderPlace, type Levels, type TreeRow } from "../features/library/folders";
+import { crumbsOf, levelArgs, levelFolders, lineage, parentOf, placeKey, placeLabel, ROOT_KEY, TOP, treeRows, type Crumb, type FolderPlace, type Levels, type TreeRow } from "../features/library/folders";
 
 export interface FoldersOptions {
   /** The Folders view is on screen: nothing is read otherwise. */
@@ -51,7 +51,8 @@ export interface FoldersView {
 type Reads = ReturnType<typeof libraryResources>;
 
 export function useFolders(cache: QueryCache, reads: Reads, o: FoldersOptions): FoldersView {
-  const open = new SvelteSet<string>();
+  // Open from the start: All libraries, the tree's first row (closing it hides the libraries).
+  const open = new SvelteSet<string>([ROOT_KEY]);
   /** Pages asked per level, beyond the first. */
   const pages = new SvelteMap<string, number>();
   const placeOf = new Map<string, FolderPlace>([["top", TOP]]);
@@ -59,7 +60,7 @@ export function useFolders(cache: QueryCache, reads: Reads, o: FoldersOptions): 
   const specs = $derived.by(() => {
     const facets = o.facets();
     if (!o.active() || facets === null) return [];
-    const levels: FolderPlace[] = [TOP, ...[...open].map((k) => placeOf.get(k)).filter((p): p is FolderPlace => p !== undefined)];
+    const levels: FolderPlace[] = [TOP, ...[...open].filter((k) => k !== ROOT_KEY).map((k) => placeOf.get(k)).filter((p): p is FolderPlace => p !== undefined)];
     return levels.flatMap((p) => Array.from({ length: pages.get(placeKey(p)) ?? 1 }, (_, i) => ({ place: p, page: i, spec: reads.folders(levelArgs(facets, p, i)) })));
   });
   const set = useResources<LibraryFolders>(cache, () => specs.map((s) => s.spec));
@@ -108,7 +109,7 @@ export function useFolders(cache: QueryCache, reads: Reads, o: FoldersOptions): 
       return here;
     },
     get rows() {
-      const rows = treeRows(levels, open, o.only());
+      const rows = treeRows(levels, open, o.only(), true);
       for (const r of rows) if (r.kind === "folder") placeOf.set(r.key, r.place);
       return rows;
     },

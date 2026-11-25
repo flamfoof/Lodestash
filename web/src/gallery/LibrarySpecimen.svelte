@@ -13,7 +13,8 @@
   import { intentFor } from "../features/asset/actions";
   import StagingTray from "../features/staging/StagingTray.svelte";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
-  import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, nearestTo, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import { crumbsOf, levelFolders, lineage, parentOf, placeKey, ROOT_KEY, TOP, treeRows, type FolderPlace } from "../features/library/folders";
+  import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, folderLevels, nearestTo, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
   import { FIXTURE_MESHES } from "../fixtures/mesh";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import IdentifyScreen from "../screens/IdentifyScreen.svelte";
@@ -31,7 +32,9 @@
    * `#quicklook-sound` and `#quicklook-image` (Quick Look on a model, a sound, an image),
    * `#staging` (two models and a sound staged: the tray), `#staging-empty` (nothing staged and the
    * tray's tab pressed: the empty tray), `#library-compare` (two picked: Compare in the inspector's
-   * column) and `#library-compare-4` (four picked and ⇔ Compare 4 pressed).
+   * column), `#library-compare-4` (four picked and ⇔ Compare 4 pressed), `#library-folders` and
+   * `#library-folders-pack` (the view toggle's third stop, in the Asset Store library and in its
+   * RPG SFX pack).
    *
    * This is the only owner of data on the page: it stands in for what `app/LibraryApp.svelte`
    * does on the engine — the resource cache, the library query and the mutations. Intents change
@@ -53,7 +56,10 @@
     screen = "library",
     favorites = [],
     compare: startCompare = false,
+    folder: startFolder = TOP,
   }: {
+    /** Where the Folders view is when the page loads (`layout: "folders"`). */
+    folder?: FolderPlace;
     /** With three or four picked: ⇔ Compare N pressed when the page loads. */
     compare?: boolean;
     /** Which Library-family screen the page shows: the Library, or Favorites (`#favorites`). */
@@ -180,13 +186,33 @@
 
   const tris = (a: AssetDetail) => a.stats.tris ?? 0;
   const page = $derived.by(() => {
-    const list = assets.filter((a) => inScope(a) && (!view.favoritesOnly || a.favorite) && passes(a, filters, SIZE_THRESHOLDS));
+    const list = assets.filter((a) => inScope(a) && (view.layout !== "folders" || inPlace(a)) && (!view.favoritesOnly || a.favorite) && passes(a, filters, SIZE_THRESHOLDS));
     if (view.sort === "name") return [...list].sort((a, b) => a.name.localeCompare(b.name));
     if (view.sort === "size_desc") return [...list].sort((a, b) => b.size_bytes - a.size_bytes);
     if (view.sort === "size_asc") return [...list].sort((a, b) => a.size_bytes - b.size_bytes);
     if (view.sort === "tris") return [...list].sort((a, b) => tris(b) - tris(a));
     return list;
   });
+
+  // ---- the Folders view's stand-in (`app/folders.svelte.ts` on `library_folders`) ----
+  let place = $state<FolderPlace>(untrack(() => startFolder));
+  let openFolders = $state<string[]>(untrack(() => [ROOT_KEY, ...lineage(startFolder).map(placeKey)]));
+  const levels = $derived(folderLevels(assets));
+  const libraryName = $derived(LIBRARIES.find((l) => l.id === place.libraryId)?.name);
+  const folders = $derived({
+    rows: treeRows(levels, new Set(openFolders), null, true),
+    here: place,
+    crumbs: crumbsOf(place, libraryName),
+    tiles: levelFolders(levels.get(placeKey(place))).folders,
+    tilesMore: false,
+    loading: false,
+  });
+  function goTo(next: FolderPlace) {
+    place = next;
+    openFolders = [...new Set([...openFolders, ...lineage(next).map(placeKey)])];
+  }
+  /** The folder's own assets: a pack's (the fixture's deepest level); none above it. */
+  const inPlace = (a: AssetDetail) => place.libraryId === a.library.id && place.path !== "" && a.package?.name === place.path;
 
   const library = $derived(shell.libraries.options.find((o) => o.id === shell.libraries.value && o.id !== "all"));
   const category = $derived(CATEGORIES.find((c) => c.value === shell.category && c.value !== "all"));
@@ -391,6 +417,13 @@
     onsearchtag={(tag) => (shell.query = tag)}
     compareOffer={picked.length >= 3 && picked.length <= 4 && !compareAsked ? picked.length : null}
     oncompare={() => (compareAsked = true)}
+    folders={view.layout === "folders" ? folders : null}
+    onfolder={goTo}
+    ontogglefolder={(key, on) => (openFolders = on ? [...openFolders, key] : openFolders.filter((k) => k !== key))}
+    onup={() => {
+      const up = parentOf(place);
+      if (up) goTo(up);
+    }}
   />
   {/if}
 </Shell>

@@ -85,6 +85,9 @@ const PAGES = [
   screen("compare", "#library-compare", "library+compare"),
   screen("compare-4", "#library-compare-4", "library+compare+4"),
   screen("list", "#library-list", "library+list"),
+  // The Folders view (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §1).
+  screen("folders", "#library-folders", "library+folders"),
+  screen("folders-pack", "#library-folders-pack", "library+folders+pack"),
   screen("quicklook", "#quicklook", "quicklook"),
   screen("quicklook-sound", "#quicklook-sound", "quicklook+sound"),
   screen("quicklook-image", "#quicklook-image", "quicklook+image"),
@@ -125,6 +128,12 @@ const PAGES = [
   screen("palette-none", "#palette-none", "palette+none"),
   screen("drop-over", "#drop-over", "drop+over"),
   screen("drop-ask", "#drop-ask", "drop+ask"),
+  // Edit tags… and Add to collection… (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §2–§3).
+  screen("tags", "#tags", "tags"),
+  screen("tags-set", "#tags-set", "tags+set"),
+  screen("tags-refused", "#tags-refused", "tags+refused"),
+  screen("collect", "#collect", "collect"),
+  screen("collect-refused", "#collect-refused", "collect+refused"),
 ];
 
 /** A screen specimen: one page that reproduces every anchor of one state, positions included. */
@@ -148,17 +157,10 @@ const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).ma
 const CONFORM = "app conformance to the 2026-11-23 drawings — plan 2026-11-23-v2-designs-1";
 const DEFERRED = {
   // Wave B: built before the prototype drew them; each specimen comes with the app's changes.
-  tags: defer("tags", `${CONFORM}, §7 (Edit tags…)`),
-  "tags+set": defer("tags+set", `${CONFORM}, §7`),
-  "tags+refused": defer("tags+refused", `${CONFORM}, §7`),
-  collect: defer("collect", `${CONFORM}, §8 (Add to collection…)`),
-  "collect+refused": defer("collect+refused", `${CONFORM}, §8`),
   similar: defer("similar", `${CONFORM}, §9 (Find similar)`),
   "similar+unencoded": defer("similar+unencoded", `${CONFORM}, §9`),
   "library+missing": defer("library+missing", `${CONFORM}, §10 (unreachable files)`),
   "quicklook+unreachable": defer("quicklook+unreachable", `${CONFORM}, §10`),
-  "library+folders": defer("library+folders", `${CONFORM}, §6 (the Folders view)`),
-  "library+folders+pack": defer("library+folders+pack", `${CONFORM}, §6`),
 };
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 

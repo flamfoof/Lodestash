@@ -19,7 +19,7 @@
 //   - Unidentified assets carry no tags. The tags the prototype applies when one is identified
 //     are in PENDING_TAGS, for the Identify screen's specimen.
 
-import type { PackageDetails, PackageRow } from "../api/generated";
+import type { LibraryFolders, PackageDetails, PackageRow } from "../api/generated";
 import type { ShellData } from "../app/shell";
 import type {
   AssetDetail,
@@ -409,6 +409,70 @@ export function packageDetails(packageId: number): PackageDetails {
     active_project: PROJECT.name,
   };
 }
+
+/**
+ * The Folders view's levels as `library_folders` answers them, from the 19: the top holds the
+ * libraries, a library its packs by name (the prototype's folders are library → pack, the depth
+ * its sample has), a pack nothing below it. Keyed as `features/library/folders.ts` keys a place.
+ */
+export function folderLevels(assets: readonly AssetDetail[] = ASSETS): Map<string, LibraryFolders[]> {
+  const levels = new Map<string, LibraryFolders[]>();
+  const inLibrary = (id: number) => assets.filter((a) => a.library.id === id);
+  levels.set("top", [
+    {
+      direct: 0,
+      recursive: assets.length,
+      path: "",
+      library_id: null,
+      total: LIBRARIES.length,
+      next_offset: null,
+      folders: LIBRARIES.map((l) => ({ library_id: l.id, path: "", name: l.name, direct: 0, recursive: inLibrary(l.id).length, has_children: true })),
+    },
+  ]);
+  for (const l of LIBRARIES) {
+    const packs = [...new Set(inLibrary(l.id).map((a) => a.package?.name ?? ""))].filter(Boolean).sort((a, b) => a.localeCompare(b));
+    const held = (pack: string) => inLibrary(l.id).filter((a) => a.package?.name === pack).length;
+    levels.set(`${l.id}:`, [
+      {
+        direct: 0,
+        recursive: inLibrary(l.id).length,
+        path: "",
+        library_id: l.id,
+        total: packs.length,
+        next_offset: null,
+        folders: packs.map((pack) => ({ library_id: l.id, path: pack, name: pack, direct: held(pack), recursive: held(pack), has_children: false })),
+      },
+    ]);
+    for (const pack of packs) levels.set(`${l.id}:${pack}`, [{ direct: held(pack), recursive: held(pack), path: pack, library_id: l.id, total: 0, next_offset: null, folders: [] }]);
+  }
+  return levels;
+}
+
+/**
+ * The namespace each of the prototype's sample tags is stored in (its `tagNs`): the 19 carry bare
+ * names, and the tag editor shows a tag **as stored** — `subject:rock`. Anything not listed is `free`.
+ */
+const TAG_NAMESPACES: Record<string, string> = {
+  ...Object.fromEntries("animal creature rock sword weapon building tavern plant well barrel pickup footstep bark cliff frame road grass cart".split(" ").map((t) => [t, "subject"])),
+  ...Object.fromEntries("prop hero-prop environment ui sfx".split(" ").map((t) => [t, "usage"])),
+  ...Object.fromEntries("lowpoly medieval fantasy tileable trim-sheet".split(" ").map((t) => [t, "style"])),
+  ...Object.fromEntries("moss wood stone gold albedo normalmap asphalt".split(" ").map((t) => [t, "material"])),
+  ...Object.fromEntries("forest cave".split(" ").map((t) => [t, "mood"])),
+  ...Object.fromEntries("ambience loop loopable whoosh swing chime confirm".split(" ").map((t) => [t, "audio"])),
+};
+export const tagNamespace = (value: string): string => TAG_NAMESPACES[value] ?? "free";
+
+/** The asset with each tag in the namespace the prototype stores it in — what the tag editor's specimen edits. */
+export function asStored<A extends { tags: AssetTag[] }>(asset: A): A {
+  return { ...asset, tags: asset.tags.map((t) => ({ ...t, namespace: tagNamespace(t.value) })) };
+}
+
+/** The tags the prototype's tag editor offers after the person's traits, with how many of the 19 carry each. */
+export const OFFERED_TAGS = ["rock", "prop", "medieval", "stone"].map((value) => ({
+  namespace: tagNamespace(value),
+  value,
+  count: ASSETS.filter((a) => a.tags.some((t) => t.value === value)).length,
+}));
 
 /** The band Quick Look's waveform is drawn in, in px: the prototype states bar heights in px. */
 const WAVE_BAND = 130;

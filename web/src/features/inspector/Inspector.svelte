@@ -147,7 +147,12 @@
     {/if}
 
     <section aria-label="Traits">
-      <SectionHeading text="TRAITS" textAttrs={{ "data-anchor": anchor("inspector.heading") }} />
+      <div class="heading">
+        <SectionHeading text="TRAITS" flush textAttrs={{ "data-anchor": anchor("inspector.heading") }} />
+        {#if !unidentified}
+          <TextLink tone="muted" size="10" title="Every tag as stored, with who wrote it" onclick={() => run("edit-tags")} data-inspector-edit-tags>✎ Edit tags…</TextLink>
+        {/if}
+      </div>
       {#if asset.tags.length === 0}
         <Text variant="empty">No traits yet — run Identify.</Text>
       {:else}
@@ -191,7 +196,7 @@
     {/if}
 
     {#if !unidentified && collections.length > 0}
-      <CollectionsPicker {collections} memberOf={asset.collection_ids} {anchored} ontoggle={oncollection} />
+      <CollectionsPicker {collections} memberOf={asset.collection_ids} {anchored} ontoggle={oncollection} onmore={() => run("collect")} />
     {/if}
 
     {#if similar && (!similar.embedded || similar.assets.length > 0)}
@@ -294,6 +299,15 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
+  }
+
+  /* A section's heading, and the link at its row's end ("✎ Edit tags…"). */
+  .heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    margin-bottom: var(--space-6);
   }
 
   .chips {

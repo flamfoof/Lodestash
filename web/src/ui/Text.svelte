@@ -16,6 +16,7 @@
    * - `empty` — what a group says when it has nothing ("No traits yet — run Identify."): italic;
    * - `nothing` — the same for a list a search narrowed to nothing ("No traits match."): 11 px;
    * - `warning` — a note that asks for attention (missing links are skipped on export);
+   * - `refusal` — why what was typed into the field above was not taken, in red: 11 px, a block;
    * - `caption` — a line laid over a picture, on a backdrop that keeps it legible ("low-res
    *   pre-render · orbit viewport in app"): 10 px, dim;
    * - `lead` — the sentence that opens a dialog's step ("Pick the project folder — …"): 12 px,
@@ -34,7 +35,7 @@
     children,
     ...rest
   }: HTMLAttributes<HTMLSpanElement> & {
-    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "accent" | "empty" | "nothing" | "warning" | "caption" | "lead" | "code" | "state" | "state-on";
+    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "accent" | "empty" | "nothing" | "warning" | "refusal" | "caption" | "lead" | "code" | "state" | "state-on";
     center?: boolean;
     wrap?: boolean;
     children: Snippet;
@@ -118,6 +119,12 @@
   .warning {
     font-size: var(--fs-10);
     color: var(--ls-warning);
+  }
+
+  .refusal {
+    display: block;
+    font-size: var(--fs-11);
+    color: var(--ls-danger);
   }
 
   .lead {

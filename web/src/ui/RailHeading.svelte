@@ -3,12 +3,13 @@
 
   /**
    * A group heading in the rail ("STATUS", "LIBRARIES"): 10 px, letter-spaced, dim. Written in
-   * capitals as the prototype writes it (not transformed).
+   * capitals as the prototype writes it (not transformed). `inset="tree"` is the heading of a
+   * tree that has its own padding (the Folders view's "FOLDERS").
    */
-  let { text, id, ...rest }: HTMLAttributes<HTMLHeadingElement> & { text: string } = $props();
+  let { text, id, inset = "rail", ...rest }: HTMLAttributes<HTMLHeadingElement> & { text: string; inset?: "rail" | "tree" } = $props();
 </script>
 
-<h2 class="heading" {id} {...rest}>{text}</h2>
+<h2 class="heading" class:tree={inset === "tree"} {id} {...rest}>{text}</h2>
 
 <style>
   .heading {
@@ -18,5 +19,9 @@
     font-weight: var(--fw-600);
     letter-spacing: var(--track-1_2);
     color: var(--ls-text-dim);
+  }
+
+  .tree {
+    padding: var(--space-2) var(--space-8) var(--space-8);
   }
 </style>

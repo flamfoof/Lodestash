@@ -16,7 +16,7 @@
     | "favorite"
     | "success"
     | "success-line";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "mini";
 </script>
 
 <script lang="ts">
@@ -55,7 +55,8 @@
    * `sm` the settings-row size (2/9, 10 px); `lg` the screen-header size (7/16, 13 px); `pill` the
    * rounded "⤢ full size" on a preview (4/12, 11 px); `block` / `block-sm` fill their column (8 px
    * and 7 px tall padding, 13 and 12 px type); `block-xs` the compare pane's Keep under a column
-   * (6 px tall padding, 12 px type).
+   * (6 px tall padding, 12 px type). `mini` is an action at the end of a row inside a dialog (the
+   * tag editor's "✓ keep" and "+ all": 1/8 px, 11 px type in the regular weight, a 4 px corner).
    * `onMedia` puts the translucent backdrop behind it that keeps it legible over a thumbnail;
    * `accent` is what an asset's own action turns under the pointer (gold: stage; arcane: looking
    * closer) — on a thumbnail (gold unless said), and in a list row, where it is given without
@@ -264,6 +265,13 @@
     font-size: var(--fs-12);
   }
 
+  .mini {
+    padding: var(--space-1) var(--space-8);
+    font-size: var(--fs-11);
+    font-weight: var(--fw-400);
+    border-radius: var(--r-4);
+  }
+
   /* A step back in a wizard, beside its full-width call to action ("← Back"). */
   .step {
     padding: var(--space-8) var(--space-14);
@@ -391,6 +399,10 @@
     color: var(--ls-gold);
     border: 1px solid var(--ls-gold-a45);
     font-weight: var(--fw-600);
+  }
+
+  .outline-gold.mini {
+    font-weight: var(--fw-400);
   }
 
   .outline-gold:hover:not(:disabled) {

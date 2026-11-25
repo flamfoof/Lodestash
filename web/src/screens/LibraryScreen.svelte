@@ -10,7 +10,7 @@
   import FilterPanel from "../features/filters/FilterPanel.svelte";
   import { filterCount, NO_FILTERS, toggleFilter, type LibraryFilters, type TraitCount, type TriBucket } from "../features/filters/filters";
   import BulkBar from "../features/library/BulkBar.svelte";
-  import { nodePlace, placeKey, samePlace, type Crumb, type FolderPlace, type TreeRow } from "../features/library/folders";
+  import { nodePlace, placeKey, samePlace, tileMeta, type Crumb, type FolderPlace, type TreeRow } from "../features/library/folders";
   import FolderTree from "../features/library/FolderTree.svelte";
   import type { FolderNode } from "../api/generated";
   import type { SearchView } from "../features/library/search";
@@ -24,7 +24,7 @@
   import type { MeshSource } from "../features/viewer3d/source";
   import type { Playback } from "../state/playback";
   import type { Selection } from "../state/selection.svelte";
-  import { Button, EmptyState, FolderTile, Popover, Spinner, Text, TextLink, type Tier } from "../ui";
+  import { Breadcrumb, Button, EmptyState, FolderTile, Popover, RailHeading, Spinner, type Tier } from "../ui";
 
   /**
    * The Library: the Unidentified nudge, the toolbar, the active-filter bar, and one page of the
@@ -419,8 +419,10 @@
     {@const showResult = atTop ? folders.tiles.length === 0 && !folders.loading : folders.tiles.length === 0 || assets.length > 0 || loading || !!failure}
     <div class="folders">
       <!-- In a narrow view the tree folds behind the toggle and opens over the folder (DESIGN-GUIDELINES §4 ladder). -->
-      <nav class="tree-pane" class:open={treeOpen} id={treeId} aria-label="Library folders" bind:this={treePane} data-folder-tree-pane data-open={treeOpen}>
+      <nav class="tree-pane" class:open={treeOpen} id={treeId} aria-label="Library folders" bind:this={treePane} data-folder-tree-pane data-open={treeOpen} data-anchor="folders.tree">
+        <RailHeading text="FOLDERS" inset="tree" data-anchor="folders.tree.heading" />
         <FolderTree
+          anchored
           rows={folders.rows}
           current={placeKey(here)}
           onchoose={(place) => {
@@ -437,21 +439,29 @@
             <span class="tree-toggle" bind:this={treeToggle}>
               <Button size="bar" icon={treeOpen ? "folder-open" : "folder"} aria-expanded={treeOpen} aria-controls={treeId} title="Show the folder tree" onclick={toggleTree} data-folder-tree-toggle>Folders</Button>
             </span>
-            <nav class="crumbs" aria-label="Folder path" data-folder-crumbs>
-              {#each folders.crumbs as crumb, i (placeKey(crumb.place))}
-                {#if i > 0}<Text variant="hint" aria-hidden="true">/</Text>{/if}
-                {#if samePlace(crumb.place, here)}
-                  <span aria-current="location"><Text>{crumb.label}</Text></span>
-                {:else}
-                  <TextLink onclick={() => onfolder?.(crumb.place)}>{crumb.label}</TextLink>
-                {/if}
-              {/each}
-            </nav>
+            <div class="crumbs">
+              <Breadcrumb
+                aria-label="Folder path"
+                data-folder-crumbs
+                crumbs={folders.crumbs.map((c) => ({ label: c.label, value: c.place }))}
+                current={folders.crumbs.findIndex((c) => samePlace(c.place, here))}
+                hint={atTop ? undefined : "Backspace goes up a level"}
+                anchors={{ first: "folders.crumb", here: "folders.crumb.here" }}
+                onpick={(place) => onfolder?.(place)}
+              />
+            </div>
           </div>
           {#if folders.tiles.length > 0}
             <div class="tiles" role="group" aria-label={atTop ? "Libraries" : "Folders here"} data-folder-tiles>
-              {#each folders.tiles as tile (placeKey(nodePlace(tile)))}
-                <FolderTile name={tile.name} count={tile.recursive} onclick={() => onfolder?.(nodePlace(tile))} data-folder-tile={tile.path || tile.name} />
+              {#each folders.tiles as tile, i (placeKey(nodePlace(tile)))}
+                <FolderTile
+                  name={tile.name}
+                  meta={tileMeta(tile)}
+                  anchors={i === 0 ? { name: "folders.tile.name", meta: "folders.tile.meta" } : undefined}
+                  onclick={() => onfolder?.(nodePlace(tile))}
+                  data-folder-tile={tile.path || tile.name}
+                  data-anchor={i === 0 ? "folders.tile" : undefined}
+                />
               {/each}
               {#if folders.tilesMore}<Button onclick={() => onmorefolders?.(placeKey(here))}>More folders…</Button>{/if}
             </div>
@@ -579,7 +589,7 @@
     flex: none;
     width: var(--folder-tree-w);
     overflow-y: auto;
-    padding: var(--space-8) 0;
+    padding: var(--space-10) var(--space-8);
     border-right: 1px solid var(--ls-border);
   }
 
@@ -627,16 +637,14 @@
   }
 
   .crumbs {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-6);
+    flex: 1;
+    min-width: 0;
   }
 
   .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(var(--folder-tile-min), 1fr));
-    gap: var(--space-8);
+    gap: var(--space-12);
     margin-bottom: var(--space-16);
   }
 

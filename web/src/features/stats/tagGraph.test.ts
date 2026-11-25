@@ -112,15 +112,33 @@ describe("the Tag Graph's model (tagGraph.ts)", () => {
     expect(layout(g, first.nodes).nodes[2].x).toBe(321);
   });
 
-  it("a graph of the engine's caps (160 tags, 400 assets of 24 tags) is laid out and stepped quickly", () => {
+  it("a graph of the engine's caps (160 tags, 400 assets of 24 tags) is laid out, and a step costs its pairs of nodes", () => {
     const tags = Array.from({ length: 200 }, (_, i) => tag(i + 1, `t${i}`, 200 - i));
     const assets = Array.from({ length: 400 }, (_, i) => asset(1000 + i, ["model_3d", "audio", "texture"][i % 3], Array.from({ length: 24 }, (_, k) => ((i * 7 + k * 13) % 200) + 1)));
     const dependency_edges = Array.from({ length: 300 }, (_, i) => ({ from: 1000 + i, to: 1000 + ((i + 1) % 400), kind: "uses_texture" }));
-    const started = performance.now();
     const { nodes, edges } = layout({ tags, links: [], assets, dependency_edges });
-    for (let i = 0; i < 10; i++) step(nodes, edges);
-    const perStep = (performance.now() - started) / 10;
     expect(nodes.length).toBe(560);
-    expect(perStep).toBeLessThan(40); // a frame's work, with room on a slow machine
+    // "A frame's work" is not held by a ceiling in milliseconds — that fails on a machine busy
+    // with something else. It is held against a calibration made in the same breath: one pass over
+    // every pair of the 560 nodes, which is what a step of a force layout has to do. A step may
+    // cost a few of those (its forces, then the edges); one that cost a node's cube would be
+    // hundreds. The fastest of several runs each, which a busy machine's stalls do not reach.
+    const fastest = (run: () => void) => {
+      let best = Infinity;
+      for (let i = 0; i < 12; i++) {
+        const at = performance.now();
+        run();
+        best = Math.min(best, performance.now() - at);
+      }
+      return best;
+    };
+    let sink = 0;
+    const pairs = fastest(() => {
+      for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) sink += Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y);
+    });
+    const perStep = fastest(() => step(nodes, edges));
+    expect(sink).toBeGreaterThan(0);
+    console.info(`[measure] tag graph of ${nodes.length} nodes: a step ${perStep.toFixed(2)} ms, one pass over its pairs ${pairs.toFixed(2)} ms`);
+    expect(perStep).toBeLessThan(25 * pairs + 1);
   });
 });

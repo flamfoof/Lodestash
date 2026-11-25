@@ -873,7 +873,7 @@ describe("Edit tags…, Add to collection… and Find similar (UI-SPEC §2.4a, �
 
     // A namespace the person may not write in is said under the field, and nothing is sent.
     await submit(editor, "tag-field", "gate:edited");
-    expect(editor.querySelector("#tag-editor-refused")?.textContent).toContain('"gate" is not a namespace you can write in');
+    expect(editor.querySelector("#tag-editor-refused")?.textContent).toContain("»gate« is not a namespace you can write in");
     expect(net.to("/v1/tags/assign")).toHaveLength(0);
 
     // Typed with its namespace: written in that namespace, as the person.
@@ -927,7 +927,7 @@ describe("Edit tags…, Add to collection… and Find similar (UI-SPEC §2.4a, �
     const sent = net.to("/v1/tags/assign").length;
     await bulk("technical:tris", "bulk.add");
     expect(net.to("/v1/tags/assign")).toHaveLength(sent);
-    expect(toasts().some((t) => t?.includes('"technical" is not a namespace you can write in'))).toBe(true);
+    expect(toasts().some((t) => t?.includes("»technical« is not a namespace you can write in"))).toBe(true);
 
     // The editor's field: the same rule.
     await menu("Rock_Mossy_03", "Edit tags…");
@@ -942,7 +942,8 @@ describe("Edit tags…, Add to collection… and Find similar (UI-SPEC §2.4a, �
     flushSync();
     await menu("Rock_Mossy_03", "Edit tags…");
     const editor = dialog("tag-editor")!;
-    expect(editor.textContent).toContain("Edit tags — 2 assets");
+    // The dialog is named for what it edits: its title and whose, as drawn.
+    expect(editor.getAttribute("aria-labelledby")!.split(" ").map((id) => document.getElementById(id)?.textContent).join(" · ")).toBe("Edit tags · 2 assets");
     const env = editor.querySelector<HTMLElement>('[data-tag="free:environment"]')!;
     expect(env.textContent).toContain("on 1 of 2");
     await press(button(env, "+ all"));

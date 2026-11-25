@@ -31,7 +31,8 @@
    * 90 px under the top of the window rather than centred, clipped to its corners, over the lighter
    * scrim — a bare frame, its height the content's. `ask` is a question over the app (the drop's
    * "Add to your library?"): 540 px of content inside 20 px of padding and the hairline, its title
-   * row close over the line under it.
+   * row close over the line under it. `who` is what the dialog is about, in mono beside its title
+   * ("Edit tags" · `Beaver_LowPoly`, or `3 assets`) — part of its accessible name.
    *
    * `keys` are bound in the dialog's own keymap scope for as long as it is open (Quick Look's
    * Space and ← →): a handler that returns `false` leaves the key to whatever has focus.
@@ -40,6 +41,7 @@
   let {
     open = $bindable(false),
     title,
+    who,
     description,
     size = "sm",
     bare = false,
@@ -55,6 +57,8 @@
   }: {
     open?: boolean;
     title: string;
+    /** What it is about, beside the title. */
+    who?: string;
     description?: string;
     size?: "sm" | "md" | "wide" | "wizard" | "frame" | "palette" | "ask";
     bare?: boolean;
@@ -115,7 +119,7 @@
       role="dialog"
       aria-modal="true"
       aria-label={bare ? title : undefined}
-      aria-labelledby={bare ? undefined : `${uid}-title`}
+      aria-labelledby={bare ? undefined : who ? `${uid}-title ${uid}-who` : `${uid}-title`}
       aria-describedby={description && !bare ? `${uid}-desc` : undefined}
       tabindex="-1"
       onkeydown={(e) => trapTab(e, e.currentTarget)}
@@ -128,7 +132,8 @@
           {@render head({ titleId: `${uid}-title`, close })}
         {:else}
           <header class="head">
-            <h2 id="{uid}-title" class="title" {...titleAttrs}>{title}</h2>
+            <h2 id="{uid}-title" class="title" class:with-who={!!who} {...titleAttrs}>{title}</h2>
+            {#if who}<span id="{uid}-who" class="who">{who}</span>{/if}
             {#if dismissable}<IconButton icon="action-clear" label="Close" onclick={close} />{/if}
           </header>
         {/if}
@@ -271,6 +276,22 @@
     font-weight: var(--fw-700);
     letter-spacing: var(--track-0_5);
     color: var(--ls-text);
+  }
+
+  .title.with-who {
+    margin-right: 0;
+    flex-shrink: 0;
+  }
+
+  .who {
+    min-width: 0;
+    margin-right: auto;
+    overflow: hidden;
+    font-family: var(--ff-mono);
+    font-size: var(--fs-11);
+    color: var(--ls-text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .desc {

@@ -1,13 +1,16 @@
 <script lang="ts">
   import type { TagCount } from "../../api/generated";
-  import { Button, Chip, Dialog, IconButton, Input, SectionHeading, Text, TraitChip } from "../../ui";
+  import { Button, Dialog, IconButton, Input, SectionHeading, TagKey, Text, WellRow } from "../../ui";
   import type { AssetSummary, TraitDef } from "../asset/model";
+  import { traitFits } from "../asset/present";
   import { refusal, rowProvenance, suggestions, tagFor, tagKey, tagRows, type TagName, type TagRow, type Writable } from "./tags";
 
   /**
-   * Edit tags… (UI-SPEC §2.4a): the tags one asset — or every asset of a pick set — carries, each
-   * as stored (`free:rock`) and drawn by who wrote it, with a field to add one and the vocabulary
-   * offered under it (the person's traits first, then the tags in use).
+   * Edit tags… (UI-SPEC §2.4a), as the prototype draws it (contract states `tags`, `tags+set`,
+   * `tags+refused`): the tags one asset — or every asset of a pick set — carries, each in a well
+   * of its own, **as stored** (`subject:rock`) and drawn by who wrote it, with a field to add one
+   * and the vocabulary offered under it as SUGGESTIONS (the person's traits that apply to every
+   * target first, then the tags in use).
    *
    * **It holds nothing but the text being typed.** The rows are derived from `targets` every time
    * they are drawn, so a write shows when its owner hands back the changed assets; every control
@@ -16,6 +19,9 @@
    *   target; a row's **+ all**: the targets that lack it; **✓ keep**: the targets where only a
    *   model or an importer wrote it — the person's copy is written beside theirs);
    * - `onremove(row)` — take it off every asset carrying it, from every source.
+   *
+   * A row offers one of **+ all** and **✓ keep**, as drawn: + all while some target lacks the tag,
+   * ✓ keep once every target carries it and a model's or importer's copy is all some of them have.
    */
   let {
     open = $bindable(false),
@@ -52,13 +58,15 @@
   const many = $derived(targets.length > 1);
   const ids = $derived(targets.map((a) => a.id));
   const rows = $derived(tagRows(targets));
-  /** What every target carries already is not offered again. */
-  const carried = $derived(new Set(rows.filter((r) => r.on.length === targets.length).map((r) => r.key)));
-  const offers = $derived(suggestions(text, vocabulary, traits, carried, namespaces));
+  /** What a target carries already has its row (and, for a set, its + all): it is not offered again. */
+  const carried = $derived(new Set(rows.map((r) => r.key)));
   const typed = $derived(tagFor(text, traits, namespaces));
   /** Why what is typed cannot be written (a namespace the person may not write in), or null. */
   const refused = $derived(typed ? refusal(typed, namespaces) : null);
-  const title = $derived(many ? `Edit tags — ${targets.length} assets` : `Edit tags — ${targets[0]?.name ?? ""}`);
+  // What is typed narrows the offers — unless it is refused: nothing can be offered in a namespace
+  // the person cannot write in, so the offers stay what they were, beside the reason.
+  const offers = $derived(suggestions(refused ? "" : text, vocabulary, traits, carried, namespaces, 8, (trait) => targets.every((a) => traitFits(trait, a))));
+  const who = $derived(many ? `${targets.length} assets` : (targets[0]?.name ?? ""));
 
   function add(tag: TagName | null) {
     if (!tag || busy || refusal(tag, namespaces) !== null) return;
@@ -66,41 +74,73 @@
     text = "";
   }
 
+  /** Who wrote it — or, for a set, how many carry it (the chip's colour still says whose it is). */
   const sourceLine = (row: TagRow): string => {
-    const who = rowProvenance(row);
-    const parts = [who === "human" ? "yours" : who === "ai" ? `AI${row.confidence !== undefined ? ` ${Math.round(row.confidence * 100)}%` : ""}` : "imported"];
-    if (who === "human" && row.sources.includes("ai")) parts.push("AI too");
-    if (many) parts.push(`on ${row.on.length} of ${targets.length}`);
-    return parts.join(" · ");
+    if (many) return `on ${row.on.length} of ${targets.length}`;
+    const from = rowProvenance(row);
+    if (from === "ai") return `AI${row.confidence !== undefined ? ` ${Math.round(row.confidence * 100)}%` : ""}`;
+    if (from === "imported") return "imported";
+    return row.sources.includes("ai") ? "yours · AI too" : "yours";
   };
+
+  // The contract's anchors: the first row, and the first of each kind of chip and button.
+  const firstOf = (test: (row: TagRow) => boolean) => rows.find(test)?.key ?? null;
+  const canWrite = (row: TagRow) => refusal(row, namespaces) === null;
+  const lacking = (row: TagRow) => ids.filter((id) => !row.on.includes(id));
+  const theirs = (row: TagRow) => row.on.filter((id) => !row.mine.includes(id));
+  const offersAll = (row: TagRow) => lacking(row).length > 0 && canWrite(row);
+  const offersKeep = (row: TagRow) => !offersAll(row) && theirs(row).length > 0 && canWrite(row);
+  const firstMine = $derived(firstOf((r) => rowProvenance(r) === "human"));
+  const firstAi = $derived(firstOf((r) => rowProvenance(r) === "ai"));
+  const firstKeep = $derived(firstOf(offersKeep));
+  const firstAll = $derived(firstOf(offersAll));
 </script>
 
-<Dialog bind:open {title} description="As stored — namespace:value. What you add or keep is written as yours; ✕ takes a tag off for every source." size="md" onclose={() => onclose?.()} panelAttrs={{ "data-tag-editor": "" }}>
-  <section aria-label="Tags" class="block">
-    <SectionHeading text={many ? "ON THESE ASSETS" : "ON THIS ASSET"} />
-    {#if rows.length === 0}
-      <Text variant="empty">No tags yet.</Text>
-    {:else}
-      <ul class="rows">
-        {#each rows as row (row.key)}
-          {@const who = rowProvenance(row)}
-          {@const lacking = ids.filter((id) => !row.on.includes(id))}
-          {@const theirs = row.on.filter((id) => !row.mine.includes(id))}
-          <li class="row" data-tag={row.key}>
-            <span class="chip"><TraitChip name={row.key} source={who} confidence={row.confidence} size="md" /></span>
-            <span class="note"><Text variant="note">{sourceLine(row)}</Text></span>
-            {#if theirs.length > 0 && refusal(row, namespaces) === null}
-              <Button size="xs" variant="outline-gold" disabled={busy} title="Keep it as yours — written beside what {who === 'ai' ? 'the model' : 'the importer'} wrote" onclick={() => onadd?.(row, theirs)}>✓ keep</Button>
+<Dialog
+  bind:open
+  title="Edit tags"
+  {who}
+  description="As stored — namespace:value. What you add or keep is written as yours; ✕ takes a tag off for every source."
+  size="ask"
+  onclose={() => onclose?.()}
+  panelAttrs={{ "data-tag-editor": "", "data-anchor": "tags.dialog" }}
+  titleAttrs={{ "data-anchor": "tags.title" }}
+>
+  {#if rows.length === 0}
+    <div class="rows"><Text variant="empty">No tags yet — add one below.</Text></div>
+  {:else}
+    <ul class="rows" aria-label="Tags">
+      {#each rows as row, i (row.key)}
+        {@const from = rowProvenance(row)}
+        <li data-tag={row.key}>
+          <WellRow data-anchor={i === 0 ? "tags.row" : undefined}>
+            <TagKey
+              label={row.key}
+              tone={from === "human" ? "mine" : from === "ai" ? "ai" : "imported"}
+              data-anchor={row.key === firstMine ? "tags.chip.mine" : row.key === firstAi ? "tags.chip.ai" : undefined}
+            />
+            <span class="who"><Text variant="state" data-anchor={i === 0 ? "tags.who" : undefined}>{sourceLine(row)}</Text></span>
+            {#if offersKeep(row)}
+              <Button
+                size="mini"
+                variant="outline-gold"
+                disabled={busy}
+                title="Keep it as yours — written beside what {from === 'ai' ? 'the model' : 'the importer'} wrote"
+                onclick={() => onadd?.(row, theirs(row))}
+                data-anchor={row.key === firstKeep ? "tags.keep" : undefined}>✓ keep</Button
+              >
             {/if}
-            {#if lacking.length > 0 && refusal(row, namespaces) === null}
-              <Button size="xs" disabled={busy} title="Add it to the {lacking.length} that lack it" onclick={() => onadd?.(row, lacking)}>+ all</Button>
+            {#if offersAll(row)}
+              <Button size="mini" disabled={busy} title="Add it to the {lacking(row).length} that lack it" onclick={() => onadd?.(row, lacking(row))} data-anchor={row.key === firstAll ? "tags.all" : undefined}
+                >+ all</Button
+              >
             {/if}
-            <IconButton icon="action-clear" label="Remove {row.key}" disabled={busy} onclick={() => onremove?.(row)} />
-          </li>
-        {/each}
-      </ul>
-    {/if}
-  </section>
+            <IconButton variant="bare" icon="action-clear" iconSize="11" label="Remove {row.key}{many ? ` from all ${row.on.length}` : ''}" disabled={busy} onclick={() => onremove?.(row)} />
+          </WellRow>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
   <form
     class="add"
@@ -110,58 +150,71 @@
     }}
   >
     <span class="field">
-      <Input label="Add a tag" hideLabel size="form" fill bind:value={text} placeholder="a name, or namespace:value" autocomplete="off" aria-invalid={refused ? "true" : undefined} aria-describedby={refused ? "tag-editor-refused" : undefined} data-autofocus="" data-tag-field="" />
+      <Input
+        label="Add a tag"
+        hideLabel
+        size="dialog"
+        fill
+        bind:value={text}
+        placeholder="a name, or namespace:value"
+        autocomplete="off"
+        aria-invalid={refused ? "true" : undefined}
+        aria-describedby={refused ? "tag-editor-refused" : undefined}
+        data-autofocus=""
+        data-tag-field=""
+        data-anchor="tags.field"
+      />
     </span>
-    <Button type="submit" size="form" variant="primary" icon="tag-add" disabled={busy || typed === null || refused !== null} title={refused ?? (typed ? `Add ${tagKey(typed)}${many ? ` to all ${targets.length}` : ""}` : "Type a tag name first")}>Add</Button>
+    <Button
+      type="submit"
+      size="action"
+      variant="primary"
+      disabled={busy || refused !== null}
+      title={refused ?? (typed ? `Add ${tagKey(typed)}${many ? ` to all ${targets.length}` : ""}` : "Type a tag first — a name, or namespace:value")}
+      data-anchor="tags.add">Add</Button
+    >
   </form>
-  {#if refused}<div id="tag-editor-refused" class="refused"><Text variant="warning">{refused}</Text></div>{/if}
+  {#if refused}<div id="tag-editor-refused" class="refused"><Text variant="refusal" data-anchor="tags.refusal">{refused}</Text></div>{/if}
 
   {#if offers.length > 0}
-    <section aria-label="Suggestions" class="block">
-      <SectionHeading text="FROM YOUR VOCABULARY" />
+    <section aria-label="Suggestions" class="suggestions">
+      <SectionHeading text="SUGGESTIONS" flush textAttrs={{ "data-anchor": "tags.heading" }} />
       <div class="offers">
-        {#each offers as offer (offer.key)}
-          <Chip tone="add" size="md" label="+ {offer.key}" title={offer.trait ? "One of your traits" : `On ${offer.count} asset${offer.count === 1 ? "" : "s"}`} aria-label="Add {offer.key}" aria-disabled={busy} onclick={() => add(offer)} />
+        {#each offers as offer, i (offer.key)}
+          <TagKey
+            tone="offer"
+            label="+ {offer.key}"
+            title={offer.trait ? "One of your traits" : `On ${offer.count} asset${offer.count === 1 ? "" : "s"}`}
+            aria-label="Add {offer.key}"
+            aria-disabled={busy}
+            onclick={() => add(offer)}
+            data-anchor={i === 0 ? "tags.offer" : undefined}
+          />
         {/each}
       </div>
     </section>
   {/if}
 
   {#snippet footer()}
-    <Button variant="secondary" onclick={() => ((open = false), onclose?.())}>Done</Button>
+    <Button variant="secondary" size="dialog" onclick={() => ((open = false), onclose?.())} data-anchor="tags.done">Done</Button>
   {/snippet}
 </Dialog>
 
 <style>
   /* Layout only. */
-  .block {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-8);
-  }
-
   .rows {
     display: flex;
     flex-direction: column;
-    gap: var(--space-6);
-    margin: 0;
-    padding: 0;
+    gap: var(--space-4);
     max-height: 40vh;
+    margin: 0 0 var(--space-14);
+    padding: 0;
     overflow-y: auto;
     list-style: none;
   }
 
-  .row {
+  .who {
     display: flex;
-    align-items: center;
-    gap: var(--space-8);
-  }
-
-  .chip {
-    flex-shrink: 0;
-  }
-
-  .note {
     flex: 1;
     min-width: 0;
   }
@@ -170,16 +223,23 @@
     display: flex;
     align-items: center;
     gap: var(--space-8);
-    margin: var(--space-14) 0 var(--space-12);
   }
 
   .field {
+    display: flex;
     flex: 1;
     min-width: 0;
   }
 
   .refused {
-    margin: calc(-1 * var(--space-8)) 0 var(--space-12);
+    margin-top: var(--space-6);
+  }
+
+  .suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    margin-top: var(--space-10);
   }
 
   .offers {

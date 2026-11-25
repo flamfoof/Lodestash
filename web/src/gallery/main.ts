@@ -2,6 +2,7 @@ import "../styles/app.css";
 import { mount, type ComponentProps } from "svelte";
 import CollectionsSpecimen from "./CollectionsSpecimen.svelte";
 import ConnectSpecimen from "./ConnectSpecimen.svelte";
+import DialogSpecimen from "./DialogSpecimen.svelte";
 import DropSpecimen from "./DropSpecimen.svelte";
 import DuplicatesSpecimen from "./DuplicatesSpecimen.svelte";
 import Gallery from "./Gallery.svelte";
@@ -43,6 +44,10 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#library-compare": { picks: [2, 19] },
   // `library+compare+4`: four picked, and the bulk bar's ⇔ Compare 4 pressed
   "#library-compare-4": { picks: [1, 2, 19, 8], compare: true },
+  // `library+folders`, `library+folders+pack`: the third stop — the Asset Store library (its packs
+  // as tiles), then its RPG SFX pack (the pack's assets as cards)
+  "#library-folders": { layout: "folders", folder: { libraryId: 3, path: "" } },
+  "#library-folders-pack": { layout: "folders", folder: { libraryId: 3, path: "RPG SFX" } },
   // `library+list`: the view toggle's second stop
   "#library-list": { layout: "list" },
   // `quicklook`, `quicklook+sound`, `quicklook+image`: Quick Look per media type
@@ -112,6 +117,14 @@ function page() {
   // contract states `drop+over` and `drop+ask`: drag-in over the Library
   if (location.hash === "#drop-over") return mount(DropSpecimen, { target: target!, props: { step: "over" } });
   if (location.hash === "#drop-ask") return mount(DropSpecimen, { target: target!, props: { step: "ask" } });
+  // contract states `tags`, `tags+set`, `tags+refused`: Edit tags… on Beaver_LowPoly, on three picks
+  // (Beaver_LowPoly and the two mossy rocks), and with a namespace the person cannot write in typed
+  if (location.hash === "#tags") return mount(DialogSpecimen, { target: target!, props: { dialog: "tags", ids: [1] } });
+  if (location.hash === "#tags-set") return mount(DialogSpecimen, { target: target!, props: { dialog: "tags", ids: [1, 2, 19] } });
+  if (location.hash === "#tags-refused") return mount(DialogSpecimen, { target: target!, props: { dialog: "tags", ids: [1], text: "colour:red" } });
+  // contract states `collect`, `collect+refused`: Add to collection… on Beaver_LowPoly; a taken name
+  if (location.hash === "#collect") return mount(DialogSpecimen, { target: target!, props: { dialog: "collect", ids: [1] } });
+  if (location.hash === "#collect-refused") return mount(DialogSpecimen, { target: target!, props: { dialog: "collect", ids: [1], text: "forest ambience", refuse: true } });
   const trash = TRASH[location.hash];
   if (trash) return mount(TrashSpecimen, { target: target!, props: trash });
   if (location.hash === "#shell") return mount(ShellSpecimen, { target: target! });

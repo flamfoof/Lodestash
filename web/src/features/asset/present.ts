@@ -236,6 +236,13 @@ export function destSubfolder(typed: string): string {
     .replace(/^\/+|\/+$/g, "");
 }
 
+/** Whether a trait's scope takes this asset: `any`, or its kind (a model, a sound, a picture). */
+export function traitFits(trait: Pick<TraitDef, "scope">, asset: Pick<AssetSummary, "media_type">): boolean {
+  const tone = typeTone(asset.media_type);
+  const scope = tone === "model" || tone === "sound" ? tone : isPicture(asset.media_type) ? "image" : null;
+  return trait.scope === "any" || trait.scope === scope;
+}
+
 /**
  * Traits from the library that fit this asset and are not on it yet: the quick-add chips. A chip
  * writes the trait in its own namespace (`traitTag`), so "on it" is that `namespace:value` — a
@@ -244,11 +251,9 @@ export function destSubfolder(typed: string): string {
  * (UI-SPEC §13 item 5).
  */
 export function quickAddTraits(asset: AssetDetail, traits: readonly TraitDef[], writable: Writable): TraitDef[] {
-  const tone = typeTone(asset.media_type);
-  const scope = tone === "model" || tone === "sound" ? tone : isPicture(asset.media_type) ? "image" : null;
   const carried = new Set(asset.tags.map((x) => tagKey(x).toLowerCase()));
   return traits.filter((t) => {
     const tag = traitTag(t);
-    return (t.scope === "any" || t.scope === scope) && refusal(tag, writable) === null && !carried.has(tagKey(tag).toLowerCase());
+    return traitFits(t, asset) && refusal(tag, writable) === null && !carried.has(tagKey(tag).toLowerCase());
   });
 }
