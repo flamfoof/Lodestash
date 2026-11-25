@@ -579,7 +579,10 @@ The browse-everything grid. Composition top→bottom:
    ([ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md)); Clear all filters
    follows when anything is filtered. AI mode adds two states of its own (§0.1.3): *"Press Enter to
    ask AI"* while the text is not asked yet, and *"AI search needs a model"* with **Open Settings**
-   when no model can run. *(The prototype's empty state has no action — `design/DEVIATIONS.md`.)* A
+   when no model can run. *(Drawn in the prototype 2026-11-25 — plan
+   [designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §4; states `library+nomatch`,
+   `library+ai+waiting`, `library+ai+nomodel`: ✦ marks the AI states, ⌕ the Tags one; ✦ Ask AI is
+   the arcane button and Open Settings the neutral outline.)* A
    filtered-empty result never shows a screen's teaching copy (DESIGN-GUIDELINES §7 "Empty
    states") — the screen is not empty, the filter is.
 7. **Active-filter bar** — one strip under the toolbar listing **every** active constraint as a
@@ -1221,6 +1224,11 @@ moved as a whole is the library relink above, or a Rescan when it moved inside t
 Non-destructive: no file is moved, renamed or written. Neither relink offers **Undo** — each
 records where the files are, which an undo could only make false again (DATA-MODEL §6.1 "A relink
 is not undoable"); a wrong one is answered by relinking again.
+*(Drawn in the prototype 2026-11-25 — plan [designs 2](superpowers/plans/2026-11-25-v2-designs-2.md)
+§7; states `settings+missing`, `settings+missing+locate`, `settings+missing+verdict`,
+`settings+missing+refused`. The drawing settles: the chip sits before the exclusions chip; the
+verdict takes the path field's place in the file's well; a refusal is amber with **Close** alone —
+no Relink is drawn where the bytes differ.)*
 
 *(Shipped interim: watching is real but **library-wide**, not per source — a **SOURCES ▸ Watch
 sources for changes** checkbox (`AppConfig.watch_sources`, default on) drives one `notify` watcher
@@ -1236,6 +1244,12 @@ any cloud-verify step exists **only** when cloud AI is opted in per modality (AI
 local-first invariant). Picking a tier also sets on-screen quality (§11.3) to its recommendation.
 Below: **Auto-identify new files** toggle — watched-source drops run `identify_asset`
 automatically instead of only landing in the backlog.
+Between the tiers and the toggle, **LOCAL MODELS** (v2, `models_status`; drawn 2026-11-25, plan
+[designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §3, states `settings+models…`): the
+device and the models folder, a well per model — *installed* or *not downloaded · about N MB* with
+**Download** — and **Remove models…**, which asks first (the destructive confirm: Cancel focused,
+the danger answer an outline). The v2 build has one CPU model set, so the tier cards are drawn and
+not built; the models block is what it has.
 
 ### 11.3 ON-SCREEN QUALITY
 Low / Medium / High tiles (fast·pixelated / balanced / sharp·heavier GPU). Grid-only; **Quick Look
@@ -1844,6 +1858,9 @@ plugin" (Level 1 of §16.3 is not built; DEVIATIONS). The destination field must
 project active and gives it its tray; a refused destination or colour leaves no project) — the dot
 is the next of amber · red · coral · lime, and a project already connected keeps its own. A folder
 already connected says so. Escape closes it and focus returns to the chip.
+*(The refused destination drawn 2026-11-25 — plan
+[designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §8, state `connect+refused`: the field's
+edge red, the reason under it, **Connect project →** at 35 %.)*
 
 ---
 

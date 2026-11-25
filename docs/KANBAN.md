@@ -783,11 +783,16 @@ tracking; these cards track phases).
   behind Unity Assets → Open → (UI-SPEC §4: folder rail, paged entries, the preview pane's four
   forms, Extract, ⇢ Add to project, ↻ Sync's toast) and first-run onboarding as built (§1: step 1
   with the typed path, the appraisal and cloud lines, Connect; step 2 running and ended) — ten new
-  contract states (61 states, 845 anchors), deferred in the gallery gate, screenshots in
-  `docs/design/screenshots/2026-11-25/`; `onboarding` redrawn. Open: the plan's *What remains* (the
-  Folders narrow fold, the needs-a-model states, the drop's Close, Settings' missing files and
-  Locate, the Connect wizard as built, the rows that say the prototype does not draw) and the
-  app's conformance (*App must change*, §1–§2)
+  contract states, `onboarding` redrawn; then (second commit) IDENTIFY PROFILE's local models and
+  the destructive confirm, the Library's empty states (✦ Ask AI, *Press Enter to ask AI*, *AI
+  search needs a model* — ADR-0029), Find similar's *needs a model* and *Nothing close*, the drop
+  with nothing to add, Settings' missing files with Locate… and the verdict before Relink
+  (ADR-0025), and the Connect wizard's refused destination — fourteen more states (75 states, 929
+  anchors), all deferred in the gallery gate, screenshots in
+  `docs/design/screenshots/2026-11-25/`. DEVIATIONS argues, on their rows, that the app should
+  move for ON-SCREEN QUALITY's tiles, FILE-SIZE LABELS' track and Stats' Pack stats modal. Open:
+  the plan's *What remains* (the Folders narrow fold, held for `v2/conform-3`; the rows that say
+  the prototype does not draw) and the app's conformance (*App must change*, §1–§9)
 - [x] **V2-C2** Conform 2 — the MCP card's lower half, the command palette and drag-in built to the
   2026-11-23 drawings *(2026-11-23, branch `v2/conform-2`,
   [plan](superpowers/plans/2026-11-23-v2-conform-2.md); awaiting merge)*: AGENT VOCABULARY after

@@ -1086,6 +1086,111 @@ const unityPackSynced = {
   "toast": { proto: { text: "↻ Synced POLYGON - City Pack: 1,318 entries · nothing new", up: 1 }, compare: ["type", "color", "fill", "edge", "space"] },
 };
 
+// IDENTIFY PROFILE's local models (as built), the card scrolled to the top: the sub-heading, a
+// model's well with its two lines, Remove models… — and with none installed, a row's amber line
+// and Download. No positions past the heading: the tiers above are another drawing's.
+const MODEL = "SigLIP 2 — visual search + tagging";
+const modelsFrame = {
+  "models.heading": { proto: inSettings("LOCAL MODELS"), compare: ["type", "color", "space"] },
+  "models.row": { proto: inSettings(MODEL, 3), compare: ["box", "fill", "edge", "space"] },
+  "models.row.name": { proto: inSettings(MODEL, 1), compare: ["type", "color"] },
+};
+const settingsModels = {
+  ...modelsFrame,
+  "models.row.line": { proto: inSettings("installed · about 412 MB", 1), compare: ["type", "color"] },
+  "models.remove": { proto: inSettings("Remove models…"), compare: control },
+};
+const settingsModelsNone = {
+  ...modelsFrame,
+  "models.row.line": { proto: inSettings("not downloaded · about 412 MB", 1), compare: ["type", "color"] },
+  "models.download": { proto: inSettings("Download"), compare: control },
+};
+// The destructive confirm (DESIGN-GUIDELINES §7): the scrim, the 440 px panel, the title, the
+// message, Cancel (which has the focus) and the danger answer.
+const CONFIRM = '[data-screen-label="Confirm"]';
+const inConfirm = (text, up = 0) => ({ text, within: CONFIRM, ...(up ? { up } : {}) });
+const settingsModelsAsk = {
+  "confirm.scrim": { proto: { css: CONFIRM }, compare: ["box", "pos", "fill"] },
+  "confirm": { proto: { css: CONFIRM, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "confirm.title": { proto: inConfirm("Remove the local models?", 1), compare: ["pos", "type", "color"] },
+  "confirm.message": { proto: inConfirm("Their files leave this machine's models folder. Identify cannot tag or search by meaning until they are downloaded again.", 1), compare: ["pos", "type", "color"] },
+  "confirm.cancel": { proto: inConfirm("Cancel"), compare: ["pos", ...control] },
+  "confirm.yes": { proto: inConfirm("Remove models", 1), compare: ["pos", ...control] },
+};
+// The Library's empty state and its three new forms (ADR-0029): the mark, the title, the line,
+// and the action — arcane for ✦ Ask AI, the neutral outline for Open Settings.
+const emptyState = (mark, title, line, action) => ({
+  "empty": { proto: inLibrary(title, 2), compare: ["pos", "space"] },
+  "empty.mark": { proto: inLibrary(mark, 1), compare: ["pos", "type", "color"] },
+  "empty.title": { proto: inLibrary(title, 1), compare: ["pos", "type", "color"] },
+  "empty.line": { proto: inLibrary(line, 1), compare: ["pos", "type", "color"] },
+  "empty.action": { proto: inLibrary(action, 1), compare: ["pos", ...control] },
+});
+const NO_MODEL = "No search model is installed. SigLIP finds pictures and models by meaning, CLAP finds sounds — install one in Settings under Identify profile.";
+const libraryNoMatch = emptyState("⌕", "Nothing matches", "5 assets are still Unidentified — they can’t be found yet.", "✦ Ask AI for »mossy boulder«");
+const libraryAiWaiting = emptyState("✦", "Press Enter to ask AI", "AI search reads meaning, not names.", "✦ Ask AI for »pickup sound for rocks«");
+const libraryAiNoModel = emptyState("✦", "AI search needs a model", NO_MODEL, "Open Settings");
+// Find similar's two other empty states, under the head `similar` measures.
+const similarNoModel = {
+  "similar.empty.title": { proto: inLibrary("Find similar needs a model", 1), compare: ["pos", "type", "color"] },
+  "similar.empty.line": { proto: inLibrary(NO_MODEL, 1), compare: ["type", "color"] },
+  "similar.empty.action": { proto: inLibrary("Open Settings", 1), compare: control },
+};
+const similarNone = {
+  "similar.empty.title": { proto: inLibrary("Nothing close in your hoard", 1), compare: ["pos", "type", "color"] },
+  "similar.empty.line": { proto: inLibrary("No other asset sits near ambience_cave_loop in its embedding space.", 1), compare: ["type", "color"] },
+};
+// The drop with nothing to add: every path refused, and one button.
+const dropNone = {
+  "drop.dialog": { proto: { css: ASK, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "drop.item": { proto: inAsk("D:/Downloads/KenneyNature", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "drop.item.verdict": { proto: inAsk("Already the library “KenneyNature” — nothing to add", 1), compare: ["type", "color"] },
+  "drop.close": { proto: inAsk("Close — nothing to add", 1), compare: ["pos", ...control] },
+};
+
+// Settings → a library's missing files (UI-SPEC §11.1): the amber chip on the source's line, the
+// panel under it, a file's well with Locate…, the typed path, and the verdict with its answers.
+const MISSING = '[data-screen-label="Missing files"]';
+const inMissing = (text, up = 0) => ({ text, within: MISSING, ...(up ? { up } : {}) });
+const MISSING_NOTE = "Point each at where it is now — the same bytes keep the asset, its tags and its history; a different file is refused. A file moved inside the library is also found by Rescan.";
+const missingFrame = {
+  "missing.chip": { proto: { css: `${SETTINGS} [title="Files a scan could not find"]` }, compare: ["pos", ...control] },
+  "missing.panel": { proto: { css: MISSING }, compare: ["pos", "fill", "space"] },
+  "missing.heading": { proto: inMissing("MISSING FILES"), compare: ["pos", "type", "color"] },
+  "missing.note": { proto: inMissing(MISSING_NOTE), compare: ["pos", "type", "color"] },
+  "missing.file": { proto: inMissing("ui_frame_gold", 3), compare: ["pos", "fill", "edge", "space"] },
+  "missing.file.name": { proto: inMissing("ui_frame_gold", 1), compare: ["pos", "type", "color"] },
+  "missing.file.path": { proto: inMissing("FantasyUIKit/Frames/ui_frame_gold.png", 1), compare: ["type", "color"] },
+  "missing.locate": { proto: inMissing("Locate…"), compare: ["pos", ...control] },
+};
+const settingsMissing = { ...missingFrame };
+const settingsMissingLocate = {
+  ...missingFrame,
+  "missing.path": { proto: { css: `${MISSING} input` }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+  "missing.check": { proto: inMissing("Check"), compare: ["pos", ...control] },
+  "missing.path.note": { proto: inMissing("The file dialog is not available here — type the path of the file, or of the folder it is in."), compare: ["pos", "type", "color"] },
+};
+const settingsMissingVerdict = {
+  ...missingFrame,
+  "missing.verdict": { proto: inMissing("◆ Same bytes as ui_frame_gold was catalogued with — it will point at FantasyUIKit/Frames_v2/ui_frame_gold.png, keeping its tags, favourite, collections and history. Nothing on disk moves.", 1), compare: ["pos", "type", "color"] },
+  "missing.relink": { proto: inMissing("Relink ui_frame_gold", 1), compare: ["pos", ...control] },
+  "missing.cancel": { proto: inMissing("Cancel", 1), compare: ["pos", ...control] },
+};
+const settingsMissingRefused = {
+  ...missingFrame,
+  "missing.verdict": { proto: inMissing("✕ That file's content is not ui_frame_gold's — a different file is a different asset (identity follows content). A rescan lists it as an asset of its own.", 1), compare: ["pos", "type", "color"] },
+  "missing.cancel": { proto: inMissing("Close", 1), compare: ["pos", ...control] },
+};
+
+// The Connect wizard's step 2 with a destination outside Assets/: the field's red edge, the
+// reason under it, Connect dimmed. The panel and the rest are `connect+confirm`'s.
+const connectRefused = {
+  "connect": connectConfirm["connect"],
+  "connect.dest.field": { proto: { css: `${CONNECT} [data-wiz-dest]` }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+  "connect.dest.why": { proto: inConnect("The folder has to stay inside Assets/ — no “..”", 1), compare: ["pos", "type", "color"] },
+  "connect.connect": { proto: inConnect("Connect project →"), compare: ["pos", ...control] },
+};
+
 export const FRAME_ANCHORS = Object.keys(frame);
 
 /** Anchors per state. A state not listed here still contributes to the vocabulary. */
@@ -1150,4 +1255,18 @@ export const ANCHORS = {
   "onboarding+scan": onboardingScan,
   "onboarding+done": onboardingDone,
   "onboarding+done+off": onboardingDoneOff,
+  "settings+models": settingsModels,
+  "settings+models+ask": settingsModelsAsk,
+  "settings+models+none": settingsModelsNone,
+  "library+nomatch": libraryNoMatch,
+  "library+ai+waiting": libraryAiWaiting,
+  "library+ai+nomodel": libraryAiNoModel,
+  "similar+nomodel": similarNoModel,
+  "similar+none": similarNone,
+  "drop+none": dropNone,
+  "settings+missing": settingsMissing,
+  "settings+missing+locate": settingsMissingLocate,
+  "settings+missing+verdict": settingsMissingVerdict,
+  "settings+missing+refused": settingsMissingRefused,
+  "connect+refused": connectRefused,
 };
