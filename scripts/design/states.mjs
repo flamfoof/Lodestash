@@ -459,7 +459,7 @@ export const STATES = {
   },
   // The jobs dock (UI-SPEC §18): two entries ticked in the pack browser and ▶ Extract selected —
   // a job, one of its two entries done (the second takes 6 s); then ended; and one stopped half-way.
-  jobs: { screen: "Jobs", steps: extractTwo },
+  jobs: { screen: "Jobs", steps: async (page) => { await extractTwo(page); await page.waitForTimeout(900); } }, // the bars' .4 s ease has ended
   "jobs+done": { screen: "Jobs", steps: async (page) => { await extractTwo(page); await page.waitForTimeout(5800); } },
   "jobs+stopped": { screen: "Jobs", steps: async (page) => { await extractTwo(page); await clickText(page, "Stop"); } },
 };
