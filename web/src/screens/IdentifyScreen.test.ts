@@ -150,7 +150,9 @@ describe("IdentifyScreen", () => {
 describe("what Identify says (identify.ts)", () => {
   it("progress: figures when the engine has a total, words when it has none, and what could not be tagged", () => {
     expect(passProgress(RUNNING)).toEqual({ done: 2, total: 5 });
-    expect([passProgress(IDLE), passProgress({ active: true, done: 0, total: 0 })]).toEqual([null, null]);
+    expect([passProgress(IDLE), passProgress({ done: 0, total: 0 })]).toEqual([null, null]);
+    // An ended pass keeps its bar: the engine keeps its counts until the next one.
+    expect(passProgress({ done: 5, total: 5 })).toEqual({ done: 5, total: 5 });
     expect(progressLabel({ ...RUNNING, failed: 1 })).toBe("2 / 5 appraised · 1 could not be tagged");
     expect([progressLabel({ ...IDLE, active: true }), progressLabel(IDLE)]).toEqual(["appraising…", "idle"]);
     // The engine's rate and time left; unknown until it has a basis — never guessed.
