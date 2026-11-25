@@ -355,7 +355,104 @@ export const STATES = {
       await page.waitForTimeout(5800);
     },
   },
+
+  // IDENTIFY PROFILE's local models (as built), scrolled to the top: both installed; Remove models…
+  // asks first — the destructive confirm, Cancel focused; and once removed, each offers Download.
+  "settings+models": { screen: "Settings", steps: async (page) => { await nav("Settings")(page); await scrollToText(page, "IDENTIFY PROFILE"); } },
+  "settings+models+ask": {
+    screen: "Confirm",
+    steps: async (page) => {
+      await nav("Settings")(page);
+      await scrollToText(page, "IDENTIFY PROFILE");
+      await clickText(page, "Remove models…");
+    },
+  },
+  "settings+models+none": { screen: "Settings", steps: async (page) => { await removeModels(page); await scrollToText(page, "IDENTIFY PROFILE"); } },
+  // The Library's own empty states (ADR-0029): an empty Tags result offers ✦ Ask AI; AI with text
+  // not asked yet waits for Enter; AI with no search model says why.
+  "library+nomatch": { screen: "Library", steps: async (page) => { await openLibrary(page); await search(page, "filter by", "mossy boulder"); } },
+  "library+ai+waiting": { screen: "Library", steps: async (page) => { await openLibrary(page); await clickText(page, "✦ AI"); await search(page, "describe", "pickup sound for rocks"); } },
+  "library+ai+nomodel": {
+    screen: "Library",
+    steps: async (page) => {
+      await removeModels(page);
+      await clickText(page, "Library");
+      await clickText(page, "✦ AI");
+      await search(page, "describe", "pickup sound for rocks");
+    },
+  },
+  // Find similar's other two empty states: no model to encode an Unidentified asset with; and an
+  // encoded asset with nothing near it (ambience_cave_loop, a long loop among one-shot effects).
+  "similar+nomodel": {
+    screen: "Find similar",
+    steps: async (page) => {
+      await removeModels(page);
+      await clickText(page, "Library");
+      await clickText(page, "SM_Asset_0117");
+      await clickText(page, "⌕ Find similar →");
+    },
+  },
+  "similar+none": { screen: "Find similar", steps: async (page) => { await inspect(page, "ambience_cave_loop"); await clickText(page, "⌕ Find similar →"); } },
+  // A second drop of the same paths, once the folder is a library: nothing can be added.
+  "drop+none": {
+    screen: "Add to your library",
+    steps: async (page) => {
+      await openLibrary(page);
+      await dragEvent(page, "dragenter");
+      await dragEvent(page, "drop");
+      await clickText(page, "Add 1 folder");
+      await page.waitForTimeout(3400);
+      await dragEvent(page, "dragenter");
+      await dragEvent(page, "drop");
+    },
+  },
+
+  // Settings: a library's missing files (UI-SPEC §11.1). The Humble source's `1 missing` chip opens
+  // them; Locate… asks for the path (no file dialog), focused; the verdict on a path is said before
+  // anything is written — the same bytes offer Relink, another file is refused.
+  "settings+missing": { screen: "Missing files", steps: openMissing },
+  "settings+missing+locate": { screen: "Missing files", steps: async (page) => { await openMissing(page); await clickText(page, "Locate…"); } },
+  "settings+missing+verdict": { screen: "Missing files", steps: (page) => locate(page, "D:/Downloads/HumbleBundle/FantasyUIKit/Frames_v2") },
+  "settings+missing+refused": { screen: "Missing files", steps: (page) => locate(page, "D:/Downloads/HumbleBundle/FantasyUIKit/Frames_v2/ui_frame_silver.png") },
+  // The Connect wizard's step 2 with a destination that leaves Assets/: refused under the field,
+  // and Connect waits.
+  "connect+refused": {
+    screen: "Connect Unity project",
+    steps: async (page) => {
+      await openConnect(page);
+      await clickText(page, "SpaceMiner");
+      await page.fill("[data-wiz-dest]", "../Shared/Art");
+      await settle(page, 300);
+    },
+  },
 };
+
+async function openMissing(page) {
+  await nav("Settings")(page);
+  await clickCss(page, '[data-screen-label="Settings"] [title="Files a scan could not find"]');
+}
+
+/** Locate… on the missing file, a path typed, Check: the verdict. */
+async function locate(page, path) {
+  await openMissing(page);
+  await clickText(page, "Locate…");
+  await page.fill("[data-mf-path]", path);
+  await clickText(page, "Check");
+}
+
+/** Settings → Remove models… → Remove models; its toast waited out. */
+async function removeModels(page) {
+  await nav("Settings")(page);
+  await clickText(page, "Remove models…");
+  await clickText(page, "Remove models");
+  await page.waitForTimeout(3400);
+}
+
+/** Type into the top bar's search box (found by how its placeholder starts). */
+async function search(page, placeholder, text) {
+  await page.fill(`input[placeholder^="${placeholder}"]`, text);
+  await settle(page, 400);
+}
 
 /** Step 1's ⌕ Scan: step 2, the first source's job already ended. */
 async function scanFirstRun(page) {

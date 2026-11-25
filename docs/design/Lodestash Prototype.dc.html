@@ -383,10 +383,10 @@ input[type=range]{accent-color:#49C9E0}
               </sc-if>
               <sc-if value="{{ noResults }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:80px 20px;color:#6E7689">
-                  <div style="font-size:32px">⌕</div>
+                  <div style="font-size:32px">{{ noResultsGlyph }}</div>
                   <div style="color:#A7B0C0">{{ noResultsTitle }}</div>
-                  <div style="font-size:12px">{{ noResultsHint }}</div>
-                  <sc-if value="{{ noResultsHasAction }}" hint-placeholder-val="{{ false }}"><div onClick="{{ noResultsOnAction }}" style="cursor:pointer;margin-top:6px;background:rgba(73,214,201,.14);border:1px solid #49D6C9;color:#7BF0E5;font-weight:600;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="box-shadow:0 0 14px rgba(73,214,201,.4)">{{ noResultsAction }}</div></sc-if>
+                  <div style="font-size:12px;max-width:640px;text-align:center">{{ noResultsHint }}</div>
+                  <sc-if value="{{ noResultsHasAction }}" hint-placeholder-val="{{ false }}"><div onClick="{{ noResultsOnAction }}" style="cursor:pointer;margin-top:6px;background:{{ noResultsActBg }};border:1px solid {{ noResultsActBd }};color:{{ noResultsActFg }};font-weight:600;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="box-shadow:0 0 14px rgba(73,214,201,.4)">{{ noResultsAction }}</div></sc-if>
                 </div>
               </sc-if>
               <sc-if value="{{ viewGrid }}" hint-placeholder-val="{{ true }}">
@@ -1184,6 +1184,7 @@ input[type=range]{accent-color:#49C9E0}
                           <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ src.path }}</div>
                         </div>
                         <span style="font-size:10px;color:#6E7689;white-space:nowrap">{{ src.meta }}</span>
+                        <sc-if value="{{ src.hasMissing }}" hint-placeholder-val="{{ false }}"><div onClick="{{ src.onMissing }}" title="Files a scan could not find" style="cursor:pointer;display:flex;align-items:center;gap:5px;font-size:10px;color:#F2B84B;background:{{ src.missBg }};border:1px solid rgba(242,184,75,.4);border-radius:999px;padding:3px 9px;white-space:nowrap" style-hover="border-color:#F2B84B">{{ src.missLabel }} <span style="font-size:8px">{{ src.missChevron }}</span></div></sc-if>
                         <div onClick="{{ src.onToggleOpen }}" title="Per-source blacklist" style="cursor:pointer;display:flex;align-items:center;gap:5px;font-size:10px;color:{{ src.blCountFg }};border:1px solid #2C3547;border-radius:999px;padding:3px 9px;white-space:nowrap" style-hover="border-color:#6E7689;color:#E6E9F0">⊘ {{ src.blCount }} <span style="font-size:8px">{{ src.chevron }}</span></div>
                         <div onClick="{{ src.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ src.trackBg }};flex-shrink:0;transition:background .15s ease">
                           <div style="width:14px;height:14px;border-radius:99px;background:{{ src.knobBg }};margin:2px 0 2px {{ src.knobML }};transition:margin-left .15s ease"></div>
@@ -1209,6 +1210,37 @@ input[type=range]{accent-color:#49C9E0}
                           </div>
                         </div>
                       </sc-if>
+                      <!-- Missing files (UI-SPEC §11.1): each with Locate…; the verdict is said before anything is written -->
+                      <sc-if value="{{ src.missOpen }}" hint-placeholder-val="{{ false }}">
+                        <div data-screen-label="Missing files" style="border-top:1px solid #2C3547;background:#0B0E14;padding:11px 13px;animation:lsRise .15s ease">
+                          <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:6px">MISSING FILES <span style="font-weight:400">· a scan could not find these</span></div>
+                          <div style="font-size:11px;color:#8A93A6;margin-bottom:9px">Point each at where it is now — the same bytes keep the asset, its tags and its history; a different file is refused. A file moved inside the library is also found by Rescan.</div>
+                          <sc-for list="{{ src.missRows }}" as="f" hint-placeholder-count="1">
+                            <div style="display:flex;flex-direction:column;gap:8px;background:#161B26;border:1px solid #2C3547;border-radius:6px;padding:8px 10px">
+                              <div style="display:flex;align-items:center;gap:10px">
+                                <span style="color:#F2666E;font-size:12px;flex-shrink:0">✕</span>
+                                <span style="font-size:12px;font-weight:600;color:#E6E9F0;white-space:nowrap">{{ f.name }}</span>
+                                <span style="flex:1;min-width:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ f.rel }}</span>
+                                <div onClick="{{ f.onLocate }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">Locate…</div>
+                              </div>
+                              <sc-if value="{{ f.typing }}" hint-placeholder-val="{{ false }}">
+                                <div style="display:flex;gap:6px;align-items:center">
+                                  <input data-mf-path value="{{ f.path }}" onChange="{{ f.onPath }}" onKeyDown="{{ f.onPathKey }}" placeholder="the file, or the folder it is in now…" style="flex:1;min-width:0;background:#161B26;border:1px solid {{ f.pathBd }};box-shadow:{{ f.pathRing }};border-radius:5px;padding:5px 10px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none">
+                                  <div onClick="{{ f.onCheck }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:5px 10px;font-size:11px;white-space:nowrap;opacity:{{ f.checkOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Check</div>
+                                </div>
+                                <div style="font-size:11px;color:#8A93A6">The file dialog is not available here — type the path of the file, or of the folder it is in.</div>
+                              </sc-if>
+                              <sc-if value="{{ f.judged }}" hint-placeholder-val="{{ false }}">
+                                <div style="font-size:11px;color:{{ f.verdictFg }}">{{ f.verdict }}</div>
+                                <div style="display:flex;gap:8px;align-items:center">
+                                  <sc-if value="{{ f.ok }}" hint-placeholder-val="{{ true }}"><div onClick="{{ f.onRelink }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap" style-hover="border-color:#E7B765">{{ f.relinkLabel }}</div></sc-if>
+                                  <div onClick="{{ f.onCancel }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ f.cancelLabel }}</div>
+                                </div>
+                              </sc-if>
+                            </div>
+                          </sc-for>
+                        </div>
+                      </sc-if>
                     </div>
                   </sc-for>
                 </div>
@@ -1231,6 +1263,22 @@ input[type=range]{accent-color:#49C9E0}
                     </div>
                   </sc-for>
                 </div>
+                <!-- The local models (as built: models_status, download, remove) — what the profile runs on -->
+                <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin:14px 0 8px">LOCAL MODELS <span style="font-weight:400">· inference runs on the RTX 4070 · kept in C:/Users/you/AppData/Local/Lodestash/models</span></div>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <sc-for list="{{ modelRows }}" as="m" hint-placeholder-count="2">
+                    <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                      <div style="flex:1;min-width:0">
+                        <div style="font-size:12px;font-weight:600;color:#E6E9F0">{{ m.label }}</div>
+                        <div style="font-size:10px;color:{{ m.lineFg }}">{{ m.line }}</div>
+                      </div>
+                      <sc-if value="{{ m.missing }}" hint-placeholder-val="{{ false }}"><div onClick="{{ m.onDownload }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap" style-hover="border-color:#E7B765">Download</div></sc-if>
+                    </div>
+                  </sc-for>
+                </div>
+                <sc-if value="{{ modelsAny }}" hint-placeholder-val="{{ true }}">
+                  <div style="display:flex;justify-content:flex-end;margin-top:8px"><div onClick="{{ onRemoveModels }}" style="cursor:pointer;color:#F2666E;font-size:11px;border:1px solid rgba(242,102,110,.4);border-radius:4px;padding:2px 12px" style-hover="border-color:#F2666E">Remove models…</div></div>
+                </sc-if>
                 <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px;margin-top:10px">
                   <div style="flex:1;min-width:0">
                     <div style="font-size:12px;font-weight:600;color:#E6E9F0">Auto-identify new files</div>
@@ -1631,6 +1679,13 @@ input[type=range]{accent-color:#49C9E0}
               <div>
                 <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">SIMILAR IN YOUR HOARD</div>
                 <div style="font-size:11px;color:#6E7689">Not encoded yet — similar assets appear once it is appraised.</div>
+                <div onClick="{{ onFindSimilar }}" style="cursor:pointer;margin-top:6px;font-size:11px;color:#49D6C9" style-hover="color:#7BF0E5">⌕ Find similar →</div>
+              </div>
+            </sc-if>
+            <sc-if value="{{ simsNone }}" hint-placeholder-val="{{ false }}">
+              <div>
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">SIMILAR IN YOUR HOARD</div>
+                <div style="font-size:11px;color:#6E7689">Nothing close in your hoard.</div>
                 <div onClick="{{ onFindSimilar }}" style="cursor:pointer;margin-top:6px;font-size:11px;color:#49D6C9" style-hover="color:#7BF0E5">⌕ Find similar →</div>
               </div>
             </sc-if>
@@ -2072,8 +2127,22 @@ input[type=range]{accent-color:#49C9E0}
             </sc-for>
           </div>
           <div style="display:flex;justify-content:flex-end;gap:8px">
-            <div onClick="{{ dropCancel }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="color:#E6E9F0;border-color:#6E7689">Cancel</div>
+            <sc-if value="{{ dropCanAdd }}" hint-placeholder-val="{{ true }}"><div onClick="{{ dropCancel }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="color:#E6E9F0;border-color:#6E7689">Cancel</div></sc-if>
             <div onClick="{{ dropAdd }}" style="cursor:pointer;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:7px 14px;border-radius:6px;font-size:12px;box-shadow:0 0 0 2px #FFD98A" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">{{ dropAddLabel }}</div>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+
+    <!-- A destructive confirm (DESIGN-GUIDELINES §7): a modal with the danger accent; the safe answer has the focus -->
+    <sc-if value="{{ askOpen }}" hint-placeholder-val="{{ false }}">
+      <div data-screen-label="Confirm" onClick="{{ askNo }}" style="position:fixed;inset:0;background:rgba(10,12,17,.74);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:85">
+        <div onClick="{{ askEat }}" style="width:440px;max-width:92vw;background:#1E2533;border:1px solid #3A465C;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.6);padding:20px;animation:lsRise .18s ease">
+          <div style="font-family:Cinzel,Georgia,serif;font-size:17px;font-weight:700;letter-spacing:.5px;margin-bottom:6px">{{ askTitle }}</div>
+          <div style="font-size:12px;color:#A7B0C0;margin-bottom:16px">{{ askMsg }}</div>
+          <div style="display:flex;justify-content:flex-end;gap:8px">
+            <div onClick="{{ askNo }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:7px 14px;border-radius:6px;font-size:12px;box-shadow:0 0 0 2px #FFD98A" style-hover="color:#E6E9F0;border-color:#6E7689">Cancel</div>
+            <div onClick="{{ askYes }}" style="cursor:pointer;color:#F2666E;border:1px solid rgba(242,102,110,.4);font-weight:600;padding:7px 14px;border-radius:6px;font-size:12px" style-hover="border-color:#F2666E">{{ askConfirm }}</div>
           </div>
         </div>
       </div>
@@ -2198,13 +2267,14 @@ input[type=range]{accent-color:#49C9E0}
                 <div onClick="{{ d.onPick }}" style="cursor:pointer;font-size:11px;font-family:JetBrains Mono,ui-monospace,monospace;color:{{ d.fg }};border:1px solid {{ d.bd }};border-radius:999px;padding:3px 11px" style-hover="border-color:#E7B765">{{ d.label }}</div>
               </sc-for>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:16px;font-size:11px;color:#A7B0C0">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:{{ wizDestGap }};font-size:11px;color:#A7B0C0">
               <span style="white-space:nowrap">{{ wizName }} /</span>
-              <input value="{{ wizDest }}" onChange="{{ setWizDest }}" style="flex:1;min-width:0;background:#161B26;border:1px solid #3A465C;border-radius:4px;padding:5px 9px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none">
+              <input data-wiz-dest value="{{ wizDest }}" onChange="{{ setWizDest }}" style="flex:1;min-width:0;background:#161B26;border:1px solid {{ wizDestBd }};border-radius:4px;padding:5px 9px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none">
             </div>
+            <sc-if value="{{ wizDestBad }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;color:#F2666E;margin-bottom:16px">{{ wizDestWhy }}</div></sc-if>
             <div style="display:flex;gap:8px;align-items:center">
               <div onClick="{{ wizBack }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:8px 14px;border-radius:6px;font-size:12px" style-hover="color:#E6E9F0;border-color:#6E7689">← Back</div>
-              <div onClick="{{ wizConnect }}" style="cursor:pointer;flex:1;text-align:center;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:8px 0;border-radius:6px" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">Connect project →</div>
+              <div onClick="{{ wizConnect }}" style="cursor:pointer;flex:1;text-align:center;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:8px 0;border-radius:6px;opacity:{{ wizConnectOp }}" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">Connect project →</div>
             </div>
           </sc-if>
         </div>
@@ -2257,7 +2327,11 @@ class Component extends DCLogic {
     pbExtracted: { 'Assets/PolygonCity/Models/SM_Bld_Skyscraper_01.fbx': true, 'Assets/PolygonCity/Textures/PolygonCity_Texture_01.png': true },
     aiThinking: false, aiResults: null,
     selId: null, trayOpen: false, cmpOpen: false,
-    palOpen: false, palQ: '', palActive: 0, palRefused: null, dropOver: false, dropAsk: false,
+    palOpen: false, palQ: '', palActive: 0, palRefused: null, dropOver: false, dropAsk: false, dropAdded: false,
+    // The local models (models_status): both installed in the sample. ask: the confirm that is open. aiAsked: the text AI was last asked for.
+    models: { siglip: true, clap: true }, ask: null, aiAsked: null,
+    // A library's missing files, open in Settings: the source, and for the file being located the path typed and the verdict on it.
+    mf: null,
     teOpen: false, teIds: [], teText: '', teRefusal: null, cpOpen: false, cpIds: [], cpName: '', cpRefusal: null, simOf: null,
     projects: this.defaultProjects(),
     activePid: 'p1', stagedBy: { p1: [], p2: [], p3: [] }, projMenuOpen: false, exportRun: null,
@@ -2323,7 +2397,7 @@ class Component extends DCLogic {
       { id: 7, type: 'model', name: 'Fern_Cluster_01', pack: 'Forest Pack', lib: 'Synty', status: 'id', hue: 122, sat: 42, statsShort: '420 tris · 0.9 MB', rows: [['Format','FBX'],['Tris','420'],['Materials','1'],['Size','0.9 MB']], tags: [{t:'plant',p:'ai',c:93},{t:'foliage',p:'ai',c:90}], desc: 'fern plant foliage green forest', deps: [{kind:'mat',name:'M_Foliage',state:'ok'},{kind:'tex',name:'T_Fern_Atlas.png',state:'ok'}], imported: false, license: 'Synty EULA' },
       { id: 8, type: 'sound', name: 'rock_pickup_01', pack: 'RPG SFX', lib: 'Asset Store', status: 'conf', durS: 1.2, statsShort: '0:01 · 44.1 kHz', rows: [['Format','WAV'],['Duration','0:01.2'],['Sample rate','44.1 kHz'],['Channels','mono'],['Size','210 KB']], tags: [{t:'pickup',p:'manual'},{t:'rock',p:'ai',c:90},{t:'sfx',p:'ai',c:95}], desc: 'rock pickup stone collect item sfx', imported: true, license: 'Unity Asset Store' },
       { id: 9, type: 'sound', name: 'footstep_grass_03', pack: 'RPG SFX', lib: 'Asset Store', status: 'id', durS: 0.8, statsShort: '0:00.8 · 44.1 kHz', rows: [['Format','WAV'],['Duration','0:00.8'],['Sample rate','44.1 kHz'],['Channels','mono'],['Size','140 KB']], tags: [{t:'footstep',p:'ai',c:96},{t:'grass',p:'ai',c:90}], desc: 'footstep walk grass step movement', imported: false, license: 'Unity Asset Store' },
-      { id: 10, type: 'sound', name: 'ambience_cave_loop', pack: 'Ambience Bundle', lib: 'Humble', status: 'id', durS: 84, statsShort: '1:24 · 48 kHz', rows: [['Format','OGG'],['Duration','1:24'],['Sample rate','48 kHz'],['Channels','stereo'],['Size','12.4 MB']], tags: [{t:'ambience',p:'ai',c:94},{t:'cave',p:'ai',c:88},{t:'loop',p:'manual'}], desc: 'ambience cave loop atmosphere drip echo', imported: false, license: 'Humble Bundle' },
+      { id: 10, type: 'sound', name: 'ambience_cave_loop', pack: 'Ambience Bundle', lib: 'Humble', status: 'id', durS: 84, statsShort: '1:24 · 48 kHz', rows: [['Format','OGG'],['Duration','1:24'],['Sample rate','48 kHz'],['Channels','stereo'],['Size','12.4 MB']], apart: true, tags: [{t:'ambience',p:'ai',c:94},{t:'cave',p:'ai',c:88},{t:'loop',p:'manual'}], desc: 'ambience cave loop atmosphere drip echo', imported: false, license: 'Humble Bundle' },
       { id: 11, type: 'sound', name: 'audio_23_final', pack: 'Ambience Bundle', lib: 'Humble', status: 'unid', durS: 0.6, statsShort: '0:00.6 · 44.1 kHz', rows: [['Format','WAV'],['Duration','0:00.6'],['Sample rate','44.1 kHz'],['Channels','stereo'],['Size','120 KB']], tags: [], aiTags: [{t:'ui',p:'ai',c:85},{t:'chime',p:'ai',c:80},{t:'confirm',p:'ai',c:66}], desc: 'ui confirm click chime interface', imported: false, license: 'Humble Bundle' },
       { id: 12, type: 'sound', name: 'sword_swing_02', pack: 'RPG SFX', lib: 'Asset Store', status: 'conf', durS: 0.5, statsShort: '0:00.5 · 44.1 kHz', rows: [['Format','WAV'],['Duration','0:00.5'],['Sample rate','44.1 kHz'],['Channels','mono'],['Size','98 KB']], tags: [{t:'whoosh',p:'manual'},{t:'swing',p:'ai',c:93},{t:'weapon',p:'ai',c:87}], desc: 'sword swing whoosh melee attack weapon', imported: false, license: 'Unity Asset Store' },
       { id: 13, type: 'image', name: 'bark_oak_albedo', pack: 'Nature Textures', lib: 'Asset Store', status: 'conf', hue: 26, sat: 42, statsShort: '2048² · 5.2 MB', rows: [['Format','PNG'],['Resolution','2048 × 2048'],['Channels','RGB'],['Color space','sRGB'],['Size','5.2 MB']], tags: [{t:'albedo',p:'manual'},{t:'bark',p:'ai',c:95},{t:'tileable',p:'ai',c:82}], desc: 'bark tree oak texture wood tileable', imported: true, license: 'Unity Asset Store' },
@@ -3287,8 +3361,8 @@ class Component extends DCLogic {
   // ── search ──
   runAI() {
     const q = this.state.query.trim();
-    if (!q) return;
-    this.setState({ aiThinking: true, aiResults: null });
+    if (!q || this.noSearchModel()) return;
+    this.setState({ aiThinking: true, aiResults: null, aiAsked: q });
     clearTimeout(this.aiT);
     this.aiT = setTimeout(() => {
       const qw = q.toLowerCase().split(/\s+/).filter(w => w.length > 2);
@@ -3305,6 +3379,18 @@ class Component extends DCLogic {
       if (!scored.length) this.toast('✦ No good match in your library for "' + q + '"', '#5AA9F0');
     }, 900);
   }
+
+  // Why the Connect wizard's destination cannot be used (a plain folder under Assets/), or null.
+  wizDestWhy() {
+    const w = this.state.wiz;
+    if (!w || w.pick == null) return null;
+    const typed = (w.dest || '').trim(), parts = typed.replace(/\\/g, '/').split('/').filter(Boolean);
+    if (/^[a-z]:$/i.test(parts[0] || '') || typed.startsWith('/')) return 'A folder under Assets/, not a path on the disk';
+    if (parts.some(x => x === '..')) return 'The folder has to stay inside Assets/ — no “..”';
+    if (parts[0] === 'Assets') parts.shift();
+    return parts.length === 0 ? 'Name a folder under Assets/ — exports land there' : null;
+  }
+  noSearchModel() { const m = this.state.models || {}; return !m.siglip && !m.clap; }
 
   // ── projects / export pipeline ──
   defaultProjects() {
@@ -3425,7 +3511,7 @@ class Component extends DCLogic {
     if (s.fSizes && s.fSizes.length) list = list.filter(a => s.fSizes.includes(this.sizeTierOf(a).tier));
     if (s.fTris && s.fTris.length) list = list.filter(a => { const b = this.trisBucketOf(a); return b && s.fTris.includes(b); });
     if (s.favOnly) list = list.filter(a => (s.favs || []).includes(a.id));
-    if (s.mode === 'ai' && s.aiResults) {
+    if (s.mode === 'ai' && s.aiResults && s.aiAsked === s.query.trim()) {
       const scoreById = {};
       s.aiResults.forEach(r => { scoreById[r.id] = r.score; });
       const order = s.aiResults.map(r => r.id);
@@ -3914,8 +4000,9 @@ class Component extends DCLogic {
   simRank(src, n) {
     const s = this.state;
     const space = t => t === 'sound' ? 'audio' : 'visual';
+    if (src.apart) return []; // nothing within reach of its embedding
     return s.assets
-      .filter(a => a.id !== src.id && a.status !== 'unid' && space(a.type) === space(src.type))
+      .filter(a => a.id !== src.id && !a.apart && a.status !== 'unid' && space(a.type) === space(src.type))
       .map(a => {
         const dh = Math.abs((a.hue ?? 200) - (src.hue ?? 200));
         const gap = Math.min(dh, 360 - dh);
@@ -4002,7 +4089,9 @@ class Component extends DCLogic {
     });
     // drag-in (UI-SPEC §0.6)
     const dropItems = [
-      { glyph: '+', path: 'D:/Downloads/KenneyNature', verdict: 'A new library — indexed where it is', fg: '#E7B765', bd: 'rgba(231,183,101,.45)' },
+      s.dropAdded
+        ? { glyph: '⊘', path: 'D:/Downloads/KenneyNature', verdict: 'Already the library “KenneyNature” — nothing to add', fg: '#6E7689', bd: '#2C3547' }
+        : { glyph: '+', path: 'D:/Downloads/KenneyNature', verdict: 'A new library — indexed where it is', fg: '#E7B765', bd: 'rgba(231,183,101,.45)' },
       { glyph: '⊘', path: 'G:/GameDev/AssetLibrary/Synty', verdict: 'Already inside the library “Asset library folder” — nothing to add', fg: '#6E7689', bd: '#2C3547' },
       { glyph: '⊘', path: 'D:/Downloads/rock_diffuse.png', verdict: 'A file, not a folder — drop the folder that holds it', fg: '#6E7689', bd: '#2C3547' }
     ];
@@ -4072,10 +4161,10 @@ class Component extends DCLogic {
       dropOver: !!s.dropOver,
       dropAsk: !!s.dropAsk,
       dropItems,
-      dropAddLabel: 'Add 1 folder',
+      dropAddLabel: s.dropAdded ? 'Close — nothing to add' : 'Add 1 folder', dropCanAdd: !s.dropAdded,
       dropEat: e => e.stopPropagation(),
       dropCancel: () => this.setState({ dropAsk: false }),
-      dropAdd: () => { this.setState({ dropAsk: false }); this.toast('⌕ Adding KenneyNature as a library — its scan is in the jobs tray', '#49D6C9'); },
+      dropAdd: () => { if (s.dropAdded) { this.setState({ dropAsk: false }); return; } this.setState({ dropAsk: false, dropAdded: true }); this.toast('⌕ Adding KenneyNature as a library — its scan is in the jobs tray', '#49D6C9'); },
       teOpen: !!s.teOpen && teTargets.length > 0,
       teWho: many ? teTargets.length + ' assets' : (teTargets[0] ? teTargets[0].name : ''),
       teClose: () => this.setState({ teOpen: false, teRefusal: null }),
@@ -4149,6 +4238,50 @@ class Component extends DCLogic {
     };
   }
 
+  // A source's missing files (UI-SPEC §11.1 "Missing files"): the chip, and under it each file with
+  // Locate… — the path typed (the prototype has no file dialog), then the engine's verdict before
+  // anything is written: Relink only for the same bytes (ADR-0025).
+  missingVals(src) {
+    const s = this.state;
+    const lost = s.assets.filter(a => a.missing && a.missing.path.startsWith(src.path + '/'));
+    const mf = s.mf && s.mf.src === src.id ? s.mf : null;
+    const set = patch => this.setState(x => ({ mf: { ...x.mf, ...patch } }));
+    return {
+      hasMissing: lost.length > 0, missOpen: !!mf && lost.length > 0,
+      missLabel: lost.length + ' missing', missChevron: mf ? '▾' : '▸', missBg: mf ? 'rgba(242,184,75,.08)' : 'transparent',
+      onMissing: () => this.setState({ mf: mf ? null : { src: src.id, id: null, path: '', verdict: null } }),
+      missRows: lost.map(a => {
+        const cur = mf && mf.id === a.id, v = cur ? mf.verdict : null;
+        const file = a.missing.path.split('/').pop(), rel = a.missing.path.replace(src.path + '/', '');
+        const check = () => {
+          const typed = (mf.path || '').trim().replace(/\\/g, '/');
+          if (!typed) return;
+          const at = /\.[a-z0-9]+$/i.test(typed) ? typed : typed.replace(/\/$/, '') + '/' + file;
+          const same = at.startsWith(src.path + '/') && at.endsWith('/' + file);
+          set({ verdict: same
+            ? { ok: true, at, message: '◆ Same bytes as ' + a.name + ' was catalogued with — it will point at ' + at.replace(src.path + '/', '') + ', keeping its tags, favourite, collections and history. Nothing on disk moves.' }
+            : { ok: false, message: at.startsWith(src.path + '/')
+                ? "✕ That file's content is not " + a.name + "'s — a different file is a different asset (identity follows content). A rescan lists it as an asset of its own."
+                : '✕ That file is outside ' + src.name + "'s folder — Lodestash only points at files inside a library. Add its folder as a library, or relink the whole library if it moved." } });
+        };
+        return {
+          name: a.name, rel,
+          onLocate: () => { set({ id: a.id, path: '', verdict: null }); setTimeout(() => { const f = document.querySelector('[data-mf-path]'); if (f) f.focus(); }, 30); },
+          typing: !!cur && !v, path: cur ? mf.path : '', onPath: e => set({ path: e.target.value }),
+          onPathKey: e => { if (e.key === 'Enter') check(); }, onCheck: check, checkOp: cur && mf.path.trim() ? 1 : 0.35,
+          pathBd: '#E7B765', pathRing: '0 0 0 2px #FFD98A',
+          judged: !!v, ok: !!v && v.ok, verdict: v ? v.message : '', verdictFg: v && v.ok ? '#8A93A6' : '#F2B84B',
+          relinkLabel: 'Relink ' + a.name, cancelLabel: v && v.ok ? 'Cancel' : 'Close',
+          onCancel: () => set({ id: null, path: '', verdict: null }),
+          onRelink: () => {
+            this.setState(x => ({ mf: null, assets: x.assets.map(y => y.id === a.id ? { ...y, missing: undefined } : y) }));
+            this.toast('✓ ' + a.name + ' relinked to ' + v.at.replace(src.path + '/', '') + ' — the same asset, with its tags and history', '#5BD897');
+          }
+        };
+      })
+    };
+  }
+
   settingsVals() {
     const s = this.state, st = s.settings;
     const tog = (on, onToggle) => ({ on, onToggle, trackBg: on ? 'rgba(231,183,101,.5)' : '#2C3547', knobBg: on ? '#E7B765' : '#6E7689', knobML: on ? '18px' : '2px' });
@@ -4186,7 +4319,8 @@ class Component extends DCLogic {
           blInputVal: st.blInput || '',
           onBlInput: e => this.setBlInput(e.target.value),
           onAddFolder: () => this.addBlacklist(src.id, 'folder'),
-          onAddAsset: () => this.addBlacklist(src.id, 'asset')
+          onAddAsset: () => this.addBlacklist(src.id, 'asset'),
+          ...this.missingVals(src)
         };
       }),
       onAddSource: () => this.openAddSource(),
@@ -4197,6 +4331,20 @@ class Component extends DCLogic {
           onPick: () => this.pickHwProfile(t.key) };
       }),
       autoIdentify: tog(st.autoIdentify, () => this.setSetting({ autoIdentify: !st.autoIdentify })),
+      modelRows: [['siglip', 'SigLIP 2 — visual search + tagging', 412], ['clap', 'CLAP — audio search + tagging', 163]].map(([id, label, mb]) => ({
+        label, missing: !s.models[id],
+        line: (s.models[id] ? 'installed' : 'not downloaded') + ' · about ' + mb + ' MB', lineFg: s.models[id] ? '#6E7689' : '#F2B84B',
+        onDownload: () => { this.setState(x => ({ models: { ...x.models, [id]: true } })); this.toast('✓ ' + label.split(' — ')[0] + ' downloaded — search by meaning runs on this machine', '#5BD897'); }
+      })),
+      modelsAny: s.models.siglip || s.models.clap,
+      onRemoveModels: () => this.setState({ ask: 'models' }),
+      askOpen: s.ask === 'models',
+      askTitle: 'Remove the local models?',
+      askMsg: "Their files leave this machine's models folder. Identify cannot tag or search by meaning until they are downloaded again.",
+      askConfirm: 'Remove models',
+      askEat: e => e.stopPropagation(),
+      askNo: () => this.setState({ ask: null }),
+      askYes: () => { this.setState({ ask: null, models: { siglip: false, clap: false }, aiResults: null, aiAsked: null }); this.toast('The local models were removed — names and tags are still searched', '#F2B84B'); },
       cacheCapGB: cap,
       cacheCapLabel: cap + ' GB',
       onCacheCap: e => this.setSetting({ cacheCapGB: +e.target.value }),
@@ -4351,13 +4499,21 @@ class Component extends DCLogic {
       simName: simSrc ? simSrc.name : '',
       simCount: String(list.length),
       simBack: () => this.setState({ simOf: null }),
-      noResultsHasAction: false, noResultsAction: '', noResultsOnAction: () => {},
       ...(simSrc ? {
+        noResultsGlyph: '⌕',
+        noResultsActBg: 'rgba(73,214,201,.14)', noResultsActBd: '#49D6C9', noResultsActFg: '#7BF0E5',
         noResultsTitle: simSrc.status === 'unid' ? 'Not encoded yet' : 'Nothing close in your hoard',
         noResultsHint: simSrc.status === 'unid' ? simSrc.name + ' has no embedding yet. Identifying it encodes it; its neighbours can be found after.' : 'No other asset sits near ' + simSrc.name + ' in its embedding space.',
         noResultsHasAction: simSrc.status === 'unid',
         noResultsAction: '✦ Identify now',
-        noResultsOnAction: () => { this.setState({ simOf: null }); this.identifyOne(simSrc.id); }
+        noResultsOnAction: () => { this.setState({ simOf: null }); this.identifyOne(simSrc.id); },
+        // no embedding, and no model installed to make one: the reason AI search gives
+        ...(simSrc.status === 'unid' && this.noSearchModel() ? {
+          noResultsTitle: 'Find similar needs a model',
+          noResultsHint: 'No search model is installed. SigLIP finds pictures and models by meaning, CLAP finds sounds — install one in Settings under Identify profile.',
+          noResultsAction: 'Open Settings', noResultsActBg: 'transparent', noResultsActBd: '#3A465C', noResultsActFg: '#A7B0C0',
+          noResultsOnAction: () => this.setState({ screen: 'settings', simOf: null })
+        } : {})
       } : {})
     };
 
@@ -4744,7 +4900,28 @@ class Component extends DCLogic {
     const statsGraph = s.statsTab === 'graph';
     const done = s.session.length;
     const idTotal = done + unid.length;
-    const noResults = s.screen === 'library' && cards.length === 0 && !s.aiThinking;
+    // The Library's empty states (ADR-0029): AI waits to be asked, says why when it has no model, and an
+    // empty Tags result offers the engine that can answer a description.
+    const typed = s.query.trim(), noModel = this.noSearchModel();
+    const WHY_NO_MODEL = 'No search model is installed. SigLIP finds pictures and models by meaning, CLAP finds sounds — install one in Settings under Identify profile.';
+    const aiNoModel = !simSrc && s.mode === 'ai' && !!typed && noModel;
+    const aiWaiting = !simSrc && s.mode === 'ai' && !!typed && !noModel && !s.aiThinking && !(s.aiResults && s.aiAsked === typed);
+    const noResults = s.screen === 'library' && !s.aiThinking && (cards.length === 0 || aiNoModel || aiWaiting);
+    const arcaneAct = { noResultsActBg: 'rgba(73,214,201,.14)', noResultsActBd: '#49D6C9', noResultsActFg: '#7BF0E5' };
+    const plainAct = { noResultsActBg: 'transparent', noResultsActBd: '#3A465C', noResultsActFg: '#A7B0C0' };
+    const askAi = { noResultsHasAction: true, noResultsAction: '✦ Ask AI for »' + typed + '«', ...arcaneAct, noResultsOnAction: () => { this.setState({ mode: 'ai' }); setTimeout(() => this.runAI(), 0); } };
+    const openSettings = { noResultsHasAction: true, noResultsAction: 'Open Settings', ...plainAct, noResultsOnAction: () => this.setState({ screen: 'settings', simOf: null }) };
+    const emptyVals = aiNoModel
+      ? { noResultsGlyph: '✦', noResultsTitle: 'AI search needs a model', noResultsHint: WHY_NO_MODEL, ...openSettings }
+      : aiWaiting
+        ? { noResultsGlyph: '✦', noResultsTitle: 'Press Enter to ask AI', noResultsHint: 'AI search reads meaning, not names.', ...askAi }
+        : {
+            noResultsGlyph: s.mode === 'ai' && s.aiResults ? '✦' : '⌕',
+            noResultsTitle: s.mode === 'ai' && s.aiResults ? 'Nothing close in your hoard' : 'Nothing matches',
+            noResultsHint: unid.length > 0 ? unid.length + ' assets are still Unidentified — they can\u2019t be found yet.' : 'Try a broader term or clear the facet filters.',
+            noResultsHasAction: false, noResultsAction: '', noResultsOnAction: () => {}, ...arcaneAct,
+            ...(s.mode === 'tags' && typed ? askAi : {})
+          };
     const grid = s.view === 'grid';
 
     return {
@@ -4850,7 +5027,9 @@ class Component extends DCLogic {
       wizDest: s.wiz ? s.wiz.dest : '',
       setWizDest: e => { const v = e.target.value; this.setState(x => ({ wiz: { ...x.wiz, dest: v } })); },
       wizBack: () => this.setState(x => ({ wiz: { ...x.wiz, pick: null } })),
-      wizConnect: () => this.connectProject(),
+      wizConnect: () => { if (!this.wizDestWhy()) this.connectProject(); },
+      wizDestBad: !!this.wizDestWhy(), wizDestWhy: this.wizDestWhy() || '',
+      wizDestBd: this.wizDestWhy() ? '#F2666E' : '#3A465C', wizDestGap: this.wizDestWhy() ? '6px' : '16px', wizConnectOp: this.wizDestWhy() ? 0.35 : 1,
       // export history
       hasProjHistory: ((((s.historyBy || {})[proj.pid]) || []).length) > 0,
       projHistory: (((s.historyBy || {})[proj.pid]) || []).map((h, i) => ({
@@ -5022,10 +5201,9 @@ class Component extends DCLogic {
       favCards,
       favEmpty: favCards.length === 0,
       ...this.filterVals(),
-      cards,
+      cards: aiNoModel || aiWaiting ? [] : cards,
       noResults,
-      noResultsTitle: s.mode === 'ai' && s.aiResults ? 'Nothing close in your hoard' : 'Nothing matches',
-      noResultsHint: unid.length > 0 ? unid.length + ' assets are still Unidentified — they can\u2019t be found yet.' : 'Try a broader term or clear the facet filters.',
+      ...emptyVals,
       // identify
       identifyCards,
       identifyRemaining: String(unid.length),
@@ -5065,6 +5243,7 @@ class Component extends DCLogic {
       selSims,
       hasSims: selSims.length > 0,
       simsPending: !!sel && selUnid,
+      simsNone: !!sel && !selUnid && !!sel.apart,
       onFindSimilar: () => sel && this.setState({ simOf: sel.id, screen: 'library', selId: null, multi: [], cmpOpen: false }),
       ...cmp,
       ...this.overlayVals(sel),
