@@ -100,6 +100,17 @@ const WHY = {
     "the gate's profile is not the person's own, so project_candidates does not look (searched: false — the owner's Unity Hub data is never read under an override): step 1 lists none and says why (connect.ts noCandidatesLine) — the panel is shorter, and being centred, everything in it sits lower",
   inPack:
     "the prototype's 19, which every state is measured on, are all pack members — extracted into the catalog's workspace — so the engine answers delete_blocked for every one: the row says why where Delete file… would be (UI-SPEC §7). The files of their own are a second fixture (--loose-files), where Delete is driven into the bin",
+  firstRun:
+    "a first run on the gate's profile has no source to list: unity_cache_candidates finds no cache (the owner's Unity folders are never read under an override) and no folder is chosen yet, so the panel says \"No folder yet — …\" where the prototype's first run lists a cache and a folder — two 57 px rows shorter, and being centred, it starts lower",
+  oneSource:
+    "the typed folder is the only source (no Unity cache is found under an override), where the prototype lists the cache above it: the panel is one 57 px row and its 8 px gap shorter, and being centred, starts lower",
+  sealed: "Stone Cliffs is the fixture's sealed pack — its archive is on disk and nothing of it is extracted or catalogued — so it has no asset to take a kind from and no entry reads ✓ extracted; the City Pack is 1,240 models with two entries extracted",
+  packFolders: "Stone Cliffs' archive is Assets/Stone Cliffs — one folder under Assets, a level less deep than the City Pack's Assets/PolygonCity/Models — so the rail's measured folder is the third row, at the second level's indent",
+  packFirst: "package_entries lists by pathname and Stone Cliffs' first entry is one Lodestash does not catalogue: no type diamond (the 8 px slot is empty), and neither a length nor dimensions in the third column; the City Pack's first is a sound",
+  onePage: "Stone Cliffs' archive fits one page of 500, so no pager is drawn; the City Pack has 1,318 entries",
+  packDeps: "what ⇢ Add to project brings is package_entry_dependencies' answer for this model in this archive — a different count and caveats than the sample's \"3 dependencies\", so the note is another height",
+  packScript:
+    "the entry Stone Cliffs has without a picture is a script — \"No preview — a script or shader is code; it has no picture.\", two lines where the prefab's reason takes three — and a script needs nothing from the archive, so the note is one sentence with no caveat; the sample's prefab stops at the walk's bounds",
 };
 
 const CHIP = ["w", "color", "background", "borderColor"];
@@ -137,10 +148,6 @@ const REAL_DATA = {
   "tags+set": {
     "tags.dialog": { ignore: ["h", "y"], why: "the engine's vocabulary offers eight suggestions (two lines of chips) where the prototype's fixed four fill one: the dialog is a line taller, and being centred, starts higher" },
     "tags.title": { ignore: ["y"], why: "the same: the taller dialog starts higher" },
-  },
-  "similar+unencoded": {
-    "similar.empty.title": { absent: true, why: "the gate's profile has no model installed, so an asset with no embedding is said as *Find similar needs a model* with Open Settings (UI-SPEC §2 item 8, ADR-0029) — the not-encoded state needs a model that could encode it; the head, measured here, is the same" },
-    "similar.empty.action": { absent: true, why: "the gate's profile has no model installed, so an asset with no embedding is said as *Find similar needs a model* with Open Settings (UI-SPEC §2 item 8, ADR-0029) — the not-encoded state needs a model that could encode it; the head, measured here, is the same" },
   },
   "quicklook+unreachable": {
     "quicklook.unreachable.panel": { ignore: ["h", "y"], why: "the declared path is the fixture's own — a temp directory's, a line longer than the prototype's sample path — so the panel is taller and, centred on the stage, starts higher" },
@@ -197,10 +204,50 @@ const REAL_DATA = {
     // Restore sits left of whatever ends the row: the reason is not the button's width.
     "trash.restore": { ignore: ["x"], why: WHY.inPack },
   },
+  // First-run onboarding, on `fixture-catalog --empty`.
+  onboarding: {
+    onboarding: { ignore: ["h", "y"], why: WHY.firstRun },
+    ...Object.fromEntries(["", ".name", ".path", ".count", ".tag"].map((part) => [`onboarding.source${part}`, { absent: true, why: WHY.firstRun }])),
+  },
+  "onboarding+typed": {
+    onboarding: { ignore: ["h", "y"], why: WHY.oneSource },
+  },
+  // The pack browser, on the fixture's sealed pack (Stone Cliffs).
+  "unity+pack": {
+    "pack.kind": { absent: true, why: WHY.sealed },
+    "pack.folder": { ignore: ["y", "padding"], why: WHY.packFolders },
+    "pack.entry.type": { ignore: ["w", "h", "background", "radius"], why: WHY.packFirst },
+    "pack.entry.third": { ignore: ["h"], why: WHY.packFirst },
+    "pack.entry.extracted": { absent: true, why: WHY.sealed },
+    ...Object.fromEntries(["prev", "line", "next"].map((part) => [`pack.pager.${part}`, { absent: true, why: WHY.onePage }])),
+  },
+  "unity+pack+model": {
+    "pack.kind": { absent: true, why: WHY.sealed },
+    "pack.folder": { ignore: ["y", "padding"], why: WHY.packFolders },
+    "pack.entry.type": { ignore: ["w", "h", "background", "radius"], why: WHY.packFirst },
+    "pack.pane.note": { ignore: ["h"], why: WHY.packDeps },
+  },
+  "unity+pack+sound": {
+    "pack.pane.wave.bar": { ignore: ["h"], why: WHY.wave },
+  },
+  "unity+pack+nopreview": {
+    "pack.pane.reason": { ignore: ["h", "y"], why: WHY.packScript },
+    "pack.pane.note": { ignore: ["h"], why: WHY.packScript },
+    "pack.pane.note.caveat": { absent: true, why: WHY.packScript },
+  },
+  "unity+pack+image": {
+    "pack.kind": { ignore: ["color", "borderColor"], why: "the one asset Stone Cliffs holds once its picture is extracted is that image, so the pack's kind is Images, in the image blue; the City Pack's is 3D Models, in the model violet" },
+    "pack.folder.on": { ignore: ["y", "padding"], why: WHY.packFolders },
+    "pack.folder": { absent: true, why: `${WHY.packFolders}; with that one folder shown there is no other leaf folder to measure` },
+    "pack.folder.count": { absent: true, why: `${WHY.packFolders}; with that one folder shown there is no other leaf folder to measure` },
+    "pack.entry.type": { ignore: ["w", "h", "background", "radius"], why: WHY.packFirst },
+    "pack.entry.name": { ignore: ["color"], why: `${WHY.packFirst}; the texture shown is a later row, so the first row's name keeps the resting colour` },
+    "pack.entry.third": { ignore: ["h"], why: WHY.packFirst },
+  },
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4", "library+folders", "library+folders+pack", "tags", "tags+set", "tags+refused", "collect", "collect+refused", "similar", "similar+unencoded"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4", "library+folders", "library+folders+pack", "tags", "tags+set", "tags+refused", "collect", "collect+refused", "similar", "similar+nomodel", "library+nomatch", "library+ai+nomodel"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -326,6 +373,12 @@ export async function runApp({ ROOT, WEB }) {
   const contract = JSON.parse(fs.readFileSync(path.join(ROOT, "docs", "design", "contract.json"), "utf8"));
   const VIEWPORT = { width: contract.viewport.width, height: contract.viewport.height };
   console.log("\napp gate — lodestash-desktop --serve on the fixture catalog, against the design contract\n");
+  // While building one part: `LS_APP_ONLY=pack,onboarding` runs only those parts — `states` (the
+  // contract states on the main fixture), `behaviour` (every behaviour check), or a fixture's own
+  // block (`onboarding`, `duplicates`, `missing`, `pack`, `models`, `drop`). A partial run says
+  // so and is never a gate result.
+  const ONLY = (process.env.LS_APP_ONLY ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const wants = (part) => ONLY.length === 0 || ONLY.includes(part);
 
   let deviations = [];
   await report.check("DEVIATIONS.md parses", async () => {
@@ -865,8 +918,12 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     {
-      // An asset the engine has no embedding for: whichever the fixture has (its Unidentified ones).
-      state: "similar+unencoded",
+      // An asset the engine has no embedding for — whichever the fixture has (its Unidentified ones)
+      // — on a profile with no model to encode it: *Find similar needs a model* (UI-SPEC §2 item 8).
+      // `similar+unencoded` (*Not encoded yet*, ✦ Identify now) needs a model that could, which an
+      // overridden profile never has (`models_status` answers the ONNX Runtime installed on the
+      // person's own profile only): the gallery measures it.
+      state: "similar+nomodel",
       reach: async () => {
         let bare = null;
         for (const a of (await api("GET", "/v1/library/assets?limit=500")).assets) {
@@ -887,6 +944,29 @@ export async function runApp({ ROOT, WEB }) {
           const seen = await page.evaluate(() => `${document.querySelector("[data-screen]")?.getAttribute("data-screen")}: ${(document.querySelector("[data-screen]")?.innerText ?? "").replace(/\s+/g, " ").slice(0, 160)} | toasts: ${document.querySelector("[data-toasts]")?.innerText ?? ""}`);
           throw new Error(`Find similar on ${bare} (not encoded) shows — ${seen}`);
         }
+        await page.locator('[data-similar="no-model"]').waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    // ---- the Library's empty states (ADR-0029; plan 2026-11-25-v2-conform-4 §4) ----
+    {
+      // Tags mode, a description nothing matches: the block, and ✦ Ask AI as its one action.
+      state: "library+nomatch",
+      reach: async () => {
+        await page.locator(`${q("topbar.search")} input`).fill("mossy boulder");
+        await page.locator('[data-search="tags"]').waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // AI mode with text, on a profile with no search model: it says why and asks the engine nothing.
+      // `library+ai+waiting` (*Press Enter to ask AI*) needs a model that could answer, which an
+      // overridden profile never has: the gallery measures it.
+      state: "library+ai+nomodel",
+      reach: async () => {
+        await page.locator(q("topbar.mode")).getByRole("button", { name: /AI/ }).click();
+        await page.locator(`${q("topbar.search")} input`).fill("pickup sound for rocks");
+        await page.locator('[data-search="ai-unavailable"]').waitFor({ timeout: 4000 });
         await page.mouse.move(0, 0);
       },
     },
@@ -983,7 +1063,8 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   const tally = [];
-  for (const { state, reach } of STATES) {
+  // A state can be named on its own in LS_APP_ONLY (`library+nomatch`), as `states` names them all.
+  for (const { state, reach } of wants("states") ? STATES : STATES.filter((s) => ONLY.includes(s.state))) {
     const anchors = Object.keys(ANCHORS[state]);
     const real = REAL_DATA[state] ?? {};
     if (setupError) {
@@ -1048,8 +1129,8 @@ export async function runApp({ ROOT, WEB }) {
    * of two files beside it to add). While `fn` runs, the page, the session and the feed the
    * helpers use are this instance's; the page has loaded with the first-run panel showing.
    */
-  async function onEmptyFixture(fn) {
-    const dir = path.join(sandbox, "first-run");
+  async function onEmptyFixture(fn, tag = "") {
+    const dir = path.join(sandbox, `first-run${tag}`);
     const built = JSON.parse((await run(bin("fixture-catalog"), [dir, "--empty"])).trim().split("\n").at(-1));
     if (!built.first_library || !inside(dir, built.first_library)) throw new Error(`fixture-catalog --empty printed no folder inside its directory (${built.first_library})`);
     const env3 = fixtureEnv(built, dir, WEB);
@@ -1085,53 +1166,108 @@ export async function runApp({ ROOT, WEB }) {
     }
   }
 
-  // ---- first-run onboarding (UI-SPEC §1), on its own fixture: the contract state, then the flow ----
-  {
-    const state = "onboarding";
+  // ---- first-run onboarding (UI-SPEC §1), on its own fixture: the contract states, then the flow ----
+  // `onboarding` is the panel as it opens; `onboarding+typed` + Add another folder… where there is no
+  // folder dialog (the gate's profile), the folder typed and listed; `onboarding+done` step 2 once
+  // its scan ended, appraisal started. `onboarding+done+off` is the same on a second first run, with
+  // "Appraise new assets on this machine" switched off before the scan. `onboarding+scan` is the
+  // gallery's alone: a real scan of the fixture's two files ends before a state could be held.
+  if (wants("onboarding")) {
+    const FIRST_RUN = ["onboarding", "onboarding+typed", "onboarding+done", "onboarding+done+off"];
     if (setupError) {
-      for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
-      tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+      for (const state of FIRST_RUN) {
+        for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
+        tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+      }
     } else {
+      const shot = async (state) => {
+        const file = path.join(ROOT, "test-reports", "screens", `${state.replace(/\+/g, "-")}.png`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await page.screenshot({ path: file });
+        return path.relative(ROOT, file);
+      };
+      /** + Add another folder… (the dialog refused), the fixture's folder typed, Add folder, the field focused again. */
+      const typeFolder = async (panel, first) => {
+        expected.push("/v1/system/pick-folder");
+        const asked = fenced.length;
+        await panel.getByRole("button", { name: "+ Add another folder…" }).click();
+        const field = panel.locator("[data-onboarding-path]");
+        await field.waitFor({ timeout: 4000 });
+        if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-folder 503") throw new Error("+ Add another folder… did not ask the desktop, or was answered");
+        if (!(await field.evaluate((el) => el === document.activeElement))) throw new Error("the path field did not take the focus as it opened");
+        await field.fill(first);
+        await panel.getByRole("button", { name: "Add folder", exact: true }).click();
+        await panel.locator('[data-source^="pending:"]').waitFor({ timeout: 4000 });
+        const listed = await panel.locator('[data-source^="pending:"]').getAttribute("data-source");
+        if (listed !== `pending:${first}`) throw new Error(`the row is ${listed}`);
+        if ((await api("GET", "/v1/sources")).sources.length) throw new Error("a folder was added before ⌕ Scan");
+        if (!(await panel.getByRole("button", { name: "Add folder", exact: true }).isDisabled())) throw new Error("Add folder is not waiting on an empty field");
+        await field.focus(); // as drawn: the field has the focus, empty again
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400); // the row's entry animation
+      };
+      /** ⌕ Scan, followed to "Scan complete."; the log as read. */
+      const scanToEnd = async (panel) => {
+        await panel.getByRole("button", { name: "⌕ Scan 1 new source" }).click();
+        const step2 = page.locator('[data-onboarding="2"]');
+        await step2.waitFor({ timeout: 4000 });
+        await step2.getByRole("heading", { name: "Scan complete." }).waitFor({ timeout: 12_000 });
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400); // the callout's entry animation
+        return (await step2.locator("[data-onboarding-log]").textContent()).trim();
+      };
+      /** The appraisal switch, set and read back from the engine (`update_settings` `auto_identify`). */
+      const appraise = async (panel, on) => {
+        const toggle = panel.getByRole("switch", { name: "Appraise new assets on this machine" });
+        if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
+        await until(`the switch reads ${on}`, (want) => document.querySelector('[data-onboarding="1"] [role="switch"]')?.getAttribute("aria-checked") === want, String(on));
+        for (let i = 0; i < 20 && (await api("GET", "/v1/settings")).auto_identify !== on; i++) await page.waitForTimeout(100);
+        if ((await api("GET", "/v1/settings")).auto_identify !== on) throw new Error(`the switch did not write auto_identify ${on}`);
+      };
+      const measured = {};
       /** The folder the first-run fixture holds, as typed; its files' bytes before anything ran. */
       let first = null;
-      const passed = await onEmptyFixture(async (_dir, built) => {
+      await onEmptyFixture(async (_dir, built) => {
         first = built.first_library;
         const before = Object.fromEntries(fs.readdirSync(first).map((f) => [f, fs.readFileSync(path.join(first, f)).toString("base64")]));
         const panel = page.locator('[data-onboarding="1"]');
         errors.length = 0;
-        const reached = await report.check(`${state}: the app reaches the state on a first run, cleanly — no folder dialog, so the path is typed`, async () => {
-          // The folder dialog is the desktop's, refused under the gate's profile: the panel asks for the path.
-          expected.push("/v1/system/pick-folder");
-          const asked = fenced.length;
-          await panel.getByRole("button", { name: "+ Add another folder…" }).click();
-          const field = panel.locator("[data-onboarding-path]");
-          await field.waitFor({ timeout: 4000 });
-          if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-folder 503") throw new Error("+ Add another folder… did not ask the desktop, or was answered");
-          await field.fill(first);
-          await panel.getByRole("button", { name: "Add folder", exact: true }).click();
-          await panel.locator('[data-source^="pending:"]').waitFor({ timeout: 4000 });
-          const listed = await panel.locator('[data-source^="pending:"]').getAttribute("data-source");
-          if (listed !== `pending:${first}`) throw new Error(`the row is ${listed}`);
-          if ((await api("GET", "/v1/sources")).sources.length) throw new Error("a folder was added before ⌕ Scan");
+        let r = await report.check("onboarding: the app opens the panel on a first run, cleanly", async () => {
           await page.mouse.move(0, 0);
-          await page.waitForTimeout(400); // the row's entry animation
+          await page.waitForTimeout(400); // the panel's rise
+          if (await panel.locator("[data-onboarding-path]").count()) throw new Error("the path field is drawn before + Add another folder… was pressed");
           if (errors.length) throw new Error([...new Set(errors)].join("; "));
-          const file = path.join(ROOT, "test-reports", "screens", "onboarding.png");
-          fs.mkdirSync(path.dirname(file), { recursive: true });
-          await page.screenshot({ path: file });
-          return path.relative(ROOT, file);
+          return shot("onboarding");
         }, { budget: 15_000 });
-        const passed = await measureAnchors(state, reached.ok);
+        measured["onboarding"] = await measureAnchors("onboarding", r.ok);
 
         errors.length = 0;
-        await report.check("onboarding: ⌕ Scan adds the folder (a job, followed to its end); Open library → is the Library on it, and the panel never opens again — the engine keeps that, and the folder's files are untouched", async () => {
-          if (!reached.ok) throw new Error("the first run was not reached");
-          await panel.getByRole("button", { name: "⌕ Scan 1 new source" }).click();
-          const step2 = page.locator('[data-onboarding="2"]');
-          await step2.waitFor({ timeout: 4000 });
-          await step2.getByRole("heading", { name: "Scan complete." }).waitFor({ timeout: 12_000 });
-          const log = (await step2.locator("[data-onboarding-log]").textContent()).trim();
+        r = await report.check("onboarding+typed: Appraise new assets on this machine switched on (the fixture's profile has it off); no folder dialog, so the path is typed — the field takes the focus, the folder is listed and nothing is written yet", async () => {
+          await appraise(panel, true);
+          await typeFolder(panel, first);
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          return shot("onboarding+typed");
+        }, { budget: 15_000 });
+        const typed = r.ok;
+        measured["onboarding+typed"] = await measureAnchors("onboarding+typed", typed);
+
+        errors.length = 0;
+        let log = "";
+        r = await report.check("onboarding+done+off: with the switch off again, ⌕ Scan adds the folder (a job, followed to its end): the summary, and the callout that says Identify appraises on request", async () => {
+          if (!typed) throw new Error("the folder was not typed");
+          await appraise(panel, false);
+          log = await scanToEnd(panel);
           if (!/✓ .*2 assets indexed/.test(log)) throw new Error(`the log reads "${log}"`);
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          return shot("onboarding+done+off");
+        }, { budget: 30_000 }); // a real scan of two files in a debug build
+        const scanned = r.ok;
+        measured["onboarding+done+off"] = await measureAnchors("onboarding+done+off", scanned);
+
+        errors.length = 0;
+        await report.check("onboarding: Open library → is the Library on the scanned folder, and the panel never opens again — the engine keeps that, and the folder's files are untouched", async () => {
+          if (!scanned) throw new Error("the scan did not end");
+          const step2 = page.locator('[data-onboarding="2"]');
           const sources = (await api("GET", "/v1/sources")).sources;
           if (sources.length !== 1 || path.resolve(sources[0].root_path) !== path.resolve(first)) throw new Error(`the libraries are ${JSON.stringify(sources.map((s) => s.root_path))}`);
           await step2.getByRole("button", { name: "Open library →" }).click();
@@ -1149,15 +1285,31 @@ export async function runApp({ ROOT, WEB }) {
           if (JSON.stringify(after) !== JSON.stringify(before)) throw new Error(`the folder changed: ${Object.keys(after)}`);
           if (errors.length) throw new Error([...new Set(errors)].join("; "));
           return `${log.split("\n")[0]}; Library: ${drawn.join(", ")}; skip_onboarding stored, not shown after a reload`;
-        }, { budget: 30_000 }); // a real scan of two files in a debug build, then a reload
-        return passed;
+        }, { budget: 30_000 }); // the Library on two files, then a reload
       }).catch((e) => {
-        report.check(`${state}: the first-run app started`, async () => {
+        report.check("onboarding: the first-run app started", async () => {
           throw e;
         });
-        return 0;
       });
-      tally.push({ state, passed, of: Object.keys(ANCHORS[state]).length });
+
+      // The arcane callout: a second first run, the appraisal switch on when the scan ends.
+      await onEmptyFixture(async (_dir, built) => {
+        const panel = page.locator('[data-onboarding="1"]');
+        errors.length = 0;
+        const r = await report.check("onboarding+done: with Appraise new assets on this machine switched on — written to the engine — the scan ends on the callout that appraisal has started", async () => {
+          await appraise(panel, true);
+          await typeFolder(panel, built.first_library);
+          await scanToEnd(panel);
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          return shot("onboarding+done");
+        }, { budget: 45_000 });
+        measured["onboarding+done"] = await measureAnchors("onboarding+done", r.ok);
+      }, "-on").catch((e) => {
+        report.check("onboarding+done: the second first-run app started", async () => {
+          throw e;
+        });
+      });
+      for (const state of FIRST_RUN) tally.push({ state, passed: measured[state] ?? 0, of: Object.keys(ANCHORS[state]).length });
     }
   }
 
@@ -1165,7 +1317,7 @@ export async function runApp({ ROOT, WEB }) {
   // `fixture-catalog --duplicates` adds the other packs' copies (assets beyond the 19, so not on the
   // fixture every other state is measured on). The three states are one walk through the queue:
   // as opened; the first group kept and ↓ to the three-member one; every group decided.
-  {
+  if (wants("duplicates")) {
     const DUP_STATES = ["duplicates", "duplicates+three", "duplicates+done"];
     if (setupError) {
       for (const state of DUP_STATES) {
@@ -1253,7 +1405,7 @@ export async function runApp({ ROOT, WEB }) {
   // `fixture-catalog --missing-file` adds one asset whose file a scan could not find (Ember.png, in
   // a library of its own — the 19 are unchanged). `library+missing` is that library, where its card
   // is the plate; `quicklook+unreachable` its Quick Look, the panel over the hatched stage.
-  {
+  if (wants("missing")) {
     const LOST_STATES = ["library+missing", "quicklook+unreachable"];
     if (setupError) {
       for (const state of LOST_STATES) {
@@ -1312,9 +1464,209 @@ export async function runApp({ ROOT, WEB }) {
     }
   }
 
+  // ---- the pack browser (UI-SPEC §4), on a fixture of its own ----
+  // The fixture's sealed pack — Stone Cliffs, the one whose `.unitypackage` is really on disk — in
+  // an app of its own, because reaching `unity+pack+image` extracts a texture for real (a 20th
+  // asset), and every other state measures the prototype's 19.
+  if (wants("pack")) {
+    const PACK_STATES = ["unity+pack", "unity+pack+model", "unity+pack+sound", "unity+pack+nopreview", "unity+pack+image", "unity+pack+synced"];
+    if (setupError) {
+      for (const state of PACK_STATES) {
+        for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
+        tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+      }
+    } else {
+      const shot = async (state) => {
+        const file = path.join(ROOT, "test-reports", "screens", `${state.replace(/\+/g, "-")}.png`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await page.screenshot({ path: file });
+        return path.relative(ROOT, file);
+      };
+      const done = await onLooseFixture(
+        async () => {
+          const measured = {};
+          const sealed = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.name === "Stone Cliffs");
+          if (!sealed) throw new Error("the fixture has no Stone Cliffs pack");
+          const browser = page.locator(`[data-pack-browser="${sealed.id}"]`);
+          const base = (e) => e.pathname.split("/").pop();
+          const row = (e) => browser.locator(`[data-entry="${e.guid}"]`);
+          const show = async (e) => {
+            await row(e).getByRole("button", { name: base(e), exact: true }).click();
+            await browser.locator(`[data-entry-preview="${e.guid}"]`).waitFor({ timeout: 4000 });
+            // What ⇢ Add to project brings is read from the archive: wait for the note's answer.
+            await until(`what ${base(e)} needs is read`, (guid) => !document.querySelector(`[data-entry-deps="${guid}"]`)?.textContent?.includes("Reading what it needs"), e.guid);
+            await page.mouse.move(0, 0);
+          };
+          const state = async (name, what, reach) => {
+            errors.length = 0;
+            const r = await report.check(`${name}: ${what}`, async () => {
+              await reach();
+              await settled();
+              if (errors.length) throw new Error([...new Set(errors)].join("; "));
+              return shot(name);
+            }, { budget: 20_000 }); // a read of the archive per entry shown, in a debug build
+            measured[name] = await measureAnchors(name, r.ok);
+          };
+          let wire = null;
+          const one = (pred, what) => {
+            const e = wire.entries.find(pred);
+            if (!e) throw new Error(`Stone Cliffs has no ${what} entry`);
+            return e;
+          };
+
+          await state("unity+pack", "Open → on the sealed pack is its browser — the head, the bar, the rail and the entries of its archive", async () => {
+            await addToLibrary("Stone Cliffs");
+            await goTo("Unity Assets", "unity");
+            await page.locator(`[data-screen="unity"] article[aria-label="Stone Cliffs"]`).getByRole("button", { name: "Open Stone Cliffs" }).click();
+            await browser.locator("[data-entry]").first().waitFor({ timeout: 6000 });
+            wire = await api("GET", `/v1/packages/${sealed.id}/entries`);
+            if (await page.locator(q("screen.head")).count()) throw new Error("the Unity Assets head is still drawn over the browser");
+            await page.mouse.move(0, 0);
+          });
+          await state("unity+pack+model", "two entries ticked — Extract selected (2) — and a model shown: its still from the archive", async () => {
+            for (const e of wire.entries.slice(0, 2)) await row(e).locator("input").check();
+            await browser.getByRole("button", { name: "▶ Extract selected (2)" }).waitFor({ timeout: 4000 });
+            const model = one((e) => e.media_type === "model_3d", "model");
+            await show(model);
+            await until("the model is drawn from the archive", (s) => {
+              const img = document.querySelector(s);
+              return !!img && img.complete && img.naturalWidth > 0;
+            }, `[data-entry-preview="${model.guid}"] img`);
+          });
+          await state("unity+pack+sound", "a sound shown: its waveform from the archive over the transport", async () => {
+            for (const e of wire.entries.slice(0, 2)) await row(e).locator("input").uncheck();
+            const sound = one((e) => e.media_type === "audio", "sound");
+            await show(sound);
+            await browser.locator(`[data-entry-preview="${sound.guid}"] [data-entry-wave]`).waitFor({ timeout: 6000 });
+          });
+          await state("unity+pack+nopreview", "an entry Lodestash does not catalogue shown: why it has no picture", async () => {
+            const plain = one((e) => !e.media_type, "uncatalogued");
+            await show(plain);
+            await page.locator(q("pack.pane.reason")).waitFor({ timeout: 4000 });
+          });
+          await state("unity+pack+image", "a texture extracted for real — a job, its row reading ✓ extracted — its folder shown in the rail and the texture in the pane", async () => {
+            const picture = one((e) => e.media_type === "image" || e.media_type === "texture", "picture");
+            await show(picture);
+            await browser.locator(`[data-entry-preview="${picture.guid}"]`).getByRole("button", { name: "▶ Extract this file" }).click();
+            await row(picture).getByText("✓ extracted", { exact: true }).waitFor({ timeout: 10_000 }); // the job, then the writer's materialisation
+            const folder = picture.pathname.slice(0, picture.pathname.lastIndexOf("/"));
+            await browser.locator(`[data-entry-tree] [data-folder="${folder}"]`).click();
+            await until("the rail shows the folder", (f) => document.querySelector(`[data-entry-tree] [data-folder="${f}"]`)?.getAttribute("aria-current") === "true", folder);
+            await until("the texture is drawn", (s) => {
+              const img = document.querySelector(s);
+              return !!img && img.complete && img.naturalWidth > 0;
+            }, `[data-entry-preview="${picture.guid}"] img`);
+            await page.mouse.move(0, 0);
+          });
+          await state("unity+pack+synced", "↻ Sync in the browser's head: a job, said in a toast", async () => {
+            await browser.getByRole("button", { name: "Sync Stone Cliffs" }).click();
+            await page.locator(q("toast")).waitFor({ timeout: 6000 });
+          });
+          return measured;
+        },
+        [],
+        "-pack",
+      ).catch((e) => {
+        report.check("unity+pack: the pack fixture's app started", async () => {
+          throw e;
+        });
+        return {};
+      });
+      for (const state of PACK_STATES) tally.push({ state, passed: done[state] ?? 0, of: Object.keys(ANCHORS[state]).length });
+    }
+  }
+
+  // ---- the local models (UI-SPEC §11.2), on a fixture of its own ----
+  // An app whose models folder is the gate's: `LODESTASH_MODELS_DIR` names a folder inside the
+  // fixture's temp directory holding stand-in files under the names the engine looks for, so
+  // `models_status` answers SigLIP and CLAP installed — and **Remove models** removes those files
+  // and no others (the gate refuses to start the app unless that folder is its own). Nothing here
+  // runs a model: the stand-ins are never loaded (no AI search is sent, nothing is identified).
+  if (wants("models")) {
+    const MODEL_STATES = ["settings+models", "settings+models+ask", "settings+models+none"];
+    if (setupError) {
+      for (const state of MODEL_STATES) {
+        for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
+        tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+      }
+    } else {
+      const STANDINS = { siglip: ["vision.onnx", "text.onnx", "tokenizer.json"], clap: ["audio.onnx", "text.onnx", "tokenizer.json"] };
+      const shot = async (state) => {
+        const file = path.join(ROOT, "test-reports", "screens", `${state.replace(/\+/g, "-")}.png`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await page.screenshot({ path: file });
+        return path.relative(ROOT, file);
+      };
+      const done = await onLooseFixture(
+        async (dir) => {
+          const measured = {};
+          const root = path.join(dir, "models");
+          const kept = () => Object.entries(STANDINS).flatMap(([model, files]) => files.map((f) => path.join(root, model, f))).filter((f) => fs.existsSync(f));
+          const state = async (name, what, reach) => {
+            errors.length = 0;
+            const r = await report.check(`${name}: ${what}`, async () => {
+              await reach();
+              await page.mouse.move(0, 0);
+              await settled();
+              if (errors.length) throw new Error([...new Set(errors)].join("; "));
+              return shot(name);
+            }, { budget: 15_000 });
+            measured[name] = await measureAnchors(name, r.ok);
+          };
+          const identify = page.locator('[data-settings="identify"]');
+          await state("settings+models", "Settings → IDENTIFY PROFILE lists the local models as models_status answers them — installed, in the gate's own models folder — with Remove models…", async () => {
+            const status = await api("GET", "/v1/models");
+            if (!status.models_dir || path.resolve(status.models_dir) !== path.resolve(root)) throw new Error(`models_status names ${status.models_dir}, not the gate's models folder`);
+            const have = status.models.filter((m) => m.installed).map((m) => m.id).join();
+            if (have !== "siglip,clap") throw new Error(`models_status answers ${have || "none"} installed`);
+            await goTo("Settings");
+            await identify.getByRole("button", { name: "Remove models…" }).waitFor({ timeout: 4000 });
+            await identify.scrollIntoViewIfNeeded();
+            if (await identify.getByRole("button", { name: /^Download (SigLIP|CLAP)/ }).count()) throw new Error("an installed model offers Download");
+          });
+          await state("settings+models+ask", "Remove models… asks first — the destructive confirm, Cancel focused — and nothing is removed yet", async () => {
+            await identify.getByRole("button", { name: "Remove models…" }).click();
+            const dialog = page.getByRole("dialog", { name: "Remove the local models?" });
+            await dialog.waitFor({ timeout: 4000 });
+            if (!(await dialog.getByRole("button", { name: "Cancel" }).evaluate((el) => el === document.activeElement))) throw new Error("Cancel does not have the focus");
+            if (kept().length !== 6) throw new Error("a model file left the folder before the answer");
+          });
+          await state("settings+models+none", "Remove models removes the gate's stand-in files and nothing else; each model then reads not downloaded and offers Download", async () => {
+            const dialog = page.getByRole("dialog", { name: "Remove the local models?" });
+            await dialog.getByRole("button", { name: "Remove models", exact: true }).click();
+            await dialog.waitFor({ state: "detached", timeout: 4000 });
+            await identify.getByRole("button", { name: /^Download SigLIP/ }).waitFor({ timeout: 6000 });
+            if (kept().length) throw new Error(`still in the models folder: ${kept().map((f) => path.relative(root, f)).join(", ")}`);
+            if (!fs.existsSync(root) || !inside(dir, root)) throw new Error("the models folder itself is gone, or is not the gate's");
+            if (await identify.getByRole("button", { name: "Remove models…" }).count()) throw new Error("Remove models… is still offered with nothing installed");
+            await page.locator("[data-toasts]").getByText(/./).first().waitFor({ state: "detached", timeout: 8000 }).catch(() => {});
+          });
+          return measured;
+        },
+        [],
+        "-models",
+        (dir) => {
+          const root = path.join(dir, "models");
+          for (const [model, files] of Object.entries(STANDINS)) {
+            fs.mkdirSync(path.join(root, model), { recursive: true });
+            for (const f of files) fs.writeFileSync(path.join(root, model, f), "a stand-in for the gate: never loaded\n");
+          }
+          return { LODESTASH_MODELS_DIR: root };
+        },
+      ).catch((e) => {
+        report.check("settings+models: the models fixture's app started", async () => {
+          throw e;
+        });
+        return {};
+      });
+      for (const state of MODEL_STATES) tally.push({ state, passed: done[state] ?? 0, of: Object.keys(ANCHORS[state]).length });
+    }
+  }
+
   // ---- (b) behaviour, read back from the UI after the change feed fires ----
 
   const behaviour = async (name, fn) => {
+    if (!wants("behaviour")) return;
     if (setupError) return report.notRun(name, setupError);
     errors.length = 0;
     await report.check(
@@ -2588,14 +2940,19 @@ export async function runApp({ ROOT, WEB }) {
    * prototype's 19 and two assets with files of their own, in a library of their own. Kept apart
    * so the 19 stay exactly what every contract state measures. While `fn` runs, the page, the
    * session and the feed the helpers use are this instance's.
+   *
+   * `prepare(dir)` may add to the app's environment before it starts — every path it names must be
+   * inside the fixture's own directory, or the app is not started (the models fixture's
+   * `LODESTASH_MODELS_DIR`: a models folder of stand-in files, the only one the app may remove from).
    */
-  async function onLooseFixture(fn, flags = ["--loose-files"], tag = "") {
+  async function onLooseFixture(fn, flags = ["--loose-files"], tag = "", prepare = null) {
     const dir = path.join(sandbox, `loose${flags.join("")}${tag}`);
     const built = JSON.parse((await run(bin("fixture-catalog"), [dir, ...flags])).trim().split("\n").at(-1));
     if (flags.includes("--loose-files") && !built.loose?.length) throw new Error("fixture-catalog --loose-files printed no loose assets");
     if (flags.includes("--missing-file") && !built.missing) throw new Error("fixture-catalog --missing-file printed no missing asset");
-    const env2 = fixtureEnv(built, dir, WEB);
-    for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER"]) {
+    const extra = prepare ? prepare(dir) : {};
+    const env2 = Object.assign(fixtureEnv(built, dir, WEB), extra);
+    for (const key of ["LODESTASH_CATALOG", "LODESTASH_CONFIG_DIR", "LODESTASH_CACHE_DIR", "LODESTASH_ENGINE_JSON", "SIGLIP_VISION", "SIGLIP_TEXT", "SIGLIP_TOKENIZER", ...Object.keys(extra)]) {
       if (!env2[key] || !inside(dir, env2[key])) throw new Error(`${key} (${env2[key]}) is not inside the loose fixture's temp directory — refusing to start the app`);
     }
     for (const l of built.loose ?? []) if (!inside(dir, l.path)) throw new Error(`${l.name}'s file (${l.path}) is not inside the loose fixture's temp directory`);
@@ -3312,12 +3669,12 @@ export async function runApp({ ROOT, WEB }) {
     if (!script) throw new Error("Stone Cliffs has no script entry");
     await browser.locator(`[data-entry="${script.guid}"]`).getByRole("button", { name: base(script), exact: true }).click();
     await browser.locator(`[data-entry-preview="${script.guid}"]`).getByText("a script or shader is code").waitFor({ timeout: 4000 });
-    if (await browser.locator(`[data-entry="${model.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("drawing the model extracted it");
+    if (await browser.locator(`[data-entry="${model.guid}"]`).getByText("✓ extracted", { exact: true }).count()) throw new Error("drawing the model extracted it");
     // Extract this file, on the picture: a job; the entry then reads extracted and is an asset.
     await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
     await browser.locator(`[data-entry-preview="${picture.guid}"]`).getByRole("button", { name: "▶ Extract this file" }).click();
     await page.locator("[data-toasts]").getByText("Extracting 1 file from Stone Cliffs").first().waitFor({ timeout: 4000 });
-    await browser.locator(`[data-entry="${picture.guid}"]`).getByText("extracted", { exact: true }).waitFor({ timeout: 8000 }); // the job, then the writer's materialisation
+    await browser.locator(`[data-entry="${picture.guid}"]`).getByText("✓ extracted", { exact: true }).waitFor({ timeout: 8000 }); // the job, then the writer's materialisation
     const after = (await api("GET", `/v1/packages/${sealed.id}/entries`)).entries.find((e) => e.guid === picture.guid);
     if (!after.extracted || after.asset_id == null) throw new Error(`after the extraction package_entries says ${JSON.stringify(after)}`);
     if ((await assets()) !== 20) throw new Error(`the library holds ${await assets()} assets after the first extraction, not 20`);
@@ -3345,7 +3702,7 @@ export async function runApp({ ROOT, WEB }) {
     const sec = Math.max(1, Math.round(wave.duration_s));
     const length = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
     await browser.locator(`[data-entry-preview="${sound.guid}"]`).getByText(` · ${length} · in the archive only`).waitFor({ timeout: 4000 });
-    if (await browser.locator(`[data-entry="${sound.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("drawing the waveform extracted the sound");
+    if (await browser.locator(`[data-entry="${sound.guid}"]`).getByText("✓ extracted", { exact: true }).count()) throw new Error("drawing the waveform extracted the sound");
     // ▶ plays it out of the archive (package_entry_audio): its own bytes, typed, served with a range.
     const audioPath = `/v1/packages/${sealed.id}/entries/${sound.guid}/audio`;
     const heard = page.waitForResponse((r) => new URL(r.url()).pathname === audioPath, { timeout: 6000 });
@@ -3358,7 +3715,7 @@ export async function runApp({ ROOT, WEB }) {
     if (ranged.status !== 206 || head.length !== 12 || head.subarray(0, 4).toString() !== "RIFF") throw new Error(`a range of the sound answered ${ranged.status}, ${head.length} bytes`);
     await browser.locator(`[data-entry-play="${sound.guid}"]`).getByRole("button", { name: `Pause ${base(sound)}` }).waitFor({ timeout: 4000 });
     await browser.locator(`[data-entry-play="${sound.guid}"]`).getByRole("button", { name: `Pause ${base(sound)}` }).click();
-    if (await browser.locator(`[data-entry="${sound.guid}"]`).getByText("extracted", { exact: true }).count()) throw new Error("playing the sound extracted it");
+    if (await browser.locator(`[data-entry="${sound.guid}"]`).getByText("✓ extracted", { exact: true }).count()) throw new Error("playing the sound extracted it");
     // The picture: what it needs from the archive (package_entry_dependencies), said beside ⇢ Add to project.
     await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
     const deps = await api("GET", `/v1/packages/${sealed.id}/entries/${picture.guid}/dependencies`);
@@ -3507,7 +3864,8 @@ export async function runApp({ ROOT, WEB }) {
   console.log(
     `\n${tally.map((t) => `${t.passed}/${t.of} ${t.state}`).join(", ")} match the contract on real data (with positions); ` +
       `${exempt} of them differ where real data does, each with its reason.\n` +
-      `${report.rows.length} checks, ${failures.length} failed — ${path.relative(process.cwd(), file)}\n`,
+      `${report.rows.length} checks, ${failures.length} failed — ${path.relative(process.cwd(), file)}\n` +
+      (ONLY.length ? `PARTIAL RUN (LS_APP_ONLY=${ONLY.join(",")}): the other parts did not run — this is not a gate result.\n` : ""),
   );
-  return failures.length || report.rows.length === 0 ? 1 : 0;
+  return failures.length || report.rows.length === 0 || ONLY.length ? 1 : 0;
 }

@@ -21,8 +21,12 @@
    * destination marked ☁ Remote, or the master switch off. What agents receive is worked out here
    * as the engine does it (`egress::agent_may_receive`: every destination's consent, no audio
    * while one is remote).
+   *
+   * `local` is IDENTIFY PROFILE's LOCAL MODELS on the prototype's two (contract states
+   * `settings+models`, `+ask`, `+none`): both installed; Remove models… pressed — the destructive
+   * confirm; neither downloaded.
    */
-  let { mcp = false, bytes }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes" } = $props();
+  let { mcp = false, bytes, local }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes"; local?: "installed" | "ask" | "none" } = $props();
 
   const shell: ShellData = { ...shellData(), route: "settings" };
   let sources = $state<SourceRow[]>([
@@ -44,9 +48,12 @@
   });
   // Review → pressed, as the person does it.
   onMount(() => {
+    if (local === "ask") [...document.querySelectorAll<HTMLButtonElement>("[data-settings-models] button")].find((b) => b.textContent?.trim() === "Remove models…")?.click();
     if (bytes === "review") [...document.querySelectorAll<HTMLButtonElement>("[data-mcp-carried] button")].find((b) => b.textContent?.trim() === "Review →")?.click();
   });
-  const models = { device: "cpu", models_dir: "C:/Users/you/AppData/Roaming/Lodestash/models", models: [{ id: "siglip", label: "Image model (SigLIP)", installed: true, size_mb: 380 }, { id: "clap", label: "Sound model (CLAP)", installed: false, size_mb: 620 }] };
+  // svelte-ignore state_referenced_locally
+  const have = local !== "none";
+  const models = { device: "cpu", models_dir: "C:/Users/you/AppData/Local/Lodestash/models", models: [{ id: "siglip", label: "SigLIP 2 — visual search + tagging", installed: have, size_mb: 412 }, { id: "clap", label: "CLAP — audio search + tagging", installed: have, size_mb: 412 }] };
   const storage = { kept_folders: 12, packs: [], preview_cache_bytes: 3_221_225_472, preview_cache_files: 1904, reclaimable_bytes: 0, reclaimable_files: 0, reclaimable_folders: 0 };
   let tools = $state<AgentTool[]>([
     { name: "get_server_info", summary: "App, schema and API versions.", effect: "read", enabled: true },

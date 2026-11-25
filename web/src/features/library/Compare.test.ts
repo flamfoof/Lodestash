@@ -106,4 +106,17 @@ describe("the inspector's SIMILAR IN YOUR HOARD", () => {
     expect(text(section)).toContain("Not encoded yet — similar assets appear once it is appraised.");
     expect(section.querySelectorAll("[data-similar]")).toHaveLength(0);
   });
+
+  it("says an encoded asset with nothing near it has nothing close, and still offers Find similar", () => {
+    const apart = byName("ambience_cave_loop");
+    const onfindsimilar = vi.fn();
+    app = mount(Inspector, { target: document.body, props: { asset: apart, project: null, similar: nearestTo(apart.id), onfindsimilar } });
+    flushSync();
+    const section = document.querySelector<HTMLElement>('section[aria-label="Similar in your hoard"]')!;
+    expect(section.getAttribute("data-similar-section")).toBe("none");
+    expect(text(section)).toContain("Nothing close in your hoard.");
+    expect(text(section)).not.toContain("by look");
+    [...section.querySelectorAll("button")].find((b) => text(b) === "⌕ Find similar →")!.click();
+    expect(onfindsimilar).toHaveBeenCalled();
+  });
 });

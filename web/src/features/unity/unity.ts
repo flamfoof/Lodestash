@@ -2,7 +2,7 @@
 // library, as cards; and what a discovery found, as the import dialog lists it. Pure — the
 // gallery's fixture and the engine's answers go through the same functions.
 
-import type { DiscoveredPackage, EntriesImported, PackageRow, PackEntry, PackEntryDependencies, PackSynced, SourceRow } from "../../api/generated";
+import type { DiscoveredPackage, EntriesImported, PackageRow, PackDirNode, PackEntry, PackEntryDependencies, PackSynced, SourceRow } from "../../api/generated";
 import type { IconName, TypeTone } from "../../ui";
 import { MEDIA_TYPES, type MediaType } from "../asset/model";
 import { colorSpaceLabel, formatBytes, typeLabel, typeTone } from "../asset/present";
@@ -54,7 +54,7 @@ export function unityCards(rows: readonly PackageRow[]): UnityCard[] {
 }
 
 /**
- * What a ↻ Sync found, as its toast says it: the entries the archive holds now, how many of them
+ * What a ↻ Sync found, as its toast says it (the prototype's words, state `unity+pack+synced`): the entries the archive holds now, how many of them
  * are new assets, and — apart, since nothing is removed — how many entries the archive no longer
  * has (their assets and extracted bytes stay). `changed` when anything was added or gone.
  */
@@ -62,7 +62,7 @@ export function syncLine(name: string, r: PackSynced): { line: string; changed: 
   const n = (v: number) => v.toLocaleString("en-US");
   const parts = [`${n(r.entries)} ${r.entries === 1 ? "entry" : "entries"}`, r.added ? `${n(r.added)} new` : "nothing new"];
   const gone = r.gone ? ` · ${n(r.gone)} no longer in the archive — kept, nothing removed` : "";
-  return { line: `Synced ${name}: ${parts.join(" · ")}${gone}`, changed: r.added > 0 || r.gone > 0 };
+  return { line: `↻ Synced ${name}: ${parts.join(" · ")}${gone}`, changed: r.added > 0 || r.gone > 0 };
 }
 
 /** An entry's type mark: its media type's tone and word; null for what Lodestash does not catalogue. */
@@ -182,6 +182,41 @@ export function entryGroups(entries: readonly PackEntry[]): EntryGroup[] {
     else groups.push({ folder, items: [item] });
   }
   return groups;
+}
+
+/** The browser head's figures: `1240 assets · 412.0 MB · indexed in place`. */
+export const headFigures = (pack: Pick<PackageRow, "count" | "bytes">): string => `${plural(pack.count, "asset")} · ${formatBytes(pack.bytes)} · indexed in place`;
+
+/**
+ * The browser's bar, in the capitals it is drawn in: how many entries the archive holds (once its
+ * tree is read), and how many of those listed are in the workspace already — of the page when the
+ * list is a folder's or one page of several, of the whole archive when it is all there.
+ */
+export function barLine(total: number | null, page: { listed: number; extracted: number; whole: boolean } | null): string {
+  const n = (v: number) => v.toLocaleString("en-US");
+  return [
+    total === null ? null : `${n(total)} ${total === 1 ? "entry" : "entries"} in the archive`,
+    !page || page.listed === 0 ? null : page.whole ? `${n(page.extracted)} surgically extracted` : `${n(page.extracted)} of the ${n(page.listed)} listed surgically extracted`,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+    .toUpperCase();
+}
+
+/** A position or length in the browser's transport: whole seconds, `0:21` — the third column's form. */
+export function entryClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/**
+ * The rail's folder the design contract measures beside the one shown (`pack.folder`): the leaf
+ * folder holding the most entries that is not the one shown — in the prototype's sample, Models.
+ */
+export function measuredFolder(folders: readonly Pick<PackDirNode, "path" | "recursive" | "has_children">[], shown: string | null): string | null {
+  let best: Pick<PackDirNode, "path" | "recursive"> | null = null;
+  for (const f of folders) if (!f.has_children && f.path !== shown && (!best || f.recursive > best.recursive)) best = f;
+  return best?.path ?? null;
 }
 
 /** How many entries a page of the browser asks for — the engine's own default (`package_entries`). */

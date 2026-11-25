@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelsStatus } from "../../api/generated";
-import { aiUnavailable, askAi, entered, NO_SEARCH, queryOf, searchFor, searchView, switched, typed, type SearchState } from "./search";
+import { aiUnavailable, askAi, entered, NO_SEARCH, queryOf, searchFor, searchView, stillUnidentified, switched, typed, type SearchState } from "./search";
 
 const models = (installed: string[]): ModelsStatus => ({
   device: "cpu",
@@ -96,5 +96,12 @@ describe("search — AI with no model says why", () => {
     expect(queryOf(v)).toBeNull();
     // Tags mode is unaffected by the models.
     expect(searchView(switched(s, "tags"), aiUnavailable(models([])))).toEqual({ kind: "tags", text: "torch" });
+  });
+
+  it("the empty result says what is still Unidentified, in the drawn words — and nothing when none is", () => {
+    expect(stillUnidentified(5)).toBe("5 assets are still Unidentified — they can’t be found yet.");
+    expect(stillUnidentified(1)).toBe("1 asset is still Unidentified — it can’t be found yet.");
+    expect(stillUnidentified(3912)).toBe("3,912 assets are still Unidentified — they can’t be found yet.");
+    expect(stillUnidentified(0)).toBeNull();
   });
 });

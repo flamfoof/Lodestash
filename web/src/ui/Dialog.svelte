@@ -33,6 +33,11 @@
    * "Add to your library?"): 540 px of content inside 20 px of padding and the hairline, its title
    * row close over the line under it. `who` is what the dialog is about, in mono beside its title
    * ("Edit tags" · `Beaver_LowPoly`, or `3 assets`) — part of its accessible name.
+   * `confirm` is a question with two answers (`ConfirmDialog`, contract state
+   * `settings+models+ask`): 440 px of content inside 20 px of padding and the hairline, the title
+   * close over the message, the answers 16 px under it. `closeButton={false}` leaves the ✕ out of
+   * the title bar — Escape and the scrim still close it — for a dialog whose answers are its only
+   * controls.
    *
    * `keys` are bound in the dialog's own keymap scope for as long as it is open (Quick Look's
    * Space and ← →): a handler that returns `false` leaves the key to whatever has focus.
@@ -46,10 +51,12 @@
     size = "sm",
     bare = false,
     dismissable = true,
+    closeButton = true,
     keys = {},
     scrimAttrs = {},
     panelAttrs = {},
     titleAttrs = {},
+    descAttrs = {},
     onclose,
     children,
     footer,
@@ -60,13 +67,16 @@
     /** What it is about, beside the title. */
     who?: string;
     description?: string;
-    size?: "sm" | "md" | "wide" | "wizard" | "frame" | "palette" | "ask";
+    size?: "sm" | "md" | "wide" | "wizard" | "frame" | "palette" | "ask" | "confirm";
     bare?: boolean;
     dismissable?: boolean;
+    /** Whether the title bar carries the ✕ (a dismissable dialog's; Escape and the scrim close it either way). */
+    closeButton?: boolean;
     keys?: Record<string, KeyHandler>;
     scrimAttrs?: Record<`data-${string}`, string | undefined>;
     panelAttrs?: Record<`data-${string}`, string | undefined>;
     titleAttrs?: Record<`data-${string}`, string | undefined>;
+    descAttrs?: Record<`data-${string}`, string | undefined>;
     onclose?: () => void;
     children?: Snippet;
     footer?: Snippet;
@@ -134,11 +144,11 @@
           <header class="head">
             <h2 id="{uid}-title" class="title" class:with-who={!!who} {...titleAttrs}>{title}</h2>
             {#if who}<span id="{uid}-who" class="who">{who}</span>{/if}
-            {#if dismissable}<IconButton icon="action-clear" label="Close" onclick={close} />{/if}
+            {#if dismissable && closeButton}<IconButton icon="action-clear" label="Close" onclick={close} />{/if}
           </header>
         {/if}
         <div class="body">
-          {#if description}<p id="{uid}-desc" class="desc">{description}</p>{/if}
+          {#if description}<p id="{uid}-desc" class="desc" {...descAttrs}>{description}</p>{/if}
           {@render children?.()}
           {#if footer}<footer class="foot">{@render footer()}</footer>{/if}
         </div>
@@ -236,6 +246,24 @@
 
   .ask .foot {
     margin-top: var(--space-16);
+  }
+
+  /* The width is the content's, inside the hairline (the prototype's 440 px confirm). */
+  .confirm {
+    box-sizing: content-box;
+    width: var(--dialog-w-confirm);
+  }
+
+  .confirm .head {
+    margin-bottom: var(--space-6);
+  }
+
+  .confirm .desc {
+    margin-bottom: var(--space-16);
+  }
+
+  .confirm .foot {
+    margin-top: 0;
   }
 
   .scrim.frame {

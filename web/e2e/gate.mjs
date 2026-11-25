@@ -94,6 +94,12 @@ const PAGES = [
   // Find similar and an unreachable file (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §4–§5).
   screen("similar", "#similar", "similar"),
   screen("similar-unencoded", "#similar-unencoded", "similar+unencoded"),
+  // Its other two empty states, and the Library's own (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §4–§5).
+  screen("similar-nomodel", "#similar-nomodel", "similar+nomodel"),
+  screen("similar-none", "#similar-none", "similar+none"),
+  screen("library-nomatch", "#library-nomatch", "library+nomatch"),
+  screen("library-ai-waiting", "#library-ai-waiting", "library+ai+waiting"),
+  screen("library-ai-nomodel", "#library-ai-nomodel", "library+ai+nomodel"),
   screen("library-missing", "#library-missing", "library+missing"),
   screen("quicklook-unreachable", "#quicklook-unreachable", "quicklook+unreachable"),
   screen("staging", "#staging", "staging"),
@@ -113,6 +119,13 @@ const PAGES = [
   // The last screens (plan P7 Screens B).
   screen("packages", "#packages", "packages"),
   screen("unity", "#unity", "unity"),
+  // The pack browser behind Open → (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §1).
+  screen("unity-pack", "#unity-pack", "unity+pack"),
+  screen("unity-pack-model", "#unity-pack-model", "unity+pack+model"),
+  screen("unity-pack-image", "#unity-pack-image", "unity+pack+image"),
+  screen("unity-pack-sound", "#unity-pack-sound", "unity+pack+sound"),
+  screen("unity-pack-nopreview", "#unity-pack-nopreview", "unity+pack+nopreview"),
+  screen("unity-pack-synced", "#unity-pack-synced", "unity+pack+synced"),
   screen("traits", "#traits", "traits"),
   screen("settings", "#settings", "settings"),
   // Settings → MCP switched on (plan 2026-11-22-v2-p8-mcp-settings).
@@ -121,11 +134,20 @@ const PAGES = [
   screen("settings-mcp-review", "#settings-mcp-review", "settings+mcp+review"),
   screen("settings-mcp-remote", "#settings-mcp-remote", "settings+mcp+remote"),
   screen("settings-mcp-nobytes", "#settings-mcp-nobytes", "settings+mcp+nobytes"),
+  // IDENTIFY PROFILE's local models and the destructive confirm (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §3).
+  screen("settings-models", "#settings-models", "settings+models"),
+  screen("settings-models-ask", "#settings-models-ask", "settings+models+ask"),
+  screen("settings-models-none", "#settings-models-none", "settings+models+none"),
   // The Connect wizard (plan P7 Screens C), each step the whole of its state.
   screen("connect", "#connect", "connect"),
   screen("connect-confirm", "#connect-confirm", "connect+confirm"),
   // First-run onboarding (plan 2026-11-23-v2-onboarding-relink): step 1, the whole of its state.
   screen("onboarding", "#onboarding", "onboarding"),
+  // …and as built (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §2): the typed path, then step 2.
+  screen("onboarding-typed", "#onboarding-typed", "onboarding+typed"),
+  screen("onboarding-scan", "#onboarding-scan", "onboarding+scan"),
+  screen("onboarding-done", "#onboarding-done", "onboarding+done"),
+  screen("onboarding-done-off", "#onboarding-done-off", "onboarding+done+off"),
   // The command palette and drag-in over the Library (plan 2026-11-23-v2-conform-2 §2–§3).
   screen("palette", "#palette", "palette"),
   screen("palette-query", "#palette-query", "palette+query"),
@@ -133,6 +155,8 @@ const PAGES = [
   screen("palette-none", "#palette-none", "palette+none"),
   screen("drop-over", "#drop-over", "drop+over"),
   screen("drop-ask", "#drop-ask", "drop+ask"),
+  // The drop with nothing to add (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §6).
+  screen("drop-none", "#drop-none", "drop+none"),
   // Edit tags… and Add to collection… (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §2–§3).
   screen("tags", "#tags", "tags"),
   screen("tags-set", "#tags-set", "tags+set"),
@@ -164,25 +188,6 @@ const DEFERRED = {
   // were drawn; each waits for the conformance slice that gives it a specimen.
   ...Object.fromEntries(
     [
-      ["unity+pack", "§1 (the pack browser)"],
-      ["unity+pack+model", "§1"],
-      ["unity+pack+image", "§1"],
-      ["unity+pack+sound", "§1"],
-      ["unity+pack+nopreview", "§1"],
-      ["unity+pack+synced", "§1 (↻ Sync's toast)"],
-      ["onboarding+typed", "§2 (onboarding as built)"],
-      ["onboarding+scan", "§2"],
-      ["onboarding+done", "§2"],
-      ["onboarding+done+off", "§2"],
-      ["settings+models", "§3 (the local models)"],
-      ["settings+models+ask", "§3 (the destructive confirm)"],
-      ["settings+models+none", "§3"],
-      ["library+nomatch", "§4 (the Library's empty states)"],
-      ["library+ai+waiting", "§4"],
-      ["library+ai+nomodel", "§4"],
-      ["similar+nomodel", "§5 (Find similar's other empty states)"],
-      ["similar+none", "§5"],
-      ["drop+none", "§6 (the drop with nothing to add)"],
       ["settings+missing", "§7 (missing files and Locate…)"],
       ["settings+missing+locate", "§7"],
       ["settings+missing+verdict", "§7"],

@@ -2,6 +2,13 @@
 // Screens and features compose these and carry layout only.
 
 export { default as AppBar } from "./AppBar.svelte";
+export { default as ArchiveHead } from "./ArchiveHead.svelte";
+export { default as EntryRow } from "./EntryRow.svelte";
+export { default as FileFacts } from "./FileFacts.svelte";
+export { default as NoteBox } from "./NoteBox.svelte";
+export { default as PathHeading } from "./PathHeading.svelte";
+export { default as PreviewStage } from "./PreviewStage.svelte";
+export { default as StripBar } from "./StripBar.svelte";
 export { default as AudioTransport } from "./AudioTransport.svelte";
 export { default as Badge } from "./Badge.svelte";
 export { default as Banner } from "./Banner.svelte";

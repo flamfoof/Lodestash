@@ -10,8 +10,9 @@
 </script>
 
 <div class="toasts" data-toasts>
-  {#each toasts.items as item (item.id)}
+  {#each toasts.items as item, i (item.id)}
     <Toast
+      anchor={i === 0 ? "toast" : undefined}
       message={item.message}
       tone={item.tone}
       action={item.action ? { label: item.action.label, onclick: () => toasts.act(item.id) } : undefined}

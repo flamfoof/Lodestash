@@ -332,6 +332,7 @@
   --meter-w: 180px; /* the top-bar health meter's minimum width */
   --dialog-w-sm: 460px; /* "Add a source" */
   --dialog-w-md: 540px; /* "Connect a Unity project" */
+  --dialog-w-confirm: 440px; /* a question with two answers (the destructive confirm, drawn 2026-11-25) */
   --dialog-w-wide: 780px; /* Quick Look: the content's width, inside the hairline */
   --dialog-w-frame: 640px; /* the first-run panel (UI-SPEC §1) */
   --palette-list-h: 420px; /* the command palette's list scrolls past this (UI-SPEC §0.6) */
@@ -386,9 +387,13 @@
   --pack-rail-w: 290px; /* the pack browser's folder rail (the prototype's Unity browse view) */
   --folder-tree-w: 244px; /* the Library Folders view's tree (PACK-DIRECTORY-NAV §2's 244 px, as the prototype draws it) */
   --folder-tile-min: 180px; /* a folder tile's minimum width in the Folders view's grid of tiles (the prototype's `minmax(180px, 1fr)`) */
-  --pack-preview-w: 300px; /* the pack browser's entry preview (app-drawn: the prototype's pane fills the rest) */
-  --pack-size-w: 92px; /* the pack browser's Size column (PACK-DIRECTORY-NAV §6) */
-  --pack-third-w: 64px; /* its third column, `2048×2048` or `12:41` in 11 px mono (the design's 128 px also holds folder rows' counts, which this list does not draw) */
+  --pack-preview-w: 300px; /* the pack browser's entry pane, its left hairline included (drawn 2026-11-25) */
+  --pack-size-w: 64px; /* the pack browser's Size column, as drawn (PACK-DIRECTORY-NAV §6) */
+  --pack-third-w: 56px; /* its third column, `1024²` or `0:21` in 11 px mono, as drawn */
+  --pack-row-h: 28px; /* an entry's row in the pack browser */
+  --pack-stage-h: 206px; /* the entry pane's stage: 204 px inside its hairline */
+  --pack-wave-h: 120px; /* the band a sound entry's bars stand in, on that stage */
+  --archive-mark: 36px; /* the pack browser head's recessed mark: 34 px inside its hairline */
   --graph-zoom-w: 38px; /* the Tag Graph zoom widget's percentage (Stats) */
   --trait-name-w: 246px; /* the new-trait field: 220 px of text inside its padding and edge (Traits) */
   --trait-card-min: 300px; /* a trait card's minimum width in its grid */
@@ -398,6 +403,7 @@
   --mapping-pane-w: 300px; /* the Mapping tab's RAW TAGS column */
   --state-dot: 9px; /* a source's state dot (Settings) */
   --settings-max-w: 800px; /* the Settings column, with its 20 px gutters: 760 px of cards */
+  --empty-line-max: 640px; /* an empty state's line wraps here, centred (the Library's block, as drawn 2026-11-25) */
   --empty-mark: 38px; /* the tilted frame of a screen-sized empty state, inside its 2 px edge */
   /* A list row's rings are drawn inside it: the list frame clips what is outside a row, so the
      prototype's outer selection ring shows only above and below. Focus has no prototype at all. */

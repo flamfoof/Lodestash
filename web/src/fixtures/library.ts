@@ -49,7 +49,7 @@ const ai = (value: string, pct: number): AssetTag => ({
 });
 
 /** A flat tint in place of a thumbnail: an image, as the app's previews are. */
-const tint = (hue: number, sat: number) =>
+export const tint = (hue: number, sat: number) =>
   "data:image/svg+xml," +
   encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 80"><rect width="96" height="80" fill="hsl(${hue} ${sat}% 24%)"/></svg>`,
@@ -351,7 +351,8 @@ export function nearestTo(id: number): { assets: AssetDetail[]; scores: number[]
 /**
  * Find similar's stand-in for `similar_assets` (limit 50): Beaver_LowPoly's nine, nearest first,
  * with the scores the prototype's `simRank` gives them; any other asset gets the identified assets
- * of its embedding space; an Unidentified one is not encoded.
+ * of its embedding space; an Unidentified one is not encoded. ambience_cave_loop is the prototype's
+ * asset that sits apart — a long loop among one-shot effects: encoded, and nothing near it.
  */
 export function similarTo(id: number): { assets: AssetDetail[]; scores: number[]; embedded: boolean } {
   const self = ASSETS.find((a) => a.id === id);
@@ -360,6 +361,7 @@ export function similarTo(id: number): { assets: AssetDetail[]; scores: number[]
   const drawn: Record<number, [string, number][]> = {
     1: [["Cart_Wooden", 0.91], ["bark_oak_albedo", 0.81], ["ui_frame_gold", 0.78], ["Rock_Mossy_L", 0.75], ["Rock_Mossy_03", 0.74], ["Fern_Cluster_01", 0.68], ["grass_tile_02", 0.62], ["Sword_Iron_02", 0.5], ["cliff_rock_normal", 0.5]],
   };
+  if (self.name === "ambience_cave_loop") return { assets: [], scores: [], embedded: true };
   const named = drawn[id];
   if (named) return { assets: named.map(([n]) => ASSETS.find((a) => a.name === n)!), scores: named.map(([, s]) => s), embedded: true };
   const near = ASSETS.filter((a) => a.id !== id && space(a) === space(self) && (a.status === "identified" || a.status === "confirmed"));

@@ -7,7 +7,7 @@
   import { focusGuard } from "../features/settings/focusGuard";
   import McpCard from "../features/settings/McpCard.svelte";
   import SourcesCard from "../features/settings/SourcesCard.svelte";
-  import { Button, ConfirmDialog, Input, ScreenHead, SectionCard, SegmentedControl, SettingRow, Spinner, Switch, Text } from "../ui";
+  import { Button, ConfirmDialog, Input, ScreenHead, SectionCard, SectionHeading, SegmentedControl, SettingRow, Spinner, Switch, Text } from "../ui";
 
   /**
    * Settings (UI-SPEC §11): one column of cards. WATCHED SOURCES (`SourcesCard`); IDENTIFY — the
@@ -242,16 +242,31 @@
         {#if !models}
           <Spinner label="Reading the models" size="16" />
         {:else}
-          <div class="rows">
-            <Text variant="label">Inference runs on {deviceLabel(models.device)}{models.models_dir ? ` · models in ${models.models_dir}` : " · this profile has no models folder, so a download is refused"}</Text>
-            {#each models.models as model (model.id)}
-              <SettingRow title={model.label} line="{model.installed ? 'installed' : 'not downloaded'} · about {model.size_mb} MB">
+          <div class="rows" data-settings-models>
+            <SectionHeading
+              size="sm"
+              flush
+              text="LOCAL MODELS"
+              note="· inference runs on {deviceLabel(models.device)}{models.models_dir ? ` · kept in ${models.models_dir}` : ' · this profile has no models folder, so a download is refused'}"
+              textAttrs={{ "data-anchor": "models.heading" }}
+            />
+            {#each models.models as model, i (model.id)}
+              {@const first = i === 0}
+              <SettingRow
+                single
+                title={model.label}
+                line="{model.installed ? 'installed' : 'not downloaded'} · about {model.size_mb} MB"
+                lineTone={model.installed ? "dim" : "warning"}
+                attrs={first ? { row: "models.row", title: "models.row.name", line: "models.row.line" } : {}}
+              >
                 {#snippet control()}
-                  {#if !model.installed}<Button size="sm" disabled={isBusy(`download:${model.id}`)} aria-label="Download {model.label}" onclick={() => ondownload?.(model)}>Download</Button>{/if}
+                  {#if !model.installed}
+                    <Button variant="quiet-gold" size="line" disabled={isBusy(`download:${model.id}`)} aria-label="Download {model.label}" onclick={() => ondownload?.(model)} data-anchor={first ? "models.download" : undefined}>Download</Button>
+                  {/if}
                 {/snippet}
               </SettingRow>
             {/each}
-            {#if installed}<div class="end"><Button size="sm" variant="quiet-danger" onclick={() => (asking = { kind: "models" })}>Remove models…</Button></div>{/if}
+            {#if installed}<div class="end"><Button variant="danger" size="row" onclick={() => (asking = { kind: "models" })} data-anchor="models.remove">Remove models…</Button></div>{/if}
           </div>
         {/if}
         {#if settings}

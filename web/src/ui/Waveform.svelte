@@ -9,22 +9,28 @@
    *
    * A picture of the sound, not a control: the transport beside it carries the position, so this
    * is hidden from assistive technology. `barAttrs` reaches the first and last bars (the gate).
+   *
+   * `size="pane"` is the pack browser's (contract state `unity+pack+sound`): 5 px bars 4 px apart,
+   * centred on the middle of a 120 px band, in the sound type's colour at 65 % — the part heard at
+   * full strength.
    */
   let {
     peaks,
     played,
+    size = "stage",
     barAttrs = {},
     ...rest
   }: HTMLAttributes<HTMLDivElement> & {
     peaks: readonly number[];
     played?: number;
+    size?: "stage" | "pane";
     barAttrs?: { first?: Record<`data-${string}`, string | undefined>; last?: Record<`data-${string}`, string | undefined> };
   } = $props();
 
   const heard = (i: number) => played !== undefined && i / peaks.length <= played;
 </script>
 
-<div class="wave" aria-hidden="true" {...rest}>
+<div class="wave" class:pane={size === "pane"} aria-hidden="true" {...rest}>
   {#each peaks as peak, i (i)}
     <i class:heard={heard(i)} style:--peak={peak} {...i === 0 ? barAttrs.first : i === peaks.length - 1 ? barAttrs.last : {}}></i>
   {/each}
@@ -51,5 +57,24 @@
 
   .heard {
     background: var(--ls-arcane-bright);
+  }
+
+  .pane {
+    position: relative;
+    align-items: center;
+    gap: var(--space-4);
+    width: auto;
+    height: var(--pack-wave-h);
+  }
+
+  .pane i {
+    width: var(--space-5);
+    background: var(--ls-type-sound);
+    opacity: var(--op-65);
+  }
+
+  .pane .heard {
+    background: var(--ls-type-sound);
+    opacity: 1;
   }
 </style>

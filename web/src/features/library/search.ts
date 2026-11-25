@@ -82,6 +82,16 @@ export function entered(state: SearchState, tagsEmpty: boolean): SearchState {
 /** Search for `text` by name — a tag chip, ⌕ find tagged, a Stats asset: the substring filter. */
 export const searchFor = (text: string): SearchState => ({ mode: "tags", query: text, asked: null });
 
+/**
+ * The empty result's line while anything is still Unidentified, in the prototype's words (contract
+ * state `library+nomatch`): an asset nobody has identified has no tags to match, and no embedding to
+ * be near. Null when nothing is.
+ */
+export function stillUnidentified(count: number): string | null {
+  if (count <= 0) return null;
+  return count === 1 ? "1 asset is still Unidentified — it can’t be found yet." : `${count.toLocaleString("en-US")} assets are still Unidentified — they can’t be found yet.`;
+}
+
 /** The `query`/`mode` the Library's query is built from for `view`; null asks nothing. */
 export function queryOf(view: SearchView): { query: string; mode: SearchMode } | null {
   if (view.kind === "tags") return { query: view.text, mode: "tags" };

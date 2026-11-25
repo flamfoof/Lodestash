@@ -41,8 +41,8 @@
   }: {
     /**
      * SIMILAR IN YOUR HOARD (§13 item 8): the nearest few by the asset's own embedding
-     * (`similar_assets`), each with its score; `embedded: false` — not encoded yet. Null: not
-     * answered yet, and the section is not drawn.
+     * (`similar_assets`), each with its score; `embedded: false` — not encoded yet; encoded with
+     * none near — *Nothing close in your hoard.* Null: not answered yet, and the section is not drawn.
      */
     similar?: { assets: readonly AssetSummary[]; scores: readonly number[]; embedded: boolean } | null;
     /** ⌕ Find similar →: the Library ranked against this asset (§2 item 8). */
@@ -199,27 +199,31 @@
       <CollectionsPicker {collections} memberOf={asset.collection_ids} {anchored} ontoggle={oncollection} onmore={() => run("collect")} />
     {/if}
 
-    {#if similar && (!similar.embedded || similar.assets.length > 0)}
-      <section aria-label="Similar in your hoard" data-similar-section={similar.embedded ? "ranked" : "unencoded"}>
+    {#if similar}
+      {@const near = similar.embedded && similar.assets.length > 0}
+      <section aria-label="Similar in your hoard" data-similar-section={near ? "ranked" : similar.embedded ? "none" : "unencoded"}>
         <div class="similar-head">
           <SectionHeading text="SIMILAR IN YOUR HOARD" flush />
-          {#if similar.embedded}<span class="by" title="Ranked by the asset's own embedding — how it looks or sounds, not its tags"><Text variant="note">by look</Text></span>{/if}
+          {#if near}<span class="by" title="Ranked by the asset's own embedding — how it looks or sounds, not its tags"><Text variant="note">by look</Text></span>{/if}
         </div>
-        {#if similar.embedded}
+        {#if near}
           <div class="similar">
-            {#each similar.assets as near, i (near.id)}
+            {#each similar.assets as other, i (other.id)}
               <SimilarRow
-                name={near.name}
-                pack={near.package?.name ?? ""}
+                name={other.name}
+                pack={other.package?.name ?? ""}
                 match="{Math.round(Math.max(0, Math.min(1, similar.scores[i] ?? 0)) * 100)}%"
-                src={near.preview_url}
-                sound={near.media_type === "audio"}
-                title="Open {near.name}"
-                onclick={() => onopenasset?.(near.id)}
-                data-similar={near.id}
+                src={other.preview_url}
+                sound={other.media_type === "audio"}
+                title="Open {other.name}"
+                onclick={() => onopenasset?.(other.id)}
+                data-similar={other.id}
               />
             {/each}
           </div>
+        {:else if similar.embedded}
+          <!-- Encoded, and nothing sits near it: said, so the section is not just missing (UI-SPEC §13). -->
+          <div class="unencoded"><Text variant="hint">Nothing close in your hoard.</Text></div>
         {:else}
           <div class="unencoded"><Text variant="hint">Not encoded yet — similar assets appear once it is appraised.</Text></div>
         {/if}

@@ -8,7 +8,8 @@
    * `lead` sits before the text (a source's state dot); `extra` between the text and the control.
    * `code` is a title that is a name in code — an MCP tool in ALLOWED ACTIONS: mono, 11 px.
    * `term` follows the title in dim mono, the setting's own name (FILE BYTES TO AGENTS'
-   * `visual_bytes`); `lineTone="muted"` is a line that says why the control is locked. `single` is
+   * `visual_bytes`); `lineTone="muted"` is a line that says why the control is locked, `"warning"` one
+   * that says what is missing (a model *not downloaded*, in amber). `single` is
    * the row as one box — the recess, its padding and the gap in one element, as the prototype draws
    * a row with nothing under it (the `row` anchor then measures all three).
    */
@@ -39,7 +40,7 @@
     code?: boolean;
     /** The setting's name in code, after the title. */
     term?: string;
-    lineTone?: "dim" | "muted";
+    lineTone?: "dim" | "muted" | "warning";
     single?: boolean;
     lead?: Snippet;
     extra?: Snippet;
@@ -119,6 +120,10 @@
 
   .line.muted {
     color: var(--ls-text-muted);
+  }
+
+  .line.warning {
+    color: var(--ls-warning);
   }
 
   .mono {

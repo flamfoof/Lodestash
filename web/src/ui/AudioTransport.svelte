@@ -10,9 +10,12 @@
    * at a time. `name` names the sound for the button and the scrubber ("Play rock_pickup_01").
    * `time` formats seconds (the caller's formatter, so the readout matches the stat block).
    * `anchors` marks the parts the contract gate measures.
+   * `size="pane"` is the same transport in a narrow pane (the pack browser's: a 32 px button, its
+   * parts 10 px apart).
    */
   let {
     name,
+    size = "stage",
     playing = false,
     position = 0,
     duration,
@@ -23,6 +26,7 @@
     ...rest
   }: HTMLAttributes<HTMLDivElement> & {
     name: string;
+    size?: "stage" | "pane";
     playing?: boolean;
     /** Seconds from the start. */
     position?: number;
@@ -37,12 +41,12 @@
   const at = $derived(Math.min(position, duration));
 </script>
 
-<div class="transport" role="group" aria-label="Playback" {...rest}>
+<div class="transport" class:pane={size === "pane"} role="group" aria-label="Playback" {...rest}>
   <IconButton
     variant="round"
-    size="lg"
+    size={size === "pane" ? "pane" : "lg"}
     icon={playing ? "pause" : "play"}
-    iconSize="14"
+    iconSize={size === "pane" ? "11" : "14"}
     label="{playing ? 'Pause' : 'Play'} {name}"
     onclick={() => ontoggle?.()}
     data-anchor={anchors.play}
@@ -70,6 +74,10 @@
     align-items: center;
     gap: var(--space-12);
     width: 100%;
+  }
+
+  .pane {
+    gap: var(--space-10);
   }
 
   /* The slider keeps the 2 px a native range input stands off its neighbours by. */

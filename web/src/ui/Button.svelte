@@ -16,7 +16,7 @@
     | "favorite"
     | "success"
     | "success-line";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini" | "strip" | "strip-sm" | "strip-wide" | "strip-cta" | "pager" | "block-lg" | "state";
 </script>
 
 <script lang="ts">
@@ -71,6 +71,15 @@
    * it stays in the tab order with the reason as its tooltip and description (`aria-disabled`), so
    * the reason can be reached from the keyboard; a press does nothing. `block-md` is half of a
    * pair that fills a panel's width (8 px tall padding, 12 px type).
+   *
+   * The pack browser's strips (contract states `unity+pack…`): `strip` is the way back at the start
+   * of a head strip ("← Libraries": 5/11 px, 12 px type), `strip-sm` an action at its end ("↻ Sync":
+   * 5/11 px, 11 px), `strip-wide` the one that leads somewhere ("Browse in Library →", "▶ Extract
+   * this file": 5/13 px, 11 px) and `strip-cta` the bar's call to action ("▶ Extract selected (N)":
+   * the same box, its parts 8 px apart); `pager` is a page step ("← Prev": 4/11 px, 11 px);
+   * `block-lg` the pane's one call to action across its width ("⇢ Add to project": 9/16 px, 13 px,
+   * an 8 px corner). `state` is the one action of an empty state ("✦ Ask AI for »…«", "Open Settings":
+   * 7/14 px, 12 px type, semibold whatever the variant).
    */
   let {
     variant = "secondary",
@@ -227,6 +236,7 @@
   }
 
   .block,
+  .block-lg,
   .block-md,
   .block-sm,
   .block-xs {
@@ -302,12 +312,51 @@
     font-size: var(--fs-12);
   }
 
+  .strip {
+    padding: var(--space-5) var(--space-11);
+    font-size: var(--fs-12);
+  }
+
+  .strip-sm {
+    padding: var(--space-5) var(--space-11);
+    font-size: var(--fs-11);
+  }
+
+  .strip-wide,
+  .strip-cta {
+    padding: var(--space-5) var(--space-13);
+    font-size: var(--fs-11);
+  }
+
+  .strip-cta {
+    gap: var(--space-8);
+  }
+
+  .state {
+    padding: var(--space-7) var(--space-14);
+    font-size: var(--fs-12);
+    font-weight: var(--fw-600);
+  }
+
+  .pager {
+    padding: var(--space-4) var(--space-11);
+    font-size: var(--fs-11);
+  }
+
+  .block-lg {
+    gap: var(--space-8);
+    padding: var(--space-9) var(--space-16);
+    font-size: var(--fs-13);
+    border-radius: var(--r-8);
+  }
+
   .cta .mark {
     font-size: var(--fs-15);
   }
 
   /* A label longer than its column is cut, not spilled (a long project name in "Import all → …"). */
   .block .label,
+  .block-lg .label,
   .block-md .label,
   .block-sm .label,
   .block-xs .label {
@@ -364,6 +413,11 @@
   .danger {
     color: var(--ls-danger);
     border: 1px solid var(--ls-danger-a40);
+  }
+
+  /* A question's danger answer ("Remove models"): the outline, in the weight of an answer. */
+  .danger.dialog {
+    font-weight: var(--fw-600);
   }
 
   .danger:hover:not(:disabled) {

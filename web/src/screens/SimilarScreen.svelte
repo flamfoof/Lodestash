@@ -7,7 +7,7 @@
   /**
    * Find similar (UI-SPEC §2.8), as the prototype draws it (contract states `similar`,
    * `similar+unencoded`): the Library ranked by one asset's embedding neighbours, nearest first
-   * (`similar_assets`), under a head that names the asset, counts what was found — the figure over
+   * (`similar_assets`; and `similar+nomodel`, `similar+none` for two of its empty states), under a head that names the asset, counts what was found — the figure over
    * `SIMILAR` — and leads back to the Library. Each card carries how close it sits (`scores`: its
    * `✦ N%` chip). It is the Library's screen with another head — the same cards, selection,
    * inspector, Quick Look, context menu and keys — and no toolbar: a ranking has no sort, page or
@@ -64,8 +64,8 @@
 
 {#snippet nothing()}
   {#if embedded === false && why}
-    <EmptyState icon="similar" title="Find similar needs a model" line={why} data-similar="no-model">
-      {#snippet action()}<Button onclick={() => onsettings?.()}>Open Settings</Button>{/snippet}
+    <EmptyState icon="similar" title="Find similar needs a model" line={why} data-similar="no-model" titleAttrs={{ "data-anchor": "similar.empty.title" }} lineAttrs={{ "data-anchor": "similar.empty.line" }}>
+      {#snippet action()}<Button size="state" onclick={() => onsettings?.()} data-anchor="similar.empty.action">Open Settings</Button>{/snippet}
     </EmptyState>
   {:else if embedded === false}
     <EmptyState
@@ -79,7 +79,14 @@
       {#snippet action()}<Button variant="arcane" size="dialog" onclick={() => onidentify?.()} data-anchor="similar.empty.action">✦ Identify now</Button>{/snippet}
     </EmptyState>
   {:else}
-    <EmptyState icon="similar" title="Nothing close in your hoard" line="No other asset sits near {source.name} in its embedding space." data-similar="none" />
+    <EmptyState
+      icon="similar"
+      title="Nothing close in your hoard"
+      line="No other asset sits near {source.name} in its embedding space."
+      data-similar="none"
+      titleAttrs={{ "data-anchor": "similar.empty.title" }}
+      lineAttrs={{ "data-anchor": "similar.empty.line" }}
+    />
   {/if}
 {/snippet}
 
