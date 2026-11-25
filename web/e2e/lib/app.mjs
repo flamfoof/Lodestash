@@ -2729,9 +2729,14 @@ export async function runApp({ ROOT, WEB }) {
     if (packs.join() !== wire.by_pack.map((p) => p.name).join()) throw new Error(`packs drawn ${packs}; the engine answered ${wire.by_pack.map((p) => p.name)}`);
     const heavy = await page.locator(`${q("stats.heaviest")} button .title`).allTextContents();
     if (heavy.join() !== wire.heaviest.map((a) => a.name).join()) throw new Error(`heaviest drawn ${heavy}`);
-    // A pack's line, with the keyboard: the Library on that pack.
+    // A pack's line, with the keyboard: its Pack stats (UI-SPEC §15) — and the modal's Browse → is
+    // the way to the Library on that pack.
     await page.locator(`${q("stats.packs")} button`).first().focus();
     await page.keyboard.press("Enter");
+    const modal = page.getByRole("dialog");
+    await modal.waitFor({ timeout: 4000 });
+    if (!(await modal.textContent()).includes(packs[0])) throw new Error(`the modal a pack's line opened is not ${packs[0]}'s`);
+    await modal.getByRole("button", { name: /Browse/ }).first().click();
     await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
     await until(`the Library shows ${packs[0]}`, ([s, name, n]) => document.querySelector(s)?.textContent === `${n} ${n === 1 ? "asset" : "assets"} · ${name}`, [q("library.toolbar.count"), packs[0], wire.by_pack[0].count]);
     // A heaviest asset: the Library with it selected.

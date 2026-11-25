@@ -26,8 +26,13 @@
     ontag,
     onasset,
     onunity,
+    statsOf = null,
+    onstatsopened,
   }: {
     services: Services;
+    /** A pack whose stats were asked for from elsewhere (a pack-name link, Stats' pack line — UI-SPEC §15): opened once. */
+    statsOf?: number | null;
+    onstatsopened?: () => void;
     onbrowse: (pack: PackageRow) => void;
     /** TAGS IN THIS PACK: the Library on that pack, filtered to that tag. */
     ontag: (pack: PackageRow, tag: string) => void;
@@ -48,6 +53,11 @@
 
   const overview = useResource(cache, () => opResource(client, "package_overview", {}, catalog));
   let statsId = $state<number | null>(null);
+  $effect(() => {
+    if (statsOf === null) return;
+    statsId = statsOf;
+    onstatsopened?.();
+  });
   const tree = useResource(cache, () => (statsId === null ? null : opResource(client, "package_tree", { package_id: statsId }, catalog)));
   // `package_details` re-reads on a catalog change; the active project (its exported count) is config.
   const details = useResource(cache, () => (statsId === null ? null : opResource(client, "package_details", { package_id: statsId }, ["catalog", "config"])));

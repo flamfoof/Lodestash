@@ -99,6 +99,12 @@
   let status = $state<StatusFacet>("all");
   let library = $state("all");
   let pack = $state<PackageRef | null>(null);
+  /** A pack whose Pack stats were asked for from a pack-name link (UI-SPEC §15): Packages opens them. */
+  let packStats = $state<number | null>(null);
+  function showPackStats(p: PackageRef) {
+    packStats = p.id;
+    navigate("packages");
+  }
   /** The collection a card's Browse → narrowed the Library to (UI-SPEC §6). */
   let collection = $state<{ id: number; name: string } | null>(null);
   let filters = $state<LibraryFilters>(NO_FILTERS);
@@ -828,11 +834,7 @@
     <StatsApp
       {services}
       onnavigate={navigate}
-      onpack={(p) => {
-        clearFilters();
-        pack = p;
-        navigate("library");
-      }}
+      onpack={showPackStats}
       ontag={(value) => {
         // The Tag Graph: "click a tag → Library filtered to that tag" (UI-SPEC §8.2).
         clearFilters();
@@ -850,6 +852,8 @@
   {:else if route === "packages"}
     <PackagesApp
       {services}
+      statsOf={packStats}
+      onstatsopened={() => (packStats = null)}
       onbrowse={(p) => {
         // The Library on that pack, every other constraint cleared — the pack's own Browse →.
         clearFilters();

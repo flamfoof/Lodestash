@@ -1236,8 +1236,8 @@ it leaves missing is what it could not decide (byte-identical files moved togeth
 that became an asset of its own, a move nobody scanned). The source's line says how many
 (`SourceRow.missing`) in an amber **`N missing`** chip that opens them, by path (`missing_files`),
 each with **Locate…** — the file dialog (`pick_file`), or where the app has none (`503`) a field
-for the path of the file or the folder it is in now. The engine's **verdict is shown before
-anything is written** (`relink_asset_preview`; the file is hashed as heavy work, so a very large
+for the path of the file or the folder it is in now (focused as it opens; **Check** beside it). The engine's **verdict is shown before
+anything is written**, in the field's place — **Close** or **Cancel** takes it away, and Locate… asks again — (`relink_asset_preview`; the file is hashed as heavy work, so a very large
 one may answer "still reading" first — **Check again** gets the verdict, the hash being kept): the
 file must be inside the asset's own library and hold **the bytes it was catalogued with** — identity follows content (ADR-0025). Only then is
 **Relink** offered (`relink_asset`, judged again as it writes): the same asset at the new path,
@@ -1710,7 +1710,10 @@ on-screen quality does not apply to it.
 
 ## 15. Pack stats (modal)
 
-Opened from any pack-name link (cards, list rows, Packages, Stats). 620px modal:
+Opened from any pack-name link (cards, list rows, Packages, Stats). *(As built, 2026-11-25 —
+[conform 4](superpowers/plans/2026-11-25-v2-conform-4.md) §9: Packages' ◉ Stats and Stats' pack
+line open it, the latter on the Packages screen, where the modal lives; a card's and a list row's
+pack name still filter the Library to the pack.)* 620px modal:
 Cinzel pack name + mono meta line (`library · license · N exported to <project>`); 4 stat tiles
 (assets / on disk / triangles / unidentified — amber when > 0); **CONTENTS** per-type rows
 (diamond + label + `count · size · type-specific extra`); **TAGS IN THIS PACK** (top 12 chips —

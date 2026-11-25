@@ -7,7 +7,7 @@
   import { focusGuard } from "../features/settings/focusGuard";
   import McpCard from "../features/settings/McpCard.svelte";
   import SourcesCard from "../features/settings/SourcesCard.svelte";
-  import { Button, ConfirmDialog, Input, ScreenHead, SectionCard, SectionHeading, SegmentedControl, SettingRow, Spinner, Switch, Text } from "../ui";
+  import { Button, ConfirmDialog, Input, ScreenHead, SectionCard, OptionTiles, SectionHeading, SettingRow, Spinner, Switch, Text } from "../ui";
 
   /**
    * Settings (UI-SPEC §11): one column of cards. WATCHED SOURCES (`SourcesCard`); IDENTIFY — the
@@ -192,10 +192,11 @@
     onsettings?.(patch as Pick<Settings, "m_kb" | "l_kb" | "xl_kb" | "cap_kb">);
   }
 
-  const QUALITY: { value: PreviewQuality; label: string }[] = [
-    { value: "low", label: "Low · fast" },
-    { value: "medium", label: "Medium · balanced" },
-    { value: "high", label: "High · sharp" },
+  /** ON-SCREEN QUALITY's three tiles (UI-SPEC §11.3): each says what it costs. */
+  const QUALITY: { value: PreviewQuality; label: string; detail: string }[] = [
+    { value: "low", label: "Low", detail: "fast · pixelated grid" },
+    { value: "medium", label: "Medium", detail: "balanced detail" },
+    { value: "high", label: "High", detail: "sharp · heavier GPU" },
   ];
 
   const question = $derived.by(() => {
@@ -279,8 +280,8 @@
       </SectionCard>
 
       {#if settings}
-        <SectionCard heading="ON-SCREEN QUALITY" description="How sharply models and textures render in the library grid. Full-size previews always render at full detail.">
-          <SegmentedControl label="On-screen quality" options={QUALITY} value={settings.preview_quality} onchange={(v) => onsettings?.({ preview_quality: v })} data-settings="quality" />
+        <SectionCard heading="ON-SCREEN QUALITY" description="How sharply models and textures render in the library grid — lower is lighter on the GPU. Full-size previews always render at full detail.">
+          <OptionTiles label="On-screen quality" options={QUALITY} value={settings.preview_quality as PreviewQuality} disabled={isBusy("settings")} onchange={(v) => onsettings?.({ preview_quality: v })} data-settings="quality" />
         </SectionCard>
 
         <SectionCard heading="FILE-SIZE LABELS" description="The thresholds behind the S / M / L / XL badge on every thumbnail, in MB. Larger tiers keep a 128 KB gap, so what is stored can differ a little from what is typed." data-settings="sizes">

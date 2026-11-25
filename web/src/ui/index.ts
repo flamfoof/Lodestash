@@ -45,6 +45,7 @@ export { default as HistoryRow } from "./HistoryRow.svelte";
 export { default as FailMark } from "./FailMark.svelte";
 export { default as FormCard } from "./FormCard.svelte";
 export { default as InsetRow } from "./InsetRow.svelte";
+export { default as OptionTiles } from "./OptionTiles.svelte";
 export { default as PillButton } from "./PillButton.svelte";
 export { default as TraitCard } from "./TraitCard.svelte";
 export { default as SettingRow } from "./SettingRow.svelte";
