@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FolderNode, LibraryFolders } from "../../api/generated";
-import { crumbsOf, folderFacets, levelArgs, lineage, parentOf, placeKey, placeLabel, TOP, treeMove, treeRows, type Levels, type TreeRow } from "./folders";
+import { crumbsOf, folderFacets, levelArgs, lineage, parentOf, placeKey, placeLabel, ROOT_KEY, tileMeta, TOP, treeMove, treeRows, type Levels, type TreeRow } from "./folders";
 
 const node = (library_id: number, path: string, recursive: number, has_children = false, name = path.split("/").at(-1) || `Lib ${library_id}`): FolderNode => ({
   library_id,
@@ -30,6 +30,29 @@ const LEVELS: Levels = new Map([
 const OPEN = new Set(["1:", "1:Props"]);
 
 const shape = (rows: TreeRow[]) => rows.map((r) => (r.kind === "folder" ? `${"  ".repeat(r.level - 1)}${r.name} ${r.count} ${r.posinset}/${r.setsize}${r.expandable ? (r.expanded ? " ▾" : " ▸") : ""}` : `${"  ".repeat(r.level - 1)}… ${r.remaining} more`));
+
+describe("the tree that starts at All libraries (the prototype's first row)", () => {
+  it("is one row at level 1 counting every match, the libraries under it at level 2 — and hides them while it is closed", () => {
+    const open = treeRows(LEVELS, new Set([ROOT_KEY, ...OPEN]), null, true);
+    expect(shape(open)).toEqual(["All libraries 43 1/1 ▾", "  Synty 40 1/2 ▾", "    Env 10 1/3", "    Props 25 2/3 ▾", "      Small 4 1/1", "    … 1 more", "  Kenney 3 2/2"]);
+    expect(open[0]).toMatchObject({ key: ROOT_KEY, place: TOP, parent: null });
+    expect(open[1]).toMatchObject({ key: "1:", parent: ROOT_KEY });
+    expect(shape(treeRows(LEVELS, OPEN, null, true))).toEqual(["All libraries 43 1/1 ▸"]);
+    // ← on a library steps out to All libraries; ← on it, open, closes it.
+    expect(treeMove(open, 1, "ArrowLeft")).toEqual({ collapse: "1:" });
+    expect(treeMove(open, 6, "ArrowLeft")).toEqual({ focus: 0 });
+    expect(treeMove(open, 0, "ArrowLeft")).toEqual({ collapse: ROOT_KEY });
+    expect(treeMove(open, 0, "ArrowRight")).toEqual({ focus: 1 });
+  });
+
+  it("is not drawn while the sidebar holds the view to one library: the view cannot be at the top", () => {
+    expect(shape(treeRows(LEVELS, new Set([ROOT_KEY]), 2, true))).toEqual(["Kenney 3 1/1"]);
+  });
+
+  it("a folder's tile says what it holds", () => {
+    expect([tileMeta({ recursive: 1 }), tileMeta({ recursive: 3 }), tileMeta({ recursive: 0 })]).toEqual(["1 asset", "3 assets", "0 assets"]);
+  });
+});
 
 describe("the Folders view's places", () => {
   it("names a place once, walks up from it, and opens the tree down to it", () => {

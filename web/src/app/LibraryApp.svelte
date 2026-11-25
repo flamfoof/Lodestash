@@ -977,6 +977,7 @@
     <SimilarScreen
       {source}
       embedded={similar.data?.embedded}
+      scores={similar.data?.scores ?? []}
       why={aiUnavailable(models.data)}
       {assets}
       {view}

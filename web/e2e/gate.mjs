@@ -91,6 +91,11 @@ const PAGES = [
   screen("quicklook", "#quicklook", "quicklook"),
   screen("quicklook-sound", "#quicklook-sound", "quicklook+sound"),
   screen("quicklook-image", "#quicklook-image", "quicklook+image"),
+  // Find similar and an unreachable file (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §4–§5).
+  screen("similar", "#similar", "similar"),
+  screen("similar-unencoded", "#similar-unencoded", "similar+unencoded"),
+  screen("library-missing", "#library-missing", "library+missing"),
+  screen("quicklook-unreachable", "#quicklook-unreachable", "quicklook+unreachable"),
   screen("staging", "#staging", "staging"),
   screen("staging-empty", "#staging-empty", "staging+empty"),
   // The screens after the Library (plan P7 Screens A), each the whole of its state.
@@ -157,10 +162,6 @@ const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).ma
 const CONFORM = "app conformance to the 2026-11-23 drawings — plan 2026-11-23-v2-designs-1";
 const DEFERRED = {
   // Wave B: built before the prototype drew them; each specimen comes with the app's changes.
-  similar: defer("similar", `${CONFORM}, §9 (Find similar)`),
-  "similar+unencoded": defer("similar+unencoded", `${CONFORM}, §9`),
-  "library+missing": defer("library+missing", `${CONFORM}, §10 (unreachable files)`),
-  "quicklook+unreachable": defer("quicklook+unreachable", `${CONFORM}, §10`),
 };
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 

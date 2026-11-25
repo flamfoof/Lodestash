@@ -74,6 +74,19 @@ describe("tagRows", () => {
   });
 });
 
+describe("suggestions — the traits that apply", () => {
+  it("offers only the traits its caller says apply to every target, before the tags in use", () => {
+    const traits = [
+      { id: 1, name: "hero-prop", namespace: "usage", scope: "model", usage: "", count: 0 },
+      { id: 2, name: "loopable", namespace: "audio", scope: "sound", usage: "", count: 0 },
+    ];
+    const vocab = [{ namespace: "subject", value: "rock", count: 4 }];
+    const all = ["subject", "usage", "audio", "free"];
+    expect(suggestions("", vocab, traits, new Set(), all, 8, (t) => t.scope === "model").map(tagKey)).toEqual(["usage:hero-prop", "subject:rock"]);
+    expect(suggestions("", vocab, traits, new Set(), all).map(tagKey)).toEqual(["usage:hero-prop", "audio:loopable", "subject:rock"]);
+  });
+});
+
 describe("suggestions", () => {
   const vocab = [
     { namespace: "free", value: "rock", count: 9 },
@@ -107,6 +120,8 @@ describe("suggestions", () => {
     expect(got.map(tagKey)).not.toContain("technical:fbx");
     expect(got.map(tagKey)).not.toContain("unity:Prop");
     expect(refusal({ namespace: "gate", value: "x" }, PERSON)).toMatch(/not a namespace you can write in/);
+    // As the prototype says it: the namespace in guillemets, then every one the person can write in.
+    expect(refusal({ namespace: "colour", value: "red" }, ["subject", "color", "free"])).toBe("»colour« is not a namespace you can write in — subject, color, free.");
     expect(refusal({ namespace: "style", value: "x" }, PERSON)).toBeNull();
     expect(refusal({ namespace: "gate", value: "x" }, null), "not known yet: the engine decides").toBeNull();
   });

@@ -29,6 +29,7 @@
     mark,
     media,
     topStart,
+    topNote,
     topEnd,
     bottomStart,
     bottomEnd,
@@ -50,6 +51,8 @@
     mark?: Snippet;
     media: Snippet;
     topStart?: Snippet;
+    /** Beside the pick box, always shown: what a ranking says of this item (its match). */
+    topNote?: Snippet;
     topEnd?: Snippet;
     bottomStart?: Snippet;
     bottomEnd?: Snippet;
@@ -62,6 +65,7 @@
   <div class="media">
     {@render media()}
     {#if topStart}<div class="tray top start quiet" class:pin={pin.topStart}>{@render topStart()}</div>{/if}
+    {#if topNote}<div class="tray top note">{@render topNote()}</div>{/if}
     {#if topEnd}<div class="tray top end">{@render topEnd()}</div>{/if}
     {#if bottomStart}<div class="tray bottom start">{@render bottomStart()}</div>{/if}
     {#if bottomEnd}<div class="tray bottom end quiet" class:pin={pin.bottomEnd}>{@render bottomEnd()}</div>{/if}
@@ -135,6 +139,11 @@
   .top {
     top: var(--space-8);
     gap: var(--space-6);
+  }
+
+  /* After the pick box's place (8 + 18 + 6), whether or not the box is showing. */
+  .note {
+    left: var(--space-32);
   }
 
   .bottom {

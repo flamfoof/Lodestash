@@ -116,7 +116,10 @@
     onup,
     compareOffer = null,
     oncompare,
+    matches = null,
   }: {
+    /** A ranking's score per asset id: the cards' match chips (Find similar). */
+    matches?: ReadonlyMap<number, number> | null;
     /** The bulk bar's ⇔ Compare N: how many, while it is offered (UI-SPEC §13). */
     compareOffer?: number | null;
     oncompare?: () => void;
@@ -417,7 +420,7 @@
     {@const here = folders.here}
     <!-- What the folder holds is shown unless its folders say it all: no asset of its own, and nothing still on its way. -->
     {@const showResult = atTop ? folders.tiles.length === 0 && !folders.loading : folders.tiles.length === 0 || assets.length > 0 || loading || !!failure}
-    <div class="folders">
+    <div class="folders" data-folders-view>
       <!-- In a narrow view the tree folds behind the toggle and opens over the folder (DESIGN-GUIDELINES §4 ladder). -->
       <nav class="tree-pane" class:open={treeOpen} id={treeId} aria-label="Library folders" bind:this={treePane} data-folder-tree-pane data-open={treeOpen} data-anchor="folders.tree">
         <RailHeading text="FOLDERS" inset="tree" data-anchor="folders.tree.heading" />
@@ -528,6 +531,7 @@
         size={view.size}
         layout={view.layout === "list" ? "list" : "grid"}
         {stageable}
+        {matches}
         anchored
         onintent={dispatch}
         onmenu={(asset: AssetSummary, at) => {

@@ -186,7 +186,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4", "library+folders", "library+folders+pack", "tags", "tags+set", "tags+refused", "collect", "collect+refused", "similar", "similar+unencoded"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -752,6 +752,103 @@ export async function runApp({ ROOT, WEB }) {
         }),
     },
     { state: "palette+none", reach: () => openPalette("xyzzy", () => page.locator('[data-anchor="palette.none"]').waitFor({ timeout: 4000 })) },
+    // ---- the Folders view (plan 2026-11-25-v2-conform-3 §1): the view toggle's third stop, then
+    // the tree's Asset Store (its folders as tiles), then its RPG SFX ----
+    {
+      state: "library+folders",
+      reach: async () => {
+        await openFolders();
+        await treeItem("Asset Store").click();
+        await page.locator(q("folders.tile")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "library+folders+pack",
+      reach: async () => {
+        await openFolders();
+        await treeItem("Asset Store").click();
+        await page.locator(q("folders.tile")).waitFor({ timeout: 4000 });
+        await treeItem("RPG SFX").click();
+        await until("the breadcrumb ends at RPG SFX", () => document.querySelector("[data-folder-crumbs] [aria-current]")?.textContent?.trim() === "RPG SFX");
+        await page.mouse.move(0, 0);
+      },
+    },
+    // ---- Edit tags… and Add to collection… (§2–§3), from the entry points the prototype draws:
+    // the inspector's TRAITS and COLLECTIONS headings, and the bulk bar ----
+    {
+      state: "tags",
+      reach: async () => {
+        await card("Beaver_LowPoly").locator(".open").click();
+        await page.locator("[data-inspector-edit-tags]").click();
+        await page.locator(q("tags.row")).waitFor({ timeout: 4000 });
+        await page.locator(q("tags.offer")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "tags+set",
+      reach: async () => {
+        for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Rock_Mossy_L"]) {
+          const cell = card(name);
+          await cell.scrollIntoViewIfNeeded();
+          await cell.locator(".open").click({ modifiers: ["ControlOrMeta"] });
+        }
+        await page.locator("[data-bulk-edit-tags]").click();
+        await page.locator(q("tags.all")).waitFor({ timeout: 4000 });
+        await page.locator(q("tags.offer")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "tags+refused",
+      reach: async () => {
+        await card("Beaver_LowPoly").locator(".open").click();
+        await page.locator("[data-inspector-edit-tags]").click();
+        await page.locator(q("tags.offer")).waitFor({ timeout: 4000 });
+        await page.locator("[data-tag-field]").fill("colour:red");
+        await page.locator(q("tags.refusal")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "collect",
+      reach: async () => {
+        await card("Beaver_LowPoly").locator(".open").click();
+        await page.locator("[data-inspector-collect]").click();
+        await page.locator(q("collect.chip")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "collect+refused",
+      reach: async () => {
+        await card("Beaver_LowPoly").locator(".open").click();
+        await page.locator("[data-inspector-collect]").click();
+        await page.locator(q("collect.chip")).waitFor({ timeout: 4000 });
+        expected.push("/v1/collections"); // the 409 is the engine's refusal of a taken name, said under the field
+        await page.locator("[data-collection-field]").fill("forest ambience");
+        await page.locator("[data-collection-field]").press("Enter");
+        await page.locator(q("collect.refusal")).waitFor({ timeout: 4000 });
+      },
+    },
+    // ---- Find similar (§4), from SIMILAR IN YOUR HOARD's ⌕ Find similar → ----
+    {
+      state: "similar",
+      reach: async () => {
+        await card("Beaver_LowPoly").locator(".open").click();
+        await page.locator('section[aria-label="Similar in your hoard"]').getByRole("button", { name: "⌕ Find similar →" }).click();
+        await page.locator(`[data-screen="similar"] ${q("card.match")}`).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "similar+unencoded",
+      reach: async () => {
+        const cell = card("SM_Asset_0117");
+        await cell.scrollIntoViewIfNeeded();
+        await cell.locator(".open").click();
+        await page.locator('section[aria-label="Similar in your hoard"]').getByRole("button", { name: "⌕ Find similar →" }).click();
+        await page.locator('[data-screen="similar"] [data-similar]').waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
     // ---- the Connect wizard (plan P7 Screens C) — step 1; step 2 starts at the folder dialog,
     // which this profile refuses (503), so `connect+confirm` is measured in the gallery only ----
     {
@@ -765,6 +862,15 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
   ];
+
+  /** The view toggle's third stop, with the tree drawn. */
+  async function openFolders() {
+    await page.getByRole("button", { name: "Folders view" }).click();
+    await page.locator("[data-folder-tree] [role='treeitem']").nth(1).waitFor({ timeout: 4000 });
+    await settled();
+  }
+  /** A row of the Folders tree, by the folder's name. */
+  const treeItem = (name) => page.locator("[data-folder-tree] [role='treeitem']").filter({ has: page.locator(".label", { hasText: new RegExp(`^${name}$`) }) });
 
   /** Packages → ◉ Stats → Add to Library, for one pack; resolves once the feed has announced it. */
   async function addToLibrary(name) {
@@ -1099,6 +1205,68 @@ export async function runApp({ ROOT, WEB }) {
         return {};
       });
       for (const state of DUP_STATES) tally.push({ state, passed: done[state] ?? 0, of: Object.keys(ANCHORS[state]).length });
+    }
+  }
+
+  // ---- an unreachable file (UI-SPEC §11.1, §14), on its own fixture ----
+  // `fixture-catalog --missing-file` adds one asset whose file a scan could not find (Ember.png, in
+  // a library of its own — the 19 are unchanged). `library+missing` is that library, where its card
+  // is the plate; `quicklook+unreachable` its Quick Look, the panel over the hatched stage.
+  {
+    const LOST_STATES = ["library+missing", "quicklook+unreachable"];
+    if (setupError) {
+      for (const state of LOST_STATES) {
+        for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
+        tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+      }
+    } else {
+      const shot = async (state) => {
+        const file = path.join(ROOT, "test-reports", "screens", `${state.replace(/\+/g, "-")}.png`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await page.screenshot({ path: file });
+        return path.relative(ROOT, file);
+      };
+      const done = await onLooseFixture(
+        async (_dir, built) => {
+          const m = built.missing;
+          const measured = {};
+          errors.length = 0;
+          let r = await report.check("library+missing: the app reaches the state on the --missing-file fixture, cleanly", async () => {
+            // The library that holds it, as the prototype's state is the Humble library.
+            await page.locator('[data-anchor="sidebar"]').getByRole("button", { name: new RegExp(`^${m.library}`) }).click();
+            await until("the library lists its one asset", () => document.querySelectorAll('[data-screen="library"] [role="gridcell"]').length === 1);
+            await page.locator(q("card.missing")).waitFor({ timeout: 4000 });
+            await page.mouse.move(0, 0);
+            await settled();
+            if (errors.length) throw new Error([...new Set(errors)].join("; "));
+            return shot("library+missing");
+          }, { budget: 15_000 });
+          measured["library+missing"] = await measureAnchors("library+missing", r.ok);
+          errors.length = 0;
+          r = await report.check("quicklook+unreachable: ⤢ on the unreachable card opens Quick Look's panel over the hatched stage; Stage and Import are inert by shape, with the reason", async () => {
+            await quickLook(m.name);
+            await page.locator(q("quicklook.unreachable.panel")).waitFor({ timeout: 4000 });
+            for (const name of ["quicklook.stage", "quicklook.import"]) {
+              const inert = await page.locator(q(name)).evaluate((el) => ({ aria: el.getAttribute("aria-disabled"), deco: getComputedStyle(el).textDecorationLine, title: el.title }));
+              if (inert.aria !== "true" || inert.deco !== "line-through" || !/File unavailable/.test(inert.title)) throw new Error(`${name} is ${JSON.stringify(inert)}`);
+            }
+            await page.mouse.move(0, 0);
+            await settled();
+            if (errors.length) throw new Error([...new Set(errors)].join("; "));
+            return shot("quicklook+unreachable");
+          }, { budget: 15_000 });
+          measured["quicklook+unreachable"] = await measureAnchors("quicklook+unreachable", r.ok);
+          return measured;
+        },
+        ["--missing-file"],
+        "-states",
+      ).catch((e) => {
+        report.check("library+missing: the --missing-file app started", async () => {
+          throw e;
+        });
+        return {};
+      });
+      for (const state of LOST_STATES) tally.push({ state, passed: done[state] ?? 0, of: Object.keys(ANCHORS[state]).length });
     }
   }
 
@@ -1611,17 +1779,17 @@ export async function runApp({ ROOT, WEB }) {
   await behaviour("folders: 📁 is the view toggle's third stop — the tree is library_folders' levels, walked by keyboard (→ ↓ Enter); a folder lists what query_assets?folder= answers; Backspace is up; the place survives a reload", async () => {
     const tree = page.locator("[data-folder-tree]");
     const items = tree.locator('[role="treeitem"]');
-    const crumbs = async () =>
-      (await page.locator("[data-folder-crumbs] > *").allTextContents())
-        .map((t) => t.trim())
-        .filter((t) => t !== "/")
-        .join(" / ");
+    const crumbs = async () => (await page.locator("[data-folder-crumbs] > button, [data-folder-crumbs] > [aria-current]").allTextContents()).map((t) => t.trim()).join(" / ");
     await page.getByRole("button", { name: "Folders view" }).click();
     await items.first().waitFor({ timeout: 4000 });
     await settled();
-    // The top: every library holding an asset, counted as the engine counts it.
+    // The top: All libraries (the tree's first row, counting every match), then every library
+    // holding an asset under it, counted as the engine counts it.
     const top = await api("GET", "/v1/library/folders");
-    const drawnTop = await items.evaluateAll((els) => els.filter((e) => e.getAttribute("aria-level") === "1").map((e) => `${e.querySelector(".label")?.textContent} ${e.querySelector(".count")?.textContent} ${e.getAttribute("aria-setsize")}`));
+    const root = await items.first().evaluate((e) => `${e.querySelector(".label")?.textContent} ${e.querySelector(".count")?.textContent} ${e.getAttribute("aria-level")} ${e.getAttribute("aria-expanded")}`);
+    const all = top.folders.reduce((n, f) => n + f.recursive, 0);
+    if (root !== `All libraries ${all} 1 true`) throw new Error(`the tree's first row is "${root}", not "All libraries ${all} 1 true"`);
+    const drawnTop = await items.evaluateAll((els) => els.filter((e) => e.getAttribute("aria-level") === "2").map((e) => `${e.querySelector(".label")?.textContent} ${e.querySelector(".count")?.textContent} ${e.getAttribute("aria-setsize")}`));
     const wantTop = top.folders.map((f) => `${f.name} ${f.recursive} ${top.total}`);
     if (drawnTop.join() !== wantTop.join()) throw new Error(`the tree's libraries are ${drawnTop}; library_folders answers ${wantTop}`);
     if (top.folders.length < 2) throw new Error("the fixture has one library: the view would have stepped into it");
@@ -1635,7 +1803,7 @@ export async function runApp({ ROOT, WEB }) {
     const stops = await items.evaluateAll((els) => els.filter((e) => e.tabIndex === 0).length);
     if (stops !== 1) throw new Error(`the tree has ${stops} tab stops, not one`);
     await items.first().focus();
-    for (const key of ["ArrowRight", "ArrowDown", "ArrowRight", "ArrowDown", "Enter"]) {
+    for (const key of ["ArrowDown", "ArrowRight", "ArrowDown", "ArrowRight", "ArrowDown", "Enter"]) {
       await page.keyboard.press(key);
       await page.waitForTimeout(120);
     }
@@ -1694,14 +1862,14 @@ export async function runApp({ ROOT, WEB }) {
         return !!el && getComputedStyle(el).display === "none";
       });
       if (!(await shown(toggle))) throw new Error("the tree folded but ▤ Folders is not drawn");
-      const view = await page.locator(".folders").evaluate((el) => el.getBoundingClientRect().width);
+      const view = await page.locator("[data-folders-view]").evaluate((el) => el.getBoundingClientRect().width);
       narrow = view;
       await toggle.click();
       await until("the tree opens", () => document.querySelector("[data-folder-tree-pane]")?.getAttribute("data-open") === "true");
       if (!(await shown(pane))) throw new Error("the opened tree is not drawn");
       const over = await pane.evaluate((el) => getComputedStyle(el).position);
       if (over !== "absolute") throw new Error(`the opened tree is laid out ${over}, not over the folder`);
-      const after = await page.locator(".folders").evaluate((el) => el.getBoundingClientRect().width);
+      const after = await page.locator("[data-folders-view]").evaluate((el) => el.getBoundingClientRect().width);
       if (Math.abs(after - view) > 1) throw new Error(`opening the tree changed the view's width ${view} → ${after}: the folder must keep it`);
       const inTree = await page.evaluate(() => document.activeElement?.getAttribute("role"));
       if (inTree !== "treeitem") throw new Error(`focus is on ${inTree}, not in the tree`);
@@ -2379,8 +2547,8 @@ export async function runApp({ ROOT, WEB }) {
    * so the 19 stay exactly what every contract state measures. While `fn` runs, the page, the
    * session and the feed the helpers use are this instance's.
    */
-  async function onLooseFixture(fn, flags = ["--loose-files"]) {
-    const dir = path.join(sandbox, `loose${flags.join("")}`);
+  async function onLooseFixture(fn, flags = ["--loose-files"], tag = "") {
+    const dir = path.join(sandbox, `loose${flags.join("")}${tag}`);
     const built = JSON.parse((await run(bin("fixture-catalog"), [dir, ...flags])).trim().split("\n").at(-1));
     if (flags.includes("--loose-files") && !built.loose?.length) throw new Error("fixture-catalog --loose-files printed no loose assets");
     if (flags.includes("--missing-file") && !built.missing) throw new Error("fixture-catalog --missing-file printed no missing asset");
@@ -2497,10 +2665,16 @@ export async function runApp({ ROOT, WEB }) {
       const plate = ember.locator('[data-unreachable="missing"]');
       if (!(await plate.textContent()).includes("file unavailable")) throw new Error(`the plate reads "${await plate.textContent()}"`);
       if (await plate.locator("img").count()) throw new Error("the plate draws a picture");
+      // Inert by shape as well as strength — struck through — with the reason; a press stages nothing.
       const stage = ember.getByRole("button", { name: "+ stage" });
-      if (await stage.isEnabled()) throw new Error("⟡ stages a file the import would skip");
+      const inert = await stage.evaluate((el) => ({ aria: el.getAttribute("aria-disabled"), deco: getComputedStyle(el).textDecorationLine }));
+      if (inert.aria !== "true" || inert.deco !== "line-through") throw new Error(`⟡ is not drawn inert: ${JSON.stringify(inert)}`);
       const why = await stage.getAttribute("title");
       if (!/the import would skip it/.test(why ?? "")) throw new Error(`⟡ says "${why}"`);
+      await ember.hover();
+      await stage.click();
+      await page.waitForTimeout(300);
+      if ((await api("GET", "/v1/stage/tray")).assets.length) throw new Error("⟡ staged a file the import would skip");
       // ⤢ stays live: Quick Look's honest panel, then Locate… from there.
       await ember.hover();
       await ember.getByRole("button", { name: "Quick Look" }).click();
@@ -2509,6 +2683,8 @@ export async function runApp({ ROOT, WEB }) {
       if (!(await ql.textContent()).includes("This file isn't reachable")) throw new Error("Quick Look does not say the file is not reachable");
       const declared = (await ql.locator("[data-unreachable-path]").textContent()).trim();
       if (path.resolve(declared) !== path.resolve(m.was)) throw new Error(`Quick Look declares ${declared}`);
+      // Both ways back are offered a missing file: this one file, or its whole folder.
+      if (!(await ql.getByRole("button", { name: "Relink library…" }).count())) throw new Error("Quick Look does not offer Relink library… beside Locate…");
       asked = fenced.length;
       await ql.getByRole("button", { name: "Locate…" }).click();
       const typed = ql.locator("[data-missing-path]");

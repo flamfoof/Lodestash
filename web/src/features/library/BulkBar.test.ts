@@ -38,6 +38,24 @@ function click(text: string) {
   flushSync();
 }
 
+describe("BulkBar — the dialogs' entry points (UI-SPEC §2 items 4a, 4b)", () => {
+  it("✎ Edit tags… and ⟡ Collection… send the context menu's own intents for the pick set", () => {
+    const targets = byId(1, 2, 3);
+    const { intents } = render(targets);
+    click("✎ Edit tags…");
+    click("⟡ Collection…");
+    expect(intents).toEqual([intentFor("edit-tags", { targets, project: PROJECT }), intentFor("collect", { targets, project: PROJECT })]);
+  });
+
+  it("✎ Edit tags… is disabled, saying why, when every pick is Unidentified — ⟡ Collection… is not", () => {
+    const targets = byId(5, 6);
+    render(targets);
+    expect(button("✎ Edit tags…").disabled).toBe(true);
+    expect(button("✎ Edit tags…").title).toBe(whyNot("edit-tags", { targets, project: PROJECT }));
+    expect(button("⟡ Collection…").disabled).toBe(false);
+  });
+});
+
 describe("BulkBar", () => {
   it("is not rendered with nothing picked, and counts what is", () => {
     render([]);

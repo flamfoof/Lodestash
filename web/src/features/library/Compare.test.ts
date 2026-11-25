@@ -89,8 +89,8 @@ describe("the inspector's SIMILAR IN YOUR HOARD", () => {
     const rows = [...section.querySelectorAll<HTMLButtonElement>("[data-similar]")];
     expect(rows.map((r) => [text(r.querySelector(".name")), text(r.querySelector(".match"))])).toEqual([
       ["Cart_Wooden", "91%"],
-      ["bark_oak_albedo", "84%"],
-      ["Rock_Mossy_03", "79%"],
+      ["bark_oak_albedo", "81%"],
+      ["ui_frame_gold", "78%"],
     ]);
     rows[0].click();
     expect(onopenasset).toHaveBeenCalledWith(byName("Cart_Wooden").id);

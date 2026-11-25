@@ -68,6 +68,7 @@
     label = "Assets",
     anchored = false,
     stageable = true,
+    matches = null,
     onintent,
     onmenu,
     onpack,
@@ -88,6 +89,8 @@
     anchored?: boolean;
     /** Whether cards offer their stage button. */
     stageable?: boolean;
+    /** A ranking's score per asset id (0–1): each card's match chip (Find similar). */
+    matches?: ReadonlyMap<number, number> | null;
     onintent?: (intent: AssetIntent) => void;
     /** Open the context menu for `asset`: at the pointer (`event`) or at the card (`anchor`). */
     onmenu?: (asset: AssetSummary, at: { event?: MouseEvent; anchor?: HTMLElement }) => void;
@@ -118,6 +121,8 @@
    * The first Unidentified asset after the first two rows: the gate marks one unknown name in the
    * list, and the first two rows carry marks of their own (`first`, `alt`) — a row has one.
    */
+  /** The first asset whose file cannot be reached: its plate is the one the contract measures. */
+  const firstUnreachable = $derived(assets.find((a) => a.unreachable)?.id);
   const firstUnknown = $derived(assets.slice(2).find((a) => userStatus(a.status) === "unidentified")?.id);
   /** Until the width is measured the grid is one row as far as it can tell. */
   const perRow = $derived(cols ?? Math.max(1, assets.length));
@@ -401,7 +406,9 @@
         {traits}
         {thresholds}
         anchored={anchored && i === 0}
+        anchorMissing={anchored && asset.id === firstUnreachable}
         {stageable}
+        match={matches?.get(asset.id)}
         onopen={(event) => open(asset, event)}
         onpick={() => selection.toggle(asset.id)}
         onaction={(id) => emit(id, asset)}

@@ -33,6 +33,22 @@ const section = (label: string) => panel().querySelector<HTMLElement>(`section[a
 const traitChips = () => [...section("Traits")!.querySelectorAll(".chips:not(.offers) .chip")].map(text);
 const ctx = (asset: AssetDetail, project: ProjectRef | null = PROJECT) => ({ targets: [asset], project });
 
+describe("Inspector — the dialogs' entry points (UI-SPEC §2 items 4a, 4b)", () => {
+  it("✎ Edit tags… ends the TRAITS heading and ⟡ Add to collection… the COLLECTIONS heading; each sends the menu's intent", () => {
+    const { intents } = render();
+    expect(text(section("Traits")!.querySelector(".heading"))).toBe("TRAITS ✎ Edit tags…");
+    expect(text(section("Collections")!.querySelector(".heading"))).toBe("COLLECTIONS ⟡ Add to collection…");
+    button("✎ Edit tags…").click();
+    button("⟡ Add to collection…").click();
+    expect(intents).toEqual([intentFor("edit-tags", ctx(beaver)), intentFor("collect", ctx(beaver))]);
+  });
+
+  it("an Unidentified asset's TRAITS heading has no ✎ Edit tags…: there is nothing to edit yet", () => {
+    render(byName("SM_Asset_0117"));
+    expect(button("✎ Edit tags…")).toBeUndefined();
+  });
+});
+
 describe("Inspector — what it shows", () => {
   it("names the asset, its status in words and its type", () => {
     render();

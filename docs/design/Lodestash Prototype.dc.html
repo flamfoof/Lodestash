@@ -312,7 +312,7 @@ input[type=range]{accent-color:#49C9E0}
               </div>
             </sc-if>
             <sc-if value="{{ hasMulti }}" hint-placeholder-val="{{ false }}">
-              <div style="display:flex;align-items:center;gap:10px;padding:7px 16px;border-bottom:1px solid rgba(231,183,101,.35);background:rgba(231,183,101,.06);font-size:12px;flex-shrink:0">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 16px;border-bottom:1px solid rgba(231,183,101,.35);background:rgba(231,183,101,.06);font-size:12px;flex-shrink:0">
                 <span style="color:#FFD98A;font-weight:600;white-space:nowrap">{{ multiLabel }}</span>
                 <input value="{{ bulkTag }}" onChange="{{ setBulkTag }}" placeholder="tag name…" style="width:130px;background:#161B26;border:1px solid #3A465C;border-radius:4px;padding:3px 9px;color:#E6E9F0;font-size:12px;outline:none">
                 <div onClick="{{ bulkAdd }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">+ Add tag</div>
@@ -321,7 +321,7 @@ input[type=range]{accent-color:#49C9E0}
                 <sc-if value="{{ cmpOffer }}" hint-placeholder-val="{{ false }}"><div onClick="{{ cmpOpenIt }}" title="Side by side in the inspector's column" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ cmpOfferLabel }}</div></sc-if>
                 <div onClick="{{ bulkEditTags }}" title="Every tag on the picks, and on how many" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">✎ Edit tags…</div>
                 <div onClick="{{ bulkAddToColl }}" title="Add the picks to a collection" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⟡ Collection…</div>
-                <div onClick="{{ clearMulti }}" style="margin-left:auto;cursor:pointer;color:#6E7689" style-hover="color:#E6E9F0">✕ Clear</div>
+                <div onClick="{{ clearMulti }}" style="margin-left:auto;cursor:pointer;color:#6E7689;white-space:nowrap" style-hover="color:#E6E9F0">✕ Clear</div>
               </div>
             </sc-if>
             <div style="flex:1;min-height:0;display:flex">
@@ -2297,7 +2297,7 @@ class Component extends DCLogic {
       { id: 12, type: 'sound', name: 'sword_swing_02', pack: 'RPG SFX', lib: 'Asset Store', status: 'conf', durS: 0.5, statsShort: '0:00.5 · 44.1 kHz', rows: [['Format','WAV'],['Duration','0:00.5'],['Sample rate','44.1 kHz'],['Channels','mono'],['Size','98 KB']], tags: [{t:'whoosh',p:'manual'},{t:'swing',p:'ai',c:93},{t:'weapon',p:'ai',c:87}], desc: 'sword swing whoosh melee attack weapon', imported: false, license: 'Unity Asset Store' },
       { id: 13, type: 'image', name: 'bark_oak_albedo', pack: 'Nature Textures', lib: 'Asset Store', status: 'conf', hue: 26, sat: 42, statsShort: '2048² · 5.2 MB', rows: [['Format','PNG'],['Resolution','2048 × 2048'],['Channels','RGB'],['Color space','sRGB'],['Size','5.2 MB']], tags: [{t:'albedo',p:'manual'},{t:'bark',p:'ai',c:95},{t:'tileable',p:'ai',c:82}], desc: 'bark tree oak texture wood tileable', imported: true, license: 'Unity Asset Store' },
       { id: 14, type: 'image', name: 'cliff_rock_normal', pack: 'Nature Textures', lib: 'Asset Store', status: 'id', hue: 246, sat: 55, statsShort: '2048² · 4.8 MB', rows: [['Format','PNG'],['Resolution','2048 × 2048'],['Channels','RGB'],['Color space','linear'],['Size','4.8 MB']], tags: [{t:'normalmap',p:'ai',c:93},{t:'cliff',p:'ai',c:90}], desc: 'cliff rock normal map stone', imported: false, license: 'Unity Asset Store' },
-      { id: 15, type: 'image', name: 'ui_frame_gold', missing: { since: '3 days ago', path: 'D:/Downloads/HumbleBundle/FantasyUIKit/Frames/ui_frame_gold.png' }, pack: 'Fantasy UI Kit', lib: 'Humble', status: 'id', hue: 44, sat: 60, statsShort: '512² · 240 KB', rows: [['Format','PNG'],['Resolution','512 × 512'],['Channels','RGBA'],['Color space','sRGB'],['Size','240 KB']], tags: [{t:'ui',p:'ai',c:96},{t:'frame',p:'ai',c:88},{t:'gold',p:'manual'}], desc: 'ui frame border gold fantasy menu', imported: false, license: 'Humble Bundle' },
+      { id: 15, type: 'image', name: 'ui_frame_gold', missing: { path: 'D:/Downloads/HumbleBundle/FantasyUIKit/Frames/ui_frame_gold.png' }, pack: 'Fantasy UI Kit', lib: 'Humble', status: 'id', hue: 44, sat: 60, statsShort: '512² · 240 KB', rows: [['Format','PNG'],['Resolution','512 × 512'],['Channels','RGBA'],['Color space','sRGB'],['Size','240 KB']], tags: [{t:'ui',p:'ai',c:96},{t:'frame',p:'ai',c:88},{t:'gold',p:'manual'}], desc: 'ui frame border gold fantasy menu', imported: false, license: 'Humble Bundle' },
       { id: 16, type: 'image', name: 'tex_0042', pack: 'POLYGON City', lib: 'Asset Store', status: 'unid', hue: 220, sat: 8, statsShort: '1024² · 1.1 MB', rows: [['Format','PNG'],['Resolution','1024 × 1024'],['Channels','RGB'],['Color space','sRGB'],['Size','1.1 MB']], tags: [], aiTags: [{t:'road',p:'ai',c:87},{t:'asphalt',p:'ai',c:78},{t:'tileable',p:'ai',c:70}], desc: 'road asphalt street texture urban', imported: false, license: 'Unity Asset Store' },
       { id: 17, type: 'image', name: 'grass_tile_02', pack: 'Nature Textures', lib: 'Asset Store', status: 'id', hue: 112, sat: 45, statsShort: '1024² · 2.0 MB', rows: [['Format','PNG'],['Resolution','1024 × 1024'],['Channels','RGB'],['Color space','sRGB'],['Size','2.0 MB']], tags: [{t:'grass',p:'ai',c:94},{t:'tileable',p:'ai',c:90}], desc: 'grass ground tile green terrain', imported: false, license: 'Unity Asset Store' },
       { id: 18, type: 'model', name: 'untitled_scan_08', pack: 'Mega Fantasy Pack', lib: 'Humble', status: 'unid', hue: 30, sat: 40, statsShort: '2.6k tris · 4.9 MB', rows: [['Format','OBJ'],['Tris','2,614'],['Materials','2'],['Size','4.9 MB']], tags: [], aiTags: [{t:'barrel',p:'ai',c:91},{t:'prop',p:'ai',c:85},{t:'wood',p:'ai',c:79}], desc: 'barrel wood container prop storage', deps: [{kind:'mat',name:'barrel_wood (untitled.mtl)',state:'ok'},{kind:'tex',name:'barrel_diff.jpg',state:'ok'},{kind:'mat',name:'barrel_metal (untitled.mtl)',state:'ok'},{kind:'tex',name:'barrel_nrm.jpg',state:'miss'}], imported: false, license: 'Humble Bundle' },
@@ -3460,7 +3460,7 @@ class Component extends DCLogic {
       onQl: e => { e.stopPropagation(); this.setState({ selId: a.id }); this.openQl(a.id); },
       // unreachable: the plate over the artwork; the actions that need the bytes inert, with the reason
       missing: !!a.missing,
-      missingTip: a.missing ? 'File unavailable — not where the library last saw it, ' + a.missing.since + '. ⤢ to locate it.' : '',
+      missingTip: a.missing ? 'File unavailable — not where the library last saw it. ⤢ to locate it.' : '',
       ...(a.missing ? { hasThumb: false, stageBd: '#2C3547', stageFg: '#6E7689', onStage: e => { e.stopPropagation(); this.toast('Can\u2019t stage ' + a.name + ' — its file isn\u2019t reachable. ⤢ shows where it was.', '#F2B84B'); } } : {}),
       stageDeco: a.missing ? 'line-through' : 'none',
       stageTip: a.missing ? 'The file isn\u2019t reachable — ⤢ to locate it' : ''
@@ -3855,7 +3855,7 @@ class Component extends DCLogic {
         onRemove: () => { this.setState(x => ({ assets: x.assets.map(a => teTargets.some(tt => tt.id === a.id) ? { ...a, tags: a.tags.filter(t => t.t !== k) } : a) })); this.toast('Removed ' + this.tagNs(k) + ' · Ctrl Z undoes', '#F2B84B'); }
       };
     });
-    const writable = ['subject', 'style', 'material', 'mood', 'usage', 'audio', 'free'];
+    const writable = ['subject', 'style', 'material', 'color', 'mood', 'usage', 'audio', 'free'];
     const teAdd = () => {
       const text = (s.teText || '').trim().toLowerCase();
       if (!text) return this.setState({ teRefusal: 'Type a tag first — a name, or namespace:value.' });
@@ -4946,7 +4946,7 @@ class Component extends DCLogic {
       qlInertOp: ql && ql.missing ? '.35' : '1',
       qlInertDeco: ql && ql.missing ? 'line-through' : 'none',
       qlInertTip: ql && ql.missing ? 'The file isn\u2019t reachable — Locate… it first' : '',
-      qlMissingWhy: ql && ql.missing ? ql.lib + ' · ' + ql.pack + ' — not found where the library last saw it, ' + ql.missing.since + '.' : '',
+      qlMissingWhy: ql && ql.missing ? ql.lib + ' · ' + ql.pack + ' — not found where the library last saw it.' : '',
       qlMissingPath: ql && ql.missing ? ql.missing.path : '',
       qlCopyPath: () => this.toast('⧉ Path copied', '#49D6C9'),
       qlLocate: () => this.toast('⌕ Locate… — pick the file; it is relinked only if its bytes match', '#49D6C9'),

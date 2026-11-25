@@ -2,7 +2,7 @@
   "generatedBy": "scripts/design/extract-contract.mjs",
   "prototype": {
     "file": "Lodestash Prototype.dc.html",
-    "sha256": "aff12186fa921b04",
+    "sha256": "8e4bc8e988ead6b8",
     "runtime": "5de6a1b840537ef0"
   },
   "viewport": {
@@ -20580,7 +20580,7 @@
           "box": {
             "x": 450,
             "y": 514,
-            "w": 508,
+            "w": 540,
             "h": 14
           },
           "style": {

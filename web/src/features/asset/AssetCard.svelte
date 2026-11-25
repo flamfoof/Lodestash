@@ -1,6 +1,6 @@
 <script lang="ts">
   import { stageLabel } from "../identify/failures";
-  import { Button, Checkbox, Chip, FailMark, IconButton, ImportedBadge, ItemCard, MiniWave, SizeTier, StatusGem, TextLink, Thumb, TraitChip, TypeMark } from "../../ui";
+  import { Button, Checkbox, Chip, FailMark, IconButton, ImportedBadge, ItemCard, MatchPill, MiniWave, SizeTier, StatusGem, TextLink, Thumb, TraitChip, TypeMark } from "../../ui";
   import { unreachableLine, whyNot, type AssetActionId } from "./actions";
   import type { AssetSummary, PackageRef, ProjectRef, SizeThresholds, TraitDef } from "./model";
   import { chipOf, formatBytes, importedState, sizeTier, statLine, typeLabel, typeTone, userStatus } from "./present";
@@ -27,7 +27,9 @@
     traits = [],
     thresholds,
     anchored = false,
+    anchorMissing = false,
     stageable = true,
+    match,
     row,
     col,
     onopen,
@@ -50,8 +52,12 @@
     thresholds: SizeThresholds;
     /** Mark this card's parts for the contract gate (the grid marks its first card). */
     anchored?: boolean;
+    /** Mark this card's "file unavailable" plate for the contract gate (the grid marks its first). */
+    anchorMissing?: boolean;
     /** Whether the card offers its stage button (Identify's cards do not: identification first). */
     stageable?: boolean;
+    /** How close it sits to what a ranking asked (0–1): its `✦ N%` chip. Undefined where nothing ranks. */
+    match?: number;
     /** The card's place in the grid, 1-based: it says so itself (AssetGrid explains why). */
     row?: number;
     col?: number;
@@ -72,7 +78,7 @@
   const shown = $derived(expanded ? tags : tags.slice(0, VISIBLE_CHIPS));
   const imported = $derived(importedState(asset, project));
   const size = $derived(formatBytes(asset.size_bytes));
-  /** Why the stage toggle cannot run for this asset now — its tooltip, and it is disabled. */
+  /** Why the stage toggle cannot run for this asset now — its tooltip, and it is drawn inert (struck through). */
   const stageBlocked = $derived(whyNot("stage", { targets: [asset], project }));
   const anchor = (name?: string) => (anchored ? name : undefined);
 </script>
@@ -97,7 +103,13 @@
   {#snippet media()}
     {#if asset.unreachable}
       <!-- UI-SPEC §11.1: a stated plate, not a broken picture; ⤢ below stays live — Quick Look says why, and offers the way back. -->
-      <Thumb unavailable title={unreachableLine(asset)} data-unreachable={asset.unreachable.why} data-anchor={anchor("card.thumb")} />
+      <Thumb
+        unavailable
+        title={unreachableLine(asset)}
+        data-unreachable={asset.unreachable.why}
+        data-anchor={anchor("card.thumb") ?? (anchorMissing ? "card.missing" : undefined)}
+        plateAnchors={anchorMissing ? { mark: "card.missing.mark", label: "card.missing.label" } : undefined}
+      />
     {:else if asset.media_type === "audio"}
       <Thumb data-anchor={anchor("card.thumb")}>
         <IconButton variant="round" icon="play" iconSize="11" label="Play {asset.name}" tabindex={-1} onclick={() => onaction?.("play")} />
@@ -117,6 +129,10 @@
       tabindex={-1}
       boxAttrs={{ "data-anchor": anchor(picked ? "card.pick.on" : "card.pick") }}
     />
+  {/snippet}
+
+  {#snippet topNote()}
+    {#if match !== undefined}<MatchPill score={match} data-match="" data-anchor={anchor("card.match")} />{/if}
   {/snippet}
 
   {#snippet topEnd()}
@@ -156,7 +172,7 @@
       data-anchor={anchor("card.quicklook")}
     />
     {#if stageable}
-      <Button size="xs" onMedia active={asset.staged} aria-pressed={asset.staged} tabindex={-1} disabled={stageBlocked !== undefined} title={stageBlocked} onclick={() => onaction?.("stage")} data-anchor={anchor(asset.staged ? "card.stage.on" : "card.stage")}>
+      <Button size="xs" onMedia active={asset.staged} aria-pressed={asset.staged} tabindex={-1} unavailable={stageBlocked} onclick={() => onaction?.("stage")} data-anchor={anchor(asset.staged ? "card.stage.on" : "card.stage")}>
         {asset.staged ? "✓ staged" : "+ stage"}
       </Button>
     {/if}

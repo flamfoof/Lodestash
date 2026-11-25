@@ -48,6 +48,14 @@ const LIBRARY: Record<string, LibraryProps> = {
   // as tiles), then its RPG SFX pack (the pack's assets as cards)
   "#library-folders": { layout: "folders", folder: { libraryId: 3, path: "" } },
   "#library-folders-pack": { layout: "folders", folder: { libraryId: 3, path: "RPG SFX" } },
+  // `similar`, `similar+unencoded`: Find similar on Beaver_LowPoly (nine neighbours, nearest first)
+  // and on SM_Asset_0117, which is Unidentified and so not encoded
+  "#similar": { similar: 1 },
+  "#similar-unencoded": { similar: 5 },
+  // `library+missing`: the Humble library, where ui_frame_gold's file cannot be reached — the plate;
+  // `quicklook+unreachable`: its Quick Look — the panel over the hatched stage
+  "#library-missing": { library: "4" },
+  "#quicklook-unreachable": { quickLook: 15 },
   // `library+list`: the view toggle's second stop
   "#library-list": { layout: "list" },
   // `quicklook`, `quicklook+sound`, `quicklook+image`: Quick Look per media type

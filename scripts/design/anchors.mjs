@@ -847,7 +847,7 @@ const tagsSet = {
 };
 const tagsRefused = {
   ...tagsFrame,
-  "tags.refusal": { proto: inTags("»colour« is not a namespace you can write in — subject, style, material, mood, usage, audio, free."), compare: ["type", "color"] },
+  "tags.refusal": { proto: inTags("»colour« is not a namespace you can write in — subject, style, material, color, mood, usage, audio, free."), compare: ["type", "color"] },
 };
 const COLLECT = '[data-screen-label="Add to collection"]';
 const inCollect = (text, up = 0) => ({ text, within: COLLECT, ...(up ? { up } : {}) });

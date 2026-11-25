@@ -14,7 +14,10 @@
   import StagingTray from "../features/staging/StagingTray.svelte";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
   import { crumbsOf, levelFolders, lineage, parentOf, placeKey, ROOT_KEY, TOP, treeRows, type FolderPlace } from "../features/library/folders";
-  import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, folderLevels, nearestTo, shellData, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, folderLevels, nearestTo, shellData, similarTo, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import { ApiError } from "../api/client";
+  import { Locator } from "../features/relink/locate.svelte";
+  import SimilarScreen from "../screens/SimilarScreen.svelte";
   import { FIXTURE_MESHES } from "../fixtures/mesh";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import IdentifyScreen from "../screens/IdentifyScreen.svelte";
@@ -34,7 +37,9 @@
    * tray's tab pressed: the empty tray), `#library-compare` (two picked: Compare in the inspector's
    * column), `#library-compare-4` (four picked and ⇔ Compare 4 pressed), `#library-folders` and
    * `#library-folders-pack` (the view toggle's third stop, in the Asset Store library and in its
-   * RPG SFX pack).
+   * RPG SFX pack), `#similar` and `#similar-unencoded` (Find similar on Beaver_LowPoly and on an
+   * Unidentified asset), `#library-missing` (the Humble library, where ui_frame_gold's file is
+   * unreachable) and `#quicklook-unreachable` (its Quick Look).
    *
    * This is the only owner of data on the page: it stands in for what `app/LibraryApp.svelte`
    * does on the engine — the resource cache, the library query and the mutations. Intents change
@@ -57,7 +62,13 @@
     favorites = [],
     compare: startCompare = false,
     folder: startFolder = TOP,
+    similar: startSimilar = null,
+    library: startLibrary = "all",
   }: {
+    /** The asset Find similar ranks the Library against when the page loads. */
+    similar?: number | null;
+    /** The sidebar's library facet when the page loads (a library's id as text, or "all"). */
+    library?: string;
     /** Where the Folders view is when the page loads (`layout: "folders"`). */
     folder?: FolderPlace;
     /** With three or four picked: ⇔ Compare N pressed when the page loads. */
@@ -98,7 +109,29 @@
   let assets = $state<AssetDetail[]>(untrack(() => ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id), favorite: favorites.includes(a.id) }))));
   // The active project, with the destination the tray edits (UI-SPEC §16.2: persisted per project).
   let project = $state({ ...PROJECT });
-  let shell = $state<ShellData>(untrack(() => ({ ...shellData(), route: screen })));
+  let shell = $state<ShellData>(
+    untrack(() => {
+      const data = shellData();
+      return { ...data, route: screen, libraries: { ...data.libraries, value: startLibrary } };
+    }),
+  );
+  // Find similar (UI-SPEC §2 item 8): the asset the Library is ranked against; ← Library leaves it.
+  let similarOf = $state<number | null>(untrack(() => startSimilar));
+  const ranked = $derived(similarOf === null ? null : similarTo(similarOf));
+  const rankedSource = $derived(assets.find((a) => a.id === similarOf) ?? null);
+  // Quick Look's way back for an unreachable file: here the file dialog is not there (as under any
+  // profile override), so ⌕ Locate… asks for the path; nothing is ever written.
+  const refuse = async () => {
+    throw new ApiError("unavailable", "The specimen has no engine to ask", 503, "unavailable" as ApiError["kind"]);
+  };
+  const locator = new Locator({
+    client: { call: refuse } as never,
+    mutations: { run: refuse } as never,
+    relink: {} as never,
+    toasts: { show: (text: string) => say(text), error: (e: ApiError) => say(e.message) },
+    report: (e: ApiError) => say(e.message),
+  });
+  const unreachable = { locator, onrelinklibrary: () => say("Relink library… opens Settings → WATCHED SOURCES in the app"), oncopypath: (path: string) => say(`Copied ${path}`) };
   /** Favorites asks one fixed question: what is starred. The Library's filters are not its. */
   const starred = $derived(assets.filter((a) => a.favorite));
   /** Identify's set: what is still Unidentified, and where it is (the engine's `identify_progress`). */
@@ -276,6 +309,9 @@
     } else if (intent.action === "trash") {
       assets = assets.filter((a) => !hit(a));
       say(`Moved ${intent.ids.length} to Trash`);
+    } else if (intent.action === "find-similar") {
+      similarOf = intent.ids[0];
+      selection.clear();
     } else if (intent.action === "tag-add" || intent.action === "tag-remove") {
       // The engine decides a tag's normal form; this stand-in lowercases, as the prototype does.
       const tag = (intent.tag ?? "").toLowerCase();
@@ -317,7 +353,10 @@
       onsearchtag={(tag) => (shell.query = tag)}
       onpack={(pack) => say(`Pack stats · ${pack.name}`)}
       similar={nearestTo(inspected.id)}
-      onfindsimilar={() => say(`Find similar · ${inspected.name}`)}
+      onfindsimilar={() => {
+        similarOf = inspected.id;
+        selection.clear();
+      }}
     />
   {:else}
     <InspectorTab last={reopenable} anchored onreopen={() => reopenable && selection.moveTo(reopenable.id)} />
@@ -384,9 +423,33 @@
       onbrowse={() => (shell.route = "library")}
       onpack={(pack) => say(`Pack stats · ${pack.name}`)}
     />
+  {:else if ranked && rankedSource}
+    <SimilarScreen
+      source={rankedSource}
+      embedded={ranked.embedded}
+      scores={ranked.scores}
+      assets={ranked.assets.flatMap((a) => assets.filter((x) => x.id === a.id))}
+      {view}
+      {selection}
+      {project}
+      traits={TRAITS}
+      thresholds={SIZE_THRESHOLDS}
+      {quickLook}
+      {playback}
+      peaks={peeked?.media_type === "audio" ? wavePeaks(peeked.id) : null}
+      meshes={FIXTURE_MESHES}
+      {unreachable}
+      onintent={carryOut}
+      onquicklook={showQuickLook}
+      onback={() => (similarOf = null)}
+      onidentify={() => say(`✦ Identifying ${rankedSource.name} — it runs in the background in the app`)}
+      onpack={(pack) => say(`Pack stats · ${pack.name}`)}
+      onsearchtag={(tag) => ((similarOf = null), (shell.query = tag))}
+    />
   {:else}
   <LibraryScreen
     assets={page}
+    {unreachable}
     total={assets.length}
     scope={library?.label ?? "all libraries"}
     unidentified={shell.badges.identify ?? 0}

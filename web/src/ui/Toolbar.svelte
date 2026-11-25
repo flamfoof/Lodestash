@@ -8,7 +8,7 @@
    * and filter controls — 8/16 px padding, 10 px gaps, a hairline under it. ← and → move focus
    * between its controls (Tab still visits each); a text field keeps its own arrow keys.
    * `tone="selection"` is the bulk bar: the same strip in the gold wash that says a selection is
-   * being acted on (7/16 px, 12 px type). `edge="top"` is the same strip *under* a view (the
+   * being acted on (7/16 px, 12 px type; it wraps onto a second row where it has no room). `edge="top"` is the same strip *under* a view (the
    * pager): its hairline is on the side that touches the view.
    */
   let {
@@ -51,7 +51,11 @@
     border-top: 1px solid var(--ls-border);
   }
 
+  /* Where the bar runs out of room (a wide Compare column beside it) it takes a second row
+     rather than spill out from under the pane. */
   .selection {
+    flex-wrap: wrap;
+    row-gap: var(--space-6);
     padding: var(--space-7) var(--space-16);
     background: var(--ls-gold-a6);
     border-bottom-color: var(--ls-gold-a35);

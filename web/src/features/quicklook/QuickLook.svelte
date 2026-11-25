@@ -144,7 +144,7 @@
   {#if asset}
     <Thumb size="quicklook" src={sound || unreachable || (orbitable && view.state === "ready") ? null : asset.preview_url} unknown={unidentified && !unreachable} data-anchor="quicklook.preview" data-media={asset.media_type}>
       {#if unreachable}
-        <Unreachable name={asset.name} assetId={asset.id} {unreachable} {locator} {onrelinklibrary} oncopy={(path) => oncopypath?.(path)} />
+        <Unreachable name={asset.name} assetId={asset.id} pack={asset.package?.name ?? null} {unreachable} {locator} {onrelinklibrary} oncopy={(path) => oncopypath?.(path)} />
       {:else if sound}
         <div class="sound">
           <Waveform
@@ -221,8 +221,7 @@
               iconSize="13"
               iconBox="11"
               aria-pressed={asset.staged}
-              disabled={whyNot("stage", ctx) !== undefined}
-              title={whyNot("stage", ctx)}
+              unavailable={whyNot("stage", ctx)}
               onclick={() => run("stage")}
               data-anchor="quicklook.stage"
             >
@@ -234,8 +233,8 @@
               icon={imported?.tone === "active" ? "status-identified" : "import"}
               iconSize="13"
               iconBox="11"
-              disabled={whyNot("import", ctx) !== undefined}
-              title={whyNot("import", ctx) ?? (imported?.tone === "active" ? "Already in this project — importing again asks first" : undefined)}
+              unavailable={whyNot("import", ctx)}
+              title={imported?.tone === "active" ? "Already in this project — importing again asks first" : undefined}
               onclick={() => run("import")}
               data-anchor="quicklook.import"
             >

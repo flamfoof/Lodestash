@@ -16,7 +16,7 @@
     | "favorite"
     | "success"
     | "success-line";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "mini";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini";
 </script>
 
 <script lang="ts">
@@ -64,6 +64,13 @@
    * `active` is the gold "this is filtering the view" state: `true` is the Filters button with
    * filters set, `"pressed"` the brighter on-state of a toggle (★ Favorites on).
    * An icon replaces the prototype's leading Unicode glyph at the glyph's advance (`iconBox`).
+   *
+   * `unavailable` is why the button cannot act now: it is drawn inert **by shape as well as
+   * strength** — struck through, at 35 % — as the prototype draws an action whose file cannot be
+   * reached (DESIGN-GUIDELINES: colour or dimness alone never carries a state). Unlike `disabled`
+   * it stays in the tab order with the reason as its tooltip and description (`aria-disabled`), so
+   * the reason can be reached from the keyboard; a press does nothing. `block-md` is half of a
+   * pair that fills a panel's width (8 px tall padding, 12 px type).
    */
   let {
     variant = "secondary",
@@ -74,7 +81,10 @@
     onMedia = false,
     accent,
     active = false,
+    unavailable,
     type = "button",
+    onclick,
+    title,
     children,
     leading,
     trailing,
@@ -89,6 +99,8 @@
     onMedia?: boolean;
     accent?: "gold" | "arcane";
     active?: boolean | "pressed";
+    /** Why it cannot act now: drawn struck through and dim, and a press does nothing. */
+    unavailable?: string;
     children?: Snippet;
     /** Before the label, separated by the button's gap (the "+" of "+ Add source…"). */
     leading?: Snippet;
@@ -107,6 +119,10 @@
   class:arcane-accent={accent === "arcane"}
   class:active={!!active}
   class:pressed={active === "pressed"}
+  class:struck={unavailable !== undefined}
+  aria-disabled={unavailable !== undefined ? "true" : undefined}
+  title={unavailable ?? title}
+  onclick={(event) => (unavailable !== undefined ? event.preventDefault() : onclick?.(event))}
   {...rest}
 >
   {#if mark}<span class="mark" aria-hidden="true">{mark}</span>{/if}
@@ -133,6 +149,13 @@
 
   .btn:disabled {
     opacity: var(--op-35);
+  }
+
+  /* Inert, with a reason to read: marked by shape too. */
+  .btn.struck {
+    opacity: var(--op-35);
+    text-decoration: line-through;
+    cursor: default;
   }
 
   /* ---- sizes ---- */
@@ -204,6 +227,7 @@
   }
 
   .block,
+  .block-md,
   .block-sm,
   .block-xs {
     display: flex;
@@ -284,6 +308,7 @@
 
   /* A label longer than its column is cut, not spilled (a long project name in "Import all → …"). */
   .block .label,
+  .block-md .label,
   .block-sm .label,
   .block-xs .label {
     min-width: 0;
@@ -294,6 +319,11 @@
   .block {
     padding: var(--space-8) 0;
     font-size: var(--fs-13);
+  }
+
+  .block-md {
+    padding: var(--space-8) 0;
+    font-size: var(--fs-12);
   }
 
   .block-sm {

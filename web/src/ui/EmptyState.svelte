@@ -13,6 +13,7 @@
    * `variant="hero"` is the same anatomy as a screen's whole content (Favorites' "Nothing starred
    * yet", Identify's "Backlog clear"): the mark in a tilted frame, the title in the display face,
    * more room around it. `tone` colours the frame and its mark (`success` for a job done).
+   * `wide` leaves the line uncut (a sentence that names an asset: Find similar's "Not encoded yet").
    * `titleAttrs`, `lineAttrs`, `markAttrs` reach the parts (the contract gate marks them).
    */
   let {
@@ -21,6 +22,7 @@
     line,
     action,
     variant = "plain",
+    wide = false,
     tone = "neutral",
     titleAttrs = {},
     lineAttrs = {},
@@ -32,6 +34,7 @@
     line?: string;
     action?: Snippet;
     variant?: "plain" | "hero" | "pane";
+    wide?: boolean;
     tone?: "neutral" | "success";
     titleAttrs?: Record<`data-${string}`, string | undefined>;
     lineAttrs?: Record<`data-${string}`, string | undefined>;
@@ -39,7 +42,7 @@
   } = $props();
 </script>
 
-<div class="empty {variant} {tone}" {...rest}>
+<div class="empty {variant} {tone}" class:wide {...rest}>
   {#if variant === "hero"}
     <div class="frame" {...markAttrs}><span class="upright"><Icon name={icon} size="18" /></span></div>
   {:else}
@@ -84,7 +87,8 @@
     height: calc(var(--fs-30) * var(--lh-body));
   }
 
-  .pane .line {
+  .pane .line,
+  .wide .line {
     max-width: none;
   }
 

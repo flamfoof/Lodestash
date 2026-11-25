@@ -11,8 +11,10 @@
    * fades and loses its colour behind a large `?` (UI-SPEC §2.5), so the state reads without the
    * status colour. `tone` edges a tile in its asset's type colour. `unavailable` is UI-SPEC §11.1's
    * stated plate — the asset's file cannot be reached, so its picture is not drawn and the recess
-   * says so (`✕ file unavailable`; a row's or a tile's 26–34 px holds the ✕ alone, its reason in
-   * the title) instead of showing a broken image.
+   * says so, as the prototype draws it (contract state `library+missing`): the hatch
+   * (`--grad-hatch`) under a red ✕ over *file unavailable*; a row's 26 px holds the ✕ alone on the
+   * background's colour, a tile's 34 px the ✕ on the hatch, the reason in the title — instead of
+   * showing a broken image. `plateAnchors` marks the ✕ and the words for the contract gate.
    * The image is decoration here: the name beside it is the text alternative.
    */
   let {
@@ -20,6 +22,7 @@
     size = "card",
     unknown = false,
     unavailable = false,
+    plateAnchors,
     tone,
     children,
     ...rest
@@ -29,6 +32,7 @@
     unknown?: boolean;
     /** The file cannot be reached: the plate, not the picture (UI-SPEC §11.1). */
     unavailable?: boolean;
+    plateAnchors?: { mark?: string; label?: string };
     tone?: TypeTone;
     children?: Snippet;
   } = $props();
@@ -37,8 +41,8 @@
 <div class="thumb {size} {tone ?? ''}" class:unknown class:unavailable {...rest}>
   {#if unavailable}
     <span class="plate" data-unavailable="">
-      <span class="x" aria-hidden="true">✕</span>
-      {#if size !== "row" && size !== "tile"}<span class="say">file unavailable</span>{/if}
+      <span class="x" aria-hidden="true" data-anchor={plateAnchors?.mark}>✕</span>
+      {#if size !== "row" && size !== "tile"}<span class="say" data-anchor={plateAnchors?.label}>file unavailable</span>{/if}
     </span>
   {:else if src}<img {src} alt="" loading={size === "quicklook" ? "eager" : "lazy"} decoding="async" draggable="false" />{/if}
   {@render children?.()}
@@ -148,34 +152,32 @@
   }
 
   /* UI-SPEC §11.1's plate (DESIGN-GUIDELINES "Unreachable file"): the drive is out, not the app
-     failing — 45° stripes over the background, a red ✕ and the words; shape, not colour alone. */
+     failing — 45° stripes of the background and the recess, a red ✕ and the words; shape, not
+     colour alone. */
   .unavailable {
-    background: repeating-linear-gradient(45deg, var(--ls-bg) 0 var(--space-6), var(--ls-thumb) var(--space-6) var(--space-12));
+    background: var(--grad-hatch);
+  }
+
+  /* A row's thumb has no room for stripes: the ✕ alone, on the background. */
+  .row.unavailable {
+    background: var(--ls-bg);
   }
 
   .plate {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: var(--space-4);
-    color: var(--ls-text-dim);
+    gap: var(--space-2);
+    color: var(--ls-text-muted);
   }
 
   .x {
+    font-size: var(--fs-18);
     color: var(--ls-danger);
   }
 
-  .x {
-    font-family: var(--ff-mono);
-    font-size: var(--fs-18);
-    line-height: 1;
-  }
-
   .say {
-    font-family: var(--ff-mono);
-    font-size: var(--fs-10);
-    letter-spacing: var(--track-1);
-    text-transform: uppercase;
+    font-size: var(--fs-11);
   }
 
   .row .x,

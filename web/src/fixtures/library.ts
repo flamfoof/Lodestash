@@ -142,6 +142,8 @@ interface Row {
   hue?: [hue: number, sat: number];
   deps?: Dep[];
   imported?: boolean;
+  /** The file is not where the catalog has it (UI-SPEC §11.1): the path it is declared at. */
+  missing?: string;
 }
 
 // `indexed` is the prototype's "unid"; `identified` its "id"; `confirmed` its "conf".
@@ -223,6 +225,8 @@ const ROWS: Row[] = [
   {
     id: 15, media: "image", name: "ui_frame_gold", pack: "uikit", status: "identified", format: "png", size: kb(240),
     stats: { width: 512, height: 512, pixel_format: "rgba8", color_space: "srgb" }, hue: [44, 60],
+    // The prototype's one unreachable file (its `missing`): a scan could not find it.
+    missing: "D:/Downloads/HumbleBundle/FantasyUIKit/Frames/ui_frame_gold.png",
     tags: [ai("ui", 96), ai("frame", 88), manual("gold")],
   },
   {
@@ -286,6 +290,7 @@ function build(row: Row): AssetDetail {
     package: { id: pack.id, name: pack.name },
     tags: row.tags ?? [],
     preview_url: row.hue ? tint(...row.hue) : null,
+    ...(row.missing ? { unreachable: { why: "missing", path: row.missing, library: library.name, since: null } } : {}),
     file_url: `/v1/assets/${row.id}/file`,
     source_id: library.id,
     package_id: pack.id,
@@ -336,20 +341,29 @@ export const DUPLICATE_GROUPS: { kind: "exact" | "near"; key: string; reason: st
 ];
 
 /**
- * SIMILAR IN YOUR HOARD's stand-in for `similar_assets` (limit 3): the prototype ranks by hue and
- * shared tags (its `simRank`); Beaver_LowPoly's three are drawn as the prototype draws them. Any
- * other asset gets the first three identified assets in its embedding space; an Unidentified one
- * is not encoded.
+ * SIMILAR IN YOUR HOARD's stand-in for `similar_assets` (limit 3): the first three of `similarTo`.
  */
 export function nearestTo(id: number): { assets: AssetDetail[]; scores: number[]; embedded: boolean } {
+  const all = similarTo(id);
+  return { assets: all.assets.slice(0, 3), scores: all.scores.slice(0, 3), embedded: all.embedded };
+}
+
+/**
+ * Find similar's stand-in for `similar_assets` (limit 50): Beaver_LowPoly's nine, nearest first,
+ * with the scores the prototype's `simRank` gives them; any other asset gets the identified assets
+ * of its embedding space; an Unidentified one is not encoded.
+ */
+export function similarTo(id: number): { assets: AssetDetail[]; scores: number[]; embedded: boolean } {
   const self = ASSETS.find((a) => a.id === id);
   if (!self || self.status === "indexed" || self.status === "discovered") return { assets: [], scores: [], embedded: false };
   const space = (a: AssetDetail) => (a.media_type === "audio" ? "audio" : "visual");
-  const drawn: Record<number, [string, number][]> = { 1: [["Cart_Wooden", 0.91], ["bark_oak_albedo", 0.84], ["Rock_Mossy_03", 0.79]] };
+  const drawn: Record<number, [string, number][]> = {
+    1: [["Cart_Wooden", 0.91], ["bark_oak_albedo", 0.81], ["ui_frame_gold", 0.78], ["Rock_Mossy_L", 0.75], ["Rock_Mossy_03", 0.74], ["Fern_Cluster_01", 0.68], ["grass_tile_02", 0.62], ["Sword_Iron_02", 0.5], ["cliff_rock_normal", 0.5]],
+  };
   const named = drawn[id];
   if (named) return { assets: named.map(([n]) => ASSETS.find((a) => a.name === n)!), scores: named.map(([, s]) => s), embedded: true };
-  const near = ASSETS.filter((a) => a.id !== id && space(a) === space(self) && (a.status === "identified" || a.status === "confirmed")).slice(0, 3);
-  return { assets: near, scores: near.map((_, i) => 0.9 - i * 0.05), embedded: true };
+  const near = ASSETS.filter((a) => a.id !== id && space(a) === space(self) && (a.status === "identified" || a.status === "confirmed"));
+  return { assets: near, scores: near.map((_, i) => Math.max(0.5, 0.9 - i * 0.05)), embedded: true };
 }
 
 export const PACKAGE_ROWS: PackageRow[] = Object.values(PACKS).map((p) => {

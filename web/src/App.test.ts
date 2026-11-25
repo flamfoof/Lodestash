@@ -946,6 +946,9 @@ describe("Edit tags…, Add to collection… and Find similar (UI-SPEC §2.4a, �
     expect(editor.getAttribute("aria-labelledby")!.split(" ").map((id) => document.getElementById(id)?.textContent).join(" · ")).toBe("Edit tags · 2 assets");
     const env = editor.querySelector<HTMLElement>('[data-tag="free:environment"]')!;
     expect(env.textContent).toContain("on 1 of 2");
+    // As drawn, a row offers one of + all and ✓ keep: + all while a target lacks the tag.
+    const moss = editor.querySelector<HTMLElement>('[data-tag="free:moss"]')!;
+    expect([...moss.querySelectorAll("button")].map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(["+ all"]);
     await press(button(env, "+ all"));
     expect(net.to("/v1/tags/assign").map((s) => s.body)).toEqual([{ asset_ids: [1], namespace: "free", value: "environment" }]);
     expect(editor.querySelector('[data-tag="free:environment"]')!.textContent).toContain("on 2 of 2");
@@ -999,7 +1002,7 @@ describe("Edit tags…, Add to collection… and Find similar (UI-SPEC §2.4a, �
     await settle();
     flushSync();
     expect(why()?.dataset.similar).toBe("not-embedded");
-    await press(button(why()!, "✦ Identify it"));
+    await press(button(why()!, "✦ Identify now"));
     expect(net.to("/v1/identify").map((s) => s.body)).toEqual([{ asset_ids: [2] }]);
 
     shelf.similar = { assets: [], embedded: true };
@@ -2059,9 +2062,14 @@ describe("an unreachable file in the Library and Quick Look (UI-SPEC §11.1)", (
     const plate = rock.querySelector<HTMLElement>('[data-unreachable="missing"]')!;
     expect(plate.textContent).toContain("file unavailable");
     expect(plate.querySelector("img")).toBeNull();
+    // Inert by shape as well as strength (struck through), and still reachable: its reason is its
+    // title, a press does nothing.
     const stage = byText(rock, "+ stage")!;
-    expect(stage.disabled).toBe(true);
+    expect([stage.disabled, stage.getAttribute("aria-disabled"), stage.classList.contains("struck")]).toEqual([false, "true", true]);
     expect(stage.title).toContain("the import would skip it");
+    stage.click();
+    await flush();
+    expect(net.sent.filter((s) => s.method !== "GET")).toEqual([]);
     // A reachable card is untouched.
     expect(card("Beaver_LowPoly").querySelector("[data-unreachable]")).toBeNull();
 
@@ -2071,8 +2079,10 @@ describe("an unreachable file in the Library and Quick Look (UI-SPEC §11.1)", (
     const panel = dialog()!.querySelector<HTMLElement>('[data-unreachable-panel="missing"]')!;
     expect(panel.textContent).toContain("This file isn't reachable");
     expect(panel.querySelector("[data-unreachable-path]")?.textContent).toBe("D:\\Libraries\\Rocks\\Rock_Mossy_03.fbx");
-    expect(byText(panel, "Relink library")).toBeUndefined();
-    byText(panel, "Locate…")!.click();
+    // As drawn: where it is and why, then both ways back — this one file, or its whole folder.
+    expect(panel.textContent).toContain("Synty · Forest Pack — not found where the library last saw it.");
+    expect(byText(panel, "Relink library…")).toBeDefined();
+    byText(panel, "⌕ Locate…")!.click();
     await flush();
     expect(net.to("/v1/system/pick-file")).toHaveLength(1);
     const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
@@ -2105,8 +2115,8 @@ describe("an unreachable file in the Library and Quick Look (UI-SPEC §11.1)", (
     card("Beaver_LowPoly").querySelector<HTMLButtonElement>('button[aria-label="Quick Look"]')!.click();
     await flush();
     const panel = dialog()!.querySelector<HTMLElement>('[data-unreachable-panel="library_unavailable"]')!;
-    expect(panel.textContent).toContain("Synty's folder cannot be reached — last there 2 days ago");
-    expect(byText(panel, "Locate")).toBeUndefined();
+    expect(panel.textContent).toContain("Synty · Forest Pack — the library's folder cannot be reached, last there 2 days ago.");
+    expect(byText(panel, "⌕ Locate")).toBeUndefined();
     byText(panel, "Relink library…")!.click();
     await flush();
     expect(document.querySelector('[data-screen="settings"]')).not.toBeNull();

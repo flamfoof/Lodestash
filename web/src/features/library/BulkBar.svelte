@@ -106,10 +106,10 @@
     flex-shrink: 0;
   }
 
-  /* Where the bar runs out of room (a wide Compare column beside it) ✕ Clear gives way first:
-     it wraps onto two lines, as the prototype draws it, rather than leave the bar. */
   .clear {
-    min-width: min-content;
+    display: flex;
+    flex-shrink: 0;
     margin-left: auto;
+    white-space: nowrap;
   }
 </style>

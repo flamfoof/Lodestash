@@ -10,7 +10,8 @@
    *
    * At its far end, wrapping under the text when the pane is narrow: `figure` — the screen's one
    * number, large and mono, with its unit small beside it ("3 starred", "5 unidentified"; gold,
-   * or slate for something still to do) — and `end`, the screen's own controls (an inline create,
+   * or slate for something still to do; `over: true` is the figure in the text's colour over its
+   * unit in capitals, as Find similar's head draws its count) — and `end`, the screen's own controls (an inline create,
    * its one action). `icon` is a gold mark before the title (★ Favorites).
    *
    * `below` is a second row inside the head, under all of that (Identify's progress): the head is
@@ -39,7 +40,7 @@
     title: string;
     subtitle?: string;
     icon?: IconName;
-    figure?: { value: string | number; unit: string; tone?: "gold" | "slate" };
+    figure?: { value: string | number; unit: string; tone?: "gold" | "slate"; over?: boolean };
     tone?: "plain" | "arcane";
     /** The head is a block around its row (with room for `below`), the row's parts centred. */
     stacked?: boolean;
@@ -62,7 +63,9 @@
     </h1>
     {#if subtitle}<p class="subtitle" {...subtitleAttrs}>{subtitle}</p>{/if}
   </div>
-  {#if figure}
+  {#if figure?.over}
+    <div class="over" aria-live="polite"><span class="value" {...figureAttrs}>{figure.value}</span><span class="visually-hidden">{" "}</span><span class="caps" {...unitAttrs}>{figure.unit}</span></div>
+  {:else if figure}
     <div class="figure {figure.tone ?? 'gold'}" aria-live="polite" {...figureAttrs}>{figure.value}<span class="unit" {...unitAttrs}>{" "}{figure.unit}</span></div>
   {/if}
   {#if end}<div class="end">{@render end()}</div>{/if}
@@ -150,6 +153,27 @@
 
   .unit {
     font-size: var(--fs-12);
+    color: var(--ls-text-dim);
+  }
+
+  /* The figure over its unit, set against the row's far end. */
+  .over {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    align-items: flex-end;
+  }
+
+  .value {
+    font-family: var(--ff-mono);
+    font-size: var(--fs-20);
+    color: var(--ls-text);
+  }
+
+  .caps {
+    font-size: var(--fs-10);
+    font-weight: var(--fw-600);
+    letter-spacing: var(--track-1_2);
     color: var(--ls-text-dim);
   }
 

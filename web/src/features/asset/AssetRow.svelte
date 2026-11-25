@@ -66,7 +66,7 @@
   const status = $derived(userStatus(asset.status));
   const unidentified = $derived(status === "unidentified");
   const sound = $derived(asset.media_type === "audio");
-  /** Why the stage toggle cannot run for this asset now — its tooltip, and it is disabled. */
+  /** Why the stage toggle cannot run for this asset now — its tooltip, and it is drawn inert. */
   const stageBlocked = $derived(whyNot("stage", { targets: [asset], project: null }));
   const anchor = (name: string) => (anchors === "first" ? name : undefined);
 </script>
@@ -147,7 +147,7 @@
       onclick={() => onaction?.("quick-look")}
       data-anchor={anchor("row.quicklook")}
     />
-    <Button size="xs" accent="gold" active={asset.staged} aria-pressed={asset.staged} tabindex={-1} disabled={stageBlocked !== undefined} title={stageBlocked} onclick={() => onaction?.("stage")} data-anchor={anchor("row.stage")}>
+    <Button size="xs" accent="gold" active={asset.staged} aria-pressed={asset.staged} tabindex={-1} unavailable={stageBlocked} onclick={() => onaction?.("stage")} data-anchor={anchor("row.stage")}>
       {asset.staged ? "✓ staged" : "+ stage"}
     </Button>
   {/snippet}

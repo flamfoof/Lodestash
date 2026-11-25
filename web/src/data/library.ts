@@ -163,8 +163,8 @@ export function libraryResources(client: Client) {
     nearest: (id: number): ResourceSpec<{ of: number; assets: AssetSummary[]; scores: number[]; embedded: boolean }> =>
       through(opResource(client, "similar_assets", { id, limit: 3 }, ["catalog"]), (s) => ({ of: id, assets: s.assets.map(asSummary), scores: s.scores ?? [], embedded: s.embedded })),
     /** Find similar: the asset's embedding neighbours, nearest first, and whether it has an embedding. */
-    similar: (id: number): ResourceSpec<{ assets: AssetSummary[]; embedded: boolean }> =>
-      through(opResource(client, "similar_assets", { id, limit: 50 }, ["catalog"]), (s) => ({ assets: s.assets.map(asSummary), embedded: s.embedded })),
+    similar: (id: number): ResourceSpec<{ assets: AssetSummary[]; scores: number[]; embedded: boolean }> =>
+      through(opResource(client, "similar_assets", { id, limit: 50 }, ["catalog"]), (s) => ({ assets: s.assets.map(asSummary), scores: s.scores ?? [], embedded: s.embedded })),
     /** The tags in use, by namespace and value, most used first — what the tag editor offers. */
     vocabulary: () => opResource(client, "list_tags", { limit: 500 }, ["catalog"]),
     tray: (): ResourceSpec<Tray> =>
