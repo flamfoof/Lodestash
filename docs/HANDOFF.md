@@ -101,7 +101,6 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
-<<<<<<< HEAD
 - **Built to the drawings, awaiting merge: conform 3** — the Folders view, Edit tags…, Add to
   collection… (with their entry points in the inspector's headings and the bulk bar), Find similar
   and the unreachable file — the last of designs 1's surfaces; eleven states measured by both
@@ -110,26 +109,18 @@ confirm its claim against the code (CLAUDE.md rule 9).
   [its plan](superpowers/plans/2026-11-25-v2-conform-3.md) (*Not done*). What is still deferred in
   the gallery gate is designs 2's (the pack browser, onboarding as built).
 
-- **Drawn, awaiting merge: designs 2** — the pack browser (Unity Assets → Open →) and first-run
-  onboarding as built are drawn into the prototype, ten new contract states (61 states, 845
-  anchors) deferred in the gallery gate; `onboarding` is redrawn and keeps its DEVIATIONS `h`, `y`
-  exemption until the app conforms — branch `v2/designs-2`,
-  [its plan](superpowers/plans/2026-11-25-v2-designs-2.md): *App must change* per surface, and
-  *What remains* — the third group was not drawn (the Folders narrow fold, the needs-a-model
-  states, the drop's Close, Settings' missing files and Locate, the Connect wizard as built, and
-  the DEVIATIONS rows that say the prototype does not draw). It will meet `v2/conform-3` in the
-=======
-- **Drawn: designs 2** — the pack browser (Unity Assets → Open →) and first-run onboarding as
-  built (merged, `c3876bf`); then, awaiting merge, the local models and the destructive confirm,
-  the Library's and Find similar's remaining empty states, the drop with nothing to add, Settings'
-  missing files with Locate…, and the Connect wizard's refused destination — 75 states, 929
-  anchors, the 24 new states deferred in the gallery gate; `onboarding` is redrawn and keeps its
-  DEVIATIONS `h`, `y` exemption until the app conforms — branch `v2/designs-2`,
+- **Drawn: designs 2** — the pack browser and first-run onboarding as built; the local models and
+  the destructive confirm, the Library's and Find similar's remaining empty states, the drop with
+  nothing to add, Settings' missing files with Locate…, the Connect wizard's refused destination
+  (all merged, `79367df`; `v2/conform-4` is building the app to them); then, awaiting merge, the
+  Folders narrow fold, the confirm on Collections' and Traits' ✕, a refused collection name,
+  Trash's row with no file to delete, and the jobs dock — 84 states, 978 anchors, the 33 new
+  states deferred in the gallery gate; `onboarding` keeps its DEVIATIONS `h`, `y` exemption until
+  the app conforms — branch `v2/designs-2`,
   [its plan](superpowers/plans/2026-11-25-v2-designs-2.md): *App must change* per surface, §9 for
-  the three rows where the app should move (quality tiles, the size track, Stats' Pack stats), and
-  *What remains* — the Folders narrow fold (held for `v2/conform-3`) and the DEVIATIONS rows that
-  say the prototype does not draw, which were not drawn. It will meet `v2/conform-3` in the
->>>>>>> main
+  the rows where the app should move (quality tiles, the size track, Stats' Pack stats), and
+  *What remains* — the DEVIATIONS rows that still say the prototype does not draw, with what each
+  needs. It meets `v2/conform-4` in the
   prototype, `contract.json`, PROVENANCE, DEVIATIONS and `gate.mjs`: re-extract the contract after
   merging rather than resolving `contract.json` by hand.
 - **Drawn, awaiting merge: designs 1** — the surfaces the prototype did not draw are drawn into it
