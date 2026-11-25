@@ -789,12 +789,13 @@ tracking; these cards track phases).
   nothing to add, Settings' missing files with Locate… and the verdict before Relink (ADR-0025),
   the Connect wizard's refused destination — fourteen more; then, on `main` with conform 3, the
   Folders narrow fold, the confirm on Collections' and Traits' ✕ with a refused collection name,
-  Trash's row with no file to delete, and the jobs dock — nine more (84 states, 978 anchors), all
-  33 deferred in the gallery gate, screenshots in `docs/design/screenshots/2026-11-25/`.
+  Trash's row with no file to delete, the jobs dock, Traits' Mapping tab and Identify as built (the
+  run's row, a failed stage) — fifteen more (90 states, 1027 anchors), all
+  39 deferred in the gallery gate, screenshots in `docs/design/screenshots/2026-11-25/`.
   DEVIATIONS argues, on their rows, that the app should move for ON-SCREEN QUALITY's tiles,
   FILE-SIZE LABELS' track and Stats' Pack stats modal. Open: the plan's *What remains* (the rows
   that still say the prototype does not draw) and the app's conformance (*App must change*,
-  §1–§13; §1–§9 are `v2/conform-4`'s)
+  §1–§15; §1–§9 are `v2/conform-4`'s)
 - [x] **V2-C3** Conform 3 — the Folders view, Edit tags…, Add to collection…, Find similar and the
   unreachable file built to the 2026-11-23 drawings *(2026-11-25, branch `v2/conform-3`,
   [plan](superpowers/plans/2026-11-25-v2-conform-3.md); awaiting merge)*: the tree from *All

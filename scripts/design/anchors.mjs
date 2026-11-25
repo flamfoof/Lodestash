@@ -1260,6 +1260,83 @@ const jobsStopped = {
   "jobs.dismiss": { proto: inJobs("dismiss"), compare: ["pos", "type", "color"] },
 };
 
+// Traits' Mapping tab (UI-SPEC §9.2): the two-stop tab control at the head's end, the intro, the
+// library switcher with its version and Delete…, the two cards (RAW TAGS: a mapped row and an
+// unmapped one; CATEGORY TREE: the add row, a category), Apply; with a category chosen, its rules.
+const MAPPING = '[data-screen-label="Mapping"]';
+const TABS = '[data-screen-label="Traits tabs"]';
+const RULES = '[data-screen-label="Mapping rules"]';
+const inMapping = (text, up = 0) => ({ text, within: MAPPING, ...(up ? { up } : {}) });
+const inRules = (text, up = 0) => ({ text, within: RULES, ...(up ? { up } : {}) });
+const mappingFrame = {
+  "traits.tabs": { proto: { css: TABS }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "traits.tab.on": { proto: { text: "⇢ Mapping", within: TABS }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "traits.tab": { proto: { text: "❖ Traits", within: TABS }, compare: ["type", "color", "fill", "space"] },
+  "mapping": { proto: { css: MAPPING }, compare: ["pos", "space"] },
+  "mapping.intro": { proto: inMapping("Rules that sort messy tags into your clean categories — swap whole vocabularies without touching a single tag."), compare: ["pos", "type", "color"] },
+  "mapping.library": { proto: inMapping("Fantasy RPG", 1), compare: ["pos", ...control] },
+  "mapping.library.active": { proto: inMapping("● active"), compare: ["type", "color"] },
+  "mapping.version": { proto: inMapping("v7", 1), compare: ["type", "color"] },
+  "mapping.delete": { proto: inMapping("Delete…"), compare: ["pos", ...control] },
+  "mapping.new": { proto: { css: `${MAPPING} input` }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+  "mapping.create": { proto: inMapping("+ New taxonomy"), compare: ["pos", ...control] },
+  "mapping.raw": { proto: inMapping("RAW TAGS", 1), compare: ["pos", "fill", "edge", "space"] },
+  "mapping.raw.heading": { proto: inMapping("RAW TAGS"), compare: ["pos", "type", "color"] },
+  "mapping.raw.row": { proto: inMapping("rock", 2), compare: ["box", "pos", "space"] },
+  "mapping.raw.name": { proto: inMapping("rock", 1), compare: ["type", "color"] },
+  "mapping.raw.count": { proto: { ...inMapping("rock", 2), child: 1 }, compare: ["type", "color"] },
+  "mapping.raw.to": { proto: { ...inMapping("rock", 2), child: 3 }, compare: ["type", "color"] },
+  "mapping.raw.unmapped": { proto: inMapping("unmapped"), compare: control },
+  "mapping.tree": { proto: inMapping("CATEGORY TREE", 1), compare: ["pos", "fill", "edge", "space"] },
+  "mapping.tree.add": { proto: inMapping("+ Top level"), compare: ["pos", ...control] },
+  "mapping.category": { proto: inMapping("Environment", 2), compare: ["box", "pos", "space"] },
+  "mapping.category.child": { proto: inMapping("Foliage", 2), compare: ["box", "pos", "space"] },
+  "mapping.category.rules": { proto: inMapping("1 rule", 1), compare: ["type", "color"] },
+  "mapping.apply": { proto: inMapping("Apply Fantasy RPG", 1), compare: ["pos", ...control] },
+};
+const traitsMapping = { ...mappingFrame };
+const traitsMappingRules = {
+  "mapping.category.on": { proto: inMapping("Rock", 1), compare: ["pos", ...control] },
+  "mapping.rules": { proto: { css: RULES }, compare: ["pos", "space"] },
+  "mapping.rules.heading": { proto: inRules("RULES"), compare: ["pos", "type", "color"] },
+  "mapping.rule": { proto: inRules("free:rock", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "mapping.rule.type": { proto: inRules("exact_tag", 1), compare: control },
+  "mapping.rule.pattern": { proto: inRules("free:rock", 1), compare: ["type", "color"] },
+  "mapping.rule.priority": { proto: inRules("priority 100", 1), compare: ["type", "color"] },
+  "mapping.rule.pattern.field": { proto: { css: `${RULES} [data-map-pattern]` }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+  "mapping.rule.add": { proto: inRules("+ Add rule"), compare: ["pos", ...control] },
+  "mapping.tree.under": { proto: inMapping("+ Under Rock", 1), compare: ["pos", ...control] },
+};
+// Identify as built: the run's row (its line, ▶ Resume / ⏸ Pause, Stop); the failed-stage line
+// with Retry failed; the inspector's APPRAISAL PROBLEMS; the ⚑ popover's APPRAISAL chip, on.
+const RUN = '[data-screen-label="Identify run"]';
+const FAILED = '[data-screen-label="Identify failed"]';
+const PROBLEMS = '[data-screen-label="Appraisal problems"]';
+const identifyPaused = {
+  "identify.run": { proto: { css: RUN }, compare: ["box", "pos", "space"] },
+  "identify.run.line": { proto: { text: "Paused — what is appraised stays appraised; resume when you like.", within: RUN, up: 1 }, compare: ["type", "color"] },
+  "identify.run.resume": { proto: { text: "▶ Resume", within: RUN, up: 1 }, compare: ["pos", ...control] },
+  "identify.run.stop": { proto: { text: "Stop", within: RUN }, compare: ["pos", ...control] },
+  "identify.progress": { proto: inIdentify("1 / 5 appraised", 1), compare: ["pos", "type", "color"] },
+};
+const FAILED_LINE = "1 asset could not be fully appraised and will not be tried again until the file changes or you retry — Visual search 1";
+const identifyFailed = {
+  "identify.failed": { proto: { css: FAILED }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "identify.failed.line": { proto: { text: FAILED_LINE, within: FAILED, up: 1 }, compare: ["type", "color"] },
+  "identify.failed.retry": { proto: { text: "Retry failed", within: FAILED }, compare: ["pos", "type", "color"] },
+};
+const inspectorFailed = {
+  "inspector.problems": { proto: { css: PROBLEMS }, compare: ["box", "pos"] },
+  "inspector.problems.heading": { proto: { text: "APPRAISAL PROBLEMS", within: PROBLEMS }, compare: ["pos", "type", "color"] },
+  "inspector.problem": { proto: { text: "Visual search", within: PROBLEMS, up: 3 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "inspector.problem.stage": { proto: { text: "Visual search", within: PROBLEMS, up: 1 }, compare: ["type", "color"] },
+  "inspector.problem.retry": { proto: { text: "Retry", within: PROBLEMS }, compare: ["pos", "type", "color"] },
+};
+const filtersFailed = {
+  "filters.appraisal": { proto: inLibrary("APPRAISAL"), compare: ["pos", "type", "color"] },
+  "filters.failed.on": { proto: inLibrary("! stage failed"), compare: ["pos", ...control] },
+};
+
 export const FRAME_ANCHORS = Object.keys(frame);
 
 /** Anchors per state. A state not listed here still contributes to the vocabulary. */
@@ -1347,4 +1424,10 @@ export const ANCHORS = {
   jobs: jobsRunning,
   "jobs+done": jobsDone,
   "jobs+stopped": jobsStopped,
+  "traits+mapping": traitsMapping,
+  "traits+mapping+rules": traitsMappingRules,
+  "identify+paused": identifyPaused,
+  "identify+failed": identifyFailed,
+  "library+inspector+failed": inspectorFailed,
+  "library+filters+failed": filtersFailed,
 };

@@ -298,6 +298,12 @@ input[type=range]{accent-color:#49C9E0}
                         <div onClick="{{ t.onToggle }}" style="cursor:pointer;display:flex;align-items:center;gap:5px;font-size:11px;padding:2px 9px;border-radius:6px;background:{{ t.bg }};color:{{ t.fg }};border:1px solid {{ t.bd }}" style-hover="border-color:#6E7689"><b>{{ t.tier }}</b><span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:9px;opacity:.85">{{ t.range }}</span></div>
                       </sc-for>
                     </div>
+                    <sc-if value="{{ idFailedAny }}" hint-placeholder-val="{{ false }}">
+                      <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin:13px 0 6px">APPRAISAL</div>
+                      <div style="display:flex;flex-wrap:wrap;gap:5px">
+                        <div onClick="{{ fFailedToggle }}" title="Assets an appraisal stage failed on" style="cursor:pointer;font-size:11px;padding:2px 9px;border-radius:6px;background:{{ fFailedBg }};color:{{ fFailedFg }};border:1px solid {{ fFailedBd }}" style-hover="border-color:#F2B84B">! stage failed</div>
+                      </div>
+                    </sc-if>
                   </div>
                 </sc-if>
               </div>
@@ -569,6 +575,22 @@ input[type=range]{accent-color:#49C9E0}
                 <div style="margin-top:12px;display:flex;align-items:center;gap:10px">
                   <div style="flex:1;height:6px;border-radius:999px;background:#232C3D;border:1px solid #2C3547;overflow:hidden"><div style="height:100%;width:{{ identifyPctW }};background:linear-gradient(90deg,#49D6C9,#7BF0E5);box-shadow:0 0 8px rgba(73,214,201,.5);transition:width .5s ease"></div></div>
                   <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#49D6C9;white-space:nowrap">{{ identifyProgressLabel }}</div>
+                </div>
+              </sc-if>
+              <!-- A pass is a background job (ADR-0008): while it runs or is paused, a row says so, with its controls -->
+              <sc-if value="{{ idRunRow }}" hint-placeholder-val="{{ false }}">
+                <div data-screen-label="Identify run" style="margin-top:10px;display:flex;align-items:center;gap:10px;font-size:12px">
+                  <div style="flex:1;color:#A7B0C0">{{ idRunLine }}</div>
+                  <div onClick="{{ idPauseResume }}" style="cursor:pointer;color:#7BF0E5;border:1px solid rgba(73,214,201,.45);border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap" style-hover="border-color:#49D6C9">{{ idPauseLabel }}</div>
+                  <div onClick="{{ idStop }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">Stop</div>
+                </div>
+              </sc-if>
+              <!-- A failed stage is recorded, not retried by itself (ADR-0028): said here, with Retry -->
+              <sc-if value="{{ idFailedAny }}" hint-placeholder-val="{{ false }}">
+                <div data-screen-label="Identify failed" style="margin-top:12px;display:flex;align-items:center;gap:10px;background:rgba(242,184,75,.07);border:1px solid rgba(242,184,75,.3);border-radius:6px;padding:7px 12px;font-size:12px">
+                  <span style="color:#F2B84B;font-weight:600">!</span>
+                  <span style="flex:1;color:#E6E9F0">{{ idFailedLine }}</span>
+                  <div onClick="{{ idRetryAll }}" style="cursor:pointer;color:#F2B84B;font-weight:600;white-space:nowrap" style-hover="color:#FFD98A">Retry failed</div>
                 </div>
               </sc-if>
             </div>
@@ -1099,10 +1121,89 @@ input[type=range]{accent-color:#49C9E0}
         <!-- TRAITS -->
         <sc-if value="{{ showTraits }}" hint-placeholder-val="{{ false }}">
           <div data-screen-label="Trait library" style="flex:1;min-height:0;display:flex;flex-direction:column">
-            <div style="padding:18px 20px;border-bottom:1px solid #2C3547;flex-shrink:0">
+            <div style="padding:18px 20px;border-bottom:1px solid #2C3547;flex-shrink:0;position:relative">
               <div style="font-family:Cinzel,Georgia,serif;font-size:20px;font-weight:700;letter-spacing:.5px">Trait Library</div>
               <div style="color:#A7B0C0;font-size:12px;margin-top:2px">Your own tagging vocabulary. Traits marked ✦ teaching are fed to the identifier — future scans tag with your words, not just its own.</div>
+              <!-- one screen, two tabs (UI-SPEC §9): the vocabulary, and the mapping library that interprets it — hung at the head's end, so the head's own box is as it was -->
+              <div data-screen-label="Traits tabs" style="position:absolute;right:20px;bottom:18px;display:inline-flex;background:#232C3D;border:1px solid #3A465C;border-radius:6px;padding:2px">
+                <div onClick="{{ tabTraits }}" style="cursor:pointer;padding:5px 12px;border-radius:4px;font-size:12px;font-weight:500;color:{{ tabTraitsFg }};background:{{ tabTraitsBg }}">❖ Traits</div>
+                <div onClick="{{ tabMapping }}" style="cursor:pointer;padding:5px 12px;border-radius:4px;font-size:12px;font-weight:500;color:{{ tabMappingFg }};background:{{ tabMappingBg }}">⇢ Mapping</div>
+              </div>
             </div>
+            <sc-if value="{{ showMapping }}" hint-placeholder-val="{{ false }}">
+            <div data-screen-label="Mapping" style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px">
+              <div style="color:#A7B0C0;font-size:12px">Rules that sort messy tags into your clean categories — swap whole vocabularies without touching a single tag.</div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <div onClick="{{ mapSwitch }}" title="Mapping library — press for the next" style="cursor:pointer;display:flex;align-items:center;gap:8px;background:#232C3D;border:1px solid #3A465C;border-radius:6px;color:#E6E9F0;font-size:12px;padding:5px 11px">{{ mapName }}<sc-if value="{{ mapActive }}" hint-placeholder-val="{{ true }}"><span style="color:#5BD897;font-size:11px">● active</span></sc-if><span style="color:#6E7689;font-size:9px">▾</span></div>
+                <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0">{{ mapVersion }}</span>
+                <sc-if value="{{ mapInactive }}" hint-placeholder-val="{{ false }}"><div onClick="{{ mapActivate }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px" style-hover="color:#E6E9F0;border-color:#6E7689">Make active</div></sc-if>
+                <div onClick="{{ mapDelete }}" style="cursor:pointer;color:#F2666E;font-size:11px;border:1px solid rgba(242,102,110,.4);border-radius:4px;padding:2px 12px" style-hover="border-color:#F2666E">Delete…</div>
+                <span style="flex:1"></span>
+                <input value="{{ mapNew }}" onChange="{{ mapSetNew }}" placeholder="new library name…" style="width:180px;background:#161B26;border:1px solid #3A465C;border-radius:6px;padding:5px 10px;color:#E6E9F0;font-family:Inter,system-ui,sans-serif;font-size:11px;outline:none">
+                <div onClick="{{ mapCreate }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:5px 10px;font-size:11px;white-space:nowrap;opacity:{{ mapCreateOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">+ New taxonomy</div>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:14px;align-items:start">
+                <div style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
+                  <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:4px">RAW TAGS</div>
+                  <div style="font-size:11px;color:#A7B0C0;margin-bottom:10px">Your tags as they are, with the category an exact-tag rule sends each to.</div>
+                  <sc-for list="{{ mapRaw }}" as="t" hint-placeholder-count="6">
+                    <div style="display:flex;align-items:center;gap:10px;height:28px;border-bottom:1px solid #1E2533;font-size:12px">
+                      <span style="color:#E6E9F0;white-space:nowrap">{{ t.name }}</span>
+                      <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689">{{ t.count }}</span>
+                      <span style="flex:1"></span>
+                      <sc-if value="{{ t.mapped }}" hint-placeholder-val="{{ true }}"><span style="font-size:11px;color:#8A93A6;white-space:nowrap">→ {{ t.to }}</span></sc-if>
+                      <sc-if value="{{ t.unmapped }}" hint-placeholder-val="{{ false }}"><span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#F2B84B;border:1px solid rgba(242,184,75,.4);border-radius:999px;padding:0 7px">unmapped</span></sc-if>
+                    </div>
+                  </sc-for>
+                </div>
+                <div style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
+                  <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:4px">CATEGORY TREE</div>
+                  <div style="font-size:11px;color:#A7B0C0;margin-bottom:10px">Pick a category to see the rules that assign to it.</div>
+                  <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
+                    <input value="{{ mapNewCat }}" onChange="{{ mapSetNewCat }}" placeholder="{{ mapNewCatHint }}" style="flex:1;min-width:0;background:#0E1117;border:1px solid #2C3547;border-radius:5px;padding:5px 10px;color:#E6E9F0;font-family:Inter,system-ui,sans-serif;font-size:11px;outline:none">
+                    <div onClick="{{ mapAddTop }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:5px 10px;font-size:11px;white-space:nowrap;opacity:{{ mapAddOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">+ Top level</div>
+                    <sc-if value="{{ mapHasCat }}" hint-placeholder-val="{{ false }}"><div onClick="{{ mapAddUnder }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:5px 10px;font-size:11px;white-space:nowrap;opacity:{{ mapAddOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">{{ mapAddUnderLabel }}</div></sc-if>
+                  </div>
+                  <sc-for list="{{ mapTree }}" as="c" hint-placeholder-count="5">
+                    <div style="display:flex;align-items:center;gap:10px;height:30px;padding-left:{{ c.indent }};border-bottom:1px solid #1E2533;font-size:12px">
+                      <div onClick="{{ c.onPick }}" style="cursor:pointer;color:{{ c.fg }};border:1px solid {{ c.bd }};border-radius:4px;padding:2px 10px;font-weight:{{ c.fw }}" style-hover="border-color:#E7B765">{{ c.label }}</div>
+                      <span style="font-size:11px;color:#8A93A6">{{ c.rules }}</span>
+                      <span style="flex:1"></span>
+                      <span title="Rename it in place" style="cursor:pointer;font-size:11px;color:#6E7689" style-hover="color:#E6E9F0">Rename</span>
+                      <span onClick="{{ c.onDelete }}" title="Delete this category" style="cursor:pointer;font-size:11px;color:#6E7689" style-hover="color:#F2666E">✕</span>
+                    </div>
+                  </sc-for>
+                  <sc-if value="{{ mapHasCat }}" hint-placeholder-val="{{ false }}">
+                    <div data-screen-label="Mapping rules" style="margin-top:14px;animation:lsRise .15s ease">
+                      <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:8px">RULES <span style="font-weight:400">· {{ mapCatPath }}</span></div>
+                      <sc-if value="{{ mapNoRules }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;color:#6E7689;font-style:italic;margin-bottom:9px">No rule assigns to it yet.</div></sc-if>
+                      <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:9px">
+                        <sc-for list="{{ mapRules }}" as="r" hint-placeholder-count="2">
+                          <div style="display:flex;align-items:center;gap:10px;background:#0E1117;border:1px solid #2C3547;border-radius:6px;padding:6px 10px">
+                            <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:999px;padding:0 7px;white-space:nowrap">{{ r.type }}</span>
+                            <span style="flex:1;min-width:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#E6E9F0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.pattern }}</span>
+                            <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;white-space:nowrap">{{ r.priority }}</span>
+                            <span onClick="{{ r.onDelete }}" title="Delete this rule" style="cursor:pointer;font-size:11px;color:#6E7689" style-hover="color:#F2666E">✕</span>
+                          </div>
+                        </sc-for>
+                      </div>
+                      <div style="display:flex;gap:6px;align-items:center">
+                        <div onClick="{{ mapNextType }}" title="Match type — press for the next" style="cursor:pointer;display:flex;align-items:center;gap:6px;background:#232C3D;border:1px solid #3A465C;border-radius:6px;color:#A7B0C0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;padding:4px 8px;white-space:nowrap">{{ mapType }}<span style="color:#6E7689;font-size:9px">▾</span></div>
+                        <input data-map-pattern value="{{ mapPattern }}" onChange="{{ mapSetPattern }}" placeholder="pattern — a tag, a glob, a regex…" style="flex:1;min-width:0;background:#0E1117;border:1px solid #2C3547;border-radius:5px;padding:5px 10px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none">
+                        <input value="{{ mapPriority }}" onChange="{{ mapSetPriority }}" placeholder="priority (100)" style="width:96px;background:#0E1117;border:1px solid #2C3547;border-radius:5px;padding:5px 10px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none">
+                        <div onClick="{{ mapAddRule }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:5px 10px;font-size:11px;white-space:nowrap;opacity:{{ mapAddRuleOp }}" style-hover="border-color:#E7B765">+ Add rule</div>
+                      </div>
+                    </div>
+                  </sc-if>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:14px;border-top:1px solid #2C3547;padding-top:14px">
+                <div style="flex:1;font-size:11px;color:#8A93A6">Apply assigns a category to every asset a rule matches — lower priority runs first; a category you set by hand is never replaced.</div>
+                <div onClick="{{ mapApply }}" style="cursor:pointer;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:7px 16px;border-radius:6px;white-space:nowrap" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">{{ mapApplyLabel }}</div>
+              </div>
+            </div>
+            </sc-if>
+            <sc-if value="{{ showTraitsTab }}" hint-placeholder-val="{{ true }}">
             <div style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px">
               <div style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
                 <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">NEW TRAIT</div>
@@ -1174,6 +1275,7 @@ input[type=range]{accent-color:#49C9E0}
                 </div>
               </sc-if>
             </div>
+            </sc-if>
           </div>
         </sc-if>
 
@@ -1592,6 +1694,18 @@ input[type=range]{accent-color:#49C9E0}
               </sc-for>
             </div>
 
+            <sc-if value="{{ selFailed }}" hint-placeholder-val="{{ false }}">
+              <div data-screen-label="Appraisal problems">
+                <div style="font-size:10px;letter-spacing:1.2px;color:#F2B84B;font-weight:600;margin-bottom:6px">APPRAISAL PROBLEMS</div>
+                <sc-for list="{{ selFailRows }}" as="f" hint-placeholder-count="1">
+                  <div style="display:flex;align-items:flex-start;gap:8px;background:rgba(242,184,75,.07);border:1px solid rgba(242,184,75,.3);border-radius:6px;padding:7px 10px;font-size:11px">
+                    <span style="color:#F2B84B;font-weight:600">!</span>
+                    <div style="flex:1;min-width:0"><b style="color:#E6E9F0;font-weight:600">{{ f.stage }}</b><span style="color:#A7B0C0"> — {{ f.why }}</span></div>
+                    <div onClick="{{ f.onRetry }}" style="cursor:pointer;color:#F2B84B;font-weight:600;white-space:nowrap" style-hover="color:#FFD98A">Retry</div>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
             <div>
               <div style="display:flex;align-items:center;margin-bottom:6px">
                 <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">TRAITS</div>
@@ -2375,6 +2489,25 @@ class Component extends DCLogic {
     palOpen: false, palQ: '', palActive: 0, palRefused: null, dropOver: false, dropAsk: false, dropAdded: false,
     // The local models (models_status): both installed in the sample. ask: the confirm that is open. aiAsked: the text AI was last asked for.
     models: { siglip: true, clap: true }, ask: null, aiAsked: null, jobs: [],
+    // Traits' Mapping tab (UI-SPEC §9.2): the mapping libraries (taxonomies), each with its category
+    // paths and rules; `cur` is the one shown, `cat` the category whose rules are open.
+    mapTab: 'traits',
+    map: {
+      cur: 'm1', cat: null, newName: '', newCat: '', type: 'exact_tag', pattern: '', priority: '',
+      libs: [
+        { id: 'm1', name: 'Fantasy RPG', active: true, version: 7,
+          cats: ['Environment', 'Environment/Rock', 'Environment/Foliage', 'Props', 'Props/Weapons', 'Audio', 'Audio/SFX'],
+          rules: [
+            { id: 1, cat: 'Environment/Rock', type: 'exact_tag', pattern: 'free:rock', priority: 100 },
+            { id: 2, cat: 'Environment/Rock', type: 'glob_path', pattern: '**/Rocks/**', priority: 200 },
+            { id: 3, cat: 'Environment/Foliage', type: 'exact_tag', pattern: 'free:foliage', priority: 100 },
+            { id: 4, cat: 'Props/Weapons', type: 'exact_tag', pattern: 'free:weapon', priority: 100 },
+            { id: 5, cat: 'Audio/SFX', type: 'exact_tag', pattern: 'free:sfx', priority: 100 },
+            { id: 6, cat: 'Audio/SFX', type: 'media_type', pattern: 'audio', priority: 300 }
+          ] },
+        { id: 'm2', name: 'Sci-fi shooter', active: false, version: 2, cats: ['Hard surface', 'Hard surface/Panels', 'Weapons'], rules: [] }
+      ]
+    },
     // A library's missing files, open in Settings: the source, and for the file being located the path typed and the verdict on it.
     mf: null,
     teOpen: false, teIds: [], teText: '', teRefusal: null, cpOpen: false, cpIds: [], cpName: '', cpRefusal: null, simOf: null,
@@ -2450,7 +2583,7 @@ class Component extends DCLogic {
       { id: 15, type: 'image', name: 'ui_frame_gold', missing: { path: 'D:/Downloads/HumbleBundle/FantasyUIKit/Frames/ui_frame_gold.png' }, pack: 'Fantasy UI Kit', lib: 'Humble', status: 'id', hue: 44, sat: 60, statsShort: '512² · 240 KB', rows: [['Format','PNG'],['Resolution','512 × 512'],['Channels','RGBA'],['Color space','sRGB'],['Size','240 KB']], tags: [{t:'ui',p:'ai',c:96},{t:'frame',p:'ai',c:88},{t:'gold',p:'manual'}], desc: 'ui frame border gold fantasy menu', imported: false, license: 'Humble Bundle' },
       { id: 16, type: 'image', name: 'tex_0042', pack: 'POLYGON City', lib: 'Asset Store', status: 'unid', hue: 220, sat: 8, statsShort: '1024² · 1.1 MB', rows: [['Format','PNG'],['Resolution','1024 × 1024'],['Channels','RGB'],['Color space','sRGB'],['Size','1.1 MB']], tags: [], aiTags: [{t:'road',p:'ai',c:87},{t:'asphalt',p:'ai',c:78},{t:'tileable',p:'ai',c:70}], desc: 'road asphalt street texture urban', imported: false, license: 'Unity Asset Store' },
       { id: 17, type: 'image', name: 'grass_tile_02', pack: 'Nature Textures', lib: 'Asset Store', status: 'id', hue: 112, sat: 45, statsShort: '1024² · 2.0 MB', rows: [['Format','PNG'],['Resolution','1024 × 1024'],['Channels','RGB'],['Color space','sRGB'],['Size','2.0 MB']], tags: [{t:'grass',p:'ai',c:94},{t:'tileable',p:'ai',c:90}], desc: 'grass ground tile green terrain', imported: false, license: 'Unity Asset Store' },
-      { id: 18, type: 'model', name: 'untitled_scan_08', pack: 'Mega Fantasy Pack', lib: 'Humble', status: 'unid', hue: 30, sat: 40, statsShort: '2.6k tris · 4.9 MB', rows: [['Format','OBJ'],['Tris','2,614'],['Materials','2'],['Size','4.9 MB']], tags: [], aiTags: [{t:'barrel',p:'ai',c:91},{t:'prop',p:'ai',c:85},{t:'wood',p:'ai',c:79}], desc: 'barrel wood container prop storage', deps: [{kind:'mat',name:'barrel_wood (untitled.mtl)',state:'ok'},{kind:'tex',name:'barrel_diff.jpg',state:'ok'},{kind:'mat',name:'barrel_metal (untitled.mtl)',state:'ok'},{kind:'tex',name:'barrel_nrm.jpg',state:'miss'}], imported: false, license: 'Humble Bundle' },
+      { id: 18, type: 'model', name: 'untitled_scan_08', failsAt: { stage: 'Visual search', why: 'the stage produced nothing: the mesh has no faces the model can draw' }, pack: 'Mega Fantasy Pack', lib: 'Humble', status: 'unid', hue: 30, sat: 40, statsShort: '2.6k tris · 4.9 MB', rows: [['Format','OBJ'],['Tris','2,614'],['Materials','2'],['Size','4.9 MB']], tags: [], aiTags: [{t:'barrel',p:'ai',c:91},{t:'prop',p:'ai',c:85},{t:'wood',p:'ai',c:79}], desc: 'barrel wood container prop storage', deps: [{kind:'mat',name:'barrel_wood (untitled.mtl)',state:'ok'},{kind:'tex',name:'barrel_diff.jpg',state:'ok'},{kind:'mat',name:'barrel_metal (untitled.mtl)',state:'ok'},{kind:'tex',name:'barrel_nrm.jpg',state:'miss'}], imported: false, license: 'Humble Bundle' },
       { id: 19, type: 'model', name: 'Rock_Mossy_L', pack: 'Mega Fantasy Pack', lib: 'Humble', status: 'id', hue: 96, sat: 20, statsShort: '655 tris · 1.9 MB', rows: [['Format','OBJ'],['Tris','655'],['Materials','1'],['Size','1.9 MB']], tags: [{t:'rock',p:'ai',c:95},{t:'moss',p:'ai',c:82}], desc: 'rock stone boulder moss large', deps: [{kind:'mat',name:'rock_moss (rock.mtl)',state:'ok'},{kind:'tex',name:'rock_moss_diffuse.png',state:'ok'}], imported: false, license: 'Humble Bundle' }
     ];
   }
@@ -2930,7 +3063,8 @@ class Component extends DCLogic {
   identifyOne(id) {
     const rm = this.props.reducedMotion ?? false;
     const flip = () => this.setState(s => ({
-      assets: s.assets.map(a => a.id === id ? { ...a, status: 'id', tags: a.aiTags || a.tags } : a),
+      // a stage that fails is recorded on the asset; the stages that ran still identify it (ADR-0028)
+      assets: s.assets.map(a => a.id === id ? { ...a, status: 'id', tags: a.aiTags || a.tags, failed: a.failsAt && !a.retried ? [a.failsAt] : a.failed } : a),
       session: s.session.includes(id) ? s.session : [...s.session, id],
       shimmer: { ...s.shimmer, [id]: false }
     }));
@@ -2942,8 +3076,15 @@ class Component extends DCLogic {
 
   identifyAll() {
     if (this.state.identifyRunning) return;
-    this.setState({ identifyRunning: true });
+    this.setState({ identifyRunning: true, identifyPaused: false });
     this.runIdentifyLoop();
+  }
+  // Pause holds the pass where it is (the asset in hand finishes); Stop ends it. Nothing appraised is lost.
+  identifyPause() { clearInterval(this.idInt); this.idInt = null; this.setState({ identifyRunning: false, identifyPaused: true }); }
+  identifyStop() { clearInterval(this.idInt); this.idInt = null; this.setState({ identifyRunning: false, identifyPaused: false }); }
+  retryFailed(id) {
+    this.setState(s => ({ assets: s.assets.map(a => a.failed && (id == null || a.id === id) ? { ...a, failed: undefined, retried: true } : a), fFailed: false }));
+    this.toast('✦ Retried — the stage ran again and finished', '#49D6C9');
   }
 
   runIdentifyLoop() {
@@ -3488,6 +3629,16 @@ class Component extends DCLogic {
       msg: 'The collection goes; the ' + a.count + ' in it stay in your library, untouched. This cannot be undone.',
       confirm: 'Delete collection',
       yes: () => { this.setState(x => ({ collections: x.collections.filter(c => c.cid !== a.cid), collF: x.collF === a.cid ? 'all' : x.collF })); this.toast('Deleted collection "' + a.name + '" — assets untouched', '#F2B84B'); }
+    } : kind === 'taxonomy' ? {
+      title: 'Delete this mapping library?',
+      msg: '"' + a.name + '", its categories and its rules will be deleted. Your tags are untouched.',
+      confirm: 'Delete',
+      yes: () => this.setState(x => { const libs = x.map.libs.filter(l => l.id !== a.id); return libs.length ? { map: { ...x.map, libs, cur: libs[0].id, cat: null } } : {}; })
+    } : kind === 'category' ? {
+      title: 'Delete this category?',
+      msg: '"' + a.path + '", what is under it and the rules that assign to it will be deleted. Your tags are untouched.',
+      confirm: 'Delete',
+      yes: () => this.setState(x => ({ map: { ...x.map, cat: null, libs: x.map.libs.map(l => l.id !== a.lib ? l : { ...l, cats: l.cats.filter(c => c !== a.path && !c.startsWith(a.path + '/')), rules: l.rules.filter(r => r.cat !== a.path && !r.cat.startsWith(a.path + '/')) }) } }))
     } : kind === 'trait' ? {
       title: 'Remove the trait »' + a.name + '«?',
       msg: 'It leaves your trait library and is no longer taught to the identifier. The tags on assets are kept.',
@@ -3499,6 +3650,65 @@ class Component extends DCLogic {
       askEat: e => e.stopPropagation(),
       askNo: () => this.setState({ ask: null }),
       askYes: () => { this.setState({ ask: null }); if (q) q.yes(); }
+    };
+  }
+  // Traits' Mapping tab (UI-SPEC §9.2): the library shown, the raw tags with where an exact-tag
+  // rule sends each, the category tree, the chosen category's rules, and Apply.
+  mappingVals() {
+    const s = this.state, m = s.map, lib = m.libs.find(l => l.id === m.cur) || m.libs[0];
+    const on = s.mapTab === 'mapping';
+    const seg = isOn => ({ fg: isOn ? '#E7B765' : '#A7B0C0', bg: isOn ? 'rgba(231,183,101,.15)' : 'transparent' });
+    const set = patch => this.setState(x => ({ map: { ...x.map, ...patch } }));
+    const setLib = fn => this.setState(x => ({ map: { ...x.map, libs: x.map.libs.map(l => l.id === lib.id ? fn(l) : l) } }));
+    const count = {};
+    s.assets.forEach(a => a.tags.forEach(t => { count[t.t] = (count[t.t] || 0) + 1; }));
+    const sends = {};
+    lib.rules.filter(r => r.type === 'exact_tag').forEach(r => { sends[r.pattern.replace(/^free:/, '')] = r.cat; });
+    const raw = Object.keys(count).sort((a, b) => count[b] - count[a] || a.localeCompare(b)).slice(0, 14);
+    const TYPES = ['exact_tag', 'alias', 'regex', 'glob_path', 'media_type', 'embedding_knn'];
+    const rules = lib.rules.filter(r => r.cat === m.cat);
+    const leaf = path => path.split('/').pop();
+    const addCat = parent => { const n = m.newCat.trim(); if (!n) return; const path = parent ? parent + '/' + n : n; if (!lib.cats.includes(path)) setLib(l => ({ ...l, cats: [...l.cats, path].sort() })); set({ newCat: '' }); };
+    return {
+      showTraitsTab: !on, showMapping: s.screen === 'traits' && on,
+      tabTraits: () => this.setState({ mapTab: 'traits' }), tabMapping: () => this.setState({ mapTab: 'mapping' }),
+      tabTraitsFg: seg(!on).fg, tabTraitsBg: seg(!on).bg, tabMappingFg: seg(on).fg, tabMappingBg: seg(on).bg,
+      mapName: lib.name, mapActive: lib.active, mapInactive: !lib.active, mapVersion: 'v' + lib.version,
+      mapSwitch: () => { const i = m.libs.indexOf(lib); set({ cur: m.libs[(i + 1) % m.libs.length].id, cat: null }); },
+      mapActivate: () => this.setState(x => ({ map: { ...x.map, libs: x.map.libs.map(l => ({ ...l, active: l.id === lib.id })) } })),
+      mapDelete: () => this.setState({ ask: { kind: 'taxonomy', id: lib.id, name: lib.name } }),
+      mapNew: m.newName, mapSetNew: e => set({ newName: e.target.value }), mapCreateOp: m.newName.trim() ? 1 : 0.35,
+      mapCreate: () => { const n = m.newName.trim(); if (!n) return; const id = 'm' + Date.now(); this.setState(x => ({ map: { ...x.map, cur: id, cat: null, newName: '', libs: [...x.map.libs, { id, name: n, active: false, version: 1, cats: [], rules: [] }] } })); },
+      mapRaw: raw.map(t => ({ name: t, count: String(count[t]), mapped: !!sends[t], unmapped: !sends[t], to: sends[t] || '' })),
+      mapNewCat: m.newCat, mapSetNewCat: e => set({ newCat: e.target.value }), mapAddOp: m.newCat.trim() ? 1 : 0.35,
+      mapNewCatHint: m.cat ? 'new category under ' + leaf(m.cat) + '…' : 'new top-level category…',
+      mapAddTop: () => addCat(null), mapAddUnder: () => addCat(m.cat), mapAddUnderLabel: m.cat ? '+ Under ' + leaf(m.cat) : '',
+      mapTree: lib.cats.map(path => {
+        const cur = m.cat === path, n = lib.rules.filter(r => r.cat === path).length;
+        return {
+          label: leaf(path), indent: (path.split('/').length - 1) * 16 + 'px', rules: n + (n === 1 ? ' rule' : ' rules'),
+          fg: cur ? '#E7B765' : '#E6E9F0', bd: cur ? 'rgba(231,183,101,.4)' : 'transparent', fw: cur ? '600' : '400',
+          onPick: () => set({ cat: cur ? null : path, pattern: '', priority: '' }),
+          onDelete: () => this.setState({ ask: { kind: 'category', lib: lib.id, path } })
+        };
+      }),
+      mapHasCat: !!m.cat && lib.cats.includes(m.cat), mapCatPath: m.cat || '', mapNoRules: rules.length === 0,
+      mapRules: rules.map(r => ({ type: r.type, pattern: r.pattern, priority: 'priority ' + r.priority, onDelete: () => setLib(l => ({ ...l, rules: l.rules.filter(x => x.id !== r.id) })) })),
+      mapType: m.type, mapNextType: () => set({ type: TYPES[(TYPES.indexOf(m.type) + 1) % TYPES.length] }),
+      mapPattern: m.pattern, mapSetPattern: e => set({ pattern: e.target.value }),
+      mapPriority: m.priority, mapSetPriority: e => set({ priority: e.target.value }), mapAddRuleOp: m.pattern.trim() ? 1 : 0.35,
+      mapAddRule: () => {
+        const pat = m.pattern.trim(); if (!pat) return;
+        const pattern = m.type === 'exact_tag' && !pat.includes(':') ? 'free:' + pat : pat; // an exact_tag is stored as namespace:value
+        setLib(l => ({ ...l, rules: [...l.rules, { id: Date.now(), cat: m.cat, type: m.type, pattern, priority: parseInt(m.priority, 10) || 100 }] }));
+        set({ pattern: '', priority: '' });
+      },
+      mapApplyLabel: 'Apply ' + lib.name,
+      mapApply: () => {
+        const hit = s.assets.filter(a => a.tags.some(t => sends[t.t])).length;
+        setLib(l => ({ ...l, version: l.version + 1 }));
+        this.toast('⇢ Applied ' + lib.name + ': ' + hit + ' assigned · 0 hand-set kept · ' + (s.assets.length - hit) + ' unmatched', '#E7B765');
+      }
     };
   }
   noSearchModel() { const m = this.state.models || {}; return !m.siglip && !m.clap; }
@@ -3622,6 +3832,7 @@ class Component extends DCLogic {
     if (s.fSizes && s.fSizes.length) list = list.filter(a => s.fSizes.includes(this.sizeTierOf(a).tier));
     if (s.fTris && s.fTris.length) list = list.filter(a => { const b = this.trisBucketOf(a); return b && s.fTris.includes(b); });
     if (s.favOnly) list = list.filter(a => (s.favs || []).includes(a.id));
+    if (s.fFailed) list = list.filter(a => a.failed);
     if (s.mode === 'ai' && s.aiResults && s.aiAsked === s.query.trim()) {
       const scoreById = {};
       s.aiResults.forEach(r => { scoreById[r.id] = r.score; });
@@ -5268,6 +5479,7 @@ class Component extends DCLogic {
       ...this.settingsVals(),
       ...this.unityVals(),
       ...this.jobVals(),
+      ...this.mappingVals(),
       showStub: !!stub,
       stubGlyph: stub ? stub[0] : '', stubTitle: stub ? stub[1] : '', stubBody: stub ? stub[2] : '',
       goLibrary: () => this.setState({ screen: 'library' }),
@@ -5324,7 +5536,20 @@ class Component extends DCLogic {
       identifyRemaining: String(unid.length),
       identifyHasWork: unid.length > 0,
       identifyStarted: done > 0 || s.identifyRunning,
-      identifyBtnLabel: s.identifyRunning ? '✦ Appraising…' : '✦ Identify all (' + unid.length + ')',
+      identifyBtnLabel: s.identifyRunning ? '✦ Appraising…' : s.identifyPaused ? '✦ Paused' : '✦ Identify all (' + unid.length + ')',
+      idRunRow: s.identifyRunning || !!s.identifyPaused,
+      idRunLine: s.identifyPaused ? 'Paused — what is appraised stays appraised; resume when you like.' : 'Running in the background — you can browse, stage and import while it works.',
+      idPauseLabel: s.identifyPaused ? '▶ Resume' : '⏸ Pause',
+      idPauseResume: () => s.identifyPaused ? this.identifyAll() : this.identifyPause(),
+      idStop: () => this.identifyStop(),
+      ...((failed) => ({
+        idFailedAny: failed.length > 0,
+        idFailedLine: failed.length + (failed.length === 1 ? ' asset' : ' assets') + ' could not be fully appraised and will not be tried again until the file changes or you retry — ' + (failed[0] ? failed[0].failed[0].stage + ' ' + failed.length : ''),
+        idRetryAll: () => this.retryFailed(null),
+        selFailed: !!sel && !!sel.failed, selFailRows: sel && sel.failed ? sel.failed.map(f => ({ stage: f.stage, why: f.why, onRetry: () => this.retryFailed(sel.id) })) : [],
+        fFailedToggle: () => this.setState({ fFailed: !s.fFailed }),
+        fFailedBg: s.fFailed ? 'rgba(242,184,75,.08)' : 'transparent', fFailedFg: s.fFailed ? '#F2B84B' : '#A7B0C0', fFailedBd: s.fFailed ? '#F2B84B' : '#3A465C'
+      }))(s.assets.filter(a => a.failed)),
       onIdentifyAll: () => this.identifyAll(),
       identifyPctW: (idTotal ? Math.round(done / idTotal * 100) : 100) + '%',
       identifyProgressLabel: done + ' / ' + idTotal + ' appraised',

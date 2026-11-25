@@ -114,7 +114,8 @@ confirm its claim against the code (CLAUDE.md rule 9).
   nothing to add, Settings' missing files with Locate…, the Connect wizard's refused destination
   (all merged, `79367df`; `v2/conform-4` is building the app to them); then, awaiting merge, the
   Folders narrow fold, the confirm on Collections' and Traits' ✕, a refused collection name,
-  Trash's row with no file to delete, and the jobs dock — 84 states, 978 anchors, the 33 new
+  Trash's row with no file to delete and the jobs dock (merged, `62166bb`), then Traits' Mapping tab
+  and Identify as built — 90 states, 1027 anchors, the 39 new
   states deferred in the gallery gate; `onboarding` keeps its DEVIATIONS `h`, `y` exemption until
   the app conforms — branch `v2/designs-2`,
   [its plan](superpowers/plans/2026-11-25-v2-designs-2.md): *App must change* per surface, §9 for
