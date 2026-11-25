@@ -203,6 +203,12 @@ const DEFERRED = {
       ["identify+failed", "§15 (a failed stage)"],
       ["library+inspector+failed", "§15"],
       ["library+filters+failed", "§15"],
+      ["settings+cloud", "§16 (Settings as built: CLOUD TAGGING)"],
+      ["settings+cloud+tested", "§16"],
+      ["settings+storage", "§16 (STORAGE's rows)"],
+      ["settings+requests", "§16 (AGENT REQUESTS, RECENT IMPORTS AND EXPORTS)"],
+      ["packstats", "§17 (Pack stats: folders and switches)"],
+      ["unity+cache", "§18 (the ASSET STORE CACHE card)"],
     ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
   ),
 };
