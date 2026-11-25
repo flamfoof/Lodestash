@@ -691,22 +691,35 @@ impl Engine {
                     return Ok(SimilarAssets {
                         assets: Vec::new(),
                         embedded: false,
+                        scores: Vec::new(),
                     });
                 };
                 let snapshot = cat.embedding_snapshot(&model_id).map_err(core_err)?;
                 let eligible = cat.eligible_for_search(None).map_err(core_err)?;
-                let ids = snapshot
+                let ranked = snapshot
                     .index
                     .knn_eligible(&query, limit + 1, &eligible)
                     .into_iter()
-                    .map(|(other, _)| other)
-                    .filter(|&other| other != id)
+                    .filter(|&(other, _)| other != id)
                     .take(limit)
-                    .collect::<Vec<i64>>();
+                    .collect::<Vec<(i64, f32)>>();
+                let ids: Vec<i64> = ranked.iter().map(|&(other, _)| other).collect();
                 let facts = Facts::of_catalog(cat, &ids, &workspace)?;
+                let assets = self.ui_summaries(&facts, cat, &ids)?;
+                // Each summary's own score, looked up by id: the two lists cannot fall out of step.
+                let scores = assets
+                    .iter()
+                    .map(|a| {
+                        ranked
+                            .iter()
+                            .find(|&&(other, _)| other == a.id)
+                            .map_or(0.0, |&(_, score)| score)
+                    })
+                    .collect();
                 Ok(SimilarAssets {
-                    assets: self.ui_summaries(&facts, cat, &ids)?,
+                    assets,
                     embedded: true,
+                    scores,
                 })
             })
             .map_err(core_err)?

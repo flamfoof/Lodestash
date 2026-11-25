@@ -12,6 +12,7 @@
    * - `prefix` — what a field's value is appended to ("→ MyRPG /"): 11 px, muted, one line, cut
    *   with an ellipsis when the name is long;
    * - `note` — a line under a group ("quick-tag from your trait library"): 10 px, dim;
+   * - `accent` — the same in gold, naming what gold marks (the review's "◆ keeper");
    * - `empty` — what a group says when it has nothing ("No traits yet — run Identify."): italic;
    * - `nothing` — the same for a list a search narrowed to nothing ("No traits match."): 11 px;
    * - `warning` — a note that asks for attention (missing links are skipped on export);
@@ -23,22 +24,30 @@
    * - `state` / `state-on` — what a group of settings comes to, under it ("Agents get metadata
    *   only…"): 11 px, dim — arcane when it lets something happen.
    * `center` centres a block variant in its container (a caption under a full-width button).
+   * `wrap` lets a one-line variant wrap where its row runs out of room (the Library toolbar's hint
+   * beside a wide inspector column).
    */
   let {
     variant = "label",
     center = false,
+    wrap = false,
     children,
     ...rest
   }: HTMLAttributes<HTMLSpanElement> & {
-    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "empty" | "nothing" | "warning" | "caption" | "lead" | "code" | "state" | "state-on";
+    variant?: "label" | "selection" | "hint" | "count" | "prefix" | "note" | "accent" | "empty" | "nothing" | "warning" | "caption" | "lead" | "code" | "state" | "state-on";
     center?: boolean;
+    wrap?: boolean;
     children: Snippet;
   } = $props();
 </script>
 
-<span class="text {variant}" class:center {...rest}>{@render children()}</span>
+<span class="text {variant}" class:center class:wrap {...rest}>{@render children()}</span>
 
 <style>
+  .text.wrap {
+    white-space: normal;
+  }
+
   .label {
     font-size: var(--fs-12);
     color: var(--ls-text-muted);
@@ -93,6 +102,11 @@
   .note {
     font-size: var(--fs-10);
     color: var(--ls-text-dim);
+  }
+
+  .accent {
+    font-size: var(--fs-10);
+    color: var(--ls-gold);
   }
 
   .empty {

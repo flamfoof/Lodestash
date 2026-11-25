@@ -128,10 +128,15 @@ const REAL_DATA = {
     "inspector.link.name": { absent: true, why: WHY.links },
     "inspector.link.state": { absent: true, why: WHY.links },
     "inspector.provenance": { ignore: ["h"], why: WHY.importPath },
-    // inspector.stage's and inspector.reidentify's y (no LINKED FILES here, WHY.links) is exempt by
-    // DEVIATIONS.md while the app draws no SIMILAR IN YOUR HOARD (drawn 2026-11-23, plan
-    // 2026-11-23-v2-designs-1 §2): an exemption here would be idle. When that row retires, return
-    //   "inspector.stage": { ignore: ["y"], why: WHY.links }, and the same for inspector.reidentify.
+    "inspector.stage": { ignore: ["y"], why: WHY.links },
+    "inspector.reidentify": { ignore: ["y"], why: WHY.links },
+  },
+  // The duplicate review, on the `--duplicates` fixture (the prototype's four groups).
+  duplicates: {
+    "duplicates.stat.differ": { ignore: ["y"], why: "the first group is Sword_Iron_02 and its copy — the same file, so Format, Tris, Materials and Size agree and the first row that differs is Library; the prototype's first group (Rock_Mossy_03 / Rock_Mossy_L, a near pair) differs from Format down" },
+  },
+  "duplicates+three": {
+    "duplicates.row.on": { ignore: ["y"], why: "the queue lists byte-identical groups first, then near ones (UI-SPEC §5 as built), each by the bytes a removal would free: the three-member near group is the fourth row, the prototype's third" },
   },
   "library+list": {
     "row.type": { ignore: ["background"], why: WHY.order },
@@ -181,7 +186,7 @@ const REAL_DATA = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "duplicates", "stats", "packages", "unity", "traits", "settings"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -559,6 +564,31 @@ export async function runApp({ ROOT, WEB }) {
         await page.mouse.move(0, 0); // off the cards: nothing hovered
       },
     },
+    {
+      // Compare (UI-SPEC §13): the near pair picked, as the prototype picks them — Compare opens.
+      state: "library+compare",
+      reach: async () => {
+        for (const name of ["Rock_Mossy_03", "Rock_Mossy_L"]) await card(name).locator(".open").click({ modifiers: ["ControlOrMeta"] });
+        await page.locator(q("compare")).waitFor({ timeout: 4000 });
+        await page.locator(q("compare.keep")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // Four picked — three models and a sound — and the bulk bar's ⇔ Compare 4 pressed.
+      state: "library+compare+4",
+      reach: async () => {
+        for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Rock_Mossy_L", "rock_pickup_01"]) {
+          const cell = card(name);
+          await cell.scrollIntoViewIfNeeded();
+          await cell.locator(".open").click({ modifiers: ["ControlOrMeta"] });
+        }
+        await page.locator("[data-bulk-compare]").click();
+        await page.locator(q("compare")).waitFor({ timeout: 4000 });
+        await page.locator(q("library.grid")).evaluate((g) => g.closest(".body")?.scrollTo(0, 0));
+        await page.mouse.move(0, 0);
+      },
+    },
     { state: "library+list", reach: async () => void (await page.getByRole("button", { name: "List view" }).click()) },
     { state: "quicklook", reach: () => quickLook("Beaver_LowPoly") },
     { state: "quicklook+sound", reach: () => quickLook("rock_pickup_01") },
@@ -616,13 +646,6 @@ export async function runApp({ ROOT, WEB }) {
       reach: async () => {
         await goTo("Stats");
         await page.locator(q("stats.insight")).waitFor({ timeout: 4000 });
-      },
-    },
-    {
-      state: "duplicates",
-      reach: async () => {
-        await goTo("Duplicates");
-        await page.locator(q("duplicates.member.other")).waitFor({ timeout: 4000 });
       },
     },
     {
@@ -988,6 +1011,94 @@ export async function runApp({ ROOT, WEB }) {
         return 0;
       });
       tally.push({ state, passed, of: Object.keys(ANCHORS[state]).length });
+    }
+  }
+
+  // ---- the duplicate review (UI-SPEC §5), on its own fixture: the prototype's four groups ----
+  // `fixture-catalog --duplicates` adds the other packs' copies (assets beyond the 19, so not on the
+  // fixture every other state is measured on). The three states are one walk through the queue:
+  // as opened; the first group kept and ↓ to the three-member one; every group decided.
+  {
+    const DUP_STATES = ["duplicates", "duplicates+three", "duplicates+done"];
+    if (setupError) {
+      for (const state of DUP_STATES) {
+        for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
+        tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+      }
+    } else {
+      const shot = async (state) => {
+        const file = path.join(ROOT, "test-reports", "screens", `${state.replace(/\+/g, "-")}.png`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        await page.screenshot({ path: file });
+        return path.relative(ROOT, file);
+      };
+      const rowsOf = () => page.locator('[data-screen="duplicates"] [role="option"]');
+      const keepShown = async () => {
+        const member = await page.locator("[data-review]").getAttribute("data-member");
+        await afterFeedOf(() => page.locator(q("duplicates.keep")).click());
+        await page.locator(`[data-review][data-member="${member}"]`).waitFor({ state: "detached", timeout: 4000 });
+      };
+      const done = await onLooseFixture(async (_dir, built) => {
+        if ((built.copies ?? []).length !== 4) throw new Error(`fixture-catalog --duplicates printed ${JSON.stringify(built.copies)}`);
+        const measured = {};
+        // As opened.
+        errors.length = 0;
+        let r = await report.check("duplicates: the app reaches the state on the --duplicates fixture, cleanly", async () => {
+          await goTo("Duplicates");
+          await page.locator(q("duplicates.member.other")).waitFor({ timeout: 4000 });
+          await settled();
+          if ((await rowsOf().count()) !== 4) throw new Error(`the queue lists ${await rowsOf().count()} groups, not the prototype's four`);
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          return shot("duplicates");
+        }, { budget: 15_000 });
+        measured.duplicates = await measureAnchors("duplicates", r.ok);
+        // The first group kept (Keep both on its one member), then ↓ — by keyboard — to the three-member group.
+        errors.length = 0;
+        r = await report.check("duplicates+three: Keep both decides the first group and the cursor moves on; ↓ ↓ reach the three-member group, the row focused", async () => {
+          await keepShown();
+          await page.locator(`${q("duplicates.row.outcome")}`).waitFor({ timeout: 4000 });
+          await page.locator('[data-screen="duplicates"] [role="option"][aria-selected="true"]').focus();
+          for (let i = 0; i < 2; i++) await page.keyboard.press("ArrowDown");
+          await page.locator(q("duplicates.cycle")).waitFor({ timeout: 4000 });
+          const focused = await page.evaluate(() => document.activeElement?.getAttribute("aria-selected"));
+          if (focused !== "true") throw new Error("the keyboard's focus is not on the row the cursor is on");
+          await page.mouse.move(0, 0);
+          await settled();
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          return shot("duplicates+three");
+        }, { budget: 15_000 });
+        measured["duplicates+three"] = await measureAnchors("duplicates+three", r.ok);
+        // Every group decided: the three-member group one member at a time — the first kept apart in
+        // the engine (listed without it, also after a reload) — then the rest.
+        errors.length = 0;
+        r = await report.check("duplicates+done: in a group of three, Keep both keeps the member shown apart in the engine (a pair, listed without it after a reload); every group decided, the rows stay with their outcomes", async () => {
+          const grass = (await api("GET", "/v1/duplicates?kind=near")).groups[0];
+          await keepShown();
+          const now = (await api("GET", "/v1/duplicates?kind=near")).groups[0];
+          if (now?.assets.length !== 2 || now.key !== grass.key) throw new Error(`after keeping one member the engine lists ${JSON.stringify(now?.assets.map((a) => a.name))}`);
+          await page.reload({ waitUntil: "load" });
+          await goTo("Duplicates");
+          await page.locator(q("duplicates.member.other")).waitFor({ timeout: 4000 });
+          const grassRow = page.locator(`[data-group="near:${grass.key}"]`);
+          if (!(await grassRow.textContent()).includes("×2")) throw new Error(`after a reload the group's row reads "${await grassRow.textContent()}"`);
+          // A reload forgets the session's outcomes; decide every open group again from the top.
+          for (let i = 0; i < 8 && (await page.locator("[data-review]").count()); i++) await keepShown();
+          await page.locator(q("duplicates.empty.title")).waitFor({ timeout: 4000 });
+          if ((await api("GET", "/v1/duplicates?kind=exact")).groups.length + (await api("GET", "/v1/duplicates?kind=near")).groups.length) throw new Error("the engine still lists a group");
+          await page.mouse.move(0, 0);
+          await settled();
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          return shot("duplicates+done");
+        }, { budget: 20_000 });
+        measured["duplicates+done"] = await measureAnchors("duplicates+done", r.ok);
+        return measured;
+      }, ["--duplicates"]).catch((e) => {
+        report.check("duplicates: the --duplicates app started", async () => {
+          throw e;
+        });
+        return {};
+      });
+      for (const state of DUP_STATES) tally.push({ state, passed: done[state] ?? 0, of: Object.keys(ANCHORS[state]).length });
     }
   }
 
@@ -2028,48 +2139,112 @@ export async function runApp({ ROOT, WEB }) {
 
   // ---- Duplicates (plan P7 Screens A, item 5; UI-SPEC §5) ----
 
-  await behaviour("duplicates: the group names its keeper; Merge tags answers; Remove duplicate — by keyboard — asks, removes the duplicate alone, and Undo brings the group back", async () => {
+  await behaviour("duplicates: the pane names the keeper against the member; Merge tags answers; Remove duplicate — by keyboard — asks, removes the member alone, the row stays with its outcome, and Undo opens it again; Keep both is the engine's, so it survives a reload", async () => {
     await goTo("Duplicates");
-    const group = page.locator('[data-screen="duplicates"] article[data-group]').first();
-    await group.waitFor({ timeout: 4000 });
+    const review = page.locator("[data-review]");
+    await review.waitFor({ timeout: 4000 });
     const wire = (await api("GET", "/v1/duplicates")).groups[0];
     const keeper = wire.assets.find((a) => a.id === wire.keeper_id).name;
     const dupe = wire.assets.find((a) => a.id !== wire.keeper_id).name;
-    const drawn = await group.locator("figure").evaluateAll((els) => els.map((el) => `${el.querySelector(".name").textContent}${el.querySelector(".ribbon") ? " ★" : ""}`));
-    if (drawn.join() !== `${keeper} ★,${dupe}`) throw new Error(`the group draws ${drawn}; the engine's keeper is ${keeper}`);
-    if ((await group.locator(".reason").textContent()).trim() !== wire.reason) throw new Error("the reason line is not the engine's");
-    // Keep both is offered now that the engine records it.
-    if (await group.getByRole("button", { name: "Keep both" }).isDisabled()) throw new Error("Keep both is disabled though dismiss_duplicate_group exists");
+    const drawn = await review.locator("figure").evaluateAll((els) => els.map((el) => `${el.querySelector(".cut").textContent}${el.querySelector(".ribbon") ? " ★" : ""}`));
+    if (drawn.join() !== `${keeper} ★,${dupe}`) throw new Error(`the pane draws ${drawn}; the engine's keeper is ${keeper}`);
+    if ((await page.locator(q("duplicates.group.reason")).textContent()).trim() !== wire.reason) throw new Error("the reason line is not the engine's");
+    const row = page.locator(`[data-group="${wire.kind}:${wire.key}"]`);
+    // The Library row is each side's own library (asset_detail).
+    const libraries = await Promise.all(wire.assets.map(async (a) => (await api("GET", `/v1/assets/${a.id}/detail`)).library.name));
+    const libraryRow = await review.locator('[role="row"]').filter({ hasText: "Library" }).locator('[role="cell"]').allTextContents();
+    if (libraryRow.join() !== libraries.join()) throw new Error(`the Library row reads ${libraryRow}, the engine says ${libraries}`);
     // Merge tags is answered either way: tags written to the keeper, or "nothing to merge".
     const before = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
-    await group.getByRole("button", { name: "Merge tags" }).click();
+    await page.locator(q("duplicates.merge")).click();
     const merged = page.locator("[data-toasts]").getByRole("status").filter({ hasText: /Merged \d+ tags? onto|Nothing to merge/ });
     await merged.waitFor({ timeout: 4000 });
     const said = (await merged.first().textContent()).trim();
     const after = (await api("GET", `/v1/assets/${wire.keeper_id}/detail`)).tags.length;
     if (/^Merged/.test(said) ? after <= before : after !== before) throw new Error(`"${said}", but the keeper went from ${before} to ${after} tags`);
-    // Remove duplicate, by keyboard: the question, then only the duplicate leaves.
-    await group.getByRole("button", { name: "Remove duplicate" }).focus();
+    // Remove duplicate, by keyboard: the question, then only the member shown leaves.
+    await page.locator(q("duplicates.trash")).focus();
     await page.keyboard.press("Enter");
     const dialog = page.getByRole("dialog", { name: "Remove the duplicate from the library?" });
     await dialog.waitFor({ timeout: 4000 });
     if (!(await dialog.textContent()).includes(dupe) || !(await dialog.textContent()).includes(`${keeper} stays`)) throw new Error("the question does not name the duplicate and the keeper");
     await afterFeed(() => dialog.getByRole("button", { name: "Remove", exact: true }).click());
-    await until("no group is left to review", () => document.querySelector('[data-screen="duplicates"]')?.textContent?.includes("No duplicates left to review."));
+    await until("the row stays, with its outcome, and the pane says there is nothing left", () => document.querySelector('[data-screen="duplicates"]')?.textContent?.includes("No duplicates left to review."));
+    if (!(await row.textContent()).includes("✓ removed 1")) throw new Error(`the row reads "${await row.textContent()}"`);
+    if ((await page.locator('[data-screen="duplicates"] [role="progressbar"]').getAttribute("aria-label")) !== "1 / 1 groups reviewed") throw new Error("the head does not count the decision");
     const live = (await api("GET", "/v1/library/assets?limit=500")).assets.map((a) => a.name);
     if (live.includes(dupe) || !live.includes(keeper)) throw new Error("the wrong member left the library");
     if (await badge("Duplicates")) throw new Error("the Duplicates row still shows a count");
     const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: `Removed ${dupe}` });
     await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
-    await page.locator('[data-screen="duplicates"] article[data-group]').first().waitFor({ timeout: 4000 });
-    // Keep both: the group is remembered as reviewed and leaves; Undo lists it again.
-    await afterFeed(() => page.locator('[data-screen="duplicates"] article[data-group]').first().getByRole("button", { name: "Keep both" }).click());
-    await until("the kept group has left", () => document.querySelector('[data-screen="duplicates"]')?.textContent?.includes("No duplicates left to review."));
+    await review.waitFor({ timeout: 4000 });
+    if (!(await row.textContent()).includes("×2")) throw new Error("Undo did not open the group again");
+    // Keep both: the engine keeps the pair; the row stays decided; a reload lists nothing to review.
+    await afterFeed(() => page.locator(q("duplicates.keep")).click());
+    await until("the kept group's row says so", (sel) => document.querySelector(sel)?.textContent?.includes("✓ kept both"), `[data-group="${wire.kind}:${wire.key}"]`);
     if ((await api("GET", "/v1/duplicates")).groups.length) throw new Error("the engine still lists the kept group");
-    const kept = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Kept both" });
-    await afterFeed(() => kept.getByRole("button", { name: "Undo" }).click());
-    await page.locator('[data-screen="duplicates"] article[data-group]').first().waitFor({ timeout: 4000 });
-    return `${keeper} ★ + ${dupe} · "${said.slice(0, 50)}" · removed ${dupe} (asked first) · Undo restored the group`;
+    await page.reload({ waitUntil: "load" });
+    await goTo("Duplicates");
+    await page.locator('[data-screen="duplicates"]').getByText("No duplicates left to review.").waitFor({ timeout: 4000 });
+    return `${keeper} ★ + ${dupe} · "${said.slice(0, 50)}" · removed ${dupe} (asked first; row ✓ removed 1) · Undo opened it · Keep both kept after a reload`;
+  });
+
+  // ---- Compare and SIMILAR IN YOUR HOARD (UI-SPEC §13; plan 2026-11-23-v2-conform-1 §2) ----
+
+  await behaviour("compare: two picks open it; Keep right is the Remove intent on the other — asked first, the kept one is the lead, Undo brings the other back", async () => {
+    for (const name of ["Rock_Mossy_03", "Rock_Mossy_L"]) await card(name).locator(".open").click({ modifiers: ["ControlOrMeta"] });
+    const pane = page.locator(q("compare"));
+    await pane.waitFor({ timeout: 4000 });
+    const width = await pane.evaluate((el) => el.getBoundingClientRect().width);
+    if (Math.abs(width - 461) > 1) throw new Error(`the compare column is ${width} px, not 460 and its hairline`);
+    const picked = await pane.locator("[data-pick]").evaluateAll((els) => els.map((el) => el.querySelector(".cut").textContent));
+    if (picked.join() !== "Rock_Mossy_03,Rock_Mossy_L") throw new Error(`the columns are ${picked}`);
+    await pane.getByRole("button", { name: "Keep right" }).click();
+    const dialog = page.getByRole("dialog", { name: "Remove from the library?" });
+    await dialog.waitFor({ timeout: 4000 });
+    if (!(await dialog.textContent()).includes("Rock_Mossy_03")) throw new Error("the question does not name the pick that goes");
+    await afterFeed(() => dialog.getByRole("button", { name: "Remove", exact: true }).click());
+    await pane.waitFor({ state: "detached", timeout: 4000 });
+    await until("the inspector describes the kept one", (s) => document.querySelector(s)?.textContent === "Rock_Mossy_L", q("inspector.name"));
+    const live = (await api("GET", "/v1/library/assets?limit=500")).assets.map((a) => a.name);
+    if (live.includes("Rock_Mossy_03") || !live.includes("Rock_Mossy_L")) throw new Error("the wrong pick left the library");
+    const toast = page.locator("[data-toasts]").getByRole("status").filter({ hasText: "Removed Rock_Mossy_03" });
+    await afterFeed(() => toast.getByRole("button", { name: "Undo" }).click());
+    await card("Rock_Mossy_03").waitFor({ timeout: 4000 });
+    return `460 px; Keep right asked, removed Rock_Mossy_03, kept Rock_Mossy_L as the lead; Undo`;
+  });
+
+  await behaviour("compare: three or four picks are offered as ⇔ Compare N, and open only when asked; a pick's ✕ takes it out", async () => {
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Rock_Mossy_L"]) await card(name).locator(".open").click({ modifiers: ["ControlOrMeta"] });
+    const offer = page.locator("[data-bulk-compare]");
+    await offer.waitFor({ timeout: 4000 });
+    if ((await offer.textContent()).trim() !== "⇔ Compare 3") throw new Error(`the bulk bar offers "${await offer.textContent()}"`);
+    if (await page.locator(q("compare")).count()) throw new Error("three picks opened Compare by themselves");
+    await offer.click();
+    const pane = page.locator(q("compare"));
+    await pane.waitFor({ timeout: 4000 });
+    const width = await pane.evaluate((el) => el.getBoundingClientRect().width);
+    if (Math.abs(width - 581) > 1) throw new Error(`three picks: the column is ${width} px, not 580 and its hairline`);
+    await pane.getByRole("button", { name: "Take Beaver_LowPoly out of the comparison" }).click();
+    await until("two picks are left side by side", (s) => document.querySelectorAll(`${s} [data-pick]`).length === 2, q("compare"));
+    return "⇔ Compare 3 → 580 px; ✕ → two picks";
+  });
+
+  await behaviour("similar in your hoard: the inspector lists the engine's three nearest with their match %, a row opens that asset, ⌕ Find similar → is the Library ranked against it", async () => {
+    const id = Number(await card("Beaver_LowPoly").getAttribute("data-id"));
+    const answer = await api("GET", `/v1/library/similar/${id}?limit=3`);
+    await card("Beaver_LowPoly").locator(".open").click();
+    const section = page.locator("[data-similar-section]");
+    await section.waitFor({ timeout: 4000 });
+    const rows = await section.locator("[data-similar]").evaluateAll((els) => els.map((el) => [el.querySelector(".name").textContent, el.querySelector(".match").textContent]));
+    const want = answer.assets.map((a, i) => [a.name, `${Math.round(Math.max(0, Math.min(1, answer.scores[i])) * 100)}%`]);
+    if (JSON.stringify(rows) !== JSON.stringify(want)) throw new Error(`the section lists ${JSON.stringify(rows)}, the engine ${JSON.stringify(want)}`);
+    await section.locator("[data-similar]").first().click();
+    await until("the inspector describes the neighbour", (n) => document.querySelector('[data-anchor="inspector.name"]')?.textContent === n, want[0][0]);
+    await page.locator("[data-similar-section]").getByRole("button", { name: "⌕ Find similar →" }).click();
+    await page.locator('[data-screen="similar"] [data-similar-head]').waitFor({ timeout: 4000 });
+    if (!(await page.locator("[data-similar-head]").textContent()).includes(`Similar to ${want[0][0]}`)) throw new Error("Find similar is not ranked against the asset");
+    return `${rows.map((r) => r.join(" ")).join(", ")}; → ${want[0][0]}; ⌕ Find similar → its screen`;
   });
 
   // ---- Collections (plan P7 Screens A, item 3; UI-SPEC §6) ----

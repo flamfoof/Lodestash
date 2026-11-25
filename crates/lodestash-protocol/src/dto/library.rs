@@ -360,6 +360,11 @@ pub struct SimilarAssets {
     /// Whether the asset has an embedding to compare with. `false`: it has none yet (no model
     /// encoded it), so `assets` is empty for that reason — not because nothing is close.
     pub embedded: bool,
+    /// How close each of `assets` is, in its order: the cosine similarity of the two embeddings
+    /// (1 is the same vector) — what the inspector's SIMILAR IN YOUR HOARD draws as a match %.
+    /// (Optional in the schema; always sent.)
+    #[serde(default)]
+    pub scores: Vec<f32>,
 }
 
 /// A count under a key.

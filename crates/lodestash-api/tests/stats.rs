@@ -394,11 +394,29 @@ async fn a_duplicate_group_can_be_kept_and_un_kept() {
     s.post("/v1/assets/restore", json!({ "asset_ids": [c] }))
         .await;
     let (_, d) = s.get("/v1/duplicates").await;
+    // A kept pair's set is its pair with the keeper (DATA-MODEL §5 "Keep one member"): the group
+    // is shown again with the new copy beside the keeper alone — b.png was decided.
     assert_eq!(
         group_names(&d),
-        [vec!["d.png", "e.png"], vec!["a.png", "b.png", "c.png"]],
-        "the group with a new copy is shown again"
+        [vec!["d.png", "e.png"], vec!["a.png", "c.png"]],
+        "the group with a new copy is shown again, without the member already kept"
     );
+    assert_eq!(s.get("/v1/library/counts").await.1["duplicate_groups"], 2);
+
+    // Keep both on one member over REST (`member_id`): the pair; un-kept by its own restore.
+    let (st, r) = s
+        .post(
+            "/v1/duplicates/dismiss",
+            json!({ "kind": "exact", "key": "H-small", "asset_ids": [s.id("a.png"), c], "member_id": c }),
+        )
+        .await;
+    assert_eq!((st, &r["changed"]), (StatusCode::OK, &json!(1)), "{r}");
+    assert_eq!(s.get("/v1/library/counts").await.1["duplicate_groups"], 1);
+    s.post(
+        "/v1/duplicates/restore",
+        json!({ "kind": "exact", "key": "H-small", "member_id": c }),
+    )
+    .await;
     assert_eq!(s.get("/v1/library/counts").await.1["duplicate_groups"], 2);
 
     // Stale: the members shown are not the group's now; a key that is no group.

@@ -25,7 +25,7 @@
     ...rest
   }: HTMLAttributes<HTMLDivElement> & {
     src?: string | null;
-    size?: "card" | "preview" | "row" | "quicklook" | "tile";
+    size?: "card" | "preview" | "row" | "quicklook" | "tile" | "pick";
     unknown?: boolean;
     /** The file cannot be reached: the plate, not the picture (UI-SPEC §11.1). */
     unavailable?: boolean;
@@ -63,6 +63,18 @@
 
   .preview {
     height: var(--preview-h);
+  }
+
+  /* A pick in the compare pane (UI-SPEC §13): 96 px inside a hairline, a 6 px corner. */
+  .pick {
+    box-sizing: content-box;
+    height: var(--compare-thumb-h);
+    border: 1px solid var(--ls-border);
+    border-radius: var(--r-6);
+  }
+
+  .pick .mark {
+    font-size: var(--fs-28);
   }
 
   /* With no picture a row's thumb holds one glyph — the sound mark — in the sound's colour. */

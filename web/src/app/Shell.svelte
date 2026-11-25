@@ -21,6 +21,9 @@
    * person chose is a view preference: the owner hands it in (`inspectorWidth`) and is told when a
    * resize changes it (`oninspectorwidth`) — in the app the engine keeps it, because the window's
    * origin, and so its browser storage, is new on every launch (`state/prefs.svelte.ts`).
+   * `inspectorMin` is a floor the column's content sets while it is shown — Compare's 460 px for two
+   * picks, 120 px more per pick past two (UI-SPEC §13) — not a width the person chose: the
+   * preference is drawn when it is wider, and is what returns when the floor goes.
    */
   let {
     data,
@@ -30,6 +33,7 @@
     inspector,
     inspectorOpen = false,
     inspectorWidth = INSPECTOR_WIDTH.default,
+    inspectorMin = 0,
     oninspectorwidth,
     notice,
     dock,
@@ -47,6 +51,8 @@
     inspectorOpen?: boolean;
     /** The width the person last chose for the open panel (260–520 px). */
     inspectorWidth?: number;
+    /** The least the open column is drawn at while its content needs it (Compare). */
+    inspectorMin?: number;
     /** A resize settled on a new width. */
     oninspectorwidth?: (width: number) => void;
     /** A standing line across the top of the main pane (the engine's config notices). */
@@ -79,7 +85,7 @@
     void resized;
     return room();
   });
-  const width = $derived(clampInspectorWidth(wanted, ...limits));
+  const width = $derived(Math.max(inspectorMin, clampInspectorWidth(wanted, ...limits)));
 
   function resize(next: number) {
     resizedTo = clampInspectorWidth(next, ...room());
@@ -134,8 +140,8 @@
         <ResizeHandle
           label="Inspector width"
           value={width}
-          min={INSPECTOR_WIDTH.min}
-          max={maxInspectorWidth(...limits)}
+          min={Math.max(INSPECTOR_WIDTH.min, inspectorMin)}
+          max={Math.max(inspectorMin, maxInspectorWidth(...limits))}
           step={INSPECTOR_WIDTH.step}
           onresize={resize}
           onreset={() => resize(INSPECTOR_WIDTH.default)}

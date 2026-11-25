@@ -414,6 +414,15 @@ CREATE TABLE asset_category (
   queue, the nav badge and the Stats count by default, can be listed (`dismissed=only`), and is
   un-kept by `restore_duplicate_group` or the person's Undo (`op_log` kind `dismiss_duplicate`).
   A stale dismissal (its set no longer a group) is never matched and does no harm.
+- **Keep one member** (2026-11-23, [v2 conform 1](superpowers/plans/2026-11-23-v2-conform-1.md)).
+  In a group of three or more the review decides one member at a time against the keeper (UI-SPEC
+  §5), so *Keep both* on one member is remembered as the **pair** `{keeper, member}` — the same
+  table, a two-member set. The group is listed without every member whose pair with the current
+  keeper is kept; once no member is left beside the keeper the group counts as kept (and is answered
+  whole under `dismissed=only`). A two-member group's set *is* its pair, so both forms agree there.
+  A copy joining a group whose members were kept is listed beside the keeper alone; a new keeper
+  (a member confirmed, the keeper removed) makes new pairs, so its members are listed again.
+  `restore_duplicate_group` un-keeps the group's set and every pair in it as one op, one Undo.
 
 ---
 

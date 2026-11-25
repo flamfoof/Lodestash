@@ -776,7 +776,7 @@ tracking; these cards track phases).
   the unreachable-file plate and Quick Look's panel — each with contract states (51 states, 682
   anchors), their anchors deferred in the gallery gate until the app conforms, and screenshots in
   `docs/design/screenshots/2026-11-23/`. Open: the app's conformance slice (the plan's *App must
-  change* per surface — §3–§5 done by V2-C2, §1–§2 on `v2/conform-1`); not drawn: the pack browser
+  change* per surface — §1 and §2 done by V2-C1, §3–§5 by V2-C2, below); not drawn: the pack browser
   and the onboarding steps as built)*
 - [x] **V2-C2** Conform 2 — the MCP card's lower half, the command palette and drag-in built to the
   2026-11-23 drawings *(2026-11-23, branch `v2/conform-2`,
@@ -790,6 +790,14 @@ tracking; these cards track phases).
   drawn by `DropView`. Nine states measured by the gallery gate, seven also by the app gate (drag-in
   has no desktop there); their DEVIATIONS rows retired. *Not done:* drag-in on real data; the
   palette's tags as `namespace:value`
+- [ ] **V2-C1** Conform 1 — the Duplicates review queue (UI-SPEC §5), Compare for 2–4 picks and
+  SIMILAR IN YOUR HOARD (§13) built to the 2026-11-23 drawings *(2026-11-23, branch `v2/conform-1`,
+  [plan](superpowers/plans/2026-11-23-v2-conform-1.md); awaiting merge)*: Keep both on one member
+  of a larger group kept by the engine (`dismiss_duplicate_group` `member_id`, a pair), a score per
+  neighbour (`similar_assets` `scores`), `fixture-catalog --duplicates`; contract states
+  `duplicates`, `duplicates+three`, `duplicates+done`, `library+compare`, `library+compare+4` and
+  the redrawn `library+inspector` measured by both gates, none deferred. *Not done:* a near
+  group's percentage; Compare off the Library
 - [x] **V2-BC** Agent byte consent per destination and modality *(2026-11-23, branch
   `v2/byte-consent`, [plan](superpowers/plans/2026-11-23-v2-byte-consent.md); awaiting merge)*:
   [ADR-0032](decisions/ADR-0032-agent-destination-consent.md) accepted as built —

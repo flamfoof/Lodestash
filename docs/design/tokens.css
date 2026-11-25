@@ -378,7 +378,13 @@
   --collection-name-w: 206px; /* the new-collection field: 180 px of text inside its padding and edge */
   --stat-tile-min: 170px; /* a Stats tile's minimum width in its row */
   --stats-size-w: 62px; /* the size column of a pack's line on the Stats screen */
-  --member-w: 200px; /* one side of a duplicate comparison, inside its hairline */
+  --queue-w: 280px; /* the duplicate review's group list, inside its hairline (UI-SPEC §5) */
+  --queue-progress-w: 180px; /* its `n / N groups reviewed` bar in the head */
+  --legend-w: 96px; /* the review's legend column: the keeper's note, the stat table's keys */
+  --compare-key-w: 80px; /* the compare pane's key column (UI-SPEC §13) */
+  --compare-w: 460px; /* the compare pane for two picks, inside its hairline */
+  --compare-step-w: 120px; /* … and wider by this per pick past two */
+  --compare-thumb-h: 96px; /* a pick's preview in the compare pane */
   --pack-tree-max-h: 240px; /* Pack stats: the folder tree scrolls past this (app-drawn; not in the prototype) */
   --line-count-w: 24px; /* a group line's count column: three mono figures (Packages) */
   --source-mark: 42px; /* an archive card's recessed mark: 40 px inside its hairline (Unity Assets) */

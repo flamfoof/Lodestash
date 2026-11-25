@@ -67,7 +67,7 @@
   <Text data-anchor="library.toolbar.count">{label}</Text>
   <span class="grow"></span>
   <span class="hint">
-    <Text variant="hint" data-anchor="library.hint">
+    <Text variant="hint" wrap data-anchor="library.hint">
       Space quick-looks · <Icon name="action-fullsize" size="11" box="10" /> full size · <Icon name="action-stage" size="11" box="10" /> stage
     </Text>
   </span>
@@ -154,12 +154,18 @@
     flex: 1;
   }
 
-  .hint,
   .fold,
   .anchor,
   .more {
     display: flex;
     flex-shrink: 0;
+  }
+
+  /* The hint gives up its width as the count does — both wrap — when the pane is narrowed by a
+     wide inspector column (Compare, UI-SPEC §13), as the prototype draws it. */
+  .hint {
+    display: flex;
+    min-width: 0;
   }
 
   .more {

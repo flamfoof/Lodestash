@@ -73,11 +73,12 @@ pub enum Op {
         ids: Option<Vec<i64>>,
         stage: Option<lodestash_core::catalog::StageKey>,
     },
-    /// Keep (or un-keep) one duplicate group — *Keep both* (M36). `asset_ids` is the group's
-    /// member set, which is what the dismissal remembers.
+    /// Keep (or un-keep) duplicate member sets — *Keep both* (M36): a group's members, or a
+    /// member's pair with its keeper. Each set is what a dismissal remembers; all of them are one
+    /// op, undone together.
     SetDuplicateDismissed {
         kind: String,
-        asset_ids: Vec<i64>,
+        sets: Vec<Vec<i64>>,
         on: bool,
     },
     /// Mute or unmute one dependency edge — UI-SPEC §13.6's **⊘ Ignore link** / **↺ restore**.
@@ -1840,12 +1841,8 @@ fn run(
             })
             .map_err(|e| e.to_string()),
 
-        Op::SetDuplicateDismissed {
-            kind,
-            asset_ids,
-            on,
-        } => catalog
-            .set_duplicate_dismissed(&kind, &asset_ids, on)
+        Op::SetDuplicateDismissed { kind, sets, on } => catalog
+            .set_duplicate_dismissals(&kind, &sets, on)
             .map(|(changed, op_id)| WriteResult {
                 changed,
                 op_id,

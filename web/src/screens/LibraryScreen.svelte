@@ -114,7 +114,12 @@
     ontogglefolder,
     onmorefolders,
     onup,
+    compareOffer = null,
+    oncompare,
   }: {
+    /** The bulk bar's ⇔ Compare N: how many, while it is offered (UI-SPEC §13). */
+    compareOffer?: number | null;
+    oncompare?: () => void;
     /**
      * The Folders view's tree and place (`app/folders.svelte.ts`): drawn while the layout is
      * `folders`. `tiles` are the folders of the one the view is in (`tilesMore`: there are more).
@@ -407,7 +412,7 @@
   />
   <ActiveFilterBar filters={active} shown={count} shownAtLeast={countAtLeast} {total} onremove={removeFilter} onclear={() => onclearfilters?.()} />
   {/if}
-  <BulkBar targets={picked} {project} onintent={dispatch} onclear={() => selection.picks.clear()} />
+  <BulkBar targets={picked} {project} onintent={dispatch} onclear={() => selection.picks.clear()} compare={compareOffer} {oncompare} />
   {#if inFolders && folders}
     {@const here = folders.here}
     <!-- What the folder holds is shown unless its folders say it all: no asset of its own, and nothing still on its way. -->

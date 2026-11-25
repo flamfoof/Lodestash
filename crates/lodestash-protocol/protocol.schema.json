@@ -4996,6 +4996,15 @@
           "embedded": {
             "description": "Whether the asset has an embedding to compare with. `false`: it has none yet (no model\nencoded it), so `assets` is empty for that reason — not because nothing is close.",
             "type": "boolean"
+          },
+          "scores": {
+            "default": [],
+            "description": "How close each of `assets` is, in its order: the cosine similarity of the two embeddings\n(1 is the same vector) — what the inspector's SIMILAR IN YOUR HOARD draws as a match %.\n(Optional in the schema; always sent.)",
+            "items": {
+              "format": "float",
+              "type": "number"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -9759,6 +9768,14 @@
           "kind": {
             "description": "exact | near.",
             "type": "string"
+          },
+          "member_id": {
+            "description": "One member of the group, not its keeper: keep (or un-keep) **just it** beside the keeper —\n*Keep both* on the member shown of a group of three or more (UI-SPEC §5). Remembered as\nthe pair; the group is listed without it, and once no member is left beside the keeper\nthe group is kept. Without it the whole group is kept (or, restoring, un-kept with every\nmember kept apart in it).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -9831,6 +9848,14 @@
           "kind": {
             "description": "exact | near.",
             "type": "string"
+          },
+          "member_id": {
+            "description": "One member of the group, not its keeper: keep (or un-keep) **just it** beside the keeper —\n*Keep both* on the member shown of a group of three or more (UI-SPEC §5). Remembered as\nthe pair; the group is listed without it, and once no member is left beside the keeper\nthe group is kept. Without it the whole group is kept (or, restoring, un-kept with every\nmember kept apart in it).",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [

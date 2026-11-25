@@ -10,7 +10,8 @@
    * As a quiet action of its own ("Clear all", "✕ Clear", "← prev") it states its rest colour
    * (`tone`) and size (`size`, a `--fs-*` suffix), and `hover` is what it turns: `danger` for an
    * action that throws something away, `text` for one that does not, `arcane` for one that looks
-   * further afield ("⌕ Browse elsewhere…"). Disabled, it simply does not
+   * further afield ("⌕ Browse elsewhere…"). `tone="arcane"` with `hover="bright"` is a link that
+   * looks further afield as its whole job (SIMILAR IN YOUR HOARD's "⌕ Find similar →"). Disabled, it simply does not
    * react: the caller gives it the `dim` tone, which is how the prototype draws "nothing to clear".
    */
   let {
@@ -20,8 +21,8 @@
     children,
     ...rest
   }: HTMLButtonAttributes & {
-    tone?: "inherit" | "muted" | "dim";
-    hover?: "gold" | "danger" | "text" | "arcane";
+    tone?: "inherit" | "muted" | "dim" | "arcane";
+    hover?: "gold" | "danger" | "text" | "arcane" | "bright";
     size?: "10" | "11" | "12";
     children: Snippet;
   } = $props();
@@ -42,6 +43,14 @@
 
   .dim {
     color: var(--ls-text-dim);
+  }
+
+  .arcane {
+    color: var(--ls-arcane);
+  }
+
+  .to-bright:hover:not(:disabled) {
+    color: var(--ls-arcane-bright);
   }
 
   .to-gold:hover:not(:disabled) {

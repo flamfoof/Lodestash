@@ -35,27 +35,49 @@ impl Catalog {
         asset_ids: &[i64],
         on: bool,
     ) -> Result<(usize, Option<i64>)> {
+        self.set_duplicate_dismissals(kind, &[asset_ids.to_vec()], on)
+    }
+
+    /// [`Self::set_duplicate_dismissed`] for several member sets at once — a group and the pairs
+    /// its members were kept apart in (`restore_duplicate_group` un-keeps them together). One op
+    /// for all of them, so one Undo reverses the lot; only the sets that changed are recorded.
+    /// Answers how many dismissals changed and the op — none when nothing changed.
+    pub fn set_duplicate_dismissals(
+        &self,
+        kind: &str,
+        sets: &[Vec<i64>],
+        on: bool,
+    ) -> Result<(usize, Option<i64>)> {
         known_kind(kind)?;
-        if asset_ids.len() < 2 {
+        let keys: Vec<String> = sets.iter().map(|s| duplicate_member_key(s)).collect();
+        if keys.is_empty() || keys.iter().any(|k| !k.contains(',')) {
             return Err(CoreError::Catalog(
                 "duplicate dismissal: a group has at least two members".into(),
             ));
         }
-        let key = duplicate_member_key(asset_ids);
         let tx = self
             .conn
             .unchecked_transaction()
             .map_err(|e| CoreError::Catalog(format!("duplicate dismissal begin: {e}")))?;
-        let changed = self.apply_duplicate_dismissal(kind, &key, on)?;
-        let op = if changed > 0 {
-            let payload = serde_json::json!({ "kind": kind, "member_key": key, "dismissed": on });
-            Some(self.record_op("dismiss_duplicate", &payload.to_string(), None)?)
-        } else {
-            None
+        let mut changed: Vec<String> = Vec::new();
+        for key in keys {
+            if !changed.contains(&key) && self.apply_duplicate_dismissal(kind, &key, on)? > 0 {
+                changed.push(key);
+            }
+        }
+        // One set keeps the payload every earlier op has, so both read back the same way.
+        let payload = match changed.as_slice() {
+            [] => None,
+            [one] => Some(serde_json::json!({ "kind": kind, "member_key": one, "dismissed": on })),
+            many => Some(serde_json::json!({ "kind": kind, "member_keys": many, "dismissed": on })),
+        };
+        let op = match payload {
+            Some(p) => Some(self.record_op("dismiss_duplicate", &p.to_string(), None)?),
+            None => None,
         };
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("duplicate dismissal commit: {e}")))?;
-        Ok((changed, op))
+        Ok((changed.len(), op))
     }
 
     fn apply_duplicate_dismissal(&self, kind: &str, member_key: &str, on: bool) -> Result<usize> {
@@ -87,29 +109,43 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("duplicate dismissals: {e}")))
     }
 
-    /// The op's `(kind, member_key, dismissed)`.
-    fn dismissal_payload(payload: &str) -> Result<(String, String, bool)> {
+    /// The op's `(kind, member keys, dismissed)` — one `member_key`, or several `member_keys`.
+    fn dismissal_payload(payload: &str) -> Result<(String, Vec<String>, bool)> {
         let v: serde_json::Value = serde_json::from_str(payload)?;
-        let field = |k: &str| {
-            v[k].as_str()
-                .map(str::to_string)
-                .ok_or_else(|| CoreError::Catalog(format!("dismiss_duplicate payload: no {k}")))
+        let kind = v["kind"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| CoreError::Catalog("dismiss_duplicate payload: no kind".into()))?;
+        let keys: Vec<String> = match (v["member_key"].as_str(), v["member_keys"].as_array()) {
+            (Some(one), _) => vec![one.to_string()],
+            (None, Some(many)) => many
+                .iter()
+                .filter_map(|k| k.as_str().map(str::to_string))
+                .collect(),
+            (None, None) => Vec::new(),
         };
+        if keys.is_empty() {
+            return Err(CoreError::Catalog(
+                "dismiss_duplicate payload: no member_key".into(),
+            ));
+        }
         let on = v["dismissed"]
             .as_bool()
             .ok_or_else(|| CoreError::Catalog("dismiss_duplicate payload: no dismissed".into()))?;
-        Ok((field("kind")?, field("member_key")?, on))
+        Ok((kind, keys, on))
     }
 
     /// Undo a `dismiss_duplicate` op: the opposite of what it did, and the op marked undone —
     /// both or neither.
     pub(super) fn revert_duplicate_dismissal(&self, op_id: i64, payload: &str) -> Result<()> {
-        let (kind, key, on) = Self::dismissal_payload(payload)?;
+        let (kind, keys, on) = Self::dismissal_payload(payload)?;
         let tx = self
             .conn
             .unchecked_transaction()
             .map_err(|e| CoreError::Catalog(format!("revert dismissal begin: {e}")))?;
-        self.apply_duplicate_dismissal(&kind, &key, !on)?;
+        for key in &keys {
+            self.apply_duplicate_dismissal(&kind, key, !on)?;
+        }
         self.mark_undone(op_id)?;
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("revert dismissal commit: {e}")))
@@ -117,12 +153,14 @@ impl Catalog {
 
     /// Redo a `dismiss_duplicate` op: what it did, again, and the op back on the undo stack.
     pub(super) fn redo_duplicate_dismissal(&self, op_id: i64, payload: &str) -> Result<()> {
-        let (kind, key, on) = Self::dismissal_payload(payload)?;
+        let (kind, keys, on) = Self::dismissal_payload(payload)?;
         let tx = self
             .conn
             .unchecked_transaction()
             .map_err(|e| CoreError::Catalog(format!("redo dismissal begin: {e}")))?;
-        self.apply_duplicate_dismissal(&kind, &key, on)?;
+        for key in &keys {
+            self.apply_duplicate_dismissal(&kind, key, on)?;
+        }
         self.mark_redone(op_id)?;
         tx.commit()
             .map_err(|e| CoreError::Catalog(format!("redo dismissal commit: {e}")))
@@ -191,5 +229,28 @@ mod tests {
             1,
             "undoing the restore keeps it again"
         );
+    }
+
+    #[test]
+    fn several_sets_are_one_op_and_one_undo() {
+        let (_d, mut cat) = catalog();
+        cat.set_duplicate_dismissed("exact", &[1, 2], true).unwrap();
+        cat.set_duplicate_dismissed("exact", &[1, 3], true).unwrap();
+        // Un-keep the group [1, 2, 3] and its pairs: two of the three sets were kept.
+        let (n, op) = cat
+            .set_duplicate_dismissals("exact", &[vec![1, 2, 3], vec![1, 2], vec![1, 3]], false)
+            .unwrap();
+        assert_eq!(n, 2);
+        assert!(cat.duplicate_dismissals().unwrap().is_empty());
+        cat.revert_op(op.unwrap()).unwrap();
+        assert_eq!(
+            cat.duplicate_dismissals().unwrap().len(),
+            2,
+            "one Undo keeps both pairs again"
+        );
+        assert!(cat
+            .set_duplicate_dismissals("exact", &[vec![1, 2], vec![4]], true)
+            .is_err());
+        assert!(cat.set_duplicate_dismissals("exact", &[], true).is_err());
     }
 }

@@ -39,6 +39,10 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#library-filters": { filters: { traits: ["rock"], tris: ["le1k"], sizes: ["M"] }, open: "filters" },
   // `library+picks`: the first three cards picked — the bulk bar
   "#library-picks": { picks: [1, 2, 3] },
+  // `library+compare`: two picked — Rock_Mossy_03 and Rock_Mossy_L — open Compare (UI-SPEC §13)
+  "#library-compare": { picks: [2, 19] },
+  // `library+compare+4`: four picked, and the bulk bar's ⇔ Compare 4 pressed
+  "#library-compare-4": { picks: [1, 2, 19, 8], compare: true },
   // `library+list`: the view toggle's second stop
   "#library-list": { layout: "list" },
   // `quicklook`, `quicklook+sound`, `quicklook+image`: Quick Look per media type
@@ -69,8 +73,11 @@ function page() {
   if (library) return mount(LibrarySpecimen, { target: target!, props: library });
   // contract state `collections`: the prototype's two
   if (location.hash === "#collections") return mount(CollectionsSpecimen, { target: target! });
-  // contract state `duplicates`: the prototype's one group
+  // contract states `duplicates`, `duplicates+three`, `duplicates+done`: the prototype's four groups,
+  // as opened; the first kept and ↓ to the three-member one; every one decided
   if (location.hash === "#duplicates") return mount(DuplicatesSpecimen, { target: target! });
+  if (location.hash === "#duplicates-three") return mount(DuplicatesSpecimen, { target: target!, props: { state: "three" } });
+  if (location.hash === "#duplicates-done") return mount(DuplicatesSpecimen, { target: target!, props: { state: "done" } });
   // contract state `stats`: the Overview
   if (location.hash === "#stats") return mount(StatsSpecimen, { target: target! });
   // contract state `packages`: the prototype's eight packs by publisher; and none at all

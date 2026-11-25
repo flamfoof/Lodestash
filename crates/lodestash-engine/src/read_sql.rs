@@ -730,17 +730,21 @@ pub fn counts(cat: &CatalogReader) -> Result<Counts, CoreError> {
 }
 
 /// The exact-duplicate groups the person has not kept — what the nav badge and Stats count. A
-/// group is remembered by its member set.
+/// group is remembered by its member set, a member kept apart by its pair with the keeper
+/// ([`review_view`]), so the count is the review's own.
 fn open_exact_groups(cat: &CatalogReader) -> Result<usize, CoreError> {
     let dismissed = dismissed(cat)?;
-    let mut groups: HashMap<String, Vec<i64>> = HashMap::new();
-    for (hash, id) in cat.library_duplicate_members()? {
-        groups.entry(hash).or_default().push(id);
+    if dismissed.is_empty() {
+        // Nothing kept: no keeper is needed to count, and the members' rows are not read.
+        let mut groups: HashMap<String, usize> = HashMap::new();
+        for (hash, _) in cat.library_duplicate_members()? {
+            *groups.entry(hash).or_default() += 1;
+        }
+        return Ok(groups.values().filter(|&&n| n > 1).count());
     }
-    Ok(groups
-        .values()
-        .filter(|ids| ids.len() > 1)
-        .filter(|ids| !dismissed.contains(&("exact".to_string(), member_key(ids))))
+    Ok(exact_groups(cat)?
+        .into_iter()
+        .filter(|g| !review_view(&dismissed, "exact", g.clone()).1)
         .count())
 }
 
@@ -861,10 +865,31 @@ fn member_key(ids: &[i64]) -> String {
     lodestash_core::catalog::duplicate_member_key(ids)
 }
 
-/// Did the person keep this group? Remembered by its member set: a copy joining or leaving
-/// makes it another group.
-pub fn is_dismissed(dismissed: &HashSet<(String, String)>, kind: &str, g: &DupGroup) -> bool {
-    dismissed.contains(&(kind.to_string(), member_key(&g.ids)))
+/// The group as the review lists it, and whether the person has kept it.
+///
+/// A group is kept when its member set was kept (*Keep both* on the group, M36). A member is kept
+/// apart from its keeper when the pair `{keeper, member}` was (*Keep both* on the member shown of
+/// a larger group, UI-SPEC §5): the group is listed without it, and once no member is left beside
+/// the keeper the group counts as kept. A kept group is answered whole.
+pub fn review_view(
+    dismissed: &HashSet<(String, String)>,
+    kind: &str,
+    g: DupGroup,
+) -> (DupGroup, bool) {
+    let kept = |ids: &[i64]| dismissed.contains(&(kind.to_string(), member_key(ids)));
+    if kept(&g.ids) {
+        return (g, true);
+    }
+    let left: Vec<i64> = g
+        .ids
+        .iter()
+        .copied()
+        .filter(|&m| m == g.keeper || !kept(&[g.keeper, m]))
+        .collect();
+    if left.len() < 2 || kept(&left) {
+        return (g, true);
+    }
+    (DupGroup { ids: left, ..g }, false)
 }
 
 /// The members of `ids` as groups are built from them.

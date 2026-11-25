@@ -159,6 +159,9 @@ export function libraryResources(client: Client) {
     /** One page of one level of the Folders view's tree (`features/library/folders.ts` `levelArgs`). */
     folders: (args: LibraryFoldersArgs) => opResource(client, "library_folders", args, ["catalog", "config"]),
     detail: (id: number): ResourceSpec<AssetDetail> => through(opResource(client, "asset_detail", { id }, ["catalog"]), asDetail),
+    /** The inspector's SIMILAR IN YOUR HOARD: the three nearest, each with its score (cosine). */
+    nearest: (id: number): ResourceSpec<{ of: number; assets: AssetSummary[]; scores: number[]; embedded: boolean }> =>
+      through(opResource(client, "similar_assets", { id, limit: 3 }, ["catalog"]), (s) => ({ of: id, assets: s.assets.map(asSummary), scores: s.scores ?? [], embedded: s.embedded })),
     /** Find similar: the asset's embedding neighbours, nearest first, and whether it has an embedding. */
     similar: (id: number): ResourceSpec<{ assets: AssetSummary[]; embedded: boolean }> =>
       through(opResource(client, "similar_assets", { id, limit: 50 }, ["catalog"]), (s) => ({ assets: s.assets.map(asSummary), embedded: s.embedded })),

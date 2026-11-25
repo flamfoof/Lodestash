@@ -8,6 +8,8 @@
    * that states the fact, one line that teaches the concept, and at most one action — only when
    * there is something to do here. Drawn as the prototype's library no-results block.
    *
+   * `variant="pane"` is the plain one drawn as a pane's whole answer (the duplicate review's "No
+   * duplicates left to review."): the mark stands in a 30 px text line, and the line is not cut short.
    * `variant="hero"` is the same anatomy as a screen's whole content (Favorites' "Nothing starred
    * yet", Identify's "Backlog clear"): the mark in a tilted frame, the title in the display face,
    * more room around it. `tone` colours the frame and its mark (`success` for a job done).
@@ -29,7 +31,7 @@
     title: string;
     line?: string;
     action?: Snippet;
-    variant?: "plain" | "hero";
+    variant?: "plain" | "hero" | "pane";
     tone?: "neutral" | "success";
     titleAttrs?: Record<`data-${string}`, string | undefined>;
     lineAttrs?: Record<`data-${string}`, string | undefined>;
@@ -41,7 +43,7 @@
   {#if variant === "hero"}
     <div class="frame" {...markAttrs}><span class="upright"><Icon name={icon} size="18" /></span></div>
   {:else}
-    <Icon name={icon} size="32" />
+    <span class="glyph"><Icon name={icon} size="32" /></span>
   {/if}
   <div class="title" {...titleAttrs}>{title}</div>
   {#if line}<div class="line" {...lineAttrs}>{line}</div>{/if}
@@ -70,6 +72,20 @@
 
   .action {
     margin-top: var(--space-6);
+  }
+
+  .glyph {
+    display: flex;
+  }
+
+  /* As tall as the prototype's 30 px ⧉ glyph's line. */
+  .pane .glyph {
+    align-items: center;
+    height: calc(var(--fs-30) * var(--lh-body));
+  }
+
+  .pane .line {
+    max-width: none;
   }
 
   .hero {

@@ -69,10 +69,7 @@ impl Engine {
                 let dismissed = crate::read_sql::dismissed(cat).map_err(core_err)?;
                 let found: Vec<(DupGroup, bool)> = groups_in(cat, near)?
                     .into_iter()
-                    .map(|g| {
-                        let kept = crate::read_sql::is_dismissed(&dismissed, kind, &g);
-                        (g, kept)
-                    })
+                    .map(|g| crate::read_sql::review_view(&dismissed, kind, g))
                     .filter(|(_, kept)| !(hidden && *kept) && (!kept_only || *kept))
                     .collect();
                 let ids: Vec<i64> = found.iter().flat_map(|(g, _)| g.ids.clone()).collect();
@@ -128,36 +125,76 @@ impl Engine {
         on: bool,
     ) -> Result<WriteAnswer, ApiError> {
         let near = near_kind(Some(args.kind.as_str()))?;
-        // The hashes and the members are two queries; one read transaction keeps a write from
-        // landing between them.
-        let group = self
+        let kind = if near { "near" } else { "exact" };
+        // The hashes, the members and the dismissals are three queries; one read transaction
+        // keeps a write from landing between them.
+        let (group, (listed, kept)) = self
             .with_library_reader(|cat| {
-                cat.consistent(|cat| groups_in(cat, near))
-                    .map_err(core_err)?
-            })?
-            .into_iter()
-            .find(|g| g.hash == args.key)
-            .ok_or_else(|| {
-                ApiError::new(
-                    codes::CONFLICT,
-                    "That duplicate group is not there any more — it changed since it was shown.",
-                )
+                cat.consistent(|cat| {
+                    let dismissed = crate::read_sql::dismissed(cat).map_err(core_err)?;
+                    let group = groups_in(cat, near)?
+                        .into_iter()
+                        .find(|g| g.hash == args.key)
+                        .ok_or_else(|| {
+                            ApiError::new(
+                                codes::CONFLICT,
+                                "That duplicate group is not there any more — it changed since it was shown.",
+                            )
+                        })?;
+                    let view = crate::read_sql::review_view(&dismissed, kind, group.clone());
+                    Ok::<_, ApiError>((group, (view.0, view.1)))
+                })
+                .map_err(core_err)?
             })?;
-        let members: Vec<i64> = group.ids;
+        // What the person was shown is the group as the review lists it: a member kept apart is
+        // not in it (a kept group is listed whole).
+        let shown_now: &[i64] = if kept { &group.ids } else { &listed.ids };
         if let Some(shown) = &args.asset_ids {
             use lodestash_core::catalog::duplicate_member_key as key;
-            if key(shown) != key(&members) {
+            if key(shown) != key(shown_now) {
                 return Err(ApiError::new(
                     codes::CONFLICT,
                     "That duplicate group changed since it was shown: its members are not the ones named.",
                 )
-                .with_detail(serde_json::json!({ "asset_ids": members })));
+                .with_detail(serde_json::json!({ "asset_ids": shown_now })));
             }
         }
+        let keeper = group.keeper;
+        let sets: Vec<Vec<i64>> = match args.member_id {
+            // One member beside the keeper: the pair is what is kept, or un-kept.
+            Some(m) => {
+                if m == keeper {
+                    return Err(invalid(
+                        "member_id is the group's keeper — keep a member that is not",
+                    ));
+                }
+                if !group.ids.contains(&m) || (on && !shown_now.contains(&m)) {
+                    return Err(ApiError::new(
+                        codes::CONFLICT,
+                        "That duplicate group changed since it was shown: the member is not in it.",
+                    )
+                    .with_detail(serde_json::json!({ "asset_ids": shown_now })));
+                }
+                vec![vec![keeper, m]]
+            }
+            // The group as listed now — or, un-keeping, every set it may be kept by: its members,
+            // the members it was listed with, and each member's pair with the keeper.
+            None if on => vec![shown_now.to_vec()],
+            None => std::iter::once(group.ids.clone())
+                .chain(std::iter::once(listed.ids.clone()))
+                .chain(
+                    group
+                        .ids
+                        .iter()
+                        .filter(|&&m| m != keeper)
+                        .map(|&m| vec![keeper, m]),
+                )
+                .collect(),
+        };
         self.person(
             Op::SetDuplicateDismissed {
-                kind: if near { "near" } else { "exact" }.into(),
-                asset_ids: members,
+                kind: kind.into(),
+                sets,
                 on,
             },
             (
