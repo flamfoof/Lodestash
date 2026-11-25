@@ -462,7 +462,56 @@ export const STATES = {
   jobs: { screen: "Jobs", steps: async (page) => { await extractTwo(page); await page.waitForTimeout(900); } }, // the bars' .4 s ease has ended
   "jobs+done": { screen: "Jobs", steps: async (page) => { await extractTwo(page); await page.waitForTimeout(5800); } },
   "jobs+stopped": { screen: "Jobs", steps: async (page) => { await extractTwo(page); await clickText(page, "Stop"); } },
+
+  // ---- drawn 2026-11-25, fourth commit on (plan designs 2 §14 on) ----
+
+  // Traits' second tab, Mapping (UI-SPEC §9.2): the library switcher, RAW TAGS, the CATEGORY TREE;
+  // with a category chosen, its RULES and the add-rule form.
+  "traits+mapping": { screen: "Mapping", steps: async (page) => { await nav("Traits")(page); await clickText(page, "⇢ Mapping"); } },
+  "traits+mapping+rules": { screen: "Mapping rules", steps: async (page) => { await nav("Traits")(page); await clickText(page, "⇢ Mapping"); await clickText(page, "Rock"); } },
+  // Identify as built. A pass paused after its first asset (the one in hand finishes): the row
+  // with ▶ Resume and Stop. A pass run to its end, where one asset's Visual search stage failed
+  // (ADR-0028): the line under the head with Retry failed; that asset's inspector; the ⚑ chip.
+  "identify+paused": {
+    screen: "Identify run",
+    steps: async (page) => {
+      await nav("Identify")(page);
+      await clickText(page, "✦ Identify all (5)");
+      await page.waitForTimeout(300); // the first asset is in hand (750 ms), the second not yet (1500 ms)
+      await clickText(page, "⏸ Pause");
+      await page.waitForTimeout(700);
+    },
+  },
+  "identify+failed": { screen: "Identify failed", steps: appraiseAll },
+  "library+inspector+failed": {
+    screen: "Appraisal problems",
+    steps: async (page) => {
+      await appraiseAll(page);
+      await clickText(page, "Library");
+      await clickText(page, "untitled_scan_08");
+    },
+  },
+  "library+filters+failed": {
+    screen: "Library",
+    steps: async (page) => {
+      await appraiseAll(page);
+      await clickText(page, "Library");
+      await clickText(page, "⚑ Filters");
+      await clickText(page, "! stage failed");
+    },
+  },
 };
+
+/**
+ * Identify → Identify all, to its end (five assets at 750 ms each), then past the prototype's own
+ * watched-folder drop — two new files 9 s after the Library first opens — and both toasts, so what
+ * is measured is still: the pass's failure line, and a backlog of the two that arrived after it.
+ */
+async function appraiseAll(page) {
+  await nav("Identify")(page);
+  await clickText(page, "✦ Identify all (5)");
+  await page.waitForTimeout(12500);
+}
 
 async function extractTwo(page) {
   await openPack(page);

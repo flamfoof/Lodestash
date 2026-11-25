@@ -206,6 +206,12 @@ const DEFERRED = {
       ["jobs", "§13 (the jobs dock)"],
       ["jobs+done", "§13"],
       ["jobs+stopped", "§13"],
+      ["traits+mapping", "§14 (Traits' Mapping tab)"],
+      ["traits+mapping+rules", "§14"],
+      ["identify+paused", "§15 (Identify: the run's row)"],
+      ["identify+failed", "§15 (a failed stage)"],
+      ["library+inspector+failed", "§15"],
+      ["library+filters+failed", "§15"],
     ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
   ),
 };

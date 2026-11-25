@@ -101,6 +101,15 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Built to the drawings, awaiting merge: conform 4** — designs 2's surfaces: the pack browser,
+  onboarding, the local models and the drawn destructive confirm, the Library's and Find similar's
+  empty states, the drop with nothing to add, missing files with Locate…, the Connect wizard's
+  refusal, the quality tiles and Stats' pack line; and, of designs 2's third slice, the confirms on
+  Collections' and Traits' ✕ and Trash's packed row — branch `v2/conform-4`,
+  [its plan](superpowers/plans/2026-11-25-v2-conform-4.md) (*Gallery-only states, and why*; *What
+  remains*: the size track, pack names → Pack stats on cards and rows, `collections+refused`, the
+  Folders narrow fold and the jobs dock — the six states `DEFERRED` still holds).
+
 - **Built to the drawings, awaiting merge: conform 3** — the Folders view, Edit tags…, Add to
   collection… (with their entry points in the inspector's headings and the bulk bar), Find similar
   and the unreachable file — the last of designs 1's surfaces; eleven states measured by both
@@ -114,9 +123,10 @@ confirm its claim against the code (CLAUDE.md rule 9).
   nothing to add, Settings' missing files with Locate…, the Connect wizard's refused destination
   (all merged, `79367df`; `v2/conform-4` is building the app to them); then, awaiting merge, the
   Folders narrow fold, the confirm on Collections' and Traits' ✕, a refused collection name,
-  Trash's row with no file to delete, and the jobs dock — 84 states, 978 anchors, the 33 new
-  states deferred in the gallery gate; `onboarding` keeps its DEVIATIONS `h`, `y` exemption until
-  the app conforms — branch `v2/designs-2`,
+  Trash's row with no file to delete and the jobs dock (merged, `62166bb`), then Traits' Mapping tab
+  and Identify as built — 90 states, 1027 anchors, 39 new states,
+  of which conform 4 built 27 (the `onboarding` `h`, `y` exemption is retired); the rest are
+  deferred in the gallery gate — branch `v2/designs-2`,
   [its plan](superpowers/plans/2026-11-25-v2-designs-2.md): *App must change* per surface, §9 for
   the rows where the app should move (quality tiles, the size track, Stats' Pack stats), and
   *What remains* — the DEVIATIONS rows that still say the prototype does not draw, with what each
