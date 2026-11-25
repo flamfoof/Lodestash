@@ -85,6 +85,7 @@ export { default as SectionCard } from "./SectionCard.svelte";
 export { default as SectionHeading } from "./SectionHeading.svelte";
 export { default as SegmentedControl, type Segment } from "./SegmentedControl.svelte";
 export { default as Select } from "./Select.svelte";
+export { default as SelectButton } from "./SelectButton.svelte";
 export { default as SidePanel } from "./SidePanel.svelte";
 export { default as SimilarRow } from "./SimilarRow.svelte";
 export { default as SizeTier, type Tier } from "./SizeTier.svelte";

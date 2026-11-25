@@ -122,9 +122,20 @@ export interface CategoryNode {
 
 /** The category tree in path order, each with its depth and how many rules assign to it. */
 export function categoryTree(categories: readonly CategoryRow[], rules: readonly RuleRow[]): CategoryNode[] {
-  return [...categories]
-    .sort((a, b) => a.path.localeCompare(b.path))
-    .map((category) => ({ category, depth: category.path.split("/").length - 1, rules: rules.filter((r) => r.category_id === category.id).length }));
+  // Depth first, each category under its parent, siblings in the order they were made (their ids)
+  // — as the prototype draws the tree (designs 2 §14). A category whose parent is not listed is a root.
+  const parentOf = (c: CategoryRow) => (c.path.includes("/") ? c.path.slice(0, c.path.lastIndexOf("/")) : null);
+  const paths = new Set(categories.map((c) => c.path));
+  const byId = [...categories].sort((a, b) => a.id - b.id);
+  const out: CategoryNode[] = [];
+  const walk = (parent: string | null) => {
+    for (const category of byId.filter((c) => (paths.has(parentOf(c) ?? "") ? parentOf(c) : null) === parent)) {
+      out.push({ category, depth: category.path.split("/").length - 1, rules: rules.filter((r) => r.category_id === category.id).length });
+      walk(category.path);
+    }
+  };
+  walk(null);
+  return out;
 }
 
 /** The match types `add_rule` takes, in the order the form offers them. */

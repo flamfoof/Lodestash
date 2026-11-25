@@ -141,6 +141,9 @@ const PAGES = [
   screen("jobs-done", "#jobs-done", "jobs+done"),
   screen("jobs-stopped", "#jobs-stopped", "jobs+stopped"),
   screen("traits", "#traits", "traits"),
+  // Its Mapping tab (drawn 2026-11-25; plan 2026-11-25-v2-conform-5 §4).
+  screen("traits-mapping", "#traits-mapping", "traits+mapping"),
+  screen("traits-mapping-rules", "#traits-mapping-rules", "traits+mapping+rules"),
   screen("settings", "#settings", "settings"),
   // Settings → MCP switched on (plan 2026-11-22-v2-p8-mcp-settings).
   screen("settings-mcp", "#settings-mcp", "settings+mcp"),
@@ -209,8 +212,6 @@ const DEFERRED = {
   // were drawn; each waits for the conformance slice that gives it a specimen.
   ...Object.fromEntries(
     [
-      ["traits+mapping", "§14 (Traits' Mapping tab)"],
-      ["traits+mapping+rules", "§14"],
       ["identify+paused", "§15 (Identify: the run's row)"],
       ["identify+failed", "§15 (a failed stage)"],
       ["library+inspector+failed", "§15"],

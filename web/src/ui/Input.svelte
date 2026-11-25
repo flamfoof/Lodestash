@@ -38,7 +38,8 @@
     hideLabel?: boolean;
     value?: string;
     /** `path` is a path typed where the app has no file dialog (Locate…): the `md` box at its font's own line height, the gold edge with focus. */
-    size?: "sm" | "md" | "bar" | "dense" | "head" | "form" | "row" | "dialog" | "path";
+    /** `line` names a new thing at the end of a bar of small controls (Mapping's new library: 5/10 px, 11 px, the stronger edge, a 6 px corner, 180 px of text). */
+    size?: "sm" | "md" | "bar" | "dense" | "head" | "form" | "row" | "dialog" | "path" | "line";
     mono?: boolean;
     fill?: boolean;
     /** On a card rather than a screen's head: the field is the recess colour (Traits' NEW TRAIT). */
@@ -165,6 +166,19 @@
 
   .path:focus {
     border-color: var(--ls-gold);
+  }
+
+  .line {
+    width: var(--mapping-new-w);
+    padding: var(--space-5) var(--space-10);
+    border-color: var(--ls-border-strong);
+    border-radius: var(--r-6);
+    font-size: var(--fs-11);
+    line-height: normal;
+  }
+
+  .line[aria-invalid="true"] {
+    border-color: var(--ls-danger);
   }
 
   .recessed {

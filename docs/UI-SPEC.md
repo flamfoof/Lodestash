@@ -1143,6 +1143,14 @@ Not built: drag a tag onto a category, aliases, a rule's enable toggle and edita
 `embedding_knn`'s example picker, Preview's dry run, Import starter pack, the sidebar's category
 facet and the inspector's CATEGORY row.
 
+*As drawn (2026-11-25, designs 2 §14; built to it in plan
+[conform 5](superpowers/plans/2026-11-25-v2-conform-5.md) §4):* the tab's rows are the screen
+body's own; the switcher is a face (the name, `● active`, ▾) over a native select; the two cards
+are 1 : 1.4; RAW TAGS lists every tag, most used first, in a list that shows 14 rows and scrolls;
+the tree is depth first with each category under its parent and siblings in the order they were
+made (not by name), its label a pill gold-outlined while chosen; the chosen category's RULES and the
+add-rule form sit under the tree, inside its card; Apply is the foot's call to action.
+
 ---
 
 ## 10. (merged into §9)

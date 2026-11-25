@@ -15,10 +15,14 @@
    * tags that are not traits, most used first, as `list_traits.tags` answers them; the Mapping tab
    * is drawn over a small made-up mapping library.
    */
-  /** `ask`: hero-prop's ✕ pressed as the page loads — the destructive confirm (contract state `traits+ask`). */
-  let { tab = "traits", ask = false }: { tab?: TraitsTab; ask?: boolean } = $props();
+  /**
+   * `ask`: hero-prop's ✕ pressed as the page loads — the destructive confirm (contract state `traits+ask`).
+   * `rock`: on the Mapping tab, the category Rock chosen — its rules and the add-rule form (`traits+mapping+rules`).
+   */
+  let { tab = "traits", ask = false, rock = false }: { tab?: TraitsTab; ask?: boolean; rock?: boolean } = $props();
   onMount(() => {
     if (ask) document.querySelector<HTMLButtonElement>('button[aria-label="Remove the trait hero-prop"]')?.click();
+    if (rock) document.querySelector<HTMLButtonElement>('[data-category="Environment/Rock"] button[aria-pressed]')?.click();
   });
 
   const shell: ShellData = { ...shellData(), route: "traits" };
@@ -38,21 +42,30 @@
   const tags: TraitDef[] = [...counts]
     .map(([name, c], i) => ({ id: 100 + i, name, namespace: "free", scope: "any", usage: "", count: c.manual + c.ai, manual_count: c.manual, ai_count: c.ai }))
     .sort((a, b) => b.count - a.count);
+  // The prototype's mapping library (designs 2 §14): Fantasy RPG, active at v7, beside Sci-fi shooter.
+  const CATEGORIES = ["Environment", "Environment/Rock", "Environment/Foliage", "Props", "Props/Weapons", "Audio", "Audio/SFX"];
+  const categories = CATEGORIES.map((path, i) => ({ id: i + 1, label: path.split("/").pop()!, path }));
+  const at = (path: string) => CATEGORIES.indexOf(path) + 1;
+  const RULES: [string, string, string, number][] = [
+    ["Environment/Rock", "exact_tag", "free:rock", 100],
+    ["Environment/Rock", "glob_path", "**/Rocks/**", 200],
+    ["Environment/Foliage", "exact_tag", "free:foliage", 100],
+    ["Props/Weapons", "exact_tag", "free:weapon", 100],
+    ["Audio/SFX", "exact_tag", "free:sfx", 100],
+    ["Audio/SFX", "media_type", "audio", 300],
+  ];
   const detail = {
-    taxonomy: { id: 1, name: "Studio", is_active: true, version: 3 },
-    categories: [
-      { id: 1, label: "Environment", path: "Environment" },
-      { id: 2, label: "Foliage", path: "Environment/Foliage" },
-      { id: 3, label: "Props", path: "Props" },
-    ],
-    rules: [{ id: 1, category_id: 2, category_path: "Environment/Foliage", enabled: true, match_type: "exact_tag", pattern: "free:moss", priority: 100 }],
+    taxonomy: { id: 1, name: "Fantasy RPG", is_active: true, version: 7 },
+    categories,
+    rules: RULES.map(([path, match_type, pattern, priority], i) => ({ id: i + 1, category_id: at(path), category_path: path, enabled: true, match_type, pattern, priority })),
   };
+  const taxonomies = [detail.taxonomy, { id: 2, name: "Sci-fi shooter", is_active: false, version: 2 }];
   let said = $state<string | null>(null);
   const set = (id: number, patch: Partial<TraitDef>) => (traits = traits.map((t) => (t.id === id ? { ...t, ...patch } : t)));
 </script>
 
 {#snippet mapping()}
-  <MappingTab taxonomies={[detail.taxonomy]} {detail} raw={rawTags(traits, tags, detail.rules)} onapply={(t: { name: string }) => (said = `Apply · ${t.name}`)} />
+  <MappingTab {taxonomies} {detail} raw={rawTags(traits, tags, detail.rules)} onapply={(t: { name: string }) => (said = `Apply · ${t.name}`)} />
 {/snippet}
 
 <Shell data={shell}>

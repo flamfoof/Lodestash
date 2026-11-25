@@ -130,7 +130,9 @@ function page() {
   if (job) return mount(UnitySpecimen, { target: target!, props: { pack: "open", jobs: (job[1] ?? "running") as "running" | "done" | "stopped" } });
   // contract state `traits`: the prototype's vocabulary; and the Mapping tab (not in the prototype)
   if (location.hash === "#traits") return mount(TraitsSpecimen, { target: target! });
+  // contract states `traits+mapping`, `traits+mapping+rules`: the prototype's Fantasy RPG; and its Rock chosen
   if (location.hash === "#traits-mapping") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping" } });
+  if (location.hash === "#traits-mapping-rules") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping", rock: true } });
   // contract state `settings`: the top of its scroll
   if (location.hash === "#settings") return mount(SettingsSpecimen, { target: target! });
   // contract state `settings+mcp`: MODEL CONTEXT PROTOCOL switched on and listening

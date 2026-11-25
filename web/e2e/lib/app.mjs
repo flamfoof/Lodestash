@@ -286,8 +286,26 @@ const REAL_DATA = {
   },
 };
 
+/**
+ * The prototype's mapping library (designs 2 §14), written through the engine's own operations
+ * for the Mapping states: Fantasy RPG, active, its categories in the order the drawing made them
+ * and its six rules; beside it Sci-fi shooter, with none.
+ */
+const MAPPING_SAMPLE = {
+  libraries: ["Fantasy RPG", "Sci-fi shooter"],
+  categories: [["Environment"], ["Rock", "Environment"], ["Foliage", "Environment"], ["Props"], ["Weapons", "Props"], ["Audio"], ["SFX", "Audio"]],
+  rules: [
+    ["Environment/Rock", "exact_tag", "free:rock", 100],
+    ["Environment/Rock", "glob_path", "**/Rocks/**", 200],
+    ["Environment/Foliage", "exact_tag", "free:foliage", 100],
+    ["Props/Weapons", "exact_tag", "free:weapon", 100],
+    ["Audio/SFX", "exact_tag", "free:sfx", 100],
+    ["Audio/SFX", "media_type", "audio", 300],
+  ],
+};
+
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4", "library+folders", "library+folders+pack", "library+folders+narrow", "library+folders+narrow+open", "tags", "tags+set", "tags+refused", "collect", "collect+refused", "similar", "similar+nomodel", "library+nomatch", "library+ai+nomodel"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4", "library+folders", "library+folders+pack", "library+folders+narrow", "library+folders+narrow+open", "traits+mapping", "traits+mapping+rules", "tags", "tags+set", "tags+refused", "collect", "collect+refused", "similar", "similar+nomodel", "library+nomatch", "library+ai+nomodel"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -609,7 +627,9 @@ export async function runApp({ ROOT, WEB }) {
       if (!style) await api("POST", `/v1/traits/${t.id}/demote`, {});
       else if (t.teach || t.color !== style[0] || t.icon !== style[1]) await api("PUT", `/v1/traits/${t.id}`, { teach: false, color: style[0], icon: style[1] });
     }
-    for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate")) await api("DELETE", `/v1/taxonomies/${t.id}`);    // A source a check paused; Settings' confirm-before-Remove, which a check turns off and on.
+    // (The prototype's two, which the Mapping states write, go too: a new profile has none.)
+    for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate") || MAPPING_SAMPLE.libraries.includes(t.name)) await api("DELETE", `/v1/taxonomies/${t.id}`);
+    // A source a check paused; Settings' confirm-before-Remove, which a check turns off and on.
     for (const s of (await api("GET", "/v1/sources")).sources) if (!s.watch_enabled) await api("PUT", `/v1/sources/${s.id}/watch`, { watch: true });
     const kept = await api("GET", "/v1/settings");
     if (!kept.confirm_before_trash || kept.mcp_http_enabled || kept.mcp_disabled_tools.length || !kept.mcp_bytes_enabled) {
@@ -850,6 +870,18 @@ export async function runApp({ ROOT, WEB }) {
         await page.mouse.move(0, 0);
       },
     },
+    // ---- Traits' Mapping tab (designs 2 §14; plan 2026-11-25-v2-conform-5 §4), on the prototype's
+    // mapping library written through the engine; then its Rock chosen ----
+    { state: "traits+mapping", reach: () => openMapping() },
+    {
+      state: "traits+mapping+rules",
+      reach: async () => {
+        await openMapping();
+        await page.locator('[data-mapping] [data-category="Environment/Rock"]').getByRole("button", { name: "Rock", exact: true }).click();
+        await page.locator(q("mapping.rule")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
     {
       state: "settings",
       reach: async () => {
@@ -1087,6 +1119,24 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator("[data-folder-tree] [role='treeitem']").nth(1).waitFor({ timeout: 4000 });
     await settled();
   }
+  /** The prototype's mapping library written through the engine (`fresh` takes it away again); then Traits → ⇢ Mapping. */
+  async function openMapping() {
+    const [main, other] = MAPPING_SAMPLE.libraries;
+    await api("POST", "/v1/taxonomies", { name: main, activate: true });
+    await api("POST", "/v1/taxonomies", { name: other, activate: false });
+    const id = (await api("GET", "/v1/taxonomies")).taxonomies.find((t) => t.name === main).id;
+    const ids = new Map();
+    for (const [label, parent] of MAPPING_SAMPLE.categories) {
+      await api("POST", `/v1/taxonomies/${id}/categories`, { label, parent_id: parent ? ids.get(parent) : null });
+      for (const c of (await api("GET", `/v1/taxonomies/${id}`)).categories) ids.set(c.path, c.id);
+    }
+    for (const [path, match_type, pattern, priority] of MAPPING_SAMPLE.rules) await api("POST", `/v1/taxonomies/${id}/rules`, { category_id: ids.get(path), match_type, pattern, priority });
+    await goTo("Traits");
+    await page.locator("[data-traits-tabs]").getByRole("button", { name: /Mapping/ }).click();
+    await page.locator(q("mapping.category.child")).waitFor({ timeout: 4000 });
+    await page.mouse.move(0, 0);
+  }
+
   /** The Folders view in RPG SFX with its first two cards picked: Compare narrows the view, the tree folds. */
   async function narrowFolders() {
     await openFolders();

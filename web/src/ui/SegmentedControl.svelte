@@ -24,8 +24,9 @@
    * density (▪ ▦ ▣), the view (⊞ ☰). Each segment is a `<button aria-pressed>`.
    * `md` is the mode toggle (5/12 px, weight 500, an inset ring when on); `sm` the toolbar size
    * (3/9 px), `sm-wide` the view toggle (3/10 px), `xs` a choice inside a setting's box (3/10 px,
-   * 11 px, weight 500: the MCP card's agent vocabulary and destination). `anchors` marks the selected and unselected
-   * segments for the contract gate.
+   * 11 px, weight 500: the MCP card's agent vocabulary and destination); `tab` a screen's tabs (Traits'
+   * ❖ Traits · ⇢ Mapping: the `md` box, its on-state the fill alone). `anchors` marks the
+   * selected and unselected segments for the contract gate.
    */
   let {
     options,
@@ -43,7 +44,7 @@
     onchange?: (value: V) => void;
     /** Accessible name of the group. */
     label: string;
-    size?: "md" | "sm" | "sm-wide" | "xs";
+    size?: "md" | "tab" | "sm" | "sm-wide" | "xs";
     anchors?: { on?: string; off?: string };
     /** In the app bar, show only the icons below this rung (AppBar). */
     collapse?: "xl" | "lg" | "md";
@@ -72,8 +73,8 @@
       {disabled}
       onclick={() => pick(option.value)}
     >
-      <span class="label" style:--lead-pull={size === "md" && option.icon && option.iconBox ? `calc((var(--space-${option.iconBox}) - var(--fs-${option.iconSize ?? "16"})) / 2)` : undefined}>
-        {#if option.icon}<Icon name={option.icon} size={option.iconSize ?? (size === "md" ? "16" : "12")} box={size === "md" ? undefined : option.iconBox} bleed={size === "md"} />{/if}{#if option.label}<span class="text">{option.icon ? " " : ""}{option.label}</span>{/if}
+      <span class="label" style:--lead-pull={(size === "md" || size === "tab") && option.icon && option.iconBox ? `calc((var(--space-${option.iconBox}) - var(--fs-${option.iconSize ?? "16"})) / 2)` : undefined}>
+        {#if option.icon}<Icon name={option.icon} size={option.iconSize ?? (size === "md" || size === "tab" ? "16" : "12")} box={size === "md" || size === "tab" ? undefined : option.iconBox} bleed={size === "md" || size === "tab"} />{/if}{#if option.label}<span class="text">{option.icon ? " " : ""}{option.label}</span>{/if}
       </span>
     </button>
   {/each}
@@ -106,6 +107,11 @@
 
   .md .item {
     gap: var(--space-5);
+    padding: var(--space-5) var(--space-12);
+    font-weight: var(--fw-500);
+  }
+
+  .tab .item {
     padding: var(--space-5) var(--space-12);
     font-weight: var(--fw-500);
   }

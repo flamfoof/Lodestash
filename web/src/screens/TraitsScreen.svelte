@@ -82,8 +82,8 @@
   }
 
   const TABS = [
-    { value: "traits" as const, label: "Traits", icon: "nav-traits" as const },
-    { value: "mapping" as const, label: "Mapping", icon: "nav-mapping" as const },
+    { value: "traits" as const, label: "Traits", icon: "nav-traits" as const, iconBox: "13" as const },
+    { value: "mapping" as const, label: "Mapping", icon: "nav-mapping" as const, iconBox: "11" as const },
   ];
 </script>
 
@@ -96,10 +96,10 @@
     subtitleAttrs={{ "data-anchor": "screen.subtitle" }}
   >
     {#snippet end()}
-      <SegmentedControl label="Traits or mapping" options={TABS} value={tab} onchange={(v) => ontab?.(v)} data-traits-tabs />
+      <SegmentedControl label="Traits or mapping" size="tab" options={TABS} value={tab} onchange={(v) => ontab?.(v)} anchors={{ on: "traits.tab.on", off: "traits.tab" }} data-traits-tabs data-anchor="traits.tabs" />
     {/snippet}
   </ScreenHead>
-  <div class="body" data-anchor="traits.body">
+  <div class="body" data-anchor={tab === "mapping" ? "mapping" : "traits.body"}>
     {#if tab === "mapping"}
       {@render mapping?.()}
     {:else if failure}

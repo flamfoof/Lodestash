@@ -73,5 +73,17 @@ describe("the Traits view model", () => {
       ["Environment", 0, 0],
       ["Environment/Foliage", 1, 1],
     ]);
+    // Depth first, siblings in the order they were made — not by name (the drawing's tree).
+    const made = categoryTree(
+      [
+        { id: 6, label: "Audio", path: "Audio" },
+        { id: 3, label: "Foliage", path: "Environment/Foliage" },
+        { id: 2, label: "Rock", path: "Environment/Rock" },
+        { id: 1, label: "Environment", path: "Environment" },
+        { id: 9, label: "Lost", path: "Gone/Lost" },
+      ],
+      [],
+    );
+    expect(made.map((n) => n.category.path)).toEqual(["Environment", "Environment/Rock", "Environment/Foliage", "Audio", "Gone/Lost"]);
   });
 });
