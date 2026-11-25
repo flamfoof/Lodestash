@@ -16,7 +16,8 @@ except the attributed write, `write_tags`, which shipped 2026-09-11 (v1 plan S05
 > The destination/modality byte consent shipped on 2026-11-23
 > ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md), ENGINE-API §8.2 "Byte release"):
 > for the pilot the person adds a destination for the host in Settings → MODEL CONTEXT PROTOCOL
-> with **Pictures** consent (and turns "Agents may receive asset bytes" on); without it every
+> with **Images & 3D previews** consent (and turns **Send file bytes to agents** on — FILE BYTES
+> TO AGENTS, UI-SPEC §11.5); without it every
 > evidence answer is `denied` and names the missing consent. The *Interaction* steps below are the workflow those operations serve; "the
 > stdio server", "`lodestash-desktop --mcp`" and the diagram describe v1.
 The user requested this design and plan, including search, single/list retrieval, evidence and

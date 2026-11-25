@@ -319,8 +319,11 @@ announced back. `reload` is the same action, always offered.
 ### 0.6 Command palette and drag-in
 
 *(v2 web UI, 2026-11-23 — plan [palette and drag-in](superpowers/plans/2026-11-23-v2-palette-dropin.md).
-The prototype draws neither; `design/DEVIATIONS.md` has both rows.)*
-*(Both drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §4–§5; states `palette`, `palette+query`, `palette+refused`, `palette+none`, `drop+over`, `drop+ask`. The drawing adds an `esc` cap, a status line ending `↑ ↓ move · Enter runs · Esc closes`, a disabled command struck through, and the overlay's 🗀 mark.)*
+Drawn in the prototype the same day — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md)
+§4–§5 — and built to the drawing — plan [conform 2](superpowers/plans/2026-11-23-v2-conform-2.md)
+§2–§3; states `palette`, `palette+query`, `palette+refused`, `palette+none`, `drop+over`,
+`drop+ask`, measured by the gate. What the app adds to the drawing is a `design/DEVIATIONS.md` row
+each.)*
 
 **The command palette** (`Ctrl/Cmd-K`, §0.4) is one box over the library and the app — v1's
 (`Palette.svelte` on `main`) and what P7's "keyboard-first" card asks for:
@@ -334,12 +337,22 @@ The prototype draws neither; `design/DEVIATIONS.md` has both rows.)*
 - **Selection** — the asset actions on the pick set, or with none the lead (the keys' rule, §0.4):
   each is `actions.ts`'s label, shortcut and intent, carried out by the screen's owner exactly as
   the context menu's. With nothing typed only what can run is listed; typed for, an action that
-  cannot run is listed dim with `actions.ts`'s reason, and Enter on it says the reason instead of
-  running. A screen's omissions hold (Identify has no Stage).
+  cannot run is listed dim and **struck through** with `actions.ts`'s reason as its hint — with
+  nothing selected at all, *Nothing is selected — select a card, or pick several…* — and Enter on
+  it puts the reason in the status line, in amber, instead of running. A screen's omissions hold
+  (Identify has no Stage).
 - **Go to** — the eleven destinations (§0.2); **Library** — a type tab, grid or list, ★ only
   Favorites, Clear all filters, focus the search box, Tags/AI mode; **Settings** — a jump to one
   of §11's cards (it scrolls into view and takes focus); **App** — Add a folder to the library…
   (the folder dialog, then `add_source`), Undo, Redo.
+
+Drawn: a 540 px panel hung 90 px under the top of the window over the dimmed app; the field with
+⌕ and an `esc` cap (a spinner beside it while assets are searched); the groups as caps labels; a
+row per command — mark, label, dim hint, key cap — the active one on the overlay fill with a 3 px
+gold left edge; the list scrolls past 420 px; under it a status line saying what the list is
+(*Type to search…*, *N results for »…«*, *Searching…*, or the refusal) beside the keys,
+`↑ ↓ move · Enter runs · Esc closes`. Nothing found is said in the list: *Nothing matches »…« —
+try an asset's name, a tag or a screen.* A found asset's hint is its kind and its pack.
 
 Keys: the palette is a modal dialog, so its keymap scope blocks every global key behind it, a
 dialog already open blocks `Ctrl/Cmd-K` itself (it does not open over a modal), `Esc` or a click
@@ -355,15 +368,16 @@ palette has closed, so one that opens a dialog opens it over the app.
 none — so the desktop shell hands the window's drag-and-drop events to the engine, and the change
 feed tells the UI session (`drop`, ENGINE-API §2 "The change feed").
 
-- While files are dragged over the window: a full-window overlay with a gold dashed border,
-  "Drop folders to add them to your library · Files stay where they are — Lodestash only
-  references them." It takes no input; the drag is the shell's.
+- While files are dragged over the window: a full-window overlay with a gold dashed border round
+  a raised panel — the folder mark, "Drop folders to add them to your library · Files stay where
+  they are — Lodestash only references them." It takes no input; the drag is the shell's.
 - Dropped: **a question, never an immediate add** — the conservative reading of a spec that says
   only "add a source and ingest" (a stray drop of a drive root would index it). The dialog lists
   each path with what adding it would do (`dropped_paths`' verdicts): *becomes a new library*;
   *already the library X*; *inside the library X — already in your library*; *holds the library X
   — its assets would be listed twice, so it is not added*; *a file — drop the folder that holds
-  it*; *not found*. **Add N folders** adds only the first kind (`answer_drop`, a scan job each,
+  it*; *not found* — each path in a well of its own, `+` and a gold verdict for a new library, `⊘`
+  and a dim one for the rest. **Add N folders** (focused as the dialog opens) adds only the first kind (`answer_drop`, a scan job each,
   in the tray, a failure said when it ends); **Cancel**, `Esc` or ✕ forget the drop. With nothing
   to add the only button is **Close**. Nothing dropped is copied, moved or written to — the dialog
   says so.
@@ -1242,33 +1256,6 @@ stdio, HTTP or REST alike. The section is shown **whether or not the HTTP server
 the switches govern every agent transport, stdio included. Defaults: every tool on. Where this
 differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 
-**Shipped 2026-11-23 — Agent vocabulary**
-([ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md); drawn in the prototype
-on 2026-11-23 as AGENT VOCABULARY after ALLOWED ACTIONS — below, and DEVIATIONS.md for what the
-app must change). As built: a row above ALLOWED ACTIONS: **Agent vocabulary** and a three-way
-choice — **Open** (any term the schema allows), **Controlled** (only the person's traits for the
-asset's kind; no proposals), **Extend with approval** (those traits, plus proposals the person
-approves) — with a line saying what the chosen one admits. It is `update_settings`'
-`mcp_vocabulary_policy` (ENGINE-API §8.5) and governs every agent plane, like the switches. A new
-install starts on Extend with approval; an install that predates the setting on Open.
-
-**Shipped 2026-11-23 — AGENT DESTINATIONS**
-([ADR-0032](decisions/ADR-0032-agent-destination-consent.md); a minimal control, not yet drawn in
-the prototype — DEVIATIONS.md; a designer is drawing the section). Above ALLOWED ACTIONS, and
-shown whether or not the HTTP server is on: a note — what an agent may receive besides metadata
-and links; Lodestash cannot tell which host is asking, so every agent gets only what every
-destination allows; **Remote** is the person's label, not something Lodestash can check (a host
-on this machine may still send what it receives to a cloud model), and a remote destination
-never receives sound — then a line saying what agents receive now, the engine's own answer
-(`agent_bytes_released`; "metadata and links only" with why: ENGINE BRIDGE's **Agents may
-receive asset bytes** off, no destination, no modality every destination allows). One row per
-destination: its name (a field; empty is "Unnamed destination"), **Remote**, **Pictures**,
-**Sound** (disabled while Remote) and **Remove**; **+ Add destination** adds one with no consent.
-Each change writes the whole list (`update_settings`' `agent_destinations`; the person's session
-only). A destination carried over from the old single switch shows **Carried over — review** with
-**Reviewed** (keep it as it is) until the person answers — Reviewed, or any change to it, clears
-the flag. A new install has none and the switch off.
-
 **Shipped 2026-11-22 — the server's switch, port and token**
 ([plan](superpowers/plans/2026-11-22-v2-p8-mcp-settings.md)). **Enable MCP server**
 (`mcp_http_enabled`) runs `lodestash-mcp --http <port>` as the app's child and stops it; the port
@@ -1291,34 +1278,44 @@ afterwards. Under the fields, each host's registration command to copy (Claude C
 crate README's), which reads `LODESTASH_MCP_TOKEN` instead of carrying the token; the app registers
 nothing itself. Where this differs from the prototype: DEVIATIONS.md, `settings+mcp`.
 
-**Drawn 2026-11-23 — AGENT VOCABULARY and FILE BYTES TO AGENTS** (plan
-[designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §3; contract states
-`settings+mcp+review`, `settings+mcp+remote`, `settings+mcp+nobytes`). Two more sections close the
-switched-on card, after ALLOWED ACTIONS; neither is built yet.
-- **AGENT VOCABULARY** — *Tags an agent may write*: a three-stop control, **Open · Extend with
-  approval · Controlled** (`mcp_vocabulary_policy`: `open`, `extend_with_approval`, `controlled`;
-  ENGINE-API §8.5, ADR-0031), the chosen stop gold. Default **Extend with approval** for a new install (one that predates the
-setting loads **Open** — ADR-0033), the stop the line calls *the default*. Under it one
-  line saying what the chosen stop allows. Changing it moves the vocabulary revision, so an agent's
-  pending write is refused and re-read — the toast says so.
-- **FILE BYTES TO AGENTS** ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md), still
-  *proposed*; the drawing is its card design). Top→bottom: **Send file bytes to agents** — the
-  master deny (v2's `mcp_bytes_enabled`; *off: metadata only — names, tags and sizes, never a
-  preview or a file*); **Destination** — a name the person types (*where the agent runs — e.g.
-  Codex on this PC*) and **◉ Local · ☁ Remote**, with the line *"A label you set: Lodestash cannot
-  see where a client runs, so this is not a security boundary. Changing it clears both consents
-  below."*; then a switch per modality, **Images & 3D previews** `visual_bytes` and **Audio**
-  `audio_bytes`. Only when the person marks the destination **Remote** does *remote audio never*
-  apply: the Audio switch is locked off at 35 % with *"⊘ Never sent to a destination you marked
-  remote."* While the master is off, destination and consents are inert at 60 % with the reason as
-  their tooltip. Last, a summary: *"● <name> (local) may receive images and audio."* in arcane, or
-  *"○ Agents get metadata only — never a preview or a file."* dim.
-  **Defaults:** a **new install has everything off**. A profile that had `mcp_bytes_enabled: true`
-  before this lands **carries over** as master on, images and audio on, for an **unnamed** local
-  destination, under an amber notice — *"Carried over — this profile sent bytes to agents before
-  destinations existed, so images and audio stay on for an unnamed host. Review: say where the
-  agent runs."* — whose **Review →** puts focus on the destination's name. Naming the destination or
-  changing local/remote answers the notice (and, being a destination change, clears both consents).
+**Shipped 2026-11-23 — AGENT VOCABULARY and FILE BYTES TO AGENTS, as drawn** (drawn in plan
+[designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §3, built in plan
+[conform 2](superpowers/plans/2026-11-23-v2-conform-2.md) §1; contract states
+`settings+mcp+review`, `settings+mcp+remote`, `settings+mcp+nobytes`). Two sections close the
+card, after ALLOWED ACTIONS, and like it they are shown whether or not the HTTP server is on — they
+govern every agent plane.
+- **AGENT VOCABULARY** ([ADR-0033](decisions/ADR-0033-the-vocabulary-policy-is-decided-once.md)) —
+  *Tags an agent may write*: a three-stop control, **Open · Extend with approval · Controlled**
+  (`update_settings`' `mcp_vocabulary_policy`: `open`, `extend_with_approval`, `controlled`;
+  ENGINE-API §8.5, ADR-0031), the chosen stop gold, and under it one line saying what the chosen
+  stop allows. A new install starts on **Extend with approval** (the stop its line calls *the
+  default*); an install that predates the setting loads **Open**.
+- **FILE BYTES TO AGENTS** ([ADR-0032](decisions/ADR-0032-agent-destination-consent.md)).
+  Top→bottom: **Send file bytes to agents** — the master switch (`mcp_bytes_enabled`, moved here
+  from ENGINE BRIDGE; *off: an agent gets metadata only — names, tags and sizes, never a preview or
+  a file*); then each destination the person names (`agent_destinations`) — **Destination**: its
+  name (*where the agent runs — e.g. Codex on this PC*) and **◉ Local · ☁ Remote**, with the line
+  *"A label you set: Lodestash cannot see where a client runs, so this is not a security boundary.
+  Marked remote, it is never sent audio."* — and a switch per modality, **Images & 3D previews**
+  `visual_bytes` and **Audio** `audio_bytes`. Marked **Remote**, a destination's audio is
+  withheld and its switch locked off, with *"⊘ Never sent to a destination you marked remote."*;
+  nothing else about it changes (its images, its name). While the master is off, everything under
+  it is inert at 60 % with the reason as its tooltip. Last, the summary — the engine's own answer
+  (`agent_bytes_released`), never worked out by the card: *"● <name> (local) may receive images
+  and audio."* in arcane (*An unnamed local host…* for an unnamed one; *Every agent…* with
+  several), or *"○ Agents get metadata only — never a preview or a file."* dim.
+  The engine cannot tell which host asks, so every agent gets only what every destination allows.
+  With no destination set up, one blank destination is drawn, and changing it creates the first;
+  with several (the app's own — the drawing has one), each is drawn the same with **Remove** in
+  its head and **+ Add destination** under them. Each change writes the whole list (the person's
+  session only).
+  **Defaults:** a **new install has everything off** and no destination. A profile that had
+  `mcp_bytes_enabled: true` before destinations existed **carries over** as the master on, images
+  and audio on, for an **unnamed** local destination, under an amber notice — *"Carried over —
+  this profile sent bytes to agents before destinations existed, so images and audio stay on for
+  an unnamed host. Review: say where the agent runs."* — whose **Review →** puts focus on the
+  destination's name. Any change to that destination answers the notice, and so does leaving the
+  name Review → focused as it is (kept as it is), or removing the destination.
 
 ### 11.6 STORAGE
 
@@ -1399,8 +1396,8 @@ defaults), CLOUD TAGGING (cloud tagging on/off; **Allow image bytes to leave thi
 by default — ADR-0020; the endpoint, model, write-only key and per-run cap with the presets;
 where the endpoint is, said before **Test**), STORAGE (§11.6: the preview cache and Clear, auto-purge,
 keep every extracted pack, the workspace's reclaimable size and Reclaim…, each cached pack),
-ENGINE BRIDGE (`bridge_status`, **Confirm before Remove**, the first-run screen, agents may receive
-bytes), AGENT REQUESTS (§11.6b's waiting jobs with Approve / Deny), RECENT IMPORTS AND EXPORTS
+ENGINE BRIDGE (`bridge_status`, **Confirm before Remove**, the first-run screen; agents' bytes
+moved to §11.5's FILE BYTES TO AGENTS on 2026-11-23), AGENT REQUESTS (§11.6b's waiting jobs with Approve / Deny), RECENT IMPORTS AND EXPORTS
 with ↩ Undo (asks first). Since 2026-11-22, MODEL CONTEXT PROTOCOL after FILE-SIZE LABELS (§11.5:
 the switch, port and token; since the same day, ALLOWED ACTIONS). Not built: the GPU tiers, the
 size track, the preview-cache cap slider.

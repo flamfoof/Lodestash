@@ -695,6 +695,7 @@ export async function runApp({ ROOT, WEB }) {
         const notice = page.locator("[data-mcp-carried]");
         await notice.getByRole("button", { name: "Review →" }).click();
         await page.locator('[data-anchor="settings.mcp.dest.field"]:focus').waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0); // off Review →, which a pointer over it would brighten
       },
     },
     {

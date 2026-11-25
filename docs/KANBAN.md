@@ -776,7 +776,20 @@ tracking; these cards track phases).
   the unreachable-file plate and Quick Look's panel — each with contract states (51 states, 682
   anchors), their anchors deferred in the gallery gate until the app conforms, and screenshots in
   `docs/design/screenshots/2026-11-23/`. Open: the app's conformance slice (the plan's *App must
-  change* per surface); not drawn: the pack browser and the onboarding steps as built)*
+  change* per surface — §3–§5 done by V2-C2, §1–§2 on `v2/conform-1`); not drawn: the pack browser
+  and the onboarding steps as built)*
+- [x] **V2-C2** Conform 2 — the MCP card's lower half, the command palette and drag-in built to the
+  2026-11-23 drawings *(2026-11-23, branch `v2/conform-2`,
+  [plan](superpowers/plans/2026-11-23-v2-conform-2.md); awaiting merge)*: AGENT VOCABULARY after
+  ALLOWED ACTIONS in the drawn order (`SettingWell`); FILE BYTES TO AGENTS on ADR-0032's
+  `agent_destinations` — the master switch moved out of ENGINE BRIDGE, a destination's name and
+  Local/Remote, its two consents, the carried-over notice with Review →, the engine's answer as the
+  summary (`bytesSummary`); the drawing's clear-both-on-change (v1's rule) corrected in the
+  prototype to ADR-0032's (remote clears audio only; PROVENANCE). The palette hung as drawn (`esc`
+  cap, caps groups, struck-through refusals, the status and keys line; `NOTHING_SELECTED`); drag-in
+  drawn by `DropView`. Nine states measured by the gallery gate, seven also by the app gate (drag-in
+  has no desktop there); their DEVIATIONS rows retired. *Not done:* drag-in on real data; the
+  palette's tags as `namespace:value`
 - [x] **V2-BC** Agent byte consent per destination and modality *(2026-11-23, branch
   `v2/byte-consent`, [plan](superpowers/plans/2026-11-23-v2-byte-consent.md); awaiting merge)*:
   [ADR-0032](decisions/ADR-0032-agent-destination-consent.md) accepted as built —
@@ -789,7 +802,8 @@ tracking; these cards track phases).
   `bytes_not_released` with `detail.missing_consent`; Settings' AGENT DESTINATIONS in the MCP card
   (DEVIATIONS until drawn). Proven over REST (`lodestash-api/tests/consent.rs`) and the built
   `lodestash-mcp`, stdio and `--http` (`lodestash-mcp/tests/consent.rs`). *Not done:* a credential
-  per destination (so destinations could be told apart), the designer's drawing of the section
+  per destination (so destinations could be told apart); ~~the designer's drawing of the
+  section~~ (drawn, and built to it — V2-C2)
 - [x] **V2-PH** Policy and handoff — three owner decisions of 2026-11-23 *(branch
   `v2/policy-handoff`, [plan](superpowers/plans/2026-11-23-v2-policy-handoff.md); awaiting merge)*: the vocabulary policy
   decided once — a config without the key loads `open`, a new one is written `extend_with_approval`

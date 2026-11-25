@@ -144,7 +144,9 @@ contract anchor, DEVIATIONS); `check-docs` 0 dead, `check-board` 0 stale.
 - **A credential per destination.** With one bearer token for every agent, destinations cannot be
   told apart, so two hosts get the intersection of their consents. Lifting that means a token per
   destination (and the `--http` server presenting the host's) — a design of its own.
-- **The designer's drawing** of the section (`v2/designs-1`); the control is conformed to it, and
-  the DEVIATIONS row goes, when it lands. The master switch stays in ENGINE BRIDGE until then.
+- ~~**The designer's drawing** of the section~~ — drawn (`v2/designs-1`) and built to it, the
+  master switch moved into it (`v2/conform-2`, plan
+  [conform 2](2026-11-23-v2-conform-2.md) §1); the DEVIATIONS row is retired.
 - v1 cleared a destination's consents whenever it changed; v2 clears only what a change makes
-  impossible (sound, when marked remote). Revisit with the drawing if the owner wants v1's rule.
+  impossible (sound, when marked remote). The drawing had followed v1; it was corrected to this
+  rule (PROVENANCE, 2026-11-23). Revisit only if the owner wants v1's rule.

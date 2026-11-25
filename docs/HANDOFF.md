@@ -107,13 +107,20 @@ confirm its claim against the code (CLAUDE.md rule 9).
   with contract states deferred in the gallery gate until the app conforms — branch
   `v2/designs-1`, [its plan](superpowers/plans/2026-11-23-v2-designs-1.md): per surface, what the
   app must change (the next slice), and which surfaces are still undrawn.
+- **Built to the drawings, awaiting merge: conform 2** — the MCP card's AGENT VOCABULARY and FILE
+  BYTES TO AGENTS (on ADR-0032's destinations; the master switch moved out of ENGINE BRIDGE; the
+  drawing's v1 clear-on-change corrected in the prototype), the command palette and drag-in —
+  measured by the gallery gate, and by the app gate except drag-in (no desktop under its profile) —
+  branch `v2/conform-2`, [its plan](superpowers/plans/2026-11-23-v2-conform-2.md). Duplicates,
+  Compare and SIMILAR are `v2/conform-1`'s; Folders, the tag and collection dialogs, Find similar and
+  the unreachable file are still to conform.
 - **Built: agent byte consent per destination and modality** — `mcp_bytes_enabled` is now the
   master switch over Settings' agent destinations, each with visual and audio consent and a
   `remote` label of the person's; the engine cannot tell which destination asks, so the most
   restrictive consent applies; a new install releases nothing, a one-switch config carries over
   flagged for review — branch `v2/byte-consent`,
   [its plan](superpowers/plans/2026-11-23-v2-byte-consent.md) (*Not done*: a credential per
-  destination; the designer's drawing),
+  destination),
   [ADR-0032](decisions/ADR-0032-agent-destination-consent.md) (accepted).
 
 - **Built: three owner decisions** — the vocabulary policy decided once (an
