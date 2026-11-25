@@ -19,7 +19,6 @@ a:hover{color:#FFD98A}
 @keyframes lsRise{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:translateY(0)}}
 @keyframes lsPulse{0%,100%{opacity:.45}50%{opacity:1}}
 @keyframes lsEq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
-@keyframes lsFloat{0%,100%{transform:translateY(-5px)}50%{transform:translateY(5px)}}
 *{scrollbar-width:thin;scrollbar-color:#3A465C transparent}
 input::placeholder{color:#6E7689}
 input[type=range]{accent-color:#49C9E0}
@@ -36,6 +35,7 @@ input[type=range]{accent-color:#49C9E0}
           <div style="font-family:Cinzel,Georgia,serif;font-size:24px;font-weight:700;color:#E7B765;letter-spacing:1px">LODESTASH</div>
         </div>
 
+        <!-- Step 1 as built (UI-SPEC §1, drawn 2026-11-25): the panel opens only on a catalog with no library -->
         <sc-if value="{{ obStep1 }}" hint-placeholder-val="{{ true }}">
           <div style="font-size:15px;font-weight:600;margin:14px 0 4px">Point it at your hoard.</div>
           <div style="color:#A7B0C0;margin-bottom:18px">Lodestash indexes everything you own — packs, folders, loose files — so you can find the one asset you need. Nothing leaves this machine.</div>
@@ -49,25 +49,43 @@ input[type=range]{accent-color:#49C9E0}
                 </div>
                 <div style="color:#A7B0C0;font-size:12px;font-family:JetBrains Mono,ui-monospace,monospace;white-space:nowrap">{{ s.count }}</div>
                 <div style="font-size:11px;color:{{ s.tagColor }};border:1px solid {{ s.tagColor }};border-radius:999px;padding:1px 8px;white-space:nowrap">{{ s.tag }}</div>
+                <sc-if value="{{ s.pending }}" hint-placeholder-val="{{ false }}"><div onClick="{{ s.onRemove }}" title="Do not add this folder" style="cursor:pointer;color:#6E7689;font-size:11px;padding:0 4px" style-hover="color:#E6E9F0">✕</div></sc-if>
               </div>
             </sc-for>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;background:rgba(91,216,151,.07);border:1px solid rgba(91,216,151,.3);border-radius:6px;padding:9px 14px;margin-bottom:14px">
-            <span style="width:8px;height:8px;transform:rotate(45deg);border-radius:2px;background:#5BD897;flex-shrink:0"></span>
-            <div style="flex:1;font-size:12px;color:#E6E9F0">Existing index found — <b style="font-family:JetBrains Mono,ui-monospace,monospace">19</b> assets, last scanned 3 days ago. <span style="color:#F2B84B"><b style="font-family:JetBrains Mono,ui-monospace,monospace">6</b> new files</span> on disk aren't indexed yet.</div>
-          </div>
+          <sc-if value="{{ obTyping }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px;animation:lsRise .2s ease">
+              <div style="font-size:11px;color:#8A93A6">The folder dialog is not available here — type the folder's path.</div>
+              <div style="display:flex;align-items:center;gap:10px">
+                <input data-ob-path value="{{ obPath }}" onChange="{{ obSetPath }}" onKeyDown="{{ obPathKey }}" placeholder="an absolute path to a folder…" style="flex:1;min-width:0;background:#161B26;border:1px solid {{ obPathBd }};box-shadow:{{ obPathRing }};border-radius:6px;padding:7px 11px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none">
+                <div onClick="{{ obAddTyped }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:8px 14px;border-radius:6px;opacity:{{ obAddTypedOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Add folder</div>
+              </div>
+            </div>
+          </sc-if>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
             <div onClick="{{ obGoLibrary }}" style="cursor:pointer;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:9px 18px;border-radius:6px;box-shadow:0 0 12px rgba(231,183,101,.35)" style-hover="box-shadow:0 0 18px rgba(231,183,101,.6)">Open library →</div>
-            <div onClick="{{ obScan }}" style="cursor:pointer;color:#7BF0E5;border:1px solid rgba(73,214,201,.45);padding:8px 14px;border-radius:6px;font-weight:600" style-hover="border-color:#49D6C9;box-shadow:0 0 10px rgba(73,214,201,.25)">⌕ Scan 6 new assets</div>
+            <div onClick="{{ obScan }}" style="cursor:pointer;color:#7BF0E5;border:1px solid rgba(73,214,201,.45);padding:8px 14px;border-radius:6px;font-weight:600" style-hover="border-color:#49D6C9;box-shadow:0 0 10px rgba(73,214,201,.25)">{{ obScanLabel }}</div>
             <div onClick="{{ obAddFolder }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:8px 14px;border-radius:6px" style-hover="color:#E6E9F0;border-color:#6E7689">+ Add another folder…</div>
             <div style="margin-left:auto;color:#6E7689;font-size:11px">Unity cache auto-detected</div>
           </div>
-          <div onClick="{{ toggleSkipOnboarding }}" style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;margin-top:18px;color:#A7B0C0;font-size:12px;user-select:none" style-hover="color:#E6E9F0">
-            <span style="width:16px;height:16px;border-radius:4px;border:1px solid {{ skipOnbBd }};background:{{ skipOnbBg }};color:#171207;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0">{{ skipOnbCheck }}</span>
-            Don't show this next time
+          <div style="display:flex;flex-direction:column;gap:6px;margin-top:18px;padding-top:14px;border-top:1px solid #2C3547">
+            <div style="display:flex;align-items:center;gap:10px">
+              <div style="flex:1;font-size:12px;font-weight:600">Appraise new assets on this machine</div>
+              <div onClick="{{ obAppraise.onToggle }}" title="Appraise new assets on this machine" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ obAppraise.trackBg }};flex-shrink:0;transition:background .15s ease">
+                <div style="width:14px;height:14px;border-radius:99px;background:{{ obAppraise.knobBg }};margin:2px 0 2px {{ obAppraise.knobML }};transition:margin-left .15s ease"></div>
+              </div>
+            </div>
+            <div style="font-size:11px;color:#8A93A6">The local models are installed — search by meaning runs on this machine.</div>
+            <div style="font-size:11px;color:#8A93A6">Cloud tagging is off — nothing leaves this machine unless you turn it on in Settings, per kind of file.</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px">
+              <div onClick="{{ obConnect }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:8px 14px;border-radius:6px" style-hover="color:#E6E9F0;border-color:#6E7689">+ Connect a Unity project…</div>
+              <div style="font-size:11px;color:#8A93A6">Optional — where imports land. You can connect one later from the project chip.</div>
+            </div>
           </div>
+          <div onClick="{{ obSkip }}" style="display:inline-flex;cursor:pointer;margin-top:18px;color:#A7B0C0;font-size:12px;user-select:none" style-hover="color:#E6E9F0">Skip setup — add folders later in Settings</div>
         </sc-if>
 
+        <!-- Step 2 as built: the bar measures sources finished, a mono line per source, then the callout -->
         <sc-if value="{{ obStep2 }}" hint-placeholder-val="{{ false }}">
           <div style="font-size:15px;font-weight:600;margin:14px 0 4px">{{ obScanTitle }}</div>
           <div style="color:#A7B0C0;margin-bottom:16px">Only new and changed files are scanned — the existing index is untouched. Non-content junk (scripts, DLLs, editor tools) is hidden automatically.</div>
@@ -80,13 +98,13 @@ input[type=range]{accent-color:#49C9E0}
             </sc-for>
           </div>
           <sc-if value="{{ obScanDone }}" hint-placeholder-val="{{ false }}">
-            <div style="display:flex;align-items:center;gap:10px;background:rgba(242,184,75,.08);border:1px solid rgba(242,184,75,.35);border-radius:6px;padding:10px 14px;margin-bottom:16px;animation:lsRise .2s ease">
+            <div style="display:flex;align-items:center;gap:10px;background:{{ obCalloutBg }};border:1px solid {{ obCalloutBd }};border-radius:6px;padding:10px 14px;margin-bottom:16px;animation:lsRise .2s ease">
               <div style="width:16px;height:16px;transform:rotate(45deg);border:1.5px solid #8A93A6;border-radius:4px;display:flex;align-items:center;justify-content:center;flex-shrink:0"><span style="transform:rotate(-45deg);color:#8A93A6;font-size:10px;font-weight:600">?</span></div>
-              <div style="flex:1;font-size:12px;color:#E6E9F0">All <b style="font-family:JetBrains Mono,ui-monospace,monospace">{{ totalCount }}</b> assets start <b>Unidentified</b> — AI search can't see them until you run identification.</div>
+              <div style="flex:1;font-size:12px;color:#E6E9F0">{{ obCallout }}</div>
             </div>
-            <div style="display:flex;gap:10px">
-              <div onClick="{{ obGoIdentify }}" style="cursor:pointer;background:rgba(73,214,201,.14);border:1px solid #49D6C9;color:#7BF0E5;font-weight:600;padding:9px 18px;border-radius:6px;box-shadow:0 0 12px rgba(73,214,201,.25)" style-hover="box-shadow:0 0 18px rgba(73,214,201,.5)">✦ Run identification now</div>
-              <div onClick="{{ obGoLibrary }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;padding:9px 14px;border-radius:6px" style-hover="color:#E6E9F0;border-color:#6E7689">Skip to Library</div>
+            <div style="display:flex;gap:10px;align-items:center">
+              <div onClick="{{ obGoLibrary }}" style="cursor:pointer;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:9px 18px;border-radius:6px;box-shadow:0 0 12px rgba(231,183,101,.35)" style-hover="box-shadow:0 0 18px rgba(231,183,101,.6)">Open library →</div>
+              <div onClick="{{ obGoIdentify }}" style="cursor:pointer;color:#7BF0E5;border:1px solid rgba(73,214,201,.45);padding:8px 14px;border-radius:6px;font-weight:600" style-hover="border-color:#49D6C9;box-shadow:0 0 10px rgba(73,214,201,.25)">Watch progress</div>
             </div>
           </sc-if>
         </sc-if>
@@ -663,8 +681,9 @@ input[type=range]{accent-color:#49C9E0}
               </div>
             </sc-if>
 
+            <!-- The pack browser (UI-SPEC §4, drawn 2026-11-25): the archive's folders, its entries a page at a time, one entry previewed -->
             <sc-if value="{{ unityBrowsing }}" hint-placeholder-val="{{ false }}">
-              <div style="padding:12px 20px;border-bottom:1px solid #2C3547;flex-shrink:0;display:flex;align-items:center;gap:12px">
+              <div data-screen-label="Pack browser" style="padding:12px 20px;border-bottom:1px solid #2C3547;flex-shrink:0;display:flex;align-items:center;gap:12px">
                 <div onClick="{{ uCloseLib }}" style="cursor:pointer;color:#A7B0C0;font-size:12px;border:1px solid #3A465C;border-radius:6px;padding:5px 11px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">← Libraries</div>
                 <div style="width:34px;height:34px;border-radius:8px;background:#0E1117;border:1px solid #2C3547;display:flex;align-items:center;justify-content:center;flex-shrink:0">{{ uLibMark }}</div>
                 <div style="min-width:0">
@@ -677,77 +696,84 @@ input[type=range]{accent-color:#49C9E0}
                 <div style="margin-left:auto;display:flex;align-items:center;gap:8px;flex-shrink:0">
                   <span style="font-size:11px;color:#8A93A6;white-space:nowrap">{{ uLibMeta }}</span>
                   <div onClick="{{ uSyncLib }}" style="cursor:pointer;font-size:11px;color:#49D6C9;border:1px solid rgba(73,214,201,.35);border-radius:6px;padding:5px 11px" style-hover="border-color:#49D6C9">↻ Sync</div>
-                  <div onClick="{{ uAddToLibrary }}" style="cursor:pointer;font-size:11px;color:{{ uPinFg }};border:1px solid {{ uPinBd }};border-radius:6px;padding:5px 13px;font-weight:600;white-space:nowrap" style-hover="box-shadow:0 0 10px rgba(91,216,151,.3)">{{ uPinLabel }}</div>
+                  <div onClick="{{ pbBrowse }}" title="The Library on this pack" style="cursor:pointer;font-size:11px;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:6px;padding:5px 13px;font-weight:600;white-space:nowrap" style-hover="border-color:#E7B765">Browse in Library →</div>
                 </div>
               </div>
+              <div style="display:flex;align-items:center;gap:12px;padding:8px 20px;border-bottom:1px solid #2C3547;flex-shrink:0">
+                <span style="font-size:10px;letter-spacing:1px;color:#6E7689;font-weight:600">{{ pbBarLine }}</span>
+                <div onClick="{{ pbExtractSel }}" title="{{ pbExtractTip }}" style="margin-left:auto;cursor:pointer;display:flex;align-items:center;gap:8px;background:linear-gradient(180deg,#5BD897,#3FBF7E);color:#08130C;font-weight:700;padding:5px 13px;border-radius:6px;white-space:nowrap;font-size:11px;opacity:{{ pbExtractOp }}" style-hover="box-shadow:0 0 14px rgba(91,216,151,.5)">{{ pbExtractLabel }}</div>
+              </div>
               <div style="flex:1;min-height:0;display:flex">
-                <div style="width:290px;flex-shrink:0;border-right:1px solid #2C3547;overflow-y:auto;background:#12161F;padding:8px 0">
-                  <div style="padding:2px 14px 8px;font-size:10px;letter-spacing:1px;color:#6E7689;font-weight:600">SURGICALLY EXTRACTED · {{ uTreeCount }} files</div>
-                  <sc-for list="{{ uTree }}" as="g" hint-placeholder-count="3">
-                    <div style="padding:8px 14px 4px;font-size:10px;letter-spacing:1px;color:#6E7689;font-weight:600;font-family:JetBrains Mono,ui-monospace,monospace">{{ g.folder }}</div>
-                    <sc-for list="{{ g.items }}" as="a" hint-placeholder-count="2">
-                      <div onClick="{{ a.onClick }}" style="cursor:pointer;display:flex;align-items:center;gap:9px;padding:6px 14px 6px 20px;font-size:12px;color:{{ a.fg }};background:{{ a.bg }};border-left:2px solid {{ a.blc }}" style-hover="background:#1E2533">
-                        <span style="width:14px;text-align:center;color:{{ a.typeColor }};flex-shrink:0;font-size:11px">{{ a.typeGlyph }}</span>
-                        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ a.name }}</span>
+                <div data-screen-label="Pack folders" style="width:290px;flex-shrink:0;border-right:1px solid #2C3547;overflow-y:auto;background:#12161F;padding:8px 0;box-sizing:border-box">
+                  <div style="padding:2px 14px 8px;font-size:10px;letter-spacing:1px;color:#6E7689;font-weight:600">FOLDERS</div>
+                  <sc-for list="{{ pbFolders }}" as="f" hint-placeholder-count="4">
+                    <div onClick="{{ f.onOpen }}" style="cursor:pointer;display:flex;align-items:center;gap:7px;padding:6px 14px 6px {{ f.indent }};font-size:12px;color:{{ f.fg }};background:{{ f.bg }};border-left:2px solid {{ f.blc }}" style-hover="background:#1E2533">
+                      <span onClick="{{ f.onCaret }}" style="width:10px;font-size:10px;color:#6E7689;flex-shrink:0">{{ f.caret }}</span>
+                      <span style="width:14px;display:flex;align-items:center;justify-content:center;color:{{ f.iconFg }};flex-shrink:0">{{ f.icon }}</span>
+                      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ f.name }}</span>
+                      <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689">{{ f.count }}</span>
+                    </div>
+                  </sc-for>
+                </div>
+                <div data-screen-label="Pack entries" style="flex:1;min-width:0;overflow-y:auto;padding:4px 0 14px">
+                  <sc-for list="{{ pbGroups }}" as="g" hint-placeholder-count="3">
+                    <div style="padding:10px 20px 4px;font-size:10px;letter-spacing:1px;color:#6E7689;font-weight:600;font-family:JetBrains Mono,ui-monospace,monospace">{{ g.folder }}</div>
+                    <sc-for list="{{ g.items }}" as="e" hint-placeholder-count="2">
+                      <div onClick="{{ e.onShow }}" style="cursor:pointer;display:flex;align-items:center;gap:9px;height:28px;padding:0 20px 0 24px;font-size:12px;color:{{ e.fg }};background:{{ e.bg }};border-left:2px solid {{ e.blc }}" style-hover="background:#1E2533">
+                        <span onClick="{{ e.onTick }}" title="Pick for Extract selected" style="width:16px;height:16px;border-radius:4px;border:1px solid {{ e.tickBd }};background:{{ e.tickBg }};color:#08130C;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;box-sizing:border-box">{{ e.tick }}</span>
+                        <span style="width:8px;height:8px;transform:rotate(45deg);border-radius:2px;background:{{ e.typeColor }};flex-shrink:0"></span>
+                        <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ e.name }}</span>
+                        <span style="flex:1"></span>
+                        <sc-if value="{{ e.extracted }}" hint-placeholder-val="{{ false }}"><span style="font-size:10px;color:#5BD897;white-space:nowrap">✓ extracted</span></sc-if>
+                        <span style="width:64px;flex-shrink:0;text-align:right;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;white-space:nowrap">{{ e.size }}</span>
+                        <span style="width:56px;flex-shrink:0;text-align:right;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;white-space:nowrap">{{ e.third }}</span>
                       </div>
                     </sc-for>
                   </sc-for>
-                </div>
-                <div style="flex:1;min-width:0;overflow-y:auto;display:flex;flex-direction:column">
-                  <sc-if value="{{ uHasSel }}" hint-placeholder-val="{{ false }}">
-                    <div style="flex:1;display:flex;flex-direction:column;padding:18px 22px;gap:16px">
-                      <div style="position:relative;min-height:300px;border-radius:12px;border:1px solid #2C3547;background:radial-gradient(120% 120% at 50% 20%,#1A2130,#0C1017);display:flex;align-items:center;justify-content:center;overflow:hidden;padding:20px">
-                        <div style="position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);background-size:26px 26px"></div>
-                        <sc-if value="{{ pvIsModel }}" hint-placeholder-val="{{ true }}">
-                          <div style="position:relative;text-align:center;color:#7E8AA0">
-                            <div style="animation:lsFloat 4s ease-in-out infinite;display:inline-block">{{ pvMark }}</div>
-                            <div style="font-size:11px;margin-top:14px;color:#A98BFF">◈ 3D mesh preview · {{ pvTris }} tris</div>
-                            <div style="font-size:10px;margin-top:3px;color:#6E7689">drag to orbit · scroll to zoom</div>
-                          </div>
-                        </sc-if>
-                        <sc-if value="{{ pvIsTex }}" hint-placeholder-val="{{ false }}">
-                          <div style="position:relative;display:flex;align-items:center;gap:20px">
-                            <div style="width:150px;height:150px;border-radius:8px;border:1px solid #3A465C;background-color:#20293A;background-image:linear-gradient(45deg,#39455c 25%,transparent 25%),linear-gradient(-45deg,#39455c 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#39455c 75%),linear-gradient(-45deg,transparent 75%,#39455c 75%);background-size:22px 22px;background-position:0 0,0 11px,11px -11px,-11px 0"></div>
-                            <div style="text-align:left">
-                              <div style="font-size:11px;color:#6FB1FF">▦ texture / material</div>
-                              <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0;margin-top:7px">{{ pvMeta }}</div>
-                            </div>
-                          </div>
-                        </sc-if>
-                        <sc-if value="{{ pvIsAudio }}" hint-placeholder-val="{{ false }}">
-                          <div style="position:relative;text-align:center;width:100%">
-                            <div style="display:flex;align-items:center;gap:3px;height:76px;justify-content:center;margin-bottom:16px">
-                              <sc-for list="{{ pvBars }}" as="b" hint-placeholder-count="40"><div style="width:4px;height:{{ b.h }};background:#49C9E0;border-radius:2px;opacity:.65"></div></sc-for>
-                            </div>
-                            <div onClick="{{ pvTogglePlay }}" style="cursor:pointer;display:inline-flex;align-items:center;gap:9px;background:#49C9E0;color:#062028;font-weight:700;padding:8px 20px;border-radius:999px;font-size:13px">{{ pvPlayGlyph }} {{ pvDur }}</div>
-                          </div>
-                        </sc-if>
-                        <sc-if value="{{ pvIsPrefab }}" hint-placeholder-val="{{ false }}">
-                          <div style="position:relative;text-align:left;font-family:JetBrains Mono,ui-monospace,monospace;font-size:12px;color:#A7B0C0;line-height:1.95">
-                            <div style="font-size:11px;color:#5BD897;margin-bottom:8px">◈ prefab hierarchy · resolved without unpacking</div>
-                            <sc-for list="{{ pvChildren }}" as="c" hint-placeholder-count="5"><div>{{ c.label }}</div></sc-for>
-                          </div>
-                        </sc-if>
-                        <sc-if value="{{ pvIsScript }}" hint-placeholder-val="{{ false }}">
-                          <div style="position:relative;align-self:stretch;width:100%;max-width:520px;background:#0A0D13;border:1px solid #2C3547;border-radius:8px;padding:12px 14px;text-align:left;overflow-x:auto">
-                            <sc-for list="{{ pvCode }}" as="l" hint-placeholder-count="7">
-                              <div style="display:flex;gap:12px;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;line-height:1.75"><span style="color:#3A465C;width:16px;text-align:right;flex-shrink:0">{{ l.n }}</span><span style="color:#A7B0C0;white-space:pre">{{ l.code }}</span></div>
-                            </sc-for>
-                          </div>
-                        </sc-if>
-                        <div style="position:absolute;bottom:10px;left:14px;font-size:10px;color:#5A6273;font-family:JetBrains Mono,ui-monospace,monospace">{{ pvExtract }}</div>
-                      </div>
-                      <div style="display:flex;align-items:flex-start;gap:14px">
-                        <div style="flex:1;min-width:0">
-                          <div style="font-size:15px;font-weight:600;color:#E6E9F0">{{ pvName }}</div>
-                          <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;margin-top:3px">{{ pvFolder }} · {{ pvMeta }} · {{ pvSize }}</div>
-                        </div>
-                        <div onClick="{{ pvAdd }}" style="cursor:pointer;display:flex;align-items:center;gap:8px;background:linear-gradient(180deg,#5BD897,#3FBF7E);color:#08130C;font-weight:700;padding:9px 16px;border-radius:8px;white-space:nowrap;font-size:13px" style-hover="box-shadow:0 0 14px rgba(91,216,151,.5)">⇢ Add to project</div>
-                      </div>
-                      <div style="font-size:11px;color:#8A93A6;background:#12161F;border:1px solid #2C3547;border-radius:8px;padding:10px 13px">Adds this file plus its <b style="color:#E6E9F0">{{ pvDeps }} dependencies</b> (materials, textures, referenced meshes) into the open Unity project — resolved from the package's own dependency graph, so the rest of the archive stays put.</div>
+                  <sc-if value="{{ pbPaged }}" hint-placeholder-val="{{ false }}">
+                    <div style="display:flex;align-items:center;justify-content:center;gap:12px;padding:14px 20px 0">
+                      <div onClick="{{ pbPrev }}" style="cursor:pointer;color:#A7B0C0;font-size:11px;border:1px solid #3A465C;border-radius:6px;padding:4px 11px;opacity:{{ pbPrevOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">← Prev</div>
+                      <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0">{{ pbPageLine }}</span>
+                      <div onClick="{{ pbNext }}" style="cursor:pointer;color:#A7B0C0;font-size:11px;border:1px solid #3A465C;border-radius:6px;padding:4px 11px;opacity:{{ pbNextOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Next →</div>
                     </div>
                   </sc-if>
                 </div>
+                <sc-if value="{{ pbHasShown }}" hint-placeholder-val="{{ false }}">
+                  <div data-screen-label="Pack entry" style="width:300px;flex-shrink:0;border-left:1px solid #2C3547;overflow-y:auto;padding:14px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px">
+                    <div style="position:relative;height:204px;flex-shrink:0;border-radius:8px;border:1px solid #2C3547;background:radial-gradient(120% 120% at 50% 20%,#1A2130,#0C1017);display:flex;align-items:center;justify-content:center;overflow:hidden">
+                      <div style="position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);background-size:26px 26px"></div>
+                      <sc-if value="{{ pbIsTexture }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-color:#20293A;background-image:linear-gradient(45deg,#39455c 25%,transparent 25%),linear-gradient(-45deg,#39455c 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#39455c 75%),linear-gradient(-45deg,transparent 75%,#39455c 75%);background-size:22px 22px;background-position:0 0,0 11px,11px -11px,-11px 0"></div></sc-if>
+                      <sc-if value="{{ pbIsPicture }}" hint-placeholder-val="{{ true }}"><div style="position:absolute;inset:0;background-image:{{ pbPicCss }};background-size:{{ pbPicFit }};background-repeat:no-repeat;background-position:center;image-rendering:pixelated"></div></sc-if>
+                      <sc-if value="{{ pbIsWave }}" hint-placeholder-val="{{ false }}">
+                        <div style="position:relative;display:flex;align-items:center;gap:4px;height:120px">
+                          <sc-for list="{{ pbBars }}" as="b" hint-placeholder-count="24"><div style="width:5px;height:{{ b.h }};border-radius:99px;background:#49C9E0;opacity:{{ b.op }}"></div></sc-for>
+                        </div>
+                      </sc-if>
+                      <sc-if value="{{ pbIsReason }}" hint-placeholder-val="{{ false }}"><div style="position:relative;padding:0 22px;text-align:center;font-size:11px;color:#7E8AA0">{{ pbReason }}</div></sc-if>
+                    </div>
+                    <sc-if value="{{ pbIsWave }}" hint-placeholder-val="{{ false }}">
+                      <div style="display:flex;align-items:center;gap:10px">
+                        <div onClick="{{ pbTogglePlay }}" title="{{ pbPlayTip }}" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:99px;background:rgba(73,214,201,.14);border:1px solid #49D6C9;color:#7BF0E5;font-size:11px;flex-shrink:0" style-hover="box-shadow:0 0 12px rgba(73,214,201,.4)">{{ pbPlayGlyph }}</div>
+                        <input type="range" min="0" max="{{ pbMax }}" step="0.05" value="{{ pbPos }}" onChange="{{ pbSeek }}" style="flex:1;min-width:0;height:4px;cursor:pointer">
+                        <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0;white-space:nowrap">{{ pbTime }}</span>
+                      </div>
+                    </sc-if>
+                    <div>
+                      <div style="font-size:15px;font-weight:600;color:#E6E9F0;overflow-wrap:anywhere">{{ pbName }}</div>
+                      <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;margin-top:3px;overflow-wrap:anywhere">{{ pbFolderLine }}</div>
+                      <div style="font-size:11px;color:#8A93A6;margin-top:3px">{{ pbLine }}</div>
+                    </div>
+                    <sc-if value="{{ pbCanExtract }}" hint-placeholder-val="{{ true }}">
+                      <div onClick="{{ pbExtractOne }}" style="align-self:flex-start;cursor:pointer;font-size:11px;color:#5BD897;border:1px solid rgba(91,216,151,.4);border-radius:6px;padding:5px 13px;font-weight:600" style-hover="border-color:#5BD897">▶ Extract this file</div>
+                    </sc-if>
+                    <div onClick="{{ pbAdd }}" style="cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(180deg,#5BD897,#3FBF7E);color:#08130C;font-weight:700;padding:9px 16px;border-radius:8px;white-space:nowrap;font-size:13px" style-hover="box-shadow:0 0 14px rgba(91,216,151,.5)">⇢ Add to project</div>
+                    <div style="display:flex;flex-direction:column;gap:6px;font-size:11px;color:#8A93A6;background:#12161F;border:1px solid #2C3547;border-radius:8px;padding:10px 13px">
+                      <sc-if value="{{ pbDepsSome }}" hint-placeholder-val="{{ true }}"><span>Adds this file plus its <b style="color:#E6E9F0">{{ pbDepsCount }}</b> (materials, textures, referenced meshes) into {{ pbProj }} — resolved from the package's own dependency graph, so the rest of the archive stays put.</span></sc-if>
+                      <sc-if value="{{ pbDepsNone }}" hint-placeholder-val="{{ false }}"><span>Adds this file into {{ pbProj }} — it needs nothing else from the archive.</span></sc-if>
+                      <sc-for list="{{ pbNotes }}" as="n" hint-placeholder-count="0"><span style="color:#F2B84B">{{ n.label }}</span></sc-for>
+                    </div>
+                  </div>
+                </sc-if>
               </div>
             </sc-if>
           </div>
@@ -2201,8 +2227,9 @@ class Component extends DCLogic {
     obStep: 1,
     obSources: [
       { name: 'Unity Asset Store cache', path: 'C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x', count: '3 packs', tag: 'auto-detected', tagColor: '#49D6C9', dot: '#E7B765' },
-      { name: 'Asset library folder', path: 'G:/GameDev/AssetLibrary', count: '4 packs', tag: 'folder', tagColor: '#8A93A6', dot: '#A98BFF' }
+      { name: 'AssetLibrary', path: 'G:/GameDev/AssetLibrary', count: 'not scanned yet', tag: 'folder', tagColor: '#8A93A6', dot: '#A98BFF', pending: true }
     ],
+    obTyping: false, obPath: '',
     scanPct: 0, scanLines: [], scanDone: false,
     assets: this.buildAssets(),
     mode: 'tags', query: '', cat: 'all', lib: 'all', statusF: 'all', packF: 'all',
@@ -2218,12 +2245,16 @@ class Component extends DCLogic {
     ],
     newTraitName: '', newTraitUsage: '', newTraitScope: 'any', traitAdvOpen: false, traitEditOpen: null,
     psPack: null, chipsExpanded: [],
-    asOpen: false, uiOpen: false, uiPicked: false, uiCat: 'all', uiSel: {}, uiExpanded: {}, uiOlder: {}, uiOverride: {}, uPlaying: false,
+    asOpen: false, uiOpen: false, uiPicked: false, uiCat: 'all', uiSel: {}, uiExpanded: {}, uiOlder: {}, uiOverride: {},
     unityLibs: [
       { id: 'ul1', name: 'POLYGON - City Pack', pub: 'Synty Studios', cat: '3d', ver: '1.14', size: 412, assets: 1240, path: 'Asset Store-5.x/Synty Studios/POLYGON City Pack.unitypackage' },
       { id: 'ul2', name: 'GDC Game Audio Bundle', pub: 'Sonniss', cat: 'audio', ver: '2024', size: 640, assets: 2100, path: 'Asset Store-5.x/Sonniss/GDC Game Audio Bundle.unitypackage' }
     ],
-    unityLibOpen: null, unitySel: null, unityPinned: [],
+    unityLibOpen: null, unityPinned: [],
+    // The pack browser: the folder the list is narrowed to, the page's offset, the ticks, the entry shown,
+    // and what is in the workspace already (two files of the City Pack were pulled before).
+    pbFolder: null, pbOffset: 0, pbTicks: {}, pbCollapsed: {}, pbShown: null, pbPlaying: false, pbPos: 0,
+    pbExtracted: { 'Assets/PolygonCity/Models/SM_Bld_Skyscraper_01.fbx': true, 'Assets/PolygonCity/Textures/PolygonCity_Texture_01.png': true },
     aiThinking: false, aiResults: null,
     selId: null, trayOpen: false, cmpOpen: false,
     palOpen: false, palQ: '', palActive: 0, palRefused: null, dropOver: false, dropAsk: false,
@@ -2324,7 +2355,7 @@ class Component extends DCLogic {
     }[q] || { k: 1, rows: 6, cols: 10 };
     const T = {};
     const W = 96, H = 80;
-    this.state.assets.forEach(a => {
+    this.state.assets.concat(this.packLooks()).forEach(a => {
       if (a.type === 'sound') return;
       const c = document.createElement('canvas');
       c.width = Math.round(W * P.k); c.height = Math.round(H * P.k);
@@ -2485,7 +2516,8 @@ class Component extends DCLogic {
   }
 
   componentWillUnmount() {
-    clearInterval(this.scanInt); clearInterval(this.idInt); clearInterval(this.audioInt);
+    clearInterval(this.scanInt); clearInterval(this.idInt); clearInterval(this.audioInt); clearInterval(this.pbInt);
+    (this.scanTimers || []).forEach(clearTimeout);
     clearTimeout(this.aiT);
     if (this.graphRAF) cancelAnimationFrame(this.graphRAF);
     window.removeEventListener('keydown', this.onKey);
@@ -2740,27 +2772,37 @@ class Component extends DCLogic {
 
   // ── onboarding ──
   startScan() {
-    this.setState({ obStep: 2, scanPct: 0, scanLines: [], scanDone: false });
+    this.setState({ obStep: 2, obTyping: false, scanPct: 0, scanLines: [], scanDone: false });
     this.runScan();
   }
 
+  obAddTyped() {
+    const p = this.state.obPath.trim();
+    if (!p) return;
+    const name = p.split(/[\\/]+/).filter(Boolean).pop() || p;
+    this.setState(s => ({
+      obPath: '',
+      obSources: s.obSources.some(o => o.path.toLowerCase() === p.toLowerCase()) ? s.obSources : [...s.obSources, { name, path: p, count: 'not scanned yet', tag: 'folder', tagColor: '#8A93A6', dot: '#A98BFF', pending: true }]
+    }));
+  }
+
   runScan() {
-    const lines = [
-      [15, '⟡ diffing index against disk — 6 new files found, 13 unchanged (skipped)'],
-      [45, '⟡ Unity cache — 4 new in POLYGON City · G:/AssetLibrary — 2 new in Mega Fantasy'],
-      [72, '⟡ hashing (BLAKE3) · thumbnails · 3 non-content files hidden'],
-      [100, '✓ index up to date — 19 content assets across 4 libraries · 1 possible duplicate flagged']
-    ];
-    clearInterval(this.scanInt);
-    this.scanInt = setInterval(() => {
-      this.setState(s => {
-        const pct = Math.min(100, s.scanPct + 4);
-        const scanLines = lines.filter(l => l[0] <= pct).map(l => l[1]);
-        const done = pct >= 100;
-        if (done) { clearInterval(this.scanInt); this.scanInt = null; }
-        return { scanPct: pct, scanLines, scanDone: done };
+    // Each source is a job (UI-SPEC §1 "Two narrowings"): the first ends quickly, the last takes its time.
+    const src = this.state.obSources;
+    const found = i => [11, 8, 4, 6][i % 4];
+    const line = (s, i, done) => done ? '✓ Scan ' + s.name + ' — ' + found(i) + ' assets indexed' : '⟡ Scan ' + s.name + '…';
+    const show = ended => {
+      const done = ended >= src.length;
+      const total = src.reduce((n, _, i) => n + found(i), 0);
+      this.setState({
+        scanPct: src.length ? Math.round(ended / src.length * 100) : 100,
+        scanLines: src.map((s, i) => line(s, i, i < ended)).concat(done ? ['✓ index up to date — ' + total + ' content assets across ' + src.length + (src.length === 1 ? ' library' : ' libraries')] : []),
+        scanDone: done, scanTotal: total
       });
-    }, 110);
+    };
+    (this.scanTimers || []).forEach(clearTimeout);
+    show(0);
+    this.scanTimers = src.map((_, i) => setTimeout(() => show(i + 1), i === src.length - 1 ? 6000 : 400 * (i + 1)));
   }
 
   // ── identify ──
@@ -2886,18 +2928,16 @@ class Component extends DCLogic {
     }));
     if (!libs.length) { this.toast('Select at least one package to import', '#F2B84B'); return; }
     const dups = libs.filter(l => this.unityDup(l.name));
-    this.setState(s => ({ unityLibs: [...libs, ...s.unityLibs.filter(x => !libs.some(l => l.name === x.name))], uiOpen: false, screen: 'unity', unityLibOpen: null, unitySel: null }));
+    this.setState(s => ({ unityLibs: [...libs, ...s.unityLibs.filter(x => !libs.some(l => l.name === x.name))], uiOpen: false, screen: 'unity', unityLibOpen: null }));
     this.toast('✓ Indexed ' + libs.length + ' package' + (libs.length === 1 ? '' : 's') + ' in place — no files copied', '#5BD897');
     if (dups.length) setTimeout(() => this.toast('⧉ ' + dups.length + ' may duplicate assets you already have (' + dups.map(d => this.unityDup(d.name)).join(', ') + ')', '#F2B84B'), 400);
   }
   openUnityLib(id) {
-    const assets = this.unityAssetsFor(id);
-    this.setState({ screen: 'unity', unityLibOpen: id, unitySel: assets[0] ? assets[0].key : null, uPlaying: false });
+    clearInterval(this.pbInt);
+    this.setState({ screen: 'unity', unityLibOpen: id, pbFolder: null, pbOffset: 0, pbShown: null, pbTicks: {}, pbPlaying: false, pbPos: 0 });
   }
-  closeUnityLib() { this.setState({ unityLibOpen: null, unitySel: null, uPlaying: false }); }
-  unitySelect(key) { this.setState({ unitySel: key, uPlaying: false }); }
-  unityAddToProject(a) { this.toast('⇢ ' + a.name + ' + ' + a.deps + ' dependencies copied into ' + this.curProjName(), '#5BD897'); }
-  unitySyncLib(name) { this.toast('↻ Synced ' + name + ' — re-scanned archive, index up to date', '#49D6C9'); }
+  closeUnityLib() { clearInterval(this.pbInt); this.setState({ unityLibOpen: null, pbShown: null, pbPlaying: false }); }
+  unitySyncLib(lib) { this.toast('↻ Synced ' + lib.name + ': ' + this.packArchive(lib).total.toLocaleString('en-US') + ' entries · nothing new', '#5BD897'); }
   uNorm(str) { return (str || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
   unityDup(name) {
     const n = this.uNorm(name);
@@ -2945,9 +2985,6 @@ class Component extends DCLogic {
     }));
     this.toast('◻ ' + lib.name + ' removed from Libraries', '#F2B84B');
   }
-  uTogglePlay() { this.setState(s => ({ uPlaying: !s.uPlaying })); }
-  uTypeGlyph(t) { return { model: '⬡', texture: '▦', material: '◍', audio: '♪', prefab: '◈', script: '{}' }[t] || '▢'; }
-  uTypeColor(t) { return { model: '#A98BFF', texture: '#6FB1FF', material: '#E7B765', audio: '#49C9E0', prefab: '#5BD897', script: '#5BD897' }[t] || '#A7B0C0'; }
   unityAssetsFor(id) {
     const lib = (this.state.unityLibs || []).find(l => l.id === id);
     if (!lib) return [];
@@ -2981,21 +3018,176 @@ class Component extends DCLogic {
       mk('Materials', 'PolygonCity_Mat_01.mat', 'material', { dim: 'URP/Lit · 3 maps', size: '3 KB' })
     ];
   }
-  uPreview(a) {
-    const isModel = a.type === 'model', isTex = a.type === 'texture' || a.type === 'material',
-      isAudio = a.type === 'audio', isPrefab = a.type === 'prefab', isScript = a.type === 'script';
-    const base = {
-      pvName: a.name, pvFolder: a.folder, pvMeta: a.dim || '', pvSize: a.size || '',
-      pvDeps: a.deps, pvAdd: () => this.unityAddToProject(a),
-      pvIsModel: isModel, pvIsTex: isTex, pvIsAudio: isAudio, pvIsPrefab: isPrefab, pvIsScript: isScript,
-      pvMark: this.unityMark(52, '#5BD897'),
-      pvExtract: 'Surgically extracted from the .unitypackage — the archive stays sealed.'
+  // ── the pack browser (UI-SPEC §4): the archive's folders, its entries a page at a time, one entry previewed ──
+  // The pictures the pane draws from an archive (a model's still, a texture): looks for genThumbSet.
+  packLooks() {
+    return [
+      { id: 9001, type: 'model', hue: 214, sat: 16 },
+      { id: 9002, type: 'image', hue: 32, sat: 38 }
+    ];
+  }
+  // A sample archive per pack — its folders with their entry counts, and the entries — generated
+  // once and seeded, so every render lists the same files. A folder's named entries come first.
+  packArchive(lib) {
+    this.packs = this.packs || {};
+    if (this.packs[lib.id]) return this.packs[lib.id];
+    const specs = {
+      '3d': { root: 'Assets/PolygonCity', folders: [
+        ['Audio', 3, 'wav', 'audio', 'sfx_city', [['amb_city_traffic_loop.wav', '1.9 MB', '0:21'], ['sfx_car_horn_01.wav', '96 KB', '0:01'], ['sfx_door_metal.wav', '142 KB', '0:02']]],
+        ['Documentation', 2, 'pdf', 'other', 'doc', [['package.json', '1 KB'], ['PolygonCity_Readme.pdf', '2.4 MB']]],
+        ['Materials', 6, 'mat', 'material', 'PolygonCity_Mat', [['PolygonCity_Glass.mat', '3 KB'], ['PolygonCity_Mat_01.mat', '3 KB']]],
+        ['Models', 612, 'fbx', 'model', 'SM_Bld_Block', [['SM_Bld_Skyscraper_01.fbx', '2.1 MB'], ['SM_Prop_Streetlight.fbx', '184 KB']]],
+        ['Prefabs', 598, 'prefab', 'prefab', 'SM_Bld_Block', [['SM_Bld_Skyscraper_01.prefab', '820 KB']]],
+        ['Scripts', 2, 'cs', 'script', 'Script', [['CameraOrbit.cs', '4 KB'], ['LODSwitcher.cs', '2 KB']]],
+        ['Textures', 95, 'png', 'texture', 'PolygonCity_Texture', [['PolygonCity_Texture_01.png', '1.3 MB', '1024²'], ['PolygonCity_Texture_02_Emissive.png', '860 KB', '1024²']]]
+      ] },
+      audio: { root: 'Assets/GDC Audio', folders: [
+        ['Documentation', 1, 'txt', 'other', 'doc', [['License.txt', '2 KB']]],
+        ['Music', 140, 'wav', 'audio', 'music_loop', [['battle_theme_loop.wav', '24.1 MB', '2:14'], ['ambient_forest.wav', '38.6 MB', '3:40']]],
+        ['SFX', 1959, 'wav', 'audio', 'sfx', [['sword_hit_01.wav', '182 KB', '0:01'], ['ui_click.wav', '44 KB', '0:01']]]
+      ] }
     };
-    if (isModel) base.pvTris = a.tris;
-    if (isPrefab) base.pvChildren = ['Root (Transform)', '├ Mesh (MeshRenderer)', '├ Collider (BoxCollider)', '├ LOD Group', '│  ├ LOD0 · LOD1 · LOD2', '└ Children ×8'].map(t => ({ label: t }));
-    if (isAudio) { base.pvPlaying = this.state.uPlaying; base.pvPlayGlyph = this.state.uPlaying ? '⏸' : '▶'; base.pvTogglePlay = () => this.uTogglePlay(); base.pvDur = a.dur; base.pvBars = Array.from({ length: 40 }, (_, i) => ({ h: (20 + Math.round(Math.abs(Math.sin(i * 0.7)) * 60)) + '%' })); }
-    if (isScript) base.pvCode = ['using UnityEngine;', 'using UnityEditor;', '', 'public class ToolkitWindow : EditorWindow {', '    [MenuItem("Tools/Lodestash")]', '    static void Open() =>', '        GetWindow<ToolkitWindow>();', '}'].map((l, i) => ({ n: i + 1, code: l }));
-    return base;
+    let spec = specs[lib.cat];
+    if (!spec) {
+      // The other kinds of pack: the few files the import flow names, under their own folders.
+      const by = {};
+      this.unityAssetsFor(lib.id).forEach(a => { (by[a.folder] = by[a.folder] || []).push([a.name, a.size, a.type === 'audio' ? a.dur : '']); });
+      const typeOf = n => ({ prefab: 'prefab', cs: 'script', mat: 'material', png: 'texture', wav: 'audio', fbx: 'model' }[n.split('.').pop()] || 'other');
+      spec = { root: 'Assets', folders: Object.keys(by).sort().map(f => [f, by[f].length, '', typeOf(by[f][0][0]), '', by[f]]) };
+    }
+    let seed = 0;
+    for (let i = 0; i < lib.id.length; i++) seed = (seed * 31 + lib.id.charCodeAt(i)) >>> 0;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const sized = type => {
+      if (type === 'model') return (0.1 + rnd() * 3.4).toFixed(1) + ' MB';
+      if (type === 'texture') return (0.2 + rnd() * 2.6).toFixed(1) + ' MB';
+      if (type === 'audio') return Math.round(40 + rnd() * 900) + ' KB';
+      if (type === 'prefab') return Math.round(8 + rnd() * 900) + ' KB';
+      return Math.round(1 + rnd() * 6) + ' KB';
+    };
+    const third = type => type === 'audio' ? '0:0' + (1 + Math.floor(rnd() * 8)) : type === 'texture' ? ['512²', '1024²', '2048²'][Math.floor(rnd() * 3)] : '';
+    const deps = { model: { n: 3, complete: true, outside: 0 }, prefab: { n: 24, complete: false, outside: 2 }, material: { n: 2, complete: true, outside: 1 } };
+    const entries = [], folders = [];
+    const parts = spec.root.split('/');
+    const total = spec.folders.reduce((n, f) => n + f[1], 0);
+    parts.forEach((p, i) => folders.push({ path: parts.slice(0, i + 1).join('/'), name: p, depth: i, count: total, kids: true }));
+    spec.folders.forEach(([name, count, ext, type, prefix, named]) => {
+      const path = spec.root + '/' + name;
+      folders.push({ path, name, depth: parts.length, count, kids: false });
+      for (let i = 0; i < count; i++) {
+        const n = named[i];
+        const file = n ? n[0] : prefix + '_' + String(i + 1).padStart(3, '0') + '.' + ext;
+        const t = n ? ({ json: 'other', pdf: 'other', txt: 'other' }[file.split('.').pop()] || type) : type;
+        entries.push({ key: path + '/' + file, folder: path, name: file, type: t, size: n ? n[1] : sized(t), third: n ? (n[2] || '') : third(t), deps: deps[t] || { n: 0, complete: true, outside: 0 } });
+      }
+    });
+    return (this.packs[lib.id] = { total, folders, entries });
+  }
+  pbTypeColor(t) { return { model: '#A98BFF', material: '#A98BFF', texture: '#6FB1FF', audio: '#49C9E0' }[t] || 'transparent'; }
+  pbKind(t) { return { model: 'model', material: 'material', texture: 'texture', audio: 'sound' }[t] || 'not catalogued'; }
+  // Why an entry has no picture before extraction (the app's `noPreviewReason`).
+  pbReason(e, extracted) {
+    if (e.type === 'prefab') return 'No preview before extraction — a prefab is assembled by Unity from other entries, so it has no picture of its own.';
+    if (e.type === 'script') return 'No preview — a script or shader is code; it has no picture.';
+    if (extracted && e.type !== 'other') return 'No preview here — it is extracted: Browse in Library shows it.';
+    return 'No preview before extraction for this kind of file — extract it to see it.';
+  }
+  pbExtract(lib, keys) {
+    if (!keys.length) return;
+    this.setState(s => {
+      const ex = { ...s.pbExtracted }, ticks = { ...s.pbTicks };
+      keys.forEach(k => { ex[k] = true; delete ticks[k]; });
+      return { pbExtracted: ex, pbTicks: ticks };
+    });
+    this.toast('▶ Extracting ' + keys.length + (keys.length === 1 ? ' entry' : ' entries') + ' from ' + lib.name + ' — the archive is only read', '#5BD897');
+  }
+  pbPlay(max) {
+    clearInterval(this.pbInt);
+    if (this.state.pbPlaying) { this.setState({ pbPlaying: false }); return; }
+    this.setState(s => ({ pbPlaying: true, pbPos: s.pbPos >= max ? 0 : s.pbPos }));
+    this.pbInt = setInterval(() => this.setState(s => {
+      const pos = Math.min(max, s.pbPos + 0.1);
+      if (pos >= max) clearInterval(this.pbInt);
+      return { pbPos: pos, pbPlaying: pos < max };
+    }), 100);
+  }
+  packVals(lib) {
+    const s = this.state;
+    if (!lib) return { pbHasShown: false, pbFolders: [], pbGroups: [], pbPaged: false };
+    const arc = this.packArchive(lib), n = v => v.toLocaleString('en-US');
+    const ex = s.pbExtracted || {}, ticks = s.pbTicks || {}, collapsed = s.pbCollapsed || {};
+    const PAGE = 500, off = s.pbOffset || 0;
+    const listed = arc.entries.filter(e => !s.pbFolder || e.folder === s.pbFolder || e.folder.startsWith(s.pbFolder + '/'));
+    const page = listed.slice(off, off + PAGE), paged = listed.length > PAGE;
+    const open = folder => this.setState({ pbFolder: folder, pbOffset: 0 });
+    const row = (name, count, cur, indent, icon, caret, onOpen, onCaret) => ({
+      name, count: n(count), indent: indent + 'px', icon, caret, onOpen, onCaret,
+      iconFg: cur ? '#5BD897' : '#8A93A6',
+      fg: cur ? '#E6E9F0' : '#A7B0C0', bg: cur ? '#232C3D' : 'transparent', blc: cur ? '#5BD897' : 'transparent'
+    });
+    const pbFolders = [row('All entries', arc.total, !s.pbFolder, 14, this.unityMark(13, !s.pbFolder ? '#5BD897' : '#8A93A6'), '', () => open(null), null)]
+      .concat(arc.folders.filter(f => !arc.folders.some(p => collapsed[p.path] && f.path.startsWith(p.path + '/'))).map(f =>
+        row(f.name, f.count, s.pbFolder === f.path, [14, 22, 30, 42, 46][Math.min(f.depth, 4)], '🗀', f.kids ? (collapsed[f.path] ? '▸' : '▾') : '', () => open(f.path),
+          f.kids ? e => { e.stopPropagation(); this.setState(x => ({ pbCollapsed: { ...x.pbCollapsed, [f.path]: !collapsed[f.path] } })); } : null)));
+    const groups = [];
+    page.forEach(e => {
+      let g = groups[groups.length - 1];
+      if (!g || g.folder !== e.folder) groups.push(g = { folder: e.folder, items: [] });
+      const cur = s.pbShown === e.key, on = !!ticks[e.key];
+      g.items.push({
+        name: e.name, size: e.size, third: e.third, extracted: !!ex[e.key], typeColor: this.pbTypeColor(e.type),
+        fg: cur ? '#E6E9F0' : '#A7B0C0', bg: cur ? '#232C3D' : 'transparent', blc: cur ? '#5BD897' : 'transparent',
+        tick: on ? '✓' : '', tickBg: on ? '#5BD897' : 'transparent', tickBd: on ? '#5BD897' : '#3A465C',
+        onTick: ev => { ev.stopPropagation(); this.setState(x => { const t = { ...x.pbTicks }; if (t[e.key]) delete t[e.key]; else t[e.key] = true; return { pbTicks: t }; }); },
+        onShow: () => { clearInterval(this.pbInt); this.setState({ pbShown: cur ? null : e.key, pbPlaying: false, pbPos: 0 }); }
+      });
+    });
+    const tickKeys = Object.keys(ticks), listedEx = page.filter(e => ex[e.key]).length;
+    const whole = !s.pbFolder && !paged;
+    const vals = {
+      pbFolders, pbGroups: groups, pbPaged: paged,
+      pbBarLine: (n(arc.total) + ' entries in the archive · ' + (whole ? listedEx + ' surgically extracted' : listedEx + ' of the ' + n(page.length) + ' listed surgically extracted')).toUpperCase(),
+      pbExtractLabel: "▶ Extract selected (" + tickKeys.length + ")", pbExtractOp: tickKeys.length ? 1 : 0.35,
+      pbExtractTip: tickKeys.length ? 'Pull the ticked entries out of the archive — it is only read' : 'Tick entries to extract them',
+      pbExtractSel: () => this.pbExtract(lib, tickKeys),
+      pbPageLine: n(off + 1) + '–' + n(off + page.length) + ' of ' + n(listed.length),
+      pbPrevOp: off === 0 ? 0.35 : 1, pbNextOp: off + PAGE >= listed.length ? 0.35 : 1,
+      pbPrev: () => off > 0 && this.setState({ pbOffset: Math.max(0, off - PAGE) }),
+      pbNext: () => off + PAGE < listed.length && this.setState({ pbOffset: off + PAGE }),
+      pbBrowse: () => { if (!(s.unityPinned || []).includes(lib.id)) this.unityPin(lib.id); this.setState({ screen: 'library', lib: lib.name, selId: null }); },
+      pbHasShown: false
+    };
+    const e = arc.entries.find(x => x.key === s.pbShown);
+    if (!e) return vals;
+    const isEx = !!ex[e.key], proj = this.curProjName();
+    const isPicture = e.type === 'model' || e.type === 'texture', isWave = e.type === 'audio';
+    const d = (e.third || '0:01').split(':'), max = isWave ? parseInt(d[0], 10) * 60 + parseInt(d[1], 10) : 0;
+    const pos = Math.min(s.pbPos || 0, max);
+    const dn = e.deps.n, clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+    return {
+      ...vals, pbHasShown: true,
+      pbIsPicture: isPicture, pbIsTexture: e.type === 'texture', pbPicFit: e.type === 'texture' ? 'contain' : 'cover', pbIsWave: isWave, pbIsReason: !isPicture && !isWave,
+      pbPicCss: isPicture && this.thumbsHQ ? 'url(' + this.thumbsHQ[e.type === 'model' ? 9001 : 9002] + ')' : 'none',
+      pbReason: this.pbReason(e, isEx),
+      pbBars: Array.from({ length: 24 }, (_, i) => ({ h: (18 + Math.round(Math.abs(Math.sin(i * 0.9 + e.name.length)) * 82)) + '%', op: max && i / 24 < pos / max ? 1 : 0.65 })),
+      pbPlayGlyph: s.pbPlaying ? '⏸' : '▶', pbPlayTip: (s.pbPlaying ? 'Pause ' : 'Play ') + e.name,
+      pbTogglePlay: () => this.pbPlay(max), pbMax: max, pbPos: pos,
+      pbSeek: ev => this.setState({ pbPos: parseFloat(ev.target.value) || 0 }),
+      pbTime: clock(pos) + ' / ' + clock(max),
+      pbName: e.name, pbFolderLine: e.folder,
+      pbLine: [this.pbKind(e.type), e.size, e.third || null, e.type === 'texture' ? 'sRGB' : null, isEx ? 'extracted' : 'in the archive only'].filter(Boolean).join(' · '),
+      pbCanExtract: !isEx, pbExtractOne: () => this.pbExtract(lib, [e.key]),
+      pbAdd: () => {
+        if (!isEx) this.setState(x => ({ pbExtracted: { ...x.pbExtracted, [e.key]: true } }));
+        this.toast('⇢ Added ' + e.name + ' to ' + proj + ': ' + (dn + 1) + (dn ? ' assets' : ' asset') + ' queued for the Unity plugin', '#5BD897');
+      },
+      pbProj: proj, pbDepsSome: dn > 0, pbDepsNone: dn === 0,
+      pbDepsCount: (e.deps.complete ? '' : 'at least ') + dn + (dn === 1 ? ' dependency' : ' dependencies'),
+      pbNotes: [
+        e.deps.complete ? null : "The app stopped reading the archive's references at its bounds — there may be more than it found.",
+        e.deps.outside ? e.deps.outside + (e.deps.outside === 1 ? ' reference points' : ' references point') + " outside this pack (a shader, a script, another pack's asset) — not brought." : null
+      ].filter(Boolean).map(label => ({ label }))
+    };
   }
   unityVals() {
     const s = this.state, cats = this.uCats();
@@ -3042,26 +3234,11 @@ class Component extends DCLogic {
         id: l.id, name: l.name, sub: l.pub + ' · v' + l.ver, path: l.path,
         catLabel: cm.label, catColor: cm.color, catGlyph: cm.glyph,
         meta: l.assets + ' assets · ' + this.fmtMB(l.size), mark: this.unityMark(20, cm.color),
-        onOpen: () => this.openUnityLib(l.id), onSync: () => this.unitySyncLib(l.name)
+        onOpen: () => this.openUnityLib(l.id), onSync: () => this.unitySyncLib(l)
       };
     });
     const lib = (s.unityLibs || []).find(l => l.id === s.unityLibOpen);
     const cm = lib ? (cats[lib.cat] || cats['3d']) : null;
-    const assets = lib ? this.unityAssetsFor(lib.id) : [];
-    const folders = [];
-    assets.forEach(a => { let f = folders.find(x => x.folder === a.folder); if (!f) { f = { folder: a.folder, items: [] }; folders.push(f); } f.items.push(a); });
-    const treeGroups = folders.map(f => ({
-      folder: f.folder,
-      items: f.items.map(a => ({
-        key: a.key, name: a.name, typeGlyph: this.uTypeGlyph(a.type), typeColor: this.uTypeColor(a.type),
-        fg: s.unitySel === a.key ? '#E6E9F0' : '#A7B0C0',
-        bg: s.unitySel === a.key ? '#232C3D' : 'transparent',
-        blc: s.unitySel === a.key ? '#5BD897' : 'transparent',
-        onClick: () => this.unitySelect(a.key)
-      }))
-    }));
-    const selAsset = assets.find(a => a.key === s.unitySel) || null;
-    const pv = selAsset ? this.uPreview(selAsset) : null;
     const activeUnityLib = (s.unityLibs || []).find(l => (s.unityPinned || []).includes(l.id) && l.name === s.lib) || null;
     const activeCount = activeUnityLib ? s.assets.filter(a => a.lib === activeUnityLib.name).length : 0;
     return {
@@ -3082,16 +3259,11 @@ class Component extends DCLogic {
       uLibName: lib ? lib.name : '', uLibPath: lib ? lib.path : '', uLibSub: lib ? (lib.pub + ' · v' + lib.ver) : '',
       uLibCat: cm ? cm.label : '', uLibCatColor: cm ? cm.color : '#5BD897', uLibMark: cm ? this.unityMark(20, cm.color) : null,
       uLibMeta: lib ? (lib.assets + ' assets · ' + this.fmtMB(lib.size) + ' · indexed in place') : '',
-      uCloseLib: () => this.closeUnityLib(), uSyncLib: () => lib && this.unitySyncLib(lib.name),
-      uAddToLibrary: () => { if (!lib) return; (s.unityPinned || []).includes(lib.id) ? this.unityUnpin(lib.id) : this.unityPin(lib.id); },
-      uPinLabel: (lib && (s.unityPinned || []).includes(lib.id)) ? '✓ In Libraries · remove' : '＋ Add to Library',
-      uPinFg: (lib && (s.unityPinned || []).includes(lib.id)) ? '#8A93A6' : '#5BD897',
-      uPinBd: (lib && (s.unityPinned || []).includes(lib.id)) ? '#3A465C' : 'rgba(91,216,151,.5)',
-      uTree: treeGroups, uTreeCount: assets.length, uHasSel: !!pv,
+      uCloseLib: () => this.closeUnityLib(), uSyncLib: () => lib && this.unitySyncLib(lib),
       showAddAll: s.screen === 'library' && !!activeUnityLib,
       addAllLabel: activeUnityLib ? ('Add all ' + activeCount + ' to project') : '',
       onAddAll: () => { if (activeUnityLib) this.toast('⇢ ' + activeCount + ' assets + dependencies from ' + activeUnityLib.name + ' → ' + this.curProjName(), '#5BD897'); },
-      ...(pv || {})
+      ...this.packVals(lib)
     };
   }
 
@@ -4142,8 +4314,8 @@ class Component extends DCLogic {
     const stagedCur = this.stagedList();
     const activeColl = s.collF === 'all' ? null : s.collections.find(c => c.cid === s.collF);
     // watchdog: restart timed loops if the logic class was hot-reloaded mid-run
-    if (s.screen === 'onboarding' && s.obStep === 2 && !s.scanDone && !this.scanInt) {
-      setTimeout(() => { if (!this.scanInt) this.runScan(); }, 0);
+    if (s.screen === 'onboarding' && s.obStep === 2 && !s.scanDone && !this.scanTimers) {
+      setTimeout(() => { if (!this.scanTimers) this.runScan(); }, 0);
     }
     if (s.identifyRunning && !this.idInt) {
       setTimeout(() => { if (!this.idInt) this.runIdentifyLoop(); }, 0);
@@ -4577,24 +4749,32 @@ class Component extends DCLogic {
 
     return {
       // shell
-      showOnboarding: s.screen === 'onboarding',
+      showOnboarding: s.screen === 'onboarding' && !s.wiz,
       showApp: true,
       // onboarding
       obStep1: s.obStep === 1, obStep2: s.obStep === 2,
-      obSources: s.obSources,
-      obScan: () => this.startScan(),
-      obAddFolder: () => this.setState(x => ({
-        obSources: x.obSources.length > 2 ? x.obSources : [...x.obSources, { name: 'Humble Bundle downloads', path: 'D:/Downloads/HumbleBundle', count: '2 packs', tag: 'folder', tagColor: '#8A93A6', dot: '#49C9E0' }]
-      })),
+      obSources: s.obSources.map(o => ({ ...o, onRemove: () => this.setState(x => ({ obSources: x.obSources.filter(y => y.path !== o.path) })) })),
+      obScanLabel: s.obSources.length ? '⌕ Scan ' + s.obSources.length + (s.obSources.length === 1 ? ' new source' : ' new sources') : '⌕ Scan',
+      obScan: () => s.obSources.length && this.startScan(),
+      // The prototype has no folder dialog — as the app under a profile override — so the path is typed.
+      obAddFolder: () => { this.setState({ obTyping: true }); setTimeout(() => { const f = document.querySelector('[data-ob-path]'); if (f) f.focus(); }, 30); },
+      obTyping: s.obTyping, obPath: s.obPath, obSetPath: e => this.setState({ obPath: e.target.value }),
+      obPathBd: '#E7B765', obPathRing: '0 0 0 2px #FFD98A',
+      obPathKey: e => { if (e.key === 'Enter') this.obAddTyped(); },
+      obAddTyped: () => this.obAddTyped(), obAddTypedOp: s.obPath.trim() ? 1 : 0.35,
+      obAppraise: ((on) => ({ onToggle: () => this.setSetting({ autoIdentify: !on }), trackBg: on ? 'rgba(231,183,101,.5)' : '#2C3547', knobBg: on ? '#E7B765' : '#6E7689', knobML: on ? '18px' : '2px' }))(s.settings.autoIdentify),
+      obConnect: () => this.setState({ wiz: { step: 1, pick: null, dest: 'Assets/Imported' } }),
+      obSkip: () => this.setState({ screen: 'library' }),
       obScanTitle: s.scanDone ? 'Scan complete.' : 'Scanning your libraries…',
       scanW: s.scanPct + '%', scanLines: s.scanLines, obScanDone: s.scanDone,
+      obCallout: s.settings.autoIdentify
+        ? '✦ Appraisal has started. All ' + (s.scanTotal || 0) + ' assets begin Unidentified. They are being appraised in the background, whatever you are looking at first — search gets better as it goes, and you do not have to wait here.'
+        : 'All ' + (s.scanTotal || 0) + ' assets begin Unidentified. Appraisal on this machine is off — Identify appraises them when you ask.',
+      obCalloutBg: s.settings.autoIdentify ? 'rgba(73,214,201,.14)' : 'rgba(242,184,75,.08)',
+      obCalloutBd: s.settings.autoIdentify ? 'rgba(73,214,201,.45)' : 'rgba(242,184,75,.35)',
       totalCount: String(total),
       obGoIdentify: () => this.setState({ screen: 'identify' }),
       obGoLibrary: () => this.setState({ screen: 'library' }),
-      skipOnbCheck: (s.settings.skipOnboarding ? '\u2713' : ''),
-      skipOnbBg: (s.settings.skipOnboarding ? '#E7B765' : 'transparent'),
-      skipOnbBd: (s.settings.skipOnboarding ? '#E7B765' : '#3A465C'),
-      toggleSkipOnboarding: () => this.setSetting({ skipOnboarding: !s.settings.skipOnboarding }),
       // top bar
       setModeTags: () => this.setState({ mode: 'tags', aiResults: null, aiThinking: false }),
       setModeAi: () => this.setState({ mode: 'ai' }),

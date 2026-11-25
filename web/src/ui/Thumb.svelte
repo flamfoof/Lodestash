@@ -14,7 +14,7 @@
    * says so, as the prototype draws it (contract state `library+missing`): the hatch
    * (`--grad-hatch`) under a red ✕ over *file unavailable*; a row's 26 px holds the ✕ alone on the
    * background's colour, a tile's 34 px the ✕ on the hatch, the reason in the title — instead of
-   * showing a broken image. `plateAnchors` marks the ✕ and the words for the contract gate.
+   * showing a broken image. `plateAnchors` marks the plate, its ✕ and its words for the contract gate.
    * The image is decoration here: the name beside it is the text alternative.
    */
   let {
@@ -32,7 +32,7 @@
     unknown?: boolean;
     /** The file cannot be reached: the plate, not the picture (UI-SPEC §11.1). */
     unavailable?: boolean;
-    plateAnchors?: { mark?: string; label?: string };
+    plateAnchors?: { plate?: string; mark?: string; label?: string };
     tone?: TypeTone;
     children?: Snippet;
   } = $props();
@@ -40,7 +40,7 @@
 
 <div class="thumb {size} {tone ?? ''}" class:unknown class:unavailable {...rest}>
   {#if unavailable}
-    <span class="plate" data-unavailable="">
+    <span class="plate" data-unavailable="" data-anchor={plateAnchors?.plate}>
       <span class="x" aria-hidden="true" data-anchor={plateAnchors?.mark}>✕</span>
       {#if size !== "row" && size !== "tile"}<span class="say" data-anchor={plateAnchors?.label}>file unavailable</span>{/if}
     </span>
@@ -154,21 +154,21 @@
   /* UI-SPEC §11.1's plate (DESIGN-GUIDELINES "Unreachable file"): the drive is out, not the app
      failing — 45° stripes of the background and the recess, a red ✕ and the words; shape, not
      colour alone. */
-  .unavailable {
-    background: var(--grad-hatch);
-  }
-
-  /* A row's thumb has no room for stripes: the ✕ alone, on the background. */
-  .row.unavailable {
-    background: var(--ls-bg);
-  }
-
   .plate {
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: var(--space-2);
+    background: var(--grad-hatch);
     color: var(--ls-text-muted);
+  }
+
+  /* A row's thumb has no room for stripes: the ✕ alone, on the background. */
+  .row .plate {
+    background: var(--ls-bg);
   }
 
   .x {

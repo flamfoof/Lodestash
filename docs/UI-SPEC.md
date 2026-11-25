@@ -419,15 +419,20 @@ back off: the panel then opens at the next launch whose catalog has no library.
   own incremental scan, nothing copied or moved) and the detected cache `sync_unity_cache`. The
   files are not counted first — that would cost the scan (the narrowing below).
 - **Open library →** (gold primary) closes it for good.
-- Under the actions (v2 additions, DEVIATIONS.md): **Appraise new assets on this machine** — a
+- Under the actions, past a hairline: **Appraise new assets on this machine** — a
   switch on Settings' `auto_identify`, local only — with a line on the local models
   (`models_status`) and one saying cloud tagging is off. The cloud is **not** offered here: it is
   strictly opt-in, in Settings, per kind of file (the local-first invariant). Then **+ Connect a
   Unity project…** — the Connect wizard (§17), optional; the panel steps aside while it is open —
-  and **Skip setup — add folders later in Settings**, where the prototype draws "Don't show this
-  next time" (dismissing is for good, so there is nothing to tick).
-- The prototype's **existing-index banner** (returning users: *"Existing index found — N assets…"*)
-  is not drawn in v2: the panel only opens on a catalog with no library.
+  and **Skip setup — add folders later in Settings** (dismissing is for good, so there is no
+  "Don't show this next time" to tick).
+- No **existing-index banner** (*"Existing index found — N assets…"*): the panel only opens on a
+  catalog with no library.
+- *(Both steps drawn in the prototype as built, 2026-11-25 — plan
+  [designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §2; states `onboarding`,
+  `onboarding+typed`, `onboarding+scan`, `onboarding+done`, `onboarding+done+off`. The drawing
+  settles where the typed path sits — above the actions, focused as it opens — and that **Watch
+  progress** is the arcane outline beside the gold **Open library →**.)*
 
 **Step 2 — scan progress.**
 - Subtitle: *"Only new and changed files are scanned — the existing index is untouched. Non-content
@@ -521,7 +526,12 @@ The browse-everything grid. Composition top→bottom:
    is sent — with the vocabulary offered under it as `+ ns:value` chips: the person's traits
    first, then the tags in use by count, narrowed by what is typed, never what every target
    carries already nor what the person cannot write; ✓ keep and + all are likewise offered only
-   on a tag the person could write. Every write
+   on a tag the person could write. *As built to the drawing (2026-11-25,
+   [conform 3](superpowers/plans/2026-11-25-v2-conform-3.md) §2):* a row offers **one** of the two —
+   + all while a target lacks the tag, ✓ keep once every target carries it; a suggestion is never a
+   tag *any* target carries (its row is there), and a trait is offered only when its scope takes
+   every target; the refusal reads *»ns« is not a namespace you can write in — subject, style, …*
+   and while it stands the suggestions are not narrowed by what is typed. Every write
    is the person's (`tag_assets` / `untag_assets`), its toast offers Undo by its op id, and the
    dialog shows the result as the catalog re-reads it.
 
@@ -599,20 +609,22 @@ The browse-everything grid. Composition top→bottom:
 8. **Find similar** (one identified asset — context menu, palette) shows the Library **ranked by
    that asset's embedding neighbours**, nearest first (`similar_assets`: cosine in the asset's
    own embedding space over the live library, itself left out, at most 50) under a head —
-   *Similar to »name«*, the count, **← Library** — in place of the toolbar and the filter bar: a
+   *Similar to name*, the count as a figure over `SIMILAR`, **← Library** — in place of the toolbar
+   and the filter bar, each card carrying its `✦ N%` match chip (`scores`): a
    ranking has no sort, page or filter of its own, and the Library's filters wait behind it
    (← Library, the sidebar, the search box or a facet leaves it). The cards, selection, inspector,
    Quick Look and menu are the Library's. Nothing listed says why, three ways apart: the asset has
    no embedding and no model is installed to make one — *"Find similar needs a model"* with
    **Open Settings**, worded as AI search's (ADR-0029); it has none yet though a model is there —
-   *"Not encoded yet"* with **✦ Identify it**; it has one and nothing sits near —
+   *"Not encoded yet"* with **✦ Identify now**; it has one and nothing sits near —
    *"Nothing close in your hoard"*. No model has to be loaded to rank: the asset's stored vector
    is the query.
 
 *(v2 web UI, 2026-11-23 — [plan](superpowers/plans/2026-11-23-v2-tags-collections-similar.md).)*
-Items 4a, 4b and 8 are built as written; the prototype draws none of the three, so they are
-behaviour checks (`App.test.ts`, the app gate) and rows in `design/DEVIATIONS.md`, not contract
-states.
+Items 4a, 4b and 8 are built as written, and since 2026-11-25 to the prototype's drawings
+([conform 3](superpowers/plans/2026-11-25-v2-conform-3.md)): contract states measured by both
+gates, entered from the inspector's headings and the bulk bar as well as the menu and the palette.
+What each does beyond its drawing is a row in `design/DEVIATIONS.md`.
 
 Card click = select (inspector opens); second click deselects. All filters compose:
 type ∧ library ∧ status ∧ pack ∧ collection ∧ ⚑ filters ∧ query/AI.
@@ -653,13 +665,14 @@ approximate totals are fine):* past 10,000 matches the engine stops counting and
 bar `10000+ of N shown`, and the pager `Page x / y+`, where `y` is never fewer than the pages
 walked plus one while another follows. A search's count is always exact.
 
-*(Drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §6; states `library+folders`, `library+folders+pack`: the third stop is 🗀; the tree, breadcrumb and tiles as below; the narrow fold is not drawn.)*
+*(Drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §6; states `library+folders`, `library+folders+pack`: the third stop is 🗀; the tree, breadcrumb and tiles as below; the narrow fold is not drawn. Built to the drawing 2026-11-25 — plan [conform 3](superpowers/plans/2026-11-25-v2-conform-3.md) §1.)*
 
 **Folders view** (the view toggle's third stop, 📁 — DESIGN-GUIDELINES §7 "Browse views"; owner
 decision 2026-11-19: the stop arrives with the view; built 2026-11-23,
-[plan](superpowers/plans/2026-11-23-v2-folders-view.md); not drawn in the prototype —
-`DEVIATIONS.md`). The Library's body becomes two panes:
-- **The tree** (244 px, left): the libraries, and under each one opened its folders, each with how
+[plan](superpowers/plans/2026-11-23-v2-folders-view.md)). The Library's body becomes two panes:
+- **The tree** (244 px, left, under FOLDERS): **All libraries** — the top is a place, and the tree's
+  first row, closing which hides the libraries; not drawn while the sidebar's library facet holds
+  the view to one library — then the libraries, and under each one opened its folders, each with how
   many assets are at or under it (`library_folders`, one level at a time; a level past 200 folders
   ends in **Show N more…**). An in-pack or extracted asset is under its pack's name, so a library
   of packs is browsed pack by pack. It is an ARIA tree (the APG pattern): one tab stop; ↑ ↓ by one
@@ -671,7 +684,8 @@ decision 2026-11-19: the stop arrives with the view; built 2026-11-23,
   toggle before the breadcrumb, which opens it over the folder; Escape, a press outside or a folder
   chosen folds it again.
 - **The folder** (right): a breadcrumb (`All libraries / <library> / <folder> / …`, each ancestor a
-  link), the folder's own folders as tiles (name and count), then its own assets as cards — the
+  link, the level shown bold, *Backspace goes up a level* at its end), the folder's own folders as
+  tiles (the name over `N assets` — the matches at or under it), then its own assets as cards — the
   grid's cards, selection, inspector, Quick Look and pager (`query_assets` `folder`). At the top the
   tiles are the libraries and no asset is listed: every asset is in one. A folder with folders but
   no assets of its own shows its tiles alone; an empty one, the Library's empty state.
@@ -832,8 +846,15 @@ button is disabled and the reason is written under it. *(2026-11-23, plan
 GLB) is drawn from the archive before extraction too — the same `package_entry_preview`, a still
 rendered as an extracted model's thumbnail is; a prefab, a script or shader, or a model in another
 format says why it has no picture; a picture's line carries its import colour space ("sRGB" /
-"linear") from its `asset.meta` in the archive (`PackEntry.color_space`). Not built (DEVIATIONS,
-`unity`): an orbitable model, a prefab's hierarchy and a script's code inside the archive.
+"linear") from its `asset.meta` in the archive (`PackEntry.color_space`). Not built: an orbitable
+model, a prefab's hierarchy and a script's code inside the archive.
+*(The pack browser drawn in the prototype, 2026-11-25 — plan
+[designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §1; states `unity+pack`,
+`unity+pack+model`, `unity+pack+image`, `unity+pack+sound`, `unity+pack+nopreview`,
+`unity+pack+synced`. The drawing settles: the rail lists folders and the list entries; an entry's
+type mark is the Library's diamond, none for what is not catalogued; the pane is there only while
+an entry is shown; a prefab and a script say why they have no picture — the prototype's hierarchy
+and code listing are withdrawn until the engine reads them from an archive.)*
 
 ---
 
@@ -1154,9 +1175,13 @@ traits all still work, which is the point of an index:
   and it would leave the panel this section specifies reachable only by accident. The Inspector's
   **⇢ Add to project** follows `⟡`, not `⤢`.
 - *(The plate, the row's ✕ and Quick Look's panel drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §10; states `library+missing`, `quicklook+unreachable`; the stripes are `--grad-hatch`.)*
-- **Quick Look** (§14): an honest panel — *"This file isn't reachable"*, the library and the date it
-  was last seen, the declared path, **Relink library…** / **Copy path** — and for a single missing
-  file (below) **Locate…** in place of Relink library….
+- **Quick Look** (§14): an honest panel over the hatched stage — *"This file isn't reachable"*,
+  `library · pack` and why (an unavailable library says when its folder was last there; a missing
+  file states no time — a scan does not record one), the declared path with **⧉ Copy path**, and
+  the way back: **Relink library…** for an unavailable library; for a single missing file (below)
+  **⌕ Locate…** beside it, with a line saying which is which. Stage and Import are inert there by
+  shape — struck through — with the reason. *(Built to the drawing 2026-11-25,
+  [conform 3](superpowers/plans/2026-11-25-v2-conform-3.md) §5.)*
 - **Staging / import** (§16.2): refuse out loud and partially — *"3 of 6 staged assets are
   unavailable — the import skipped them"*. The ones that imported are not rolled back; the ones that
   did not stay staged.

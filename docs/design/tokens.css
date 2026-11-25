@@ -113,7 +113,6 @@
   --ls-gold-bright-a15: #ffd98a26;
   --ls-gold-bright-a30: #ffd98a4d;
   --ls-on-gold: #171207;
-  --ls-on-sound: #062028;
   --ls-on-success: #08130c;
   --ls-pane: #12161f;
   --ls-project-coral: #ff9d6f;
@@ -123,12 +122,9 @@
   --ls-row-alt: #1a2130; /* zebra: every second list row (the same value as the stage's centre) */
   --ls-stage-center: #1a2130;
   --ls-success-a18: #5bd8972e;
-  --ls-success-a30: #5bd8974d;
   --ls-success-a35: #5bd89759;
   --ls-success-a40: #5bd89766;
   --ls-success-a45: #5bd89773;
-  --ls-success-a50: #5bd89780;
-  --ls-success-a7: #5bd89712;
   --ls-sunken: #0b0e14;
   --ls-text-faint: #5a6273;
   --ls-text-placeholder: #7e8aa0;
@@ -154,7 +150,6 @@
   --ls-warning-a8: #f2b84b14;
   --ls-wave-rest: #2f5b66;
   --ls-wave-unidentified: #4a5468;
-  --ls-well: #0a0d13;
   --ls-white: #ffffff;
 
   /* ---- fontSize ---- */
@@ -301,7 +296,6 @@
   --dur-180: 180ms;
   --dur-200: 200ms;
   --dur-300: 300ms;
-  --dur-4000: 4000ms;
   --dur-400: 400ms;
   --dur-450: 450ms;
   --dur-500: 500ms;
@@ -390,8 +384,8 @@
   --source-mark: 42px; /* an archive card's recessed mark: 40 px inside its hairline (Unity Assets) */
   --source-card-min: 310px; /* an archive card's minimum width in its grid (Unity Assets) */
   --pack-rail-w: 290px; /* the pack browser's folder rail (the prototype's Unity browse view) */
-  --folder-tree-w: 244px; /* the Library Folders view's tree (PACK-DIRECTORY-NAV §2's 244 px; app-drawn: the prototype has no Folders view) */
-  --folder-tile-min: 180px; /* a folder tile's minimum width in the Folders view's grid of tiles (app-drawn) */
+  --folder-tree-w: 244px; /* the Library Folders view's tree (PACK-DIRECTORY-NAV §2's 244 px, as the prototype draws it) */
+  --folder-tile-min: 180px; /* a folder tile's minimum width in the Folders view's grid of tiles (the prototype's `minmax(180px, 1fr)`) */
   --pack-preview-w: 300px; /* the pack browser's entry preview (app-drawn: the prototype's pane fills the rest) */
   --pack-size-w: 92px; /* the pack browser's Size column (PACK-DIRECTORY-NAV §6) */
   --pack-third-w: 64px; /* its third column, `2048×2048` or `12:41` in 11 px mono (the design's 128 px also holds folder rows' counts, which this list does not draw) */

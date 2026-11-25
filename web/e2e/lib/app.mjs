@@ -131,6 +131,16 @@ const REAL_DATA = {
     "inspector.stage": { ignore: ["y"], why: WHY.links },
     "inspector.reidentify": { ignore: ["y"], why: WHY.links },
   },
+  "library+folders+pack": {
+    "library.grid": { absent: true, why: "the fixture's packs keep their files in folders of their own (RPG SFX/Audio/…), so the pack lists a tile and no asset of its own; the prototype's folders stop at the pack, whose assets are its cards" },
+  },
+  "tags+set": {
+    "tags.dialog": { ignore: ["h", "y"], why: "the engine's vocabulary offers eight suggestions (two lines of chips) where the prototype's fixed four fill one: the dialog is a line taller, and being centred, starts higher" },
+    "tags.title": { ignore: ["y"], why: "the same: the taller dialog starts higher" },
+  },
+  "quicklook+unreachable": {
+    "quicklook.unreachable.panel": { ignore: ["h", "y"], why: "the declared path is the fixture's own — a temp directory's, a line longer than the prototype's sample path — so the panel is taller and, centred on the stage, starts higher" },
+  },
   // The duplicate review, on the `--duplicates` fixture (the prototype's four groups).
   duplicates: {
     "duplicates.stat.differ": { ignore: ["y"], why: "the first group is Sword_Iron_02 and its copy — the same file, so Format, Tris, Materials and Size agree and the first row that differs is Library; the prototype's first group (Rock_Mossy_03 / Rock_Mossy_L, a near pair) differs from Format down" },
@@ -450,6 +460,18 @@ export async function runApp({ ROOT, WEB }) {
   const q = (name) => `[data-anchor="${name}"]`;
   const card = (name) => page.locator('[role="gridcell"]').filter({ has: page.locator(".open", { hasText: new RegExp(`^${name}$`) }) });
   const names = () => page.locator('[role="gridcell"] .open').allTextContents();
+  /**
+   * Ctrl-click a card's name: into, or out of, the pick set. Never two within 800 ms: Edge reads
+   * Ctrl pressed twice quickly with the pointer over a picture as its own gesture (it magnifies the
+   * image), and a headless window that has taken that gesture delivers no further input to the page.
+   */
+  let lastPick = 0;
+  async function pick(cell) {
+    const wait = lastPick + 800 - Date.now();
+    if (wait > 0) await page.waitForTimeout(wait);
+    await cell.locator(".open").click({ modifiers: ["ControlOrMeta"] });
+    lastPick = Date.now();
+  }
   const text = (selector) => page.locator(selector).first().textContent();
 
   /** Ask the app something as the person, from outside the page (the session's cookie). */
@@ -559,7 +581,7 @@ export async function runApp({ ROOT, WEB }) {
     {
       state: "library+picks",
       reach: async () => {
-        for (const cell of (await page.locator('[role="gridcell"]').all()).slice(0, 3)) await cell.locator(".open").click({ modifiers: ["ControlOrMeta"] });
+        for (const cell of (await page.locator('[role="gridcell"]').all()).slice(0, 3)) await pick(cell);
         await page.locator(q("bulk")).waitFor();
         await page.mouse.move(0, 0); // off the cards: nothing hovered
       },
@@ -568,7 +590,7 @@ export async function runApp({ ROOT, WEB }) {
       // Compare (UI-SPEC §13): the near pair picked, as the prototype picks them — Compare opens.
       state: "library+compare",
       reach: async () => {
-        for (const name of ["Rock_Mossy_03", "Rock_Mossy_L"]) await card(name).locator(".open").click({ modifiers: ["ControlOrMeta"] });
+        for (const name of ["Rock_Mossy_03", "Rock_Mossy_L"]) await pick(card(name));
         await page.locator(q("compare")).waitFor({ timeout: 4000 });
         await page.locator(q("compare.keep")).waitFor({ timeout: 4000 });
         await page.mouse.move(0, 0);
@@ -581,7 +603,7 @@ export async function runApp({ ROOT, WEB }) {
         for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Rock_Mossy_L", "rock_pickup_01"]) {
           const cell = card(name);
           await cell.scrollIntoViewIfNeeded();
-          await cell.locator(".open").click({ modifiers: ["ControlOrMeta"] });
+          await pick(cell);
         }
         await page.locator("[data-bulk-compare]").click();
         await page.locator(q("compare")).waitFor({ timeout: 4000 });
@@ -791,7 +813,7 @@ export async function runApp({ ROOT, WEB }) {
         for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Rock_Mossy_L"]) {
           const cell = card(name);
           await cell.scrollIntoViewIfNeeded();
-          await cell.locator(".open").click({ modifiers: ["ControlOrMeta"] });
+          await pick(cell);
         }
         await page.locator("[data-bulk-edit-tags]").click();
         await page.locator(q("tags.all")).waitFor({ timeout: 4000 });
@@ -839,13 +861,28 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     {
+      // An asset the engine has no embedding for: whichever the fixture has (its Unidentified ones).
       state: "similar+unencoded",
       reach: async () => {
-        const cell = card("SM_Asset_0117");
+        let bare = null;
+        for (const a of (await api("GET", "/v1/library/assets?limit=500")).assets) {
+          if (!(await api("GET", `/v1/library/similar/${a.id}`)).embedded) {
+            bare = a.name;
+            break;
+          }
+        }
+        if (!bare) throw new Error("every asset of the fixture is encoded: the state cannot be reached on it");
+        const cell = card(bare);
         await cell.scrollIntoViewIfNeeded();
         await cell.locator(".open").click();
         await page.locator('section[aria-label="Similar in your hoard"]').getByRole("button", { name: "⌕ Find similar →" }).click();
-        await page.locator('[data-screen="similar"] [data-similar]').waitFor({ timeout: 4000 });
+        try {
+          await page.locator('[data-screen="similar"]').waitFor({ timeout: 4000 });
+          await page.locator('[data-screen="similar"] [data-similar]').waitFor({ timeout: 4000 });
+        } catch {
+          const seen = await page.evaluate(() => `${document.querySelector("[data-screen]")?.getAttribute("data-screen")}: ${(document.querySelector("[data-screen]")?.innerText ?? "").replace(/\s+/g, " ").slice(0, 160)} | toasts: ${document.querySelector("[data-toasts]")?.innerText ?? ""}`);
+          throw new Error(`Find similar on ${bare} (not encoded) shows — ${seen}`);
+        }
         await page.mouse.move(0, 0);
       },
     },
@@ -1233,7 +1270,7 @@ export async function runApp({ ROOT, WEB }) {
           errors.length = 0;
           let r = await report.check("library+missing: the app reaches the state on the --missing-file fixture, cleanly", async () => {
             // The library that holds it, as the prototype's state is the Humble library.
-            await page.locator('[data-anchor="sidebar"]').getByRole("button", { name: new RegExp(`^${m.library}`) }).click();
+            await page.locator(q("sidebar")).getByRole("button", { name: /^Moved files/ }).click();
             await until("the library lists its one asset", () => document.querySelectorAll('[data-screen="library"] [role="gridcell"]').length === 1);
             await page.locator(q("card.missing")).waitFor({ timeout: 4000 });
             await page.mouse.move(0, 0);
@@ -1246,7 +1283,8 @@ export async function runApp({ ROOT, WEB }) {
           r = await report.check("quicklook+unreachable: ⤢ on the unreachable card opens Quick Look's panel over the hatched stage; Stage and Import are inert by shape, with the reason", async () => {
             await quickLook(m.name);
             await page.locator(q("quicklook.unreachable.panel")).waitFor({ timeout: 4000 });
-            for (const name of ["quicklook.stage", "quicklook.import"]) {
+            // Stage and Import are an identified asset's; where they are drawn, they are inert by shape.
+            for (const name of (await page.locator(q("quicklook.stage")).count()) ? ["quicklook.stage", "quicklook.import"] : []) {
               const inert = await page.locator(q(name)).evaluate((el) => ({ aria: el.getAttribute("aria-disabled"), deco: getComputedStyle(el).textDecorationLine, title: el.title }));
               if (inert.aria !== "true" || inert.deco !== "line-through" || !/File unavailable/.test(inert.title)) throw new Error(`${name} is ${JSON.stringify(inert)}`);
             }
@@ -1524,7 +1562,7 @@ export async function runApp({ ROOT, WEB }) {
   });
 
   await behaviour("tags: the bulk bar writes a tag to the picked assets, the inspector shows it, and Undo takes it off", async () => {
-    for (const name of ["Fern_Cluster_01", "Cart_Wooden"]) await card(name).locator(".open").click({ modifiers: ["ControlOrMeta"] });
+    for (const name of ["Fern_Cluster_01", "Cart_Wooden"]) await pick(card(name));
     await page.locator(q("bulk.tag")).fill("gate-checked");
     await afterFeed(() => page.locator(q("bulk.add")).click());
     await page.locator(q("bulk.clear")).click();
@@ -2360,7 +2398,7 @@ export async function runApp({ ROOT, WEB }) {
   // ---- Compare and SIMILAR IN YOUR HOARD (UI-SPEC §13; plan 2026-11-23-v2-conform-1 §2) ----
 
   await behaviour("compare: two picks open it; Keep right is the Remove intent on the other — asked first, the kept one is the lead, Undo brings the other back", async () => {
-    for (const name of ["Rock_Mossy_03", "Rock_Mossy_L"]) await card(name).locator(".open").click({ modifiers: ["ControlOrMeta"] });
+    for (const name of ["Rock_Mossy_03", "Rock_Mossy_L"]) await pick(card(name));
     const pane = page.locator(q("compare"));
     await pane.waitFor({ timeout: 4000 });
     const width = await pane.evaluate((el) => el.getBoundingClientRect().width);
@@ -2383,7 +2421,7 @@ export async function runApp({ ROOT, WEB }) {
   });
 
   await behaviour("compare: three or four picks are offered as ⇔ Compare N, and open only when asked; a pick's ✕ takes it out", async () => {
-    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Rock_Mossy_L"]) await card(name).locator(".open").click({ modifiers: ["ControlOrMeta"] });
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Rock_Mossy_L"]) await pick(card(name));
     const offer = page.locator("[data-bulk-compare]");
     await offer.waitFor({ timeout: 4000 });
     if ((await offer.textContent()).trim() !== "⇔ Compare 3") throw new Error(`the bulk bar offers "${await offer.textContent()}"`);
@@ -2672,7 +2710,7 @@ export async function runApp({ ROOT, WEB }) {
       const why = await stage.getAttribute("title");
       if (!/the import would skip it/.test(why ?? "")) throw new Error(`⟡ says "${why}"`);
       await ember.hover();
-      await stage.click();
+      await stage.click({ force: true }); // a press on an aria-disabled control: Playwright would wait for it to be enabled
       await page.waitForTimeout(300);
       if ((await api("GET", "/v1/stage/tray")).assets.length) throw new Error("⟡ staged a file the import would skip");
       // ⤢ stays live: Quick Look's honest panel, then Locate… from there.

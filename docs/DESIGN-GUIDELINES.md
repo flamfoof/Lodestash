@@ -457,9 +457,12 @@ A control that vanishes teaches nothing; one that silently does nothing is worse
 
 *(v2 as built, 2026-11-23 — plan [unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md).)*
 The plate, the row's `✕` and live `⤢` are as above, for a missing file as for an unavailable
-library. The inert actions are v2's one disabled-with-reason pattern (`actions.ts` `whyNot`: the
-native `disabled`, the reason in the `title`), not yet `aria-disabled` with a strike-through — a
-card's controls are reached through the grid's own keyboard model, not by Tab.
+library. The inert actions are v2's one inert-with-reason pattern since 2026-11-25
+([conform 3](superpowers/plans/2026-11-25-v2-conform-3.md)): `actions.ts` `whyNot` gives the reason
+and `Button` `unavailable` draws it — struck through and dim, `aria-disabled`, the reason in the
+`title`, a press doing nothing. A card's controls keep `tabindex="-1"`: they are reached through
+the grid's own keyboard model, not by Tab; Quick Look's Stage and Import are tab stops. The plate's
+stripes are `--grad-hatch` (the background and the recess, 6 px each); its words are the UI face.
 
 ### Project chip
 The active registered Unity project shows as a small **`ls-project` chip** in the top bar (next to the
@@ -634,7 +637,7 @@ Library entry is the reset-to-everything affordance, §Browse views). The card-b
   **retention days** default 7, [`INGESTION.md`](INGESTION.md) §2, **Clear cache / Clear workspace**).
 - **Engine** — default export folder, loopback port/token, live-sync, confirm-before-Trash.
 - **First-run** — a **Show the first-run setup screen** toggle bound to the same persisted
-  `skip_onboarding` flag as the onboarding panel's "Don't show this next time"; off = open straight
+  `skip_onboarding` flag that dismissing the onboarding panel writes (UI-SPEC §1); off = open straight
   into the library on launch.
 
 ### Sources manager

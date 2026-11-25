@@ -89,7 +89,7 @@ design system disagree, **the design system (`DESIGN-GUIDELINES.md`) wins.**
 - **Behaviour:** dismissing via any action drops straight into the live Library. Governed by
   `DESIGN-GUIDELINES.md` §7 "Drag & drop / Open folder" empty-state flow; keep the gold dashed drop
   affordance.
-- **"Don't show this next time" (new):** a checkbox on step 1 sets a persisted `skip_onboarding` flag.
+- **"Don't show this next time" (retired from the prototype 2026-11-25 — dismissing the panel is for good, UI-SPEC §1; **Skip setup** stands where it was):** as first drawn, a checkbox on step 1 set a persisted `skip_onboarding` flag.
   It is the same setting exposed in Settings → Engine (view 5.7) — the two controls are two faces of
   one boolean and must stay in sync. On launch the real app **reads this flag and, when set, opens
   straight to the library, skipping the panel entirely** (the prototype always shows onboarding for
@@ -326,7 +326,10 @@ sealed container source, not a folder to expand to disk.
   sidebar **LIBRARIES** facet list, and its assets are surfaced in the **normal library grid** — same
   cards, sort, filters, Quick Look, and staging as every other library (no separate viewer once pinned).
   The *Unity Assets* screen keeps the package **preview/browse** view; *Add to Library* is what makes it
-  a first-class library.
+  a first-class library. *(Redrawn 2026-11-25 as the pack browser the app built — the archive's
+  folders in the rail, its entries a page at a time, one entry in a 300 px pane, and **Browse in
+  Library →** in the header where the toggle was; the switch is Pack stats'. UI-SPEC §4,
+  PROVENANCE, plan `2026-11-25-v2-designs-2` §1.)*
 - **Add all to project (bulk):** when a pinned Unity library is the active grid filter, the toolbar shows
   a **⇢ Add all N to project** action — copies every asset in the library plus resolved dependencies into
   the open Unity project in one step.

@@ -298,7 +298,75 @@ export const STATES = {
       await clickText(page, "RPG SFX");
     },
   },
+
+  // ---- drawn 2026-11-25 (plan 2026-11-25-v2-designs-2): what was built and never drawn ----
+
+  // The pack browser (UI-SPEC §4) behind a Unity card's Open →: the City Pack's archive — its
+  // folders, the first page of its 1,318 entries — with nothing shown yet.
+  "unity+pack": { screen: "Pack browser", steps: openPack },
+  // Two entries ticked (Extract selected (2)) and a model shown: its still, Extract this file,
+  // ⇢ Add to project and what it brings.
+  "unity+pack+model": {
+    screen: "Pack entry",
+    steps: async (page) => {
+      await openPack(page);
+      for (const i of [0, 1]) await clickCss(page, '[data-screen-label="Pack entries"] [title="Pick for Extract selected"]', i);
+      await clickText(page, "SM_Prop_Streetlight.fbx");
+    },
+  },
+  // The list narrowed to a folder (no pager: it fits a page) and a texture that is extracted already.
+  "unity+pack+image": {
+    screen: "Pack entry",
+    steps: async (page) => {
+      await openPack(page);
+      await clickText(page, "Textures");
+      await clickText(page, "PolygonCity_Texture_01.png");
+    },
+  },
+  // A sound: its waveform over the transport.
+  "unity+pack+sound": { screen: "Pack entry", steps: async (page) => { await openPack(page); await clickText(page, "amb_city_traffic_loop.wav"); } },
+  // A prefab: why it has no picture, and a dependency walk that stopped at its bounds with
+  // references that leave the pack.
+  "unity+pack+nopreview": {
+    screen: "Pack entry",
+    steps: async (page) => {
+      await openPack(page);
+      await clickText(page, "Prefabs");
+      await clickText(page, "SM_Bld_Skyscraper_01.prefab");
+    },
+  },
+  // ↻ Sync's toast, measured while it is up (3.2 s).
+  "unity+pack+synced": { screen: "Pack browser", steps: async (page) => { await openPack(page); await clickText(page, "↻ Sync"); } },
+
+  // First-run onboarding as built (UI-SPEC §1). `onboarding` is step 1 as it opens; here the
+  // prototype has no folder dialog — as the app under a profile override — so + Add another
+  // folder… opens the path field, focused: every part of step 1 at once.
+  "onboarding+typed": { screen: "First-run onboarding", steps: async (page) => { await clickText(page, "+ Add another folder…"); } },
+  // Step 2 while it runs: each source is a job; the first has ended, the second takes 6 s.
+  "onboarding+scan": { screen: "First-run onboarding", steps: scanFirstRun },
+  // …and once every source ended: the summary line and the arcane callout (appraisal has started).
+  "onboarding+done": { screen: "First-run onboarding", steps: async (page) => { await scanFirstRun(page); await page.waitForTimeout(5800); } },
+  // The same with "Appraise new assets on this machine" switched off first: the amber callout.
+  "onboarding+done+off": {
+    screen: "First-run onboarding",
+    steps: async (page) => {
+      await clickCss(page, '[data-screen-label="First-run onboarding"] [title="Appraise new assets on this machine"]');
+      await scanFirstRun(page);
+      await page.waitForTimeout(5800);
+    },
+  },
 };
+
+/** Step 1's ⌕ Scan: step 2, the first source's job already ended. */
+async function scanFirstRun(page) {
+  await clickText(page, "⌕ Scan 2 new sources");
+}
+
+/** Unity Assets → the first card's Open →: the City Pack's browser. */
+async function openPack(page) {
+  await nav("Unity Assets")(page);
+  await clickText(page, "Open →");
+}
 
 async function openPalette(page) {
   await openLibrary(page);

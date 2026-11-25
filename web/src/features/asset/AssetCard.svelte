@@ -107,8 +107,8 @@
         unavailable
         title={unreachableLine(asset)}
         data-unreachable={asset.unreachable.why}
-        data-anchor={anchor("card.thumb") ?? (anchorMissing ? "card.missing" : undefined)}
-        plateAnchors={anchorMissing ? { mark: "card.missing.mark", label: "card.missing.label" } : undefined}
+        data-anchor={anchor("card.thumb")}
+        plateAnchors={anchorMissing ? { plate: "card.missing", mark: "card.missing.mark", label: "card.missing.label" } : undefined}
       />
     {:else if asset.media_type === "audio"}
       <Thumb data-anchor={anchor("card.thumb")}>

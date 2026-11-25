@@ -775,9 +775,32 @@ tracking; these cards track phases).
   B — the command palette, drag-in, the Folders view, Edit tags…, Add to collection…, Find similar,
   the unreachable-file plate and Quick Look's panel — each with contract states (51 states, 682
   anchors), their anchors deferred in the gallery gate until the app conforms, and screenshots in
-  `docs/design/screenshots/2026-11-23/`. Open: the app's conformance slice (the plan's *App must
-  change* per surface — §1 and §2 done by V2-C1, §3–§5 by V2-C2, below); not drawn: the pack browser
-  and the onboarding steps as built)*
+  `docs/design/screenshots/2026-11-23/`. The app's conformance (the plan's *App must change* per
+  surface): §1 and §2 by V2-C1, §3–§5 by V2-C2, §6–§10 by V2-C3, below; not drawn: the pack browser
+  and the onboarding steps as built — drawn by V2-D2, below)*
+- [ ] **V2-D2** Designs 2 — what was built and never drawn, drawn into the prototype *(2026-11-25,
+  branch `v2/designs-2`, [plan](superpowers/plans/2026-11-25-v2-designs-2.md))*: the pack browser
+  behind Unity Assets → Open → (UI-SPEC §4: folder rail, paged entries, the preview pane's four
+  forms, Extract, ⇢ Add to project, ↻ Sync's toast) and first-run onboarding as built (§1: step 1
+  with the typed path, the appraisal and cloud lines, Connect; step 2 running and ended) — ten new
+  contract states (61 states, 845 anchors), deferred in the gallery gate, screenshots in
+  `docs/design/screenshots/2026-11-25/`; `onboarding` redrawn. Open: the plan's *What remains* (the
+  Folders narrow fold, the needs-a-model states, the drop's Close, Settings' missing files and
+  Locate, the Connect wizard as built, the rows that say the prototype does not draw) and the
+  app's conformance (*App must change*, §1–§2)
+- [x] **V2-C3** Conform 3 — the Folders view, Edit tags…, Add to collection…, Find similar and the
+  unreachable file built to the 2026-11-23 drawings *(2026-11-25, branch `v2/conform-3`,
+  [plan](superpowers/plans/2026-11-25-v2-conform-3.md); awaiting merge)*: the tree from *All
+  libraries* (`treeRows` `root`), `Breadcrumb`, the redrawn `FolderTile`; the two dialogs as the
+  540 px `ask` dialog with `who`, opened from the inspector's TRAITS and COLLECTIONS headings and
+  the bulk bar too; Find similar's count over SIMILAR, a `MatchPill` per card (`similar_assets`
+  `scores`), ✦ Identify now; the plate on `--grad-hatch`, Quick Look's `StagePanel`, inert actions
+  struck through (`Button` `unavailable`). Eleven states measured by both gates, none of designs
+  1's deferred any more; three prototype corrections (`color` is writable; a missing file states no
+  time; the bulk bar wraps — PROVENANCE); the `library+compare` DEVIATIONS row retired. The virtual
+  list's and the tag graph's timing tests count work and compare with a calibration run instead of
+  a wall-clock ceiling. *Not done:* a tile's sub-folder count; the match chip on list rows and AI
+  results
 - [x] **V2-C2** Conform 2 — the MCP card's lower half, the command palette and drag-in built to the
   2026-11-23 drawings *(2026-11-23, branch `v2/conform-2`,
   [plan](superpowers/plans/2026-11-23-v2-conform-2.md); awaiting merge)*: AGENT VOCABULARY after

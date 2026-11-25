@@ -154,14 +154,28 @@ const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).ma
  * `{ "<state>": { "<anchor>": "<what will measure it — plan task>" } }`. A new screen's anchors
  * start here and leave when its specimen page exists.
  *
- * The surfaces drawn into the prototype on 2026-11-23 (plan
- * docs/superpowers/plans/2026-11-23-v2-designs-1.md) wait here for the app's conformance slice,
- * which builds each to its drawing and gives it a specimen; the plan lists, per surface, what the
- * app must change.
+ * The surfaces drawn into the prototype on 2026-11-23 (plan 2026-11-23-v2-designs-1) all have
+ * their specimens since conform 3 (plan docs/superpowers/plans/2026-11-25-v2-conform-3.md); what
+ * waits here now is what was drawn after them.
  */
-const CONFORM = "app conformance to the 2026-11-23 drawings — plan 2026-11-23-v2-designs-1";
+const CONFORM_2 = "app conformance to the 2026-11-25 drawings — plan 2026-11-25-v2-designs-2";
 const DEFERRED = {
-  // Wave B: built before the prototype drew them; each specimen comes with the app's changes.
+  // Drawn 2026-11-25 (plan docs/superpowers/plans/2026-11-25-v2-designs-2.md): built before they
+  // were drawn; each waits for the conformance slice that gives it a specimen.
+  ...Object.fromEntries(
+    [
+      ["unity+pack", "§1 (the pack browser)"],
+      ["unity+pack+model", "§1"],
+      ["unity+pack+image", "§1"],
+      ["unity+pack+sound", "§1"],
+      ["unity+pack+nopreview", "§1"],
+      ["unity+pack+synced", "§1 (↻ Sync's toast)"],
+      ["onboarding+typed", "§2 (onboarding as built)"],
+      ["onboarding+scan", "§2"],
+      ["onboarding+done", "§2"],
+      ["onboarding+done+off", "§2"],
+    ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
+  ),
 };
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 
