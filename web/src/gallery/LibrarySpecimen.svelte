@@ -17,6 +17,7 @@
   import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, folderLevels, nearestTo, shellData, similarTo, stagedFileCount, wavePeaks } from "../fixtures/library";
   import { ApiError } from "../api/client";
   import { Locator } from "../features/relink/locate.svelte";
+  import { aiUnavailable, searchView } from "../features/library/search";
   import SimilarScreen from "../screens/SimilarScreen.svelte";
   import { FIXTURE_MESHES } from "../fixtures/mesh";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
@@ -39,7 +40,10 @@
    * `#library-folders-pack` (the view toggle's third stop, in the Asset Store library and in its
    * RPG SFX pack), `#similar` and `#similar-unencoded` (Find similar on Beaver_LowPoly and on an
    * Unidentified asset), `#library-missing` (the Humble library, where ui_frame_gold's file is
-   * unreachable) and `#quicklook-unreachable` (its Quick Look).
+   * unreachable) and `#quicklook-unreachable` (its Quick Look), `#library-nomatch`,
+   * `#library-ai-waiting` and `#library-ai-nomodel` (the empty states: a Tags query nothing matches;
+   * AI mode with text not asked yet; AI mode with no search model), `#similar-nomodel` and
+   * `#similar-none` (Find similar with no model to encode with, and with nothing near).
    *
    * This is the only owner of data on the page: it stands in for what `app/LibraryApp.svelte`
    * does on the engine — the resource cache, the library query and the mutations. Intents change
@@ -64,7 +68,15 @@
     folder: startFolder = TOP,
     similar: startSimilar = null,
     library: startLibrary = "all",
+    query: startQuery = "",
+    mode: startMode = "tags",
+    noModel = false,
   }: {
+    /** What is typed in the search box when the page loads, and the mode it is in. */
+    query?: string;
+    mode?: "tags" | "ai";
+    /** No search model is installed (the prototype after Settings → Remove models…). */
+    noModel?: boolean;
     /** The asset Find similar ranks the Library against when the page loads. */
     similar?: number | null;
     /** The sidebar's library facet when the page loads (a library's id as text, or "all"). */
@@ -112,12 +124,17 @@
   let shell = $state<ShellData>(
     untrack(() => {
       const data = shellData();
-      return { ...data, route: screen, libraries: { ...data.libraries, value: startLibrary } };
+      return { ...data, route: screen, libraries: { ...data.libraries, value: startLibrary }, query: startQuery, mode: startMode };
     }),
   );
   // Find similar (UI-SPEC §2 item 8): the asset the Library is ranked against; ← Library leaves it.
   let similarOf = $state<number | null>(untrack(() => startSimilar));
   const ranked = $derived(similarOf === null ? null : similarTo(similarOf));
+  // The search box's state (ADR-0029): AI answers only what it was asked for, and nothing with no model.
+  let asked = $state<string | null>(null);
+  // svelte-ignore state_referenced_locally
+  const why = noModel ? aiUnavailable({ device: "cpu", models_dir: null, models: [] }) : null;
+  const search = $derived(searchView({ mode: shell.mode, query: shell.query, asked }, why));
   const rankedSource = $derived(assets.find((a) => a.id === similarOf) ?? null);
   // Quick Look's way back for an unreachable file: here the file dialog is not there (as under any
   // profile override), so ⌕ Locate… asks for the path; nothing is ever written.
@@ -427,6 +444,8 @@
     <SimilarScreen
       source={rankedSource}
       embedded={ranked.embedded}
+      {why}
+      onsettings={() => say("Settings → Identify profile, in the app")}
       scores={ranked.scores}
       assets={ranked.assets.flatMap((a) => assets.filter((x) => x.id === a.id))}
       {view}
@@ -449,6 +468,12 @@
   {:else}
   <LibraryScreen
     assets={page}
+    {search}
+    onaskai={() => {
+      asked = shell.query.trim();
+      shell.mode = "ai";
+    }}
+    onsettings={() => say("Settings → Identify profile, in the app")}
     {unreachable}
     total={assets.length}
     scope={library?.label ?? "all libraries"}

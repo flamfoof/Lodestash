@@ -10,7 +10,8 @@
    * to add them to your library* and that files stay where they are; after a drop, the question
    * *Add to your library?* with a well per dropped path — `+` and a gold verdict for a new
    * library, `⊘` and a dim one for anything that is not added — and **Cancel** / **Add N folders**
-   * (focused as it opens). With nothing addable it is **Close — nothing to add** alone.
+   * (focused as it opens). With nothing addable it is **Close — nothing to add** alone, the gold
+   * primary, focused (contract state `drop+none`).
    *
    * Only what is drawn: `app/DropFlow.svelte` reads the drop and answers it.
    */
@@ -30,6 +31,9 @@
   } = $props();
 
   const count = $derived(shown ? addable(shown) : 0);
+  /** The wells the contract measures: the first path that becomes a library, and the first that does not. */
+  const firstAdd = $derived(shown ? shown.items.findIndex((x) => x.verdict === "add") : -1);
+  const firstRefused = $derived(shown ? shown.items.findIndex((x) => x.verdict !== "add") : -1);
 </script>
 
 {#if over}
@@ -55,11 +59,11 @@
     <ul class="items">
       {#each shown.items as item, i (`${i}:${item.path}`)}
         {@const add = item.verdict === "add"}
-        <li class:add data-verdict={item.verdict} data-anchor={add && i === shown.items.findIndex((x) => x.verdict === "add") ? "drop.item.add" : !add && i === shown.items.length - 1 ? "drop.item" : undefined}>
+        <li class:add data-verdict={item.verdict} data-anchor={i === firstAdd ? "drop.item.add" : i === firstRefused ? "drop.item" : undefined}>
           <span class="glyph" aria-hidden="true">{add ? "+" : "⊘"}</span>
           <span class="text">
             <span class="path" data-anchor={add ? "drop.item.path" : undefined}>{item.path}</span>
-            <span class="verdict" data-anchor={add ? "drop.item.verdict" : undefined}>{verdictLine(item)}</span>
+            <span class="verdict" data-anchor={add || (count === 0 && i === firstRefused) ? "drop.item.verdict" : undefined}>{verdictLine(item)}</span>
           </span>
         </li>
       {/each}
@@ -68,7 +72,7 @@
   {/if}
   {#snippet footer()}
     {#if count === 0}
-      <Button variant="primary" size="dialog" data-autofocus="" onclick={() => onreply?.(false)}>Close — nothing to add</Button>
+      <Button variant="primary" size="dialog" data-autofocus="" onclick={() => onreply?.(false)} data-anchor="drop.close">Close — nothing to add</Button>
     {:else}
       <Button variant="secondary" size="dialog" disabled={busy} onclick={() => onreply?.(false)} data-anchor="drop.cancel">Cancel</Button>
       <Button variant="primary" size="dialog" data-autofocus="" disabled={busy} onclick={() => onreply?.(true)} data-anchor="drop.add">{addLabel(count)}</Button>

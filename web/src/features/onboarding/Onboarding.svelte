@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Dialog, Input, Switch, Text, Wordmark } from "../../ui";
+  import { Dialog, Switch, Wordmark } from "../../ui";
   import type { SourceLine } from "./onboarding";
 
   /**
@@ -74,6 +74,12 @@
   let draft = $state("");
   const a = (name: string) => (anchored ? name : undefined);
   const firstFolder = $derived(rows.findIndex((r) => r.tag === "folder"));
+  const firstPending = $derived(rows.findIndex((r) => r.pending));
+
+  /** The path field takes the focus as it opens (the person asked to add a folder: this is where). */
+  function focusOnce(node: HTMLInputElement) {
+    node.focus();
+  }
   const dot = (row: SourceLine) => (row.tag === "auto-detected" ? "gold" : "violet");
 
   function addTyped() {
@@ -102,29 +108,41 @@
     {#if rows.length > 0}
       <ul class="rows" aria-label="Sources">
         {#each rows as row, i (row.key)}
-          <li class="row" data-anchor={i === 0 ? a("onboarding.source") : undefined} data-source={row.key}>
+          {@const chosen = i === firstPending}
+          <li class="row" data-anchor={chosen ? a("onboarding.source.pending") : i === 0 ? a("onboarding.source") : undefined} data-source={row.key}>
             <span class="dot {dot(row)}" aria-hidden="true"></span>
             <span class="what">
               <span class="name" data-anchor={i === 0 ? a("onboarding.source.name") : undefined}>{row.name}</span>
               <span class="path" data-anchor={i === 0 ? a("onboarding.source.path") : undefined}>{row.path}</span>
             </span>
-            <span class="count" data-anchor={i === 0 ? a("onboarding.source.count") : undefined}>{row.count}</span>
+            <span class="count" data-anchor={chosen ? a("onboarding.source.pending.count") : i === 0 ? a("onboarding.source.count") : undefined}>{row.count}</span>
             <span class="tag {row.tag === 'auto-detected' ? 'arcane' : 'slate'}" data-anchor={i === firstFolder ? a("onboarding.source.tag") : undefined}>{row.tag}</span>
             {#if row.pending}
-              <button type="button" class="remove" aria-label="Do not add {row.path}" onclick={() => onremove?.(row.path)}>✕</button>
+              <button type="button" class="remove" title="Do not add this folder" aria-label="Do not add {row.path}" onclick={() => onremove?.(row.path)} data-anchor={chosen ? a("onboarding.source.remove") : undefined}>✕</button>
             {/if}
           </li>
         {/each}
       </ul>
     {:else}
-      <p class="none"><Text variant="note">No folder yet — add the one your assets are in. Nothing is copied or moved: Lodestash reads them where they are.</Text></p>
+      <p class="none hint">No folder yet — add the one your assets are in. Nothing is copied or moved: Lodestash reads them where they are.</p>
     {/if}
     {#if typing}
       <div class="typed">
-        <Text variant="note">The folder dialog is not available here — type the folder's path.</Text>
+        <div class="hint" data-anchor={a("onboarding.typed.note")}>The folder dialog is not available here — type the folder's path.</div>
         <div class="line">
-          <Input label="The folder's path" hideLabel size="dense" mono fill placeholder="an absolute path to a folder…" bind:value={draft} onkeydown={(e) => e.key === "Enter" && addTyped()} data-onboarding-path="" />
-          <button type="button" class="btn neutral" disabled={draft.trim() === ""} onclick={addTyped}>Add folder</button>
+          <input
+            class="field"
+            type="text"
+            aria-label="The folder's path"
+            placeholder="an absolute path to a folder…"
+            bind:value={draft}
+            onkeydown={(e) => e.key === "Enter" && addTyped()}
+            use:focusOnce
+            data-autofocus=""
+            data-onboarding-path=""
+            data-anchor={a("onboarding.typed.field")}
+          />
+          <button type="button" class="btn neutral" disabled={draft.trim() === ""} onclick={addTyped} data-anchor={a("onboarding.typed.add")}>Add folder</button>
         </div>
       </div>
     {/if}
@@ -135,41 +153,43 @@
       <span class="caption" data-anchor={a("onboarding.caption")}>{caption}</span>
     </div>
     {#if appraise || connect}
-      <div class="extras">
+      <div class="extras" data-anchor={a("onboarding.extras")}>
         {#if appraise}
           <div class="appraise">
-            <span id="onboarding-appraise" class="label">Appraise new assets on this machine</span>
-            <Switch checked={appraise.on} labelledby="onboarding-appraise" disabled={busy} onchange={(on) => onappraise?.(on)} />
+            <span id="onboarding-appraise" class="label" data-anchor={a("onboarding.appraise")}>Appraise new assets on this machine</span>
+            <Switch checked={appraise.on} labelledby="onboarding-appraise" disabled={busy} onchange={(on) => onappraise?.(on)} data-anchor={a("onboarding.appraise.switch")} />
           </div>
-          <Text variant="note">{appraise.models}</Text>
-          <Text variant="note">{appraise.cloud}</Text>
+          <div class="hint" data-anchor={a("onboarding.appraise.models")}>{appraise.models}</div>
+          <div class="hint" data-anchor={a("onboarding.appraise.cloud")}>{appraise.cloud}</div>
         {/if}
         {#if connect}
           <div class="connect">
-            <button type="button" class="btn neutral" disabled={busy} onclick={() => onconnect?.()}>+ Connect a Unity project…</button>
-            <Text variant="note">Optional — where imports land. You can connect one later from the project chip.</Text>
+            <button type="button" class="btn neutral" disabled={busy} onclick={() => onconnect?.()} data-anchor={a("onboarding.connect")}>+ Connect a Unity project…</button>
+            <div class="hint" data-anchor={a("onboarding.connect.note")}>Optional — where imports land. You can connect one later from the project chip.</div>
           </div>
         {/if}
       </div>
     {/if}
     <button type="button" class="skip" disabled={busy} onclick={() => onskip?.()} data-anchor={a("onboarding.skip")}>Skip setup — add folders later in Settings</button>
   {:else if scan}
-    <p class="lead step2">Only new and changed files are scanned — the existing index is untouched. Non-content junk (scripts, DLLs, editor tools) is hidden automatically.</p>
-    <div class="bar" role="progressbar" aria-label="Sources scanned" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(scan.progress * 100)}>
-      <div class="fill" style:width="{Math.round(scan.progress * 100)}%"></div>
+    {@const firstDone = scan.lines.findIndex((l) => l.startsWith("✓"))}
+    {@const firstRunning = scan.lines.findIndex((l) => l.startsWith("⟡"))}
+    <p class="lead step2" data-anchor={a("onboarding.lead")}>Only new and changed files are scanned — the existing index is untouched. Non-content junk (scripts, DLLs, editor tools) is hidden automatically.</p>
+    <div class="bar" role="progressbar" aria-label="Sources scanned" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(scan.progress * 100)} data-anchor={a("onboarding.bar")}>
+      <div class="fill" style:width="{Math.round(scan.progress * 100)}%" data-anchor={a("onboarding.bar.fill")}></div>
     </div>
-    <div class="log" aria-live="polite" data-onboarding-log="">
-      {#each scan.lines as line, i (i)}<div>{line}</div>{/each}
-      {#if scan.summary}<div>{scan.summary.line}</div>{/if}
+    <div class="log" aria-live="polite" data-onboarding-log="" data-anchor={a("onboarding.log")}>
+      {#each scan.lines as line, i (i)}<div><span data-anchor={i === firstDone ? a("onboarding.log.done") : i === firstRunning ? a("onboarding.log.running") : undefined}>{line}</span></div>{/each}
+      {#if scan.summary}<div><span data-anchor={a("onboarding.log.summary")}>{scan.summary.line}</span></div>{/if}
     </div>
     {#if scan.summary}
-      <div class="callout" class:appraising={scan.summary.appraising} role="status">
-        <span class="gem" aria-hidden="true"><span>?</span></span>
-        <span class="msg">{scan.summary.callout}</span>
+      <div class="callout" class:appraising={scan.summary.appraising} role="status" data-anchor={a("onboarding.callout")}>
+        <span class="gem" aria-hidden="true" data-anchor={a("onboarding.callout.gem")}><span>?</span></span>
+        <span class="msg" data-anchor={a("onboarding.callout.text")}>{scan.summary.callout}</span>
       </div>
       <div class="actions">
-        <button type="button" class="btn primary" data-autofocus="" onclick={() => onopen?.()}>Open library →</button>
-        <button type="button" class="btn arcane" onclick={() => onwatch?.()}>Watch progress</button>
+        <button type="button" class="btn primary" data-autofocus="" onclick={() => onopen?.()} data-anchor={a("onboarding.open")}>Open library →</button>
+        <button type="button" class="btn arcane" onclick={() => onwatch?.()} data-anchor={a("onboarding.watch")}>Watch progress</button>
       </div>
     {/if}
   {/if}
@@ -291,20 +311,48 @@
     margin: 0 0 var(--space-16);
   }
 
+  /* A line of explanation in the panel: the path field's, the appraisal switch's, Connect's. */
+  .hint {
+    font-size: var(--fs-11);
+    color: var(--ls-status-unidentified);
+  }
+
   .typed {
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
     margin-bottom: var(--space-16);
+    animation: rise var(--dur-200) ease;
   }
 
   .line,
   .appraise,
   .connect {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-10);
+  }
+
+  .connect {
+    flex-wrap: wrap;
+  }
+
+  /* The typed path: mono on the surface fill, the gold edge while it has the focus. */
+  .field {
+    flex: 1;
+    min-width: 0;
+    padding: var(--space-7) var(--space-11);
+    font-family: var(--ff-mono);
+    font-size: var(--fs-11);
+    line-height: normal;
+    color: var(--ls-text);
+    background: var(--ls-surface);
+    border: 1px solid var(--ls-border-strong);
+    border-radius: var(--r-6);
+  }
+
+  .field:focus-visible {
+    border-color: var(--ls-gold);
   }
 
   .actions {
@@ -400,7 +448,8 @@
   }
 
   .bar {
-    height: var(--space-8);
+    /* 8 px of bar inside its hairline. */
+    height: var(--space-10);
     margin-bottom: var(--space-14);
     overflow: hidden;
     background: var(--ls-overlay);
@@ -448,6 +497,7 @@
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
+    box-sizing: content-box;
     width: var(--space-16);
     height: var(--space-16);
     border: var(--bw-1_5) solid var(--ls-status-unidentified);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { TraitDef } from "../api/generated";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
@@ -14,7 +15,11 @@
    * tags that are not traits, most used first, as `list_traits.tags` answers them; the Mapping tab
    * is drawn over a small made-up mapping library.
    */
-  let { tab = "traits" }: { tab?: TraitsTab } = $props();
+  /** `ask`: hero-prop's ✕ pressed as the page loads — the destructive confirm (contract state `traits+ask`). */
+  let { tab = "traits", ask = false }: { tab?: TraitsTab; ask?: boolean } = $props();
+  onMount(() => {
+    if (ask) document.querySelector<HTMLButtonElement>('button[aria-label="Remove the trait hero-prop"]')?.click();
+  });
 
   const shell: ShellData = { ...shellData(), route: "traits" };
   // svelte-ignore state_referenced_locally

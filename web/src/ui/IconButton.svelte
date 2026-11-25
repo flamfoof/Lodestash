@@ -12,7 +12,8 @@
    *   under the pointer (it takes something away);
    * - `media` — the 22 px close on a preview, on the translucent backdrop;
    * - `pick` — the 18 px ✕ that takes a pick out of the compare pane, on its preview;
-   * - `round` — the 30 px arcane play button of a sound; `size="lg"` is the transport's 40 px one.
+   * - `round` — the 30 px arcane play button of a sound; `size="lg"` is the transport's 40 px one
+   *   and `size="pane"` the pack browser's (30 px inside its hairline, contract state `unity+pack+sound`).
    * `pressed` makes it a toggle (`aria-pressed`) drawn gold when on.
    */
   let {
@@ -29,7 +30,7 @@
     label: string;
     variant?: "tile" | "plain" | "media" | "round" | "pick" | "bare";
     /** `round` only. */
-    size?: "md" | "lg";
+    size?: "md" | "lg" | "pane";
     iconSize?: IconSize;
     pressed?: boolean;
   } = $props();
@@ -39,6 +40,7 @@
   type="button"
   class="icon-btn {variant}"
   class:lg={size === "lg"}
+  class:pane={size === "pane"}
   class:pressed
   aria-label={label}
   aria-pressed={pressed}
@@ -116,6 +118,12 @@
     height: var(--transport-play);
     background: var(--ls-arcane-a14);
     font-size: var(--fs-14);
+  }
+
+  .round.pane {
+    width: var(--space-32);
+    height: var(--space-32);
+    background: var(--ls-arcane-a14);
   }
 
   .icon-btn:hover:not(:disabled) {

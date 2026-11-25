@@ -52,6 +52,15 @@ const LIBRARY: Record<string, LibraryProps> = {
   // and on SM_Asset_0117, which is Unidentified and so not encoded
   "#similar": { similar: 1 },
   "#similar-unencoded": { similar: 5 },
+  // `similar+nomodel`, `similar+none`: the same Unidentified asset while no model is installed to
+  // encode it; and ambience_cave_loop, which is encoded and has nothing near it
+  "#similar-nomodel": { similar: 5, noModel: true },
+  "#similar-none": { similar: 10 },
+  // `library+nomatch`, `library+ai+waiting`, `library+ai+nomodel`: the Library's empty states (ADR-0029) —
+  // a Tags query nothing matches (✦ Ask AI is offered); AI with text not asked yet; AI with no search model
+  "#library-nomatch": { query: "mossy boulder" },
+  "#library-ai-waiting": { mode: "ai", query: "pickup sound for rocks" },
+  "#library-ai-nomodel": { mode: "ai", query: "pickup sound for rocks", noModel: true },
   // `library+missing`: the Humble library, where ui_frame_gold's file cannot be reached — the plate;
   // `quicklook+unreachable`: its Quick Look — the panel over the hatched stage
   "#library-missing": { library: "4" },
@@ -78,6 +87,8 @@ const TRASH: Record<string, ComponentProps<typeof TrashSpecimen>> = {
   // Rock_Mossy_L removed — what the prototype's duplicate review leaves in the Trash
   "#trash": { removed: [19] },
   "#trash-empty": {},
+  // `trash+packed`: Grass_Ground_D — the Asset Store copy the duplicate review removed — has no file of its own
+  "#trash-packed": { removed: [102], packed: true },
 };
 
 // `#shell` is the frame alone; anything else that is not a screen's page is the primitive sheet.
@@ -86,6 +97,9 @@ function page() {
   if (library) return mount(LibrarySpecimen, { target: target!, props: library });
   // contract state `collections`: the prototype's two
   if (location.hash === "#collections") return mount(CollectionsSpecimen, { target: target! });
+  // contract states `collections+ask`, `traits+ask`: a collection's ✕ and a trait's ✕ ask first
+  if (location.hash === "#collections-ask") return mount(CollectionsSpecimen, { target: target!, props: { ask: true } });
+  if (location.hash === "#traits-ask") return mount(TraitsSpecimen, { target: target!, props: { ask: true } });
   // contract states `duplicates`, `duplicates+three`, `duplicates+done`: the prototype's four groups,
   // as opened; the first kept and ↓ to the three-member one; every one decided
   if (location.hash === "#duplicates") return mount(DuplicatesSpecimen, { target: target! });
@@ -99,6 +113,11 @@ function page() {
   // contract state `unity`: the prototype's two archives; and none
   if (location.hash === "#unity") return mount(UnitySpecimen, { target: target! });
   if (location.hash === "#unity-empty") return mount(UnitySpecimen, { target: target!, props: { empty: true } });
+  // contract states `unity+pack`, `+model`, `+image`, `+sound`, `+nopreview`, `+synced`: the City Pack's
+  // browser on the prototype's sample archive — as it opens; two ticked and a model shown; Textures
+  // and an extracted texture; a sound; a prefab (no picture, the walk stopped); ↻ Sync's toast
+  const pack = /^#unity-pack(?:-(model|image|sound|nopreview|synced))?$/.exec(location.hash);
+  if (pack) return mount(UnitySpecimen, { target: target!, props: { pack: (pack[1] ?? "open") as "open" | "model" | "image" | "sound" | "nopreview" | "synced" } });
   // contract state `traits`: the prototype's vocabulary; and the Mapping tab (not in the prototype)
   if (location.hash === "#traits") return mount(TraitsSpecimen, { target: target! });
   if (location.hash === "#traits-mapping") return mount(TraitsSpecimen, { target: target!, props: { tab: "mapping" } });
@@ -111,12 +130,27 @@ function page() {
   if (location.hash === "#settings-mcp-review") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "review" } });
   if (location.hash === "#settings-mcp-remote") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "remote" } });
   if (location.hash === "#settings-mcp-nobytes") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "nobytes" } });
+  // contract states `settings+models`, `+ask`, `+none`: IDENTIFY PROFILE's local models — both installed;
+  // Remove models… pressed (the destructive confirm, Cancel focused); neither downloaded
+  if (location.hash === "#settings-models") return mount(SettingsSpecimen, { target: target!, props: { local: "installed" } });
+  if (location.hash === "#settings-models-ask") return mount(SettingsSpecimen, { target: target!, props: { local: "ask" } });
+  if (location.hash === "#settings-models-none") return mount(SettingsSpecimen, { target: target!, props: { local: "none" } });
+  // contract states `settings+missing`, `+locate`, `+verdict`, `+refused`: the Humble source's missing file —
+  // the panel; Locate… where there is no file dialog; the verdict on the same bytes, and on another file
+  const lost = /^#settings-missing(?:-(locate|verdict|refused))?$/.exec(location.hash);
+  if (lost) return mount(SettingsSpecimen, { target: target!, props: { lost: (lost[1] ?? "open") as "open" | "locate" | "verdict" | "refused" } });
   // contract states `connect` and `connect+confirm`: the wizard's two steps; and step 1 with no candidates
   if (location.hash === "#connect") return mount(ConnectSpecimen, { target: target! });
   if (location.hash === "#connect-confirm") return mount(ConnectSpecimen, { target: target!, props: { step: "confirm" } });
+  // contract state `connect+refused`: step 2 with a destination outside Assets/
+  if (location.hash === "#connect-refused") return mount(ConnectSpecimen, { target: target!, props: { step: "confirm", refused: true } });
   if (location.hash === "#connect-none") return mount(ConnectSpecimen, { target: target!, props: { none: true } });
   // contract state `onboarding`: the first-run panel, step 1, on the prototype's two sources
   if (location.hash === "#onboarding") return mount(OnboardingSpecimen, { target: target! });
+  // contract states `onboarding+typed`, `+scan`, `+done`, `+done+off`: the path field open and focused;
+  // step 2 with one of two sources finished; every source ended — appraisal started, or switched off
+  const firstRun = /^#onboarding-(typed|scan|done|done-off)$/.exec(location.hash);
+  if (firstRun) return mount(OnboardingSpecimen, { target: target!, props: { step: firstRun[1] as "typed" | "scan" | "done" | "done-off" } });
   // contract states `palette`, `palette+query`, `palette+refused`, `palette+none`: the command palette over the Library
   if (location.hash === "#palette") return mount(PaletteSpecimen, { target: target! });
   if (location.hash === "#palette-query") return mount(PaletteSpecimen, { target: target!, props: { query: "rock" } });
@@ -125,6 +159,8 @@ function page() {
   // contract states `drop+over` and `drop+ask`: drag-in over the Library
   if (location.hash === "#drop-over") return mount(DropSpecimen, { target: target!, props: { step: "over" } });
   if (location.hash === "#drop-ask") return mount(DropSpecimen, { target: target!, props: { step: "ask" } });
+  // contract state `drop+none`: the same paths dropped again — every one refused, Close alone
+  if (location.hash === "#drop-none") return mount(DropSpecimen, { target: target!, props: { step: "none" } });
   // contract states `tags`, `tags+set`, `tags+refused`: Edit tags… on Beaver_LowPoly, on three picks
   // (Beaver_LowPoly and the two mossy rocks), and with a namespace the person cannot write in typed
   if (location.hash === "#tags") return mount(DialogSpecimen, { target: target!, props: { dialog: "tags", ids: [1] } });

@@ -577,12 +577,14 @@ The browse-everything grid. Composition top→bottom:
      stats · status gem+label · ⤢ · stage. Same selection/ring behavior.
    - Selected card/row: 2px gold ring. Confirmed cards: faint 1px gold ring at rest.
 6. **Empty state**: large ⌕ + *"Nothing matches"* / (AI) *"Nothing close in your hoard"*, and the
-   line *"N assets are still Unidentified and cannot be found this way"* when any are (→ Open
+   line *"N assets are still Unidentified — they can’t be found yet."* when any are (→ Open
    Identify mode), else *"Try a broader term or clear a filter."* For a Tags query the **first
    action is the AI escalation** — **`✦ Ask AI for »query«`** (arcane) — because a description is
    not a filename and the engine that can answer it is one press away
-   ([ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md)); Clear all filters
-   follows when anything is filtered. AI mode adds two states of its own (§0.1.3): *"Press Enter to
+   ([ADR-0029](decisions/ADR-0029-the-tags-ai-toggle-stays-with-escalation.md)). The block draws
+   **one** action in its place — the first that applies of ✦ Ask AI, **Clear all filters** (anything
+   filtered) and **Open Identify mode** (anything Unidentified) — and the others on a row of their
+   own under it, in the neutral outline. AI mode adds two states of its own (§0.1.3): *"Press Enter to
    ask AI"* while the text is not asked yet, and *"AI search needs a model"* with **Open Settings**
    when no model can run. *(Drawn in the prototype 2026-11-25 — plan
    [designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §4; states `library+nomatch`,
@@ -858,6 +860,17 @@ model, a prefab's hierarchy and a script's code inside the archive.
 type mark is the Library's diamond, none for what is not catalogued; the pane is there only while
 an entry is shown; a prefab and a script say why they have no picture — the prototype's hierarchy
 and code listing are withdrawn until the engine reads them from an archive.)*
+*(Built to that drawing, 2026-11-25 — plan
+[conform 4](superpowers/plans/2026-11-25-v2-conform-4.md) §1.)* While a pack is open the browser
+**is** the screen: the Unity Assets head and the cards step aside for the pack's own head strip —
+**← Libraries**, its mark, name, kind pill and archive path, `N assets · size · indexed in place`,
+**↻ Sync**, **Browse in Library →** — a bar (`N ENTRIES IN THE ARCHIVE · n OF THE m LISTED
+SURGICALLY EXTRACTED`, **▶ Extract selected (N)**), and the three panes edge to edge: the 290 px
+rail, the entries (28 px rows; `✓ extracted` in green; size and third column right-aligned) and,
+while an entry is shown, the 300 px pane — its stage, the entry's name, folder and one line of
+facts, **▶ Extract this file**, **⇢ Add to project** and the note of what that brings. A sound's
+position and length are whole seconds there (`0:00 / 0:21`), as the third column writes them.
+↻ Sync's toast reads `↻ Synced <pack>: N entries · …`.
 
 ---
 
@@ -1223,8 +1236,8 @@ it leaves missing is what it could not decide (byte-identical files moved togeth
 that became an asset of its own, a move nobody scanned). The source's line says how many
 (`SourceRow.missing`) in an amber **`N missing`** chip that opens them, by path (`missing_files`),
 each with **Locate…** — the file dialog (`pick_file`), or where the app has none (`503`) a field
-for the path of the file or the folder it is in now. The engine's **verdict is shown before
-anything is written** (`relink_asset_preview`; the file is hashed as heavy work, so a very large
+for the path of the file or the folder it is in now (focused as it opens; **Check** beside it). The engine's **verdict is shown before
+anything is written**, in the field's place — **Close** or **Cancel** takes it away, and Locate… asks again — (`relink_asset_preview`; the file is hashed as heavy work, so a very large
 one may answer "still reading" first — **Check again** gets the verdict, the hash being kept): the
 file must be inside the asset's own library and hold **the bytes it was catalogued with** — identity follows content (ADR-0025). Only then is
 **Relink** offered (`relink_asset`, judged again as it writes): the same asset at the new path,
@@ -1697,7 +1710,10 @@ on-screen quality does not apply to it.
 
 ## 15. Pack stats (modal)
 
-Opened from any pack-name link (cards, list rows, Packages, Stats). 620px modal:
+Opened from any pack-name link (cards, list rows, Packages, Stats). *(As built, 2026-11-25 —
+[conform 4](superpowers/plans/2026-11-25-v2-conform-4.md) §9: Packages' ◉ Stats and Stats' pack
+line open it, the latter on the Packages screen, where the modal lives; a card's and a list row's
+pack name still filter the Library to the pack.)* 620px modal:
 Cinzel pack name + mono meta line (`library · license · N exported to <project>`); 4 stat tiles
 (assets / on disk / triangles / unidentified — amber when > 0); **CONTENTS** per-type rows
 (diamond + label + `count · size · type-specific extra`); **TAGS IN THIS PACK** (top 12 chips —

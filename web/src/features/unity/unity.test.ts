@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PACKAGE_ROWS, UNITY_ROWS } from "../../fixtures/library";
-import { addedLine, audible, cacheSources, dependencyCount, drawnModel, entryColorSpace, entryGroups, entryKind, entryThird, foundRows, kindOf, noPreviewReason, packLine, pageLine, previewable, previousOffset, stateLine, syncLine, unityCards } from "./unity";
+import { addedLine, audible, barLine, cacheSources, dependencyCount, entryClock, headFigures, measuredFolder, drawnModel, entryColorSpace, entryGroups, entryKind, entryThird, foundRows, kindOf, noPreviewReason, packLine, pageLine, previewable, previousOffset, stateLine, syncLine, unityCards } from "./unity";
 
 describe("the Unity Assets view model", () => {
   it("a card per pinned pack, in the engine's order, with its figures", () => {
@@ -18,8 +18,8 @@ describe("the Unity Assets view model", () => {
   });
 
   it("a sync's result is said with what is gone apart", () => {
-    expect(syncLine("Forest Pack", { entries: 3, added: 0, gone: 0 })).toEqual({ line: "Synced Forest Pack: 3 entries · nothing new", changed: false });
-    expect(syncLine("F", { entries: 1204, added: 2, gone: 1 })).toEqual({ line: "Synced F: 1,204 entries · 2 new · 1 no longer in the archive — kept, nothing removed", changed: true });
+    expect(syncLine("Forest Pack", { entries: 3, added: 0, gone: 0 })).toEqual({ line: "↻ Synced Forest Pack: 3 entries · nothing new", changed: false });
+    expect(syncLine("F", { entries: 1204, added: 2, gone: 1 })).toEqual({ line: "↻ Synced F: 1,204 entries · 2 new · 1 no longer in the archive — kept, nothing removed", changed: true });
   });
 
   it("the pack browser lists entries under their folders, in the engine's order", () => {
@@ -126,5 +126,28 @@ describe("the Unity Assets view model", () => {
     expect(said.line).toBe(
       "Added Crate.prefab to MyRPG: 3 assets queued for the Unity plugin · 1 already there · 3 extracted from the archive — not importable: Crate.prefab, Crate.cs, A.controller and 1 more · 2 references outside the pack not brought · its references were read only up to the app's bounds",
     );
+  });
+
+  it("the browser's head and bar say what is drawn: the pack's figures, and the archive against what is listed, in capitals", () => {
+    expect(headFigures({ count: 1240, bytes: 412 * 1024 * 1024 })).toBe("1240 assets · 412.0 MB · indexed in place");
+    expect(barLine(1318, { listed: 500, extracted: 1, whole: false })).toBe("1,318 ENTRIES IN THE ARCHIVE · 1 OF THE 500 LISTED SURGICALLY EXTRACTED");
+    expect(barLine(4, { listed: 4, extracted: 2, whole: true })).toBe("4 ENTRIES IN THE ARCHIVE · 2 SURGICALLY EXTRACTED");
+    expect(barLine(1, { listed: 0, extracted: 0, whole: true })).toBe("1 ENTRY IN THE ARCHIVE");
+    expect(barLine(null, null)).toBe("");
+  });
+
+  it("the pane's transport counts whole seconds, as the third column does", () => {
+    expect([0, 0.9, 21, 134.5, -3].map(entryClock)).toEqual(["0:00", "0:00", "0:21", "2:14", "0:00"]);
+  });
+
+  it("the rail's measured folder is the largest leaf that is not the one shown", () => {
+    const folders = [
+      { path: "Assets", recursive: 9, has_children: true },
+      { path: "Assets/Models", recursive: 6, has_children: false },
+      { path: "Assets/Textures", recursive: 3, has_children: false },
+    ];
+    expect(measuredFolder(folders, null)).toBe("Assets/Models");
+    expect(measuredFolder(folders, "Assets/Models")).toBe("Assets/Textures");
+    expect(measuredFolder([folders[0]], null)).toBeNull();
   });
 });

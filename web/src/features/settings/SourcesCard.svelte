@@ -82,6 +82,7 @@
     if (path) onrelinkpath?.(source, path);
   }
   const second = $derived(sources[1]?.id ?? null);
+  const firstMissing = $derived(sources.find((s) => (s.missing ?? 0) > 0)?.id ?? null);
 </script>
 
 <SectionCard heading="WATCHED SOURCES" roomy headingAttrs={{ "data-anchor": "settings.card.heading" }} data-anchor="settings.card" data-settings="sources">
@@ -113,6 +114,17 @@
         >
           {#snippet extra()}
             <span data-source-state={source.state}><Text variant="note" data-anchor={first ? "settings.source.meta" : undefined}>{sourceMeta(source)}</Text></span>
+            {#if (source.missing ?? 0) > 0}
+              <PillButton
+                size="chip"
+                tone="missing"
+                pressed={lost}
+                title="Files a scan could not find"
+                aria-label="Missing files of {source.name}"
+                onclick={() => onmissing?.(lost ? null : source)}
+                data-anchor={source.id === firstMissing ? "missing.chip" : undefined}><span>{source.missing} missing</span><Icon name={lost ? "action-expand-open" : "action-expand-closed"} size="8" box="6" /></PillButton
+              >
+            {/if}
             <PillButton
               size="chip"
               tone={open ? "on" : chip.caution ? "caution" : "quiet"}
@@ -122,17 +134,12 @@
               onclick={() => onopen?.(open ? null : source)}
               data-anchor={source.id === second ? "settings.source.excludes" : undefined}><Icon name="action-exclude" size="16" box="15" bleed /><span>{chip.label}</span><Icon name={open ? "action-expand-open" : "action-expand-closed"} size="8" box="6" /></PillButton
             >
-            {#if (source.missing ?? 0) > 0}
-              <PillButton size="chip" tone={lost ? "on" : "caution"} pressed={lost} title="Files a scan could not find" aria-label="Missing files of {source.name}" onclick={() => onmissing?.(lost ? null : source)}
-                ><span>{source.missing} missing</span><Icon name={lost ? "action-expand-open" : "action-expand-closed"} size="8" box="6" /></PillButton
-              >
-            {/if}
           {/snippet}
           {#snippet control()}
             <Switch checked={source.watch_enabled} labelledby="source-{source.id}" disabled={waiting} onchange={(on) => onwatch?.(source, on)} data-anchor={first ? "settings.source.switch" : undefined} />
           {/snippet}
           {#snippet below()}
-            {#if source.state === "unavailable" || open || lost}
+            {#if source.state === "unavailable" || open}
               <div class="below">
                 {#if source.state === "unavailable"}
                   <div class="line">
@@ -146,9 +153,6 @@
                     </div>
                     <Text variant="note">The folder dialog is not available here — type the path of the folder the library is in now.</Text>
                   {/if}
-                {/if}
-                {#if lost && missing}
-                  <MissingFiles rows={missing.rows} total={missing.total} judged={missing.judged} typingFor={missing.typingFor} waiting={missing.waiting ?? null} busy={missing.busy || waiting} {...missingActions} />
                 {/if}
                 {#if open}
                   {#if excludes?.rows === null}
@@ -171,6 +175,10 @@
                   </div>
                 {/if}
               </div>
+            {/if}
+            <!-- The missing files' panel is the row's own width, under whatever else is open. -->
+            {#if lost && missing}
+              <MissingFiles rows={missing.rows} total={missing.total} judged={missing.judged} typingFor={missing.typingFor} waiting={missing.waiting ?? null} busy={missing.busy || waiting} {...missingActions} />
             {/if}
           {/snippet}
         </SettingRow>

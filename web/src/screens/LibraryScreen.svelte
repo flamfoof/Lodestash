@@ -13,7 +13,7 @@
   import { nodePlace, placeKey, samePlace, tileMeta, type Crumb, type FolderPlace, type TreeRow } from "../features/library/folders";
   import FolderTree from "../features/library/FolderTree.svelte";
   import type { FolderNode } from "../api/generated";
-  import type { SearchView } from "../features/library/search";
+  import { stillUnidentified, type SearchView } from "../features/library/search";
   import LibraryToolbar from "../features/library/LibraryToolbar.svelte";
   import Pager from "../features/library/Pager.svelte";
   import UnidentifiedBanner from "../features/library/UnidentifiedBanner.svelte";
@@ -232,6 +232,8 @@
 
   const uid = $props.id();
   const filtersId = `${uid}-filters`;
+  /** The empty block's parts, as the contract names them (`library+nomatch`, `library+ai+waiting`, `library+ai+nomodel`). */
+  const EMPTY_PARTS = { markAttrs: { "data-anchor": "empty.mark" }, titleAttrs: { "data-anchor": "empty.title" }, lineAttrs: { "data-anchor": "empty.line" } } as const;
 
   // The context menu: which asset it was opened on (an id — never a copy of the asset) and where.
   let menuId = $state<number | null>(null);
@@ -494,32 +496,43 @@
       </EmptyState>
     {:else if search.kind === "ai-unavailable"}
       <!-- Not "nothing matches": with no model the engine would answer a name search as AI. -->
-      <EmptyState icon="search-ai" title="AI search needs a model" line={search.why} data-search="ai-unavailable">
-        {#snippet action()}<Button onclick={() => onsettings?.()}>Open Settings</Button>{/snippet}
+      <EmptyState icon="search-ai" title="AI search needs a model" line={search.why} data-search="ai-unavailable" data-anchor="empty" {...EMPTY_PARTS}>
+        {#snippet action()}<Button size="state" onclick={() => onsettings?.()} data-anchor="empty.action">Open Settings</Button>{/snippet}
       </EmptyState>
     {:else if search.kind === "ai-waiting"}
       <!-- AI never runs on a keystroke: it waits to be asked. -->
-      <EmptyState icon="search-ai" title="Press Enter to ask AI" line="AI search reads meaning, not names." data-search="ai-waiting">
-        {#snippet action()}<Button variant="arcane" onclick={() => onaskai?.()}>✦ Ask AI for »{search.text}«</Button>{/snippet}
+      <EmptyState icon="search-ai" title="Press Enter to ask AI" line="AI search reads meaning, not names." data-search="ai-waiting" data-anchor="empty" {...EMPTY_PARTS}>
+        {#snippet action()}<Button variant="arcane" size="state" onclick={() => onaskai?.()} data-anchor="empty.action">✦ Ask AI for »{search.text}«</Button>{/snippet}
       </EmptyState>
     {:else if assets.length === 0 && loading}
       <div class="waiting"><Spinner label="Loading the library" size="24" /></div>
     {:else if assets.length === 0 && nothing}
       {@render nothing()}
     {:else if assets.length === 0}
+      <!-- One action, as drawn — the first that applies; what else can be done is on the row under it.
+           A description is not a name: the engine that can answer it is offered first (ADR-0029). -->
+      {@const offers = [search.kind === "tags" && search.text ? "ask" : null, active.length > 0 ? "clear" : null, unidentified > 0 ? "identify" : null].filter((o) => o !== null)}
+      {#snippet offer(which: string, first: boolean)}
+        {#if which === "ask"}
+          <Button variant="arcane" size="state" onclick={() => onaskai?.()} data-anchor={first ? "empty.action" : undefined}>✦ Ask AI for »{search.text}«</Button>
+        {:else if which === "clear"}
+          <Button size="state" onclick={() => onclearfilters?.()} data-anchor={first ? "empty.action" : undefined}>Clear all filters</Button>
+        {:else}
+          <Button size="state" onclick={() => onidentify?.()} data-anchor={first ? "empty.action" : undefined}>Open Identify mode</Button>
+        {/if}
+      {/snippet}
+      {#snippet firstOffer()}{@render offer(offers[0], true)}{/snippet}
+      {#snippet otherOffers()}{#each offers.slice(1) as which (which)}{@render offer(which, false)}{/each}{/snippet}
       <EmptyState
         icon={search.kind === "ai" ? "search-ai" : "search"}
         title={search.kind === "ai" ? "Nothing close in your hoard" : "Nothing matches"}
-        line={unidentified > 0 ? `${unidentified} assets are still Unidentified and cannot be found this way.` : "Try a broader term or clear a filter."}
+        line={stillUnidentified(unidentified) ?? "Try a broader term or clear a filter."}
+        action={offers.length > 0 ? firstOffer : undefined}
+        more={offers.length > 1 ? otherOffers : undefined}
         data-search={search.kind}
-      >
-        {#snippet action()}
-          <!-- A description is not a name: the engine that can answer it is offered first (ADR-0029). -->
-          {#if search.kind === "tags" && search.text}<Button variant="arcane" onclick={() => onaskai?.()}>✦ Ask AI for »{search.text}«</Button>{/if}
-          {#if active.length > 0}<Button onclick={() => onclearfilters?.()}>Clear all filters</Button>{/if}
-          {#if unidentified > 0}<Button onclick={() => onidentify?.()}>Open Identify mode</Button>{/if}
-        {/snippet}
-      </EmptyState>
+        data-anchor="empty"
+        {...EMPTY_PARTS}
+      />
     {:else}
       <AssetGrid
         bind:this={grid}

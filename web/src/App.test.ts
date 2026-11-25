@@ -1342,7 +1342,7 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     await flush();
     await flush();
     expect(net.to("/v1/jobs/s1")).toHaveLength(1);
-    expect(toasts()).toContain("Synced Forest Pack: 3 entries · 1 new · 1 no longer in the archive — kept, nothing removed");
+    expect(toasts()).toContain("↻ Synced Forest Pack: 3 entries · 1 new · 1 no longer in the archive — kept, nothing removed");
   });
 
   it("Open → is the pack's browser: its folders counted in a rail, its entries marked by type; a folder narrows the list; Extract selected pulls only the ticked ones; Browse in Library → leaves for the Library", async () => {
@@ -1364,7 +1364,7 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
       ["Assets/Forest/Rocks", "2"],
     ]);
     expect([...browser.querySelectorAll("[data-entry-folder]")].map((g) => g.getAttribute("data-entry-folder"))).toEqual(["Assets/Forest", "Assets/Forest/Rocks"]);
-    expect(browser.textContent).toContain("5 entries in the archive · 1 surgically extracted");
+    expect(browser.textContent).toContain("5 ENTRIES IN THE ARCHIVE · 1 SURGICALLY EXTRACTED");
     // The type's mark, from PackEntry.media_type; none for a script.
     const mark = (guid: string) => browser.querySelector(`[data-entry="${guid}"] [role="img"]`)?.getAttribute("aria-label") ?? null;
     expect(["g1", "g4", "g5"].map(mark)).toEqual(["Model", "Texture", null]);
@@ -1464,7 +1464,7 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     const add = browser.querySelector<HTMLButtonElement>("[data-entry-add]")!;
     expect(add.disabled).toBe(true);
     expect(add.title).toContain("No Unity project is active");
-    expect(deps.querySelector("[data-entry-no-project]")).not.toBeNull();
+    expect(deps.closest("[data-entry-no-project]")).not.toBeNull();
     // A project becomes active (the switcher, elsewhere): the button is offered.
     wire.projects = [{ id: 1, name: "MyRPG", project_path: "D:/Unity/MyRPG", is_active: true, color: null, dest_subfolder: "Imported" }];
     feed().emit("changed", { catalog_gen: ++server.gen, jobs_gen: 0, config_gen: 0, origins: ["user"] });
@@ -1517,7 +1517,7 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
       const preview = browser.querySelector<HTMLElement>('[data-entry-preview="g6"]')!;
       expect(preview.querySelector('[data-entry-deps-count="0"]')?.textContent).toMatch(/^Adds this file into .+ — it needs nothing else from the archive\.$/);
       expect(preview.querySelector("[data-entry-wave]")!.getAttribute("data-entry-wave")).toBe("24");
-      expect(preview.textContent).toContain("Sound · 391 KB · 0:03 · in the archive only");
+      expect(preview.textContent).toContain("sound · 391 KB · 0:03 · in the archive only");
       // ▶ plays it out of the archive (`package_entry_audio`) — an <audio src>, nothing extracted.
       const played: string[] = [];
       const play = HTMLMediaElement.prototype.play;
@@ -1563,7 +1563,7 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     await flush();
     await flush();
     expect(net.to("/v1/jobs/s1")).toHaveLength(1);
-    expect(toasts()).toContain("Synced Forest Pack: 3 entries · 1 new · 1 no longer in the archive — kept, nothing removed");
+    expect(toasts()).toContain("↻ Synced Forest Pack: 3 entries · 1 new · 1 no longer in the archive — kept, nothing removed");
   });
 
   it("a cancelled folder dialog starts nothing; a refused one says why", async () => {
@@ -1990,8 +1990,8 @@ describe("Settings → missing files (UI-SPEC §11.1)", () => {
     expect(panel.textContent).toContain("Rocks/Rock_Mossy_03.fbx");
     byText(panel, "Locate…").click();
     await flush();
-    const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
     const check = (path: string) => {
+      const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
       field.value = path;
       field.dispatchEvent(new Event("input", { bubbles: true }));
       flushSync();
@@ -2001,6 +2001,12 @@ describe("Settings → missing files (UI-SPEC §11.1)", () => {
     await flush();
     expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("different");
     expect([...panel.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Relink"))).toBe(false);
+    // The verdict stands in the field's place: Close, then Locate… again for another path.
+    expect(panel.querySelector("[data-missing-path]")).toBeNull();
+    byText(panel, "Close").click();
+    await flush();
+    byText(panel, "Locate…").click();
+    await flush();
     check("D:\\Libraries\\Moved");
     await flush();
     expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("same");
@@ -2085,8 +2091,8 @@ describe("an unreachable file in the Library and Quick Look (UI-SPEC §11.1)", (
     byText(panel, "⌕ Locate…")!.click();
     await flush();
     expect(net.to("/v1/system/pick-file")).toHaveLength(1);
-    const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
     const check = (path: string) => {
+      const field = panel.querySelector<HTMLInputElement>("[data-missing-path]")!;
       field.value = path;
       field.dispatchEvent(new Event("input", { bubbles: true }));
       flushSync();
@@ -2096,6 +2102,10 @@ describe("an unreachable file in the Library and Quick Look (UI-SPEC §11.1)", (
     await flush();
     expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("different");
     expect(byText(panel, "Relink Rock_Mossy_03")).toBeUndefined();
+    byText(panel, "Close")!.click();
+    await flush();
+    byText(panel, "⌕ Locate…")!.click();
+    await flush();
     check("D:\\Libraries\\Moved");
     await flush();
     expect(panel.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("same");

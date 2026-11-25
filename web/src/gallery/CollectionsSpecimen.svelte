@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { CollectionCard } from "../api/generated";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
@@ -23,6 +24,12 @@
       const a = ASSETS.find((x) => x.id === id);
       return a ? [{ id: a.id, name: a.name, media_type: a.media_type, preview_url: a.preview_url }] : [];
     }),
+  });
+
+  /** `ask`: the first collection's ✕ pressed as the page loads — the destructive confirm (contract state `collections+ask`). */
+  let { ask = false }: { ask?: boolean } = $props();
+  onMount(() => {
+    if (ask) document.querySelector<HTMLButtonElement>('[data-screen="collections"] button[aria-label^="Delete "]')?.click();
   });
 
   let collections = $state<CollectionCard[]>(COLLECTIONS.map(card));

@@ -2,6 +2,13 @@
 // Screens and features compose these and carry layout only.
 
 export { default as AppBar } from "./AppBar.svelte";
+export { default as ArchiveHead } from "./ArchiveHead.svelte";
+export { default as EntryRow } from "./EntryRow.svelte";
+export { default as FileFacts } from "./FileFacts.svelte";
+export { default as NoteBox } from "./NoteBox.svelte";
+export { default as PathHeading } from "./PathHeading.svelte";
+export { default as PreviewStage } from "./PreviewStage.svelte";
+export { default as StripBar } from "./StripBar.svelte";
 export { default as AudioTransport } from "./AudioTransport.svelte";
 export { default as Badge } from "./Badge.svelte";
 export { default as Banner } from "./Banner.svelte";
@@ -22,7 +29,9 @@ export { default as DockTab } from "./DockTab.svelte";
 export { default as DotLabel } from "./DotLabel.svelte";
 export { default as EdgeTab } from "./EdgeTab.svelte";
 export { default as EmptyState } from "./EmptyState.svelte";
+export { default as FileWell } from "./FileWell.svelte";
 export { default as FilterChip } from "./FilterChip.svelte";
+export { default as SubPanel } from "./SubPanel.svelte";
 export { default as FilterToken, type TokenTone } from "./FilterToken.svelte";
 export { default as FolderRow } from "./FolderRow.svelte";
 export { default as Icon, type IconBox, type IconSize } from "./Icon.svelte";
@@ -36,6 +45,7 @@ export { default as HistoryRow } from "./HistoryRow.svelte";
 export { default as FailMark } from "./FailMark.svelte";
 export { default as FormCard } from "./FormCard.svelte";
 export { default as InsetRow } from "./InsetRow.svelte";
+export { default as OptionTiles } from "./OptionTiles.svelte";
 export { default as PillButton } from "./PillButton.svelte";
 export { default as TraitCard } from "./TraitCard.svelte";
 export { default as SettingRow } from "./SettingRow.svelte";

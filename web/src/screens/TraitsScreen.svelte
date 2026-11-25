@@ -185,8 +185,8 @@
 
 <ConfirmDialog
   open={asking !== null}
-  title="Remove this trait?"
-  message={asking ? `"${asking.name}" stops being a trait: it leaves the vocabulary and is no longer taught to the identifier. The tags on assets are kept — ${taggedLabel(asking.count)}.` : ""}
+  title={asking ? `Remove the trait »${asking.name}«?` : ""}
+  message="It leaves your trait library and is no longer taught to the identifier. The tags on assets are kept."
   confirmLabel="Remove trait"
   destructive
   onconfirm={() => {

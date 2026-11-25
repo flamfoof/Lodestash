@@ -81,6 +81,8 @@
       adding?: boolean;
       /** What is playing (a shown sound entry's ▶ plays it out of the archive). */
       playback?: Playback | null;
+      /** A specimen's starting point: what is ticked and shown as the browser opens. */
+      initial?: { ticked?: readonly string[]; shown?: PackEntry | null };
     } | null;
     /** ▶ / ⏸ on the browser's shown sound entry, and a move of its position. */
     onplayentry?: (entry: PackEntry) => void;
@@ -116,19 +118,7 @@
 </script>
 
 <section class="screen" data-screen="unity" aria-label="Unity Assets" aria-busy={loading}>
-  <ScreenHead
-    title="Unity Assets"
-    subtitle=".unitypackage archives, indexed in place — nothing is unpacked until you preview or pull a file. Each package is its own library."
-    data-anchor="screen.head"
-    titleAttrs={{ "data-anchor": "screen.title" }}
-    subtitleAttrs={{ "data-anchor": "screen.subtitle" }}
-  >
-    {#snippet end()}
-      <Button variant="success" size="cta" mark="＋" disabled={busy.adding} onclick={() => onadd?.()} data-anchor="unity.add">Add Unity packages…</Button>
-    {/snippet}
-  </ScreenHead>
-  <div class="body">
-    {#if browsing}
+  {#if browsing}
       <PackBrowser
         pack={browsing.pack}
         tree={browsing.tree}
@@ -143,6 +133,7 @@
         wave={browsing.wave ?? null}
         adding={browsing.adding ?? false}
         playback={browsing.playback ?? null}
+        initial={browsing.initial}
         onplay={(entry) => onplayentry?.(entry)}
         onseek={(entry, seconds) => onseekentry?.(entry, seconds)}
         onshow={(entry) => onshowentry?.(entry)}
@@ -155,7 +146,19 @@
         onfolder={(f) => onfolder?.(f)}
         onpage={(o) => onpage?.(o)}
       />
-    {:else}
+  {:else}
+  <ScreenHead
+    title="Unity Assets"
+    subtitle=".unitypackage archives, indexed in place — nothing is unpacked until you preview or pull a file. Each package is its own library."
+    data-anchor="screen.head"
+    titleAttrs={{ "data-anchor": "screen.title" }}
+    subtitleAttrs={{ "data-anchor": "screen.subtitle" }}
+  >
+    {#snippet end()}
+      <Button variant="success" size="cta" mark="＋" disabled={busy.adding} onclick={() => onadd?.()} data-anchor="unity.add">Add Unity packages…</Button>
+    {/snippet}
+  </ScreenHead>
+  <div class="body">
     {#if failure}
       <EmptyState icon="unitypackage" title="The packages could not be listed" line={failure}>
         {#snippet action()}{#if onretry}<Button onclick={onretry}>Try again</Button>{/if}{/snippet}
@@ -220,8 +223,8 @@
         {/if}
       </div>
     </SectionCard>
-    {/if}
   </div>
+  {/if}
 </section>
 
 <ImportPacks

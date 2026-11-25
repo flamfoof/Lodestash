@@ -36,7 +36,8 @@
     label: string;
     hideLabel?: boolean;
     value?: string;
-    size?: "sm" | "md" | "bar" | "dense" | "head" | "form" | "row" | "dialog";
+    /** `path` is a path typed where the app has no file dialog (Locate…): the `md` box at its font's own line height, the gold edge with focus. */
+    size?: "sm" | "md" | "bar" | "dense" | "head" | "form" | "row" | "dialog" | "path";
     mono?: boolean;
     fill?: boolean;
     /** On a card rather than a screen's head: the field is the recess colour (Traits' NEW TRAIT). */
@@ -145,11 +146,22 @@
     line-height: normal;
   }
 
+  .form[aria-invalid="true"],
   .dialog[aria-invalid="true"] {
     border-color: var(--ls-danger);
   }
 
   .row:focus {
+    border-color: var(--ls-gold);
+  }
+
+  .path {
+    padding: var(--space-5) var(--space-10);
+    font-size: var(--fs-11);
+    line-height: normal;
+  }
+
+  .path:focus {
     border-color: var(--ls-gold);
   }
 

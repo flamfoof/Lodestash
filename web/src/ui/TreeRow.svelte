@@ -19,6 +19,10 @@
    * `library+folders`, `library+folders+pack`): a rounded row inside the tree's own padding, 12 px
    * a level, a 10 px caret, the count in the small mono; the folder shown on the raised fill with
    * the gold left edge.
+   *
+   * `variant="pack"` is the pack browser's rail (contract states `unity+pack…`): 6 px tall padding,
+   * 8 px a level, a 10 px caret and a 14 px mark 7 px apart, the count in the small mono; the folder
+   * shown on the overlay fill with the Unity green on its left edge and its mark.
    */
   let {
     label,
@@ -42,7 +46,7 @@
     current?: boolean;
     /** One item of an ARIA tree whose owner handles the keys. */
     treeitem?: boolean;
-    variant?: "rail" | "folders";
+    variant?: "rail" | "folders" | "pack";
     /** The contract anchor the count answers for (`data-anchor`), on a measured row. */
     countAnchor?: string;
     ontoggle?: () => void;
@@ -70,9 +74,9 @@
       ontoggle?.();
     }}
   >
-    {#if expanded !== undefined}<Icon name={expanded ? "action-expand-open" : "action-expand-closed"} size={variant === "folders" ? "10" : "12"} />{/if}
+    {#if expanded !== undefined}<Icon name={expanded ? "action-expand-open" : "action-expand-closed"} size={variant === "rail" ? "12" : "10"} />{/if}
   </span>
-  {#if icon}<Icon name={icon} size="16" />{/if}
+  {#if icon}{#if variant === "pack"}<span class="mark"><Icon name={icon} size="14" /></span>{:else}<Icon name={icon} size="16" />{/if}{/if}
   <span class="label">{label}</span>
   {#if count !== undefined}<span class="count" data-anchor={countAnchor}>{count}</span>{/if}
   {@render trailing?.()}
@@ -81,7 +85,7 @@
 {#if treeitem}
   <!-- The tree that owns the item handles its keys (APG tree pattern); a click chooses it. -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="tree-row" class:current class:folders={variant === "folders"} style:--level={level} role="treeitem" aria-expanded={expanded} {...rest as Record<string, unknown>}>
+  <div class="tree-row" class:current class:folders={variant === "folders"} class:pack={variant === "pack"} style:--level={level} role="treeitem" aria-expanded={expanded} {...rest as Record<string, unknown>}>
     {@render body()}
   </div>
 {:else}
@@ -90,6 +94,7 @@
     class="tree-row"
     class:current
     class:folders={variant === "folders"}
+    class:pack={variant === "pack"}
     style:--level={level}
     aria-expanded={expanded}
     aria-current={current ? "true" : undefined}
@@ -142,6 +147,37 @@
   }
 
   .folders .count {
+    font-size: var(--fs-10);
+  }
+
+  /* The pack browser's rail (the prototype's): the green edge, 8 px a level. */
+  .pack {
+    gap: var(--space-7);
+    padding: var(--space-6) var(--space-14) var(--space-6) calc(var(--space-14) + var(--level) * var(--space-8));
+  }
+
+  .pack.current {
+    border-left-color: var(--ls-success);
+    background: var(--ls-overlay);
+  }
+
+  .pack .chevron {
+    width: var(--space-10);
+  }
+
+  .pack .mark {
+    display: flex;
+    flex: none;
+    justify-content: center;
+    width: var(--space-14);
+    color: var(--ls-status-unidentified);
+  }
+
+  .pack.current .mark {
+    color: var(--ls-success);
+  }
+
+  .pack .count {
     font-size: var(--fs-10);
   }
 

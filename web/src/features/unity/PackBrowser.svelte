@@ -1,16 +1,18 @@
 <script lang="ts">
   import type { PackageRow, PackDirNode, PackEntries, PackEntry, PackEntryDependencies, Waveform as WaveAnswer } from "../../api/generated";
   import type { Playback } from "../../state/playback";
-  import { AudioTransport, Button, Checkbox, EmptyState, SectionHeading, Spinner, Text, TextLink, Thumb, TreeRow, TypeMark, Waveform } from "../../ui";
-  import { formatBytes, formatClock } from "../asset/present";
-  import { plural, visibleFolders } from "../packages/packages";
+  import { ArchiveHead, AudioTransport, Button, EmptyState, EntryRow, FileFacts, NoteBox, PathHeading, PreviewStage, RailHeading, Spinner, StripBar, Text, TreeRow, Waveform } from "../../ui";
+  import { formatBytes } from "../asset/present";
+  import { visibleFolders } from "../packages/packages";
   import { entryKey } from "../../state/player.svelte";
-  import { audible, dependencyCount, drawnModel, entryColorSpace, entryGroups, entryKind, entryPlace, entryThird, kindOf, noPreviewReason, packLine, pageLine, previewable, previousOffset, type EntryRead } from "./unity";
+  import { audible, barLine as barLineOf, dependencyCount, drawnModel, entryClock, entryColorSpace, entryGroups, entryKind, entryPlace, entryThird, headFigures, kindOf, measuredFolder, noPreviewReason, pageLine, previewable, previousOffset, type EntryRead } from "./unity";
 
   /**
-   * The pack browser behind a Unity card's **Open →** (UI-SPEC §0.2, "browse/preview one package,
-   * surgical per-asset extraction"): the pack's head — **← Libraries**, its mark, name, line and
-   * archive path, **↻ Sync** and **Browse in Library →** — over three panes:
+   * The pack browser behind a Unity card's **Open →** (UI-SPEC §4 "The pack browser", "browse/preview
+   * one package, surgical per-asset extraction"), as the prototype draws it (contract states
+   * `unity+pack`, `+model`, `+image`, `+sound`, `+nopreview`, `+synced`): the pack's head strip —
+   * **← Libraries**, its mark, name, kind and archive path, its figures, **↻ Sync** and **Browse in
+   * Library →** — a bar saying what the archive holds with **▶ Extract selected (N)**, over three panes:
    * - a rail of the archive's folders (`package_entries`' `folders`, counting entries), with
    *   **All entries** on top; a folder narrows the list to what is at or under it;
    * - the entries of that folder (`package_entries`, a page at a time — `offset` / `next_offset`),
@@ -45,6 +47,7 @@
     wave = null,
     adding = false,
     playback = null,
+    initial,
     onplay,
     onseek,
     onshow,
@@ -80,6 +83,8 @@
     adding?: boolean;
     /** What is playing — `entryKey`'d for a pack entry; only the shown sound's state is drawn. */
     playback?: Playback | null;
+    /** What is ticked and shown as it opens (a specimen's starting point; the app opens with neither). */
+    initial?: { ticked?: readonly string[]; shown?: PackEntry | null };
     /** ▶ / ⏸ on the shown sound entry. */
     onplay?: (entry: PackEntry) => void;
     /** Move the shown sound entry's playback to `seconds`. */
@@ -96,9 +101,11 @@
     onpage?: (offset: number) => void;
   } = $props();
 
-  let ticked = $state<Set<string>>(new Set());
+  // svelte-ignore state_referenced_locally
+  let ticked = $state<Set<string>>(new Set(initial?.ticked ?? []));
   let collapsed = $state<Set<string>>(new Set());
-  let shownEntry = $state<PackEntry | null>(null);
+  // svelte-ignore state_referenced_locally
+  let shownEntry = $state<PackEntry | null>(initial?.shown ?? null);
   /** The picture asked for could not be drawn (refused, or not a picture after all). */
   let previewFailed = $state(false);
 
@@ -109,14 +116,10 @@
   const paged = $derived(!!entries && (offset > 0 || entries.next_offset != null));
   const whole = $derived(!!entries && folder === null && !paged);
   /** The bar: the archive's size, and how much of what is listed is in the workspace already. */
-  const barLine = $derived(
-    [
-      tree ? `${plural(tree.total, "entry", "entries")} in the archive` : null,
-      !entries || entries.entries.length === 0 ? null : whole ? `${extracted} surgically extracted` : `${extracted} of the ${entries.entries.length} listed surgically extracted`,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  );
+  const barLine = $derived(barLineOf(tree?.total ?? null, entries ? { listed: entries.entries.length, extracted, whole } : null));
+  /** The rows the contract gate measures: the folder shown, and the largest folder that is not. */
+  const measured = $derived(measuredFolder(folders, folder));
+  const firstExtracted = $derived(entries?.entries.find((e) => e.extracted)?.guid ?? null);
   // The entry shown, as the latest read of the page has it (a sync or an extraction changes it).
   const current = $derived(shownEntry ? (entries?.entries.find((e) => e.guid === shownEntry!.guid) ?? shownEntry) : null);
   const picture = $derived(current && previewable(current) ? (previewOf?.(current) ?? null) : null);
@@ -167,49 +170,74 @@
 </script>
 
 <section class="browser" data-pack-browser={pack.id} aria-label="{pack.name} — its archive">
-  <header class="head">
-    <Button variant="secondary" size="sm" onclick={() => onback?.()}>← Libraries</Button>
-    {#if kind}<TypeMark tone={kind.tone} label={kind.label} />{/if}
-    <div class="who">
-      <SectionHeading text={pack.name} />
-      <Text variant="note">{packLine(pack)} · {pack.package_path}</Text>
-    </div>
-    <div class="end">
-      <Text variant="count">{plural(pack.count, "asset")} · indexed in place</Text>
-      <Button variant="outline-arcane" size="sm" aria-label="Sync {pack.name}" onclick={() => onsync?.(pack)}>↻ Sync</Button>
-      <Button variant="gold-line" size="sm" onclick={() => onlibrary?.(pack)}>Browse in Library →</Button>
-    </div>
-  </header>
+  <ArchiveHead
+    title={pack.name}
+    path={pack.package_path}
+    figures={headFigures(pack)}
+    icon="unitypackage"
+    {kind}
+    attrs={{ mark: "pack.mark", title: "pack.name", kind: "pack.kind", path: "pack.path", figures: "pack.stats" }}
+    data-anchor="pack.head"
+  >
+    {#snippet start()}
+      <Button variant="secondary" size="strip" onclick={() => onback?.()} data-anchor="pack.back">← Libraries</Button>
+    {/snippet}
+    {#snippet end()}
+      <Button variant="outline-arcane" size="strip-sm" aria-label="Sync {pack.name}" onclick={() => onsync?.(pack)} data-anchor="pack.sync">↻ Sync</Button>
+      <Button variant="gold-line" size="strip-wide" title="The Library on this pack" onclick={() => onlibrary?.(pack)} data-anchor="pack.library">Browse in Library →</Button>
+    {/snippet}
+  </ArchiveHead>
 
-  <div class="bar">
-    <Text variant="label">{barLine}</Text>
-    <Button variant="success" size="sm" disabled={busy || ticked.size === 0} onclick={() => extract([...ticked])} data-extract-selected>▶ Extract selected ({ticked.size})</Button>
-  </div>
+  <StripBar line={barLine} lineAttrs={{ "data-anchor": "pack.bar.line" }} data-anchor="pack.bar">
+    {#snippet end()}
+      <Button
+        variant="success"
+        size="strip-cta"
+        disabled={busy || ticked.size === 0}
+        title={ticked.size ? "Pull the ticked entries out of the archive — it is only read" : "Tick entries to extract them"}
+        onclick={() => extract([...ticked])}
+        data-extract-selected
+        data-anchor="pack.extract">▶ Extract selected ({ticked.size})</Button
+      >
+    {/snippet}
+  </StripBar>
 
   <div class="panes">
-    <nav class="rail" aria-label="Folders in {pack.name}" data-entry-tree>
-      <SectionHeading text="FOLDERS" />
+    <nav class="rail" aria-label="Folders in {pack.name}" data-entry-tree data-anchor="pack.folders">
+      <RailHeading text="FOLDERS" inset="pack" data-anchor="pack.folders.heading" />
       {#if tree === null}
-        {#if !error}<Spinner label="Reading the pack's folders" size="16" />{/if}
+        {#if !error}<div class="waiting"><Spinner label="Reading the pack's folders" size="16" /></div>{/if}
       {:else}
-        <TreeRow label="All entries" icon="unitypackage" count={tree.total} current={folder === null} onclick={() => onfolder?.(null)} data-folder="" />
+        <TreeRow
+          variant="pack"
+          label="All entries"
+          icon="unitypackage"
+          count={tree.total.toLocaleString("en-US")}
+          current={folder === null}
+          onclick={() => onfolder?.(null)}
+          data-folder=""
+          data-anchor={folder === null ? "pack.folder.on" : undefined}
+        />
         {#each folders as f (f.path)}
           <TreeRow
+            variant="pack"
             label={f.name}
-            level={f.depth}
+            level={Math.max(0, f.depth - 1)}
             icon={folder === f.path ? "folder-open" : "folder"}
-            count={f.recursive}
+            count={f.recursive.toLocaleString("en-US")}
             current={folder === f.path}
             expanded={f.has_children ? !collapsed.has(f.path) : undefined}
             ontoggle={() => toggle(f.path)}
             onclick={() => onfolder?.(f.path)}
             data-folder={f.path}
+            data-anchor={folder === f.path ? "pack.folder.on" : measured === f.path ? "pack.folder" : undefined}
+            countAnchor={measured === f.path ? "pack.folder.count" : undefined}
           />
         {/each}
       {/if}
     </nav>
 
-    <div class="list">
+    <div class="list" data-anchor="pack.entries">
       {#if error}
         <EmptyState icon="unitypackage" title="The pack's entries could not be read" line={error}>
           {#snippet action()}{#if onretry}<Button onclick={onretry}>Try again</Button>{/if}{/snippet}
@@ -219,27 +247,38 @@
       {:else if entries.entries.length === 0}
         <EmptyState icon="unitypackage" title="No entries recorded for this pack yet." line="↻ Sync reads its archive and records what it holds — read only; nothing in it is changed." />
       {:else}
-        {#each groups as group (group.folder)}
-          <div class="group" data-entry-folder={group.folder}>
-            <Text variant="code">{group.folder}</Text>
-            {#each group.items as item (item.entry.guid)}
-              <div class="entry" data-entry={item.entry.guid} data-media={item.entry.media_type ?? ""}>
-                <Checkbox label="Pick {item.name}" hideLabel checked={ticked.has(item.entry.guid)} onchange={(on) => tick(item.entry.guid, on)} />
-                {#if item.kind}<TypeMark tone={item.kind.tone} label={item.kind.label} />{:else}<span class="unmarked" aria-hidden="true"></span>{/if}
-                <TextLink tone={current?.guid === item.entry.guid ? "inherit" : "muted"} aria-pressed={current?.guid === item.entry.guid} onclick={() => show(item.entry)}>{item.name}</TextLink>
-                <span class="fill"></span>
-                {#if item.entry.extracted}<Text variant="note">extracted</Text>{/if}
-                <span class="size"><Text variant="count">{item.size}</Text></span>
-                <span class="third" data-entry-third={item.third || undefined}><Text variant="count">{item.third}</Text></span>
-              </div>
+        {#each groups as group, g (group.folder)}
+          <div data-entry-folder={group.folder}>
+            <PathHeading path={group.folder} data-anchor={g === 0 ? "pack.group" : undefined} />
+            {#each group.items as item, i (item.entry.guid)}
+              {@const first = g === 0 && i === 0}
+              {@const shown = current?.guid === item.entry.guid}
+              <EntryRow
+                name={item.name}
+                kind={item.kind}
+                ticked={ticked.has(item.entry.guid)}
+                {shown}
+                extracted={item.entry.extracted}
+                size={item.size}
+                third={item.third}
+                ontick={(on) => tick(item.entry.guid, on)}
+                onshow={() => show(item.entry)}
+                attrs={{
+                  ...(first ? { tick: "pack.entry.tick", type: "pack.entry.type", name: "pack.entry.name", size: "pack.entry.size", third: "pack.entry.third" } : {}),
+                  ...(firstExtracted === item.entry.guid ? { extracted: "pack.entry.extracted" } : {}),
+                }}
+                data-entry={item.entry.guid}
+                data-media={item.entry.media_type ?? ""}
+                data-anchor={first ? "pack.entry" : shown ? "pack.entry.on" : undefined}
+              />
             {/each}
           </div>
         {/each}
         {#if paged}
           <div class="pager" data-entry-pager>
-            <Button variant="secondary" size="sm" disabled={offset === 0} onclick={() => onpage?.(previousOffset(offset))}>← Prev</Button>
-            <Text variant="count">{pageLine(offset, entries.entries.length, entries.total)}</Text>
-            <Button variant="secondary" size="sm" disabled={entries.next_offset == null} onclick={() => entries?.next_offset != null && onpage?.(entries.next_offset)}>Next →</Button>
+            <Button variant="secondary" size="pager" disabled={offset === 0} onclick={() => onpage?.(previousOffset(offset))} data-anchor="pack.pager.prev">← Prev</Button>
+            <Text variant="count" data-anchor="pack.pager.line">{pageLine(offset, entries.entries.length, entries.total)}</Text>
+            <Button variant="secondary" size="pager" disabled={entries.next_offset == null} onclick={() => entries?.next_offset != null && onpage?.(entries.next_offset)} data-anchor="pack.pager.next">Next →</Button>
           </div>
         {/if}
       {/if}
@@ -249,156 +288,117 @@
       {@const place = entryPlace(current)}
       {@const mark = entryKind(current)}
       {@const third = entryThird(current) || (sound?.data ? entryThird({ duration_ms: sound.data.duration_s * 1000 }) : "")}
-      <aside class="preview" aria-label="Preview of {place.name}" data-entry-preview={current.guid}>
-        <Thumb size="preview" src={picture && !previewFailed ? picture : null} tone={mark?.tone} onerrorcapture={() => (previewFailed = true)} data-entry-picture={picture && !previewFailed ? "" : undefined}>
+      {@const drawn = picture && !previewFailed ? picture : null}
+      <aside class="preview" aria-label="Preview of {place.name}" data-entry-preview={current.guid} data-anchor="pack.pane">
+        <PreviewStage
+          src={drawn}
+          fit={drawnModel(current) ? "cover" : "contain"}
+          reason={drawn || sound?.data ? null : noPicture(current)}
+          reasonAttrs={{ "data-anchor": "pack.pane.reason" }}
+          onerrorcapture={() => (previewFailed = true)}
+          data-entry-picture={drawn ? "" : undefined}
+          data-anchor="pack.pane.stage"
+        >
           {#if sound?.data}
-            <Waveform peaks={sound.data.peaks} data-entry-wave={sound.data.peaks.length} />
-          {:else if !picture || previewFailed}<Text variant="hint">{noPicture(current)}</Text>{/if}
-        </Thumb>
+            <Waveform
+              size="pane"
+              peaks={sound.data.peaks}
+              played={mine && length > 0 ? mine.position / length : undefined}
+              barAttrs={{ first: { "data-anchor": "pack.pane.wave.bar" } }}
+              data-entry-wave={sound.data.peaks.length}
+            />
+          {/if}
+        </PreviewStage>
         {#if audible(current)}
           <AudioTransport
+            size="pane"
             name={place.name}
             playing={mine?.playing ?? false}
             position={mine?.position ?? 0}
             duration={length}
-            time={formatClock}
+            time={entryClock}
+            anchors={{ play: "pack.pane.play", scrub: "pack.pane.scrub", time: "pack.pane.time" }}
             ontoggle={() => onplay?.(current)}
             onseek={(seconds) => onseek?.(current, seconds)}
             data-entry-play={current.guid}
           />
         {/if}
-        <SectionHeading text={place.name} />
-        <Text variant="code">{place.folder}</Text>
-        <Text variant="note">{[mark?.label ?? "not catalogued", current.size_bytes == null ? null : formatBytes(current.size_bytes), third || null, entryColorSpace(current), current.extracted ? "extracted" : "in the archive only"].filter(Boolean).join(" · ")}</Text>
+        <FileFacts
+          name={place.name}
+          folder={place.folder}
+          line={[mark?.label.toLowerCase() ?? "not catalogued", current.size_bytes == null ? null : formatBytes(current.size_bytes), third || null, entryColorSpace(current), current.extracted ? "extracted" : "in the archive only"]
+            .filter(Boolean)
+            .join(" · ")}
+          attrs={{ name: "pack.pane.name", folder: "pack.pane.folder", line: "pack.pane.line" }}
+        />
         {#if !current.extracted}
-          <Button variant="success-line" size="sm" disabled={busy} onclick={() => extract([current.guid])}>▶ Extract this file</Button>
+          <div class="one"><Button variant="success-line" size="strip-wide" disabled={busy} onclick={() => extract([current.guid])} data-anchor="pack.pane.extract">▶ Extract this file</Button></div>
         {/if}
         <Button
           variant="success"
-          size="block-sm"
+          size="block-lg"
           disabled={!project || adding}
           title={project ? `Import this file and what it needs from the archive into ${project}` : noProject}
           onclick={() => onaddtoproject?.(pack, current)}
           data-entry-add
+          data-anchor="pack.pane.add"
         >
           ⇢ Add to project
         </Button>
-        <div class="deps" data-entry-deps={current.guid}>
+        <NoteBox
+          caveats={[...(counted?.notes ?? []), ...(project ? [] : [noProject])]}
+          caveatAttrs={{ "data-anchor": "pack.pane.note.caveat" }}
+          data-entry-deps={current.guid}
+          data-entry-no-project={project ? undefined : ""}
+          data-anchor="pack.pane.note"
+        >
           {#if deps?.error}
             <span>What it needs from the archive could not be read: {deps.error}</span>
           {:else if counted?.none}
             <span data-entry-deps-count="0">Adds this file into {project ?? "the active Unity project"} — it needs nothing else from the archive.</span>
-            {#each counted.notes as note (note)}<span class="caveat">{note}</span>{/each}
           {:else if counted}
-            <span data-entry-deps-count={deps?.data?.entries.length}>Adds this file plus its <strong>{counted.count}</strong> (materials, textures, referenced meshes) into {project ?? "the active Unity project"} — resolved from the package's own dependency graph, so the rest of the archive stays put.</span>
-            {#each counted.notes as note (note)}<span class="caveat">{note}</span>{/each}
+            <span data-entry-deps-count={deps?.data?.entries.length}
+              >Adds this file plus its <strong data-anchor="pack.pane.note.count">{counted.count}</strong> (materials, textures, referenced meshes) into {project ?? "the active Unity project"} — resolved from the package's
+              own dependency graph, so the rest of the archive stays put.</span
+            >
           {:else}
             <span>Reading what it needs from the archive…</span>
           {/if}
-          {#if !project}<span class="caveat" data-entry-no-project>{noProject}</span>{/if}
-        </div>
+        </NoteBox>
       </aside>
     {/if}
   </div>
 </section>
 
 <style>
-  /* Layout only. */
+  /* Layout only: the head, the bar, then the three panes edge to edge under them. */
   .browser {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: var(--space-12);
     min-height: 0;
-  }
-
-  .head {
-    display: flex;
-    align-items: center;
-    gap: var(--space-12);
-  }
-
-  .who {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-
-  .end {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    margin-left: auto;
-  }
-
-  .bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-12);
   }
 
   .panes {
     display: flex;
     flex: 1;
-    gap: var(--space-16);
     min-height: 0;
   }
 
   .rail {
-    display: flex;
     flex: none;
-    flex-direction: column;
-    gap: var(--space-2);
     width: var(--pack-rail-w);
+    padding: var(--space-8) 0;
     overflow-y: auto;
+    background: var(--ls-pane);
+    border-right: 1px solid var(--ls-border);
   }
 
   .list {
-    display: flex;
     flex: 1;
-    flex-direction: column;
-    gap: var(--space-10);
     min-width: 0;
+    padding: var(--space-4) 0 var(--space-14);
     overflow-y: auto;
-  }
-
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
-  .entry {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    padding-left: var(--space-12);
-  }
-
-  .unmarked {
-    flex: none;
-    width: var(--space-8);
-  }
-
-  .fill {
-    flex: 1;
-  }
-
-  /* PACK-DIRECTORY-NAV §6's Size and third columns: right-aligned, so the figures line up. */
-  .size,
-  .third {
-    flex: none;
-    text-align: right;
-  }
-
-  .size {
-    width: var(--pack-size-w);
-  }
-
-  .third {
-    width: var(--pack-third-w);
   }
 
   .pager {
@@ -406,41 +406,28 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-12);
+    padding: var(--space-14) var(--space-20) 0;
   }
 
   .preview {
     display: flex;
     flex: none;
     flex-direction: column;
-    gap: var(--space-8);
+    gap: var(--space-10);
     width: var(--pack-preview-w);
+    padding: var(--space-14);
     overflow-y: auto;
+    border-left: 1px solid var(--ls-border);
+  }
+
+  /* ▶ Extract this file keeps its own width in the pane's column. */
+  .one {
+    display: flex;
   }
 
   .waiting {
     display: flex;
     justify-content: center;
     padding: var(--space-24);
-  }
-
-  /* The prototype's note under ⇢ Add to project: a recessed box, 11 px, the count in bright bold. */
-  .deps {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-6);
-    padding: var(--space-10) var(--space-13);
-    background: var(--ls-pane);
-    border: 1px solid var(--ls-border);
-    border-radius: var(--r-8);
-    font-size: var(--fs-11);
-    color: var(--ls-text-dim);
-  }
-
-  .deps strong {
-    color: var(--ls-text);
-  }
-
-  .caveat {
-    color: var(--ls-warning);
   }
 </style>
