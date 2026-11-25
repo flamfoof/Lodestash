@@ -120,7 +120,7 @@ describe("IdentifyScreen", () => {
     expect([onpause.mock.calls.length, onstop.mock.calls.length]).toEqual([1, 1]);
     unmount(app!);
     const { onresume } = render({ progress: { ...IDLE, done: 2, total: 5 }, paused: true });
-    expect(screen().querySelector('[role="status"]')?.textContent).toContain("Paused — nothing is lost");
+    expect(screen().querySelector('[role="status"]')?.textContent).toContain("Paused — what is appraised stays appraised; resume when you like.");
     expect(button("⏸ Pause")).toBeUndefined();
     button("▶ Resume").click();
     expect(onresume).toHaveBeenCalledTimes(1);

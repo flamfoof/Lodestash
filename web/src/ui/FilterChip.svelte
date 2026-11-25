@@ -9,7 +9,7 @@
    * - `trait` — a pill; on, the arcane outline of a machine tag;
    * - `tris` — a square-cornered mono figure; on, the model type's violet;
    * - `size` — a tier letter with its range in mono beside it; on, the tier's own colour;
-   * - `failed` — a pill led by the card's amber "!"; on, amber (an appraisal stage failed).
+   * - `failed` — "! stage failed" at a 6 px corner; on, amber on a faint amber fill (an appraisal stage failed).
    * `detail` is the size chip's range ("1.0 MB–4.0 MB"); `tierAttrs` / `detailAttrs` reach its two
    * parts (the contract gate marks them).
    */
@@ -37,8 +37,6 @@
 <button type="button" class="chip {kind} {tier ? `t${tier}` : ''}" class:selected aria-pressed={selected} {...rest}>
   {#if kind === "size"}
     <b class="tier" {...tierAttrs}>{label}</b>{#if detail}<span class="detail" {...detailAttrs}>{detail}</span>{/if}
-  {:else if kind === "failed"}
-    <b class="bang" aria-hidden="true">!</b>{label}
   {:else}
     {label}
   {/if}
@@ -93,15 +91,9 @@
     border-color: var(--ls-text-dim);
   }
 
+  /* "! stage failed" (drawn 2026-11-25): a 6 px corner, not a pill; on, amber on a faint amber fill. */
   .failed {
-    display: flex;
-    align-items: center;
-    gap: var(--space-5);
-  }
-
-  .bang {
-    font-weight: var(--fw-700);
-    color: var(--ls-warning);
+    border-radius: var(--r-6);
   }
 
   .failed:hover {
@@ -111,7 +103,7 @@
   .failed.selected {
     color: var(--ls-warning);
     border-color: var(--ls-warning);
-    background: var(--ls-warning-a15);
+    background: var(--ls-warning-a8);
   }
 
   .trait.selected {

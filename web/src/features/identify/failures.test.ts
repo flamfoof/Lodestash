@@ -36,8 +36,8 @@ describe("what a failed stage says (failures.ts)", () => {
       { stage: "preview", kind: "unreachable", count: 1 },
     ];
     expect(failureBreakdown(counts)).toBe("Preview 3 · Tags 1");
-    expect(failedSummary(3, counts)).toBe("assets could not be fully appraised and will not be tried again until the file changes or you retry — Preview 3 · Tags 1.");
-    expect(failedSummary(1, [])).toBe("asset could not be fully appraised and will not be tried again until the file changes or you retry.");
+    expect(failedSummary(3, counts)).toBe("3 assets could not be fully appraised and will not be tried again until the file changes or you retry — Preview 3 · Tags 1");
+    expect(failedSummary(1, [])).toBe("1 asset could not be fully appraised and will not be tried again until the file changes or you retry");
   });
 });
 
@@ -70,7 +70,7 @@ describe("Identify says what appraisal gave up on", () => {
 
   it("while the retry is on its way it says so and cannot be asked for twice", () => {
     render(progress({ failed_assets: 1, stage_failures: [] }), { retrying: true });
-    expect(notice()!.textContent).toContain("Retrying…");
+    expect(notice()!.textContent).toContain("retrying…");
     expect(notice()!.querySelector("[data-identify-retry]")).toBeNull();
   });
 });
@@ -90,7 +90,7 @@ describe("the inspector lists an asset's failed stages", () => {
     app = mount(Inspector, { target: document.body, props: { asset: { ...beaver, stage_failures: [failure(), failure({ stage: "preview", kind: "unreachable", reason: "the library folder is not there" })] }, project: PROJECT, onretrystages } });
     flushSync();
     expect(section()!.getAttribute("aria-label")).toBe("Appraisal problems");
-    expect([...section()!.querySelectorAll("li")].map((li) => li.textContent?.trim())).toEqual([
+    expect([...section()!.querySelectorAll("li .why")].map((why) => why.textContent?.trim())).toEqual([
       "Visual search — the file could not be read: the model could not be loaded: Not an FBX file",
       "Preview — the file could not be reached: the library folder is not there",
     ]);

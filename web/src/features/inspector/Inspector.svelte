@@ -3,7 +3,7 @@
   import { intentFor, whyNot, type AssetActionId, type AssetIntent } from "../asset/actions";
   import type { AssetDetail, AssetSummary, Collection, PackageRef, ProjectRef, TraitDef } from "../asset/model";
   import { chipOf, importedState, quickAddTraits, statRows, typeLabel, typeTone, userStatus } from "../asset/present";
-  import { failureLine } from "../identify/failures";
+  import { failureLine, failureWhy, stageLabel } from "../identify/failures";
   import { traitTag, type TagName, type Writable } from "../tags/tags";
   import CollectionsPicker from "./CollectionsPicker.svelte";
   import LinkedFiles from "./LinkedFiles.svelte";
@@ -132,17 +132,18 @@
     <StatList rows={statRows(asset)} anchors={anchored ? { row: "inspector.stat", key: "inspector.stat.key", value: "inspector.stat.value" } : {}} />
 
     {#if failures.length > 0}
-      <section aria-label="Appraisal problems" data-stage-failures>
-        <SectionHeading text="APPRAISAL PROBLEMS" />
+      <!-- A band per failed stage (designs 2 §15): the stage, why, and Retry — the asset's failed stages tried again. -->
+      <section aria-label="Appraisal problems" data-stage-failures data-anchor={anchor("inspector.problems")}>
+        <h3 class="problems-heading" data-anchor={anchor("inspector.problems.heading")}>APPRAISAL PROBLEMS</h3>
         <ul class="failures">
-          {#each failures as failure (failure.stage)}
-            <li data-stage={failure.stage}><Text variant="warning">{failureLine(failure)}</Text></li>
+          {#each failures as failure, i (failure.stage)}
+            <li class="problem" data-stage={failure.stage} title={failureLine(failure)} data-anchor={anchor(i === 0 ? "inspector.problem" : undefined)}>
+              <span class="mark" aria-hidden="true">!</span>
+              <span class="why"><b data-anchor={anchor(i === 0 ? "inspector.problem.stage" : undefined)}>{stageLabel(failure.stage)}</b> — {failureWhy(failure)}</span>
+              <button type="button" class="retry" disabled={retrying || !onretrystages} onclick={() => onretrystages?.()} data-anchor={anchor(i === 0 ? "inspector.problem.retry" : undefined)}>{retrying ? "Retrying…" : "Retry"}</button>
+            </li>
           {/each}
         </ul>
-        <div class="retry">
-          <Button size="xs" disabled={retrying || !onretrystages} onclick={() => onretrystages?.()}>{retrying ? "Retrying…" : "Retry"}</Button>
-          <Text variant="note">Not tried again until the file changes, or you retry.</Text>
-        </div>
       </section>
     {/if}
 
@@ -368,20 +369,58 @@
     margin-top: var(--space-6);
   }
 
+  .problems-heading {
+    margin: 0 0 var(--space-6);
+    font-size: var(--fs-10);
+    font-weight: var(--fw-600);
+    letter-spacing: var(--track-1_2);
+    color: var(--ls-warning);
+  }
+
   .failures {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-6);
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  /* A failed stage's band: the Identify screen's, at the inspector's 11 px. */
+  .problem {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-8);
+    padding: var(--space-7) var(--space-10);
+    background: var(--ls-warning-a7);
+    border: 1px solid var(--ls-warning-a30);
+    border-radius: var(--r-6);
+    font-size: var(--fs-11);
+  }
+
+  .problem .mark,
+  .problem .retry {
+    color: var(--ls-warning);
+    font-weight: var(--fw-600);
+  }
+
+  .why {
+    flex: 1;
+    min-width: 0;
+    color: var(--ls-text-muted);
     overflow-wrap: anywhere;
   }
 
-  .retry {
-    display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    margin-top: var(--space-8);
+  .why b {
+    color: var(--ls-text);
+    font-weight: var(--fw-600);
+  }
+
+  .problem .retry {
+    white-space: nowrap;
+  }
+
+  .problem .retry:hover:not(:disabled) {
+    color: var(--ls-gold-bright);
   }
 </style>

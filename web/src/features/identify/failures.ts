@@ -27,9 +27,14 @@ export const kindLabel = (kind: string): string => KIND[kind] ?? kind;
 
 /** One line per failed stage of an asset: "Preview — the file could not be read: <reason>". */
 export function failureLine(f: Pick<StageFailureInfo, "stage" | "kind" | "reason" | "attempts">): string {
+  return `${stageLabel(f.stage)} — ${failureWhy(f)}`;
+}
+
+/** What went wrong in a stage, after its name: "the file could not be read: <reason> (tried 2 times)". */
+export function failureWhy(f: Pick<StageFailureInfo, "kind" | "reason" | "attempts">): string {
   const tries = f.attempts > 1 ? ` (tried ${f.attempts} times)` : "";
   const reason = f.reason.trim();
-  return `${stageLabel(f.stage)} — ${kindLabel(f.kind)}${reason ? `: ${reason}` : ""}${tries}`;
+  return `${kindLabel(f.kind)}${reason ? `: ${reason}` : ""}${tries}`;
 }
 
 /** "Preview 2 · Tags 1" — the backlog's failures by stage, most first; kinds of one stage are summed. */
@@ -42,8 +47,8 @@ export function failureBreakdown(counts: readonly StageFailureCount[]): string {
     .join(" · ");
 }
 
-/** The Identify screen's line about what appraisal gave up on. */
+/** The Identify screen's line about what appraisal gave up on (the drawn band's words). */
 export function failedSummary(failed: number, counts: readonly StageFailureCount[]): string {
   const where = failureBreakdown(counts);
-  return `${failed === 1 ? "asset" : "assets"} could not be fully appraised and will not be tried again until the file changes or you retry${where ? ` — ${where}` : ""}.`;
+  return `${failed} ${failed === 1 ? "asset" : "assets"} could not be fully appraised and will not be tried again until the file changes or you retry${where ? ` — ${where}` : ""}`;
 }

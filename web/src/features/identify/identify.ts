@@ -2,9 +2,12 @@
 
 import type { CloudEstimate, IdentifyProgress, LibraryBacklog } from "../../api/generated";
 
-/** The pass's counters as the head's bar reads them; null while the amount of work is not known. */
-export function passProgress(p: Pick<IdentifyProgress, "active" | "done" | "total">): { done: number; total: number } | null {
-  return p.active && p.total > 0 ? { done: Math.min(p.done, p.total), total: p.total } : null;
+/**
+ * The pass's counters as the head's bar reads them — while it runs, is paused, or has ended (the
+ * engine keeps the last pass's counts until the next starts); null while the amount of work is not known.
+ */
+export function passProgress(p: Pick<IdentifyProgress, "done" | "total">): { done: number; total: number } | null {
+  return p.total > 0 ? { done: Math.min(p.done, p.total), total: p.total } : null;
 }
 
 /**
@@ -34,8 +37,12 @@ export function backlogLines(libraries: readonly LibraryBacklog[]): (LibraryBack
   return holding.map((l) => ({ ...l, share: most > 0 ? l.remaining / most : 0 }));
 }
 
-/** The head's one action. */
-export const identifyAllLabel = (remaining: number, active: boolean): string => (active ? "✦ Appraising…" : `✦ Identify all (${remaining})`);
+/** The head's one action: what the pass is doing, or how many it would appraise. */
+export const identifyAllLabel = (remaining: number, active: boolean, paused = false): string => (paused ? "✦ Paused" : active ? "✦ Appraising…" : `✦ Identify all (${remaining})`);
+
+/** The run's row under the head (designs 2 §15): what a running, or a paused, pass means. */
+export const runLine = (paused: boolean): string =>
+  paused ? "Paused — what is appraised stays appraised; resume when you like." : "Running in the background — you can browse, stage and import while it works.";
 
 /** What a run that would be billed asks first (AI-PIPELINE §5.1) — null when nothing needs asking. */
 export function cloudQuestion(estimate: CloudEstimate): string | null {

@@ -767,6 +767,12 @@ says how many assets and in which stages (`identify_progress.failed_assets`, `.s
 APPRAISAL PROBLEMS section, one line per failed stage — the stage in words, what kind of failure,
 the engine's reason, how often it was tried — and **Retry** for that asset
 (`retry_failed_stages` with its id). Identify's context menu has no Stage, like its cards.
+*As drawn (2026-11-25, designs 2 §15; built in plan [conform 5](superpowers/plans/2026-11-25-v2-conform-5.md)
+§5):* the warning line is an amber band inside the head, under the last pass's bar (kept, with its
+`n / N appraised`, after the pass ends — the engine keeps its counts until the next); the
+inspector's section is a band per failed stage — the stage in bold, why, **Retry**; the run's row
+says *Paused — what is appraised stays appraised; resume when you like.* and the head's button
+reads *✦ Paused* while paused; ⚑'s chip reads **! stage failed**.
 
 ---
 

@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { ComponentProps } from "svelte";
   import type { IdentifyProgress, LibraryBacklog } from "../api/generated";
-  import { backlogLines, identifyAllLabel, passProgress, progressLabel } from "../features/identify/identify";
+  import { backlogLines, identifyAllLabel, passProgress, progressLabel, runLine } from "../features/identify/identify";
   import { failedSummary } from "../features/identify/failures";
-  import { Banner, Button, EmptyState, MeterRow, ProgressBar, ScreenHead, SectionHeading, Text } from "../ui";
+  import { Button, EmptyState, MeterRow, ProgressBar, ScreenHead, SectionHeading, Text } from "../ui";
   import LibraryScreen from "./LibraryScreen.svelte";
 
   /**
@@ -90,27 +90,29 @@
   >
     {#snippet end()}
       {#if remaining > 0 || active}
-        <Button variant="arcane" size="hero" disabled={active || starting} onclick={() => onidentifyall?.()} data-anchor="identify.all">{identifyAllLabel(remaining, active || starting)}</Button>
+        <Button variant="arcane" size="hero" disabled={active || starting || paused} onclick={() => onidentifyall?.()} data-anchor="identify.all">{identifyAllLabel(remaining, active || starting, paused)}</Button>
       {/if}
     {/snippet}
     {#snippet below()}
-      {#if progress && (active || paused)}
+      <!-- The last pass's bar stays once it has ended (the engine keeps its counts until the next one). -->
+      {#if progress && (active || paused || bar)}
         <div class="pass" data-identify-pass>
           {#if bar}
             <div class="bar"><ProgressBar value={bar.done} max={bar.total} label="Appraisal pass" valueText={progressLabel(progress)} tone="arcane" hideLabel /></div>
           {/if}
-          <Text variant="count" aria-live="polite" data-identify-progress>{progressLabel(progress)}</Text>
+          <span class="progress" aria-live="polite" data-identify-progress data-anchor="identify.progress">{progressLabel(progress)}</span>
         </div>
-        <div class="running" role="status">
-          <Text variant="label">
-            {paused ? "Paused — nothing is lost; Resume continues where it stopped." : "Running in the background — you can browse, stage and import while it works."}
-          </Text>
+      {/if}
+      {#if progress && (active || paused)}
+        <!-- The run's row (designs 2 §15): what the pass means, and what can be done to it. -->
+        <div class="running" role="status" data-anchor="identify.run">
+          <span class="run-line" data-anchor="identify.run.line">{runLine(paused)}</span>
           {#if paused}
-            <Button size="xs" variant="outline-arcane" disabled={resume.blocked !== undefined} title={resume.blocked} onclick={() => onresume?.()}>▶ Resume</Button>
+            <Button size="line" variant="quiet-arcane" disabled={resume.blocked !== undefined} title={resume.blocked} onclick={() => onresume?.()} data-anchor="identify.run.resume">▶ Resume</Button>
           {:else}
-            <Button size="xs" variant="outline-arcane" disabled={pause.blocked !== undefined} title={pause.blocked} onclick={() => onpause?.()}>⏸ Pause</Button>
+            <Button size="line" variant="quiet-arcane" disabled={pause.blocked !== undefined} title={pause.blocked} onclick={() => onpause?.()}>⏸ Pause</Button>
           {/if}
-          <Button size="xs" disabled={stop.blocked !== undefined} title={stop.blocked} onclick={() => onstop?.()}>Stop</Button>
+          <Button size="line" disabled={stop.blocked !== undefined} title={stop.blocked} onclick={() => onstop?.()} data-anchor="identify.run.stop">Stop</Button>
         </div>
         {#if pause.blocked || stop.blocked}
           <!-- A disabled button's tooltip cannot be reached from the keyboard: the reasons are written out. -->
@@ -120,13 +122,16 @@
           </div>
         {/if}
       {/if}
+      {#if failed > 0}
+        <!-- What appraisal gave up on (ADR-0028): a band in the head, with Retry failed. -->
+        <div class="failed" role="status" data-identify-failed data-anchor="identify.failed">
+          <span class="mark" aria-hidden="true">!</span>
+          <span class="failed-line" data-anchor="identify.failed.line">{failedSummary(failed, progress?.stage_failures ?? [])}{retrying ? " — retrying…" : ""}</span>
+          {#if onretryfailed && !retrying}<button type="button" class="retry" onclick={onretryfailed} data-identify-retry data-anchor="identify.failed.retry">Retry failed</button>{/if}
+        </div>
+      {/if}
     {/snippet}
   </ScreenHead>
-  {#if failed > 0}
-    <Banner tone="warning" mark="!" figure={failed} action={onretryfailed && !retrying ? { label: "Retry failed", onclick: onretryfailed } : undefined} actionAttrs={{ "data-identify-retry": "" }} data-identify-failed>
-      {failedSummary(failed, progress?.stage_failures ?? [])}{retrying ? " Retrying…" : ""}
-    </Banner>
-  {/if}
   {#if lines.length > 0}
     <section class="where" aria-label="Where the backlog is" data-identify-where>
       <SectionHeading text="WHERE THE BACKLOG IS" />
@@ -167,12 +172,58 @@
     min-width: 0;
   }
 
+  .progress {
+    font-family: var(--ff-mono);
+    font-size: var(--fs-11);
+    color: var(--ls-arcane);
+    white-space: nowrap;
+  }
+
   .running {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-8);
-    margin-top: var(--space-8);
+    gap: var(--space-10);
+    margin-top: var(--space-10);
+    font-size: var(--fs-12);
+  }
+
+  .run-line {
+    flex: 1;
+    min-width: 0;
+    color: var(--ls-text-muted);
+  }
+
+  /* The band a failed stage leaves (the Library's nudge, in amber, inside the head). */
+  .failed {
+    display: flex;
+    align-items: center;
+    gap: var(--space-10);
+    margin-top: var(--space-12);
+    padding: var(--space-7) var(--space-12);
+    background: var(--ls-warning-a7);
+    border: 1px solid var(--ls-warning-a30);
+    border-radius: var(--r-6);
+    font-size: var(--fs-12);
+  }
+
+  .mark,
+  .retry {
+    color: var(--ls-warning);
+    font-weight: var(--fw-600);
+  }
+
+  .failed-line {
+    flex: 1;
+    min-width: 0;
+    color: var(--ls-text);
+  }
+
+  .retry {
+    white-space: nowrap;
+  }
+
+  .retry:hover {
+    color: var(--ls-gold-bright);
   }
 
   .reasons {

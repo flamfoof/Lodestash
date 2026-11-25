@@ -106,6 +106,8 @@ const WHY = {
     "a first run on the gate's profile has no source to list: unity_cache_candidates finds no cache (the owner's Unity folders are never read under an override) and no folder is chosen yet, so the panel says \"No folder yet — …\" where the prototype's first run lists a cache and a folder — two 57 px rows shorter, and being centred, it starts lower",
   oneSource:
     "the typed folder is the only source (no Unity cache is found under an override), where the prototype lists the cache above it: the panel is one 57 px row and its 8 px gap shorter, and being centred, starts lower",
+  noPass:
+    "fixture-catalog records the failed stage itself, with no appraisal pass run, so the head has no last pass's bar (`5 / 5 appraised`) over the band: it sits 28 px higher",
   deeper:
     "the fixture's RPG SFX keeps its sounds a folder down (RPG SFX/RPG SFX — the pack lists a tile, not cards), so the two are picked there: the toolbar's count names that place and wraps to a third line, so everything under the toolbar starts 17.5 px lower",
   sealed: "Stone Cliffs is the fixture's sealed pack — its archive is on disk and nothing of it is extracted or catalogued — so it has no asset to take a kind from and no entry reads ✓ extracted; the City Pack is 1,240 models with two entries extracted",
@@ -252,6 +254,18 @@ const REAL_DATA = {
       },
     ]),
   ),
+  // A failed stage (designs 2 §15): the fixture records SM_Asset_0117's, with no pass run.
+  identify: {
+    "screen.head": { ignore: ["h"], why: "the fixture records a failed stage (SM_Asset_0117's Visual search), which the prototype's Identify has not yet: its amber band sits in the head, under the title row (12 px and its 33.5 px)" },
+  },
+  "identify+failed": {
+    "identify.failed": { ignore: ["y"], why: WHY.noPass },
+    "identify.failed.retry": { ignore: ["y"], why: WHY.noPass },
+  },
+  "library+filters+failed": {
+    "filters.appraisal": { ignore: ["y"], why: `${WHY.noPass}; and the prototype's pass gave its five their AI tags, so ⚑'s TRAIT group holds two more rows of chips above APPRAISAL` },
+    "filters.failed.on": { ignore: ["y"], why: `${WHY.noPass}; and the prototype's pass gave its five their AI tags, so ⚑'s TRAIT group holds two more rows of chips above APPRAISAL` },
+  },
   // The pack browser, on the fixture's sealed pack (Stone Cliffs).
   "unity+pack": {
     "pack.kind": { absent: true, why: WHY.sealed },
@@ -305,7 +319,7 @@ const MAPPING_SAMPLE = {
 };
 
 /** Screens whose finished state is photographed at the contract's viewport (test-reports/screens/). */
-const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4", "library+folders", "library+folders+pack", "library+folders+narrow", "library+folders+narrow+open", "traits+mapping", "traits+mapping+rules", "tags", "tags+set", "tags+refused", "collect", "collect+refused", "similar", "similar+nomodel", "library+nomatch", "library+ai+nomodel"];
+const SHOTS = ["trash", "trash+empty", "favorites", "favorites+empty", "collections", "identify", "stats", "packages", "unity", "traits", "settings", "library+compare", "library+compare+4", "library+folders", "library+folders+pack", "library+folders+narrow", "library+folders+narrow+open", "traits+mapping", "traits+mapping+rules", "identify+failed", "library+inspector+failed", "library+filters+failed", "tags", "tags+set", "tags+refused", "collect", "collect+refused", "similar", "similar+nomodel", "library+nomatch", "library+ai+nomodel"];
 
 /** `pick_folder`, `open_external`, `reveal_asset`, `open_asset`: what would act on the person's desktop. */
 const DESKTOP_SEAM = /\/v1\/system\/|\/v1\/assets\/\d+\/(reveal|open)$/;
@@ -822,6 +836,36 @@ export async function runApp({ ROOT, WEB }) {
         await goTo("Identify");
         await page.locator('[data-screen="identify"] [role="gridcell"]').nth(4).waitFor({ timeout: 4000 });
         await page.locator("[data-identify-where]").waitFor({ timeout: 4000 });
+      },
+    },
+    // ---- a failed stage (designs 2 §15; plan 2026-11-25-v2-conform-5 §5): the fixture records one —
+    // SM_Asset_0117's Visual search — so Identify's band, that asset's inspector and ⚑'s chip are
+    // reached as they are. `identify+paused` is the gallery's: a pass over the fixture's five ends in
+    // a fraction of a second with no model in the gate's profile, before Pause could reach it. ----
+    {
+      state: "identify+failed",
+      reach: async () => {
+        await goTo("Identify");
+        await page.locator(q("identify.failed.retry")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      state: "library+inspector+failed",
+      reach: async () => {
+        const cell = card("SM_Asset_0117");
+        await cell.scrollIntoViewIfNeeded();
+        await cell.locator(".open").click();
+        await page.locator(q("inspector.problems")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "library+filters+failed",
+      reach: async () => {
+        await page.locator(q("library.filters")).click();
+        await page.locator(q("filters")).getByRole("button", { name: "! stage failed" }).click();
+        await page.locator(q("filters.failed.on")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
       },
     },
     {

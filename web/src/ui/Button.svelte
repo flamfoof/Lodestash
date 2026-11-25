@@ -15,7 +15,8 @@
     | "quiet-danger"
     | "favorite"
     | "success"
-    | "success-line";
+    | "success-line"
+    | "quiet-arcane";
   export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini" | "strip" | "strip-sm" | "strip-wide" | "strip-cta" | "pager" | "block-lg" | "state" | "field" | "crumb";
 </script>
 
@@ -548,6 +549,16 @@
   }
 
   .outline-arcane:hover:not(:disabled) {
+    border-color: var(--ls-arcane);
+  }
+
+  /* What a running pass offers (⏸ Pause, ▶ Resume): the bright arcane on a fainter hairline. */
+  .quiet-arcane {
+    color: var(--ls-arcane-bright);
+    border: 1px solid var(--ls-arcane-a45);
+  }
+
+  .quiet-arcane:hover:not(:disabled) {
     border-color: var(--ls-arcane);
   }
 

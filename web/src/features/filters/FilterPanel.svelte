@@ -109,12 +109,13 @@
     {/each}
   </div>
 
-  <!-- Not in the prototype (DEVIATIONS): the assets an appraisal stage failed on, the card's "!". -->
-  <SectionHeading text="APPRAISAL" size="sm" />
+  <!-- Drawn 2026-11-25 (shown there only while something has failed; here always — DEVIATIONS): the assets an appraisal stage failed on. -->
+  <SectionHeading text="APPRAISAL" size="sm" textAttrs={{ "data-anchor": anchor("filters.appraisal") }} />
   <div class="chips last" role="group" aria-label="Appraisal">
     <FilterChip
       kind="failed"
-      label="stage failed"
+      label="! stage failed"
+      data-anchor={filters.failed ? anchor("filters.failed.on") : undefined}
       selected={!!filters.failed}
       title="Only assets an appraisal stage failed on — each card marks them with !"
       onclick={() => onchange?.({ ...filters, failed: !filters.failed })}

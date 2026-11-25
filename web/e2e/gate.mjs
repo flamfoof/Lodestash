@@ -121,6 +121,11 @@ const PAGES = [
   screen("collections-refused", "#collections-refused", "collections+refused"),
   screen("traits-ask", "#traits-ask", "traits+ask"),
   screen("identify", "#identify", "identify"),
+  // Identify as built: the run's row, and a failed stage (drawn 2026-11-25; plan 2026-11-25-v2-conform-5 §5).
+  screen("identify-paused", "#identify-paused", "identify+paused"),
+  screen("identify-failed", "#identify-failed", "identify+failed"),
+  screen("inspector-failed", "#library-inspector-failed", "library+inspector+failed"),
+  screen("filters-failed", "#library-filters-failed", "library+filters+failed"),
   // The duplicate review's queue (drawn 2026-11-23; plan 2026-11-23-v2-conform-1 §1).
   screen("duplicates", "#duplicates", "duplicates"),
   screen("duplicates-three", "#duplicates-three", "duplicates+three"),
@@ -202,23 +207,12 @@ const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).ma
  * `{ "<state>": { "<anchor>": "<what will measure it — plan task>" } }`. A new screen's anchors
  * start here and leave when its specimen page exists.
  *
- * The surfaces drawn into the prototype on 2026-11-23 (plan 2026-11-23-v2-designs-1) all have
- * their specimens since conform 3 (plan docs/superpowers/plans/2026-11-25-v2-conform-3.md); what
- * waits here now is what was drawn after them.
+ * The surfaces drawn into the prototype on 2026-11-23 and 2026-11-25 (plans designs 1 and 2) all
+ * have their specimens since conform 5 (plan docs/superpowers/plans/2026-11-25-v2-conform-5.md);
+ * what waits here is what is drawn after them.
  */
-const CONFORM_2 = "app conformance to the 2026-11-25 drawings — plan 2026-11-25-v2-designs-2";
-const DEFERRED = {
-  // Drawn 2026-11-25 (plan docs/superpowers/plans/2026-11-25-v2-designs-2.md): built before they
-  // were drawn; each waits for the conformance slice that gives it a specimen.
-  ...Object.fromEntries(
-    [
-      ["identify+paused", "§15 (Identify: the run's row)"],
-      ["identify+failed", "§15 (a failed stage)"],
-      ["library+inspector+failed", "§15"],
-      ["library+filters+failed", "§15"],
-    ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
-  ),
-};
+const DEFERRED = {};
+void defer; // kept for the next drawing's states
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 
 // ---- run ----

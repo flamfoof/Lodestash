@@ -84,6 +84,13 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#favorites-empty": { screen: "favorites" },
   // `identify`: the backlog as the prototype opens it — five Unidentified
   "#identify": { screen: "identify" },
+  // `identify+paused`: a pass paused after its first asset; `identify+failed`, `library+inspector+failed`,
+  // `library+filters+failed`: untitled_scan_08's Visual search stage failed — Identify's band, its
+  // inspector, and ⚑ with ! stage failed on
+  "#identify-paused": { screen: "identify", run: "paused" },
+  "#identify-failed": { screen: "identify", failed: true },
+  "#library-inspector-failed": { failed: true, select: 18 },
+  "#library-filters-failed": { failed: true, filters: { traits: [], tris: [], sizes: [], failed: true }, open: "filters" },
 };
 
 /** The Trash's pages (plan P7 Screens A): contract states `trash` and `trash+empty`. */

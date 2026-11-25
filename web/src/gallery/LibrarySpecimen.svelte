@@ -71,7 +71,19 @@
     query: startQuery = "",
     mode: startMode = "tags",
     noModel = false,
+    run = null,
+    failed = false,
   }: {
+    /**
+     * An appraisal pass as the prototype draws it (designs 2 §15): `paused` after its first asset
+     * (SM_Asset_0117 appraised, 1 / 5) — the run's row with ▶ Resume and Stop.
+     */
+    run?: "paused" | null;
+    /**
+     * The prototype's failed stage: untitled_scan_08 was appraised, and its Visual search stage
+     * failed — Identify's band, its inspector's APPRAISAL PROBLEMS, ⚑'s ! stage failed.
+     */
+    failed?: boolean;
     /** What is typed in the search box when the page loads, and the mode it is in. */
     query?: string;
     mode?: "tags" | "ai";
@@ -118,7 +130,30 @@
     for (const id of picks) selection.toggle(id);
   });
 
-  let assets = $state<AssetDetail[]>(untrack(() => ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id), favorite: favorites.includes(a.id) }))));
+  // What the prototype's pass gives each of the five it appraises (its `aiTags`); untitled_scan_08's
+  // Visual search stage fails on the way, and it is still Identified by the stages that ran.
+  const APPRAISED: Record<string, [string, number][]> = {
+    SM_Asset_0117: [["building", 92], ["tavern", 77], ["medieval", 71]],
+    mesh_export_final2: [["well", 89], ["prop", 80], ["stone", 74]],
+    audio_23_final: [["ui", 85], ["chime", 80], ["confirm", 66]],
+    tex_0042: [["road", 87], ["asphalt", 78], ["tileable", 70]],
+    untitled_scan_08: [["barrel", 91], ["prop", 85], ["wood", 79]],
+  };
+  const WHY_FAILED = { stage: "visual_embed", kind: "failed", reason: "the mesh has no faces the model can draw", attempts: 1, failed_at: 0 };
+  const appraise = (a: AssetDetail): AssetDetail => ({ ...a, status: "identified", tags: (APPRAISED[a.name] ?? []).map(([t, c]) => ({ namespace: "free", value: t, confidence: c / 100, source: "ai" })) });
+  let assets = $state<AssetDetail[]>(
+    untrack(() =>
+      ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id), favorite: favorites.includes(a.id) })).map((a) =>
+        run === "paused" && a.name === "SM_Asset_0117"
+          ? appraise(a)
+          : failed && a.name === "untitled_scan_08"
+            ? { ...appraise(a), failed_stages: ["visual_embed"], stage_failures: [WHY_FAILED] }
+            : failed && a.name in APPRAISED
+              ? appraise(a)
+              : a,
+      ),
+    ),
+  );
   // The active project, with the destination the tray edits (UI-SPEC §16.2: persisted per project).
   let project = $state({ ...PROJECT });
   let shell = $state<ShellData>(
@@ -155,9 +190,13 @@
   const backlog = $derived(assets.filter((a) => userStatus(a.status) === "unidentified"));
   const progress = $derived({
     active: false,
-    done: 0,
-    total: 0,
+    paused: run === "paused",
+    // The last pass's counts: one of five when paused; all five once it ran to its end.
+    done: run === "paused" ? 1 : failed ? 5 : 0,
+    total: run === "paused" || failed ? 5 : 0,
     failed: 0,
+    failed_assets: failed ? 1 : 0,
+    stage_failures: failed ? [{ stage: "visual_embed", kind: "failed", count: 1 }] : [],
     remaining: backlog.length,
     libraries: LIBRARIES.map((l) => ({ id: l.id, name: l.name, remaining: backlog.filter((a) => a.library.id === l.id).length })),
   });
@@ -370,6 +409,7 @@
       onopenasset={openAsset}
       onsearchtag={(tag) => (shell.query = tag)}
       onpack={(pack) => say(`Pack stats · ${pack.name}`)}
+      onretrystages={() => say(`Retry · ${inspected.name}`)}
       similar={nearestTo(inspected.id)}
       onfindsimilar={() => {
         similarOf = inspected.id;
@@ -425,7 +465,11 @@
     <IdentifyScreen
       assets={backlog}
       {progress}
-      pause={{ blocked: "Pausing a pass is not available in the specimen" }}
+      paused={run === "paused"}
+      pause={run ? {} : { blocked: "Pausing a pass is not available in the specimen" }}
+      onresume={() => say("▶ Resume")}
+      onstop={() => say("Stop")}
+      onretryfailed={() => say("Retry failed")}
       {selection}
       {project}
       traits={TRAITS}
