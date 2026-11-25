@@ -27,9 +27,17 @@
   });
 
   /** `ask`: the first collection's ✕ pressed as the page loads — the destructive confirm (contract state `collections+ask`). */
-  let { ask = false }: { ask?: boolean } = $props();
+  /** `refused`: "forest ambience" typed in the head's field and + Create pressed — a taken name (`collections+refused`). */
+  let { ask = false, refused = false }: { ask?: boolean; refused?: boolean } = $props();
   onMount(() => {
     if (ask) document.querySelector<HTMLButtonElement>('[data-screen="collections"] button[aria-label^="Delete "]')?.click();
+    if (refused) {
+      const field = document.querySelector<HTMLInputElement>('[data-anchor="collections.name"]');
+      if (!field) return;
+      field.value = "forest ambience";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.form?.requestSubmit();
+    }
   });
 
   let collections = $state<CollectionCard[]>(COLLECTIONS.map(card));
@@ -38,11 +46,14 @@
   let said = $state<string | null>(null);
 
   const shell: ShellData = { ...shellData(), route: "collections" };
-  const taken = (name: string, but?: number) => collections.some((c) => c.id !== but && c.name.toLowerCase() === name.toLowerCase());
+  const holder = (name: string, but?: number) => collections.find((c) => c.id !== but && c.name.toLowerCase() === name.toLowerCase());
+  const taken = (name: string, but?: number) => holder(name, but) !== undefined;
 
   function create(name: string): boolean {
-    if (taken(name)) {
-      createError = `A collection named "${name}" already exists.`;
+    const there = holder(name);
+    if (there) {
+      // The prototype's words (the engine's are its own: CollectionsApp shows those).
+      createError = `A collection named »${there.name}« exists — a name is used once.`;
       return false;
     }
     createError = null;

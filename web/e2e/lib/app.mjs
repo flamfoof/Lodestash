@@ -149,6 +149,9 @@ const REAL_DATA = {
   "library+folders+pack": {
     "library.grid": { absent: true, why: "the fixture's packs keep their files in folders of their own (RPG SFX/Audio/…), so the pack lists a tile and no asset of its own; the prototype's folders stop at the pack, whose assets are its cards" },
   },
+  "collections+refused": {
+    "collections.name.why": { ignore: ["x"], why: "the refusal is the engine's sentence (`a collection is already called \"forest ambience\"`, Catalog::collection_name), shorter than the prototype's; right-aligned under the field, it starts further right" },
+  },
   // The narrow fold, a folder down in the fixture's RPG SFX (its sounds are in RPG SFX/RPG SFX).
   "library+folders+narrow": {
     "folders.crumbs": { ignore: ["y"], why: WHY.deeper },
@@ -757,6 +760,18 @@ export async function runApp({ ROOT, WEB }) {
         await page.locator('[data-screen="collections"] article').first().getByRole("button", { name: /^Delete / }).click();
         await page.locator(q("confirm")).waitFor({ timeout: 4000 });
         await page.waitForTimeout(250); // the panel's rise
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // A taken name typed in the head and + Create pressed: the engine refuses it (409), said under the field.
+      state: "collections+refused",
+      reach: async () => {
+        await goTo("Collections");
+        expected.push("/v1/collections"); // the 409 is the engine's refusal of a taken name
+        await page.locator(q("collections.name")).fill("forest ambience");
+        await page.locator(q("collections.create")).click();
+        await page.locator(q("collections.name.why")).waitFor({ timeout: 4000 });
         await page.mouse.move(0, 0);
       },
     },

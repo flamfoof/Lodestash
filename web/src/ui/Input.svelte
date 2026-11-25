@@ -10,7 +10,8 @@
    *   edge its neighbours have);
    * - `dense` — a short value beside its label, the staging tray's destination (4/8 px, 11 px).
    * - `head` — a field in a screen's head, beside its call to action (7/12 px, 12 px, the
-   *   stronger edge, a 6 px corner): Collections' new-collection name.
+   *   stronger edge, a 6 px corner): Collections' new-collection name; `aria-invalid` turns its
+   *   edge red.
    * - `form` — a field in a dialog's form, the Connect wizard's destination (5/9 px, 11 px, the
    *   stronger edge, a 4 px corner).
    * - `dialog` — the field a dialog adds with, the tag editor's and Add to collection…'s (6/11 px,
@@ -146,6 +147,7 @@
     line-height: normal;
   }
 
+  .head[aria-invalid="true"],
   .form[aria-invalid="true"],
   .dialog[aria-invalid="true"] {
     border-color: var(--ls-danger);

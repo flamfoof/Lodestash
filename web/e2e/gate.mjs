@@ -117,6 +117,8 @@ const PAGES = [
   screen("collections", "#collections", "collections"),
   // A collection's ✕ and a trait's ✕ ask first: the drawn confirm (designs 2 §11).
   screen("collections-ask", "#collections-ask", "collections+ask"),
+  // …and a taken name refused under the field (designs 2 §11; plan 2026-11-25-v2-conform-5 §2).
+  screen("collections-refused", "#collections-refused", "collections+refused"),
   screen("traits-ask", "#traits-ask", "traits+ask"),
   screen("identify", "#identify", "identify"),
   // The duplicate review's queue (drawn 2026-11-23; plan 2026-11-23-v2-conform-1 §1).
@@ -203,7 +205,6 @@ const DEFERRED = {
   // were drawn; each waits for the conformance slice that gives it a specimen.
   ...Object.fromEntries(
     [
-      ["collections+refused", "§11 (a refused collection name)"],
       ["jobs", "§13 (the jobs dock)"],
       ["jobs+done", "§13"],
       ["jobs+stopped", "§13"],

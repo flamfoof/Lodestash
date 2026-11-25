@@ -76,7 +76,8 @@
           </div>
           <Button variant="primary" size="lg" type="submit" disabled={creating || draft.trim() === ""} data-anchor="collections.create">+ Create</Button>
         </div>
-        {#if createError}<span id="collection-create-error" role="alert"><Text variant="warning">{createError}</Text></span>{/if}
+        <!-- Hung under the field's row: the head's height, and the cards under it, do not move. -->
+        {#if createError}<span class="why" id="collection-create-error" role="alert"><Text variant="refusal" data-anchor="collections.name.why">{createError}</Text></span>{/if}
       </form>
     {/snippet}
   </ScreenHead>
@@ -145,10 +146,14 @@
   }
 
   .create {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: var(--space-4);
+    position: relative;
+  }
+
+  .why {
+    position: absolute;
+    top: calc(100% + var(--space-3));
+    right: 0;
+    white-space: nowrap;
   }
 
   .row {

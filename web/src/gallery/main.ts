@@ -103,6 +103,8 @@ function page() {
   if (location.hash === "#collections") return mount(CollectionsSpecimen, { target: target! });
   // contract states `collections+ask`, `traits+ask`: a collection's ✕ and a trait's ✕ ask first
   if (location.hash === "#collections-ask") return mount(CollectionsSpecimen, { target: target!, props: { ask: true } });
+  // contract state `collections+refused`: a taken name typed in the head — the red edge and the reason under it
+  if (location.hash === "#collections-refused") return mount(CollectionsSpecimen, { target: target!, props: { refused: true } });
   if (location.hash === "#traits-ask") return mount(TraitsSpecimen, { target: target!, props: { ask: true } });
   // contract states `duplicates`, `duplicates+three`, `duplicates+done`: the prototype's four groups,
   // as opened; the first kept and ↓ to the three-member one; every one decided
