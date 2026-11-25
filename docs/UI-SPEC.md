@@ -419,15 +419,20 @@ back off: the panel then opens at the next launch whose catalog has no library.
   own incremental scan, nothing copied or moved) and the detected cache `sync_unity_cache`. The
   files are not counted first — that would cost the scan (the narrowing below).
 - **Open library →** (gold primary) closes it for good.
-- Under the actions (v2 additions, DEVIATIONS.md): **Appraise new assets on this machine** — a
+- Under the actions, past a hairline: **Appraise new assets on this machine** — a
   switch on Settings' `auto_identify`, local only — with a line on the local models
   (`models_status`) and one saying cloud tagging is off. The cloud is **not** offered here: it is
   strictly opt-in, in Settings, per kind of file (the local-first invariant). Then **+ Connect a
   Unity project…** — the Connect wizard (§17), optional; the panel steps aside while it is open —
-  and **Skip setup — add folders later in Settings**, where the prototype draws "Don't show this
-  next time" (dismissing is for good, so there is nothing to tick).
-- The prototype's **existing-index banner** (returning users: *"Existing index found — N assets…"*)
-  is not drawn in v2: the panel only opens on a catalog with no library.
+  and **Skip setup — add folders later in Settings** (dismissing is for good, so there is no
+  "Don't show this next time" to tick).
+- No **existing-index banner** (*"Existing index found — N assets…"*): the panel only opens on a
+  catalog with no library.
+- *(Both steps drawn in the prototype as built, 2026-11-25 — plan
+  [designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §2; states `onboarding`,
+  `onboarding+typed`, `onboarding+scan`, `onboarding+done`, `onboarding+done+off`. The drawing
+  settles where the typed path sits — above the actions, focused as it opens — and that **Watch
+  progress** is the arcane outline beside the gold **Open library →**.)*
 
 **Step 2 — scan progress.**
 - Subtitle: *"Only new and changed files are scanned — the existing index is untouched. Non-content
@@ -832,8 +837,15 @@ button is disabled and the reason is written under it. *(2026-11-23, plan
 GLB) is drawn from the archive before extraction too — the same `package_entry_preview`, a still
 rendered as an extracted model's thumbnail is; a prefab, a script or shader, or a model in another
 format says why it has no picture; a picture's line carries its import colour space ("sRGB" /
-"linear") from its `asset.meta` in the archive (`PackEntry.color_space`). Not built (DEVIATIONS,
-`unity`): an orbitable model, a prefab's hierarchy and a script's code inside the archive.
+"linear") from its `asset.meta` in the archive (`PackEntry.color_space`). Not built: an orbitable
+model, a prefab's hierarchy and a script's code inside the archive.
+*(The pack browser drawn in the prototype, 2026-11-25 — plan
+[designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §1; states `unity+pack`,
+`unity+pack+model`, `unity+pack+image`, `unity+pack+sound`, `unity+pack+nopreview`,
+`unity+pack+synced`. The drawing settles: the rail lists folders and the list entries; an entry's
+type mark is the Library's diamond, none for what is not catalogued; the pane is there only while
+an entry is shown; a prefab and a script say why they have no picture — the prototype's hierarchy
+and code listing are withdrawn until the engine reads them from an archive.)*
 
 ---
 

@@ -777,7 +777,17 @@ tracking; these cards track phases).
   anchors), their anchors deferred in the gallery gate until the app conforms, and screenshots in
   `docs/design/screenshots/2026-11-23/`. Open: the app's conformance slice (the plan's *App must
   change* per surface — §1 and §2 done by V2-C1, §3–§5 by V2-C2, below); not drawn: the pack browser
-  and the onboarding steps as built)*
+  and the onboarding steps as built — drawn by V2-D2, below)*
+- [ ] **V2-D2** Designs 2 — what was built and never drawn, drawn into the prototype *(2026-11-25,
+  branch `v2/designs-2`, [plan](superpowers/plans/2026-11-25-v2-designs-2.md))*: the pack browser
+  behind Unity Assets → Open → (UI-SPEC §4: folder rail, paged entries, the preview pane's four
+  forms, Extract, ⇢ Add to project, ↻ Sync's toast) and first-run onboarding as built (§1: step 1
+  with the typed path, the appraisal and cloud lines, Connect; step 2 running and ended) — ten new
+  contract states (61 states, 845 anchors), deferred in the gallery gate, screenshots in
+  `docs/design/screenshots/2026-11-25/`; `onboarding` redrawn. Open: the plan's *What remains* (the
+  Folders narrow fold, the needs-a-model states, the drop's Close, Settings' missing files and
+  Locate, the Connect wizard as built, the rows that say the prototype does not draw) and the
+  app's conformance (*App must change*, §1–§2)
 - [x] **V2-C2** Conform 2 — the MCP card's lower half, the command palette and drag-in built to the
   2026-11-23 drawings *(2026-11-23, branch `v2/conform-2`,
   [plan](superpowers/plans/2026-11-23-v2-conform-2.md); awaiting merge)*: AGENT VOCABULARY after

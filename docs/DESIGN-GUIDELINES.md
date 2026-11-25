@@ -634,7 +634,7 @@ Library entry is the reset-to-everything affordance, §Browse views). The card-b
   **retention days** default 7, [`INGESTION.md`](INGESTION.md) §2, **Clear cache / Clear workspace**).
 - **Engine** — default export folder, loopback port/token, live-sync, confirm-before-Trash.
 - **First-run** — a **Show the first-run setup screen** toggle bound to the same persisted
-  `skip_onboarding` flag as the onboarding panel's "Don't show this next time"; off = open straight
+  `skip_onboarding` flag that dismissing the onboarding panel writes (UI-SPEC §1); off = open straight
   into the library on launch.
 
 ### Sources manager

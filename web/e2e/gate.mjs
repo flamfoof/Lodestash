@@ -146,6 +146,7 @@ const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).ma
  * app must change.
  */
 const CONFORM = "app conformance to the 2026-11-23 drawings — plan 2026-11-23-v2-designs-1";
+const CONFORM_2 = "app conformance to the 2026-11-25 drawings — plan 2026-11-25-v2-designs-2";
 const DEFERRED = {
   // Wave B: built before the prototype drew them; each specimen comes with the app's changes.
   tags: defer("tags", `${CONFORM}, §7 (Edit tags…)`),
@@ -159,6 +160,22 @@ const DEFERRED = {
   "quicklook+unreachable": defer("quicklook+unreachable", `${CONFORM}, §10`),
   "library+folders": defer("library+folders", `${CONFORM}, §6 (the Folders view)`),
   "library+folders+pack": defer("library+folders+pack", `${CONFORM}, §6`),
+  // Drawn 2026-11-25 (plan docs/superpowers/plans/2026-11-25-v2-designs-2.md): built before they
+  // were drawn; each waits for the conformance slice that gives it a specimen.
+  ...Object.fromEntries(
+    [
+      ["unity+pack", "§1 (the pack browser)"],
+      ["unity+pack+model", "§1"],
+      ["unity+pack+image", "§1"],
+      ["unity+pack+sound", "§1"],
+      ["unity+pack+nopreview", "§1"],
+      ["unity+pack+synced", "§1 (↻ Sync's toast)"],
+      ["onboarding+typed", "§2 (onboarding as built)"],
+      ["onboarding+scan", "§2"],
+      ["onboarding+done", "§2"],
+      ["onboarding+done+off", "§2"],
+    ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
+  ),
 };
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 

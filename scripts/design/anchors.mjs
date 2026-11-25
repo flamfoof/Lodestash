@@ -755,11 +755,64 @@ const onboarding = {
   "onboarding.source.count": { proto: inOnboarding("3 packs"), compare: ["type", "color"] },
   "onboarding.source.tag": { proto: inOnboarding("folder", 1), compare: ["type", "color", "edge", "space"] },
   "onboarding.open": { proto: inOnboarding("Open library →"), compare: ["box", "type", "color", "fill", "edge", "space"] },
-  "onboarding.scan": { proto: inOnboarding("⌕ Scan 6 new assets"), compare: ["type", "color", "edge", "space"] },
+  "onboarding.scan": { proto: inOnboarding("⌕ Scan 2 new sources", 1), compare: ["type", "color", "edge", "space"] },
   "onboarding.add": { proto: inOnboarding("+ Add another folder…"), compare: ["box", "type", "color", "edge", "space"] },
   "onboarding.caption": { proto: inOnboarding("Unity cache auto-detected"), compare: ["type", "color"] },
-  "onboarding.skip": { proto: inOnboarding("Don't show this next time"), compare: ["type", "color"] },
+  "onboarding.skip": { proto: inOnboarding("Skip setup — add folders later in Settings"), compare: ["type", "color"] },
 };
+
+// Step 1 as built (drawn 2026-11-25), with the path field open: what the panel holds beyond the
+// rows and actions `onboarding` measures — a chosen folder's row and its ✕, the typed path, the
+// appraisal switch and its two lines, + Connect a Unity project…, Skip setup. In a state of its
+// own, so `onboarding` keeps the anchors both gates already measure.
+const panelChild = (n, extra = {}) => ({ css: `${ONBOARDING} > div > div:nth-child(${n})`, ...extra });
+const onboardingFrame = { "onboarding": onboarding["onboarding"] };
+const onboardingTyped = {
+  ...onboardingFrame,
+  "onboarding.source.pending": { proto: inOnboarding("AssetLibrary", 3), compare: ["box", "fill", "edge", "space"] },
+  "onboarding.source.pending.count": { proto: inOnboarding("not scanned yet"), compare: ["type", "color"] },
+  "onboarding.source.remove": { proto: { css: `${ONBOARDING} [title="Do not add this folder"]` }, compare: ["box", "type", "color", "space"] },
+  "onboarding.typed.note": { proto: inOnboarding("The folder dialog is not available here — type the folder's path."), compare: ["type", "color"] },
+  "onboarding.typed.field": { proto: { css: `${ONBOARDING} input` }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "onboarding.typed.add": { proto: inOnboarding("Add folder"), compare: ["box", "type", "color", "edge", "space"] },
+  "onboarding.extras": { proto: inOnboarding("Appraise new assets on this machine", 2), compare: ["box", "space"] },
+  "onboarding.appraise": { proto: inOnboarding("Appraise new assets on this machine"), compare: ["type", "color"] },
+  "onboarding.appraise.switch": { proto: { css: `${ONBOARDING} [title="Appraise new assets on this machine"]` }, compare: ["box", "fill", "edge"] },
+  "onboarding.appraise.models": { proto: inOnboarding("The local models are installed — search by meaning runs on this machine."), compare: ["type", "color"] },
+  "onboarding.appraise.cloud": { proto: inOnboarding("Cloud tagging is off — nothing leaves this machine unless you turn it on in Settings, per kind of file."), compare: ["type", "color"] },
+  "onboarding.connect": { proto: inOnboarding("+ Connect a Unity project…"), compare: ["box", "type", "color", "edge", "space"] },
+  "onboarding.connect.note": { proto: inOnboarding("Optional — where imports land. You can connect one later from the project chip."), compare: ["type", "color"] },
+  "onboarding.skip": onboarding["onboarding.skip"],
+};
+// Step 2 (UI-SPEC §1): the title, the lead, the bar over the sources finished, a mono line per
+// source; then the summary line, the callout and its two actions.
+const SCAN_LEAD = "Only new and changed files are scanned — the existing index is untouched. Non-content junk (scripts, DLLs, editor tools) is hidden automatically.";
+const onboardingStep2 = (title) => ({
+  ...onboardingFrame,
+  "onboarding.title": { proto: inOnboarding(title, 1), compare: ["type", "color"] },
+  "onboarding.lead": { proto: inOnboarding(SCAN_LEAD), compare: ["type", "color"] },
+  "onboarding.bar": { proto: panelChild(4), compare: ["box", "fill", "edge"] },
+  "onboarding.bar.fill": { proto: panelChild(4, { child: 0 }), compare: ["box", "fill"] },
+  "onboarding.log": { proto: panelChild(5), compare: ["type", "color", "space"] },
+});
+const onboardingScan = {
+  ...onboardingStep2("Scanning your libraries…"),
+  "onboarding.log.done": { proto: inOnboarding("✓ Scan Unity Asset Store cache — 11 assets indexed"), compare: ["type", "color"] },
+  "onboarding.log.running": { proto: inOnboarding("⟡ Scan AssetLibrary…"), compare: ["type", "color"] },
+};
+const CALLOUT_ON = "✦ Appraisal has started. All 19 assets begin Unidentified. They are being appraised in the background, whatever you are looking at first — search gets better as it goes, and you do not have to wait here.";
+const CALLOUT_OFF = "All 19 assets begin Unidentified. Appraisal on this machine is off — Identify appraises them when you ask.";
+const onboardingEnded = (callout) => ({
+  ...onboardingStep2("Scan complete."),
+  "onboarding.log.summary": { proto: inOnboarding("✓ index up to date — 19 content assets across 2 libraries"), compare: ["type", "color"] },
+  "onboarding.callout": { proto: inOnboarding(callout, 2), compare: ["box", "fill", "edge", "space"] },
+  "onboarding.callout.gem": { proto: { ...inOnboarding(callout, 2), child: 0 }, compare: ["box", "edge"] },
+  "onboarding.callout.text": { proto: inOnboarding(callout, 1), compare: ["type", "color"] },
+  "onboarding.open": onboarding["onboarding.open"],
+  "onboarding.watch": { proto: inOnboarding("Watch progress"), compare: ["box", "type", "color", "edge", "space"] },
+});
+const onboardingDone = onboardingEnded(CALLOUT_ON);
+const onboardingDoneOff = onboardingEnded(CALLOUT_OFF);
 
 // ---- wave B (drawn 2026-11-23, plan 2026-11-23-v2-designs-1): surfaces the app built first ----
 // Interpolated text is a <span> of its own, so a control is one hop above its text.
@@ -934,6 +987,105 @@ const libraryFoldersPack = {
 };
 
 /** The shell's anchors (top bar and sidebar) — present in every state; the gate's shell specimen. */
+// ---- drawn 2026-11-25 (plan 2026-11-25-v2-designs-2) ----
+
+// The pack browser (UI-SPEC §4): the pack's head and the bar under it, the 290 px rail of the
+// archive's folders, the page of entries (tick, type diamond, name, `✓ extracted`, size, third
+// column), and — once an entry is shown — the 300 px pane: its stage, its lines, Extract this file,
+// ⇢ Add to project and the note of what that brings. The pager is under 500 rows: its look only.
+const PACK = '[data-screen-label="Pack browser"]';
+const PACK_FOLDERS = '[data-screen-label="Pack folders"]';
+const PACK_ENTRIES = '[data-screen-label="Pack entries"]';
+const PACK_ENTRY = '[data-screen-label="Pack entry"]';
+const inPack = (text, up = 0) => ({ text, within: PACK, ...(up ? { up } : {}) });
+const inPackFolders = (text, up = 0) => ({ text, within: PACK_FOLDERS, ...(up ? { up } : {}) });
+const inPackEntries = (text, up = 0) => ({ text, within: PACK_ENTRIES, ...(up ? { up } : {}) });
+const inPackEntry = (text, up = 0) => ({ text, within: PACK_ENTRY, ...(up ? { up } : {}) });
+const packFrame = (bar, extract, folderOn) => ({
+  "pack.head": { proto: { css: PACK }, compare: ["box", "pos", "space"] },
+  "pack.back": { proto: inPack("← Libraries"), compare: ["pos", ...control] },
+  "pack.mark": { proto: { css: `${PACK} > div:nth-child(2)` }, compare: ["box", "pos", "fill", "edge"] },
+  "pack.name": { proto: inPack("POLYGON - City Pack"), compare: ["type", "color"] },
+  "pack.kind": { proto: inPack("3D Models", 1), compare: ["type", "color", "edge", "space"] },
+  "pack.path": { proto: inPack("Asset Store-5.x/Synty Studios/POLYGON City Pack.unitypackage"), compare: ["type", "color"] },
+  "pack.stats": { proto: inPack("1240 assets · 412.0 MB · indexed in place"), compare: ["type", "color"] },
+  "pack.sync": { proto: inPack("↻ Sync"), compare: ["pos", ...control] },
+  "pack.library": { proto: inPack("Browse in Library →"), compare: ["pos", ...control] },
+  "pack.bar": { proto: { text: bar, up: 2 }, compare: ["box", "pos", "space"] },
+  "pack.bar.line": { proto: { text: bar }, compare: ["type", "color"] },
+  "pack.extract": { proto: { text: extract, up: 1 }, compare: ["pos", ...control] },
+  "pack.folders": { proto: { css: PACK_FOLDERS }, compare: ["box", "pos", "fill", "space"] },
+  "pack.folders.heading": { proto: inPackFolders("FOLDERS"), compare: ["type", "color"] },
+  "pack.folder.on": { proto: inPackFolders(folderOn, 2), compare: ["box", "pos", "type", "color", "fill", "space"] },
+  "pack.folder": { proto: inPackFolders("Models", 2), compare: ["box", "pos", "type", "color", "space"] },
+  "pack.folder.count": { proto: inPackFolders("612"), compare: ["type", "color"] },
+  "pack.entries": { proto: { css: PACK_ENTRIES }, compare: ["box", "pos", "space"] },
+});
+const packRow = (folder, name, size) => ({
+  "pack.group": { proto: inPackEntries(folder, 1), compare: ["pos", "type", "color", "space"] },
+  "pack.entry": { proto: inPackEntries(name, 2), compare: ["box", "pos", "space"] },
+  "pack.entry.tick": { proto: { ...inPackEntries(name, 2), child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "pack.entry.type": { proto: { ...inPackEntries(name, 2), child: 1 }, compare: ["box", "fill", "edge"] },
+  "pack.entry.name": { proto: inPackEntries(name), compare: ["type", "color"] },
+  "pack.entry.size": { proto: inPackEntries(size, 1), compare: ["box", "type", "color"] },
+});
+const packPane = (name, folder, line) => ({
+  "pack.pane": { proto: { css: PACK_ENTRY }, compare: ["box", "pos", "space"] },
+  "pack.pane.stage": { proto: { css: `${PACK_ENTRY} > div` }, compare: ["box", "pos", "fill", "edge"] },
+  "pack.pane.name": { proto: inPackEntry(name, 1), compare: ["pos", "type", "color"] },
+  "pack.pane.folder": { proto: inPackEntry(folder), compare: ["type", "color"] },
+  "pack.pane.line": { proto: inPackEntry(line), compare: ["type", "color"] },
+  "pack.pane.add": { proto: inPackEntry("⇢ Add to project"), compare: ["pos", ...control] },
+});
+const CITY = "Assets/PolygonCity";
+const BAR_PAGE = (n) => `1,318 ENTRIES IN THE ARCHIVE · ${n} OF THE 500 LISTED SURGICALLY EXTRACTED`;
+const packPager = {
+  "pack.pager.prev": { proto: inPackEntries("← Prev"), compare: control },
+  "pack.pager.line": { proto: inPackEntries("1–500 of 1,318"), compare: ["type", "color"] },
+  "pack.pager.next": { proto: inPackEntries("Next →"), compare: control },
+};
+const unityPack = {
+  ...packFrame(BAR_PAGE(1), "▶ Extract selected (0)", "All entries"),
+  ...packRow(`${CITY}/Audio`, "amb_city_traffic_loop.wav", "1.9 MB"),
+  "pack.entry.third": { proto: inPackEntries("0:21", 1), compare: ["box", "type", "color"] },
+  "pack.entry.extracted": { proto: inPackEntries("✓ extracted"), compare: ["type", "color"] },
+  ...packPager,
+};
+const unityPackModel = {
+  ...packFrame(BAR_PAGE(1), "▶ Extract selected (2)", "All entries"),
+  ...packRow(`${CITY}/Audio`, "amb_city_traffic_loop.wav", "1.9 MB"),
+  "pack.entry.on": { proto: inPackEntries("SM_Prop_Streetlight.fbx", 2), compare: ["box", "type", "color", "fill"] },
+  ...packPane("SM_Prop_Streetlight.fbx", `${CITY}/Models`, "model · 184 KB · in the archive only"),
+  "pack.pane.extract": { proto: inPackEntry("▶ Extract this file"), compare: ["pos", ...control] },
+  "pack.pane.note": { proto: inPackEntry("3 dependencies", 3), compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+  "pack.pane.note.count": { proto: inPackEntry("3 dependencies", 1), compare: ["type", "color"] },
+};
+const unityPackImage = {
+  ...packFrame("1,318 ENTRIES IN THE ARCHIVE · 1 OF THE 95 LISTED SURGICALLY EXTRACTED", "▶ Extract selected (0)", "Textures"),
+  ...packRow(`${CITY}/Textures`, "PolygonCity_Texture_01.png", "1.3 MB"),
+  "pack.entry.third": { proto: inPackEntries("1024²", 1), compare: ["box", "type", "color"] },
+  ...packPane("PolygonCity_Texture_01.png", `${CITY}/Textures`, "texture · 1.3 MB · 1024² · sRGB · extracted"),
+  "pack.pane.note": { proto: inPackEntry("Adds this file into — it needs nothing else from the archive.", 1), compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+};
+const unityPackSound = {
+  ...packPane("amb_city_traffic_loop.wav", `${CITY}/Audio`, "sound · 1.9 MB · 0:21 · in the archive only"),
+  "pack.pane.wave.bar": { proto: { css: `${PACK_ENTRY} > div:first-child > div > div` }, compare: ["box", "fill", "edge"] },
+  "pack.pane.play": { proto: { css: `${PACK_ENTRY} [title^="Play"]` }, compare: ["box", "pos", "type", "color", "fill", "edge"] },
+  "pack.pane.scrub": { proto: { css: `${PACK_ENTRY} input[type=range]` }, compare: ["box", "pos"] },
+  "pack.pane.time": { proto: inPackEntry("0:00 / 0:21", 1), compare: ["pos", "type", "color"] },
+  "pack.pane.extract": { proto: inPackEntry("▶ Extract this file"), compare: ["pos", ...control] },
+};
+const PREFAB_WHY = "No preview before extraction — a prefab is assembled by Unity from other entries, so it has no picture of its own.";
+const unityPackNoPreview = {
+  ...packPane("SM_Bld_Skyscraper_01.prefab", `${CITY}/Prefabs`, "not catalogued · 820 KB · in the archive only"),
+  "pack.pane.reason": { proto: inPackEntry(PREFAB_WHY, 1), compare: ["box", "pos", "type", "color", "space"] },
+  "pack.pane.note": { proto: inPackEntry("at least 24 dependencies", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "pack.pane.note.caveat": { proto: inPackEntry("The app stopped reading the archive's references at its bounds — there may be more than it found.", 1), compare: ["pos", "type", "color"] },
+};
+const unityPackSynced = {
+  "toast": { proto: { text: "↻ Synced POLYGON - City Pack: 1,318 entries · nothing new", up: 1 }, compare: ["type", "color", "fill", "edge", "space"] },
+};
+
 export const FRAME_ANCHORS = Object.keys(frame);
 
 /** Anchors per state. A state not listed here still contributes to the vocabulary. */
@@ -988,4 +1140,14 @@ export const ANCHORS = {
   "quicklook+unreachable": quicklookUnreachable,
   "library+folders": libraryFolders,
   "library+folders+pack": libraryFoldersPack,
+  "unity+pack": unityPack,
+  "unity+pack+model": unityPackModel,
+  "unity+pack+image": unityPackImage,
+  "unity+pack+sound": unityPackSound,
+  "unity+pack+nopreview": unityPackNoPreview,
+  "unity+pack+synced": unityPackSynced,
+  "onboarding+typed": onboardingTyped,
+  "onboarding+scan": onboardingScan,
+  "onboarding+done": onboardingDone,
+  "onboarding+done+off": onboardingDoneOff,
 };

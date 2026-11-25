@@ -101,6 +101,16 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Drawn, awaiting merge: designs 2** — the pack browser (Unity Assets → Open →) and first-run
+  onboarding as built are drawn into the prototype, ten new contract states (61 states, 845
+  anchors) deferred in the gallery gate; `onboarding` is redrawn and keeps its DEVIATIONS `h`, `y`
+  exemption until the app conforms — branch `v2/designs-2`,
+  [its plan](superpowers/plans/2026-11-25-v2-designs-2.md): *App must change* per surface, and
+  *What remains* — the third group was not drawn (the Folders narrow fold, the needs-a-model
+  states, the drop's Close, Settings' missing files and Locate, the Connect wizard as built, and
+  the DEVIATIONS rows that say the prototype does not draw). It will meet `v2/conform-3` in the
+  prototype, `contract.json`, PROVENANCE, DEVIATIONS and `gate.mjs`: re-extract the contract after
+  merging rather than resolving `contract.json` by hand.
 - **Drawn, awaiting merge: designs 1** — the surfaces the prototype did not draw are drawn into it
   (the Duplicates queue, Compare and SIMILAR, the MCP card's vocabulary and byte consent; then the
   palette, drag-in, Folders, the tag and collection dialogs, Find similar, unreachable files),
