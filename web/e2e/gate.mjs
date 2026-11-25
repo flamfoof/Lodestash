@@ -209,10 +209,25 @@ const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).ma
  *
  * The surfaces drawn into the prototype on 2026-11-23 and 2026-11-25 (plans designs 1 and 2) all
  * have their specimens since conform 5 (plan docs/superpowers/plans/2026-11-25-v2-conform-5.md);
- * what waits here is what is drawn after them.
+ * what waits here is what was drawn after them.
  */
-const DEFERRED = {};
-void defer; // kept for the next drawing's states
+const CONFORM_2 = "app conformance to the 2026-11-25 drawings — plan 2026-11-25-v2-designs-2";
+const DEFERRED = {
+  // Drawn 2026-11-25, designs 2's fifth and sixth slices: each waits for the conformance slice that
+  // gives it a specimen.
+  ...Object.fromEntries(
+    [
+      ["settings+cloud", "§16 (Settings as built: CLOUD TAGGING)"],
+      ["settings+cloud+tested", "§16"],
+      ["settings+storage", "§16 (STORAGE's rows)"],
+      ["settings+requests", "§16 (AGENT REQUESTS, RECENT IMPORTS AND EXPORTS)"],
+      ["packstats", "§17 (Pack stats: folders and switches)"],
+      ["unity+cache", "§18 (the ASSET STORE CACHE card)"],
+      ["stats+graph", "§19 (the Tag Graph as built)"],
+      ["collections+rename", "§20 (a collection renamed in place)"],
+    ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
+  ),
+};
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 
 // ---- run ----

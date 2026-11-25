@@ -716,6 +716,28 @@ input[type=range]{accent-color:#49C9E0}
                     </div>
                   </sc-for>
                 </div>
+                <!-- The Asset Store download cache (as built): the caches found on this machine, each a library or offered as one -->
+                <div data-screen-label="Asset Store cache" style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px;margin-top:14px">
+                  <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
+                    <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">ASSET STORE CACHE</div>
+                    <div onClick="{{ ucSync }}" style="margin-left:auto;cursor:pointer;font-size:11px;color:#49D6C9;border:1px solid rgba(73,214,201,.35);border-radius:5px;padding:4px 10px" style-hover="border-color:#49D6C9">↻ Sync cache</div>
+                  </div>
+                  <div style="font-size:11px;color:#A7B0C0;margin-bottom:11px">Where Unity keeps the packs you downloaded. A cache that is a library is read where it is — never unpacked, never changed.</div>
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    <sc-for list="{{ ucRows }}" as="c" hint-placeholder-count="2">
+                      <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                        <span style="width:9px;height:9px;border-radius:99px;background:{{ c.dot }};flex-shrink:0"></span>
+                        <div style="flex:1;min-width:0">
+                          <div style="font-size:12px;font-weight:600;color:#E6E9F0">{{ c.name }}</div>
+                          <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ c.path }}</div>
+                        </div>
+                        <span style="font-size:10px;color:{{ c.stateFg }};white-space:nowrap">{{ c.state }}</span>
+                        <sc-if value="{{ c.isLibrary }}" hint-placeholder-val="{{ true }}"><div onClick="{{ c.onCheck }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Check again</div></sc-if>
+                        <sc-if value="{{ c.isFound }}" hint-placeholder-val="{{ false }}"><div onClick="{{ c.onUse }}" style="cursor:pointer;color:#5BD897;font-size:11px;border:1px solid rgba(91,216,151,.4);border-radius:4px;padding:2px 12px;flex-shrink:0;white-space:nowrap" style-hover="border-color:#5BD897">Use as a library</div></sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
               </div>
             </sc-if>
 
@@ -945,7 +967,8 @@ input[type=range]{accent-color:#49C9E0}
                 <div style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:10px">
                   <div style="display:flex;align-items:center;gap:8px">
                     <span style="color:#E7B765">⟡</span>
-                    <span style="flex:1;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ col.name }}</span>
+                    <sc-if value="{{ col.showName }}" hint-placeholder-val="{{ true }}"><span onClick="{{ col.onRename }}" title="Rename — press, or F2" style="flex:1;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text">{{ col.name }}</span></sc-if>
+                    <sc-if value="{{ col.renaming }}" hint-placeholder-val="{{ false }}"><input data-coll-rename value="{{ col.draft }}" onChange="{{ col.onDraft }}" onKeyDown="{{ col.onRenameKey }}" onBlur="{{ col.onRenameEnd }}" style="flex:1;min-width:0;background:#0E1117;border:1px solid #E7B765;box-shadow:0 0 0 2px #FFD98A;border-radius:4px;padding:2px 6px;color:#E6E9F0;font-family:Inter,system-ui,sans-serif;font-size:13px;font-weight:600;outline:none"></sc-if>
                     <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;white-space:nowrap">{{ col.count }}</span>
                   </div>
                   <div style="display:flex;gap:6px">
@@ -1107,8 +1130,13 @@ input[type=range]{accent-color:#49C9E0}
                   <span style="display:flex;align-items:center;gap:5px"><span style="width:7px;height:7px;border-radius:99px;background:#A98BFF"></span>model</span>
                   <span style="display:flex;align-items:center;gap:5px"><span style="width:7px;height:7px;border-radius:99px;background:#49C9E0"></span>sound</span>
                   <span style="display:flex;align-items:center;gap:5px"><span style="width:7px;height:7px;border-radius:99px;background:#6FB1FF"></span>image</span>
-                  <span style="display:flex;align-items:center;gap:5px"><span style="width:14px;height:0;border-top:1px dashed #49D6C9"></span>texture link</span>
+                  <span style="display:flex;align-items:center;gap:5px"><span style="width:14px;height:0;border-top:1px dashed #49D6C9"></span>dependency link</span>
                   <span style="color:#6E7689">scroll to zoom · drag to untangle · click a tag to search</span>
+                </div>
+                <!-- As built: what is drawn of how much (the engine sends at most 400 assets, the 160 most used tags), and the keyboard's way in -->
+                <div data-screen-label="Tag graph label" style="position:absolute;left:14px;top:12px;display:flex;gap:14px;align-items:center;background:rgba(14,17,23,.7);border:1px solid #2C3547;border-radius:6px;padding:5px 12px;font-size:10px;color:#A7B0C0;pointer-events:none">
+                  <span style="font-family:JetBrains Mono,ui-monospace,monospace">{{ graphDrawn }}</span>
+                  <span style="color:#6E7689">arrow keys walk the tags, then the assets · Enter opens · + − 0 zoom</span>
                 </div>
                 <sc-if value="{{ graphHasUnid }}" hint-placeholder-val="{{ false }}">
                   <div style="position:absolute;right:14px;bottom:12px;font-size:10px;color:#F2B84B;background:rgba(14,17,23,.7);border:1px solid rgba(242,184,75,.35);border-radius:6px;padding:5px 12px;pointer-events:none">? {{ unidCount }} Unidentified assets have no tags yet — they're not in the graph</div>
@@ -1576,6 +1604,41 @@ input[type=range]{accent-color:#49C9E0}
                 </sc-if>
               </div>
 
+              <!-- Cloud tagging (ADR-0020): off unless turned on; each kind of content needs its own permission to leave the machine -->
+              <div data-screen-label="Cloud tagging" style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:4px">CLOUD TAGGING</div>
+                <div style="font-size:11px;color:#A7B0C0;margin-bottom:11px">An OpenAI-compatible vision endpoint that tags what the local models cannot. Off unless you turn it on; each kind of content needs its own permission to leave this machine.</div>
+                <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                  <div style="flex:1;min-width:0">
+                    <div style="font-size:12px;font-weight:600;color:#E6E9F0">Cloud tagging</div>
+                    <div style="font-size:10px;color:#6E7689">Identify may ask the endpoint below for tags.</div>
+                  </div>
+                  <div onClick="{{ cloudOn.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ cloudOn.trackBg }};flex-shrink:0;transition:background .15s ease">
+                    <div style="width:14px;height:14px;border-radius:99px;background:{{ cloudOn.knobBg }};margin:2px 0 2px {{ cloudOn.knobML }};transition:margin-left .15s ease"></div>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px;margin-top:8px">
+                  <div style="flex:1;min-width:0">
+                    <div style="font-size:12px;font-weight:600;color:#E6E9F0">Allow image bytes to leave this machine</div>
+                    <div style="font-size:10px;color:#6E7689">Images — and pictures rendered from models, materials and sprites — go to a remote endpoint only with this on. Audio never leaves. An endpoint on this machine needs no permission.</div>
+                  </div>
+                  <div onClick="{{ cloudImages.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ cloudImages.trackBg }};flex-shrink:0;transition:background .15s ease">
+                    <div style="width:14px;height:14px;border-radius:99px;background:{{ cloudImages.knobBg }};margin:2px 0 2px {{ cloudImages.knobML }};transition:margin-left .15s ease"></div>
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:11px">
+                  <div><div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">ENDPOINT</div><input data-cloud-url value="{{ cloudUrl }}" onChange="{{ cloudSetUrl }}" placeholder="https://… or http://localhost:…" style="width:100%;box-sizing:border-box;background:#0E1117;border:1px solid #2C3547;border-radius:5px;padding:5px 10px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none;min-width:0"></div>
+                  <div><div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">MODEL</div><input value="{{ cloudModel }}" onChange="{{ cloudSetModel }}" placeholder="the vision model's id" style="width:100%;box-sizing:border-box;background:#0E1117;border:1px solid #2C3547;border-radius:5px;padding:5px 10px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none;min-width:0"></div>
+                  <div><div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">API KEY</div><input type="password" value="{{ cloudKey }}" onChange="{{ cloudSetKey }}" placeholder="not set" style="width:100%;box-sizing:border-box;background:#0E1117;border:1px solid #2C3547;border-radius:5px;padding:5px 10px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none;min-width:0"></div>
+                  <div><div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">MOST ASSETS PER RUN <span style="font-weight:400">· 0: no cap</span></div><input value="{{ cloudCap }}" onChange="{{ cloudSetCap }}" style="width:100%;box-sizing:border-box;background:#0E1117;border:1px solid #2C3547;border-radius:5px;padding:5px 10px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none;min-width:0"></div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;margin-top:11px">
+                  <div onClick="{{ cloudSave }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Save endpoint</div>
+                  <div onClick="{{ cloudTest }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Test</div>
+                  <sc-if value="{{ cloudTested }}" hint-placeholder-val="{{ false }}"><span style="font-size:11px;color:{{ cloudAnswerFg }}">{{ cloudAnswer }}</span></sc-if>
+                </div>
+              </div>
+
               <!-- Storage caps -->
               <div style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
                 <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:11px">STORAGE CAPS</div>
@@ -1599,6 +1662,40 @@ input[type=range]{accent-color:#49C9E0}
                   <div onClick="{{ autoPurge.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ autoPurge.trackBg }};flex-shrink:0;transition:background .15s ease">
                     <div style="width:14px;height:14px;border-radius:99px;background:{{ autoPurge.knobBg }};margin:2px 0 2px {{ autoPurge.knobML }};transition:margin-left .15s ease"></div>
                   </div>
+                </div>
+                <!-- As built (storage_report): the preview cache, the workspace of what was pulled out of packs, and what may be reclaimed -->
+                <div data-screen-label="Storage rows" style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+                  <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:12px;font-weight:600;color:#E6E9F0">Preview cache</div>
+                      <div style="font-size:10px;color:#6E7689">{{ storPreviewLine }}</div>
+                    </div>
+                    <div onClick="{{ storClear }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0;opacity:{{ storClearOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Clear preview cache</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:12px;font-weight:600;color:#E6E9F0">Keep every extracted pack cached</div>
+                      <div style="font-size:10px;color:#6E7689">Otherwise a pack's extracted files are reclaimed once nothing uses them; each pack also has its own mark (Packages ◉ Stats).</div>
+                    </div>
+                    <div onClick="{{ storKeep.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ storKeep.trackBg }};flex-shrink:0;transition:background .15s ease">
+                    <div style="width:14px;height:14px;border-radius:99px;background:{{ storKeep.knobBg }};margin:2px 0 2px {{ storKeep.knobML }};transition:margin-left .15s ease"></div>
+                  </div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:12px;font-weight:600;color:#E6E9F0">Workspace</div>
+                      <div style="font-size:10px;color:#6E7689">{{ storWorkLine }}</div>
+                    </div>
+                    <div onClick="{{ storReclaim }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0;opacity:{{ storReclaimOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Reclaim…</div>
+                  </div>
+                  <sc-for list="{{ storPacks }}" as="k" hint-placeholder-count="1">
+                    <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                      <div style="flex:1;min-width:0">
+                        <div style="font-size:12px;font-weight:600;color:#E6E9F0">{{ k.name }}</div>
+                        <div style="font-size:10px;color:#6E7689">{{ k.line }}</div>
+                      </div>
+                    </div>
+                  </sc-for>
                 </div>
               </div>
 
@@ -1632,6 +1729,43 @@ input[type=range]{accent-color:#49C9E0}
                   <div onClick="{{ showOnboarding_.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ showOnboarding_.trackBg }};flex-shrink:0;transition:background .15s ease">
                     <div style="width:14px;height:14px;border-radius:99px;background:{{ showOnboarding_.knobBg }};margin:2px 0 2px {{ showOnboarding_.knobML }};transition:margin-left .15s ease"></div>
                   </div>
+                </div>
+              </div>
+
+              <!-- Agent requests (UI-SPEC §11.6b): an agent's write waits here for the person's yes -->
+              <div data-screen-label="Agent requests" style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:4px">AGENT REQUESTS</div>
+                <div style="font-size:11px;color:#A7B0C0;margin-bottom:11px">An agent asking to write files or tags waits here for your yes. Approving never confirms an asset.</div>
+                <sc-if value="{{ reqNone }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;color:#8A93A6">No request is waiting.</div></sc-if>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <sc-for list="{{ reqRows }}" as="r" hint-placeholder-count="1">
+                    <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                      <div style="flex:1;min-width:0">
+                        <div style="font-size:12px;font-weight:600;color:#E6E9F0">{{ r.label }}</div>
+                        <div style="font-size:10px;color:#6E7689">{{ r.line }}</div>
+                      </div>
+                      <div onClick="{{ r.onDeny }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Deny</div>
+                      <div onClick="{{ r.onApprove }}" style="cursor:pointer;color:#5BD897;font-size:11px;border:1px solid rgba(91,216,151,.4);border-radius:4px;padding:2px 12px;flex-shrink:0" style-hover="border-color:#5BD897">Approve</div>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+
+              <!-- Recent imports and exports (UI-SPEC §16.1): what was copied out of the library; Undo asks first -->
+              <div data-screen-label="Recent runs" style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:4px">RECENT IMPORTS AND EXPORTS</div>
+                <div style="font-size:11px;color:#A7B0C0;margin-bottom:11px">What was copied out of the library lately. Undo removes the files a run copied; the library is untouched.</div>
+                <sc-if value="{{ runNone }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;color:#8A93A6">Nothing has been imported or exported yet.</div></sc-if>
+                <div style="display:flex;flex-direction:column;gap:8px">
+                  <sc-for list="{{ runRows }}" as="r" hint-placeholder-count="2">
+                    <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                      <div style="flex:1;min-width:0">
+                        <div style="font-size:12px;font-weight:600;color:#E6E9F0;font-family:{{ r.font }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.label }}</div>
+                        <div style="font-size:10px;color:#6E7689">{{ r.line }}</div>
+                      </div>
+                      <div onClick="{{ r.onUndo }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">↩ Undo</div>
+                    </div>
+                  </sc-for>
                 </div>
               </div>
 
@@ -2087,6 +2221,38 @@ input[type=range]{accent-color:#49C9E0}
             </sc-for>
           </div>
 
+          <!-- As built (package_tree, pinned, keep_cached): the pack's folders, and its two switches -->
+          <div data-screen-label="Pack folders in stats" style="margin-bottom:14px">
+            <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:6px">FOLDERS</div>
+            <sc-for list="{{ psFolders }}" as="f" hint-placeholder-count="3">
+              <div onClick="{{ f.onToggle }}" style="cursor:pointer;display:flex;align-items:center;gap:6px;padding:4px 8px 4px {{ f.indent }};border-radius:4px;font-size:12px;color:#A7B0C0" style-hover="background:#232C3D">
+                <span style="width:10px;font-size:10px;color:#6E7689;flex-shrink:0">{{ f.caret }}</span>
+                <span style="color:#6E7689;flex-shrink:0">🗀</span>
+                <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ f.name }}</span>
+                <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689">{{ f.count }}</span>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
+            <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+              <div style="flex:1;min-width:0">
+                <div style="font-size:12px;font-weight:600;color:#E6E9F0">Add to Library</div>
+                <div style="font-size:10px;color:#6E7689">Its own entry under LIBRARIES, and a card in Unity Assets.</div>
+              </div>
+              <div onClick="{{ psPinned.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ psPinned.trackBg }};flex-shrink:0;transition:background .15s ease">
+              <div style="width:14px;height:14px;border-radius:99px;background:{{ psPinned.knobBg }};margin:2px 0 2px {{ psPinned.knobML }};transition:margin-left .15s ease"></div>
+            </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+              <div style="flex:1;min-width:0">
+                <div style="font-size:12px;font-weight:600;color:#E6E9F0">Keep cached</div>
+                <div style="font-size:10px;color:#6E7689">Keep this pack's extracted files in the workspace even when nothing uses them.</div>
+              </div>
+              <div onClick="{{ psKeep.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ psKeep.trackBg }};flex-shrink:0;transition:background .15s ease">
+              <div style="width:14px;height:14px;border-radius:99px;background:{{ psKeep.knobBg }};margin:2px 0 2px {{ psKeep.knobML }};transition:margin-left .15s ease"></div>
+            </div>
+            </div>
+          </div>
           <div onClick="{{ psBrowse }}" style="cursor:pointer;text-align:center;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:9px 0;border-radius:6px" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">Browse {{ psName }} in Library →</div>
         </div>
       </div>
@@ -2491,6 +2657,19 @@ class Component extends DCLogic {
     models: { siglip: true, clap: true }, ask: null, aiAsked: null, jobs: [],
     // Traits' Mapping tab (UI-SPEC §9.2): the mapping libraries (taxonomies), each with its category
     // paths and rules; `cur` is the one shown, `cat` the category whose rules are open.
+    // Settings as built: the cloud endpoint (off — a new install), the workspace's report, a waiting agent request, recent runs.
+    cloud: { on: false, images: false, url: '', model: '', key: '', cap: '0', tested: null },
+    storage: { previewFiles: 19, keep: false, reclaimMB: 212, leftFolders: 3 },
+    requests: [{ id: 'r1', label: 'Write 12 tags to 4 assets', origin: 'Codex' }],
+    runs: [
+      { id: 'i1', kind: 'import', files: 3, to: 'MyRPG / Assets/Imported', when: 'imported 2 hours ago' },
+      { id: 'e1', kind: 'export', files: 5, to: 'D:/Exports/dungeon-props', when: 'exported yesterday' }
+    ],
+    // The Asset Store caches on this machine: the one that is a library, and one found that is not yet.
+    caches: [
+      { path: 'C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x', packs: 3, library: true },
+      { path: 'D:/UnityCache/Asset Store-5.x', packs: 2, library: false }
+    ],
     mapTab: 'traits',
     map: {
       cur: 'm1', cat: null, newName: '', newCat: '', type: 'exact_tag', pattern: '', priority: '',
@@ -3363,7 +3542,7 @@ class Component extends DCLogic {
   }
   // A job in the dock: `steps` units of work, the first ending quickly and the last after 6 s (so
   // a running job can be looked at); `each(i)` as a unit ends, the row's result line when all have.
-  startJob(label, who, steps, each) {
+  startJob(label, who, steps, each, doneLine) {
     const id = 'job' + Date.now();
     this.jobTimers = this.jobTimers || {};
     this.jobTimers[id] = [];
@@ -3372,7 +3551,7 @@ class Component extends DCLogic {
       this.setState(s => ({ jobs: (s.jobs || []).map(j => j.id === id ? { ...j, done: i + 1, state: i + 1 >= steps ? 'done' : 'running' } : j) }));
     };
     for (let i = 0; i < steps; i++) this.jobTimers[id].push(setTimeout(() => tick(i), i === steps - 1 ? (steps === 1 ? 2400 : 6000) : 400 * (i + 1)));
-    this.setState(s => ({ jobs: [...(s.jobs || []), { id, label, who, steps, done: 0, state: 'running' }] }));
+    this.setState(s => ({ jobs: [...(s.jobs || []), { id, label, who, steps, doneLine, done: 0, state: 'running' }] }));
   }
   stopJob(id) {
     ((this.jobTimers || {})[id] || []).forEach(clearTimeout);
@@ -3393,7 +3572,7 @@ class Component extends DCLogic {
         markFg: j.state === 'done' ? '#5BD897' : j.state === 'stopped' ? '#F2B84B' : '#49D6C9',
         fg: j.state === 'running' ? '#E6E9F0' : '#A7B0C0',
         line: j.state === 'running' ? j.who + ' · ' + j.done + ' / ' + j.steps
-          : j.state === 'done' ? j.steps + (j.steps === 1 ? ' entry' : ' entries') + ' in the workspace — the archive was only read'
+          : j.state === 'done' ? (j.doneLine || j.steps + (j.steps === 1 ? ' entry' : ' entries') + ' in the workspace — the archive was only read')
           : 'stopped — ' + j.done + ' of ' + j.steps + ' extracted; nothing is undone',
         w: Math.round(j.done / j.steps * 100) + '%',
         onStop: () => this.stopJob(j.id)
@@ -3629,6 +3808,18 @@ class Component extends DCLogic {
       msg: 'The collection goes; the ' + a.count + ' in it stay in your library, untouched. This cannot be undone.',
       confirm: 'Delete collection',
       yes: () => { this.setState(x => ({ collections: x.collections.filter(c => c.cid !== a.cid), collF: x.collF === a.cid ? 'all' : x.collF })); this.toast('Deleted collection "' + a.name + '" — assets untouched', '#F2B84B'); }
+    } : kind === 'reclaim' ? {
+      title: 'Reclaim the workspace?',
+      msg: s.storage.reclaimMB + ' MB in ' + s.storage.leftFolders + ' folders that no asset uses will be removed, and each is written to reclaimed.log. Nothing an asset opens from is touched.',
+      confirm: 'Reclaim',
+      yes: () => { this.setState(x => ({ storage: { ...x.storage, reclaimMB: 0, leftFolders: 0 } })); this.toast('Reclaimed — the folders are listed in reclaimed.log', '#5BD897'); }
+    } : kind === 'run' ? {
+      title: a.run.kind === 'import' ? 'Undo this import?' : 'Undo this export?',
+      msg: a.run.kind === 'import'
+        ? 'The ' + a.run.files + ' files it copied into ' + a.run.to.replace(' / ', ' (') + ') are removed from the project, and its records go. The library is untouched.'
+        : 'The ' + a.run.files + ' files it wrote into ' + a.run.to + ' are removed. The library is untouched.',
+      confirm: a.run.kind === 'import' ? 'Undo import' : 'Undo export',
+      yes: () => { this.setState(x => ({ runs: x.runs.filter(y => y.id !== a.run.id) })); this.toast('↩ Undone — ' + a.run.files + ' files removed; the library is untouched', '#F2B84B'); }
     } : kind === 'taxonomy' ? {
       title: 'Delete this mapping library?',
       msg: '"' + a.name + '", its categories and its rules will be deleted. Your tags are untouched.',
@@ -3709,6 +3900,43 @@ class Component extends DCLogic {
         setLib(l => ({ ...l, version: l.version + 1 }));
         this.toast('⇢ Applied ' + lib.name + ': ' + hit + ' assigned · 0 hand-set kept · ' + (s.assets.length - hit) + ' unmatched', '#E7B765');
       }
+    };
+  }
+  // Settings' cards the app built before they were drawn: CLOUD TAGGING, STORAGE's rows, AGENT REQUESTS, RECENT IMPORTS AND EXPORTS.
+  builtSettingsVals() {
+    const s = this.state, c = s.cloud, st = s.storage;
+    const tog = (on, onToggle) => ({ onToggle, trackBg: on ? 'rgba(231,183,101,.5)' : '#2C3547', knobBg: on ? '#E7B765' : '#6E7689', knobML: on ? '18px' : '2px' });
+    const setC = patch => this.setState(x => ({ cloud: { ...x.cloud, ...patch } }));
+    const setS = patch => this.setState(x => ({ storage: { ...x.storage, ...patch } }));
+    const local = /^https?:\/\/(localhost|127\.0\.0\.1)/.test(c.url.trim());
+    return {
+      cloudOn: tog(c.on, () => setC({ on: !c.on })), cloudImages: tog(c.images, () => setC({ images: !c.images })),
+      cloudUrl: c.url, cloudSetUrl: e => setC({ url: e.target.value, tested: null }),
+      cloudModel: c.model, cloudSetModel: e => setC({ model: e.target.value }),
+      cloudKey: c.key, cloudSetKey: e => setC({ key: e.target.value }),
+      cloudCap: c.cap, cloudSetCap: e => setC({ cap: e.target.value }),
+      cloudSave: () => this.toast('✓ Endpoint saved — ' + (c.on ? 'Identify may ask it for tags' : 'cloud tagging is still off'), '#5BD897'),
+      cloudTest: () => setC({ tested: c.url.trim() ? { ok: true, line: 'Answered from ' + c.url.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '') + ': ready' + (local ? ' — on this machine, so no permission is needed' : '') } : { ok: false, line: 'No endpoint is set — name one first.' } }),
+      cloudTested: !!c.tested, cloudAnswer: c.tested ? c.tested.line : '', cloudAnswerFg: c.tested && c.tested.ok ? '#8A93A6' : '#F2B84B',
+      storPreviewLine: (st.previewFiles ? '3.0 MB in ' + st.previewFiles + ' files' : '0 KB in 0 files') + ' — thumbnails and viewer scratch',
+      storClear: () => { if (st.previewFiles) { setS({ previewFiles: 0 }); this.toast('Preview cache cleared — thumbnails regenerate as you browse', '#49D6C9'); } },
+      storClearOp: st.previewFiles ? 1 : 0.35,
+      storKeep: tog(st.keep, () => setS({ keep: !st.keep })),
+      storWorkLine: st.reclaimMB ? st.reclaimMB + ' MB is not referenced by the catalog · ' + st.leftFolders + ' folders left behind' : 'nothing to reclaim · 4 folders in use',
+      storReclaim: () => st.reclaimMB && this.setState({ ask: { kind: 'reclaim' } }), storReclaimOp: st.reclaimMB ? 1 : 0.35,
+      storPacks: [{ name: 'POLYGON - City Pack', line: Object.keys(s.pbExtracted || {}).length + ' files extracted · ' + (st.keep ? 'kept' : 'evictable') }],
+      reqNone: s.requests.length === 0,
+      reqRows: s.requests.map(r => ({
+        label: r.label, line: 'asked by ' + r.origin,
+        onDeny: () => { this.setState(x => ({ requests: x.requests.filter(y => y.id !== r.id) })); this.toast('Denied — ' + r.origin + ' was told no; nothing was written', '#F2B84B'); },
+        onApprove: () => { this.setState(x => ({ requests: x.requests.filter(y => y.id !== r.id) })); this.toast('✓ Approved — ' + r.label.toLowerCase() + '; no asset was confirmed by it', '#5BD897'); }
+      })),
+      runNone: s.runs.length === 0,
+      runRows: s.runs.map(r => ({
+        label: (r.kind === 'import' ? '✓ ' : '⤓ ') + r.files + ' files → ' + r.to, line: r.when,
+        font: r.kind === 'export' ? 'JetBrains Mono,ui-monospace,monospace' : 'inherit',
+        onUndo: () => this.setState({ ask: { kind: 'run', run: r } })
+      }))
     };
   }
   noSearchModel() { const m = this.state.models || {}; return !m.siglip && !m.clap; }
@@ -4963,6 +5191,19 @@ class Component extends DCLogic {
     // collections
     const collectionRows = s.collections.map(col => ({
       name: col.name,
+      // rename in place (rename_collection): Enter commits, Escape or leaving puts the name back
+      showName: s.collRename !== col.cid, renaming: s.collRename === col.cid, draft: s.collDraft || '',
+      onRename: () => { this.setState({ collRename: col.cid, collDraft: col.name }); setTimeout(() => { const f = document.querySelector('[data-coll-rename]'); if (f) { f.focus(); f.select(); } }, 30); },
+      onDraft: e => this.setState({ collDraft: e.target.value }),
+      onRenameEnd: () => this.setState({ collRename: null }),
+      onRenameKey: e => {
+        if (e.key === 'Escape') { this.setState({ collRename: null }); return; }
+        if (e.key !== 'Enter') return;
+        const name = (s.collDraft || '').trim();
+        if (!name || s.collections.some(c => c.cid !== col.cid && c.name.toLowerCase() === name.toLowerCase())) return;
+        this.setState(x => ({ collRename: null, collections: x.collections.map(c => c.cid === col.cid ? { ...c, name } : c) }));
+        if (name !== col.name) this.toast('⟡ Renamed to "' + name + '"', '#E7B765');
+      },
       count: col.items.length + (col.items.length === 1 ? ' asset' : ' assets'),
       thumbs: col.items.slice(0, 5).map(id => {
         const a2 = s.assets.find(x => x.id === id);
@@ -5436,6 +5677,18 @@ class Component extends DCLogic {
         };
       }),
       psBrowse: () => this.setState({ psPack: null, packF: s.psPack, lib: 'all', screen: 'library' }),
+      ...((pack) => {
+        const tog = (on, onToggle) => ({ onToggle, trackBg: on ? 'rgba(231,183,101,.5)' : '#2C3547', knobBg: on ? '#E7B765' : '#6E7689', knobML: on ? '18px' : '2px' });
+        const flags = (s.psFlags || {})[pack] || {}, shut = (s.psShut || {})[pack] || false;
+        const flip = k => () => this.setState(x => ({ psFlags: { ...(x.psFlags || {}), [pack]: { ...flags, [k]: !flags[k] } } }));
+        const mine = s.assets.filter(a => a.pack === pack);
+        const dirs = [['Models', 'model'], ['Textures', 'image'], ['Audio', 'sound']].map(([name, t]) => [name, mine.filter(a => a.type === t).length]).filter(d => d[1] > 0);
+        return {
+          psFolders: [{ name: pack || '', count: String(mine.length), indent: '8px', caret: shut ? '▸' : '▾', onToggle: () => this.setState(x => ({ psShut: { ...(x.psShut || {}), [pack]: !shut } })) }]
+            .concat(shut ? [] : dirs.map(d => ({ name: d[0], count: String(d[1]), indent: '22px', caret: '', onToggle: () => {} }))),
+          psPinned: tog(!!flags.pinned, flip('pinned')), psKeep: tog(!!flags.keep, flip('keep'))
+        };
+      })(s.psPack),
       selOpenPackStats: () => sel && this.setState({ psPack: sel.pack }),
       sortBy: s.sortBy,
       setSortBy: e => this.setState({ sortBy: e.target.value }),
@@ -5473,6 +5726,7 @@ class Component extends DCLogic {
       })),
       onAddSource: () => this.openAddSource(),
       graphRef: (this.graphRefFn = this.graphRefFn || (el => this.setGraphCanvas(el))),
+      graphDrawn: ((known) => { const tags = new Set(); known.forEach(a => a.tags.forEach(t => tags.add(t.t))); return tags.size + ' of ' + tags.size + ' tags · ' + known.length + ' of ' + known.length + ' assets drawn'; })(s.assets.filter(a => a.status !== 'unid')),
       graphStats: this.gStats ? this.gStats.tags + ' tags · ' + this.gStats.links + ' links · ' + this.gStats.assets + ' assets' : '',
       graphHasUnid: unid.length > 0,
       showSettings: s.screen === 'settings',
@@ -5480,6 +5734,15 @@ class Component extends DCLogic {
       ...this.unityVals(),
       ...this.jobVals(),
       ...this.mappingVals(),
+      ...this.builtSettingsVals(),
+      ucSync: () => this.startJob('Sync the Asset Store cache', 'you', 1, () => {}, '3 packs read · nothing new — nothing in the cache was changed'),
+      ucRows: s.caches.map(c => ({
+        name: c.library ? 'Unity Asset Store cache' : 'A cache that is not a library yet', path: c.path,
+        dot: c.library ? '#E7B765' : '#6E7689', isLibrary: c.library, isFound: !c.library,
+        state: c.library ? 'available · ' + c.packs + ' packs' : c.packs + ' packs found', stateFg: c.library ? '#5BD897' : '#6E7689',
+        onCheck: () => this.toast('✓ ' + c.path + ' is available', '#5BD897'),
+        onUse: () => { this.setState(x => ({ caches: x.caches.map(y => y.path === c.path ? { ...y, library: true } : y) })); this.toast('⌕ Added as a library — its scan is in the jobs dock', '#49D6C9'); }
+      })),
       showStub: !!stub,
       stubGlyph: stub ? stub[0] : '', stubTitle: stub ? stub[1] : '', stubBody: stub ? stub[2] : '',
       goLibrary: () => this.setState({ screen: 'library' }),

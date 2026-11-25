@@ -1337,6 +1337,99 @@ const filtersFailed = {
   "filters.failed.on": { proto: inLibrary("! stage failed"), compare: ["pos", ...control] },
 };
 
+// Settings' cards as built. No positions down the page: each card is scrolled to and measured for
+// its own look — the card, its heading and line, a row's well with its two lines, its controls.
+const CLOUD = '[data-screen-label="Cloud tagging"]';
+const STORAGE = '[data-screen-label="Storage rows"]';
+const REQUESTS = '[data-screen-label="Agent requests"]';
+const RUNS = '[data-screen-label="Recent runs"]';
+const within = (scope) => (text, up = 0) => ({ text, within: scope, ...(up ? { up } : {}) });
+const inCloud = within(CLOUD), inStorage = within(STORAGE), inRequests = within(REQUESTS), inRuns = within(RUNS);
+const settingsCloud = {
+  "cloud": { proto: { css: CLOUD }, compare: ["fill", "edge", "space"] },
+  "cloud.heading": { proto: inCloud("CLOUD TAGGING"), compare: ["type", "color"] },
+  "cloud.row": { proto: inCloud("Cloud tagging", 2), compare: ["box", "fill", "edge", "space"] },
+  "cloud.row.title": { proto: inCloud("Cloud tagging"), compare: ["type", "color"] },
+  "cloud.row.line": { proto: inCloud("Identify may ask the endpoint below for tags."), compare: ["type", "color"] },
+  "cloud.switch": { proto: { ...inCloud("Cloud tagging", 2), child: 1 }, compare: ["box", "fill"] },
+  "cloud.label": { proto: inCloud("ENDPOINT"), compare: ["type", "color"] },
+  "cloud.field": { proto: { css: `${CLOUD} [data-cloud-url]` }, compare: ["box", "type", "color", "fill", "edge", "space"] },
+  "cloud.save": { proto: inCloud("Save endpoint"), compare: control },
+  "cloud.test": { proto: inCloud("Test"), compare: control },
+};
+const settingsCloudTested = {
+  "cloud.switch": { proto: { ...inCloud("Cloud tagging", 2), child: 1 }, compare: ["box", "fill"] },
+  "cloud.answer": { proto: inCloud("Answered from localhost:11434: ready — on this machine, so no permission is needed", 1), compare: ["type", "color"] },
+};
+const settingsStorage = {
+  "storage.rows": { proto: { css: STORAGE }, compare: ["space"] },
+  "storage.row": { proto: inStorage("Preview cache", 2), compare: ["box", "fill", "edge", "space"] },
+  "storage.row.title": { proto: inStorage("Preview cache"), compare: ["type", "color"] },
+  "storage.row.line": { proto: inStorage("3.0 MB in 19 files — thumbnails and viewer scratch", 1), compare: ["type", "color"] },
+  "storage.clear": { proto: inStorage("Clear preview cache"), compare: control },
+  "storage.reclaim": { proto: inStorage("Reclaim…"), compare: control },
+  "storage.workspace.line": { proto: inStorage("212 MB is not referenced by the catalog · 3 folders left behind", 1), compare: ["type", "color"] },
+  "storage.pack": { proto: inStorage("POLYGON - City Pack", 3), compare: ["box", "fill", "edge", "space"] },
+};
+const settingsRequests = {
+  "requests": { proto: { css: REQUESTS }, compare: ["fill", "edge", "space"] },
+  "requests.heading": { proto: inRequests("AGENT REQUESTS"), compare: ["type", "color"] },
+  "requests.row": { proto: inRequests("Write 12 tags to 4 assets", 3), compare: ["box", "fill", "edge", "space"] },
+  "requests.row.line": { proto: inRequests("asked by Codex", 1), compare: ["type", "color"] },
+  "requests.deny": { proto: inRequests("Deny"), compare: control },
+  "requests.approve": { proto: inRequests("Approve"), compare: control },
+  "runs": { proto: { css: RUNS }, compare: ["fill", "edge", "space"] },
+  "runs.heading": { proto: inRuns("RECENT IMPORTS AND EXPORTS"), compare: ["type", "color"] },
+  "runs.import": { proto: inRuns("✓ 3 files → MyRPG / Assets/Imported", 1), compare: ["type", "color"] },
+  "runs.export": { proto: inRuns("⤓ 5 files → D:/Exports/dungeon-props", 1), compare: ["type", "color"] },
+  "runs.undo": { proto: inRuns("↩ Undo"), compare: control },
+};
+// Pack stats (UI-SPEC §15), in a contract state for the first time: the modal, its title and meta
+// line, a tile, the section headings, and what the app added — FOLDERS and the two switch rows.
+const PACKSTATS = '[data-screen-label="Pack stats"]';
+const inPackStats = within(PACKSTATS);
+const packStats = {
+  "packstats": { proto: { css: PACKSTATS, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "packstats.title": { proto: inPackStats("Forest Pack", 1), compare: ["pos", "type", "color"] },
+  "packstats.heading": { proto: inPackStats("CONTENTS"), compare: ["type", "color"] },
+  "packstats.folders.heading": { proto: inPackStats("FOLDERS"), compare: ["pos", "type", "color"] },
+  "packstats.folder": { proto: { text: "Models", within: '[data-screen-label="Pack folders in stats"]', up: 2 }, compare: ["box", "pos", "type", "color", "space"] },
+  "packstats.folder.count": { proto: { text: "Models", within: '[data-screen-label="Pack folders in stats"]', up: 2, child: 3 }, compare: ["type", "color"] },
+  "packstats.pin": { proto: inPackStats("Add to Library", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "packstats.pin.title": { proto: inPackStats("Add to Library"), compare: ["type", "color"] },
+  "packstats.keep": { proto: inPackStats("Keep cached", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "packstats.browse": { proto: inPackStats("Browse in Library →"), compare: ["pos", ...control] },
+};
+// Unity Assets' ASSET STORE CACHE card, under the pack cards.
+const CACHE = '[data-screen-label="Asset Store cache"]';
+const inCache = within(CACHE);
+const unityCache = {
+  "unity.cache": { proto: { css: CACHE }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "unity.cache.heading": { proto: inCache("ASSET STORE CACHE"), compare: ["pos", "type", "color"] },
+  "unity.cache.sync": { proto: inCache("↻ Sync cache"), compare: ["pos", ...control] },
+  "unity.cache.row": { proto: inCache("Unity Asset Store cache", 3), compare: ["box", "pos", "fill", "edge", "space"] },
+  "unity.cache.row.name": { proto: inCache("Unity Asset Store cache", 1), compare: ["type", "color"] },
+  "unity.cache.row.state": { proto: inCache("available · 3 packs", 1), compare: ["type", "color"] },
+  "unity.cache.check": { proto: inCache("Check again"), compare: ["pos", ...control] },
+  "unity.cache.found": { proto: inCache("A cache that is not a library yet", 3), compare: ["box", "pos"] },
+  "unity.cache.use": { proto: inCache("Use as a library"), compare: ["pos", ...control] },
+};
+
+// Stats' Tag Graph: the canvas's box, the zoom control, the legend and its words, the label.
+const GRAPH_LABEL = '[data-screen-label="Tag graph label"]';
+const statsGraph = {
+  "graph.canvas": { proto: { css: `${STATS} canvas` }, compare: ["box", "pos"] },
+  "graph.zoom": { proto: { css: `${STATS} [title="Zoom out"]`, up: 1 }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "graph.legend": { proto: { text: "dependency link", within: STATS, up: 1 }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+  "graph.legend.link": { proto: { text: "dependency link", within: STATS }, compare: ["type", "color"] },
+  "graph.label": { proto: { css: GRAPH_LABEL }, compare: ["pos", "type", "color", "fill", "edge", "space"] },
+  "graph.label.keys": { proto: { text: "arrow keys walk the tags, then the assets · Enter opens · + − 0 zoom", within: GRAPH_LABEL }, compare: ["type", "color"] },
+};
+// A collection's name being renamed in place: the field where the name was.
+const collectionsRename = {
+  "collections.rename": { proto: { css: `${COLLECTIONS} [data-coll-rename]` }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+};
+
 export const FRAME_ANCHORS = Object.keys(frame);
 
 /** Anchors per state. A state not listed here still contributes to the vocabulary. */
@@ -1430,4 +1523,12 @@ export const ANCHORS = {
   "identify+failed": identifyFailed,
   "library+inspector+failed": inspectorFailed,
   "library+filters+failed": filtersFailed,
+  "settings+cloud": settingsCloud,
+  "settings+cloud+tested": settingsCloudTested,
+  "settings+storage": settingsStorage,
+  "settings+requests": settingsRequests,
+  packstats: packStats,
+  "unity+cache": unityCache,
+  "stats+graph": statsGraph,
+  "collections+rename": collectionsRename,
 };

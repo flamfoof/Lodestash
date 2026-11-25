@@ -500,7 +500,39 @@ export const STATES = {
       await clickText(page, "! stage failed");
     },
   },
+
+  // Settings' cards as built, each scrolled to the top. CLOUD TAGGING as a new install has it
+  // (off, nothing set); then switched on, a local endpoint typed and Test answered. STORAGE's rows
+  // under the cap. AGENT REQUESTS with one waiting, and RECENT IMPORTS AND EXPORTS under it.
+  "settings+cloud": { screen: "Cloud tagging", steps: (page) => settingsAt(page, "CLOUD TAGGING") },
+  "settings+cloud+tested": {
+    screen: "Cloud tagging",
+    steps: async (page) => {
+      await settingsAt(page, "CLOUD TAGGING");
+      await switchBeside(page, "Cloud tagging");
+      await page.fill("[data-cloud-url]", "http://localhost:11434/v1");
+      await clickText(page, "Test");
+    },
+  },
+  "settings+storage": { screen: "Storage rows", steps: (page) => settingsAt(page, "STORAGE CAPS") },
+  "settings+requests": { screen: "Agent requests", steps: (page) => settingsAt(page, "AGENT REQUESTS") },
+  // Pack stats (UI-SPEC §15) from a pack's ◉ Stats in Packages — the modal was in no state — with
+  // what the app added: the pack's folders, Add to Library and Keep cached.
+  packstats: { screen: "Pack stats", steps: async (page) => { await nav("Packages")(page); await clickText(page, "◉ Stats"); } },
+  // Unity Assets' ASSET STORE CACHE card, under the pack cards: the cache that is a library, and
+  // one found that is not yet (Use as a library).
+  "unity+cache": { screen: "Asset Store cache", steps: nav("Unity Assets") },
+  // Stats' Tag Graph (UI-SPEC §8.2), in a state for the first time: the canvas, its zoom control,
+  // the legend as the app words it, and the label that says what is drawn and how the keys walk it.
+  "stats+graph": { screen: "Tag graph label", steps: async (page) => { await nav("Stats")(page); await clickText(page, "◉ Tag Graph"); } },
+  // A collection's name pressed: it is a field holding the name, focused.
+  "collections+rename": { screen: "Collections", steps: async (page) => { await nav("Collections")(page); await clickText(page, "Dungeon tileset picks"); await settle(page, 300); } },
 };
+
+async function settingsAt(page, heading) {
+  await nav("Settings")(page);
+  await scrollToText(page, heading);
+}
 
 /**
  * Identify → Identify all, to its end (five assets at 750 ms each), then past the prototype's own
