@@ -1430,6 +1430,23 @@ const collectionsRename = {
   "collections.rename": { proto: { css: `${COLLECTIONS} [data-coll-rename]` }, compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
 };
 
+// The Library past one page (UI-SPEC §2 "Pagination"): the count in the toolbar — a lower bound
+// past 10,000 — and the pager's strip under the result: the per-page choice at its left, then
+// ‹ Prev · Page x / y · Next ›, centred.
+const PAGER = '[data-screen-label="Pager"]';
+const inPager = (text, up = 0) => ({ text, within: PAGER, ...(up ? { up } : {}) });
+const pager = (count, line) => ({
+  "library.toolbar.count": { proto: inLibrary(count, 1), compare: ["type", "color"] },
+  "pager": { proto: { css: PAGER }, compare: ["box", "pos", "space"] },
+  "pager.perpage": { proto: inPager("100 per page", 1), compare: ["pos", ...control] },
+  "pager.prev": { proto: inPager("‹ Prev"), compare: ["pos", ...control] },
+  "pager.line": { proto: inPager(line, 1), compare: ["pos", "type", "color"] },
+  "pager.next": { proto: inPager("Next ›"), compare: ["pos", ...control] },
+});
+const libraryPaged = pager("10000+ assets · GDC Game Audio Bundle", "Page 1 / 100+");
+const libraryPagedExact = pager("138 assets · GDC Game Audio Bundle", "Page 1 / 2");
+const libraryPagedLast = pager("138 assets · GDC Game Audio Bundle", "Page 2 / 2");
+
 export const FRAME_ANCHORS = Object.keys(frame);
 
 /** Anchors per state. A state not listed here still contributes to the vocabulary. */
@@ -1531,4 +1548,7 @@ export const ANCHORS = {
   "unity+cache": unityCache,
   "stats+graph": statsGraph,
   "collections+rename": collectionsRename,
+  "library+paged": libraryPaged,
+  "library+paged+exact": libraryPagedExact,
+  "library+paged+last": libraryPagedLast,
 };

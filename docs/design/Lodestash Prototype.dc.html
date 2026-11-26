@@ -485,6 +485,18 @@ input[type=range]{accent-color:#49C9E0}
               </sc-if>
             </div>
             </div>
+            <!-- The pager (UI-SPEC §2 "Pagination"): one page of the result at a time; only past one page -->
+            <sc-if value="{{ pagerShown }}" hint-placeholder-val="{{ false }}">
+              <div data-screen-label="Pager" style="display:flex;align-items:center;gap:12px;padding:8px 16px;border-top:1px solid #2C3547;flex-shrink:0">
+                <div style="flex:1;display:flex">
+                  <div onClick="{{ perPageNext }}" title="Assets per page — press for the next" style="cursor:pointer;display:flex;align-items:center;gap:6px;background:#232C3D;border:1px solid #3A465C;border-radius:6px;color:#A7B0C0;font-size:11px;padding:4px 8px;white-space:nowrap">{{ perPageLabel }}<span style="color:#6E7689;font-size:9px">▾</span></div>
+                </div>
+                <div onClick="{{ pagePrev }}" style="cursor:pointer;color:#A7B0C0;font-size:11px;border:1px solid #3A465C;border-radius:6px;padding:4px 11px;opacity:{{ pagePrevOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">‹ Prev</div>
+                <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0">{{ pageLine }}</span>
+                <div onClick="{{ pageNext }}" style="cursor:pointer;color:#A7B0C0;font-size:11px;border:1px solid #3A465C;border-radius:6px;padding:4px 11px;opacity:{{ pageNextOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Next ›</div>
+                <span style="flex:1"></span>
+              </div>
+            </sc-if>
           </div>
         </sc-if>
 
@@ -2643,7 +2655,7 @@ class Component extends DCLogic {
     asOpen: false, uiOpen: false, uiPicked: false, uiCat: 'all', uiSel: {}, uiExpanded: {}, uiOlder: {}, uiOverride: {},
     unityLibs: [
       { id: 'ul1', name: 'POLYGON - City Pack', pub: 'Synty Studios', cat: '3d', ver: '1.14', size: 412, assets: 1240, path: 'Asset Store-5.x/Synty Studios/POLYGON City Pack.unitypackage' },
-      { id: 'ul2', name: 'GDC Game Audio Bundle', pub: 'Sonniss', cat: 'audio', ver: '2024', size: 640, assets: 2100, path: 'Asset Store-5.x/Sonniss/GDC Game Audio Bundle.unitypackage' }
+      { id: 'ul2', name: 'GDC Game Audio Bundle', pub: 'Sonniss', cat: 'audio', ver: '2024', size: 640, assets: 12480, path: 'Asset Store-5.x/Sonniss/GDC Game Audio Bundle.unitypackage' }
     ],
     unityLibOpen: null, unityPinned: [],
     // The pack browser: the folder the list is narrowed to, the page's offset, the ticks, the entry shown,
@@ -2670,6 +2682,7 @@ class Component extends DCLogic {
       { path: 'C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x', packs: 3, library: true },
       { path: 'D:/UnityCache/Asset Store-5.x', packs: 2, library: false }
     ],
+    vPage: 0, perPage: 100, // the Library's page of a virtual library, and the assets-per-page choice
     mapTab: 'traits',
     map: {
       cur: 'm1', cat: null, newName: '', newCat: '', type: 'exact_tag', pattern: '', priority: '',
@@ -3324,7 +3337,7 @@ class Component extends DCLogic {
         { name: 'POLYGON - Sci-Fi City', cat: '3d', size: 505, ver: '1.03', older: [], assets: 1520 }
       ] },
       { pub: 'Sonniss', pkgs: [
-        { name: 'GDC Game Audio Bundle', cat: 'audio', size: 640, ver: '2024', older: ['2023', '2022'], assets: 2100 }
+        { name: 'GDC Game Audio Bundle', cat: 'audio', size: 640, ver: '2024', older: ['2023', '2022'], assets: 12480 }
       ] },
       { pub: 'Dogmatic', pkgs: [
         { name: 'Ultimate Editor Toolkit', cat: 'code', size: 22, ver: '3.2', older: ['3.1', '3.0'], assets: 180 },
@@ -3410,11 +3423,11 @@ class Component extends DCLogic {
     if (!lib) return;
     if ((this.state.unityPinned || []).includes(id)) { this.toast(lib.name + ' is already in your Libraries', '#F2B84B'); return; }
     const dup = this.unityDup(lib.name);
-    const fresh = this.unityGridAssets(lib).filter(na => !(this.state.assets || []).some(a => a.lib === lib.name && a.name === na.name));
+    const fresh = this.packVirtual(lib) ? [] : this.unityGridAssets(lib).filter(na => !(this.state.assets || []).some(a => a.lib === lib.name && a.name === na.name));
     this.setState(s => ({ unityPinned: [...(s.unityPinned || []), id], assets: [...s.assets, ...fresh] }));
     if (this.genThumbs) setTimeout(() => this.genThumbs(), 0);
     if (dup) this.toast('⧉ ' + lib.name + ' added — heads up: looks like duplicates of “' + dup + '” are already indexed', '#F2B84B');
-    else this.toast('⬢ ' + lib.name + ' added to Libraries — ' + fresh.length + ' assets now browse in the grid', '#5BD897');
+    else this.toast('⬢ ' + lib.name + ' added to Libraries — ' + (this.packVirtual(lib) ? lib.assets.toLocaleString('en-US') : fresh.length) + ' assets now browse in the grid', '#5BD897');
   }
   unityUnpin(id) {
     const lib = (this.state.unityLibs || []).find(l => l.id === id);
@@ -3485,7 +3498,7 @@ class Component extends DCLogic {
       audio: { root: 'Assets/GDC Audio', folders: [
         ['Documentation', 1, 'txt', 'other', 'doc', [['License.txt', '2 KB']]],
         ['Music', 140, 'wav', 'audio', 'music_loop', [['battle_theme_loop.wav', '24.1 MB', '2:14'], ['ambient_forest.wav', '38.6 MB', '3:40']]],
-        ['SFX', 1959, 'wav', 'audio', 'sfx', [['sword_hit_01.wav', '182 KB', '0:01'], ['ui_click.wav', '44 KB', '0:01']]]
+        ['SFX', 12340, 'wav', 'audio', 'sfx', [['sword_hit_01.wav', '182 KB', '0:01'], ['ui_click.wav', '44 KB', '0:01']]]
       ] }
     };
     let spec = specs[lib.cat];
@@ -3718,7 +3731,7 @@ class Component extends DCLogic {
     const lib = (s.unityLibs || []).find(l => l.id === s.unityLibOpen);
     const cm = lib ? (cats[lib.cat] || cats['3d']) : null;
     const activeUnityLib = (s.unityLibs || []).find(l => (s.unityPinned || []).includes(l.id) && l.name === s.lib) || null;
-    const activeCount = activeUnityLib ? s.assets.filter(a => a.lib === activeUnityLib.name).length : 0;
+    const activeCount = activeUnityLib ? (this.packVirtual(activeUnityLib) ? activeUnityLib.assets.toLocaleString('en-US') : s.assets.filter(a => a.lib === activeUnityLib.name).length) : 0;
     return {
       asOpen: s.asOpen, asClose: () => this.closeAddSource(), asEat: e => e.stopPropagation(),
       asWatch: () => { this.closeAddSource(); this.addSource(); }, asUnity: () => this.openUnityImport(),
@@ -3937,6 +3950,27 @@ class Component extends DCLogic {
         font: r.kind === 'export' ? 'JetBrains Mono,ui-monospace,monospace' : 'inherit',
         onUndo: () => this.setState({ ask: { kind: 'run', run: r } })
       }))
+    };
+  }
+  // A pinned pack whose every catalogued entry is its asset count is a *virtual* library: its
+  // assets are not held as cards — a page of them is made from the archive's entries on demand.
+  packVirtual(lib) {
+    this.vrows = this.vrows || {};
+    if (!(lib.id in this.vrows)) {
+      const rows = this.packArchive(lib).entries.filter(e => ['model', 'texture', 'audio', 'material'].includes(e.type));
+      this.vrows[lib.id] = rows.length === lib.assets ? rows : null;
+    }
+    return this.vrows[lib.id];
+  }
+  packAsset(lib, e, i) {
+    const type = e.type === 'audio' ? 'sound' : e.type === 'model' ? 'model' : 'image';
+    const d = (e.third || '0:01').split(':'), dir = e.folder.split('/').pop();
+    return {
+      id: 700000 + i, type, name: e.name.replace(/\.[a-z0-9]+$/i, ''), pack: lib.name, lib: lib.name, status: 'id', look: type === 'model' ? 9001 : 9002,
+      statsShort: (e.third ? e.third + ' · ' : '') + e.size, durS: type === 'sound' ? parseInt(d[0], 10) * 60 + parseInt(d[1] || '0', 10) : undefined,
+      rows: [['Format', (e.name.split('.').pop() || '').toUpperCase()], ['Size', e.size]],
+      tags: [{ t: dir.toLowerCase(), p: 'ai', c: 92 }, { t: lib.pub.toLowerCase(), p: 'manual' }],
+      desc: e.name + ' ' + dir, deps: [], imported: false, license: lib.pub + ' EULA'
     };
   }
   noSearchModel() { const m = this.state.models || {}; return !m.siglip && !m.clap; }
@@ -5031,6 +5065,21 @@ class Component extends DCLogic {
     const identified = total - unid.length;
 
     let list = this.filteredList();
+    // a virtual library (a pinned pack listed from its archive): the page asked for, made now
+    const vlib = s.screen === 'library' && s.view !== 'folders' && s.simOf == null && !(s.mode === 'ai' && s.query.trim())
+      ? (s.unityLibs || []).find(l => l.name === s.lib && (s.unityPinned || []).includes(l.id) && this.packVirtual(l)) : null;
+    const per = s.perPage || 100;
+    let vTotal = null, vPg = 0;
+    if (vlib) {
+      const q = s.query.trim().toLowerCase(), kind = { all: null, model: 'model', sound: 'audio', image: 'texture', material: 'material' }[s.cat];
+      const rows = this.packVirtual(vlib).filter(e => (!kind || e.type === kind) && (!q || e.name.toLowerCase().includes(q)));
+      vTotal = rows.length;
+      vPg = Math.min(s.vPage || 0, Math.max(0, Math.ceil(vTotal / per) - 1));
+      list = rows.slice(vPg * per, vPg * per + per).map((e, i) => this.packAsset(vlib, e, vPg * per + i));
+    }
+    // past 10,000 matches the engine answers a lower bound (query_assets total_is_lower_bound)
+    const vBound = vTotal != null && vTotal > 10000;
+    const vPages = vTotal == null ? 0 : vBound ? Math.ceil(10000 / per) : Math.ceil(vTotal / per);
     let scoreById = null;
     if (s.mode === 'ai' && s.aiResults) {
       scoreById = {};
@@ -5128,7 +5177,7 @@ class Component extends DCLogic {
     })).concat((s.unityLibs || []).filter(l => (s.unityPinned || []).includes(l.id)).map(l => {
       const on = s.screen === 'library' && s.lib === l.name;
       return {
-        label: l.name, count: s.assets.filter(a => a.lib === l.name).length,
+        label: l.name, count: this.packVirtual(l) ? (l.assets > 10000 ? '10000+' : l.assets) : s.assets.filter(a => a.lib === l.name).length,
         fg: on ? '#E6E9F0' : '#A7B0C0', bl: on ? '#5BD897' : 'transparent',
         onClick: () => this.setState({ lib: l.name, screen: 'library', packF: 'all', collF: 'all', statusF: 'all', query: '', aiResults: null, fTags: [], fSizes: [], fTris: [] }),
         isUnity: true, removable: true, onRemove: (e) => { e.stopPropagation(); this.unityUnpin(l.id); }
@@ -5525,7 +5574,7 @@ class Component extends DCLogic {
       query: s.query,
       setQuery: e => {
         const v = e.target.value;
-        this.setState({ query: v, aiResults: v.trim() ? s.aiResults : null });
+        this.setState({ query: v, vPage: 0, aiResults: v.trim() ? s.aiResults : null });
       },
       onSearchKey: e => { if (e.key === 'Enter' && this.state.mode === 'ai') this.runAI(); },
       searchPlaceholder: ai ? 'describe what you need — e.g. "pickup sound for rocks" — then Enter' : 'filter by tag, name, or pack…',
@@ -5752,7 +5801,14 @@ class Component extends DCLogic {
       unidCount: String(unid.length),
       resultLabel: (s.mode === 'ai' && s.aiResults)
         ? '✦ ' + cards.length + ' ranked matches for "' + s.query.trim() + '"'
-        : cards.length + ' assets · ' + (s.lib === 'all' ? 'all libraries' : s.lib),
+        : (vTotal == null ? cards.length : vBound ? '10000+' : vTotal) + ' assets · ' + (s.lib === 'all' ? 'all libraries' : s.lib),
+      pagerShown: vTotal != null && vTotal > per,
+      pageLine: 'Page ' + (vPg + 1) + ' / ' + vPages + (vBound ? '+' : ''),
+      pagePrevOp: vPg === 0 ? 0.35 : 1, pageNextOp: vTotal != null && (vPg + 1) * per >= vTotal ? 0.35 : 1,
+      pagePrev: () => vPg > 0 && this.setState({ vPage: vPg - 1 }),
+      pageNext: () => vTotal != null && (vPg + 1) * per < vTotal && this.setState({ vPage: vPg + 1 }),
+      perPageLabel: per + ' per page',
+      perPageNext: () => this.setState({ perPage: { 50: 100, 100: 200, 200: 50 }[per] || 100, vPage: 0 }),
       hasPackF: s.packF !== 'all',
       packFLabel: s.packF,
       clearPackF: () => this.setState({ packF: 'all' }),

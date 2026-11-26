@@ -220,6 +220,9 @@ const DEFERRED = {
       ["unity+cache", "§18 (the ASSET STORE CACHE card)"],
       ["stats+graph", "§19 (the Tag Graph as built)"],
       ["collections+rename", "§20 (a collection renamed in place)"],
+      ["library+paged", "§21 (the pager and the lower-bound count)"],
+      ["library+paged+exact", "§21"],
+      ["library+paged+last", "§21"],
     ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
   ),
 };

@@ -792,12 +792,13 @@ tracking; these cards track phases).
   Trash's row with no file to delete, the jobs dock, Traits' Mapping tab and Identify as built (the
   run's row, a failed stage), Settings' cloud, storage, requests and history cards, Pack stats'
   folders and switches, Unity's cache card, the Tag Graph's label and a collection renamed in place —
-  twenty-three more (98 states, 1084 anchors), all
+  the Library's pager and lower-bound count on a virtual library — twenty-six more (101 states,
+  1102 anchors), all
   45 deferred in the gallery gate, screenshots in `docs/design/screenshots/2026-11-25/`.
   DEVIATIONS argues, on their rows, that the app should move for ON-SCREEN QUALITY's tiles,
   FILE-SIZE LABELS' track and Stats' Pack stats modal. Open: the plan's *What remains* (the rows
   that still say the prototype does not draw) and the app's conformance (*App must change*,
-  §1–§20; conform 4, below, built §1–§9 and part of §11–§12 — 27 states; 20 are still deferred)
+  §1–§21; conform 4, below, built §1–§9 and part of §11–§12 — 27 states; 23 are still deferred)
 - [ ] **V2-C4** Conform 4 — what designs 2 drew, built to the drawings *(2026-11-25, branch
   `v2/conform-4`, [plan](superpowers/plans/2026-11-25-v2-conform-4.md); awaiting merge)*: the pack
   browser rebuilt in the drawn structure (`ArchiveHead`, `StripBar`, `EntryRow`, `PreviewStage`),
