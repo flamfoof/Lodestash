@@ -162,6 +162,8 @@ const WHY = {
     "fixture-catalog records the failed stage itself, with no appraisal pass run, so the head has no last pass's bar (`5 / 5 appraised`) over the band: it sits 28 px higher",
   deeper:
     "the fixture's RPG SFX keeps its sounds a folder down (RPG SFX/RPG SFX — the pack lists a tile, not cards), so the two are picked there: the toolbar's count names that place and wraps to a third line, so everything under the toolbar starts 17.5 px lower",
+  setAside:
+    "the engine names the file it set aside by its full path in the gate's temp profile — far longer than the prototype's config.json.corrupt-<ts> — so the notice's line wraps to a second: the band is taller, its ✕ (centred) lower, and the toolbar under it starts that much lower",
   failedBand:
     "the fixture records a failed stage (SM_Asset_0117's Visual search), which the prototype's Identify has not yet: its amber band sits in the head, under the title row (12 px and its 33.5 px)",
   archives:
@@ -208,6 +210,16 @@ const REAL_DATA = {
   },
   "library+folders+pack": {
     "library.grid": { absent: true, why: "the fixture's packs keep their files in folders of their own (RPG SFX/Audio/…), so the pack lists a tile and no asset of its own; the prototype's folders stop at the pack, whose assets are its cards" },
+  },
+  // The active-filter bar's library chip (designs 3 §5): the --missing-file fixture's library is "Moved files", not "Humble".
+  "library+missing": {
+    "filterbar.chip.lib": { ignore: ["w"], why: "the --missing-file fixture lists the lost file in a library of its own, Moved files — a longer name than the prototype's Humble, so its chip is wider" },
+  },
+  // The config notice (designs 3 §7): the engine names the set-aside file by its path in the gate's temp profile.
+  "library+config": {
+    config: { ignore: ["h"], why: WHY.setAside },
+    "config.dismiss": { ignore: ["y"], why: WHY.setAside },
+    "library.toolbar": { ignore: ["y"], why: WHY.setAside },
   },
   "collections+refused": {
     "collections.name.why": { ignore: ["x"], why: "the refusal is the engine's sentence (`a collection is already called \"forest ambience\"`, Catalog::collection_name), shorter than the prototype's; right-aligned under the field, it starts further right" },
@@ -740,6 +752,12 @@ export async function runApp({ ROOT, WEB }) {
     for (const job of (await api("GET", "/v1/jobs")).active) if (job.state === "awaiting_approval") await api("POST", `/v1/jobs/${job.job_id}/deny`, {});
     for (const b of (await api("GET", "/v1/history/exports")).batches) await api("POST", "/v1/history/exports/undo", { batch_id: b.batch_id });
     const kept = await api("GET", "/v1/settings");
+    if ((kept.agent_destinations ?? []).length > 1) {
+      // A destination settings+mcp+two added goes again: the profile keeps the one it had.
+      const { api_key_configured: _read, agent_bytes_released: _released, ...write } = kept;
+      await api("PUT", "/v1/settings", { ...write, agent_destinations: kept.agent_destinations.slice(0, 1) });
+      Object.assign(kept, await api("GET", "/v1/settings"));
+    }
     if (kept.api_tagging_enabled || kept.api_base_url || kept.api_key_configured) {
       // CLOUD TAGGING, which settings+cloud+tested points at the gate's loopback stand-in, goes off again.
       const { api_key_configured: _read, agent_bytes_released: _released, ...write } = kept;
@@ -954,6 +972,29 @@ export async function runApp({ ROOT, WEB }) {
     },
     { state: "favorites+empty", reach: () => goTo("Favorites") },
     {
+      // The active-filter bar's other chips (designs 3 §5): footstep_grass_03 starred, then ♪ Sounds,
+      // the Identified facet and ★ Favorites — one asset left, under a type's, a status's and the star's chip.
+      state: "library+constrained",
+      reach: async () => {
+        await star("footstep_grass_03");
+        await page.getByRole("tab", { name: "Sounds" }).click();
+        await page.locator(q("sidebar")).getByRole("button", { name: /^Identified/ }).click();
+        await page.locator(q("library.favorites")).click();
+        await until("one starred, identified sound", (s) => document.querySelector(s)?.textContent?.startsWith("1 asset"), q("library.toolbar.count"));
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // Packages' Browse → on Forest Pack: the Library on that pack, its chip in the bar.
+      state: "library+pack",
+      reach: async () => {
+        await goTo("Packages");
+        await page.getByRole("button", { name: "Browse Forest Pack" }).click();
+        await until("Forest Pack's three", (s) => document.querySelector(s)?.textContent?.startsWith("3 assets"), q("library.toolbar.count"));
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
       state: "identify",
       reach: async () => {
         await goTo("Identify");
@@ -1133,6 +1174,17 @@ export async function runApp({ ROOT, WEB }) {
         await page.locator("[data-mcp-where]").getByRole("button", { name: "☁ Remote" }).click();
         await page.locator("[data-mcp-audio]:disabled").waitFor({ timeout: 4000 });
         await page.locator("[data-mcp-carried]").waitFor({ state: "detached", timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // A second destination (designs 3 §6; ADR-0032's list): + Add destination — each then has Remove.
+      // `fresh` takes the profile back to its one destination.
+      state: "settings+mcp+two",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator("[data-mcp-add-destination]").click();
+        await page.locator("[data-mcp-destination]").nth(1).waitFor({ timeout: 4000 });
         await page.mouse.move(0, 0);
       },
     },
@@ -1906,6 +1958,51 @@ export async function runApp({ ROOT, WEB }) {
         return 0;
       });
       tally.push({ state, passed, of: Object.keys(ANCHORS[state]).length });
+    }
+  }
+
+  // ---- the engine's config notice (designs 3 §7; ENGINE-API §2 get_status, ADR-0024), on its own
+  // fixture: the main fixture with its config.json overwritten by bytes that do not parse, before the
+  // app starts — the engine sets the file aside, runs on defaults and says so. Only the fixture's own
+  // temp config is written. `library+config+unreadable` is the gallery's: a config that cannot be
+  // *read* (held open, access denied) cannot be made so on loopback without a hook in the engine. ----
+  if (wants("config")) {
+    const state = "library+config";
+    if (setupError) {
+      for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
+      tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+    } else {
+      const corrupt = (dir) => {
+        const find = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? find(path.join(d, e.name)) : e.name === "config.json" ? [path.join(d, e.name)] : []));
+        const files = find(dir);
+        if (files.length !== 1 || !inside(dir, files[0])) throw new Error(`expected the fixture's one config.json inside ${dir}, found ${files.join(", ") || "none"}`);
+        fs.writeFileSync(files[0], "{ this is not json");
+        return {};
+      };
+      await onLooseFixture(
+        async () => {
+          errors.length = 0;
+          const r = await report.check(`${state}: a config.json that does not parse is set aside at start, and the Library says so across the top`, async () => {
+            await page.locator(q("config")).waitFor({ timeout: 6000 });
+            const said = await page.locator(q("config.line")).textContent();
+            if (!/set aside as .*config\.json\.corrupt-/.test(said ?? "")) throw new Error(`the notice reads "${said}"`);
+            await page.mouse.move(0, 0);
+            await settled();
+            if (errors.length) throw new Error([...new Set(errors)].join("; "));
+            return said.trim().slice(0, 90);
+          }, { budget: 15_000 });
+          tally.push({ state, passed: await measureAnchors(state, r.ok), of: Object.keys(ANCHORS[state]).length });
+          await report.check(`${state}: ✕ dismisses it, and the engine stops reporting it (dismiss_config_recovered)`, async () => {
+            await page.locator(q("config.dismiss")).click();
+            await page.locator(q("config")).waitFor({ state: "detached", timeout: 4000 });
+            const status = await api("GET", "/v1/status");
+            if (status?.config_recovered) throw new Error(`the engine still reports ${status.config_recovered}`);
+          });
+        },
+        [],
+        "-corrupt-config",
+        corrupt,
+      );
     }
   }
 

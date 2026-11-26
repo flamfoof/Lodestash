@@ -162,10 +162,10 @@
     <SettingRow title="Enable MCP server" titleId="set-mcp" line="Serves the Lodestash tools over a local MCP endpoint on port {port}." attrs={{ row: "settings.mcp.toggle", main: "settings.mcp.toggle.main", title: "settings.mcp.toggle.title", line: "settings.mcp.toggle.line" }}>
       {#snippet control()}<Switch checked={enabled} labelledby="set-mcp" disabled={busy} onchange={(on) => ontoggle?.(on)} data-anchor="settings.mcp.switch" />{/snippet}
     </SettingRow>
-    <Text variant={status?.state === "failed" || status?.state === "restarting" ? "warning" : "label"} data-mcp-line>{mcpLine(status)}</Text>
+    <Text variant={status?.state === "failed" || status?.state === "restarting" ? "warning" : "label"} data-mcp-line data-anchor="settings.mcp.line">{mcpLine(status)}</Text>
     <form class="line" onsubmit={savePort}>
-      <Input label="Port (1024–65535)" size="dense" inputmode="numeric" bind:value={typed} />
-      <Button size="sm" type="submit" disabled={busy || wanted === null || wanted === status?.port}>Save port</Button>
+      <Input label="Port (1024–65535)" size="dense" inputmode="numeric" bind:value={typed} labelAttrs={{ "data-anchor": "settings.mcp.port.label" }} data-anchor="settings.mcp.port" />
+      <Button size="sm" type="submit" disabled={busy || wanted === null || wanted === status?.port} data-anchor="settings.mcp.port.save">Save port</Button>
       {#if typed.trim() && wanted === null}<Text variant="warning">Choose a port from 1024 to 65535.</Text>{/if}
     </form>
     {#if enabled}
@@ -174,21 +174,21 @@
       </CopyField>
       <CopyField label="ACCESS TOKEN" value={token ?? "•".repeat(24)} tone="gold" attrs={{ value: "settings.mcp.token.value" }}>
         {#snippet actions()}
-          {#if token}<Button size="sm" onclick={() => onhide?.()}>Hide</Button>{:else}<Button size="sm" onclick={() => onreveal?.()}>Show</Button>{/if}
-          <Button size="sm" aria-label="Copy the MCP access token" onclick={() => oncopytoken?.()}>⧉ Copy</Button>
+          {#if token}<Button size="sm" onclick={() => onhide?.()}>Hide</Button>{:else}<Button size="sm" onclick={() => onreveal?.()} data-anchor="settings.mcp.token.show">Show</Button>{/if}
+          <Button size="sm" aria-label="Copy the MCP access token" onclick={() => oncopytoken?.()} data-anchor="settings.mcp.token.copy">⧉ Copy</Button>
           <Button size="sm" disabled={busy} onclick={() => onregenerate?.()} data-anchor="settings.mcp.regenerate">↻ Regenerate</Button>
         {/snippet}
       </CopyField>
-      <Text variant="note">{status ? mcpTokenHome(status.token_kept) : ""} Anyone holding it can call every tool the app allows.</Text>
-      {#each hosts as host (host.host)}
-        <CopyField label="ADD TO {host.host.toUpperCase()}" value={host.command} tone="plain" wrap>
-          {#snippet actions()}<Button size="sm" aria-label="Copy the {host.host} command" onclick={() => oncopy?.(host.command, `the ${host.host} command`)}>⧉ Copy</Button>{/snippet}
+      <Text variant="note" data-anchor="settings.mcp.token.note">{status ? mcpTokenHome(status.token_kept) : ""} Anyone holding it can call every tool the app allows.</Text>
+      {#each hosts as host, h (host.host)}
+        <CopyField label="ADD TO {host.host.toUpperCase()}" value={host.command} tone="plain" wrap attrs={h === 0 ? { label: "settings.mcp.host.label", box: "settings.mcp.host.box" } : {}}>
+          {#snippet actions()}<Button size="sm" aria-label="Copy the {host.host} command" onclick={() => oncopy?.(host.command, `the ${host.host} command`)} data-anchor={h === 0 ? "settings.mcp.host.copy" : undefined}>⧉ Copy</Button>{/snippet}
         </CopyField>
       {/each}
       <Text variant="note">Each command reads the token from LODESTASH_MCP_TOKEN — set it to the copied token first. Lodestash registers nothing itself.</Text>
     {/if}
     <div class="tools" data-mcp-tools>
-      <SectionHeading text="ALLOWED ACTIONS" size="sm" note={count} flush textAttrs={{ "data-anchor": "settings.mcp.tools.label" }} />
+      <SectionHeading text="ALLOWED ACTIONS" size="sm" note={count} flush textAttrs={{ "data-anchor": "settings.mcp.tools.label" }} noteAttrs={{ "data-anchor": "settings.mcp.tools.count" }} />
       <Text variant="note">What any agent may call — through this server, a host's own stdio server or the app's API alike. A tool switched off answers that it is disabled.</Text>
       {#if tools === null}
         <Text variant="note">Reading the tools…</Text>
@@ -224,11 +224,11 @@
           {#each shown as d, i (d.id || `new-${i}`)}
             {@const first = i === 0}
             <div class="tools" data-mcp-destination={d.id}>
-              <SettingWell title="Destination" titleId="{uid}-where-{i}" line="A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Marked remote, it is never sent audio." attrs={first ? { well: "settings.mcp.dest", line: "settings.mcp.dest.line" } : {}}>
+              <SettingWell title="Destination" titleId="{uid}-where-{i}" line="A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Marked remote, it is never sent audio." attrs={first ? { well: "settings.mcp.dest", line: "settings.mcp.dest.line" } : i === 1 ? { well: "settings.mcp.dest.second" } : {}}>
                 {#snippet control()}
                   <Input id="{uid}-dest-{i}" label="Destination name" hideLabel size="row" fill placeholder="where the agent runs — e.g. Codex on this PC" value={d.name} disabled={inert} onchange={(e: Event) => rename(i, e)} onblur={(e: Event) => left(i, e)} data-anchor={first ? "settings.mcp.dest.field" : undefined} />
                   <SegmentedControl size="xs" label="Where the agent runs" options={[...WHERE]} value={d.remote ? "remote" : "local"} disabled={inert} onchange={(v) => edit(i, { remote: v === "remote" })} anchors={first ? { on: "settings.mcp.dest.where.on" } : {}} data-mcp-where />
-                  {#if stored(i)}<Button size="sm" disabled={inert} aria-label="Remove the destination {d.name || 'unnamed'}" onclick={() => save(destinations!.filter((_, j) => j !== i))}>Remove</Button>{/if}
+                  {#if stored(i)}<Button size="sm" disabled={inert} aria-label="Remove the destination {d.name || 'unnamed'}" onclick={() => save(destinations!.filter((_, j) => j !== i))} data-anchor={first ? "settings.mcp.dest.remove" : undefined}>Remove</Button>{/if}
                 {/snippet}
               </SettingWell>
               <SettingRow single title="Images & 3D previews" term="visual_bytes" titleId="{uid}-visual-{i}" line="Preview renders, textures and sprites — as MCP images, resource reads, REST previews and files." attrs={first ? { row: "settings.mcp.consent", term: "settings.mcp.consent.key" } : {}}>
@@ -239,7 +239,7 @@
               </SettingRow>
             </div>
           {/each}
-          {#if destinations.length > 0}<span class="line"><Button size="sm" disabled={inert} onclick={() => save(destinationAdded(destinations))} data-mcp-add-destination>+ Add destination</Button></span>{/if}
+          {#if destinations.length > 0}<span class="line"><Button size="sm" disabled={inert} onclick={() => save(destinationAdded(destinations))} data-mcp-add-destination data-anchor="settings.mcp.dest.add">+ Add destination</Button></span>{/if}
         </div>
         <span class="line" data-mcp-released><Text variant={summary.on ? "state-on" : "state"} aria-hidden="true">{summary.on ? "●" : "○"}</Text><Text variant={summary.on ? "state-on" : "state"} data-anchor="settings.mcp.bytes.summary">{summary.text}</Text></span>
       </div>

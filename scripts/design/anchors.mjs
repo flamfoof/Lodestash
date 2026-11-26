@@ -126,6 +126,32 @@ const inQuickLook = (text, up = 0) => ({ text, within: QUICKLOOK, ...(up ? { up 
 const inTray = (text, up = 0) => ({ text, within: TRAY, ...(up ? { up } : {}) });
 const control = ["box", "type", "color", "fill", "edge", "space"];
 
+// The active-filter bar (drawn 2026-11-26, designs 3 §5): a strip under the toolbar — a chip per
+// constraint, `n of N shown`, Clear all. A chip's label is bound text (a span of its own), so the
+// chip is two hops up. Its hairline is the bottom edge, which the ruler does not read: the height
+// carries it.
+const AF = '[data-screen-label="Active filters"]';
+const afChip = (label) => ({ proto: { text: label, within: AF, up: 2 }, compare: ["pos", ...control] });
+const afBar = { "filterbar": { proto: { css: AF }, compare: ["box", "pos", "space"] } };
+const afTail = (shown) => ({
+  "filterbar.shown": { proto: { text: shown, within: AF, up: 1 }, compare: ["pos", "type", "color"] },
+  "filterbar.clear": { proto: { text: "Clear all", within: AF }, compare: ["pos", "type", "color"] },
+});
+const constrained = {
+  ...afBar,
+  "filterbar.chip.type": afChip("Sounds"),
+  "filterbar.chip.status": afChip("Identified"),
+  "filterbar.chip.favorite": afChip("Favorites"),
+  ...afTail("1 of 19 shown"),
+  "library.grid": { proto: { text: "footstep_grass_03", within: LIBRARY, up: 5 }, compare: ["pos", "space"] },
+};
+const libraryPack = {
+  ...afBar,
+  "filterbar.chip.pack": afChip("Forest Pack"),
+  "filterbar.prefix": { proto: { text: "pack", within: AF, up: 1 }, compare: ["type", "color"] },
+  ...afTail("3 of 19 shown"),
+};
+
 // ⚑ Filters open, rock ∧ ≤ 1k ∧ M chosen. The popover hangs from the button's right edge; the
 // first chip of each group proves the rhythm of the groups above it. The search field's type is
 // compared too: the prototype never styled it (Arial), which is a DEVIATIONS row, not a blind spot.
@@ -147,6 +173,12 @@ const filters = {
   "filters.size.on": { proto: inLibrary("M", 2), compare: control },
   "filters.size.tier": { proto: inLibrary("S", 1), compare: ["type", "color"] },
   "filters.size.range": { proto: inLibrary("0–1.0 MB", 1), compare: ["type", "color"] },
+  // The active-filter bar under the toolbar (designs 3 §5): the three chips, n of N shown, Clear all.
+  ...afBar,
+  "filterbar.chip.trait": afChip("rock"),
+  "filterbar.chip.tris": afChip("≤ 1k tris"),
+  "filterbar.chip.size": afChip("M 1.0 MB–4.0 MB"),
+  ...afTail("2 of 19 shown"),
 };
 
 // Three cards picked: the bulk bar between the toolbar and the grid, and a pick box that is on.
@@ -184,6 +216,22 @@ const list = {
   "row.favorite": { proto: inLibrary("☆", 1), compare: ["pos", ...control] },
   "row.quicklook": { proto: { css: `${LIBRARY} [title="Full-size preview"]` }, compare: ["pos", ...control] },
   "row.stage": { proto: inLibrary("+ stage", 1), compare: ["pos", ...control] },
+};
+
+// The engine's config notices (designs 3 §7): the band across the top of the main pane, its mark,
+// the message, and — for a file set aside — the ✕. Everything under it starts lower: the toolbar.
+const CONFIG = '[data-screen-label="Config notice"]';
+const CONFIG_UNREADABLE = '[data-screen-label="Config unreadable"]';
+const libraryConfig = {
+  "config": { proto: { css: CONFIG }, compare: ["box", "pos", "fill", "space"] },
+  "config.mark": { proto: { css: CONFIG, child: 0 }, compare: ["type", "color"] },
+  "config.line": { proto: { css: CONFIG, child: 1 }, compare: ["type", "color"] },
+  "config.dismiss": { proto: { css: CONFIG, child: 2 }, compare: ["pos", "color"] },
+  "library.toolbar": { proto: { text: "19 assets · all libraries", up: 2 }, compare: ["box", "pos", "space"] },
+};
+const libraryConfigUnreadable = {
+  "config.unreadable": { proto: { css: CONFIG_UNREADABLE }, compare: ["box", "pos", "fill", "space"] },
+  "config.unreadable.line": { proto: { css: CONFIG_UNREADABLE, child: 1 }, compare: ["type", "color"] },
 };
 
 // The ☰ stop with the first row picked by its box (designs 3 §1): the bulk bar pushes the list
@@ -647,6 +695,10 @@ const settings = {
 // above it (IDENTIFY PROFILE, the quality tiles, the size track) are drawn from other data and
 // other designs than the prototype's, so where this card starts is theirs to say.
 const inMcp = (text, up = 0) => inSettings(text, up);
+const MCP_STATUS = '[data-screen-label="MCP status"]';
+const MCP_TOKEN = '[data-screen-label="MCP token"]';
+const MCP_HOST = '[data-screen-label="MCP host"]';
+const MCP_DEST = '[data-screen-label="Agent destination"]';
 const settingsMcp = {
   "settings.mcp": { proto: inMcp("MODEL CONTEXT PROTOCOL", 2), compare: ["fill", "edge", "space"] },
   "settings.mcp.heading": { proto: inMcp("MODEL CONTEXT PROTOCOL"), compare: ["type", "color"] },
@@ -659,17 +711,36 @@ const settingsMcp = {
   "settings.mcp.endpoint.label": { proto: inMcp("ENDPOINT"), compare: ["type", "color"] },
   "settings.mcp.endpoint.box": { proto: inMcp("http://127.0.0.1:4319/mcp", 2), compare: ["fill", "edge", "space"] },
   "settings.mcp.endpoint.value": { proto: inMcp("http://127.0.0.1:4319/mcp"), compare: ["type", "color"] },
-  "settings.mcp.token.value": { proto: inMcp("lode-mcp-7f3a9c21"), compare: ["type", "color"] },
+  "settings.mcp.token.value": { proto: inMcp("•".repeat(24), 1), compare: ["type", "color"] },
   "settings.mcp.regenerate": { proto: inMcp("↻ Regenerate"), compare: ["type", "color", "edge", "space"] },
   // ALLOWED ACTIONS (plan 2026-11-22-v2-p8-mcp-allowed): its label and its first row — the
   // prototype's `identify_asset`, the app's first agent tool in catalog order. Look, not words:
   // the app has one row per real tool where the prototype has three group switches (DEVIATIONS).
   "settings.mcp.tools.label": { proto: inMcp("ALLOWED ACTIONS"), compare: ["type", "color"] },
-  "settings.mcp.tool": { proto: inMcp("identify_asset", 3), compare: ["fill", "edge"] },
-  "settings.mcp.tool.main": { proto: inMcp("identify_asset", 3), compare: ["space"] },
-  "settings.mcp.tool.name": { proto: inMcp("identify_asset"), compare: ["type", "color"] },
-  "settings.mcp.tool.line": { proto: inMcp("Let an agent run appraisal on Unidentified files and write back status."), compare: ["type", "color"] },
-  "settings.mcp.tool.switch": { proto: { ...inMcp("identify_asset", 3), child: 1 }, compare: ["box", "fill"] },
+  "settings.mcp.tool": { proto: inMcp("get_server_info", 3), compare: ["fill", "edge"] },
+  "settings.mcp.tool.main": { proto: inMcp("get_server_info", 3), compare: ["space"] },
+  "settings.mcp.tool.name": { proto: inMcp("get_server_info", 1), compare: ["type", "color"] },
+  "settings.mcp.tool.line": { proto: inMcp("App, schema and API versions. · reads only", 1), compare: ["type", "color"] },
+  "settings.mcp.tool.switch": { proto: { ...inMcp("get_server_info", 3), child: 1 }, compare: ["box", "fill"] },
+  // The card as built (drawn 2026-11-26, designs 3 §6): what the server is doing, the port, the
+  // token as dots with Show and ⧉ Copy, where it is kept, each host's command, the tools' count.
+  "settings.mcp.line": { proto: { css: MCP_STATUS }, compare: ["type", "color"] },
+  "settings.mcp.port.label": { proto: inMcp("Port (1024–65535)"), compare: ["type", "color"] },
+  "settings.mcp.port": { proto: { ...inMcp("Port (1024–65535)", 1), child: 1 }, compare: ["type", "color", "fill", "edge", "space"] },
+  "settings.mcp.port.save": { proto: inMcp("Save port"), compare: ["type", "color", "edge", "space"] },
+  "settings.mcp.token.show": { proto: { text: "Show", within: MCP_TOKEN, up: 1 }, compare: ["type", "color", "edge", "space"] },
+  "settings.mcp.token.copy": { proto: { text: "⧉ Copy", within: MCP_TOKEN }, compare: ["type", "color", "edge", "space"] },
+  "settings.mcp.token.note": { proto: inMcp("Kept in this computer's credential store until you regenerate it. Anyone holding it can call every tool the app allows."), compare: ["type", "color"] },
+  "settings.mcp.host.label": { proto: { text: "ADD TO CLAUDE CODE", within: MCP_HOST, up: 1 }, compare: ["type", "color"] },
+  "settings.mcp.host.box": { proto: { css: MCP_HOST, child: 1 }, compare: ["fill", "edge", "space"] },
+  "settings.mcp.host.copy": { proto: { text: "⧉ Copy", within: MCP_HOST }, compare: ["type", "color", "edge", "space"] },
+  "settings.mcp.tools.count": { proto: inMcp("· 4 of 5 on", 1), compare: ["type", "color"] },
+};
+// …with a second destination added (ADR-0032: a list): each has Remove; + Add destination under them.
+const settingsMcpTwo = {
+  "settings.mcp.dest.remove": { proto: { text: "Remove", within: SETTINGS }, compare: ["type", "color", "edge", "space"] },
+  "settings.mcp.dest.second": { proto: { css: MCP_DEST, child: 0 }, compare: ["fill", "edge", "space"] },
+  "settings.mcp.dest.add": { proto: inMcp("+ Add destination"), compare: ["type", "color", "edge", "space"] },
 };
 
 // MODEL CONTEXT PROTOCOL's lower half (drawn 2026-11-23), scrolled to the top of the screen: AGENT
@@ -974,6 +1045,10 @@ const libraryMissing = {
   "card.missing": { proto: { text: "file unavailable", within: LIBRARY, up: 1 }, compare: ["box", "fill"] },
   "card.missing.mark": { proto: { text: "file unavailable", within: LIBRARY, up: 1, child: 0 }, compare: ["type", "color"] },
   "card.missing.label": { proto: { text: "file unavailable", within: LIBRARY }, compare: ["type", "color"] },
+  // The library facet is a chip in the active-filter bar (designs 3 §5).
+  ...afBar,
+  "filterbar.chip.lib": afChip("Humble"),
+  "filterbar.prefix": { proto: { text: "lib", within: AF, up: 1 }, compare: ["type", "color"] },
 };
 const quicklookUnreachable = {
   "quicklook.unreachable": { proto: { css: UNREACHABLE }, compare: ["box", "pos", "fill", "space"] },
@@ -1154,7 +1229,13 @@ const emptyState = (mark, title, line, action) => ({
   "empty.action": { proto: inLibrary(action, 1), compare: ["pos", ...control] },
 });
 const NO_MODEL = "No search model is installed. SigLIP finds pictures and models by meaning, CLAP finds sounds — install one in Settings under Identify profile.";
-const libraryNoMatch = emptyState("⌕", "Nothing matches", "5 assets are still Unidentified — they can’t be found yet.", "✦ Ask AI for »mossy boulder«");
+// The query's chip carries a ⌕ too, above the block's: the block's mark is the second.
+const libraryNoMatch = {
+  ...emptyState("⌕", "Nothing matches", "5 assets are still Unidentified — they can’t be found yet.", "✦ Ask AI for »mossy boulder«"),
+  "empty.mark": { proto: { ...inLibrary("⌕", 1), nth: 1 }, compare: ["pos", "type", "color"] },
+  ...afBar,
+  "filterbar.chip.query": afChip("mossy boulder"),
+};
 const libraryAiWaiting = emptyState("✦", "Press Enter to ask AI", "AI search reads meaning, not names.", "✦ Ask AI for »pickup sound for rocks«");
 const libraryAiNoModel = emptyState("✦", "AI search needs a model", NO_MODEL, "Open Settings");
 // Find similar's two other empty states, under the head `similar` measures.
@@ -1362,6 +1443,7 @@ const inspectorFailed = {
 const filtersFailed = {
   "filters.appraisal": { proto: inLibrary("APPRAISAL"), compare: ["pos", "type", "color"] },
   "filters.failed.on": { proto: inLibrary("! stage failed"), compare: ["pos", ...control] },
+  "filterbar.chip.failed": afChip("stage failed"),
 };
 
 // Settings' cards as built. No positions down the page: each card is scrolled to and measured for
@@ -1480,7 +1562,8 @@ const pager = (count, line) => ({
   "pager.line": { proto: inPager(line, 1), compare: ["pos", "type", "color"] },
   "pager.next": { proto: inPager("Next ›"), compare: ["pos", ...control] },
 });
-const libraryPaged = pager("10000+ assets · GDC Game Audio Bundle", "Page 1 / 100+");
+// …with the bundle's library a chip, and the lower bound in the bar too: `10000+ of N shown` (designs 3 §5).
+const libraryPaged = { ...pager("10000+ assets · GDC Game Audio Bundle", "Page 1 / 100+"), ...afBar, "filterbar.chip.lib": afChip("GDC Game Audio Bundle"), ...afTail("10000+ of 12499 shown") };
 const libraryPagedExact = pager("138 assets · GDC Game Audio Bundle", "Page 1 / 2");
 const libraryPagedLast = pager("138 assets · GDC Game Audio Bundle", "Page 2 / 2");
 
@@ -1589,4 +1672,9 @@ export const ANCHORS = {
   "library+paged+exact": libraryPagedExact,
   "library+paged+last": libraryPagedLast,
   "library+list+picks": listPicks,
+  "library+constrained": constrained,
+  "library+pack": libraryPack,
+  "library+config": libraryConfig,
+  "library+config+unreadable": libraryConfigUnreadable,
+  "settings+mcp+two": settingsMcpTwo,
 };

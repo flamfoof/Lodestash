@@ -43,7 +43,7 @@
     lost,
     drawn = false,
     cloud,
-  }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes"; local?: "installed" | "ask" | "none"; lost?: "open" | "locate" | "verdict" | "refused"; drawn?: boolean; cloud?: "tested" } = $props();
+  }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes" | "two"; local?: "installed" | "ask" | "none"; lost?: "open" | "locate" | "verdict" | "refused"; drawn?: boolean; cloud?: "tested" } = $props();
 
   const shell: ShellData = { ...shellData(), route: "settings" };
   let sources = $state<SourceRow[]>([
@@ -64,7 +64,7 @@
   // svelte-ignore state_referenced_locally
   const CARRIED: AgentDestination = { id: "carried-over", name: "", remote: false, visual_bytes: true, audio_bytes: true, carried_over: true };
   // svelte-ignore state_referenced_locally
-  const destinations: AgentDestination[] = bytes === "remote" ? [{ ...CARRIED, remote: true, audio_bytes: false, carried_over: false }] : [CARRIED];
+  const destinations: AgentDestination[] = bytes === "remote" ? [{ ...CARRIED, remote: true, audio_bytes: false, carried_over: false }] : bytes === "two" ? [CARRIED, { id: "second", name: "", remote: false, visual_bytes: false, audio_bytes: false, carried_over: false }] : [CARRIED];
   // svelte-ignore state_referenced_locally
   let settings = $state<Settings>({ auto_identify: true, auto_purge_preview_cache: true, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 8, preview_quality: "medium", skip_onboarding: true, watch_sources: true, api_base_url: cloud === "tested" ? "http://localhost:11434/v1" : "", api_model: cloud === "tested" ? "llava" : null, api_key_configured: false, api_max_per_run: 0, api_tagging_enabled: cloud === "tested", remote_image_bytes: false, mcp_bytes_enabled: bytes !== "nobytes", mcp_http_enabled: mcp, mcp_http_port: 4319, mcp_vocabulary_policy: "extend_with_approval", agent_destinations: destinations });
   /** The engine's answer, `agent_bytes_released`. */

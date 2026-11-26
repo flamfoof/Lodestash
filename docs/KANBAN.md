@@ -803,8 +803,12 @@ tracking; these cards track phases).
   `v2/designs-3`, [plan](superpowers/plans/2026-11-26-v2-designs-3.md); awaiting merge)*: a list
   row's pick box, full status and inside ring (new state `library+list+picks`); Identify's WHERE THE
   BACKLOG IS; STORAGE's preview-cache cap (`CapMeter`, built); a pack line's size, *archive
-  missing* / Retarget… and Extract — each drawn, measured by both gates, its DEVIATIONS rows
-  retired. Open: the plan's *What remains*
+  missing* / Retarget… and Extract; then the active-filter bar with every axis' chip and `10000+ of N
+  shown` (new states `library+constrained`, `library+pack`), the MCP card as built (status line,
+  port, token Show / Copy, host commands, the per-tool list, several destinations — new state
+  `settings+mcp+two`) and the config notices (`library+config` reached by the app gate on a
+  `config.json` that does not parse) — each drawn, measured by both gates (or the gallery, with
+  the reason), its DEVIATIONS rows retired. Open: the plan's *What remains*
 - [ ] **V2-C6** Conform 6 — the last eight deferred states, built to their drawings *(2026-11-25,
   branch `v2/conform-6`, [plan](superpowers/plans/2026-11-25-v2-conform-6.md); awaiting merge)*:
   Pack stats at the drawn 620 px (`Dialog size="stats"`, `DialogHead icon`, `Stat size="sm"`,

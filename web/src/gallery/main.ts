@@ -78,6 +78,13 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#library-list": { layout: "list" },
   // `library+list+picks` (designs 3 §1): the first row picked by its box — the bulk bar, every row's box
   "#library-list-picks": { layout: "list", picks: [1] },
+  // `library+constrained`, `library+pack` (designs 3 §5): the active-filter bar's other chips — ♪ Sounds,
+  // Identified and ★ Favorites over footstep_grass_03 starred; Packages' Browse → on Forest Pack
+  "#library-constrained": { category: "sound", status: "identified", favorites: [9], favoritesOnly: true },
+  "#library-pack": { pack: "Forest Pack" },
+  // `library+config`, `+unreadable` (designs 3 §7): the engine's config notices over the Library
+  "#library-config": { config: "recovered" },
+  "#library-config-unreadable": { config: "unreadable" },
   // `quicklook`, `quicklook+sound`, `quicklook+image`: Quick Look per media type
   "#quicklook": { quickLook: 1 },
   "#quicklook-sound": { quickLook: 8 },
@@ -162,6 +169,8 @@ function page() {
   if (location.hash === "#settings-mcp-review") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "review" } });
   if (location.hash === "#settings-mcp-remote") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "remote" } });
   if (location.hash === "#settings-mcp-nobytes") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "nobytes" } });
+  // contract state `settings+mcp+two` (designs 3 §6): a second destination added — Remove on each, + Add destination
+  if (location.hash === "#settings-mcp-two") return mount(SettingsSpecimen, { target: target!, props: { mcp: true, bytes: "two" } });
   // contract states `settings+models`, `+ask`, `+none`: IDENTIFY PROFILE's local models — both installed;
   // Remove models… pressed (the destructive confirm, Cancel focused); neither downloaded
   if (location.hash === "#settings-models") return mount(SettingsSpecimen, { target: target!, props: { local: "installed" } });

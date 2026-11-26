@@ -42,6 +42,11 @@
 
   const folded = $derived(filters.slice(fit));
 
+  /** What the contract gate calls each axis' chip; it marks the first chip of each, and the first prefix. */
+  const AXIS_ANCHOR: Record<ActiveFilter["axis"], string> = { query: "query", type: "type", status: "status", library: "lib", pack: "pack", collection: "coll", trait: "trait", tris: "tris", size: "size", failed: "failed", favorite: "favorite" };
+  const firstOf = $derived(Object.fromEntries([...filters].reverse().map((f) => [f.axis, f.key])) as Partial<Record<ActiveFilter["axis"], string>>);
+  const firstPrefix = $derived(filters.find((f) => f.prefix && f.axis !== "failed")?.key);
+
   $effect(() => {
     void filters; // a changed list wraps differently
     const el = row;
@@ -85,15 +90,24 @@
   }
 </script>
 
-{#snippet token(filter: ActiveFilter, inert: boolean)}
-  <FilterToken label={filter.label} prefix={filter.prefix} {...look(filter)} {inert} data-axis={filter.axis} onremove={() => onremove?.(filter)} />
+{#snippet token(filter: ActiveFilter, inert: boolean, mark = false)}
+  <FilterToken
+    label={filter.label}
+    prefix={filter.prefix}
+    {...look(filter)}
+    {inert}
+    data-axis={filter.axis}
+    data-anchor={mark && filter.key === firstOf[filter.axis] ? `filterbar.chip.${AXIS_ANCHOR[filter.axis]}` : undefined}
+    prefixAttrs={{ "data-anchor": mark && filter.key === firstPrefix ? "filterbar.prefix" : undefined }}
+    onremove={() => onremove?.(filter)}
+  />
 {/snippet}
 
 {#if filters.length > 0}
-  <Toolbar label="Active filters" data-active-filters>
+  <Toolbar label="Active filters" data-active-filters data-anchor="filterbar">
     <div class="row" bind:this={row}>
       {#each filters as filter, i (filter.key)}
-        {@render token(filter, i >= fit)}
+        {@render token(filter, i >= fit, true)}
       {/each}
     </div>
     {#if folded.length > 0}
@@ -110,8 +124,8 @@
       </span>
     {/if}
     <span class="tail">
-      <Text variant="hint">{shown}{shownAtLeast ? "+" : ""} of {total} shown</Text>
-      <TextLink tone="muted" hover="danger" size="11" onclick={() => onclear?.()}>Clear all</TextLink>
+      <Text variant="hint" data-anchor="filterbar.shown">{shown}{shownAtLeast ? "+" : ""} of {total} shown</Text>
+      <TextLink tone="muted" hover="danger" size="11" onclick={() => onclear?.()} data-anchor="filterbar.clear">Clear all</TextLink>
     </span>
   </Toolbar>
   <Popover bind:open={moreOpen} anchor={moreAnchor} label="More active filters" align="start">

@@ -87,6 +87,12 @@ const PAGES = [
   screen("list", "#library-list", "library+list"),
   // …with a row picked by its box (drawn 2026-11-26; plan 2026-11-26-v2-designs-3 §1).
   screen("list-picks", "#library-list-picks", "library+list+picks"),
+  // The active-filter bar's other chips (drawn 2026-11-26; plan 2026-11-26-v2-designs-3 §5).
+  screen("library-constrained", "#library-constrained", "library+constrained"),
+  screen("library-pack", "#library-pack", "library+pack"),
+  // The engine's config notices as built (plan 2026-11-26-v2-designs-3 §7).
+  screen("library-config", "#library-config", "library+config"),
+  screen("library-config-unreadable", "#library-config-unreadable", "library+config+unreadable"),
   // The Folders view (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §1).
   screen("folders", "#library-folders", "library+folders"),
   screen("folders-pack", "#library-folders-pack", "library+folders+pack"),
@@ -170,6 +176,8 @@ const PAGES = [
   screen("settings-mcp-review", "#settings-mcp-review", "settings+mcp+review"),
   screen("settings-mcp-remote", "#settings-mcp-remote", "settings+mcp+remote"),
   screen("settings-mcp-nobytes", "#settings-mcp-nobytes", "settings+mcp+nobytes"),
+  // …with a second destination (drawn 2026-11-26; plan 2026-11-26-v2-designs-3 §6).
+  screen("settings-mcp-two", "#settings-mcp-two", "settings+mcp+two"),
   // IDENTIFY PROFILE's local models and the destructive confirm (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §3).
   screen("settings-models", "#settings-models", "settings+models"),
   screen("settings-models-ask", "#settings-models-ask", "settings+models+ask"),

@@ -93,6 +93,25 @@ export const STATES = {
       await clickCss(page, `${LIBRARY} [title="Select for bulk actions"]`, 0);
     },
   },
+  // The active-filter bar's other chips (designs 3 §5): ♪ Sounds, the sidebar's Identified, and ★
+  // Favorites over the one sound starred first (its toast waited out) — a type's diamond, a
+  // status's gem, the star; and a pack's, from Packages' first Browse → (Forest Pack).
+  "library+constrained": {
+    screen: "Active filters",
+    steps: async (page) => {
+      await openLibrary(page);
+      await clickText(page, "♪ Sounds");
+      await clickText(page, "Identified", 1); // the sidebar facet: the top bar's meter says it first
+      await clickCss(page, `${LIBRARY} [title="Favorite"]`, 0);
+      await page.waitForTimeout(3400);
+      await clickText(page, "★ Favorites");
+    },
+  },
+  "library+pack": { screen: "Active filters", steps: async (page) => { await nav("Packages")(page); await clickText(page, "Browse →"); } },
+  // The engine's config notices over the Library (designs 3 §7), as the app built them. No step a
+  // person takes reaches either: the prototype's `ls-config` window event stands in for the engine.
+  "library+config": { screen: "Config notice", steps: async (page) => { await openLibrary(page); await configEvent(page, "recovered"); } },
+  "library+config+unreadable": { screen: "Config unreadable", steps: async (page) => { await openLibrary(page); await configEvent(page, "unreadable"); } },
   // Quick Look per media type: a model (Beaver_LowPoly), a sound (rock_pickup_01), an image
   // (bark_oak_albedo). The ⤢ also selects the asset, so the inspector is open behind the scrim.
   quicklook: { screen: "Quick Look", steps: quickLook(0) },
@@ -210,6 +229,16 @@ export const STATES = {
   },
   // The Connect wizard (UI-SPEC §17): the top bar's project chip, then the switcher's "+ Connect
   // Unity project…" — step 1; picking SpaceMiner (a Unity project) is step 2.
+  // A second byte destination added (ADR-0032: a list, drawn 2026-11-26): each has Remove, and
+  // + Add destination sits under them.
+  "settings+mcp+two": {
+    screen: "Agent destination",
+    steps: async (page) => {
+      await mcpOn(page);
+      await clickText(page, "+ Add destination");
+      await scrollToText(page, "FILE BYTES TO AGENTS");
+    },
+  },
   connect: { screen: "Connect Unity project", steps: openConnect },
   "connect+confirm": {
     screen: "Connect Unity project",
@@ -638,6 +667,12 @@ async function openPalette(page) {
 /** Type into whatever has focus (the palette's field takes it as it opens). */
 async function typeInto(page, text) {
   await page.keyboard.type(text);
+  await settle(page, 300);
+}
+
+/** What the engine would report about its config, stood in for by the prototype's own window event. */
+async function configEvent(page, kind) {
+  await page.evaluate((kind) => window.dispatchEvent(new CustomEvent("ls-config", { detail: kind })), kind);
   await settle(page, 300);
 }
 

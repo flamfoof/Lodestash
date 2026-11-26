@@ -236,6 +236,24 @@ input[type=range]{accent-color:#49C9E0}
       <!-- Main column -->
       <div style="flex:1;min-width:0;display:flex;flex-direction:column">
 
+        <!-- The engine's config notices (ENGINE-API §2 get_status, ADR-0024), across the top of the main pane: a settings file
+             set aside at start (amber, dismissable), or settings that cannot be read now (red, no dismiss). Drawn as the app
+             built them (designs 3 §7). No step a person takes reaches either here — the engine reaches them; the contract's
+             state is stepped in by the window event `ls-config` (DEVIATIONS says so) -->
+        <sc-if value="{{ cfgRecovered }}" hint-placeholder-val="{{ false }}">
+          <div data-screen-label="Config notice" style="display:flex;align-items:center;gap:10px;flex-shrink:0;padding:7px 16px;font-size:12px;background:rgba(242,184,75,.07);border-bottom:1px solid rgba(242,184,75,.3)">
+            <span style="color:#F2B84B">!</span>
+            <span style="flex:1;color:#E6E9F0">Your settings file could not be read and was set aside as <b>{{ cfgRecoveredAs }}</b>. Lodestash is running on its defaults.</span>
+            <div onClick="{{ cfgDismiss }}" title="Dismiss" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:10px;height:10px;color:#6E7689;font-size:10px" style-hover="color:#E6E9F0">✕</div>
+          </div>
+        </sc-if>
+        <sc-if value="{{ cfgUnreadable }}" hint-placeholder-val="{{ false }}">
+          <div data-screen-label="Config unreadable" style="display:flex;align-items:center;gap:10px;flex-shrink:0;padding:7px 16px;font-size:12px;background:rgba(242,102,110,.18);border-bottom:1px solid rgba(242,102,110,.35)">
+            <span style="color:#F2666E">!</span>
+            <span style="flex:1;color:#E6E9F0">Your settings cannot be read, so changes to them are not being saved: {{ cfgUnreadableWhy }}</span>
+          </div>
+        </sc-if>
+
         <!-- LIBRARY -->
         <sc-if value="{{ showLibrary }}" hint-placeholder-val="{{ false }}">
           <div data-screen-label="Library" style="flex:1;min-height:0;display:flex;flex-direction:column">
@@ -249,12 +267,7 @@ input[type=range]{accent-color:#49C9E0}
             <sc-if value="{{ notSimilar }}" hint-placeholder-val="{{ true }}">
             <div style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid #2C3547;flex-shrink:0">
               <div style="color:#A7B0C0;font-size:12px">{{ resultLabel }}</div>
-              <sc-if value="{{ hasPackF }}" hint-placeholder-val="{{ false }}">
-                <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:#E7B765;border:1px solid rgba(231,183,101,.45);border-radius:999px;padding:2px 9px">▤ {{ packFLabel }}<span onClick="{{ clearPackF }}" style="cursor:pointer;color:#A7B0C0">✕</span></div>
-              </sc-if>
-              <sc-if value="{{ hasCollF }}" hint-placeholder-val="{{ false }}">
-                <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:#E7B765;border:1px solid rgba(231,183,101,.45);border-radius:999px;padding:2px 9px">⟡ {{ collFLabel }}<span onClick="{{ clearCollF }}" style="cursor:pointer;color:#A7B0C0">✕</span></div>
-              </sc-if>
+              <!-- A pack or a collection narrowing the library is a chip in the active-filter bar below (was a pill here) -->
               <sc-if value="{{ showAddAll }}" hint-placeholder-val="{{ false }}">
                 <div onClick="{{ onAddAll }}" title="Copy every asset in this library plus dependencies into the open Unity project" style="cursor:pointer;display:flex;align-items:center;gap:6px;font-size:11px;color:#5BD897;border:1px solid rgba(91,216,151,.45);border-radius:999px;padding:2px 11px;font-weight:600" style-hover="box-shadow:0 0 10px rgba(91,216,151,.3)">⇢ {{ addAllLabel }}</div>
               </sc-if>
@@ -320,6 +333,26 @@ input[type=range]{accent-color:#49C9E0}
                 <div onClick="{{ setViewFolders }}" title="Folders view" style="cursor:pointer;padding:3px 10px;border-radius:4px;font-size:12px;color:{{ viewFoldersFg }};background:{{ viewFoldersBg }}">🗀</div>
               </div>
             </div>
+            </sc-if>
+            <!-- The active-filter bar (UI-SPEC §2 item 7, DESIGN-GUIDELINES §7): every constraint on the result as a removable chip, n of N shown, Clear all; absent while nothing constrains it -->
+            <sc-if value="{{ afShown }}" hint-placeholder-val="{{ false }}">
+              <div data-screen-label="Active filters" style="display:flex;align-items:center;gap:10px;padding:8px 16px;border-bottom:1px solid #2C3547;flex-shrink:0">
+                <div style="flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px;height:22px;overflow:hidden">
+                  <sc-for list="{{ afChips }}" as="f" hint-placeholder-count="2">
+                    <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;padding:2px 9px;border:1px solid {{ f.bd }};border-radius:999px;font-size:11px;color:{{ f.fg }};white-space:nowrap">
+                      <sc-if value="{{ f.hasGlyph }}" hint-placeholder-val="{{ false }}"><span style="width:10px;flex-shrink:0;text-align:center;font-size:10px">{{ f.glyph }}</span></sc-if>
+                      <sc-if value="{{ f.diamond }}" hint-placeholder-val="{{ false }}"><span style="width:7px;height:7px;flex-shrink:0;border-radius:1px;background:{{ f.fg }};transform:rotate(45deg)"></span></sc-if>
+                      <sc-if value="{{ f.hasPrefix }}" hint-placeholder-val="{{ false }}"><span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:9px;color:#6E7689">{{ f.prefix }}</span></sc-if>
+                      <span>{{ f.label }}</span>
+                      <span onClick="{{ f.onRemove }}" title="Remove this filter" style="cursor:pointer;width:9px;flex-shrink:0;text-align:center;font-size:9px;color:#A7B0C0" style-hover="color:#E6E9F0">✕</span>
+                    </div>
+                  </sc-for>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
+                  <span style="font-size:11px;color:#6E7689;white-space:nowrap">{{ afShownLine }}</span>
+                  <div onClick="{{ afClear }}" style="cursor:pointer;font-size:11px;color:#A7B0C0;white-space:nowrap" style-hover="color:#F2666E">Clear all</div>
+                </div>
+              </div>
             </sc-if>
             <!-- Find similar (UI-SPEC §2 item 8): the Library ranked against one asset, under its own head -->
             <sc-if value="{{ isSimilar }}" hint-placeholder-val="{{ false }}">
@@ -1544,7 +1577,7 @@ input[type=range]{accent-color:#49C9E0}
                   <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">MODEL CONTEXT PROTOCOL</div>
                   <span style="margin-left:auto;font-size:9px;color:{{ mcpStatusFg }};border:1px solid {{ mcpStatusBd }};border-radius:999px;padding:1px 9px;font-family:JetBrains Mono,ui-monospace,monospace">{{ mcpStatusLabel }}</span>
                 </div>
-                <div style="font-size:11px;color:#A7B0C0;margin-bottom:11px">Expose Lodestash to your own agents over MCP, so a client can identify assets and tag traits directly in your library. The server stays local — nothing leaves this machine.</div>
+                <div style="font-size:11px;color:#A7B0C0;margin-bottom:11px">Expose Lodestash to your own agents over MCP, so a client can identify assets and tag traits directly in your library. The server listens on this machine only, and only for a client holding its access token.</div>
                 <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
                   <div style="flex:1;min-width:0">
                     <div style="font-size:12px;font-weight:600;color:#E6E9F0">Enable MCP server</div>
@@ -1554,8 +1587,18 @@ input[type=range]{accent-color:#49C9E0}
                     <div style="width:14px;height:14px;border-radius:99px;background:{{ mcp.knobBg }};margin:2px 0 2px {{ mcp.knobML }};transition:margin-left .15s ease"></div>
                   </div>
                 </div>
+                <!-- As built (UI-SPEC §11.5): what the server is doing, its port, then — while it is on — the endpoint, the token as dots until Show, each host's command -->
+                <div style="display:flex;flex-direction:column;gap:9px;margin-top:9px">
+                  <div data-screen-label="MCP status" style="font-size:12px;color:#A7B0C0">{{ mcpLine }}</div>
+                  <div style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px">
+                    <div style="display:inline-flex;flex-direction:column;gap:4px">
+                      <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600">Port (1024–65535)</div>
+                      <input value="{{ mcpPortTyped }}" onChange="{{ setMcpPort }}" style="box-sizing:border-box;height:24px;background:#161B26;border:1px solid #3A465C;border-radius:4px;color:#E6E9F0;font-family:Inter,system-ui,sans-serif;font-size:11px;padding:4px 8px;outline:none">
+                    </div>
+                    <div onClick="{{ saveMcpPort }}" style="cursor:pointer;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap;opacity:{{ mcpPortSaveOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Save port</div>
+                  </div>
                 <sc-if value="{{ mcpOn }}" hint-placeholder-val="{{ false }}">
-                  <div style="display:flex;flex-direction:column;gap:9px;margin-top:11px;animation:lsRise .15s ease">
+                  <div style="display:flex;flex-direction:column;gap:9px;animation:lsRise .15s ease">
                     <div>
                       <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">ENDPOINT</div>
                       <div style="display:flex;align-items:center;gap:8px;background:#0E1117;border:1px solid #2C3547;border-radius:6px;padding:7px 11px">
@@ -1563,15 +1606,35 @@ input[type=range]{accent-color:#49C9E0}
                         <div onClick="{{ onCopyEndpoint }}" style="cursor:pointer;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⧉ Copy</div>
                       </div>
                     </div>
-                    <div>
+                    <div data-screen-label="MCP token">
                       <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">ACCESS TOKEN</div>
                       <div style="display:flex;align-items:center;gap:8px;background:#0E1117;border:1px solid #2C3547;border-radius:6px;padding:7px 11px">
                         <span style="flex:1;min-width:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#FFD98A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ mcpToken }}</span>
-                        <div onClick="{{ onRegenToken }}" style="cursor:pointer;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="color:#E7B765;border-color:rgba(231,183,101,.5)">↻ Regenerate</div>
+                        <div style="display:flex;gap:6px;flex-shrink:0">
+                          <div onClick="{{ onShowToken }}" style="cursor:pointer;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ mcpShowLabel }}</div>
+                          <div onClick="{{ onCopyToken }}" style="cursor:pointer;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⧉ Copy</div>
+                          <div onClick="{{ onRegenToken }}" style="cursor:pointer;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="color:#E7B765;border-color:rgba(231,183,101,.5)">↻ Regenerate</div>
+                        </div>
                       </div>
                     </div>
-                    <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-top:2px">ALLOWED ACTIONS</div>
-                    <sc-for list="{{ mcpCaps }}" as="c" hint-placeholder-count="3">
+                    <div style="font-size:10px;color:#6E7689">Kept in this computer's credential store until you regenerate it. Anyone holding it can call every tool the app allows.</div>
+                    <sc-for list="{{ mcpHosts }}" as="h" hint-placeholder-count="2">
+                      <div data-screen-label="MCP host">
+                        <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">{{ h.label }}</div>
+                        <div style="display:flex;align-items:center;gap:8px;background:#0E1117;border:1px solid #2C3547;border-radius:6px;padding:7px 11px">
+                          <span style="flex:1;min-width:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0;overflow-wrap:anywhere">{{ h.command }}</span>
+                          <div onClick="{{ h.onCopy }}" style="cursor:pointer;flex-shrink:0;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⧉ Copy</div>
+                        </div>
+                      </div>
+                    </sc-for>
+                    <div style="font-size:10px;color:#6E7689">Each command reads the token from LODESTASH_MCP_TOKEN — set it to the copied token first. Lodestash registers nothing itself.</div>
+                  </div>
+                </sc-if>
+                  <!-- ALLOWED ACTIONS: one switch per real agent tool, whether or not the server is on (they govern stdio and the API too) -->
+                  <div data-screen-label="Allowed actions" style="display:flex;flex-direction:column;gap:9px">
+                    <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600">ALLOWED ACTIONS <span style="font-weight:400">{{ mcpToolCount }}</span></div>
+                    <div style="font-size:10px;color:#6E7689">What any agent may call — through this server, a host's own stdio server or the app's API alike. A tool switched off answers that it is disabled.</div>
+                    <sc-for list="{{ mcpCaps }}" as="c" hint-placeholder-count="5">
                       <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
                         <div style="flex:1;min-width:0">
                           <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;font-weight:600;color:#E6E9F0">{{ c.name }}</div>
@@ -1582,6 +1645,9 @@ input[type=range]{accent-color:#49C9E0}
                         </div>
                       </div>
                     </sc-for>
+                  </div>
+                <sc-if value="{{ mcpOn }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:flex;flex-direction:column;gap:9px;animation:lsRise .15s ease">
                     <!-- What an agent may add to the tag vocabulary (ENGINE-API §8.5, ADR-0031) -->
                     <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-top:2px">AGENT VOCABULARY</div>
                     <div style="background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
@@ -1623,6 +1689,7 @@ input[type=range]{accent-color:#49C9E0}
                               <div onClick="{{ w.onPick }}" title="{{ w.tip }}" style="cursor:pointer;padding:3px 10px;border-radius:4px;font-size:11px;font-weight:500;color:{{ w.fg }};background:{{ w.bg }}">{{ w.label }}</div>
                             </sc-for>
                           </div>
+                          <div onClick="{{ bytesRemove }}" title="Remove this destination" style="cursor:pointer;flex-shrink:0;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;font-size:10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">Remove</div>
                         </div>
                         <div style="font-size:10px;color:#6E7689">A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Marked remote, it is never sent audio.</div>
                       </div>
@@ -1637,10 +1704,43 @@ input[type=range]{accent-color:#49C9E0}
                           </div>
                         </div>
                       </sc-for>
+                      <!-- Further destinations (ADR-0032: a list, applied most restrictively), each drawn as the first -->
+                      <sc-for list="{{ bytesMore }}" as="x" hint-placeholder-count="0">
+                        <div data-screen-label="Agent destination" style="display:flex;flex-direction:column;gap:9px">
+                          <div style="background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+                              <span style="font-size:12px;font-weight:600;color:#E6E9F0;white-space:nowrap">Destination</span>
+                              <input value="{{ x.host }}" onChange="{{ x.setHost }}" placeholder="where the agent runs — e.g. Codex on this PC" style="flex:1;min-width:0;background:#161B26;border:1px solid #3A465C;border-radius:5px;padding:3px 9px;color:#E6E9F0;font-size:11px;outline:none">
+                              <div style="display:inline-flex;background:#232C3D;border:1px solid #3A465C;border-radius:6px;padding:2px;flex-shrink:0">
+                                <sc-for list="{{ x.wheres }}" as="w" hint-placeholder-count="2">
+                                  <div onClick="{{ w.onPick }}" title="{{ w.tip }}" style="cursor:pointer;padding:3px 10px;border-radius:4px;font-size:11px;font-weight:500;color:{{ w.fg }};background:{{ w.bg }}">{{ w.label }}</div>
+                                </sc-for>
+                              </div>
+                              <div onClick="{{ x.remove }}" title="Remove this destination" style="cursor:pointer;flex-shrink:0;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;font-size:10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">Remove</div>
+                            </div>
+                            <div style="font-size:10px;color:#6E7689">A label you set: Lodestash cannot see where a client runs, so this is not a security boundary. Marked remote, it is never sent audio.</div>
+                          </div>
+                          <sc-for list="{{ x.mods }}" as="m" hint-placeholder-count="2">
+                            <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
+                              <div style="flex:1;min-width:0">
+                                <div style="font-size:12px;font-weight:600;color:#E6E9F0">{{ m.name }} <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;font-weight:400;color:#6E7689">{{ m.key }}</span></div>
+                                <div style="font-size:10px;color:{{ m.lineFg }}">{{ m.line }}</div>
+                              </div>
+                              <div onClick="{{ m.onToggle }}" title="{{ m.tip }}" style="cursor:{{ m.cursor }};width:34px;height:18px;border-radius:99px;background:{{ m.trackBg }};flex-shrink:0;opacity:{{ m.op }};transition:background .15s ease">
+                                <div style="width:14px;height:14px;border-radius:99px;background:{{ m.knobBg }};margin:2px 0 2px {{ m.knobML }};transition:margin-left .15s ease"></div>
+                              </div>
+                            </div>
+                          </sc-for>
+                        </div>
+                      </sc-for>
+                      <div style="display:flex">
+                        <div onClick="{{ bytesAdd }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;font-size:10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">+ Add destination</div>
+                      </div>
                     </div>
                     <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:{{ bytesSumFg }}"><span>{{ bytesSumGlyph }}</span><span>{{ bytesSum }}</span></div>
                   </div>
                 </sc-if>
+                </div>
               </div>
 
               <!-- Cloud tagging (ADR-0020): off unless turned on; each kind of content needs its own permission to leave the machine -->
@@ -2991,6 +3091,9 @@ class Component extends DCLogic {
     window.addEventListener('dragover', this.onDragIn);
     window.addEventListener('dragleave', this.onDragOut);
     window.addEventListener('drop', this.onDropIn);
+    // The engine's config notices: nothing in the window can make a settings file unreadable, so the contract
+    // steps them in by this event (detail: 'recovered' | 'unreadable') — the engine is what reaches them in the app
+    window.addEventListener('ls-config', e => this.setState({ cfgNotice: e.detail }));
   }
 
   componentWillUnmount() {
@@ -3863,6 +3966,11 @@ class Component extends DCLogic {
       msg: 'The collection goes; the ' + a.count + ' in it stay in your library, untouched. This cannot be undone.',
       confirm: 'Delete collection',
       yes: () => { this.setState(x => ({ collections: x.collections.filter(c => c.cid !== a.cid), collF: x.collF === a.cid ? 'all' : x.collF })); this.toast('Deleted collection "' + a.name + '" — assets untouched', '#F2B84B'); }
+    } : kind === 'regen' ? {
+      title: 'Regenerate the access token?',
+      msg: 'Every host set up with the current token stops reaching Lodestash until it is given the new one.',
+      confirm: 'Regenerate',
+      yes: () => this.regenMcpToken()
     } : kind === 'reclaim' ? {
       title: 'Reclaim the workspace?',
       msg: s.storage.reclaimMB + ' MB in ' + s.storage.leftFolders + ' folders that no asset uses will be removed, and each is written to reclaimed.log. Nothing an asset opens from is touched.',
@@ -4156,6 +4264,41 @@ class Component extends DCLogic {
       else if (sb === 'tris') list.sort((a, b) => this.trisOf(b) - this.trisOf(a));
     }
     return list;
+  }
+
+  // The active-filter bar (UI-SPEC §2 item 7): every constraint as a chip, in composition order —
+  // query · type · status · library · pack · collection · traits · triangles · sizes · ! stage failed · ★ —
+  // the colour says the axis and a glyph, a diamond or a mono prefix says it again; n of N shown, Clear all.
+  afVals(shown, allTotal) {
+    const s = this.state;
+    const a45 = hex => ({ '#E7B765': 'rgba(231,183,101,.45)', '#A98BFF': 'rgba(169,139,255,.45)', '#49C9E0': 'rgba(73,201,224,.45)', '#6FB1FF': 'rgba(111,177,255,.45)', '#8A93A6': 'rgba(138,147,166,.45)', '#5BD897': 'rgba(91,216,151,.45)', '#C9B6FF': 'rgba(201,182,255,.45)', '#F2B84B': 'rgba(242,184,75,.45)', '#F2666E': 'rgba(242,102,110,.45)' })[hex];
+    const chip = (fg, label, extra, remove) => ({ fg, bd: fg === '#A7B0C0' ? '#3A465C' : a45(fg), label, glyph: '', hasGlyph: false, diamond: false, prefix: '', hasPrefix: false, ...extra, onRemove: () => this.setState(remove) });
+    const out = [];
+    const q = s.query.trim();
+    if (q) out.push(chip('#E7B765', q, { glyph: '⌕', hasGlyph: true }, { query: '', aiResults: null }));
+    const cat = { model: ['Models', '#A98BFF'], material: ['Materials', '#A98BFF'], sound: ['Sounds', '#49C9E0'], image: ['Images', '#6FB1FF'] }[s.cat];
+    if (cat) out.push(chip(cat[1], cat[0], { diamond: true }, { cat: 'all' }));
+    const st = { unid: ['Unidentified', '#8A93A6', '?'], id: ['Identified', '#5BD897', '✓'], conf: ['Confirmed', '#E7B765', '◆'] }[s.statusF];
+    if (st) out.push(chip(st[1], st[0], { glyph: st[2], hasGlyph: true }, { statusF: 'all' }));
+    const pre = p => ({ prefix: p, hasPrefix: true });
+    if (s.lib !== 'all') out.push(chip('#A7B0C0', s.lib, pre('lib'), { lib: 'all' }));
+    if (s.packF !== 'all') out.push(chip('#A7B0C0', s.packF, pre('pack'), { packF: 'all' }));
+    const coll = s.collF === 'all' ? null : s.collections.find(c => c.cid === s.collF);
+    if (coll) out.push(chip('#A7B0C0', coll.name, pre('coll'), { collF: 'all' }));
+    (s.fTags || []).forEach(t => out.push(chip('#A7B0C0', t, {}, { fTags: s.fTags.filter(x => x !== t) })));
+    [['low', '≤ 1k'], ['mid', '1k–3k'], ['high', '3k–6k'], ['ultra', '6k +']].forEach(([k, l]) => (s.fTris || []).includes(k) && out.push(chip('#C9B6FF', l + ' tris', {}, { fTris: s.fTris.filter(x => x !== k) })));
+    const stz = (s.settings && s.settings.sizeTiers) || { m: 1024, l: 4096, xl: 8192 };
+    const fk = kb => this.fmtMB(kb / 1024);
+    [['S', '#5BD897', '0–' + fk(stz.m)], ['M', '#49C9E0', fk(stz.m) + '–' + fk(stz.l)], ['L', '#F2B84B', fk(stz.l) + '–' + fk(stz.xl)], ['XL', '#F2666E', fk(stz.xl) + '+']]
+      .forEach(([t, c, r]) => (s.fSizes || []).includes(t) && out.push(chip(c, t + ' ' + r, {}, { fSizes: s.fSizes.filter(x => x !== t) })));
+    if (s.fFailed) out.push(chip('#F2B84B', 'stage failed', pre('!'), { fFailed: false }));
+    if (s.favOnly) out.push(chip('#E7B765', 'Favorites', { glyph: '★', hasGlyph: true }, { favOnly: false }));
+    return {
+      afShown: out.length > 0,
+      afChips: out,
+      afShownLine: shown + ' of ' + allTotal + ' shown',
+      afClear: () => this.setState({ query: '', aiResults: null, cat: 'all', statusF: 'all', lib: 'all', packF: 'all', collF: 'all', fTags: [], fSizes: [], fTris: [], fFailed: false, favOnly: false })
+    };
   }
 
   filterVals() {
@@ -5016,14 +5159,36 @@ class Component extends DCLogic {
       mcpStatusFg: mc.enabled ? '#5BD897' : '#6E7689',
       mcpStatusBd: mc.enabled ? 'rgba(91,216,151,.4)' : '#3A465C',
       mcpEndpoint: 'http://127.0.0.1:4319/mcp',
-      mcpToken: mc.token,
+      // The token leaves the engine only on a deliberate Show or Copy (UI-SPEC §11.5); Regenerate asks first
+      mcpToken: mc.shown ? mc.token : '•'.repeat(24),
+      mcpShowLabel: mc.shown ? 'Hide' : 'Show',
+      onShowToken: () => this.setMcp({ shown: !mc.shown }),
+      onCopyToken: () => this.toast('Access token copied — paste it where LODESTASH_MCP_TOKEN is set', '#5BD897'),
       onCopyEndpoint: () => this.copyMcpEndpoint(),
-      onRegenToken: () => this.regenMcpToken(),
-      mcpCaps: [
-        ['allowIdentify', 'identify_asset', 'Let an agent run appraisal on Unidentified files and write back status.'],
-        ['allowTag', 'tag_trait', 'Let an agent apply, promote, and remove traits on your assets.'],
-        ['allowRead', 'search_library', 'Let an agent read the catalog, tags, and metadata (read-only).']
-      ].map(([k, name, desc]) => ({ name, desc, ...tog(mc[k], () => this.setMcp({ [k]: !mc[k] })) })),
+      onRegenToken: () => this.setState({ ask: 'regen' }),
+      mcpLine: mc.enabled ? 'Listening on http://127.0.0.1:4319/mcp. A host on this machine connects with the access token.' : 'Off — nothing listens on port 4319.',
+      mcpPortTyped: mc.portTyped ?? '4319',
+      setMcpPort: e => this.setMcp({ portTyped: e.target.value }),
+      mcpPortSaveOp: (mc.portTyped ?? '4319') === '4319' ? '.35' : '1',
+      saveMcpPort: () => (mc.portTyped ?? '4319') !== '4319' && this.toast('Port saved — the server restarts on ' + mc.portTyped, '#49D6C9'),
+      // Each host's registration command reads the token from the environment, never carries it
+      mcpHosts: [['ADD TO CLAUDE CODE', 'claude mcp add --transport http lodestash http://127.0.0.1:4319/mcp --header "Authorization: Bearer $LODESTASH_MCP_TOKEN"'], ['ADD TO CODEX', 'codex mcp add lodestash --url http://127.0.0.1:4319/mcp --bearer-token-env-var LODESTASH_MCP_TOKEN']]
+        .map(([label, command]) => ({ label, command, onCopy: () => this.toast('Command copied', '#5BD897') })),
+      // ALLOWED ACTIONS: one switch per real agent tool (the sample lists five), its line the tool's own description and what it does
+      ...((tools) => {
+        // The sample has export_asset switched off — a new profile's choice is every tool on
+        const isOn = k => (mc.tools || {})[k] ?? k !== 'export_asset';
+        return {
+          mcpToolCount: '· ' + tools.filter(([k]) => isOn(k)).length + ' of ' + tools.length + ' on',
+          mcpCaps: tools.map(([k, desc]) => ({ name: k, desc, ...tog(isOn(k), () => this.setMcp({ tools: { ...(mc.tools || {}), [k]: !isOn(k) } })) }))
+        };
+      })([
+        ['get_server_info', 'App, schema and API versions. · reads only'],
+        ['search_assets', 'Search the asset catalog by text; returns asset summaries. · reads only'],
+        ['add_tag', "Add a tag to an asset. Mutating — the catalog write goes through the app's single writer. · changes the library"],
+        ['identify_asset', 'Flag and appraise specific assets (embeddings, tags, promote). Long-running: returns a job id to poll with get_job_status. · starts a job'],
+        ['export_asset', "Copy assets to a folder outside the library. Returns a job that stays in state 'awaiting_approval' until the desktop app's owner approves it — poll get_job_status. · waits for your approval"]
+      ]),
       // AGENT VOCABULARY: mcp_vocabulary_policy (ENGINE-API §8.5; default extend_with_approval)
       vocabStops: [
         ['open', 'Open', 'Any in-schema tag'],
@@ -5063,9 +5228,37 @@ class Component extends DCLogic {
             tip: locked ? 'Audio never goes to a remote destination' : (b.master ? '' : 'Switch on Send file bytes to agents first')
           };
         });
-        const allowed = b.master ? mods.filter(m => m.on).map(m => m.name === 'Audio' ? 'audio' : 'images') : [];
+        // several destinations are applied most restrictively (ADR-0032): a modality goes only where every one consents
+        const allowed = b.master ? mods.filter(m => m.on && (b.more || []).every(x => m.name === 'Audio' ? x.audio && x.where !== 'remote' : x.visual)).map(m => m.name === 'Audio' ? 'audio' : 'images') : [];
         const who = b.host ? b.host + ' (' + b.where + ')' : 'An unnamed ' + b.where + ' host';
+        // Destinations are a list (ADR-0032): + Add destination appends a blank one; each has Remove — the
+        // first's Remove moves the next up; a carried-over flag stays on the first until it is answered
+        const more = b.more || [];
+        const setMore = (i, patch) => setB({ more: more.map((x, j) => (j === i ? { ...x, ...patch, ...(patch.where === 'remote' ? { audio: false } : {}) } : x)) });
         return {
+          bytesRemove: () => more.length
+            ? setB({ host: more[0].host, where: more[0].where, visual: more[0].visual, audio: more[0].audio, more: more.slice(1), carried: false, focus: false })
+            : setB({ host: '', where: 'local', visual: false, audio: false, carried: false, focus: false }),
+          bytesAdd: () => b.master && setB({ more: [...more, { host: '', where: 'local', visual: false, audio: false }] }),
+          bytesMore: more.map((x, i) => ({
+            host: x.host,
+            setHost: e => setMore(i, { host: e.target.value }),
+            remove: () => setB({ more: more.filter((_, j) => j !== i) }),
+            wheres: [['local', '◉ Local', 'The agent runs on this machine'], ['remote', '☁ Remote', 'The agent sends what it reads to another machine']].map(([k, label, tip]) => ({
+              label, tip, fg: x.where === k ? '#E7B765' : '#A7B0C0', bg: x.where === k ? 'rgba(231,183,101,.15)' : 'transparent',
+              onPick: () => { if (b.master && x.where !== k) setMore(i, { where: k }); }
+            })),
+            mods: [['visual', 'Images & 3D previews', 'visual_bytes', 'Preview renders, textures and sprites — as MCP images, resource reads, REST previews and files.'], ['audio', 'Audio', 'audio_bytes', 'Sound files and their waveforms.']].map(([k, name, key, line]) => {
+              const locked = k === 'audio' && x.where === 'remote';
+              const on = !!x[k] && !locked;
+              return {
+                ...tog(on, () => { if (b.master && !locked) setMore(i, { [k]: !x[k] }); }), name, key,
+                line: locked ? '⊘ Never sent to a destination you marked remote.' : line, lineFg: locked ? '#A7B0C0' : '#6E7689',
+                cursor: locked || !b.master ? 'default' : 'pointer', op: locked ? '.35' : '1',
+                tip: locked ? 'Audio never goes to a remote destination' : (b.master ? '' : 'Switch on Send file bytes to agents first')
+              };
+            })
+          })),
           bytesCarried: !!b.carried,
           bytesReview: () => setB({ focus: true }),
           bytesMaster: tog(!!b.master, () => setB({ master: !b.master, focus: false })),
@@ -5216,7 +5409,8 @@ class Component extends DCLogic {
     const libs = ['all', 'Synty', 'Human3', 'Asset Store', 'Humble'];
     const libFacets = libs.map(k => ({
       label: k === 'all' ? 'All libraries' : k,
-      count: k === 'all' ? total : s.assets.filter(a => a.lib === k).length,
+      // All libraries counts a pinned virtual library's assets too (the active-filter bar's N)
+      count: k === 'all' ? total + (s.unityLibs || []).filter(l => (s.unityPinned || []).includes(l.id) && this.packVirtual(l)).reduce((n, l) => n + l.assets, 0) : s.assets.filter(a => a.lib === k).length,
       fg: s.lib === k ? '#E6E9F0' : '#A7B0C0',
       bl: s.lib === k ? '#E7B765' : 'transparent',
       onClick: () => this.setState({ lib: k, screen: 'library' })
@@ -5850,11 +6044,19 @@ class Component extends DCLogic {
       goLibrary: () => this.setState({ screen: 'library' }),
       goIdentify: () => this.setState({ screen: 'identify' }),
       // library
+      cfgRecovered: s.cfgNotice === 'recovered',
+      cfgRecoveredAs: 'config.json.corrupt-1795658400',
+      cfgDismiss: () => this.setState({ cfgNotice: null }),
+      cfgUnreadable: s.cfgNotice === 'unreadable',
+      cfgUnreadableWhy: 'config.json: expected value at line 1 column 1',
       showNudge: unid.length > 0 && !simSrc,
       unidCount: String(unid.length),
       resultLabel: (s.mode === 'ai' && s.aiResults)
         ? '✦ ' + cards.length + ' ranked matches for "' + s.query.trim() + '"'
         : (vTotal == null ? cards.length : vBound ? '10000+' : vTotal) + ' assets · ' + (s.lib === 'all' ? 'all libraries' : s.lib),
+      ...((af) => ({ ...af, afShown: af.afShown && !simSrc }))(this.afVals(
+        (s.mode === 'ai' && s.aiResults) || vTotal == null ? cards.length : vBound ? '10000+' : vTotal,
+        total + (s.unityLibs || []).filter(l => (s.unityPinned || []).includes(l.id) && this.packVirtual(l)).reduce((n, l) => n + l.assets, 0))),
       pagerShown: vTotal != null && vTotal > per,
       pageLine: 'Page ' + (vPg + 1) + ' / ' + vPages + (vBound ? '+' : ''),
       pagePrevOp: vPg === 0 ? 0.35 : 1, pageNextOp: vTotal != null && (vPg + 1) * per >= vTotal ? 0.35 : 1,

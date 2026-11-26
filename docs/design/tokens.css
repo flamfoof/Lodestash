@@ -105,6 +105,14 @@
   --ls-gold-a35: #e7b76559;
   --ls-gold-a40: #e7b76566;
   --ls-gold-a45: #e7b76573;
+  /* The active-filter bar's chips, an axis' colour at 45 % for the edge (designs 3 §5) */
+  --ls-warning-a45: #f2b84b73;
+  --ls-danger-a45: #f2666e73;
+  --ls-type-image-a45: #6fb1ff73;
+  --ls-type-model-a45: #a98bff73;
+  --ls-status-unidentified-a45: #8a93a673;
+  --ls-violet-bright-a45: #c9b6ff73;
+  --ls-type-sound-a45: #49c9e073;
   --ls-gold-a50: #e7b76580;
   --ls-gold-a55: #e7b7658c;
   --ls-gold-a60: #e7b76599;

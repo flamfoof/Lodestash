@@ -19,6 +19,9 @@
     figure,
     action,
     actionAttrs = {},
+    markAttrs = {},
+    msgAttrs = {},
+    dismissAttrs = {},
     ondismiss,
     boxed = false,
     children,
@@ -30,6 +33,10 @@
     figure?: string | number;
     action?: { label: string; onclick: () => void };
     actionAttrs?: Record<string, string | undefined>;
+    /** Reach the mark, the message and the ✕ (the contract gate marks them). */
+    markAttrs?: Record<string, string | undefined>;
+    msgAttrs?: Record<string, string | undefined>;
+    dismissAttrs?: Record<string, string | undefined>;
     ondismiss?: () => void;
     boxed?: boolean;
     children: Snippet;
@@ -37,13 +44,13 @@
 </script>
 
 <div class="banner {tone}" class:boxed role="status" {...rest}>
-  <span class="mark" aria-hidden="true">{mark}</span>
-  <span class="msg">{#if figure !== undefined}<b class="figure">{figure}</b>{" "}{/if}{@render children()}</span>
+  <span class="mark" aria-hidden="true" {...markAttrs}>{mark}</span>
+  <span class="msg" {...msgAttrs}>{#if figure !== undefined}<b class="figure">{figure}</b>{" "}{/if}{@render children()}</span>
   {#if action}
     <button type="button" class="action" onclick={action.onclick} {...actionAttrs}>{action.label}</button>
   {/if}
   {#if ondismiss}
-    <button type="button" class="dismiss" aria-label="Dismiss" title="Dismiss" onclick={ondismiss}><Icon name="action-clear" size="10" /></button>
+    <button type="button" class="dismiss" aria-label="Dismiss" title="Dismiss" onclick={ondismiss} {...dismissAttrs}><Icon name="action-clear" size="10" /></button>
   {/if}
 </div>
 

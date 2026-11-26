@@ -5,8 +5,10 @@
   import type { AssetIntent } from "../features/asset/actions";
   import type { AssetDetail, MediaType } from "../features/asset/model";
   import { destPath, userStatus } from "../features/asset/present";
+  import type { Status } from "../ui";
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, passes, traitCounts, type LibraryFilters } from "../features/filters/filters";
+  import ConfigNotice from "../features/engine/ConfigNotice.svelte";
   import Inspector from "../features/inspector/Inspector.svelte";
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import Compare, { compareWidth } from "../features/library/Compare.svelte";
@@ -77,7 +79,19 @@
     run = null,
     failed = false,
     paged = null,
+    category: startCategory = "all",
+    status: startStatus = "all",
+    favoritesOnly = false,
+    pack: startPack = null,
+    config = null,
   }: {
+    /** What the engine reports about its config (designs 3 §7): a file set aside at start, or settings unreadable now. */
+    config?: "recovered" | "unreadable" | null;
+    /** The type tab, the status facet, ★ Favorites and a pack's Browse → in effect when the page loads (designs 3 §5). */
+    category?: Category;
+    status?: "all" | Status;
+    favoritesOnly?: boolean;
+    pack?: string | null;
     /**
      * The sample's GDC Game Audio Bundle, browsed in the Library (designs 2 §21): `first` its first
      * page of 100 under `10000+` (the engine stopped counting); `exact` and `last` narrowed by
@@ -169,7 +183,7 @@
   let shell = $state<ShellData>(
     untrack(() => {
       const data = shellData();
-      return { ...data, route: screen, libraries: { ...data.libraries, value: startLibrary }, query: paged === "exact" || paged === "last" ? "music_loop" : startQuery, mode: startMode };
+      return { ...data, route: screen, category: startCategory, status: { ...data.status, value: startStatus }, libraries: { ...data.libraries, value: startLibrary }, query: paged === "exact" || paged === "last" ? "music_loop" : startQuery, mode: startMode };
     }),
   );
   // Find similar (UI-SPEC §2 item 8): the asset the Library is ranked against; ← Library leaves it.
@@ -210,7 +224,9 @@
     remaining: backlog.length,
     libraries: LIBRARIES.map((l) => ({ id: l.id, name: l.name, remaining: backlog.filter((a) => a.library.id === l.id).length })),
   });
-  let view = $state<LibraryView>(untrack(() => ({ ...DEFAULT_VIEW, layout })));
+  let view = $state<LibraryView>(untrack(() => ({ ...DEFAULT_VIEW, layout, favoritesOnly })));
+  let packName = $state<string | null>(untrack(() => startPack));
+  let configShown = $state(untrack(() => config));
   let filters = $state<LibraryFilters>(untrack(() => startFilters));
   let nudgeDismissed = $state(false);
   let said = $state<string | null>(null);
@@ -279,6 +295,7 @@
     if (shell.status.value !== "all" && userStatus(a.status) !== shell.status.value) return false;
     if (shell.libraries.value !== "all" && String(a.library.id) !== shell.libraries.value) return false;
     if (shell.category !== "all" && !MEDIA[shell.category].includes(a.media_type)) return false;
+    if (packName !== null && a.package?.name !== packName) return false;
     const query = shell.query.trim().toLowerCase();
     if (!query) return true;
     return `${a.name} ${a.package?.name ?? ""} ${a.tags.map((t) => t.value).join(" ")}`.toLowerCase().includes(query);
@@ -342,7 +359,9 @@
     query: shell.query,
     category: category ? { id: category.value as Exclude<Category, "all">, label: category.label } : undefined,
     status: shell.status.value === "all" ? undefined : shell.status.value,
-    library: library ? { id: library.id, name: library.label } : undefined,
+    // Browse in Library on the pinned bundle selects its library (the prototype's sidebar row)
+    library: paged ? { id: "gdc", name: GDC } : library ? { id: library.id, name: library.label } : undefined,
+    pack: packName === null ? undefined : { id: assets.find((a) => a.package?.name === packName)?.package?.id ?? 0, name: packName },
   });
 
   function unconstrain(axis: ShellAxis) {
@@ -350,6 +369,7 @@
     else if (axis === "type") shell.category = "all";
     else if (axis === "status") shell.status.value = "all";
     else if (axis === "library") shell.libraries.value = "all";
+    else if (axis === "pack") packName = null;
   }
 
   /** The reset the sidebar's Library row performs (UI-SPEC §0.2), with a name and a place. */
@@ -451,8 +471,13 @@
   {/if}
 {/snippet}
 
+{#snippet notice()}
+  <ConfigNotice recovered={configShown === "recovered" ? "config.json.corrupt-1795658400" : null} unreadable={configShown === "unreadable" ? "config.json: expected value at line 1 column 1" : null} ondismiss={() => (configShown = null)} />
+{/snippet}
+
 <Shell
   data={shell}
+  {notice}
   gridSize={view.size}
   inspector={panel}
   inspectorOpen={inspected !== null || comparing}
@@ -552,7 +577,7 @@
     {unreachable}
     count={paged ? (narrowed ? 138 : 10_000) : page.length}
     countAtLeast={paged === "first"}
-    total={paged ? 12_480 : assets.length}
+    total={paged ? 12_499 : assets.length}
     scope={paged ? GDC : (library?.label ?? "all libraries")}
     pager={virtualPager}
     onpage={(dir) => (virtualAt = Math.max(1, Math.min(narrowed ? 2 : 125, virtualAt + dir)))}

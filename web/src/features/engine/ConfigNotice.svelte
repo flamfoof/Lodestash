@@ -27,12 +27,12 @@
 </script>
 
 {#if unreadable}
-  <Banner tone="danger" mark="!" data-config-notice="unreadable">
+  <Banner tone="danger" mark="!" data-config-notice="unreadable" data-anchor="config.unreadable" msgAttrs={{ "data-anchor": "config.unreadable.line" }}>
     Your settings cannot be read, so changes to them are not being saved: {unreadable}
   </Banner>
 {/if}
 {#if recovered}
-  <Banner tone="warning" mark="!" ondismiss={() => ondismiss?.()} data-config-notice="recovered">
+  <Banner tone="warning" mark="!" ondismiss={() => ondismiss?.()} data-config-notice="recovered" data-anchor="config" markAttrs={{ "data-anchor": "config.mark" }} msgAttrs={{ "data-anchor": "config.line" }} dismissAttrs={{ "data-anchor": "config.dismiss" }}>
     Your settings file could not be read and was set aside as <b>{recovered}</b>. Lodestash is running on its defaults.
   </Banner>
 {/if}
