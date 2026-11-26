@@ -162,6 +162,10 @@ function page() {
   if (location.hash === "#settings-models-none") return mount(SettingsSpecimen, { target: target!, props: { local: "none" } });
   // contract states `settings+missing`, `+locate`, `+verdict`, `+refused`: the Humble source's missing file —
   // the panel; Locate… where there is no file dialog; the verdict on the same bytes, and on another file
+  // contract states `settings+cloud`, `+cloud+tested`, `+storage`, `+requests` (designs 2 §16): the four
+  // cards below MODEL CONTEXT PROTOCOL on the prototype's answers; CLOUD TAGGING on and Test answered
+  if (location.hash === "#settings-cloud" || location.hash === "#settings-storage" || location.hash === "#settings-requests") return mount(SettingsSpecimen, { target: target!, props: { drawn: true } });
+  if (location.hash === "#settings-cloud-tested") return mount(SettingsSpecimen, { target: target!, props: { drawn: true, cloud: "tested" } });
   const lost = /^#settings-missing(?:-(locate|verdict|refused))?$/.exec(location.hash);
   if (lost) return mount(SettingsSpecimen, { target: target!, props: { lost: (lost[1] ?? "open") as "open" | "locate" | "verdict" | "refused" } });
   // contract states `connect` and `connect+confirm`: the wizard's two steps; and step 1 with no candidates

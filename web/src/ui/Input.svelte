@@ -22,6 +22,8 @@
    * `sm`, `bar`, `dense`, `head` and `form` have a stated height: the prototype drew them as unstyled inputs, whose height
    * came from the browser's default font rather than from the type the app sets.
    * `fill` makes the field take its container's width (the container is the layout's to size).
+   * `note` continues the label in the regular weight (CLOUD TAGGING's "MOST ASSETS PER RUN" · `0: no
+   * cap`); `labelAttrs` reaches the label (the contract gate marks it).
    */
   let {
     label,
@@ -31,6 +33,8 @@
     mono = false,
     fill = false,
     recessed = false,
+    note,
+    labelAttrs = {},
     id,
     ...rest
   }: Omit<HTMLInputAttributes, "size"> & {
@@ -44,6 +48,9 @@
     fill?: boolean;
     /** On a card rather than a screen's head: the field is the recess colour (Traits' NEW TRAIT). */
     recessed?: boolean;
+    /** After the label, in the regular weight. */
+    note?: string;
+    labelAttrs?: Record<`data-${string}`, string | undefined>;
   } = $props();
 
   const uid = $props.id();
@@ -51,7 +58,7 @@
 </script>
 
 <span class="field" class:fill>
-  <label for={inputId} class:visually-hidden={hideLabel}>{label}</label>
+  <label for={inputId} class:visually-hidden={hideLabel} {...labelAttrs}>{label}{#if note}{" "}<span class="note">{note}</span>{/if}</label>
   <input id={inputId} class="input {size}" class:mono class:recessed type="text" bind:value {...rest} />
 </span>
 
@@ -77,6 +84,10 @@
     font-weight: var(--fw-600);
     letter-spacing: var(--track-1);
     color: var(--ls-text-dim);
+  }
+
+  .note {
+    font-weight: var(--fw-400);
   }
 
   .input {

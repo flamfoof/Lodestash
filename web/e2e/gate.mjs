@@ -173,6 +173,12 @@ const PAGES = [
   screen("settings-missing-locate", "#settings-missing-locate", "settings+missing+locate"),
   screen("settings-missing-verdict", "#settings-missing-verdict", "settings+missing+verdict"),
   screen("settings-missing-refused", "#settings-missing-refused", "settings+missing+refused"),
+  // Settings as built: CLOUD TAGGING, STORAGE's rows, AGENT REQUESTS, RECENT IMPORTS AND EXPORTS
+  // (designs 2 §16; plan 2026-11-25-v2-conform-6 §2).
+  screen("settings-cloud", "#settings-cloud", "settings+cloud"),
+  screen("settings-cloud-tested", "#settings-cloud-tested", "settings+cloud+tested"),
+  screen("settings-storage", "#settings-storage", "settings+storage"),
+  screen("settings-requests", "#settings-requests", "settings+requests"),
   // The Connect wizard (plan P7 Screens C), each step the whole of its state.
   screen("connect", "#connect", "connect"),
   screen("connect-confirm", "#connect-confirm", "connect+confirm"),
@@ -225,10 +231,6 @@ const DEFERRED = {
   // gives it a specimen.
   ...Object.fromEntries(
     [
-      ["settings+cloud", "§16 (Settings as built: CLOUD TAGGING)"],
-      ["settings+cloud+tested", "§16"],
-      ["settings+storage", "§16 (STORAGE's rows)"],
-      ["settings+requests", "§16 (AGENT REQUESTS, RECENT IMPORTS AND EXPORTS)"],
       ["library+paged", "§21 (the pager and the lower-bound count)"],
       ["library+paged+exact", "§21"],
       ["library+paged+last", "§21"],

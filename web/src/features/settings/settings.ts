@@ -43,6 +43,22 @@ export function endpointLocality(url: string | null | undefined): { local: boole
   return { local, host };
 }
 
+/**
+ * CLOUD TAGGING's Test, answered (designs 2 §16): `Answered from <host:port>: <reply>`, and — an
+ * endpoint on this machine — that nothing needed a permission (ADR-0020); or the engine's error.
+ */
+export function taggerAnswer(test: { ok: boolean; endpoint?: string | null; reply?: string | null; error?: string | null }): string {
+  if (!test.ok) return test.error ?? "No answer";
+  let where = test.endpoint?.trim() ?? "";
+  try {
+    if (where) where = new URL(where).host;
+  } catch {
+    // not a URL: said as it was saved
+  }
+  const local = endpointLocality(test.endpoint)?.local ?? false;
+  return `Answered${where ? ` from ${where}` : ""}: ${test.reply ?? ""}${local ? " — on this machine, so no permission is needed" : ""}`;
+}
+
 /** KB as the size fields show them: MB to one decimal. */
 export const kbToMb = (kb: number): string => (kb / 1024).toFixed(1);
 

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { AgentDestination, AgentTool, McpServerStatus, Settings, SourceRow } from "../api/generated";
+  import type { AgentDestination, AgentTool, ExportBatch, ImportBatch, JobRow, McpServerStatus, Settings, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
   import { shellData } from "../fixtures/library";
@@ -29,8 +29,21 @@
    * `lost` opens the Humble source's missing files (contract states `settings+missing`, `+locate`,
    * `+verdict`, `+refused`): ui_frame_gold as a scan lost it; Locate… pressed where there is no file
    * dialog; the engine's verdict on the folder it moved to (the same bytes), and on another file.
+   *
+   * `drawn` gives the four cards designs 2 §16 drew the prototype's answers (contract states
+   * `settings+cloud`, `+storage`, `+requests`): STORAGE's 19 previews, the workspace's 212 MB and
+   * the City Pack's two files; Codex's waiting request; an import into MyRPG two hours ago and an
+   * export yesterday. `cloud="tested"` is CLOUD TAGGING switched on, a model on this machine's
+   * Ollama saved and **Test** answered (`settings+cloud+tested`).
    */
-  let { mcp = false, bytes, local, lost }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes"; local?: "installed" | "ask" | "none"; lost?: "open" | "locate" | "verdict" | "refused" } = $props();
+  let {
+    mcp = false,
+    bytes,
+    local,
+    lost,
+    drawn = false,
+    cloud,
+  }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes"; local?: "installed" | "ask" | "none"; lost?: "open" | "locate" | "verdict" | "refused"; drawn?: boolean; cloud?: "tested" } = $props();
 
   const shell: ShellData = { ...shellData(), route: "settings" };
   let sources = $state<SourceRow[]>([
@@ -53,7 +66,7 @@
   // svelte-ignore state_referenced_locally
   const destinations: AgentDestination[] = bytes === "remote" ? [{ ...CARRIED, remote: true, audio_bytes: false, carried_over: false }] : [CARRIED];
   // svelte-ignore state_referenced_locally
-  let settings = $state<Settings>({ auto_identify: true, auto_purge_preview_cache: true, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 6, preview_quality: "medium", skip_onboarding: true, watch_sources: true, api_base_url: "", api_key_configured: false, api_max_per_run: 0, api_tagging_enabled: false, remote_image_bytes: false, mcp_bytes_enabled: bytes !== "nobytes", mcp_http_enabled: mcp, mcp_http_port: 4319, mcp_vocabulary_policy: "extend_with_approval", agent_destinations: destinations });
+  let settings = $state<Settings>({ auto_identify: true, auto_purge_preview_cache: true, cache_extracted: false, cap_kb: 10240, confirm_before_trash: true, l_kb: 4096, m_kb: 1024, xl_kb: 8192, mcp_disabled_tools: [], preview_cache_cap_gb: 6, preview_quality: "medium", skip_onboarding: true, watch_sources: true, api_base_url: cloud === "tested" ? "http://localhost:11434/v1" : "", api_model: cloud === "tested" ? "llava" : null, api_key_configured: false, api_max_per_run: 0, api_tagging_enabled: cloud === "tested", remote_image_bytes: false, mcp_bytes_enabled: bytes !== "nobytes", mcp_http_enabled: mcp, mcp_http_port: 4319, mcp_vocabulary_policy: "extend_with_approval", agent_destinations: destinations });
   /** The engine's answer, `agent_bytes_released`. */
   const released = $derived.by(() => {
     const list = settings.agent_destinations ?? [];
@@ -68,7 +81,19 @@
   // svelte-ignore state_referenced_locally
   const have = local !== "none";
   const models = { device: "cpu", models_dir: "C:/Users/you/AppData/Local/Lodestash/models", models: [{ id: "siglip", label: "SigLIP 2 — visual search + tagging", installed: have, size_mb: 412 }, { id: "clap", label: "CLAP — audio search + tagging", installed: have, size_mb: 412 }] };
-  const storage = { kept_folders: 12, packs: [], preview_cache_bytes: 3_221_225_472, preview_cache_files: 1904, reclaimable_bytes: 0, reclaimable_files: 0, reclaimable_folders: 0 };
+  // svelte-ignore state_referenced_locally
+  const storage: StorageUsage = drawn
+    ? { kept_folders: 4, packs: [{ id: 3, name: "POLYGON - City Pack", files: 2, keep_cached: false, archive_present: true, package_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/Synty Studios/POLYGON - City Pack.unitypackage" }], preview_cache_bytes: 3_145_728, preview_cache_files: 19, reclaimable_bytes: 222_298_112, reclaimable_files: 41, reclaimable_folders: 3 }
+    : { kept_folders: 12, packs: [], preview_cache_bytes: 3_221_225_472, preview_cache_files: 1904, reclaimable_bytes: 0, reclaimable_files: 0, reclaimable_folders: 0 };
+  const now = Math.floor(Date.now() / 1000);
+  // svelte-ignore state_referenced_locally
+  let requests = $state<JobRow[]>(drawn ? [{ job_id: "job-1", kind: "write_tags", label: "Write 12 tags to 4 assets", origin: "Codex", state: "awaiting_approval", cancellable: true, done: 0, total: 4 }] : []);
+  // svelte-ignore state_referenced_locally
+  const imports: ImportBatch[] = drawn ? [{ batch_id: "imp-1", dest: "Assets/Imported", file_count: 3, imported_at: now - 2 * 3600, project_id: 1, project_name: "MyRPG" }] : [];
+  // svelte-ignore state_referenced_locally
+  const exports: ExportBatch[] = drawn ? [{ batch_id: "exp-1", dest_path: "D:/Exports/dungeon-props", exported_at: now - 26 * 3600, files: 5 }] : [];
+  // svelte-ignore state_referenced_locally
+  const tagger: TaggerTest | null = cloud === "tested" ? { ok: true, endpoint: "http://localhost:11434/v1", reply: "ready" } : null;
   let tools = $state<AgentTool[]>([
     { name: "get_server_info", summary: "App, schema and API versions.", effect: "read", enabled: true },
     { name: "search_assets", summary: "Search the asset catalog by text; returns asset summaries.", effect: "read", enabled: true },
@@ -88,6 +113,12 @@
     missingActions={{ onlocate: () => (step = "locate"), onpath: (_row, path) => (step = path.endsWith(".png") ? "refused" : "verdict"), onrelink: () => (missingOpen = false), oncancel: () => (step = "open") }}
     settings={{ ...settings, agent_bytes_released: released }}
     {storage}
+    {requests}
+    {imports}
+    {exports}
+    {tagger}
+    ondeny={(job) => (requests = requests.filter((j) => j.job_id !== job.job_id))}
+    onapprove={(job) => (requests = requests.filter((j) => j.job_id !== job.job_id))}
     mcp={status}
     mcpTools={tools}
     onmcptool={(name, on) => (tools = tools.map((t) => (t.name === name ? { ...t, enabled: on } : t)))}

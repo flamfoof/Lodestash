@@ -18,6 +18,7 @@
 // would mean a dialog, a browser or a file manager opened on this machine: that fails the gate.
 
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -79,6 +80,55 @@ async function mcpCall(endpoint, token, name) {
   } catch {
     return { status: 0, result: null };
   }
+}
+
+/** `tools/call` of `name` with `args`: the HTTP status and the tool's structured answer. */
+async function mcpTool(endpoint, token, name, args) {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const result = res.status === 200 ? (await res.json()).result : null;
+  let answer = result?.structuredContent ?? null;
+  if (!answer && result?.content?.[0]?.text) {
+    try {
+      answer = JSON.parse(result.content[0].text);
+    } catch {
+      answer = { text: result.content[0].text };
+    }
+  }
+  return { status: res.status, error: result?.isError === true, answer };
+}
+
+/**
+ * An OpenAI-compatible vision endpoint the gate serves itself, on loopback (settings+cloud+tested):
+ * CLOUD TAGGING's Test is answered without a byte leaving the machine. It answers every
+ * `/chat/completions` with the one word `ready`, and counts what it was asked.
+ */
+function localTagger() {
+  return new Promise((resolve, reject) => {
+    const stub = { asked: 0, url: "", close: () => {} };
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        if (req.method === "POST" && req.url.endsWith("/chat/completions")) {
+          stub.asked++;
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ id: "gate", object: "chat.completion", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "ready" } }] }));
+        } else {
+          res.writeHead(404);
+          res.end();
+        }
+      });
+    });
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      stub.url = `http://127.0.0.1:${server.address().port}`;
+      stub.close = () => new Promise((r) => server.close(() => r()));
+      resolve(stub);
+    });
+  });
 }
 
 // ---- why real data differs from the prototype's ----
@@ -258,6 +308,10 @@ const REAL_DATA = {
       },
     ]),
   ),
+  // AGENT REQUESTS (designs 2 §16): the request is a real agent's export_asset into the gate's own folder.
+  "settings+requests": {
+    "requests.row": { ignore: ["h"], why: "the waiting request is the export an agent asked for, and its label names where the files would go — a folder in the gate's temp directory — so it wraps to a second line where the prototype's \"Write 12 tags to 4 assets\" takes one" },
+  },
   // Pack stats (designs 2 §17): Forest Pack's folders, as the fixture lays them out.
   packstats: {
     packstats: { ignore: ["h", "y"], why: WHY.packTree },
@@ -666,7 +720,17 @@ export async function runApp({ ROOT, WEB }) {
     for (const t of (await api("GET", "/v1/taxonomies")).taxonomies) if (t.name.startsWith("Gate") || MAPPING_SAMPLE.libraries.includes(t.name)) await api("DELETE", `/v1/taxonomies/${t.id}`);
     // A source a check paused; Settings' confirm-before-Remove, which a check turns off and on.
     for (const s of (await api("GET", "/v1/sources")).sources) if (!s.watch_enabled) await api("PUT", `/v1/sources/${s.id}/watch`, { watch: true });
+    // An agent's request a state left waiting is denied; an export a state ran is undone (its files
+    // leave the gate's own folder) — a new profile has neither (settings+requests).
+    for (const job of (await api("GET", "/v1/jobs")).active) if (job.state === "awaiting_approval") await api("POST", `/v1/jobs/${job.job_id}/deny`, {});
+    for (const b of (await api("GET", "/v1/history/exports")).batches) await api("POST", "/v1/history/exports/undo", { batch_id: b.batch_id });
     const kept = await api("GET", "/v1/settings");
+    if (kept.api_tagging_enabled || kept.api_base_url || kept.api_key_configured) {
+      // CLOUD TAGGING, which settings+cloud+tested points at the gate's loopback stand-in, goes off again.
+      const { api_key_configured: _read, agent_bytes_released: _released, ...write } = kept;
+      await api("PUT", "/v1/settings", { ...write, api_tagging_enabled: false, api_base_url: "", api_model: null, clear_api_key: true });
+      Object.assign(kept, await api("GET", "/v1/settings"));
+    }
     if (!kept.confirm_before_trash || kept.mcp_http_enabled || kept.mcp_disabled_tools.length || !kept.mcp_bytes_enabled) {
       // Settings → MCP, which a state and a check switch on, goes off again: its child leaves;
       // every agent tool a check switched off is on again (ALLOWED ACTIONS' default); the byte
@@ -1041,6 +1105,81 @@ export async function runApp({ ROOT, WEB }) {
         await page.locator("[data-mcp-where]").getByRole("button", { name: "☁ Remote" }).click();
         await page.locator("[data-mcp-audio]:disabled").waitFor({ timeout: 4000 });
         await page.locator("[data-mcp-carried]").waitFor({ state: "detached", timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    // ---- Settings as built (designs 2 §16; plan 2026-11-25-v2-conform-6 §2): CLOUD TAGGING as a new
+    // profile has it, then switched on and Test answered by the gate's loopback stand-in; STORAGE's
+    // rows; an agent's request waiting, under an export it ran and the fixture's imports ----
+    {
+      state: "settings+cloud",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator(q("cloud.field")).scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "settings+cloud+tested",
+      reach: async () => {
+        const stub = await localTagger();
+        try {
+          const { api_key_configured: _read, agent_bytes_released: _released, ...write } = await api("GET", "/v1/settings");
+          await api("PUT", "/v1/settings", { ...write, api_tagging_enabled: true, api_base_url: `${stub.url}/v1`, api_model: "gate-vision", api_key: "gate-key" });
+          await goTo("Settings");
+          await page.locator(q("cloud.test")).click();
+          await page.locator('[data-tagger="ok"]').waitFor({ timeout: 8000 });
+          if (stub.asked !== 1) throw new Error(`the loopback endpoint was asked ${stub.asked} times, not once`);
+          await page.locator(`${q("cloud.switch")}[aria-checked="true"]`).waitFor({ timeout: 4000 });
+          await page.locator(q("cloud.answer")).scrollIntoViewIfNeeded();
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(300); // the switch's track eases to gold
+        } finally {
+          await stub.close();
+        }
+      },
+    },
+    {
+      state: "settings+storage",
+      reach: async () => {
+        await goTo("Settings");
+        await page.locator(q("storage.rows")).scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // As an agent asks: MODEL CONTEXT PROTOCOL on (a free loopback port), then export_asset twice
+      // into the gate's own folder — the first approved by the person (a run to list), the second
+      // left waiting (the request).
+      state: "settings+requests",
+      reach: async () => {
+        const port = await freePort();
+        const { api_key_configured: _read, agent_bytes_released: _released, ...write } = await api("GET", "/v1/settings");
+        await api("PUT", "/v1/settings", { ...write, mcp_http_enabled: true, mcp_http_port: port });
+        for (let i = 0; (await api("GET", "/v1/settings/mcp")).state !== "listening"; i++) {
+          if (i > 100) throw new Error("the MCP server never listened");
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        const { token } = await api("POST", "/v1/settings/mcp/token");
+        const endpoint = `http://127.0.0.1:${port}/mcp`;
+        const asset = (await api("GET", "/v1/library/assets?limit=1")).assets[0];
+        const dest = path.join(sandbox, "agent-exports");
+        const ask = async () => {
+          const r = await mcpTool(endpoint, token, "export_asset", { asset_ids: [asset.id], dest_path: dest });
+          const id = r.answer?.job_id;
+          if (r.status !== 200 || r.error || !id) throw new Error(`export_asset answered ${r.status}: ${JSON.stringify(r.answer)}`);
+          return id;
+        };
+        await api("POST", `/v1/jobs/${await ask()}/approve`, {});
+        for (let i = 0; (await api("GET", "/v1/history/exports")).batches.length === 0; i++) {
+          if (i > 100) throw new Error("the approved export never ran");
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        await ask();
+        await goTo("Settings");
+        await page.locator(q("requests.row")).waitFor({ timeout: 4000 });
+        await page.locator(q("runs.export")).waitFor({ timeout: 4000 });
+        await page.locator(q("runs")).scrollIntoViewIfNeeded();
         await page.mouse.move(0, 0);
       },
     },

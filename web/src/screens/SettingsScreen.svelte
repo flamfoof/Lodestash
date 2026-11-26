@@ -3,7 +3,7 @@
   import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
-  import { ago, endpointLocality, SIZE_DEFAULTS, vocabularyPolicy } from "../features/settings/settings";
+  import { ago, endpointLocality, SIZE_DEFAULTS, taggerAnswer, vocabularyPolicy } from "../features/settings/settings";
   import SizeTrack from "../features/settings/SizeTrack.svelte";
   import { focusGuard } from "../features/settings/focusGuard";
   import McpCard from "../features/settings/McpCard.svelte";
@@ -20,6 +20,11 @@
    * confirm before Remove, the first-run screen (bytes to agents are the MCP card's FILE BYTES TO
    * AGENTS since 2026-11-23); AGENT REQUESTS waiting for the
    * person; RECENT IMPORTS AND EXPORTS with their undo.
+   *
+   * The last four are drawn (designs 2 §16; contract states `settings+cloud`, `+cloud+tested`,
+   * `+storage`, `+requests`): every row a well in the *Auto-identify* row's shape, the cloud
+   * fields a 2 × 2 grid under caps labels, Save endpoint / Test as the line buttons with Test's
+   * answer beside them, Approve the green outline (an approval is not the screen's main action).
    *
    * It holds what is being typed and which question is open; every value is the engine's and every
    * change an intent. Removing models, reclaiming the workspace, undoing a run and regenerating the
@@ -309,39 +314,41 @@
           ondestinations={(list) => onsettings?.({ agent_destinations: list })}
         />
 
-        <SectionCard heading="CLOUD TAGGING" description="An OpenAI-compatible vision endpoint that tags what the local models cannot. Off unless you turn it on; each kind of content needs its own permission to leave this machine." data-settings="cloud">
+        <SectionCard heading="CLOUD TAGGING" description="An OpenAI-compatible vision endpoint that tags what the local models cannot. Off unless you turn it on; each kind of content needs its own permission to leave this machine." data-settings="cloud" data-anchor="cloud" headingAttrs={{ "data-anchor": "cloud.heading" }}>
           <div class="rows">
-            <SettingRow title="Cloud tagging" titleId="set-cloud" line="Identify may ask the endpoint below for tags.">
-              {#snippet control()}<Switch checked={settings.api_tagging_enabled ?? false} labelledby="set-cloud" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ api_tagging_enabled: on })} />{/snippet}
+            <SettingRow single title="Cloud tagging" titleId="set-cloud" line="Identify may ask the endpoint below for tags." attrs={{ row: "cloud.row", title: "cloud.row.title", line: "cloud.row.line" }}>
+              {#snippet control()}<Switch checked={settings.api_tagging_enabled ?? false} labelledby="set-cloud" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ api_tagging_enabled: on })} data-anchor="cloud.switch" />{/snippet}
             </SettingRow>
-            <SettingRow title="Allow image bytes to leave this machine" titleId="set-images" line="Images — and pictures rendered from models, materials and sprites — go to a remote endpoint only with this on. Audio never leaves. An endpoint on this machine needs no permission.">
+            <SettingRow single title="Allow image bytes to leave this machine" titleId="set-images" line="Images — and pictures rendered from models, materials and sprites — go to a remote endpoint only with this on. Audio never leaves. An endpoint on this machine needs no permission.">
               {#snippet control()}<Switch checked={settings.remote_image_bytes ?? false} labelledby="set-images" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ remote_image_bytes: on })} />{/snippet}
             </SettingRow>
-            {#if presets.length}
-              <div class="line" role="group" aria-label="Endpoint presets">
-                <Text variant="note">presets</Text>
-                {#each presets as preset (preset.label)}
-                  <Button size="sm" onclick={() => (endpoint = { ...endpoint, url: preset.base_url })} title={preset.model_hint}>{preset.label}{preset.free ? " · free" : ""}</Button>
-                {/each}
-              </div>
-            {/if}
-            <form class="grid" onsubmit={saveEndpoint}>
-              <Input label="Endpoint" size="dense" placeholder="https://… or http://localhost:…" bind:value={endpoint.url} />
-              <Input label="Model" size="dense" placeholder={presets.find((p) => p.base_url === endpoint.url)?.model_hint ?? "the vision model's id"} bind:value={endpoint.model} />
-              <Input label="API key" size="dense" type="password" autocomplete="off" placeholder={settings.api_key_configured ? "stored — type to replace" : "not set"} bind:value={endpoint.key} />
-              <Input label="Most assets per run (0: no cap)" size="dense" inputmode="numeric" bind:value={endpoint.cap} />
-              <div class="line">
-                <Button size="sm" type="submit" disabled={isBusy("settings")}>Save endpoint</Button>
-                {#if settings.api_key_configured}<Button size="sm" variant="quiet-danger" onclick={() => onsettings?.({ clear_api_key: true })}>Forget the key</Button>{/if}
-                <span class="grow"></span>
-                <Text variant="note" data-endpoint-where>{where ? (where.local ? `${where.host} — this machine: nothing leaves it` : `${where.host} — remote`) : "no endpoint"}</Text>
-                <Button size="sm" disabled={isBusy("test")} onclick={() => ontest?.()} title={where && !where.local ? `Sends one short text request to ${where.host}` : undefined}>Test{where && !where.local ? " (sends a request)" : ""}</Button>
-              </div>
-            </form>
-            {#if tagger}
-              <div data-tagger={tagger.ok ? "ok" : "error"}><Text variant={tagger.ok ? "label" : "warning"}>{tagger.ok ? `Answered${tagger.endpoint ? ` from ${tagger.endpoint}` : ""}: ${tagger.reply ?? ""}` : (tagger.error ?? "No answer")}</Text></div>
-            {/if}
           </div>
+          {#if presets.length}
+            <div class="line spaced" role="group" aria-label="Endpoint presets">
+              <Text variant="note">presets</Text>
+              {#each presets as preset (preset.label)}
+                <Button size="sm" onclick={() => (endpoint = { ...endpoint, url: preset.base_url })} title={preset.model_hint}>{preset.label}{preset.free ? " · free" : ""}</Button>
+              {/each}
+            </div>
+          {/if}
+          <form class="fields" onsubmit={saveEndpoint}>
+            <div class="grid">
+              <Input label="ENDPOINT" size="path" recessed mono fill placeholder="https://… or http://localhost:…" bind:value={endpoint.url} labelAttrs={{ "data-anchor": "cloud.label" }} data-anchor="cloud.field" />
+              <Input label="MODEL" size="path" recessed mono fill placeholder={presets.find((p) => p.base_url === endpoint.url)?.model_hint ?? "the vision model's id"} bind:value={endpoint.model} />
+              <Input label="API KEY" size="path" recessed mono fill type="password" autocomplete="off" placeholder={settings.api_key_configured ? "stored — type to replace" : "not set"} bind:value={endpoint.key} />
+              <Input label="MOST ASSETS PER RUN" note="· 0: no cap" size="path" recessed mono fill inputmode="numeric" bind:value={endpoint.cap} />
+            </div>
+            <div class="line spaced">
+              <Button size="line" type="submit" disabled={isBusy("settings")} data-anchor="cloud.save">Save endpoint</Button>
+              <Button size="line" disabled={isBusy("test")} onclick={() => ontest?.()} title={where && !where.local ? `Sends one short text request to ${where.host}` : undefined} data-anchor="cloud.test">Test{where && !where.local ? " (sends a request)" : ""}</Button>
+              {#if tagger}
+                <span data-tagger={tagger.ok ? "ok" : "error"}><Text variant={tagger.ok ? "explain" : "explain-warning"} data-anchor="cloud.answer">{taggerAnswer(tagger)}</Text></span>
+              {/if}
+              <span class="grow"></span>
+              {#if settings.api_key_configured}<Button size="line" variant="quiet-danger" onclick={() => onsettings?.({ clear_api_key: true })}>Forget the key</Button>{/if}
+              {#if !tagger}<Text variant="note" data-endpoint-where>{where ? (where.local ? `${where.host} — this machine: nothing leaves it` : `${where.host} — remote`) : "no endpoint"}</Text>{/if}
+            </div>
+          </form>
         </SectionCard>
       {/if}
 
@@ -351,23 +358,25 @@
         {:else if !storage}
           <Spinner label="Measuring storage" size="16" />
         {:else}
-          <div class="rows">
-            <SettingRow title="Preview cache" line="{formatBytes(storage.preview_cache_bytes)} in {plural(storage.preview_cache_files, 'file')} — thumbnails and viewer scratch">
-              {#snippet control()}<Button size="sm" disabled={isBusy("previews") || storage.preview_cache_files === 0} onclick={() => onclearpreviews?.()}>Clear preview cache</Button>{/snippet}
+          {#if settings}
+            <SettingRow single title="Auto-purge over cap" titleId="set-purge" line="Drop the oldest previews when the cache passes {settings.preview_cache_cap_gb} GB (checked at start-up).">
+              {#snippet control()}<Switch checked={settings.auto_purge_preview_cache} labelledby="set-purge" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ auto_purge_preview_cache: on })} />{/snippet}
+            </SettingRow>
+          {/if}
+          <div class="rows" class:top={!!settings} data-anchor="storage.rows">
+            <SettingRow single title="Preview cache" line="{formatBytes(storage.preview_cache_bytes)} in {plural(storage.preview_cache_files, 'file')} — thumbnails and viewer scratch" attrs={{ row: "storage.row", title: "storage.row.title", line: "storage.row.line" }}>
+              {#snippet control()}<Button size="line" disabled={isBusy("previews") || storage.preview_cache_files === 0} onclick={() => onclearpreviews?.()} data-anchor="storage.clear">Clear preview cache</Button>{/snippet}
             </SettingRow>
             {#if settings}
-              <SettingRow title="Auto-purge over cap" titleId="set-purge" line="Drop the oldest previews when the cache passes {settings.preview_cache_cap_gb} GB (checked at start-up).">
-                {#snippet control()}<Switch checked={settings.auto_purge_preview_cache} labelledby="set-purge" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ auto_purge_preview_cache: on })} />{/snippet}
-              </SettingRow>
-              <SettingRow title="Keep every extracted pack cached" titleId="set-keep" line="Otherwise a pack's extracted files are reclaimed once nothing uses them; each pack also has its own mark (Packages ◉ Stats).">
+              <SettingRow single title="Keep every extracted pack cached" titleId="set-keep" line="Otherwise a pack's extracted files are reclaimed once nothing uses them; each pack also has its own mark (Packages ◉ Stats).">
                 {#snippet control()}<Switch checked={settings.cache_extracted} labelledby="set-keep" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ cache_extracted: on })} />{/snippet}
               </SettingRow>
             {/if}
-            <SettingRow title="Workspace" line={storage.reclaimable_bytes > 0 ? `${formatBytes(storage.reclaimable_bytes)} is not referenced by the catalog · ${plural(storage.reclaimable_folders, "folder")} left behind` : `nothing to reclaim · ${plural(storage.kept_folders, "folder")} in use`}>
-              {#snippet control()}<Button size="sm" disabled={isBusy("reclaim") || storage.reclaimable_bytes === 0} onclick={() => (asking = { kind: "reclaim" })}>Reclaim…</Button>{/snippet}
+            <SettingRow single title="Workspace" line={storage.reclaimable_bytes > 0 ? `${formatBytes(storage.reclaimable_bytes)} is not referenced by the catalog · ${plural(storage.reclaimable_folders, "folder")} left behind` : `nothing to reclaim · ${plural(storage.kept_folders, "folder")} in use`} attrs={{ line: "storage.workspace.line" }}>
+              {#snippet control()}<Button size="line" disabled={isBusy("reclaim") || storage.reclaimable_bytes === 0} onclick={() => (asking = { kind: "reclaim" })} data-anchor="storage.reclaim">Reclaim…</Button>{/snippet}
             </SettingRow>
-            {#each storage.packs as pack (pack.id)}
-              <SettingRow title={pack.name} line="{plural(pack.files, 'file')} extracted · {pack.keep_cached ? 'kept' : 'evictable'}{pack.archive_present ? '' : ' · archive missing — never reclaimed (Retarget… in Packages)'}" />
+            {#each storage.packs as pack, i (pack.id)}
+              <SettingRow single title={pack.name} line="{plural(pack.files, 'file')} extracted · {pack.keep_cached ? 'kept' : 'evictable'}{pack.archive_present ? '' : ' · archive missing — never reclaimed (Retarget… in Packages)'}" attrs={i === 0 ? { row: "storage.pack" } : {}} />
             {/each}
           </div>
         {/if}
@@ -387,36 +396,35 @@
         </SectionCard>
       {/if}
 
-      <SectionCard heading="AGENT REQUESTS" description="An agent asking to write files or tags waits here for your yes. Approving never confirms an asset." data-settings="requests">
+      <SectionCard heading="AGENT REQUESTS" description="An agent asking to write files or tags waits here for your yes. Approving never confirms an asset." data-settings="requests" data-anchor="requests" headingAttrs={{ "data-anchor": "requests.heading" }}>
         <div class="rows">
-          {#each requests as job (job.job_id)}
-            <SettingRow title={job.label} line="asked by {job.origin}">
+          {#each requests as job, i (job.job_id)}
+            {@const first = i === 0}
+            <SettingRow single title={job.label} line="asked by {job.origin}" attrs={first ? { row: "requests.row", line: "requests.row.line" } : {}}>
               {#snippet control()}
-                <span class="line">
-                  <Button size="sm" disabled={isBusy(`job:${job.job_id}`)} onclick={() => ondeny?.(job)}>Deny</Button>
-                  <Button size="sm" variant="outline-success" disabled={isBusy(`job:${job.job_id}`)} onclick={() => approve(job)}>Approve</Button>
-                </span>
+                <Button size="line" disabled={isBusy(`job:${job.job_id}`)} onclick={() => ondeny?.(job)} data-anchor={first ? "requests.deny" : undefined}>Deny</Button>
+                <Button size="row" variant="outline-success" disabled={isBusy(`job:${job.job_id}`)} onclick={() => approve(job)} data-anchor={first ? "requests.approve" : undefined}>Approve</Button>
               {/snippet}
             </SettingRow>
           {:else}
-            <Text variant="note">No request is waiting.</Text>
+            <Text variant="explain">No request is waiting.</Text>
           {/each}
         </div>
       </SectionCard>
 
-      <SectionCard heading="RECENT IMPORTS AND EXPORTS" description="What was copied out of the library lately. Undo removes the files a run copied; the library is untouched." data-settings="history">
+      <SectionCard heading="RECENT IMPORTS AND EXPORTS" description="What was copied out of the library lately. Undo removes the files a run copied; the library is untouched." data-settings="history" data-anchor="runs" headingAttrs={{ "data-anchor": "runs.heading" }}>
         <div class="rows">
-          {#each imports as batch (batch.batch_id)}
-            <SettingRow title="✓ {plural(batch.file_count, 'file')} → {batch.project_name}{batch.dest ? ` / ${batch.dest}` : ''}" line="imported {ago(batch.imported_at)}">
-              {#snippet control()}<Button size="sm" disabled={isBusy(`undo:${batch.batch_id}`)} aria-label="Undo the import of {batch.file_count} files into {batch.project_name}" onclick={() => (asking = { kind: "import", batch })}>↩ Undo</Button>{/snippet}
+          {#each imports as batch, i (batch.batch_id)}
+            <SettingRow single title="✓ {plural(batch.file_count, 'file')} → {batch.project_name}{batch.dest ? ` / ${batch.dest}` : ''}" line="imported {ago(batch.imported_at)}" attrs={i === 0 ? { title: "runs.import" } : {}}>
+              {#snippet control()}<Button size="line" disabled={isBusy(`undo:${batch.batch_id}`)} aria-label="Undo the import of {batch.file_count} files into {batch.project_name}" onclick={() => (asking = { kind: "import", batch })} data-anchor={i === 0 ? "runs.undo" : undefined}>↩ Undo</Button>{/snippet}
             </SettingRow>
           {/each}
-          {#each exports as batch (batch.batch_id)}
-            <SettingRow title="⤓ {plural(batch.files, 'file')} → {batch.dest_path}" line="exported {ago(batch.exported_at)}" mono>
-              {#snippet control()}<Button size="sm" disabled={isBusy(`undo:${batch.batch_id}`)} aria-label="Undo the export of {batch.files} files to {batch.dest_path}" onclick={() => (asking = { kind: "export", batch })}>↩ Undo</Button>{/snippet}
+          {#each exports as batch, i (batch.batch_id)}
+            <SettingRow single path title="⤓ {plural(batch.files, 'file')} → {batch.dest_path}" line="exported {ago(batch.exported_at)}" attrs={i === 0 ? { title: "runs.export" } : {}}>
+              {#snippet control()}<Button size="line" disabled={isBusy(`undo:${batch.batch_id}`)} aria-label="Undo the export of {batch.files} files to {batch.dest_path}" onclick={() => (asking = { kind: "export", batch })} data-anchor={i === 0 && imports.length === 0 ? "runs.undo" : undefined}>↩ Undo</Button>{/snippet}
             </SettingRow>
           {/each}
-          {#if imports.length === 0 && exports.length === 0}<Text variant="note">Nothing has been imported or exported yet.</Text>{/if}
+          {#if imports.length === 0 && exports.length === 0}<Text variant="explain">Nothing has been imported or exported yet.</Text>{/if}
         </div>
       </SectionCard>
     </div>
@@ -481,14 +489,20 @@
     gap: var(--space-8);
   }
 
+  /* CLOUD TAGGING's fields: two columns, 10 px apart; the parts 11 px under what is above them. */
+  .fields {
+    display: contents;
+  }
+
   .grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: var(--space-8);
+    gap: var(--space-10);
+    margin-top: var(--space-11);
   }
 
-  .grid .line {
-    grid-column: 1 / -1;
+  .spaced {
+    margin-top: var(--space-11);
   }
 
   .end {
