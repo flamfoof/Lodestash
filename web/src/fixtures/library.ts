@@ -389,8 +389,9 @@ export const PACKAGE_ROWS: PackageRow[] = Object.values(PACKS).map((p) => {
     pinned: false,
     keep_cached: false,
     package_path: `C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/${p.name}.unitypackage`,
-    archive_present: true,
-    extracted: true,
+    // The prototype's cache (designs 3 §4): Nature Textures' .unitypackage is gone; RPG SFX is indexed in place, never unpacked.
+    archive_present: p.name !== "Nature Textures",
+    extracted: p.name !== "RPG SFX",
   };
 });
 /**

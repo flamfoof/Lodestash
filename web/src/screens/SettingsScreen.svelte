@@ -3,12 +3,12 @@
   import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
-  import { ago, endpointLocality, SIZE_DEFAULTS, taggerAnswer, vocabularyPolicy } from "../features/settings/settings";
+  import { ago, endpointLocality, previewCap, SIZE_DEFAULTS, taggerAnswer, vocabularyPolicy } from "../features/settings/settings";
   import SizeTrack from "../features/settings/SizeTrack.svelte";
   import { focusGuard } from "../features/settings/focusGuard";
   import McpCard from "../features/settings/McpCard.svelte";
   import SourcesCard from "../features/settings/SourcesCard.svelte";
-  import { Button, ConfirmDialog, Input, ScreenHead, SectionCard, OptionTiles, SectionHeading, SettingRow, Spinner, Switch, Text } from "../ui";
+  import { Button, CapMeter, ConfirmDialog, Input, ScreenHead, SectionCard, OptionTiles, SectionHeading, SettingRow, Spinner, Switch, Text } from "../ui";
 
   /**
    * Settings (UI-SPEC §11): one column of cards. WATCHED SOURCES (`SourcesCard`); IDENTIFY — the
@@ -359,6 +359,23 @@
           <Spinner label="Measuring storage" size="16" />
         {:else}
           {#if settings}
+            {@const cap = previewCap(settings.preview_cache_cap_gb, storage.preview_cache_bytes)}
+            <div class="cap">
+              <CapMeter
+                label="Preview cache limit"
+                value={settings.preview_cache_cap_gb}
+                min={1}
+                max={16}
+                unit="GB"
+                used="{formatBytes(storage.preview_cache_bytes)} used"
+                free={cap.free}
+                share={cap.share}
+                tone={cap.tone}
+                disabled={isBusy("settings")}
+                oncommit={(gb) => gb !== settings?.preview_cache_cap_gb && onsettings?.({ preview_cache_cap_gb: gb })}
+                attrs={{ label: "storage.cap.label", value: "storage.cap.value", slider: "storage.cap.slider", bar: "storage.cap.bar", used: "storage.cap.used", free: "storage.cap.free" }}
+              />
+            </div>
             <SettingRow single title="Auto-purge over cap" titleId="set-purge" line="Drop the oldest previews when the cache passes {settings.preview_cache_cap_gb} GB (checked at start-up).">
               {#snippet control()}<Switch checked={settings.auto_purge_preview_cache} labelledby="set-purge" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ auto_purge_preview_cache: on })} />{/snippet}
             </SettingRow>
@@ -480,6 +497,11 @@
 
   .top {
     margin-top: var(--space-8);
+  }
+
+  /* STORAGE's cap, 11 px over Auto-purge's well (the drawn STORAGE CAPS). */
+  .cap {
+    margin-bottom: var(--space-11);
   }
 
   .line {

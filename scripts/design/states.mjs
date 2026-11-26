@@ -83,6 +83,16 @@ export const STATES = {
       await clickText(page, "☰");
     },
   },
+  // The ☰ stop with the first row picked by its box (drawn 2026-11-26, plan designs 3 §1): the bulk
+  // bar over the list, and the pick box on every row while anything is picked — on, and off.
+  "library+list+picks": {
+    screen: "Library",
+    steps: async (page) => {
+      await openLibrary(page);
+      await clickText(page, "☰");
+      await clickCss(page, `${LIBRARY} [title="Select for bulk actions"]`, 0);
+    },
+  },
   // Quick Look per media type: a model (Beaver_LowPoly), a sound (rock_pickup_01), an image
   // (bark_oak_albedo). The ⤢ also selects the asset, so the inspector is open behind the scrim.
   quicklook: { screen: "Quick Look", steps: quickLook(0) },

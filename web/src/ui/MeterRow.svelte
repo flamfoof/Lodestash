@@ -14,6 +14,9 @@
     figure,
     tone = "slate",
     action,
+    labelAttrs = {},
+    trackAttrs = {},
+    figureAttrs = {},
     ...rest
   }: HTMLAttributes<HTMLLIElement> & {
     label: string;
@@ -22,15 +25,19 @@
     figure: string;
     tone?: "slate" | "gold";
     action?: Snippet;
+    /** Reach the name, the bar's track and the figure (the contract gate marks them). */
+    labelAttrs?: Record<string, string | undefined>;
+    trackAttrs?: Record<string, string | undefined>;
+    figureAttrs?: Record<string, string | undefined>;
   } = $props();
 
   const pct = $derived(Math.round(Math.max(0, Math.min(1, share)) * 100));
 </script>
 
 <li class="line" {...rest}>
-  <span class="label" title={label}>{label}</span>
-  <span class="track" aria-hidden="true"><span class="fill {tone}" style:width="{pct}%"></span></span>
-  <span class="figure">{figure}</span>
+  <span class="label" title={label} {...labelAttrs}>{label}</span>
+  <span class="track" aria-hidden="true" {...trackAttrs}><span class="fill {tone}" style:width="{pct}%"></span></span>
+  <span class="figure" {...figureAttrs}>{figure}</span>
   {#if action}<span class="action">{@render action()}</span>{/if}
 </li>
 

@@ -133,13 +133,23 @@
     {/snippet}
   </ScreenHead>
   {#if lines.length > 0}
-    <section class="where" aria-label="Where the backlog is" data-identify-where>
-      <SectionHeading text="WHERE THE BACKLOG IS" />
+    <section class="where" aria-label="Where the backlog is" data-identify-where data-anchor="identify.where">
+      <SectionHeading text="WHERE THE BACKLOG IS" textAttrs={{ "data-anchor": "identify.where.heading" }} />
       <ul class="lines">
-        {#each lines as line (line.id)}
-          <MeterRow label={line.name} share={line.share} figure={String(line.remaining)} data-library={line.id}>
+        {#each lines as line, i (line.id)}
+          {@const first = (name: string) => (i === 0 ? name : undefined)}
+          <MeterRow
+            label={line.name}
+            share={line.share}
+            figure={String(line.remaining)}
+            data-library={line.id}
+            data-anchor={first("identify.where.line")}
+            labelAttrs={{ "data-anchor": first("identify.where.name") }}
+            trackAttrs={{ "data-anchor": first("identify.where.bar") }}
+            figureAttrs={{ "data-anchor": first("identify.where.count") }}
+          >
             {#snippet action()}
-              <Button size="xs" variant="outline-arcane" disabled={active || starting} aria-label="Appraise {line.name}" onclick={() => onappraise?.(line)}>✦ Appraise</Button>
+              <Button size="xs" variant="outline-arcane" disabled={active || starting} aria-label="Appraise {line.name}" onclick={() => onappraise?.(line)} data-anchor={first("identify.where.appraise")}>✦ Appraise</Button>
             {/snippet}
           </MeterRow>
         {/each}

@@ -304,6 +304,7 @@
   --dur-600: 600ms;
 
   /* ---- opacity ---- */
+  --op-0: 0; /* a control shown on hover only (a list row's pick box, designs 3 §1) */
   --op-30: 0.3;
   --op-35: 0.35;
   --op-60: 0.6;

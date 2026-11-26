@@ -71,6 +71,9 @@
   const groups = $derived(byPublisher(packages));
   /** The first pack drawn with an `N unid`, for the contract's pill. */
   const firstUnid = $derived(packages.find((p) => p.unidentified > 0)?.id ?? null);
+  /** The first line offering Retarget… and the first offering Extract, as drawn: the contract gate marks them. */
+  const firstRetarget = $derived(groups.flatMap((g) => g.packs).find((p) => packOffers(p).retarget)?.id ?? null);
+  const firstExtract = $derived(groups.flatMap((g) => g.packs).find((p) => packOffers(p).extract)?.id ?? null);
 </script>
 
 <section class="screen" data-screen="packages" aria-label="Packages" aria-busy={loading}>
@@ -112,16 +115,16 @@
             {@const first = g === 0 && i === 0}
             {@const offers = packOffers(pack)}
             {@const waiting = busy.includes(pack.id)}
-            <GroupLine name={pack.name} count={String(pack.count)} size={formatBytes(pack.bytes)} attrs={first ? { line: "packages.pack", name: "packages.pack.name", count: "packages.pack.count" } : {}} data-pack={pack.id}>
+            <GroupLine name={pack.name} count={String(pack.count)} size={formatBytes(pack.bytes)} attrs={first ? { line: "packages.pack", name: "packages.pack.name", count: "packages.pack.count", size: "packages.pack.size" } : {}} data-pack={pack.id}>
               {#snippet extra()}
                 {#if pack.unidentified > 0}
                   <Badge tone="warning-line" label="{pack.unidentified} unidentified" data-anchor={pack.id === firstUnid ? "packages.unid" : undefined}>{pack.unidentified} unid</Badge>
                 {/if}
                 {#if offers.retarget}
-                  <span title="Its .unitypackage is not at {pack.package_path}"><Text variant="warning">archive missing</Text></span>
-                  <Button size="line" disabled={waiting} aria-label="Retarget {pack.name}" onclick={() => onretarget?.(pack)}>Retarget…</Button>
+                  <span title="Its .unitypackage is not at {pack.package_path}"><Text variant="warning" data-anchor={pack.id === firstRetarget ? "packages.pack.missing" : undefined}>archive missing</Text></span>
+                  <Button size="line" disabled={waiting} aria-label="Retarget {pack.name}" onclick={() => onretarget?.(pack)} data-anchor={pack.id === firstRetarget ? "packages.pack.retarget" : undefined}>Retarget…</Button>
                 {:else if offers.extract}
-                  <Button size="line" disabled={waiting} aria-label="Extract {pack.name}" onclick={() => onextract?.(pack)}>Extract</Button>
+                  <Button size="line" disabled={waiting} aria-label="Extract {pack.name}" onclick={() => onextract?.(pack)} data-anchor={pack.id === firstExtract ? "packages.pack.extract" : undefined}>Extract</Button>
                 {/if}
               {/snippet}
               <Button size="line" aria-label="Stats of {pack.name}" onclick={() => onstats?.(pack)} data-anchor={first ? "packages.pack.stats" : undefined}>◉ Stats</Button>

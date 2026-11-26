@@ -7,7 +7,7 @@
    * figures in mono — `count` in a short column and `size` in a fixed one, right-aligned so they
    * read straight down the card — and last the line's own buttons (`children`), each a tab stop
    * in reading order. A list item, not a control. Lines sit edge to edge on a faint rule.
-   * `attrs` reaches the line, its name and its count (the contract gate marks them).
+   * `attrs` reaches the line, its name, its count and its size (the contract gate marks them).
    */
   let {
     name,
@@ -21,7 +21,7 @@
     name: string;
     count?: string;
     size?: string;
-    attrs?: Partial<Record<"line" | "name" | "count", string | undefined>>;
+    attrs?: Partial<Record<"line" | "name" | "count" | "size", string | undefined>>;
     extra?: Snippet;
     /** The line's buttons, at its end. */
     children?: Snippet;
@@ -32,7 +32,7 @@
   <span class="name" data-anchor={attrs.name}>{name}</span>
   {@render extra?.()}
   {#if count !== undefined}<span class="figure count" data-anchor={attrs.count}>{count}</span>{/if}
-  {#if size !== undefined}<span class="figure size">{size}</span>{/if}
+  {#if size !== undefined}<span class="figure size" data-anchor={attrs.size}>{size}</span>{/if}
   {@render children?.()}
 </li>
 

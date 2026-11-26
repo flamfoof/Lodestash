@@ -186,6 +186,16 @@ const list = {
   "row.stage": { proto: inLibrary("+ stage", 1), compare: ["pos", ...control] },
 };
 
+// The ☰ stop with the first row picked by its box (designs 3 §1): the bulk bar pushes the list
+// down; every row's pick box shows, centred over its thumb — the first on, the second off.
+const ROW_PICK = `${LIBRARY} [title="Select for bulk actions"]`;
+const listPicks = {
+  "bulk": { proto: inLibrary("1 selected", 2), compare: ["box", "pos", "fill", "space"] },
+  "list": { proto: inLibrary("Beaver_LowPoly", 3), compare: ["box", "pos", "edge"] },
+  "row.pick.on": { proto: { css: ROW_PICK }, compare: ["box", "pos", "fill", "edge"] },
+  "row.pick": { proto: { css: ROW_PICK, nth: 1 }, compare: ["box", "pos", "fill", "edge"] },
+};
+
 // Quick Look. The panel is centred in the window whatever is behind it, so every position here is
 // the dialog's own layout. `peek` is what all three states share; each adds what its media type draws.
 const peek = (name, typeLabel, lead) => ({
@@ -354,6 +364,7 @@ const collections = {
 // action, then the backlog's cards (the first is SM_Asset_0117). The head is a block around its
 // row, so the title is three hops from it.
 const IDENTIFY = '[data-screen-label="Identify mode"]';
+const WHERE = '[data-screen-label="Backlog by library"]';
 const IDENTIFY_LINE = "Fresh loot is Unidentified — no tags, no embeddings, invisible to AI search. Appraisal runs once per asset, locally.";
 const inIdentify = (text, up = 0) => ({ text, within: IDENTIFY, ...(up ? { up } : {}) });
 const identify = {
@@ -367,6 +378,16 @@ const identify = {
   "card": { proto: inIdentify("SM_Asset_0117", 4), compare: ["box", "pos", "fill", "edge"] },
   "inspector.tab": library["inspector.tab"],
   "staging.tab": library["staging.tab"],
+  // WHERE THE BACKLOG IS (drawn 2026-11-26, designs 3 §2), between the head and the cards: a line
+  // per library holding backlog — Humble 3, Asset Store 2 — its name, slate bar, count, ✦ Appraise.
+  // The hairline is the section's bottom edge, which the ruler does not read: its height carries it.
+  "identify.where": { proto: { css: WHERE }, compare: ["box", "pos", "space"] },
+  "identify.where.heading": { proto: { text: "WHERE THE BACKLOG IS", within: WHERE }, compare: ["pos", "type", "color"] },
+  "identify.where.line": { proto: { text: "Humble", within: WHERE, up: 2 }, compare: ["box", "pos", "space"] },
+  "identify.where.name": { proto: { text: "Humble", within: WHERE, up: 1 }, compare: ["box", "type", "color"] },
+  "identify.where.bar": { proto: { text: "Humble", within: WHERE, up: 2, child: 1 }, compare: ["box", "pos", "fill", "edge"] },
+  "identify.where.count": { proto: { text: "3", within: WHERE, up: 1 }, compare: ["type", "color"] },
+  "identify.where.appraise": { proto: { text: "✦ Appraise", within: WHERE }, compare: ["pos", ...control] },
 };
 
 // Duplicates, the review queue (UI-SPEC §5, drawn 2026-11-23), as the prototype opens it: four
@@ -531,6 +552,12 @@ const packages = {
   "packages.pack.stats": { proto: inPackages("◉ Stats"), compare: ["pos", ...control] },
   "packages.pack.browse": { proto: inPackages("Browse →"), compare: ["pos", ...control] },
   "packages.unid": { proto: inPackages("unid"), compare: ["box", "type", "color", "edge", "space"] },
+  // Drawn 2026-11-26 (designs 3 §4): the pack's size in a fixed column after its count; in the
+  // third card, a cache pack never unpacked (Extract) and one whose archive is gone (Retarget…).
+  "packages.pack.size": { proto: { ...inPackages("Forest Pack", 2), child: 2 }, compare: ["box", "type", "color"] },
+  "packages.pack.extract": { proto: inPackages("Extract"), compare: control },
+  "packages.pack.missing": { proto: inPackages("archive missing"), compare: ["type", "color"] },
+  "packages.pack.retarget": { proto: inPackages("Retarget…"), compare: control },
 };
 
 // Unity Assets, as the prototype opens it: the head with its one call to action, then a card per
@@ -1345,6 +1372,8 @@ const REQUESTS = '[data-screen-label="Agent requests"]';
 const RUNS = '[data-screen-label="Recent runs"]';
 const within = (scope) => (text, up = 0) => ({ text, within: scope, ...(up ? { up } : {}) });
 const inCloud = within(CLOUD), inStorage = within(STORAGE), inRequests = within(REQUESTS), inRuns = within(RUNS);
+const CAP = '[data-screen-label="Preview cache cap"]';
+const inCap = within(CAP);
 const settingsCloud = {
   "cloud": { proto: { css: CLOUD }, compare: ["fill", "edge", "space"] },
   "cloud.heading": { proto: inCloud("CLOUD TAGGING"), compare: ["type", "color"] },
@@ -1370,6 +1399,14 @@ const settingsStorage = {
   "storage.reclaim": { proto: inStorage("Reclaim…"), compare: control },
   "storage.workspace.line": { proto: inStorage("212 MB is not referenced by the catalog · 3 folders left behind", 1), compare: ["type", "color"] },
   "storage.pack": { proto: inStorage("POLYGON - City Pack", 3), compare: ["box", "fill", "edge", "space"] },
+  // The preview cache's cap (drawn 2026-11-26, designs 3 §3): the limit and its figure, the slider,
+  // the usage bar against the cap, what is used and what is free.
+  "storage.cap.label": { proto: inCap("Preview cache limit"), compare: ["type", "color"] },
+  "storage.cap.value": { proto: inCap("8 GB", 1), compare: ["type", "color"] },
+  "storage.cap.slider": { proto: { css: `${CAP} input` }, compare: ["box"] },
+  "storage.cap.bar": { proto: { css: CAP, child: 2 }, compare: ["box", "fill", "edge"] },
+  "storage.cap.used": { proto: inCap("3.0 MB used", 1), compare: ["type", "color"] },
+  "storage.cap.free": { proto: inCap("8.0 GB free", 1), compare: ["type", "color"] },
 };
 const settingsRequests = {
   "requests": { proto: { css: REQUESTS }, compare: ["fill", "edge", "space"] },
@@ -1551,4 +1588,5 @@ export const ANCHORS = {
   "library+paged": libraryPaged,
   "library+paged+exact": libraryPagedExact,
   "library+paged+last": libraryPagedLast,
+  "library+list+picks": listPicks,
 };

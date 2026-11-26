@@ -463,12 +463,14 @@ input[type=range]{accent-color:#49C9E0}
               <sc-if value="{{ viewList }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;flex-direction:column;border:1px solid #2C3547;border-radius:8px;overflow:hidden">
                   <sc-for list="{{ cards }}" as="a" hint-placeholder-count="0">
-                    <div onClick="{{ a.onClick }}" style="display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;background:{{ a.rowBg }};border-left:3px solid {{ a.statusColor }};cursor:pointer;box-shadow:{{ a.ring }}" style-hover="background:#232C3D">
+                    <div onClick="{{ a.onClick }}" style="display:flex;align-items:center;gap:10px;height:38px;padding:0 12px;background:{{ a.rowBg }};border-left:3px solid {{ a.statusColor }};cursor:pointer;box-shadow:{{ a.rowRing }}" style-hover="background:#232C3D">
                       <div style="width:26px;height:26px;border-radius:4px;overflow:hidden;background:#20293A;flex-shrink:0;position:relative">
                         <sc-if value="{{ a.hasThumb }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-image:{{ a.thumbCss }};background-size:cover;background-position:center;image-rendering:pixelated;opacity:{{ a.thumbOpacity }}"></div></sc-if>
                         <sc-if value="{{ a.isSound }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#49C9E0;font-size:12px">♪</div></sc-if>
                         <sc-if value="{{ a.isUnid }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8A93A6;font-size:12px;background:rgba(14,17,23,.5)">?</div></sc-if>
                         <sc-if value="{{ a.missing }}" hint-placeholder-val="{{ false }}"><div title="{{ a.missingTip }}" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#F2666E;font-size:12px;background:#0E1117">✕</div></sc-if>
+                        <!-- The card's pick box, centred over the thumb: on hover, and on every row while anything is picked (UI-SPEC §2 item 5) -->
+                        <div onClick="{{ a.onPick }}" title="Select for bulk actions" style="position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:4px;background:rgba(14,17,23,.8);border:1px solid {{ a.pickBd }};color:{{ a.pickFg }};display:flex;align-items:center;justify-content:center;font-size:11px;z-index:2;cursor:pointer;opacity:{{ a.rowPickOp }}" style-hover="opacity:1;border-color:#E7B765">{{ a.rowPickGlyph }}</div>
                       </div>
                       <span style="width:8px;height:8px;transform:rotate(45deg);border-radius:2px;background:{{ a.typeColor }};flex-shrink:0"></span>
                       <span style="width:170px;flex-shrink:0;font-weight:600;font-size:12px;color:{{ a.nameColor }};font-style:{{ a.nameStyle }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ a.name }}</span>
@@ -606,6 +608,22 @@ input[type=range]{accent-color:#49C9E0}
                 </div>
               </sc-if>
             </div>
+            <!-- Where the backlog is (UI-SPEC §3): a line per library that still holds some, each with its own ✦ Appraise — a library is the unit people think in -->
+            <sc-if value="{{ idWhereShown }}" hint-placeholder-val="{{ false }}">
+              <div data-screen-label="Backlog by library" style="flex-shrink:0;padding:12px 20px;border-bottom:1px solid #2C3547">
+                <div style="font-size:10px;font-weight:600;letter-spacing:1.2px;color:#6E7689;margin-bottom:6px">WHERE THE BACKLOG IS</div>
+                <div style="display:flex;flex-direction:column;gap:6px">
+                  <sc-for list="{{ idWhere }}" as="w" hint-placeholder-count="2">
+                    <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:#E6E9F0">
+                      <span style="width:180px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ w.name }}</span>
+                      <span style="flex:1;min-width:42px;height:6px;overflow:hidden;background:#232C3D;border-radius:999px"><span style="display:block;height:100%;width:{{ w.shareW }};background:#8A93A6;border-radius:999px"></span></span>
+                      <span style="flex-shrink:0;min-width:32px;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0;text-align:right">{{ w.count }}</span>
+                      <div onClick="{{ w.onAppraise }}" style="cursor:pointer;flex-shrink:0;color:#49D6C9;border:1px solid rgba(73,214,201,.35);border-radius:4px;padding:2px 8px;font-size:11px;white-space:nowrap;opacity:{{ w.op }}" style-hover="border-color:#49D6C9">✦ Appraise</div>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-if>
             <div style="flex:1;overflow-y:auto;padding:16px">
               <sc-if value="{{ identifyEmpty }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:90px 20px">
@@ -677,7 +695,16 @@ input[type=range]{accent-color:#49C9E0}
                       <sc-if value="{{ k.hasUnid }}" hint-placeholder-val="{{ false }}">
                         <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#F2B84B;border:1px solid rgba(242,184,75,.4);border-radius:999px;padding:0 7px">{{ k.unid }} unid</span>
                       </sc-if>
-                      <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689">{{ k.count }}</span>
+                      <!-- A pack's archive gone: said, and Retarget…; one never unpacked whose archive is there: Extract (UI-SPEC §4, §15) -->
+                      <sc-if value="{{ k.missing }}" hint-placeholder-val="{{ false }}">
+                        <span title="Its .unitypackage is not where the cache had it" style="font-size:10px;color:#F2B84B">archive missing</span>
+                        <div onClick="{{ k.onRetarget }}" style="cursor:pointer;color:#A7B0C0;font-size:11px;border:1px solid #3A465C;border-radius:4px;padding:2px 10px" style-hover="color:#E6E9F0;border-color:#6E7689">Retarget…</div>
+                      </sc-if>
+                      <sc-if value="{{ k.sealed }}" hint-placeholder-val="{{ false }}">
+                        <div onClick="{{ k.onExtract }}" style="cursor:pointer;color:#A7B0C0;font-size:11px;border:1px solid #3A465C;border-radius:4px;padding:2px 10px" style-hover="color:#E6E9F0;border-color:#6E7689">Extract</div>
+                      </sc-if>
+                      <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;min-width:24px;text-align:right">{{ k.count }}</span>
+                      <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;width:62px;text-align:right;white-space:nowrap">{{ k.size }}</span>
                       <div onClick="{{ k.onStats }}" style="cursor:pointer;color:#A7B0C0;font-size:11px;border:1px solid #3A465C;border-radius:4px;padding:2px 10px" style-hover="color:#E7B765;border-color:rgba(231,183,101,.5)">◉ Stats</div>
                       <div onClick="{{ k.onBrowse }}" style="cursor:pointer;color:#E7B765;font-size:11px;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px" style-hover="border-color:#E7B765">Browse →</div>
                     </div>
@@ -1654,22 +1681,25 @@ input[type=range]{accent-color:#49C9E0}
               <!-- Storage caps -->
               <div style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
                 <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:11px">STORAGE CAPS</div>
-                <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px">
-                  <span style="font-size:12px;color:#E6E9F0;font-weight:600">Preview cache limit</span>
-                  <span style="margin-left:auto;font-family:JetBrains Mono,ui-monospace,monospace;font-size:12px;color:#FFD98A">{{ cacheCapLabel }}</span>
-                </div>
-                <input type="range" min="1" max="16" step="1" value="{{ cacheCapGB }}" onChange="{{ onCacheCap }}" style="width:100%;height:4px;cursor:pointer;accent-color:#E7B765">
-                <div style="height:6px;border-radius:99px;background:#0E1117;border:1px solid #2C3547;overflow:hidden;margin-top:10px">
-                  <div style="height:100%;width:{{ cacheUsedPct }};background:{{ cacheBarColor }};transition:width .2s ease"></div>
-                </div>
-                <div style="display:flex;justify-content:space-between;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;margin-top:5px">
-                  <span>{{ cacheUsedLabel }} used by {{ cacheCount }} thumbnails</span>
-                  <span style="color:{{ cacheBarColor }}">{{ cacheHeadroom }}</span>
+                <!-- The preview cache's cap (UI-SPEC §11.6: 1–16 GB) over what the cache holds now — the same measure as the Preview cache row -->
+                <div data-screen-label="Preview cache cap">
+                  <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px">
+                    <span style="font-size:12px;color:#E6E9F0;font-weight:600">Preview cache limit</span>
+                    <span style="margin-left:auto;font-family:JetBrains Mono,ui-monospace,monospace;font-size:12px;color:#FFD98A">{{ cacheCapLabel }}</span>
+                  </div>
+                  <input type="range" min="1" max="16" step="1" value="{{ cacheCapGB }}" onChange="{{ onCacheCap }}" style="width:100%;height:4px;cursor:pointer;accent-color:#E7B765">
+                  <div style="height:6px;border-radius:99px;background:#0E1117;border:1px solid #2C3547;overflow:hidden;margin-top:10px">
+                    <div style="height:100%;width:{{ cacheUsedPct }};background:{{ cacheBarColor }};transition:width .2s ease"></div>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;margin-top:5px">
+                    <span>{{ cacheUsedLabel }}</span>
+                    <span style="color:{{ cacheBarColor }}">{{ cacheHeadroom }}</span>
+                  </div>
                 </div>
                 <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px;margin-top:11px">
                   <div style="flex:1;min-width:0">
                     <div style="font-size:12px;font-weight:600;color:#E6E9F0">Auto-purge over cap</div>
-                    <div style="font-size:10px;color:#6E7689">Drop the least-recently-viewed previews when the cache exceeds the limit.</div>
+                    <div style="font-size:10px;color:#6E7689">{{ cachePurgeLine }}</div>
                   </div>
                   <div onClick="{{ autoPurge.onToggle }}" style="cursor:pointer;width:34px;height:18px;border-radius:99px;background:{{ autoPurge.trackBg }};flex-shrink:0;transition:background .15s ease">
                     <div style="width:14px;height:14px;border-radius:99px;background:{{ autoPurge.knobBg }};margin:2px 0 2px {{ autoPurge.knobML }};transition:margin-left .15s ease"></div>
@@ -2672,6 +2702,8 @@ class Component extends DCLogic {
     // Settings as built: the cloud endpoint (off — a new install), the workspace's report, a waiting agent request, recent runs.
     cloud: { on: false, images: false, url: '', model: '', key: '', cap: '0', tested: null },
     storage: { previewFiles: 19, keep: false, reclaimMB: 212, leftFolders: 3 },
+    // Packages: a cache pack's archive gone (Retarget…), and one indexed in place, never unpacked (Extract)
+    packArchives: { 'Nature Textures': 'missing', 'RPG SFX': 'sealed' },
     requests: [{ id: 'r1', label: 'Write 12 tags to 4 assets', origin: 'Codex' }],
     runs: [
       { id: 'i1', kind: 'import', files: 3, to: 'MyRPG / Assets/Imported', when: 'imported 2 hours ago' },
@@ -2742,7 +2774,7 @@ class Component extends DCLogic {
         { id: 's3', name: 'Humble Bundle downloads', path: 'D:/Downloads/HumbleBundle', meta: 'watched · new files auto-import', dot: '#49C9E0', enabled: false, blacklist: [] }
       ],
       openSrc: null, blInput: '',
-      cacheCapGB: 6,
+      cacheCapGB: 8,
       autoPurge: true,
       engineBridge: true,
       confirmTrash: true,
@@ -3266,9 +3298,10 @@ class Component extends DCLogic {
     setTimeout(flip, 620);
   }
 
-  identifyAll() {
+  // `lib`: a library's own ✦ Appraise (WHERE THE BACKLOG IS) — the pass takes that library's backlog alone
+  identifyAll(lib) {
     if (this.state.identifyRunning) return;
-    this.setState({ identifyRunning: true, identifyPaused: false });
+    this.setState(s => ({ identifyRunning: true, identifyPaused: false, idLib: typeof lib === 'string' ? lib : (s.identifyPaused ? s.idLib : null) }));
     this.runIdentifyLoop();
   }
   // Pause holds the pass where it is (the asset in hand finishes); Stop ends it. Nothing appraised is lost.
@@ -3282,7 +3315,16 @@ class Component extends DCLogic {
   runIdentifyLoop() {
     clearInterval(this.idInt);
     this.idInt = setInterval(() => {
-      const next = this.state.assets.find(a => a.status === 'unid' && !this.state.shimmer[a.id]);
+      const inPass = a => !this.state.idLib || a.lib === this.state.idLib;
+      const next = this.state.assets.find(a => a.status === 'unid' && inPass(a) && !this.state.shimmer[a.id]);
+      if (!next && this.state.idLib && !this.state.assets.some(a => a.status === 'unid' && inPass(a) && this.state.shimmer[a.id])) {
+        clearInterval(this.idInt);
+        this.idInt = null;
+        const lib = this.state.idLib;
+        this.setState({ identifyRunning: false, idLib: null });
+        this.toast('✦ ' + lib + ' appraised — its assets are now searchable', '#5BD897');
+        return;
+      }
       if (!next) {
         // recover assets stuck mid-shimmer (flip timeout lost to a hot-reload)
         const stuck = this.state.assets.filter(a => a.status === 'unid' && this.state.shimmer[a.id]);
@@ -4256,7 +4298,7 @@ class Component extends DCLogic {
       id: a.id, name: a.name, pack: a.pack, statsShort: a.statsShort,
       typeColor: tc, statusColor: sc, gem,
       sizeTier: tier.tier, sizeFg: tier.fg, sizeBd: tier.bd, sizeLabel: this.fmtMB(this.sizeMB(a)),
-      statusLabel: { unid: 'Unid.', id: 'Identified', conf: 'Confirmed' }[a.status],
+      statusLabel: { unid: 'Unidentified', id: 'Identified', conf: 'Confirmed' }[a.status],
       isUnid: unid && a.type !== 'sound',
       soundUnid: unid && a.type === 'sound',
       barColor: unid ? '#4A5468' : '#49C9E0',
@@ -4270,6 +4312,8 @@ class Component extends DCLogic {
       opacity: unid ? '.92' : '1',
       rowBg: idx % 2 === 0 ? '#161B26' : '#1A2130',
       ring: this.state.selId === a.id ? '0 0 0 2px #E7B765' : (a.status === 'conf' ? '0 0 0 1px rgba(231,183,101,.18)' : 'none'),
+      // A list row's rings are inside it (the list's frame clips what is outside); a confirmed row has none at rest
+      rowRing: this.state.selId === a.id ? 'inset 0 0 0 2px #E7B765' : 'none',
       chips, imported: this.isImported(a), importedLabel: '✓ in ' + this.proj().name,
       hasMatch: score !== undefined, match: score !== undefined ? Math.round(score * 100) + '%' : '',
       cardPlayGlyph: (this.state.audioPlaying && this.state.audioId === a.id) ? '◼' : '▶',
@@ -4279,6 +4323,8 @@ class Component extends DCLogic {
       cardAudioTime: this.fmtT(this.state.audioId === a.id ? this.state.audioPos : 0) + ' / ' + this.fmtT(a.durS || 0),
       picked: this.state.multi.includes(a.id),
       pickGlyph: this.state.multi.includes(a.id) ? '✓' : '·',
+      rowPickGlyph: this.state.multi.includes(a.id) ? '✓' : '',
+      rowPickOp: this.state.multi.length ? '1' : '0',
       pickBd: this.state.multi.includes(a.id) ? '#E7B765' : '#3A465C',
       pickFg: this.state.multi.includes(a.id) ? '#FFD98A' : '#6E7689',
       onPick: e => {
@@ -4879,8 +4925,8 @@ class Component extends DCLogic {
   settingsVals() {
     const s = this.state, st = s.settings;
     const tog = (on, onToggle) => ({ on, onToggle, trackBg: on ? 'rgba(231,183,101,.5)' : '#2C3547', knobBg: on ? '#E7B765' : '#6E7689', knobML: on ? '18px' : '2px' });
-    const perAsset = { low: 0.08, medium: 0.16, high: 0.34 }[st.previewQuality] || 0.16;
-    const usedGB = Math.round(s.assets.length * perAsset * 10) / 10;
+    // What the preview cache holds now: the Preview cache row's own measure (storage_report), 3.0 MB in the sample
+    const usedGB = s.storage.previewFiles ? 0.003 : 0;
     const cap = st.cacheCapGB;
     const over = usedGB > cap;
     const near = !over && usedGB > cap * 0.8;
@@ -4936,8 +4982,8 @@ class Component extends DCLogic {
       cacheCapGB: cap,
       cacheCapLabel: cap + ' GB',
       onCacheCap: e => this.setSetting({ cacheCapGB: +e.target.value }),
-      cacheUsedLabel: usedGB.toFixed(1) + ' GB',
-      cacheCount: s.assets.length,
+      cacheUsedLabel: (s.storage.previewFiles ? '3.0 MB' : '0 KB') + ' used',
+      cachePurgeLine: 'Drop the oldest previews when the cache passes ' + cap + ' GB (checked at start-up).',
       cacheUsedPct: Math.min(100, Math.round(usedGB / cap * 100)) + '%',
       cacheBarColor: barColor,
       cacheHeadroom: over ? 'over by ' + (usedGB - cap).toFixed(1) + ' GB' : (cap - usedGB).toFixed(1) + ' GB free',
@@ -5210,8 +5256,9 @@ class Component extends DCLogic {
     const pubMap = {};
     s.assets.forEach(a => {
       pubMap[a.lib] = pubMap[a.lib] || {};
-      pubMap[a.lib][a.pack] = pubMap[a.lib][a.pack] || { count: 0, unid: 0 };
+      pubMap[a.lib][a.pack] = pubMap[a.lib][a.pack] || { count: 0, unid: 0, mb: 0 };
       pubMap[a.lib][a.pack].count++;
+      pubMap[a.lib][a.pack].mb += this.sizeMB(a);
       if (a.status === 'unid') pubMap[a.lib][a.pack].unid++;
     });
     const pubs = Object.keys(pubMap).map(pub => ({
@@ -5222,6 +5269,12 @@ class Component extends DCLogic {
         count: pubMap[pub][pk].count,
         unid: pubMap[pub][pk].unid,
         hasUnid: pubMap[pub][pk].unid > 0,
+        size: this.fmtMB(pubMap[pub][pk].mb),
+        // The sample's cache: Nature Textures' .unitypackage is gone; RPG SFX is indexed in place, never unpacked
+        missing: (s.packArchives[pk] || '') === 'missing',
+        sealed: (s.packArchives[pk] || '') === 'sealed',
+        onRetarget: () => { this.setState(x => ({ packArchives: { ...x.packArchives, [pk]: 'ok' } })); this.toast('✓ ' + pk + ' points at its archive again — nothing was re-indexed', '#5BD897'); },
+        onExtract: () => { this.setState(x => ({ packArchives: { ...x.packArchives, [pk]: 'ok' } })); this.toast('Extracting ' + pk + ' — it runs in the background', '#49D6C9'); },
         onStats: () => this.setState({ psPack: pk }),
         onBrowse: () => this.setState({ packF: pk, lib: 'all', screen: 'library' })
       }))
@@ -5861,6 +5914,13 @@ class Component extends DCLogic {
       idPauseLabel: s.identifyPaused ? '▶ Resume' : '⏸ Pause',
       idPauseResume: () => s.identifyPaused ? this.identifyAll() : this.identifyPause(),
       idStop: () => this.identifyStop(),
+      ...((libs) => {
+        const most = libs[0] ? libs[0][1] : 0;
+        return {
+          idWhereShown: libs.length > 0,
+          idWhere: libs.map(([name, n]) => ({ name, count: String(n), shareW: Math.round(n / most * 100) + '%', op: s.identifyRunning ? '.35' : '1', onAppraise: () => this.identifyAll(name) }))
+        };
+      })(Object.entries(unid.reduce((m, a) => ({ ...m, [a.lib]: (m[a.lib] || 0) + 1 }), {})).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))),
       ...((failed) => ({
         idFailedAny: failed.length > 0,
         idFailedLine: failed.length + (failed.length === 1 ? ' asset' : ' assets') + ' could not be fully appraised and will not be tried again until the file changes or you retry — ' + (failed[0] ? failed[0].failed[0].stage + ' ' + failed.length : ''),

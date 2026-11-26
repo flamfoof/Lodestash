@@ -162,6 +162,10 @@ const WHY = {
     "fixture-catalog records the failed stage itself, with no appraisal pass run, so the head has no last pass's bar (`5 / 5 appraised`) over the band: it sits 28 px higher",
   deeper:
     "the fixture's RPG SFX keeps its sounds a folder down (RPG SFX/RPG SFX — the pack lists a tile, not cards), so the two are picked there: the toolbar's count names that place and wraps to a third line, so everything under the toolbar starts 17.5 px lower",
+  failedBand:
+    "the fixture records a failed stage (SM_Asset_0117's Visual search), which the prototype's Identify has not yet: its amber band sits in the head, under the title row (12 px and its 33.5 px)",
+  archives:
+    "every .unitypackage the fixture lists is on disk — the sealed Stone Cliffs is the line that offers Extract — so no line says *archive missing* or offers Retarget…; the gate cannot take a pack's archive away without unseating the pack-browser states that read Stone Cliffs' (the gallery measures both, on the prototype's Nature Textures)",
   sealed: "Stone Cliffs is the fixture's sealed pack — its archive is on disk and nothing of it is extracted or catalogued — so it has no asset to take a kind from and no entry reads ✓ extracted; the City Pack is 1,240 models with two entries extracted",
   packFolders: "Stone Cliffs' archive is Assets/Stone Cliffs — one folder under Assets, a level less deep than the City Pack's Assets/PolygonCity/Models — so the rail's measured folder is the third row, at the second level's indent",
   packFirst: "package_entries lists by pathname and Stone Cliffs' first entry is one Lodestash does not catalogue: no type diamond (the 8 px slot is empty), and neither a length nor dimensions in the third column; the City Pack's first is a sound",
@@ -258,6 +262,8 @@ const REAL_DATA = {
   packages: {
     "packages.group": { ignore: ["h"], why: WHY.publisher },
     "packages.group.second": { ignore: ["y"], why: WHY.publisher },
+    "packages.pack.missing": { absent: true, why: WHY.archives },
+    "packages.pack.retarget": { absent: true, why: WHY.archives },
   },
   unity: {
     "unity.card.kind": { ignore: ["color", "borderColor"], why: WHY.packOrder },
@@ -338,7 +344,9 @@ const REAL_DATA = {
   },
   // A failed stage (designs 2 §15): the fixture records SM_Asset_0117's, with no pass run.
   identify: {
-    "screen.head": { ignore: ["h"], why: "the fixture records a failed stage (SM_Asset_0117's Visual search), which the prototype's Identify has not yet: its amber band sits in the head, under the title row (12 px and its 33.5 px)" },
+    "screen.head": { ignore: ["h"], why: WHY.failedBand },
+    // WHERE THE BACKLOG IS and the cards follow the head (designs 3 §2).
+    ...Object.fromEntries(["identify.where", "identify.where.heading", "identify.where.line", "identify.where.bar", "identify.where.appraise", "library.grid", "card"].map((name) => [name, { ignore: ["y"], why: `${WHY.failedBand} — so everything under the head starts that much lower` }])),
   },
   "identify+failed": {
     "identify.failed": { ignore: ["y"], why: WHY.noPass },
@@ -835,6 +843,19 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     { state: "library+list", reach: async () => void (await page.getByRole("button", { name: "List view" }).click()) },
+    {
+      // The first row picked by its own box (designs 3 §1): the box shows under the pointer, and
+      // once anything is picked on every row.
+      state: "library+list+picks",
+      reach: async () => {
+        await page.getByRole("button", { name: "List view" }).click();
+        const first = page.locator('[role="gridcell"]').first();
+        await first.hover(); // the box shows, and takes the pointer, under it
+        await first.getByRole("checkbox").click();
+        await page.locator(q("bulk")).waitFor();
+        await page.mouse.move(0, 0);
+      },
+    },
     { state: "quicklook", reach: () => quickLook("Beaver_LowPoly") },
     { state: "quicklook+sound", reach: () => quickLook("rock_pickup_01") },
     { state: "quicklook+image", reach: () => quickLook("bark_oak_albedo") },

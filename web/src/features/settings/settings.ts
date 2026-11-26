@@ -224,3 +224,15 @@ export const destinationAdded = (list: readonly AgentDestination[]): AgentDestin
 
 /** "· 25 of 27 on" — beside ALLOWED ACTIONS. */
 export const agentToolsCount = (tools: Pick<AgentTool, "enabled">[]): string => `· ${tools.filter((t) => t.enabled).length} of ${tools.length} on`;
+
+/**
+ * The preview cache against its cap (UI-SPEC §11.6, designs 3 §3): how full it is (0–1), the bar's
+ * tone — green, amber past 80 %, red over — and the headroom in words ("8.0 GB free", "over by 0.4 GB").
+ */
+export function previewCap(capGb: number, usedBytes: number): { share: number; tone: "success" | "warning" | "danger"; free: string } {
+  const cap = Math.max(0, capGb) * 1024 ** 3;
+  const share = cap > 0 ? usedBytes / cap : 1;
+  const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
+  if (usedBytes > cap) return { share: 1, tone: "danger", free: `over by ${gb(usedBytes - cap)} GB` };
+  return { share, tone: share > 0.8 ? "warning" : "success", free: `${gb(cap - usedBytes)} GB free` };
+}

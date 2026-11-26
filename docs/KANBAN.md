@@ -799,6 +799,12 @@ tracking; these cards track phases).
   FILE-SIZE LABELS' track and Stats' Pack stats modal. Open: the plan's *What remains* (the rows
   that still say the prototype does not draw) and the app's conformance (*App must change*,
   §1–§21; conform 4, below, built §1–§9 and part of §11–§12 — 27 states; 23 are still deferred)
+- [ ] **V2-D3** Designs 3 — the combined slice, drawn and built together *(2026-11-26, branch
+  `v2/designs-3`, [plan](superpowers/plans/2026-11-26-v2-designs-3.md); awaiting merge)*: a list
+  row's pick box, full status and inside ring (new state `library+list+picks`); Identify's WHERE THE
+  BACKLOG IS; STORAGE's preview-cache cap (`CapMeter`, built); a pack line's size, *archive
+  missing* / Retarget… and Extract — each drawn, measured by both gates, its DEVIATIONS rows
+  retired. Open: the plan's *What remains*
 - [ ] **V2-C6** Conform 6 — the last eight deferred states, built to their drawings *(2026-11-25,
   branch `v2/conform-6`, [plan](superpowers/plans/2026-11-25-v2-conform-6.md); awaiting merge)*:
   Pack stats at the drawn 620 px (`Dialog size="stats"`, `DialogHead icon`, `Stat size="sm"`,

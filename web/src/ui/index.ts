@@ -15,6 +15,7 @@ export { default as Banner } from "./Banner.svelte";
 export { default as Breadcrumb } from "./Breadcrumb.svelte";
 export { default as BarRow } from "./BarRow.svelte";
 export { default as Button, type ButtonSize, type ButtonVariant } from "./Button.svelte";
+export { default as CapMeter } from "./CapMeter.svelte";
 export { default as Checkbox } from "./Checkbox.svelte";
 export { default as CompareTable, differs, type CompareRow } from "./CompareTable.svelte";
 export { default as Chip, type ChipTone } from "./Chip.svelte";

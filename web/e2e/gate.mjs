@@ -85,6 +85,8 @@ const PAGES = [
   screen("compare", "#library-compare", "library+compare"),
   screen("compare-4", "#library-compare-4", "library+compare+4"),
   screen("list", "#library-list", "library+list"),
+  // …with a row picked by its box (drawn 2026-11-26; plan 2026-11-26-v2-designs-3 §1).
+  screen("list-picks", "#library-list-picks", "library+list+picks"),
   // The Folders view (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §1).
   screen("folders", "#library-folders", "library+folders"),
   screen("folders-pack", "#library-folders-pack", "library+folders+pack"),

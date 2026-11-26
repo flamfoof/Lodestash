@@ -1494,8 +1494,7 @@ keep every extracted pack, the workspace's reclaimable size and Reclaim…, each
 ENGINE BRIDGE (`bridge_status`, **Confirm before Remove**, the first-run screen; agents' bytes
 moved to §11.5's FILE BYTES TO AGENTS on 2026-11-23), AGENT REQUESTS (§11.6b's waiting jobs with Approve / Deny), RECENT IMPORTS AND EXPORTS
 with ↩ Undo (asks first). Since 2026-11-22, MODEL CONTEXT PROTOCOL after FILE-SIZE LABELS (§11.5:
-the switch, port and token; since the same day, ALLOWED ACTIONS). Not built: the GPU tiers, the
-size track, the preview-cache cap slider.
+the switch, port and token; since the same day, ALLOWED ACTIONS). Not built: the GPU tiers.
 
 *Drawn 2026-11-25 ([designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §16) and built to the
 drawing the same day ([conform 6](superpowers/plans/2026-11-25-v2-conform-6.md) §2; contract
@@ -1508,6 +1507,13 @@ needed* for a loopback endpoint (ADR-0020), or the engine's error in amber; STOR
 *Auto-purge over cap* comes first, then its rows; **Approve** is the green outline (never the
 gold primary: an approval is not the screen's main action); an export's destination is a one-line
 mono title. Still not drawn: the presets row and *Forget the key*.
+
+*The preview cache's cap, drawn and built 2026-11-26 ([designs 3](superpowers/plans/2026-11-26-v2-designs-3.md) §3;
+contract state `settings+storage`):* STORAGE opens with **Preview cache limit** and its figure in
+bright gold mono, the 1–16 GB slider (`preview_cache_cap_gb`, written when the thumb is released), a
+recessed bar of what the cache holds against the cap — green, amber past 80 %, red over — and under
+it `<size> used` and the headroom (`N GB free` / `over by N GB`, in the bar's colour). The size is
+`storage_report`'s, the same figure as the *Preview cache* row; *Auto-purge over cap* follows.
 
 ---
 

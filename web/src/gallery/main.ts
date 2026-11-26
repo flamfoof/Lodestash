@@ -76,6 +76,8 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#quicklook-unreachable": { quickLook: 15 },
   // `library+list`: the view toggle's second stop
   "#library-list": { layout: "list" },
+  // `library+list+picks` (designs 3 §1): the first row picked by its box — the bulk bar, every row's box
+  "#library-list-picks": { layout: "list", picks: [1] },
   // `quicklook`, `quicklook+sound`, `quicklook+image`: Quick Look per media type
   "#quicklook": { quickLook: 1 },
   "#quicklook-sound": { quickLook: 8 },

@@ -69,6 +69,8 @@
   /** Why the stage toggle cannot run for this asset now — its tooltip, and it is drawn inert. */
   const stageBlocked = $derived(whyNot("stage", { targets: [asset], project: null }));
   const anchor = (name: string) => (anchors === "first" ? name : undefined);
+  /** The contract measures the first row's box picked and the second's unpicked, while anything is picked. */
+  const pickAnchor = $derived(anchors === "first" && picked ? "row.pick.on" : anchors === "alt" && !picked && picking ? "row.pick" : undefined);
 </script>
 
 <ItemRow
@@ -97,7 +99,7 @@
   {/snippet}
 
   {#snippet pick()}
-    <Checkbox checked={picked} onchange={() => onpick?.()} label="Select {asset.name} for bulk actions" hideLabel tabindex={-1} />
+    <Checkbox checked={picked} onchange={() => onpick?.()} label="Select {asset.name} for bulk actions" hideLabel tabindex={-1} boxAttrs={{ "data-anchor": pickAnchor }} />
   {/snippet}
 
   {#snippet mark()}

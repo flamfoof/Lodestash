@@ -101,6 +101,12 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Drawn and built together, awaiting merge: designs 3** — designs 2's combined slice, item by
+  item with both gates at 0 failed: a list row's pick box (`library+list+picks`), Identify's
+  backlog by library, STORAGE's preview-cache cap (built), a pack line's size / Retarget… /
+  Extract — branch `v2/designs-3`, [its plan](superpowers/plans/2026-11-26-v2-designs-3.md)
+  (*What remains* there).
+
 - **Built to the drawings, awaiting merge: conform 6** — the eight states conform 5 left
   `DEFERRED`: Pack stats (§17), Settings' cloud, storage, requests and history cards (§16), and
   the pager with its lower-bound count (§21, drawn only past one page now); and `similar+none` on
