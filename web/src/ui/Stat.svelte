@@ -1,13 +1,15 @@
 <script lang="ts">
   /**
    * A headline figure: the Stats screen's tile — the value large in mono (in the metric's colour),
-   * its label, and a dim line of context.
+   * its label, and a dim line of context. `size="sm"` is Pack stats' tile (UI-SPEC §15): 10/12 px of
+   * padding, an 8 px corner, the value at 17 px, the label 10 px and dim.
    */
   let {
     value,
     label,
     sub,
     tone = "text",
+    size = "md",
     attrs = {},
   }: {
     /** Reaches the parts by name (the contract gate marks them). */
@@ -15,11 +17,12 @@
     value: string;
     label: string;
     sub?: string;
+    size?: "md" | "sm";
     tone?: "text" | "gold" | "success" | "warning" | "danger" | "arcane" | "model" | "sound" | "image";
   } = $props();
 </script>
 
-<div class="stat" data-anchor={attrs.tile}>
+<div class="stat {size}" data-anchor={attrs.tile}>
   <div class="value {tone}" data-anchor={attrs.value}>{value}</div>
   <div class="label" data-anchor={attrs.label}>{label}</div>
   {#if sub}<div class="sub" data-anchor={attrs.sub}>{sub}</div>{/if}
@@ -43,6 +46,21 @@
     font-size: var(--fs-12);
     font-weight: var(--fw-600);
     color: var(--ls-text);
+  }
+
+  .sm {
+    padding: var(--space-10) var(--space-12);
+    border-radius: var(--r-8);
+  }
+
+  .sm .value {
+    font-size: var(--fs-17);
+  }
+
+  .sm .label {
+    font-size: var(--fs-10);
+    font-weight: var(--fw-400);
+    color: var(--ls-text-dim);
   }
 
   .sub {

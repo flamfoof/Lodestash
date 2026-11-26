@@ -117,6 +117,8 @@ const WHY = {
   packFirst: "package_entries lists by pathname and Stone Cliffs' first entry is one Lodestash does not catalogue: no type diamond (the 8 px slot is empty), and neither a length nor dimensions in the third column; the City Pack's first is a sound",
   onePage: "Stone Cliffs' archive fits one page of 500, so no pager is drawn; the City Pack has 1,318 entries",
   packDeps: "what ⇢ Add to project brings is package_entry_dependencies' answer for this model in this archive — a different count and caveats than the sample's \"3 dependencies\", so the note is another height",
+  packTree:
+    "the fixture keeps Forest Pack's three models at the pack's top (Forest Pack/Beaver_LowPoly.fbx), where the prototype's are a folder down (Forest Pack/Models): package_tree answers the pack's own row alone, so FOLDERS has no row inside it to measure, and the modal is that 25.5 px row shorter — being centred, everything in it sits 12.75 px lower, and what follows FOLDERS 12.75 px higher",
   packScript:
     "the entry Stone Cliffs has without a picture is a script — \"No preview — a script or shader is code; it has no picture.\", two lines where the prefab's reason takes three — and a script needs nothing from the archive, so the note is one sentence with no caveat; the sample's prefab stops at the walk's bounds",
 };
@@ -256,6 +258,17 @@ const REAL_DATA = {
       },
     ]),
   ),
+  // Pack stats (designs 2 §17): Forest Pack's folders, as the fixture lays them out.
+  packstats: {
+    packstats: { ignore: ["h", "y"], why: WHY.packTree },
+    "packstats.title": { ignore: ["y"], why: WHY.packTree },
+    "packstats.folders.heading": { ignore: ["y"], why: WHY.packTree },
+    "packstats.folder": { absent: true, why: WHY.packTree },
+    "packstats.folder.count": { absent: true, why: WHY.packTree },
+    "packstats.pin": { ignore: ["y"], why: WHY.packTree },
+    "packstats.keep": { ignore: ["y"], why: WHY.packTree },
+    "packstats.browse": { ignore: ["y"], why: WHY.packTree },
+  },
   // The ASSET STORE CACHE card: under an override the engine never looks in the person's Unity folders.
   "unity+cache": {
     "unity.cache": { ignore: ["h"], why: WHY.noCache },
@@ -916,6 +929,20 @@ export async function runApp({ ROOT, WEB }) {
       reach: async () => {
         await goTo("Packages");
         await page.locator(q("packages.pack.browse")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      // Forest Pack's ◉ Stats (designs 2 §17; plan 2026-11-25-v2-conform-6 §1): the modal, read
+      // whole — its tags, heaviest assets and folders answered — with the switches as a new profile has them.
+      state: "packstats",
+      reach: async () => {
+        await goTo("Packages");
+        await page.getByRole("button", { name: "Stats of Forest Pack" }).click();
+        await page.locator("[data-pack-tree]").waitFor({ timeout: 4000 });
+        await page.locator("[data-pack-heaviest]").waitFor({ timeout: 4000 });
+        await page.locator("[data-pack-tags]").waitFor({ timeout: 4000 });
+        await page.waitForTimeout(200); // the panel's rise
+        await page.mouse.move(0, 0);
       },
     },
     {

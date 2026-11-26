@@ -17,7 +17,7 @@
     | "success"
     | "success-line"
     | "quiet-arcane";
-  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini" | "strip" | "strip-sm" | "strip-wide" | "strip-cta" | "pager" | "block-lg" | "state" | "field" | "crumb";
+  export type ButtonSize = "xs" | "sm" | "md" | "lg" | "pill" | "block" | "block-sm" | "bar" | "row" | "line" | "tile" | "tile-wide" | "cta" | "slim" | "form" | "xl" | "hero" | "card" | "card-wide" | "action" | "step" | "dialog" | "block-xs" | "block-md" | "mini" | "strip" | "strip-sm" | "strip-wide" | "strip-cta" | "pager" | "block-lg" | "state" | "field" | "crumb" | "block-foot";
 </script>
 
 <script lang="ts">
@@ -71,7 +71,8 @@
    * reached (DESIGN-GUIDELINES: colour or dimness alone never carries a state). Unlike `disabled`
    * it stays in the tab order with the reason as its tooltip and description (`aria-disabled`), so
    * the reason can be reached from the keyboard; a press does nothing. `block-md` is half of a
-   * pair that fills a panel's width (8 px tall padding, 12 px type).
+   * pair that fills a panel's width (8 px tall padding, 12 px type); `block-foot` a dialog's call to action
+   * across its foot (Pack stats' Browse … in Library →: 9 px tall padding, 13 px type).
    *
    * The pack browser's strips (contract states `unity+pack…`): `strip` is the way back at the start
    * of a head strip ("← Libraries": 5/11 px, 12 px type), `strip-sm` an action at its end ("↻ Sync":
@@ -237,6 +238,7 @@
   }
 
   .block,
+  .block-foot,
   .block-lg,
   .block-md,
   .block-sm,
@@ -376,6 +378,7 @@
 
   /* A label longer than its column is cut, not spilled (a long project name in "Import all → …"). */
   .block .label,
+  .block-foot .label,
   .block-lg .label,
   .block-md .label,
   .block-sm .label,
@@ -387,6 +390,12 @@
 
   .block {
     padding: var(--space-8) 0;
+    font-size: var(--fs-13);
+  }
+
+  /* A dialog's full-width call to action at its foot (Pack stats' Browse … in Library →). */
+  .block-foot {
+    padding: var(--space-9) 0;
     font-size: var(--fs-13);
   }
 

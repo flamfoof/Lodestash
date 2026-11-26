@@ -23,6 +23,9 @@
    * `variant="pack"` is the pack browser's rail (contract states `unity+pack…`): 6 px tall padding,
    * 8 px a level, a 10 px caret and a 14 px mark 7 px apart, the count in the small mono; the folder
    * shown on the overlay fill with the Unity green on its left edge and its mark.
+   *
+   * `variant="stats"` is Pack stats' FOLDERS (contract state `packstats`): the Folders tree's row
+   * without its edge, 14 px a level, the overlay fill under the pointer.
    */
   let {
     label,
@@ -46,7 +49,7 @@
     current?: boolean;
     /** One item of an ARIA tree whose owner handles the keys. */
     treeitem?: boolean;
-    variant?: "rail" | "folders" | "pack";
+    variant?: "rail" | "folders" | "pack" | "stats";
     /** The contract anchor the count answers for (`data-anchor`), on a measured row. */
     countAnchor?: string;
     ontoggle?: () => void;
@@ -85,7 +88,7 @@
 {#if treeitem}
   <!-- The tree that owns the item handles its keys (APG tree pattern); a click chooses it. -->
   <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="tree-row" class:current class:folders={variant === "folders"} class:pack={variant === "pack"} style:--level={level} role="treeitem" aria-expanded={expanded} {...rest as Record<string, unknown>}>
+  <div class="tree-row" class:current class:folders={variant === "folders"} class:pack={variant === "pack"} class:stats={variant === "stats"} style:--level={level} role="treeitem" aria-expanded={expanded} {...rest as Record<string, unknown>}>
     {@render body()}
   </div>
 {:else}
@@ -95,6 +98,7 @@
     class:current
     class:folders={variant === "folders"}
     class:pack={variant === "pack"}
+    class:stats={variant === "stats"}
     style:--level={level}
     aria-expanded={expanded}
     aria-current={current ? "true" : undefined}
@@ -147,6 +151,27 @@
   }
 
   .folders .count {
+    font-size: var(--fs-10);
+  }
+
+  /* Pack stats' folders (the prototype's): no edge, 14 px a level. */
+  .stats {
+    gap: var(--space-6);
+    padding: var(--space-4) var(--space-8) var(--space-4) calc(var(--space-8) + var(--level) * var(--space-14));
+    border-left: 0;
+    border-radius: var(--r-4);
+  }
+
+  .stats:hover {
+    color: var(--ls-text-muted);
+    background: var(--ls-overlay);
+  }
+
+  .stats .chevron {
+    width: var(--space-10);
+  }
+
+  .stats .count {
     font-size: var(--fs-10);
   }
 

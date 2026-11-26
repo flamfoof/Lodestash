@@ -137,6 +137,8 @@ const PAGES = [
   screen("stats-graph", "#stats-graph", "stats+graph"),
   // The last screens (plan P7 Screens B).
   screen("packages", "#packages", "packages"),
+  // Pack stats, with its folders and switches (designs 2 §17; plan 2026-11-25-v2-conform-6 §1).
+  screen("packstats", "#packstats", "packstats"),
   screen("unity", "#unity", "unity"),
   // Its ASSET STORE CACHE card, the same page (designs 2 §18; plan 2026-11-25-v2-conform-5 §9).
   screen("unity-cache", "#unity", "unity+cache"),
@@ -227,7 +229,6 @@ const DEFERRED = {
       ["settings+cloud+tested", "§16"],
       ["settings+storage", "§16 (STORAGE's rows)"],
       ["settings+requests", "§16 (AGENT REQUESTS, RECENT IMPORTS AND EXPORTS)"],
-      ["packstats", "§17 (Pack stats: folders and switches)"],
       ["library+paged", "§21 (the pager and the lower-bound count)"],
       ["library+paged+exact", "§21"],
       ["library+paged+last", "§21"],

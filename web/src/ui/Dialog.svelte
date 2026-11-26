@@ -38,6 +38,8 @@
    * close over the message, the answers 16 px under it. `closeButton={false}` leaves the ✕ out of
    * the title bar — Escape and the scrim still close it — for a dialog whose answers are its only
    * controls.
+   * `stats` is Pack stats' (UI-SPEC §15, contract state `packstats`): 620 px of content inside 22 px
+   * of padding and the hairline; its `description` is the mono line of facts under the title.
    *
    * `keys` are bound in the dialog's own keymap scope for as long as it is open (Quick Look's
    * Space and ← →): a handler that returns `false` leaves the key to whatever has focus.
@@ -67,7 +69,7 @@
     /** What it is about, beside the title. */
     who?: string;
     description?: string;
-    size?: "sm" | "md" | "wide" | "wizard" | "frame" | "palette" | "ask" | "confirm";
+    size?: "sm" | "md" | "wide" | "wizard" | "frame" | "palette" | "ask" | "confirm" | "stats";
     bare?: boolean;
     dismissable?: boolean;
     /** Whether the title bar carries the ✕ (a dismissable dialog's; Escape and the scrim close it either way). */
@@ -201,6 +203,20 @@
   .md {
     width: var(--dialog-w-md);
     padding: var(--space-22);
+  }
+
+  .stats {
+    box-sizing: content-box;
+    width: var(--dialog-w-stats);
+    max-width: 94vw;
+    max-height: 86vh;
+    padding: var(--space-22);
+  }
+
+  .stats .desc {
+    font-family: var(--ff-mono);
+    font-size: var(--fs-11);
+    color: var(--ls-text-dim);
   }
 
   .wizard {

@@ -111,6 +111,7 @@ export { default as TraitChip } from "./TraitChip.svelte";
 export { default as Tray } from "./Tray.svelte";
 export { default as TagKey } from "./TagKey.svelte";
 export { default as TreeRow } from "./TreeRow.svelte";
+export { default as TypeLine } from "./TypeLine.svelte";
 export { default as WellRow } from "./WellRow.svelte";
 export { default as FolderTile } from "./FolderTile.svelte";
 export { default as TypeMark, type TypeTone } from "./TypeMark.svelte";

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { PackageDetails, PackageRow, PackDirNode } from "../../api/generated";
-  import { Button, Chip, Dialog, InsetRow, SectionHeading, SettingRow, SizeTier, Spinner, Stat, Switch, Text, TreeRow, TypeMark } from "../../ui";
+  import { Button, Chip, Dialog, DialogHead, InsetRow, SectionHeading, SettingRow, SizeTier, Spinner, Stat, Switch, Text, TreeRow, TypeLine } from "../../ui";
   import type { AssetSummary, SizeThresholds } from "../asset/model";
   import { asSummary } from "../asset/model";
   import { contents, heavyRows, metaLine, packOffers, packTiles, tagChips, visibleFolders } from "./packages";
@@ -14,6 +14,10 @@
    * and **Keep cached** (`keep_cached`: its extracted bytes survive a reclaim). A pack whose
    * archive has gone says so (its line in the list offers **Retarget…**, and a pack never unpacked
    * **Extract**). The footer browses it in the Library.
+   *
+   * Drawn in the prototype's Pack stats (contract state `packstats`, plan 2026-11-25-v2-conform-6
+   * §1): the pack's mark before its name, the facts in mono, the small tiles, CONTENTS a mono line
+   * per type, the folders 14 px a level, the two switch wells, and Browse across the foot.
    *
    * It holds only which folders are collapsed; every change is an intent, and the switches show
    * what the engine last said (the change feed brings the next answer).
@@ -61,6 +65,8 @@
   const shown = $derived(folders ? visibleFolders(folders, collapsed) : []);
   const mine = $derived(details && pack && details.package_id === pack.id ? details : null);
   const heavy = $derived(mine && thresholds ? heavyRows(mine.heaviest.map(asSummary), thresholds) : null);
+  /** The row the contract measures: the first folder inside the pack's own (where the indent shows). */
+  const measured = $derived(shown.find((f) => f.depth > 1)?.path ?? null);
 
   function toggle(path: string) {
     const next = new Set(collapsed);
@@ -70,131 +76,130 @@
   }
 </script>
 
-<Dialog {open} title={pack?.name ?? ""} description={pack ? metaLine(pack, mine) : undefined} size="md" panelAttrs={{ "data-pack-stats": pack ? String(pack.id) : undefined }} onclose={() => onclose?.()}>
-  {#if pack}
-    <div class="body">
-      <div class="tiles">
-        {#each packTiles(pack) as tile (tile.label)}
-          <Stat value={tile.value} label={tile.label} tone={tile.tone} />
-        {/each}
-      </div>
-
-      <section aria-label="Contents">
-        <SectionHeading text="CONTENTS" />
-        {#each contents(pack.by_type) as row (row.key)}
-          <div class="content-row" data-content={row.key}>
-            <TypeMark tone={row.tone} label={row.label} />
-            <span class="content-label">{row.label}</span>
-            <Text variant="count">{row.line}</Text>
-          </div>
-        {:else}
-          <Text variant="hint">Nothing of this pack is in the library.</Text>
-        {/each}
-      </section>
-
-      <section aria-label="Tags in this pack">
-        <SectionHeading text="TAGS IN THIS PACK" />
-        {#if detailsError}
-          <Text variant="warning">{detailsError}</Text>
-        {:else if !mine}
-          <Spinner label="Reading the pack's tags" size="16" />
-        {:else if mine.tags.length === 0}
-          <Text variant="hint">no tags yet — assets in this pack are Unidentified</Text>
-        {:else}
-          <div class="chips" data-pack-tags>
-            {#each tagChips(mine.tags) as chip (chip.tag)}
-              <Chip label={chip.label} size="md" title="Search this tag in the pack" data-pack-tag={chip.tag} onclick={() => ontag?.(pack, chip.tag)} />
-            {/each}
-          </div>
-        {/if}
-      </section>
-
-      <section aria-label="Heaviest in pack">
-        <SectionHeading text="HEAVIEST IN PACK" />
-        {#if detailsError}
-          <Text variant="warning">{detailsError}</Text>
-        {:else if !heavy}
-          <Spinner label="Reading the pack's heaviest assets" size="16" />
-        {:else if heavy.length === 0}
-          <Text variant="hint">Nothing of this pack is in the library.</Text>
-        {:else}
-          <div class="heavy" data-pack-heaviest>
-            {#each heavy as row (row.asset.id)}
-              <InsetRow variant="pick" title={row.asset.name} value={row.stats} onclick={() => onasset?.(pack, row.asset)}>
-                {#snippet lead()}<SizeTier tier={row.tier} size={row.size} variant="tag" compact />{/snippet}
-              </InsetRow>
-            {/each}
-          </div>
-        {/if}
-      </section>
-
-      <section aria-label="Folders">
-        <SectionHeading text="FOLDERS" />
-        {#if foldersError}
-          <Text variant="warning">{foldersError}</Text>
-        {:else if folders === null}
-          <Spinner label="Reading the pack's folders" size="16" />
-        {:else if folders.length === 0}
-          <Text variant="hint">No folders: every asset sits at the pack's top.</Text>
-        {:else}
-          <div class="tree" data-pack-tree>
-            {#each shown as folder (folder.path)}
-              <TreeRow
-                label={folder.name}
-                level={folder.depth - 1}
-                icon={folder.has_children && !collapsed.has(folder.path) ? "folder-open" : "folder"}
-                count={folder.recursive}
-                expanded={folder.has_children ? !collapsed.has(folder.path) : undefined}
-                ontoggle={() => toggle(folder.path)}
-                onclick={() => folder.has_children && toggle(folder.path)}
-                data-folder={folder.path}
-              />
-            {/each}
-          </div>
-        {/if}
-      </section>
-
-      <div class="settings">
-        <SettingRow title="Add to Library" titleId="pack-pin-{pack.id}" line={pack.pinned ? "Its own entry under LIBRARIES, and a card in Unity Assets." : "Listed with its publisher only."}>
-          {#snippet control()}<Switch checked={pack.pinned} labelledby="pack-pin-{pack.id}" disabled={busy} onchange={(on) => onpin?.(pack, on)} />{/snippet}
-        </SettingRow>
-        <SettingRow title="Keep cached" titleId="pack-keep-{pack.id}" line={pack.keep_cached ? "Kept — its assets open from disk." : "Evictable — its extracted files are reclaimed once nothing uses them."}>
-          {#snippet control()}<Switch checked={pack.keep_cached} labelledby="pack-keep-{pack.id}" disabled={busy} onchange={(on) => onkeep?.(pack, on)} />{/snippet}
-        </SettingRow>
-        {#if offers.retarget}
-          <Text variant="warning">Its .unitypackage is not where it was: what is extracted still opens; nothing more can be pulled from it until the pack is retargeted (its line in the list).</Text>
-        {/if}
-      </div>
-    </div>
-  {/if}
-  {#snippet footer()}
-    {#if pack}<Button variant="primary" onclick={() => onbrowse?.(pack)}>Browse {pack.name} in Library →</Button>{/if}
+<Dialog {open} title={pack?.name ?? ""} description={pack ? metaLine(pack, mine) : undefined} size="stats" panelAttrs={{ "data-pack-stats": pack ? String(pack.id) : undefined, "data-anchor": "packstats" }} onclose={() => onclose?.()}>
+  {#snippet head({ titleId, close })}
+    <DialogHead title={pack?.name ?? ""} {titleId} icon="nav-packages" size="lg" onclose={close} titleAttrs={{ "data-anchor": "packstats.title" }} />
   {/snippet}
+  {#if pack}
+    <div class="tiles">
+      {#each packTiles(pack) as tile (tile.label)}
+        <Stat value={tile.value} label={tile.label} tone={tile.tone} size="sm" />
+      {/each}
+    </div>
+
+    <section class="part" aria-label="Contents">
+      <SectionHeading text="CONTENTS" textAttrs={{ "data-anchor": "packstats.heading" }} />
+      <div class="lines">
+        {#each contents(pack.by_type) as row (row.key)}
+          <TypeLine tone={row.tone} label={row.label} line={row.line} data-content={row.key} />
+        {:else}
+          <Text variant="hint">Nothing of this pack is in the library.</Text>
+        {/each}
+      </div>
+    </section>
+
+    <section class="part" aria-label="Tags in this pack">
+      <SectionHeading text="TAGS IN THIS PACK" />
+      {#if detailsError}
+        <Text variant="warning">{detailsError}</Text>
+      {:else if !mine}
+        <Spinner label="Reading the pack's tags" size="16" />
+      {:else if mine.tags.length === 0}
+        <Text variant="empty">no tags yet — assets in this pack are Unidentified</Text>
+      {:else}
+        <div class="chips" data-pack-tags>
+          {#each tagChips(mine.tags) as chip (chip.tag)}
+            <Chip label={chip.label} size="md" title="Search this tag in the pack" data-pack-tag={chip.tag} onclick={() => ontag?.(pack, chip.tag)} />
+          {/each}
+        </div>
+      {/if}
+    </section>
+
+    <section class="part heaviest" aria-label="Heaviest in pack">
+      <SectionHeading text="HEAVIEST IN PACK" />
+      {#if detailsError}
+        <Text variant="warning">{detailsError}</Text>
+      {:else if !heavy}
+        <Spinner label="Reading the pack's heaviest assets" size="16" />
+      {:else if heavy.length === 0}
+        <Text variant="hint">Nothing of this pack is in the library.</Text>
+      {:else}
+        <div class="heavy" data-pack-heaviest>
+          {#each heavy as row (row.asset.id)}
+            <InsetRow variant="pick" title={row.asset.name} value={row.stats} onclick={() => onasset?.(pack, row.asset)}>
+              {#snippet lead()}<SizeTier tier={row.tier} size={row.size} variant="tag" compact />{/snippet}
+            </InsetRow>
+          {/each}
+        </div>
+      {/if}
+    </section>
+
+    <section class="part" aria-label="Folders">
+      <SectionHeading text="FOLDERS" textAttrs={{ "data-anchor": "packstats.folders.heading" }} />
+      {#if foldersError}
+        <Text variant="warning">{foldersError}</Text>
+      {:else if folders === null}
+        <Spinner label="Reading the pack's folders" size="16" />
+      {:else if folders.length === 0}
+        <Text variant="hint">No folders: every asset sits at the pack's top.</Text>
+      {:else}
+        <div class="tree" data-pack-tree>
+          {#each shown as folder (folder.path)}
+            <TreeRow
+              variant="stats"
+              label={folder.name}
+              level={folder.depth - 1}
+              icon={folder.has_children && !collapsed.has(folder.path) ? "folder-open" : "folder"}
+              count={folder.recursive}
+              countAnchor={folder.path === measured ? "packstats.folder.count" : undefined}
+              expanded={folder.has_children ? !collapsed.has(folder.path) : undefined}
+              ontoggle={() => toggle(folder.path)}
+              onclick={() => folder.has_children && toggle(folder.path)}
+              data-folder={folder.path}
+              data-anchor={folder.path === measured ? "packstats.folder" : undefined}
+            />
+          {/each}
+        </div>
+      {/if}
+    </section>
+
+    <div class="part switches">
+      <SettingRow single title="Add to Library" titleId="pack-pin-{pack.id}" line="Its own entry under LIBRARIES, and a card in Unity Assets." attrs={{ row: "packstats.pin", title: "packstats.pin.title" }}>
+        {#snippet control()}<Switch checked={pack.pinned} labelledby="pack-pin-{pack.id}" disabled={busy} onchange={(on) => onpin?.(pack, on)} />{/snippet}
+      </SettingRow>
+      <SettingRow single title="Keep cached" titleId="pack-keep-{pack.id}" line="Keep this pack's extracted files in the workspace even when nothing uses them." attrs={{ row: "packstats.keep" }}>
+        {#snippet control()}<Switch checked={pack.keep_cached} labelledby="pack-keep-{pack.id}" disabled={busy} onchange={(on) => onkeep?.(pack, on)} />{/snippet}
+      </SettingRow>
+      {#if offers.retarget}
+        <Text variant="warning">Its .unitypackage is not where it was: what is extracted still opens; nothing more can be pulled from it until the pack is retargeted (its line in the list).</Text>
+      {/if}
+    </div>
+
+    <Button variant="primary" size="block-foot" data-anchor="packstats.browse" onclick={() => onbrowse?.(pack)}>Browse {pack.name} in Library →</Button>
+  {/if}
 </Dialog>
 
 <style>
-  /* Layout only. */
-  .body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-14);
-  }
-
+  /* Layout only: the prototype's rhythm — 14 px under each part, 16 under HEAVIEST IN PACK. */
   .tiles {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: var(--space-8);
+    gap: var(--space-10);
+    margin-bottom: var(--space-14);
   }
 
-  .content-row {
+  .part {
+    margin-bottom: var(--space-14);
+  }
+
+  .part.heaviest {
+    margin-bottom: var(--space-16);
+  }
+
+  .lines {
     display: flex;
-    align-items: center;
-    gap: var(--space-8);
-    padding: var(--space-4) 0;
-  }
-
-  .content-label {
-    flex: 1;
+    flex-direction: column;
+    gap: var(--space-4);
   }
 
   .chips {
@@ -216,7 +221,7 @@
     overflow-y: auto;
   }
 
-  .settings {
+  .switches {
     display: flex;
     flex-direction: column;
     gap: var(--space-8);

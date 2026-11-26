@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
+  import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
+  import type { IconName } from "./icons.generated";
 
   /**
    * The head of a dialog that draws its own (a `bare` Dialog — the Connect wizard, UI-SPEC §17):
@@ -8,10 +10,14 @@
    * folder"), and the close button at the far end. The title is a heading with `titleId`, so the
    * dialog can be labelled by it. `markAttrs`, `titleAttrs`, `noteAttrs`, `closeAttrs` reach the
    * parts (the contract gate marks them).
+   * `icon` replaces the diamond with what the dialog is about, in gold at the glyph's advance (Pack
+   * stats' ▤); `size="lg"` is that dialog's head — the 18 px title, 2 px over the line under it.
    */
   let {
     title,
     titleId,
+    icon,
+    size = "md",
     note,
     onclose,
     markAttrs = {},
@@ -22,6 +28,8 @@
   }: HTMLAttributes<HTMLElement> & {
     title: string;
     titleId?: string;
+    icon?: IconName;
+    size?: "md" | "lg";
     note?: string;
     onclose?: () => void;
     markAttrs?: Record<`data-${string}`, string | undefined>;
@@ -31,8 +39,8 @@
   } = $props();
 </script>
 
-<header class="head" {...rest}>
-  <i class="mark" aria-hidden="true" {...markAttrs}></i>
+<header class="head {size}" {...rest}>
+  {#if icon}<span class="glyph" {...markAttrs}><Icon name={icon} size="14" box="11" bleed /></span>{:else}<i class="mark" aria-hidden="true" {...markAttrs}></i>{/if}
   <h2 class="title" id={titleId} {...titleAttrs}>{title}</h2>
   {#if note}<span class="note" {...noteAttrs}>{note}</span>{/if}
   {#if onclose}<span class="close"><IconButton icon="action-clear" label="Close" onclick={onclose} {...closeAttrs} /></span>{/if}
@@ -44,6 +52,20 @@
     align-items: center;
     gap: var(--space-10);
     margin-bottom: var(--space-4);
+  }
+
+  .lg {
+    margin-bottom: var(--space-2);
+  }
+
+  .lg .title {
+    font-size: var(--fs-18);
+  }
+
+  .glyph {
+    display: flex;
+    flex: none;
+    color: var(--ls-gold);
   }
 
   .mark {

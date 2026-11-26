@@ -335,6 +335,8 @@
   --dialog-w-confirm: 440px; /* a question with two answers (the destructive confirm, drawn 2026-11-25) */
   --dialog-w-wide: 780px; /* Quick Look: the content's width, inside the hairline */
   --dialog-w-frame: 640px; /* the first-run panel (UI-SPEC §1) */
+  --type-line-label-w: 60px; /* a type's name in Pack stats' CONTENTS, as drawn */
+  --dialog-w-stats: 620px; /* Pack stats (UI-SPEC §15): the content's width, inside 22 px and the hairline */
   --palette-list-h: 420px; /* the command palette's list scrolls past this (UI-SPEC §0.6) */
   --toast-max-w: 340px;
   /* Library metrics: fixed box sizes the prototype draws but the vocabulary cannot collect (it has
