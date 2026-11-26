@@ -810,6 +810,16 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     {
+      // A card's name pressed: the field in its place, focused (designs 2 §20); nothing is written.
+      state: "collections+rename",
+      reach: async () => {
+        await goTo("Collections");
+        await page.locator('[data-screen="collections"] article').first().locator('button[title="Rename (F2)"]').click();
+        await page.locator(`${q("collections.rename")}:focus`).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
       // …and a trait's ✕.
       state: "traits+ask",
       reach: async () => {

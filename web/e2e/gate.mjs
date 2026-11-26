@@ -119,6 +119,8 @@ const PAGES = [
   screen("collections-ask", "#collections-ask", "collections+ask"),
   // …and a taken name refused under the field (designs 2 §11; plan 2026-11-25-v2-conform-5 §2).
   screen("collections-refused", "#collections-refused", "collections+refused"),
+  // …and a name renamed in place (designs 2 §20; plan 2026-11-25-v2-conform-5 §7).
+  screen("collections-rename", "#collections-rename", "collections+rename"),
   screen("traits-ask", "#traits-ask", "traits+ask"),
   screen("identify", "#identify", "identify"),
   // Identify as built: the run's row, and a failed stage (drawn 2026-11-25; plan 2026-11-25-v2-conform-5 §5).
@@ -224,7 +226,6 @@ const DEFERRED = {
       ["packstats", "§17 (Pack stats: folders and switches)"],
       ["unity+cache", "§18 (the ASSET STORE CACHE card)"],
       ["stats+graph", "§19 (the Tag Graph as built)"],
-      ["collections+rename", "§20 (a collection renamed in place)"],
     ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
   ),
 };

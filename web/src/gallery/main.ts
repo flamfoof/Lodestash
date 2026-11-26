@@ -112,6 +112,8 @@ function page() {
   if (location.hash === "#collections-ask") return mount(CollectionsSpecimen, { target: target!, props: { ask: true } });
   // contract state `collections+refused`: a taken name typed in the head — the red edge and the reason under it
   if (location.hash === "#collections-refused") return mount(CollectionsSpecimen, { target: target!, props: { refused: true } });
+  // contract state `collections+rename`: the first card's name pressed — renamed in place
+  if (location.hash === "#collections-rename") return mount(CollectionsSpecimen, { target: target!, props: { rename: true } });
   if (location.hash === "#traits-ask") return mount(TraitsSpecimen, { target: target!, props: { ask: true } });
   // contract states `duplicates`, `duplicates+three`, `duplicates+done`: the prototype's four groups,
   // as opened; the first kept and ↓ to the three-member one; every one decided

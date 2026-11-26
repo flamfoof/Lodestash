@@ -97,7 +97,7 @@
   <header class="head">
     <span class="mark" {...markAttrs}><Icon name="nav-collections" size="13" box="9" /></span>
     {#if editing}
-      <input class="edit" aria-label="Collection name" maxlength="80" bind:value={draft} onkeydown={keys} onblur={() => finish(false, false)} {@attach field} />
+      <input class="edit" aria-label="Collection name" maxlength="80" data-anchor="collections.rename" bind:value={draft} onkeydown={keys} onblur={() => finish(false, false)} {@attach field} />
     {:else if onrename}
       <button type="button" class="name rename" title="Rename (F2)" bind:this={opener} onclick={begin} onkeydown={(e) => e.key === "F2" && begin()} {...nameAttrs}>{name}</button>
     {:else}
@@ -163,10 +163,13 @@
     color: var(--ls-gold-bright);
   }
 
+  /* The name being renamed (drawn 2026-11-25): the recess, the gold edge and the focus ring. */
   .edit {
     flex: 1;
     min-width: 0;
-    padding: 0 var(--space-4);
+    padding: var(--space-2) var(--space-6);
+    line-height: normal;
+    box-shadow: var(--ring-focus);
     background: var(--ls-bg);
     border: 1px solid var(--ls-gold);
     border-radius: var(--r-4);

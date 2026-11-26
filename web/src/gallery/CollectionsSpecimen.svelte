@@ -28,8 +28,10 @@
 
   /** `ask`: the first collection's ✕ pressed as the page loads — the destructive confirm (contract state `collections+ask`). */
   /** `refused`: "forest ambience" typed in the head's field and + Create pressed — a taken name (`collections+refused`). */
-  let { ask = false, refused = false }: { ask?: boolean; refused?: boolean } = $props();
+  /** `rename`: the first card's name pressed — the field in its place (`collections+rename`). */
+  let { ask = false, refused = false, rename: renaming = false }: { ask?: boolean; refused?: boolean; rename?: boolean } = $props();
   onMount(() => {
+    if (renaming) document.querySelector<HTMLButtonElement>('[data-screen="collections"] button[title="Rename (F2)"]')?.click();
     if (ask) document.querySelector<HTMLButtonElement>('[data-screen="collections"] button[aria-label^="Delete "]')?.click();
     if (refused) {
       const field = document.querySelector<HTMLInputElement>('[data-anchor="collections.name"]');
