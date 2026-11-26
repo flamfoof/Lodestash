@@ -799,6 +799,14 @@ tracking; these cards track phases).
   FILE-SIZE LABELS' track and Stats' Pack stats modal. Open: the plan's *What remains* (the rows
   that still say the prototype does not draw) and the app's conformance (*App must change*,
   §1–§21; conform 4, below, built §1–§9 and part of §11–§12 — 27 states; 23 are still deferred)
+- [ ] **V2-C6** Conform 6 — the last eight deferred states, built to their drawings *(2026-11-25,
+  branch `v2/conform-6`, [plan](superpowers/plans/2026-11-25-v2-conform-6.md); awaiting merge)*:
+  Pack stats at the drawn 620 px (`Dialog size="stats"`, `DialogHead icon`, `Stat size="sm"`,
+  `TypeLine`, `TreeRow variant="stats"`); Settings' CLOUD TAGGING, STORAGE's rows, AGENT REQUESTS and
+  RECENT IMPORTS AND EXPORTS as wells (the cloud fields' 2 × 2 grid, Test's answer, Approve the green
+  outline); the pager strip (`SelectButton size="sm"`), drawn only past one page; `similar+none` on
+  real data (`fixture-catalog --lone-sound`). `DEFERRED` is empty; every state but `library+paged`
+  (a lower bound needs 10,000+ matches) is measured by both gates
 - [ ] **V2-C5** Conform 5 — designs 2's last drawings, built to them *(2026-11-25, branch
   `v2/conform-5`, [plan](superpowers/plans/2026-11-25-v2-conform-5.md); awaiting merge)*: the
   Folders narrow fold (`Button size="crumb"`), a refused collection name, the jobs dock (a well per
@@ -807,7 +815,7 @@ tracking; these cards track phases).
   LABELS' track (`SizeTrack`), a card's and a row's pack name → Pack stats, a collection renamed in
   place, the Tag Graph's label, Unity's ASSET STORE CACHE card — 21 states left `DEFERRED`
   (`jobs`, `jobs+stopped`, `identify+paused` measured in the gallery only). *Not done:* `packstats`,
-  the four Settings states (§16) and the three pager states (§21) — still deferred
+  the four Settings states (§16) and the three pager states (§21) — done by V2-C6, above
 - [ ] **V2-C4** Conform 4 — what designs 2 drew, built to the drawings *(2026-11-25, branch
   `v2/conform-4`, [plan](superpowers/plans/2026-11-25-v2-conform-4.md); awaiting merge)*: the pack
   browser rebuilt in the drawn structure (`ArchiveHead`, `StripBar`, `EntryRow`, `PreviewStage`),

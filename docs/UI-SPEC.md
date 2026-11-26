@@ -669,6 +669,14 @@ approximate totals are fine):* past 10,000 matches the engine stops counting and
 (`query_assets` `total_is_lower_bound`); the count reads `10000+ assets · …`, the active-filter
 bar `10000+ of N shown`, and the pager `Page x / y+`, where `y` is never fewer than the pages
 walked plus one while another follows. A search's count is always exact.
+*Drawn 2026-11-25 ([designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §21) and built to the
+drawing ([conform 6](superpowers/plans/2026-11-25-v2-conform-6.md) §3; contract states
+`library+paged`, `+exact`, `+last`):* the strip sits under the result on its hairline, 8 / 16 px
+of padding, its controls 12 px apart — the assets-per-page choice at its left (its face
+`100 per page ▾` over the native select), `‹ Prev · Page x / y · Next ›` centred, the page line in
+mono, the end that cannot move at 35 %. **It is drawn only past one page**, in the Library as in
+Favorites and the Trash: a result one page holds has nothing to step, so its page size is the one
+stored in the view prefs.
 
 *(Drawn in the prototype 2026-11-23 — plan [designs 1](superpowers/plans/2026-11-23-v2-designs-1.md) §6; states `library+folders`, `library+folders+pack`: the third stop is 🗀; the tree, breadcrumb and tiles as below; the narrow fold is not drawn. Built to the drawing 2026-11-25 — plan [conform 3](superpowers/plans/2026-11-25-v2-conform-3.md) §1.)*
 
@@ -1489,6 +1497,18 @@ with ↩ Undo (asks first). Since 2026-11-22, MODEL CONTEXT PROTOCOL after FILE-
 the switch, port and token; since the same day, ALLOWED ACTIONS). Not built: the GPU tiers, the
 size track, the preview-cache cap slider.
 
+*Drawn 2026-11-25 ([designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §16) and built to the
+drawing the same day ([conform 6](superpowers/plans/2026-11-25-v2-conform-6.md) §2; contract
+states `settings+cloud`, `+cloud+tested`, `+storage`, `+requests`):* every row of CLOUD TAGGING,
+STORAGE, AGENT REQUESTS and RECENT IMPORTS AND EXPORTS is a well in the *Auto-identify* row's
+shape; the cloud fields are a 2 × 2 grid under caps labels (ENDPOINT, MODEL, API KEY, MOST ASSETS
+PER RUN · 0: no cap); **Save endpoint** and **Test** are the line buttons, and Test's answer sits
+beside them — `Answered from <host:port>: <reply>`, with *— on this machine, so no permission is
+needed* for a loopback endpoint (ADR-0020), or the engine's error in amber; STORAGE's
+*Auto-purge over cap* comes first, then its rows; **Approve** is the green outline (never the
+gold primary: an approval is not the screen's main action); an export's destination is a one-line
+mono title. Still not drawn: the presets row and *Forget the key*.
+
 ---
 
 ## 12. Stub screens
@@ -1762,6 +1782,16 @@ TAGS IN THIS PACK are drawn since 2026-11-22 from `package_details` (v2 web UI, 
 a chip opens the Library on the pack filtered to that tag, a HEAVIEST row on the pack searched to
 the asset with it selected. The spec's ◉ prefix is dropped for now: the bundled text fonts have no glyph
 for it and it renders as tofu — it returns with the icon sprite, DESIGN-GUIDELINES §5.)*
+
+*Drawn 2026-11-25 ([designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §17) and built to
+the drawing ([conform 6](superpowers/plans/2026-11-25-v2-conform-6.md) §1; contract state
+`packstats`):* 620 px of content inside 22 px and the hairline; the pack's ▤ before its 18 px
+name; the meta line in mono; the four small tiles (17 px figures, 10 px labels); CONTENTS one mono
+line per type; **FOLDERS** — the pack's folders as tree rows, 14 px a level, the pack's own row
+collapsing them; then two switch wells whose lines say what the switch does, whatever it is set to
+— **Add to Library** (*Its own entry under LIBRARIES, and a card in Unity Assets.*) and **Keep
+cached** (*Keep this pack's extracted files in the workspace even when nothing uses them.*); and
+**Browse <pack> in Library →** across the foot.
 
 > **The tofu premise was wrong** (measured 2026-08-29 — see
 > [`DESIGN-GUIDELINES.md`](DESIGN-GUIDELINES.md) §5). ◉, ⌕ and ⧉ all render. The sprite is still

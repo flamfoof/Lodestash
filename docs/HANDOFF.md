@@ -101,6 +101,14 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Built to the drawings, awaiting merge: conform 6** — the eight states conform 5 left
+  `DEFERRED`: Pack stats (§17), Settings' cloud, storage, requests and history cards (§16), and
+  the pager with its lower-bound count (§21, drawn only past one page now); and `similar+none` on
+  real data (`fixture-catalog --lone-sound`) — branch `v2/conform-6`,
+  [its plan](superpowers/plans/2026-11-25-v2-conform-6.md). `DEFERRED` in `web/e2e/gate.mjs` is
+  empty; *What remains* there: the designs 2 combined slice and `library+paged`'s gallery-only
+  lower bound.
+
 - **Built to the drawings, awaiting merge: conform 5** — the rest of designs 2's *App must change*
   through §20 but §16–§17: the Folders narrow fold, a refused collection name, the jobs dock,
   Traits' Mapping tab, Identify's run row and failed stages, the size track, pack names → Pack
