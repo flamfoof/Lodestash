@@ -1065,14 +1065,23 @@ pub fn build_with_extras(
     loose_files: bool,
     missing_file: bool,
 ) -> Result<Built, String> {
-    build_all(root, loose_files, missing_file, false)
+    build_all(root, loose_files, missing_file, false, false)
 }
 
 /// [`build`], and with `duplicates` the copies of [`COPIES`] as well — the prototype's four
 /// duplicate groups.
 pub fn build_with_duplicates(root: &Path) -> Result<Built, String> {
-    build_all(root, false, false, true)
+    build_all(root, false, false, true, false)
 }
+
+/// The asset `--lone-sound` encodes under a model of its own ([`LONE_MODEL`]): the prototype's
+/// sound that "is encoded and has nothing near it" (designs 2 §5, state `similar+none`).
+pub const LONE_SOUND: &str = "ambience_cave_loop";
+
+/// The model only [`LONE_SOUND`] is encoded by under `--lone-sound` — as the first asset a newly
+/// installed model has re-encoded is, while every other still carries the old model's vector.
+/// Find similar ranks within one model's vectors, so nothing is near it.
+pub const LONE_MODEL: &str = "fixture-lone";
 
 /// Every flag of `fixture-catalog` but `--empty`.
 pub fn build_all(
@@ -1080,6 +1089,7 @@ pub fn build_all(
     loose_files: bool,
     missing_file: bool,
     duplicates: bool,
+    lone_sound: bool,
 ) -> Result<Built, String> {
     let cfg = layout(root);
     if cfg.catalog.exists() {
@@ -1226,7 +1236,11 @@ pub fn build_all(
                 "embedding",
                 cat.upsert_embedding(
                     id,
-                    "fixture",
+                    if lone_sound && row.name == LONE_SOUND {
+                        LONE_MODEL
+                    } else {
+                        "fixture"
+                    },
                     if row.media == "audio" {
                         "audio"
                     } else {

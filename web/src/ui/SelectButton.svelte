@@ -10,10 +10,11 @@
    *
    * - `size="md"` — Mapping's library switcher (5/11 px, 12 px, the overlay fill on the stronger
    *   edge, a 6 px corner, its parts 8 px apart);
-   * - `size="mono"` — a rule's match type (4/8 px, mono 11 px, muted, its parts 6 px apart).
+   * - `size="mono"` — a rule's match type (4/8 px, mono 11 px, muted, its parts 6 px apart);
+   * - `size="sm"` — the pager's assets-per-page (the same box in the UI face: `100 per page ▾`).
    *
-   * `faceAttrs` reaches the face (the contract measures it). The keyboard's focus ring is drawn
-   * on the face.
+   * `faceAttrs` reaches the face (the contract measures it), `selectAttrs` the native select. The
+   * keyboard's focus ring is drawn on the face.
    */
   let {
     options,
@@ -24,16 +25,18 @@
     disabled = false,
     face,
     faceAttrs = {},
+    selectAttrs = {},
   }: {
     options: readonly { value: V; label: string }[];
     value: V;
     onchange?: (value: V) => void;
     /** The select's accessible name. */
     label: string;
-    size?: "md" | "mono";
+    size?: "md" | "mono" | "sm";
     disabled?: boolean;
     face?: Snippet;
     faceAttrs?: Record<string, string | undefined>;
+    selectAttrs?: Record<`data-${string}`, string | undefined>;
   } = $props();
 
   const shown = $derived(options.find((o) => o.value === value)?.label ?? value);
@@ -42,7 +45,7 @@
 <span class="select-button {size}" class:disabled {...faceAttrs}>
   {#if face}{@render face()}{:else}<span>{shown}</span>{/if}
   <span class="caret" aria-hidden="true">▾</span>
-  <select aria-label={label} {value} {disabled} onchange={(e) => onchange?.((e.currentTarget as HTMLSelectElement).value as V)}>
+  <select aria-label={label} {value} {disabled} {...selectAttrs} onchange={(e) => onchange?.((e.currentTarget as HTMLSelectElement).value as V)}>
     {#each options as option (option.value)}
       <option value={option.value}>{option.label}</option>
     {/each}
@@ -81,6 +84,13 @@
     gap: var(--space-6);
     padding: var(--space-4) var(--space-8);
     font-family: var(--ff-mono);
+    font-size: var(--fs-11);
+    color: var(--ls-text-muted);
+  }
+
+  .sm {
+    gap: var(--space-6);
+    padding: var(--space-4) var(--space-8);
     font-size: var(--fs-11);
     color: var(--ls-text-muted);
   }

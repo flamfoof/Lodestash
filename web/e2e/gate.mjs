@@ -101,6 +101,10 @@ const PAGES = [
   screen("similar-nomodel", "#similar-nomodel", "similar+nomodel"),
   screen("similar-none", "#similar-none", "similar+none"),
   screen("library-nomatch", "#library-nomatch", "library+nomatch"),
+  // The pager and the lower-bound count (designs 2 §21; plan 2026-11-25-v2-conform-6 §3).
+  screen("library-paged", "#library-paged", "library+paged"),
+  screen("library-paged-exact", "#library-paged-exact", "library+paged+exact"),
+  screen("library-paged-last", "#library-paged-last", "library+paged+last"),
   screen("library-ai-waiting", "#library-ai-waiting", "library+ai+waiting"),
   screen("library-ai-nomodel", "#library-ai-nomodel", "library+ai+nomodel"),
   screen("library-missing", "#library-missing", "library+missing"),
@@ -213,30 +217,16 @@ function screen(label, hash, state) {
   return { label, hash, state, anchors: Object.keys(ANCHORS[state]), skip: [] };
 }
 
-/** Every anchor of `state`, deferred to one plan task. */
-const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).map((name) => [name, task]));
-
 /**
  * Anchors no page reproduces yet, per state, and the plan task that will measure them:
  * `{ "<state>": { "<anchor>": "<what will measure it — plan task>" } }`. A new screen's anchors
- * start here and leave when its specimen page exists.
+ * start here (`defer(state, task)`) and leave when its specimen page exists.
  *
- * The surfaces drawn into the prototype on 2026-11-23 and 2026-11-25 (plans designs 1 and 2) all
- * have their specimens since conform 5 (plan docs/superpowers/plans/2026-11-25-v2-conform-5.md);
- * what waits here is what was drawn after them.
+ * Empty since conform 6 (plan docs/superpowers/plans/2026-11-25-v2-conform-6.md): every surface
+ * drawn into the prototype through designs 2 has its specimen.
  */
-const CONFORM_2 = "app conformance to the 2026-11-25 drawings — plan 2026-11-25-v2-designs-2";
-const DEFERRED = {
-  // Drawn 2026-11-25, designs 2's fifth and sixth slices: each waits for the conformance slice that
-  // gives it a specimen.
-  ...Object.fromEntries(
-    [
-      ["library+paged", "§21 (the pager and the lower-bound count)"],
-      ["library+paged+exact", "§21"],
-      ["library+paged+last", "§21"],
-    ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
-  ),
-};
+const defer = (state, task) => Object.fromEntries(Object.keys(ANCHORS[state]).map((name) => [name, task]));
+const DEFERRED = {};
 const deferredCount = Object.values(DEFERRED).reduce((n, d) => n + Object.keys(d).length, 0);
 
 // ---- run ----

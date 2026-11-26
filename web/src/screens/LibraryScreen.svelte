@@ -50,7 +50,8 @@
    * **Pages.** With `pager` the strip under the result steps through the pages and sets how many
    * assets one holds (UI-SPEC §2 "Pagination"); the owner holds the page, the screen reports the
    * step — an arrow key off the grid's edge steps it too, and the lead follows onto the page that
-   * arrives. Without it the result is one page, as on the specimens. `loading` is the first answer of
+   * arrives. The strip is drawn only past one page (designs 2 §21), as Favorites' and the Trash's
+   * are. Without `pager` the result is one page. `loading` is the first answer of
    * a result still on its way, and `failure` a result that could not be read: in neither case is
    * anything claimed about what matches.
    *
@@ -302,6 +303,9 @@
    * previous page, when the pager has one and is not already fetching — the owner steps it, the
    * grid moves the lead once it arrives.
    */
+  /** The strip is drawn only past one page (designs 2 §21): a result one page holds has nothing to step. */
+  const paged = $derived(!!pager && (pager.pages > 1 || !!pager.more || pager.page > 1));
+
   function crossPage(dir: 1 | -1): boolean {
     if (!pager || pager.busy || !onpage) return false;
     const there = dir === 1 ? pager.page < pager.pages || !!pager.more : pager.page > 1;
@@ -473,7 +477,7 @@
           {/if}
           {#if showResult}{@render result()}{/if}
         </div>
-        {#if pager && !atTop}
+        {#if pager && paged && !atTop}
           <Pager page={pager.page} pages={pager.pages} more={pager.more} perPage={pager.perPage} busy={pager.busy} onstep={onpage} {onperpage} />
         {/if}
       </div>
@@ -482,7 +486,7 @@
     <div class="body" class:list={view.layout === "list" && assets.length > 0} aria-busy={pager?.busy ?? loading}>
       {@render result()}
     </div>
-    {#if pager && (!head || pager.pages > 1)}
+    {#if pager && paged}
       <Pager page={pager.page} pages={pager.pages} more={pager.more} perPage={pager.perPage} busy={pager.busy} onstep={onpage} {onperpage} />
     {/if}
   {/if}

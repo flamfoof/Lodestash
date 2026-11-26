@@ -63,6 +63,11 @@ const LIBRARY: Record<string, LibraryProps> = {
   // `library+nomatch`, `library+ai+waiting`, `library+ai+nomodel`: the Library's empty states (ADR-0029) —
   // a Tags query nothing matches (✦ Ask AI is offered); AI with text not asked yet; AI with no search model
   "#library-nomatch": { query: "mossy boulder" },
+  // `library+paged`, `+exact`, `+last` (designs 2 §21): the audio bundle browsed in the Library — a
+  // virtual library past one page: its first page under `10000+`; narrowed to 138, page 1 and page 2
+  "#library-paged": { paged: "first" },
+  "#library-paged-exact": { paged: "exact" },
+  "#library-paged-last": { paged: "last" },
   "#library-ai-waiting": { mode: "ai", query: "pickup sound for rocks" },
   "#library-ai-nomodel": { mode: "ai", query: "pickup sound for rocks", noModel: true },
   // `library+missing`: the Humble library, where ui_frame_gold's file cannot be reached — the plate;

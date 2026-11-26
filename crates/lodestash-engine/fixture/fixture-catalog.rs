@@ -42,6 +42,13 @@
 //! beyond the 19, so they are opt-in like the loose files; the printed JSON carries
 //! `copies: [{id, name}]`.
 //!
+//! **`--lone-sound`** encodes `ambience_cave_loop` under a model of its own (`fixture-lone`), as
+//! the first asset a newly installed model has re-encoded is while every other still carries the
+//! old model's vector: Find similar ranks within one model's vectors, so it is encoded and nothing
+//! is near it (UI-SPEC §2 item 8, *Nothing close in your hoard*; state `similar+none`). The 19 and
+//! their statuses are unchanged, but the default fixture's sounds would lose a neighbour, so it is
+//! opt-in; the printed JSON carries `lone: {id, name}`.
+//!
 //! **`--empty`** builds a first run instead: no library, no asset, no project, the first-run
 //! panel left on (UI-SPEC §1), and `<dir>/first-library` holding two files for it to add. The
 //! printed JSON carries `first_library`. It takes no other flag.
@@ -77,27 +84,35 @@ fn env_for(root: &Path) -> serde_json::Value {
     })
 }
 
-const USAGE: &str = "usage: fixture-catalog <empty dir> [--loose-files] [--missing-file] [--duplicates] | <empty dir> --empty";
+const USAGE: &str = "usage: fixture-catalog <empty dir> [--loose-files] [--missing-file] [--duplicates] [--lone-sound] | <empty dir> --empty";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |f: &str| args.iter().any(|a| a == f);
-    let (loose_files, missing_file, duplicates, empty) = (
+    let (loose_files, missing_file, duplicates, lone_sound, empty) = (
         flag("--loose-files"),
         flag("--missing-file"),
         flag("--duplicates"),
+        flag("--lone-sound"),
         flag("--empty"),
     );
     let dirs: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let unknown = args.iter().any(|a| {
         a.starts_with("--")
-            && !["--loose-files", "--missing-file", "--duplicates", "--empty"].contains(&a.as_str())
+            && ![
+                "--loose-files",
+                "--missing-file",
+                "--duplicates",
+                "--lone-sound",
+                "--empty",
+            ]
+            .contains(&a.as_str())
     });
     let [dir] = dirs[..] else {
         eprintln!("{USAGE}");
         std::process::exit(2);
     };
-    if unknown || (empty && (loose_files || missing_file || duplicates)) {
+    if unknown || (empty && (loose_files || missing_file || duplicates || lone_sound)) {
         eprintln!("{USAGE}");
         std::process::exit(2);
     }
@@ -119,7 +134,7 @@ fn main() {
         }
         return;
     }
-    match build_all(&root, loose_files, missing_file, duplicates) {
+    match build_all(&root, loose_files, missing_file, duplicates, lone_sound) {
         Ok(built) => {
             let mut out = serde_json::json!({
                 "assets": built.ids.len() + built.loose.len() + built.copies.len(),
@@ -140,6 +155,10 @@ fn main() {
                     .iter()
                     .map(|(id, name)| serde_json::json!({ "id": id, "name": name }))
                     .collect();
+            }
+            if lone_sound {
+                out["lone"] =
+                    serde_json::json!({ "id": built.ids[LONE_SOUND], "name": LONE_SOUND });
             }
             if let Some(m) = &built.missing {
                 let s = |p: &Path| p.to_string_lossy().into_owned();
@@ -876,6 +895,37 @@ mod tests {
         let unencoded = similar(FAILED);
         assert!(!unencoded.embedded);
         assert!(unencoded.scores.is_empty());
+    }
+
+    /// `--lone-sound`: ambience_cave_loop is encoded and has nothing near it — no other asset
+    /// shares its model — while Beaver_LowPoly keeps its neighbours, and it is not one of them.
+    #[test]
+    fn a_lone_sound_is_encoded_with_nothing_near() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let built = build_all(dir.path(), false, false, false, true).expect("build");
+        assert_eq!(built.ids.len(), 19);
+        let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
+        assert_eq!(
+            engine.wait_settled(Duration::from_secs(5)),
+            EngineStatus::Ready
+        );
+        let similar = |name: &str| {
+            engine
+                .similar_assets(
+                    &Caller::Ui,
+                    dto::SimilarAssetsArgs {
+                        id: built.ids[name],
+                        limit: Some(50),
+                    },
+                )
+                .expect("similar")
+        };
+        let lone = similar(LONE_SOUND);
+        assert!(lone.embedded, "it is encoded");
+        assert!(lone.assets.is_empty(), "{:?}", lone.assets);
+        let beaver = similar("Beaver_LowPoly");
+        assert!(!beaver.assets.is_empty());
+        assert!(beaver.assets.iter().all(|a| a.name != LONE_SOUND));
     }
 
     /// It never writes into a folder that already has a catalog.

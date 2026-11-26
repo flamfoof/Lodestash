@@ -44,6 +44,9 @@
    * `#library-ai-waiting` and `#library-ai-nomodel` (the empty states: a Tags query nothing matches;
    * AI mode with text not asked yet; AI mode with no search model), `#similar-nomodel` and
    * `#similar-none` (Find similar with no model to encode with, and with nothing near).
+   * `#library-paged`, `#library-paged-exact`, `#library-paged-last` (designs 2 §21): the sample's
+   * audio bundle browsed in the Library — a virtual library of 12,480, a page at a time: its first
+   * page under the lower-bound count, then narrowed to `music_loop`'s 138 (page 1 / 2, then 2 / 2).
    *
    * This is the only owner of data on the page: it stands in for what `app/LibraryApp.svelte`
    * does on the engine — the resource cache, the library query and the mutations. Intents change
@@ -73,7 +76,14 @@
     noModel = false,
     run = null,
     failed = false,
+    paged = null,
   }: {
+    /**
+     * The sample's GDC Game Audio Bundle, browsed in the Library (designs 2 §21): `first` its first
+     * page of 100 under `10000+` (the engine stopped counting); `exact` and `last` narrowed by
+     * `music_loop` to 138 — page 1 / 2 and 2 / 2.
+     */
+    paged?: "first" | "exact" | "last" | null;
     /**
      * An appraisal pass as the prototype draws it (designs 2 §15): `paused` after its first asset
      * (SM_Asset_0117 appraised, 1 / 5) — the run's row with ▶ Resume and Stop.
@@ -159,7 +169,7 @@
   let shell = $state<ShellData>(
     untrack(() => {
       const data = shellData();
-      return { ...data, route: screen, libraries: { ...data.libraries, value: startLibrary }, query: startQuery, mode: startMode };
+      return { ...data, route: screen, libraries: { ...data.libraries, value: startLibrary }, query: paged === "exact" || paged === "last" ? "music_loop" : startQuery, mode: startMode };
     }),
   );
   // Find similar (UI-SPEC §2 item 8): the asset the Library is ranked against; ← Library leaves it.
@@ -283,6 +293,26 @@
     if (view.sort === "tris") return [...list].sort((a, b) => tris(b) - tris(a));
     return list;
   });
+
+  // ---- a virtual library past one page (designs 2 §21): the GDC Game Audio Bundle's archive, a
+  // page at a time — a count, and a page of rows made on demand, as the prototype's `packVirtual` ----
+  const GDC = "GDC Game Audio Bundle";
+  const PER_PAGE = 100;
+  const sound = untrack(() => assets.find((a) => a.media_type === "audio")!);
+  let virtualAt = $state(untrack(() => (paged === "last" ? 2 : 1)));
+  const narrowed = $derived(paged === "exact" || paged === "last");
+  /** The page's rows: `music_loop_NNN` for the search's 138, the archive's own order otherwise. */
+  const virtual = $derived.by(() => {
+    if (!paged) return [];
+    const total = narrowed ? 138 : PER_PAGE;
+    const from = (virtualAt - 1) * PER_PAGE;
+    return Array.from({ length: Math.min(PER_PAGE, total - from) }, (_, i) => {
+      const n = from + i + 1;
+      const name = narrowed || n > 2 ? `music_loop_${String(n).padStart(3, "0")}` : ["battle_theme_loop", "ambient_forest"][n - 1];
+      return { ...sound, id: 100_000 + n, name, favorite: false, package: sound.package ? { ...sound.package, name: GDC } : sound.package };
+    });
+  });
+  const virtualPager = $derived(paged ? { page: virtualAt, pages: narrowed ? 2 : 100, more: !narrowed, perPage: PER_PAGE } : null);
 
   // ---- the Folders view's stand-in (`app/folders.svelte.ts` on `library_folders`) ----
   let place = $state<FolderPlace>(untrack(() => startFolder));
@@ -512,7 +542,7 @@
     />
   {:else}
   <LibraryScreen
-    assets={page}
+    assets={paged ? virtual : page}
     {search}
     onaskai={() => {
       asked = shell.query.trim();
@@ -520,8 +550,12 @@
     }}
     onsettings={() => say("Settings → Identify profile, in the app")}
     {unreachable}
-    total={assets.length}
-    scope={library?.label ?? "all libraries"}
+    count={paged ? (narrowed ? 138 : 10_000) : page.length}
+    countAtLeast={paged === "first"}
+    total={paged ? 12_480 : assets.length}
+    scope={paged ? GDC : (library?.label ?? "all libraries")}
+    pager={virtualPager}
+    onpage={(dir) => (virtualAt = Math.max(1, Math.min(narrowed ? 2 : 125, virtualAt + dir)))}
     unidentified={shell.badges.identify ?? 0}
     {nudgeDismissed}
     {view}

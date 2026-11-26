@@ -308,6 +308,13 @@ const REAL_DATA = {
       },
     ]),
   ),
+  // The pager (designs 2 §21): the fixture's 19 at 10 a page, where the drawing's audio bundle is 100 a page.
+  ...Object.fromEntries(
+    ["library+paged+exact", "library+paged+last"].map((state) => [
+      state,
+      { "pager.perpage": { ignore: ["w"], why: "the fixture's 19 are past one page at 10 a page, not the drawing's 100 (its 12,480-asset audio bundle): the choice reads \"10 per page\", a figure narrower" } },
+    ]),
+  ),
   // AGENT REQUESTS (designs 2 §16): the request is a real agent's export_asset into the gate's own folder.
   "settings+requests": {
     "requests.row": { ignore: ["h"], why: "the waiting request is the export an agent asked for, and its label names where the files would go — a folder in the gate's temp directory — so it wraps to a second line where the prototype's \"Write 12 tags to 4 assets\" takes one" },
@@ -1183,6 +1190,25 @@ export async function runApp({ ROOT, WEB }) {
         await page.mouse.move(0, 0);
       },
     },
+    // ---- the pager (designs 2 §21; plan 2026-11-25-v2-conform-6 §3): the fixture's 19 at 10 a
+    // page — two pages, the count exact — on its first page, then on its last ----
+    {
+      state: "library+paged+exact",
+      reach: async () => {
+        await pagedBy(10);
+        await until("Page 1 / 2", () => document.querySelector("[data-pager-page]")?.textContent?.trim() === "Page 1 / 2");
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "library+paged+last",
+      reach: async () => {
+        await pagedBy(10);
+        await page.locator("[data-pager-next]").click();
+        await until("Page 2 / 2, Next at its end", () => document.querySelector("[data-pager-page]")?.textContent?.trim() === "Page 2 / 2" && document.querySelector("[data-pager-next]")?.disabled === true);
+        await page.mouse.move(0, 0);
+      },
+    },
     // ---- the command palette (plan 2026-11-23-v2-conform-2 §2), over the Library ----
     { state: "palette", reach: () => openPalette("") },
     { state: "palette+query", reach: () => openPalette("rock", () => page.locator('[data-palette] [data-command^="asset:"]').first().waitFor({ timeout: 4000 })) },
@@ -1411,6 +1437,18 @@ export async function runApp({ ROOT, WEB }) {
     await afterFeedOf(() => toggle.click());
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "detached", timeout: 4000 });
+  }
+
+  /**
+   * The Library past one page (designs 2 §21): the fixture's 19 at `size` a page. The pager is drawn
+   * only past one page, so the size is set where it is kept — the engine's view preferences — and
+   * the window reloaded, as a person's stored choice would open it.
+   */
+  async function pagedBy(size) {
+    await api("PUT", "/v1/ui-prefs", { ...DEFAULT_PREFS, page_size: size });
+    await page.goto(`${origin}/`, { waitUntil: "load" });
+    await page.locator("[data-pager-page]").waitFor({ timeout: 6000 });
+    await settled();
   }
 
   /** Ctrl+K over the Library, `typed` into its field, then `then` — the palette as a person opens it. */
@@ -1808,6 +1846,45 @@ export async function runApp({ ROOT, WEB }) {
         return {};
       });
       for (const state of DUP_STATES) tally.push({ state, passed: done[state] ?? 0, of: Object.keys(ANCHORS[state]).length });
+    }
+  }
+
+  // ---- Find similar with nothing near (UI-SPEC §2 item 8; plan 2026-11-25-v2-conform-6 §4), on its
+  // own fixture: `fixture-catalog --lone-sound` encodes ambience_cave_loop under a model no other
+  // asset has (as the first asset a newly installed model re-encoded is) — the 19 are otherwise as
+  // they are, but on the main fixture the other sounds would lose a neighbour. Find similar on it is
+  // `similar+none`: encoded, and nothing sits near it ----
+  if (wants("lone")) {
+    const state = "similar+none";
+    if (setupError) {
+      for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
+      tally.push({ state, passed: 0, of: Object.keys(ANCHORS[state]).length });
+    } else {
+      const passed = await onLooseFixture(async (_dir, built) => {
+        if (!built.lone?.id) throw new Error(`fixture-catalog --lone-sound printed ${JSON.stringify(built.lone)}`);
+        errors.length = 0;
+        const r = await report.check(`${state}: Find similar on ${built.lone.name}, which is encoded and alone in its model's space, says nothing is close — on the --lone-sound fixture, cleanly`, async () => {
+          const answer = await api("GET", `/v1/library/similar/${built.lone.id}`);
+          if (!answer.embedded || answer.assets.length) throw new Error(`the engine answers embedded ${answer.embedded} with ${answer.assets.length} neighbour(s)`);
+          await card(built.lone.name).locator(".open").click();
+          await page.locator('section[aria-label="Similar in your hoard"]').getByRole("button", { name: "⌕ Find similar →" }).click();
+          await page.locator('[data-similar="none"]').waitFor({ timeout: 4000 });
+          await page.mouse.move(0, 0);
+          await settled();
+          if (errors.length) throw new Error([...new Set(errors)].join("; "));
+          const file = path.join(ROOT, "test-reports", "screens", "similar-none.png");
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          await page.screenshot({ path: file });
+          return path.relative(ROOT, file);
+        }, { budget: 15_000 });
+        return measureAnchors(state, r.ok);
+      }, ["--lone-sound"]).catch((e) => {
+        report.check(`${state}: the --lone-sound app started`, async () => {
+          throw e;
+        });
+        return 0;
+      });
+      tally.push({ state, passed, of: Object.keys(ANCHORS[state]).length });
     }
   }
 
@@ -2486,6 +2563,8 @@ export async function runApp({ ROOT, WEB }) {
   });
 
   await behaviour("paging: at 8 per page the 19 assets are three pages, each asset once, and Prev returns", async () => {
+    // One page of 100 draws no pager (designs 2 §21): from a stored 10 a page, Custom… makes it 8.
+    await pagedBy(10);
     await page.locator("[data-pager-size]").selectOption("custom");
     await page.locator("[data-pager-custom]").fill("8");
     await page.locator("[data-pager-custom]").press("Enter");
@@ -2613,17 +2692,21 @@ export async function runApp({ ROOT, WEB }) {
   });
 
   await behaviour("view preferences are the engine's: sort, layout, the inspector's width and the page size survive a reload with browser storage emptied", async () => {
+    // One page of 100 draws no pager (designs 2 §21): from a stored 10 a page, Custom… makes it 9 — three pages.
+    await pagedBy(10);
     await card("Beaver_LowPoly").locator(".open").click();
     const handle = page.getByRole("separator", { name: "Inspector width" });
     await handle.focus();
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
     await page.locator(q("library.sort")).selectOption("name");
-    await page.locator("[data-pager-size]").selectOption("75");
+    await page.locator("[data-pager-size]").selectOption("custom");
+    await page.locator("[data-pager-custom]").fill("9");
+    await page.locator("[data-pager-custom]").press("Enter");
     await page.getByRole("button", { name: "List view" }).click();
     await page.locator(q("list")).waitFor({ timeout: 4000 });
     // The write is debounced; the engine has it once it answers these values.
-    const want = { sort: "name", grid_size: "cozy", layout: "list", inspector_width: 332, page_size: 75 };
+    const want = { sort: "name", grid_size: "cozy", layout: "list", inspector_width: 332, page_size: 9 };
     const stored = async () => JSON.stringify(await api("GET", "/v1/ui-prefs"), Object.keys(want).sort());
     for (let i = 0; i < 40 && (await stored()) !== JSON.stringify(want, Object.keys(want).sort()); i++) await page.waitForTimeout(100);
     if ((await stored()) !== JSON.stringify(want, Object.keys(want).sort())) throw new Error(`the engine stored ${await stored()}`);
@@ -2635,14 +2718,14 @@ export async function runApp({ ROOT, WEB }) {
     await page.locator(q("list")).waitFor({ timeout: 4000 });
     await settled();
     if ((await page.locator(q("library.sort")).inputValue()) !== "name") throw new Error("the sort was not restored");
-    if ((await page.locator("[data-pager-size]").inputValue()) !== "75") throw new Error("the page size was not restored");
+    if ((await page.locator("[data-pager-size]").inputValue()) !== "9") throw new Error("the page size was not restored");
     const order = await names();
     if (order.join() !== [...order].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())).join()) throw new Error(`restored as "name" but listed ${order.slice(0, 4)}…`);
     await card("Beaver_LowPoly").locator(".open").click();
     await page.locator(q("inspector")).waitFor({ timeout: 4000 });
     const width = await page.locator(q("inspector")).evaluate((el) => el.getBoundingClientRect().width);
     if (Math.abs(width - 333) > 1) throw new Error(`the inspector reopened ${width} px wide, not the 332 px (+ its hairline) it was left at`);
-    return "sort name · list · inspector 332 px · 75 per page, restored from the engine";
+    return "sort name · list · inspector 332 px · 9 per page, restored from the engine";
   });
 
   await behaviour("folders: 📁 is the view toggle's third stop — the tree is library_folders' levels, walked by keyboard (→ ↓ Enter); a folder lists what query_assets?folder= answers; Backspace is up; the place survives a reload", async () => {

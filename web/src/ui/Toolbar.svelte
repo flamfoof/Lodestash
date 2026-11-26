@@ -9,7 +9,7 @@
    * between its controls (Tab still visits each); a text field keeps its own arrow keys.
    * `tone="selection"` is the bulk bar: the same strip in the gold wash that says a selection is
    * being acted on (7/16 px, 12 px type; it wraps onto a second row where it has no room). `edge="top"` is the same strip *under* a view (the
-   * pager): its hairline is on the side that touches the view.
+   * pager): its hairline is on the side that touches the view, its controls 12 px apart.
    */
   let {
     label,
@@ -47,6 +47,7 @@
   }
 
   .under {
+    gap: var(--space-12);
     border-bottom: 0;
     border-top: 1px solid var(--ls-border);
   }
