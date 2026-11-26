@@ -73,7 +73,8 @@
   {/snippet}
   <UnityScreen
     packages={empty ? [] : UNITY_ROWS}
-    candidates={[]}
+    candidates={[{ path: "D:/UnityCache/Asset Store-5.x", packs: 2 }]}
+    onusecache={(c) => say(`Use as a library · ${c.path}`)}
     {caches}
     {discovered}
     onadd={() => (discovered = { folder: "D:/Packs", found })}

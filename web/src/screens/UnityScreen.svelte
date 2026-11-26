@@ -197,29 +197,29 @@
       {#if syncBlocked}<p class="note" data-sync-blocked><Text variant="note">↻ Sync on a card: {syncBlocked}</Text></p>{/if}
     {/if}
 
-    <SectionCard heading="ASSET STORE CACHE" description="Where Unity keeps the packages you have downloaded. A cache that is not a library yet can become one; Sync cache re-reads the cache libraries for new and changed packages." data-unity-cache="">
+    <!-- The ASSET STORE CACHE card as drawn (designs 2 §18): the cache libraries, then the caches found that are not one yet. -->
+    <SectionCard heading="ASSET STORE CACHE" description="Where Unity keeps the packs you downloaded. A cache that is a library is read where it is — never unpacked, never changed." headingAttrs={{ "data-anchor": "unity.cache.heading" }} data-unity-cache="" data-anchor="unity.cache">
       {#snippet actions()}
-        <Button variant="outline-arcane" size="sm" disabled={busy.syncing} onclick={() => onsynccache?.()}>↻ Sync cache</Button>
+        <Button variant="outline-arcane" size="tile" disabled={busy.syncing} onclick={() => onsynccache?.()} data-anchor="unity.cache.sync">↻ Sync cache</Button>
       {/snippet}
       <div class="rows">
+        {#each caches as source, i (source.id)}
+          <SettingRow single title={source.name} line={source.root_path} mono dot={source.state === "unavailable" ? "var(--ls-warning)" : "var(--ls-gold)"} attrs={{ row: i === 0 ? "unity.cache.row" : undefined, title: i === 0 ? "unity.cache.row.name" : undefined }}>
+            {#snippet extra()}<span class="cache-state" class:off={source.state === "unavailable"} data-cache-state={source.state} data-anchor={i === 0 ? "unity.cache.row.state" : undefined}>{stateLine(source)} · {plural(source.asset_count, "asset")}</span>{/snippet}
+            {#snippet control()}<Button size="line" disabled={busy.checking} onclick={() => oncheck?.()} data-anchor={i === 0 ? "unity.cache.check" : undefined}>Check again</Button>{/snippet}
+          </SettingRow>
+        {/each}
         {#if candidates === null}
           <Spinner label="Looking for the Asset Store cache" size="16" />
         {:else}
-          {#each candidates as candidate (candidate.path)}
-            <SettingRow title={candidate.path} line="{plural(candidate.packs, 'package')} · not a library yet">
-              {#snippet control()}<Button size="sm" onclick={() => onusecache?.(candidate)}>Use as a library</Button>{/snippet}
+          {#each candidates as candidate, i (candidate.path)}
+            <SettingRow single title="A cache that is not a library yet" line={candidate.path} mono dot="var(--ls-text-dim)" attrs={{ row: i === 0 ? "unity.cache.found" : undefined }}>
+              {#snippet extra()}<span class="cache-found">{plural(candidate.packs, "pack")} found</span>{/snippet}
+              {#snippet control()}<Button variant="outline-success" size="row" onclick={() => onusecache?.(candidate)} data-anchor={i === 0 ? "unity.cache.use" : undefined}>Use as a library</Button>{/snippet}
             </SettingRow>
           {:else}
-            <Text variant="note">No Asset Store cache was found on this machine that is not a library already.</Text>
+            {#if caches.length === 0}<Text variant="note">No Asset Store cache was found on this machine.</Text>{/if}
           {/each}
-        {/if}
-        {#each caches as source (source.id)}
-          <SettingRow title={source.name} line="{source.root_path} · {plural(source.asset_count, 'asset')}">
-            {#snippet control()}<span data-cache-state={source.state}><Text variant={source.state === "unavailable" ? "warning" : "note"}>{stateLine(source)}</Text></span>{/snippet}
-          </SettingRow>
-        {/each}
-        {#if caches.length > 0}
-          <div class="check"><Button size="sm" disabled={busy.checking} onclick={() => oncheck?.()}>Check again</Button></div>
         {/if}
       </div>
     </SectionCard>
@@ -271,9 +271,20 @@
     gap: var(--space-8);
   }
 
-  .check {
-    display: flex;
-    justify-content: flex-end;
+  .cache-state {
+    font-size: var(--fs-10);
+    color: var(--ls-success);
+    white-space: nowrap;
+  }
+
+  .cache-state.off {
+    color: var(--ls-warning);
+  }
+
+  .cache-found {
+    font-size: var(--fs-10);
+    color: var(--ls-text-dim);
+    white-space: nowrap;
   }
 
   .waiting {

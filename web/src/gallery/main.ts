@@ -122,8 +122,12 @@ function page() {
   if (location.hash === "#duplicates-done") return mount(DuplicatesSpecimen, { target: target!, props: { state: "done" } });
   // contract state `stats`: the Overview
   if (location.hash === "#stats") return mount(StatsSpecimen, { target: target! });
+  // contract state `stats+graph`: ◉ Tag Graph — the canvas, its zoom, legend and label
+  if (location.hash === "#stats-graph") return mount(StatsSpecimen, { target: target!, props: { graph: true } });
   // contract state `packages`: the prototype's eight packs by publisher; and none at all
   if (location.hash === "#packages") return mount(PackagesSpecimen, { target: target! });
+  // contract state `packstats`: Forest Pack's ◉ Stats — the modal with its folders and switches
+  if (location.hash === "#packstats") return mount(PackagesSpecimen, { target: target!, props: { stats: true } });
   if (location.hash === "#packages-empty") return mount(PackagesSpecimen, { target: target!, props: { empty: true } });
   // contract state `unity`: the prototype's two archives; and none
   if (location.hash === "#unity") return mount(UnitySpecimen, { target: target! });

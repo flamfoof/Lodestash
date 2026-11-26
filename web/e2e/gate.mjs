@@ -133,9 +133,13 @@ const PAGES = [
   screen("duplicates-three", "#duplicates-three", "duplicates+three"),
   screen("duplicates-done", "#duplicates-done", "duplicates+done"),
   screen("stats", "#stats", "stats"),
+  // …and its Tag Graph as built (designs 2 §19; plan 2026-11-25-v2-conform-5 §8).
+  screen("stats-graph", "#stats-graph", "stats+graph"),
   // The last screens (plan P7 Screens B).
   screen("packages", "#packages", "packages"),
   screen("unity", "#unity", "unity"),
+  // Its ASSET STORE CACHE card, the same page (designs 2 §18; plan 2026-11-25-v2-conform-5 §9).
+  screen("unity-cache", "#unity", "unity+cache"),
   // The pack browser behind Open → (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §1).
   screen("unity-pack", "#unity-pack", "unity+pack"),
   screen("unity-pack-model", "#unity-pack-model", "unity+pack+model"),
@@ -224,8 +228,9 @@ const DEFERRED = {
       ["settings+storage", "§16 (STORAGE's rows)"],
       ["settings+requests", "§16 (AGENT REQUESTS, RECENT IMPORTS AND EXPORTS)"],
       ["packstats", "§17 (Pack stats: folders and switches)"],
-      ["unity+cache", "§18 (the ASSET STORE CACHE card)"],
-      ["stats+graph", "§19 (the Tag Graph as built)"],
+      ["library+paged", "§21 (the pager and the lower-bound count)"],
+      ["library+paged+exact", "§21"],
+      ["library+paged+last", "§21"],
     ].map(([state, section]) => [state, defer(state, `${CONFORM_2}, ${section}`)]),
   ),
 };

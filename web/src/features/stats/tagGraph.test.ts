@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSET_R, clampZoom, graphLabel, graphLine, layout, linkCount, nodeAt, radius, step, unidentifiedLine, zoomLabel } from "./tagGraph";
+import { ASSET_R, clampZoom, drawnLine, graphLabel, graphLine, layout, linkCount, nodeAt, radius, step, unidentifiedLine, zoomLabel } from "./tagGraph";
 
 const tag = (id: number, value: string, count: number) => ({ id, namespace: "free", value, count });
 const asset = (id: number, media_type: string, tags: number[]) => ({ id, name: `Asset_${id}`, media_type, tags });
@@ -140,5 +140,13 @@ describe("the Tag Graph's model (tagGraph.ts)", () => {
     expect(sink).toBeGreaterThan(0);
     console.info(`[measure] tag graph of ${nodes.length} nodes: a step ${perStep.toFixed(2)} ms, one pass over its pairs ${pairs.toFixed(2)} ms`);
     expect(perStep).toBeLessThan(25 * pairs + 1);
+  });
+});
+
+describe("the graph's label (designs 2 §19)", () => {
+  it("says what is drawn of how much", () => {
+    const view = { tags: 160, omitted: 40, nodes: Array.from({ length: 160 + 400 }) };
+    expect(drawnLine(view as never, 1200)).toBe("160 of 200 tags · 400 of 1,200 assets drawn");
+    expect(drawnLine({ tags: 3, omitted: 0, nodes: [1, 2, 3] } as never, null)).toBe("3 of 3 tags drawn");
   });
 });

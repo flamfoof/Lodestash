@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { TagGraph } from "../../api/generated";
   import { Button, EmptyState, GraphView, Spinner, type GraphLegendItem, type GraphViewNode } from "../../ui";
-  import { clampZoom, graphLabel, layout, step, unidentifiedLine, zoomLabel, ZOOM, type GraphNode, type Layout } from "./tagGraph";
+  import { clampZoom, drawnLine, graphLabel, layout, step, unidentifiedLine, zoomLabel, ZOOM, type GraphNode, type Layout } from "./tagGraph";
 
   /**
    * Stats' second view, the Tag Graph (UI-SPEC §8.2): `tag_graph`'s tags, sized by use, and its
@@ -72,9 +72,10 @@
     tick={() => step(nodes, view.edges)}
     bind:zoom
     label={graphLabel(view, graph.assets ? graph.asset_count : null)}
+    drawn={drawnLine(view, graph.assets ? graph.asset_count : null)}
     {footnote}
     legend={graph.assets ? LEGEND : PAIRS_LEGEND}
-    hint="scroll to zoom · drag to untangle · click a tag to search, an asset to open it"
+    hint="scroll to zoom · drag to untangle · click a tag to search"
     zoomLabel={zoomLabel}
     clamp={clampZoom}
     steps={ZOOM}

@@ -108,6 +108,16 @@ export function graphLabel(view: Pick<Layout, "tags" | "nodes" | "omitted" | "om
 }
 
 /**
+ * The label at the canvas's top left (designs 2 §19): what is drawn of how much —
+ * `32 of 32 tags · 14 of 14 assets drawn`; with no assets sent, the tags alone.
+ */
+export function drawnLine(view: Pick<Layout, "tags" | "nodes" | "omitted">, assetCount: number | null): string {
+  const tags = `${n(view.tags)} of ${n(view.tags + view.omitted)} tags`;
+  if (assetCount === null) return `${tags} drawn`;
+  return `${tags} · ${n(view.nodes.length - view.tags)} of ${n(assetCount)} assets drawn`;
+}
+
+/**
  * The nodes and edges to draw: the most used tags first, each placed on a spiral around the centre
  * (a deterministic start: the same graph opens the same way); then each asset, placed among its
  * tags. `previous` keeps the place of a node already laid out, so a re-read does not scatter the

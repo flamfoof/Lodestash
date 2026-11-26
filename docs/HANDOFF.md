@@ -101,6 +101,14 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Built to the drawings, awaiting merge: conform 5** — the rest of designs 2's *App must change*
+  through §20 but §16–§17: the Folders narrow fold, a refused collection name, the jobs dock,
+  Traits' Mapping tab, Identify's run row and failed stages, the size track, pack names → Pack
+  stats, a collection renamed in place, the Tag Graph's label and Unity's cache card — branch
+  `v2/conform-5`, [its plan](superpowers/plans/2026-11-25-v2-conform-5.md) (*Gallery-only states,
+  and why*; *What remains*: `packstats`, Settings' four states and the pager's three — the eight
+  `DEFERRED` still holds).
+
 - **Built to the drawings, awaiting merge: conform 4** — designs 2's surfaces: the pack browser,
   onboarding, the local models and the drawn destructive confirm, the Library's and Find similar's
   empty states, the drop with nothing to add, missing files with Locate…, the Connect wizard's
@@ -126,7 +134,7 @@ confirm its claim against the code (CLAUDE.md rule 9).
   Trash's row with no file to delete and the jobs dock (merged, `62166bb`), then Traits' Mapping tab
   and Identify as built (merged, `6214ad4`), then Settings' cloud, storage, requests and history
   cards, Pack stats' folders and switches, Unity's cache card, the Tag Graph's label and a collection
-  renamed in place — 98 states, 1084 anchors, 47 new
+  renamed in place, the pager and the lower-bound count — 101 states, 1102 anchors, 50 new
   states, of which conform 4 built 27 (the `onboarding` `h`, `y` exemption is retired); the rest
   are deferred in the gallery gate — branch `v2/designs-2`,
   [its plan](superpowers/plans/2026-11-25-v2-designs-2.md): *App must change* per surface, §9 for

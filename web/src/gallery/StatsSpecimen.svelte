@@ -5,6 +5,7 @@
   import { userStatus } from "../features/asset/present";
   import { overview, type Stats } from "../features/stats/stats";
   import { ASSETS, LIBRARIES, SIZE_THRESHOLDS, TRAITS, shellData } from "../fixtures/library";
+  import type { TagGraph } from "../api/generated";
   import StatsScreen from "../screens/StatsScreen.svelte";
   import { Toast } from "../ui";
 
@@ -48,12 +49,29 @@
     teaching: { teaching: TRAITS.filter((t) => t.teach).length, total: TRAITS.length },
   });
 
+  /** `graph`: the head's ◉ Tag Graph pressed — the canvas, its zoom, legend and label (`stats+graph`). */
+  let { graph: showGraph = false }: { graph?: boolean } = $props();
+
+  // `tag_graph` as the engine would answer it on the fixture: every tag on an asset, and each
+  // tagged asset with its tags (no dependency between two of them).
+  const tagged = assets.filter((a) => a.tags.length > 0);
+  const values = [...new Set(tagged.flatMap((a) => a.tags.map((t) => t.value)))];
+  const tagGraph: TagGraph = {
+    tags: values.map((value, i) => ({ id: i + 1, namespace: "free", value, count: tagged.filter((a) => a.tags.some((t) => t.value === value)).length })),
+    assets: tagged.map((a) => ({ id: a.id, name: a.name, media_type: a.media_type, tags: [...new Set(a.tags.map((t) => values.indexOf(t.value) + 1))] })),
+    asset_count: tagged.length,
+    links: [],
+    link_count: 0,
+    dependency_edges: [],
+    unidentified: assets.length - tagged.length,
+  };
+
   const shell: ShellData = { ...shellData(), route: "stats" };
   let said = $state<string | null>(null);
 </script>
 
 <Shell data={shell}>
-  <StatsScreen overview={view} onpack={(pack) => (said = `Browse · ${pack.name}`)} onasset={(asset) => (said = `Open · ${asset.name}`)} oninsight={(key) => (said = `Insight · ${key}`)} />
+  <StatsScreen overview={view} view={showGraph ? "graph" : "overview"} graph={showGraph ? tagGraph : null} onpack={(pack) => (said = `Browse · ${pack.name}`)} onasset={(asset) => (said = `Open · ${asset.name}`)} oninsight={(key) => (said = `Insight · ${key}`)} />
 </Shell>
 
 {#if said}

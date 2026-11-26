@@ -106,6 +106,8 @@ const WHY = {
     "a first run on the gate's profile has no source to list: unity_cache_candidates finds no cache (the owner's Unity folders are never read under an override) and no folder is chosen yet, so the panel says \"No folder yet — …\" where the prototype's first run lists a cache and a folder — two 57 px rows shorter, and being centred, it starts lower",
   oneSource:
     "the typed folder is the only source (no Unity cache is found under an override), where the prototype lists the cache above it: the panel is one 57 px row and its 8 px gap shorter, and being centred, starts lower",
+  noCache:
+    "unity_cache_candidates finds no cache on the gate's profile (the owner's Unity folders are never read under an override), so the card lists the fixture's cache library alone — no found cache and its Use as a library — one 52 px row and its 8 px gap shorter",
   noPass:
     "fixture-catalog records the failed stage itself, with no appraisal pass run, so the head has no last pass's bar (`5 / 5 appraised`) over the band: it sits 28 px higher",
   deeper:
@@ -254,6 +256,12 @@ const REAL_DATA = {
       },
     ]),
   ),
+  // The ASSET STORE CACHE card: under an override the engine never looks in the person's Unity folders.
+  "unity+cache": {
+    "unity.cache": { ignore: ["h"], why: WHY.noCache },
+    "unity.cache.found": { absent: true, why: WHY.noCache },
+    "unity.cache.use": { absent: true, why: WHY.noCache },
+  },
   // A failed stage (designs 2 §15): the fixture records SM_Asset_0117's, with no pass run.
   identify: {
     "screen.head": { ignore: ["h"], why: "the fixture records a failed stage (SM_Asset_0117's Visual search), which the prototype's Identify has not yet: its amber band sits in the head, under the title row (12 px and its 33.5 px)" },
@@ -886,6 +894,16 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     {
+      // ◉ Tag Graph (designs 2 §19): the canvas, its zoom, the legend and the label.
+      state: "stats+graph",
+      reach: async () => {
+        await goTo("Stats");
+        await page.locator("[data-stats-view]").getByRole("button", { name: /Tag Graph/ }).click();
+        await page.locator(q("graph.label")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
       state: "collections",
       reach: async () => {
         await goTo("Collections");
@@ -908,6 +926,16 @@ export async function runApp({ ROOT, WEB }) {
         for (const name of ["Forest Pack", "RPG SFX"]) await addToLibrary(name);
         await goTo("Unity Assets", "unity");
         await page.locator(q("unity.card.second")).waitFor({ timeout: 4000 });
+      },
+    },
+    {
+      // The ASSET STORE CACHE card under the pack cards (designs 2 §18), as Unity Assets opens.
+      state: "unity+cache",
+      reach: async () => {
+        for (const name of ["Forest Pack", "RPG SFX"]) await addToLibrary(name);
+        await goTo("Unity Assets", "unity");
+        await page.locator(q("unity.cache")).waitFor({ timeout: 4000 });
+        await page.locator('[data-unity-cache] [aria-busy], [data-unity-cache] [role="status"]').first().waitFor({ state: "detached", timeout: 4000 }).catch(() => {});
       },
     },
     {
@@ -3528,7 +3556,9 @@ export async function runApp({ ROOT, WEB }) {
     const candidates = (await api("GET", "/v1/unity-cache/candidates")).candidates;
     const caches = (await api("GET", "/v1/sources")).sources.filter((s) => s.kind !== "folder");
     await until("the candidates are read", () => !document.querySelector('[data-unity-cache] [aria-label="Looking for the Asset Store cache"]'));
-    if (candidates.length === 0 && !(await box.textContent()).includes("No Asset Store cache was found")) throw new Error("no candidate, and the card does not say so");
+    // A found cache is a row of its own (designs 2 §18): as many as the engine found.
+    const found = await box.getByText("A cache that is not a library yet").count();
+    if (found !== candidates.length) throw new Error(`${found} found-cache row(s); the engine found ${candidates.length}`);
     const states = await box.locator("[data-cache-state]").evaluateAll((els) => els.map((el) => el.getAttribute("data-cache-state")));
     if (states.join() !== caches.map((s) => s.state).join()) throw new Error(`the cache libraries read ${states}; the engine says ${caches.map((s) => s.state)}`);
     // Sync cache: this profile looks nowhere for Unity's cache, and the engine says so.

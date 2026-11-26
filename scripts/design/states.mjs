@@ -527,6 +527,20 @@ export const STATES = {
   "stats+graph": { screen: "Tag graph label", steps: async (page) => { await nav("Stats")(page); await clickText(page, "◉ Tag Graph"); } },
   // A collection's name pressed: it is a field holding the name, focused.
   "collections+rename": { screen: "Collections", steps: async (page) => { await nav("Collections")(page); await clickText(page, "Dungeon tileset picks"); await settle(page, 300); } },
+  // A library past one page (UI-SPEC §2 "Pagination"): the audio bundle — 12,480 assets — browsed
+  // in the Library from its pack browser. Past 10,000 matches the count is a lower bound
+  // ("10000+", "Page 1 / 100+"); narrowed by a search to 140 it is exact ("Page 1 / 2"), and its
+  // second page is the last. The pin's toast is waited out.
+  "library+paged": { screen: "Pager", steps: browseBundle },
+  "library+paged+exact": { screen: "Pager", steps: async (page) => { await browseBundle(page); await search(page, "filter by", "music_loop"); } },
+  "library+paged+last": {
+    screen: "Pager",
+    steps: async (page) => {
+      await browseBundle(page);
+      await search(page, "filter by", "music_loop");
+      await clickText(page, "Next ›");
+    },
+  },
 };
 
 async function settingsAt(page, heading) {
@@ -549,6 +563,14 @@ async function extractTwo(page) {
   await openPack(page);
   for (const i of [0, 1]) await clickCss(page, '[data-screen-label="Pack entries"] [title="Pick for Extract selected"]', i);
   await clickText(page, "▶ Extract selected (2)");
+}
+
+/** Unity Assets → the audio bundle's Open → → Browse in Library →: the Library on a virtual library. */
+async function browseBundle(page) {
+  await nav("Unity Assets")(page);
+  await clickText(page, "Open →", 1);
+  await clickText(page, "Browse in Library →");
+  await page.waitForTimeout(3400);
 }
 
 async function narrowFolders(page) {

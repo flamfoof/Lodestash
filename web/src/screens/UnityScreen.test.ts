@@ -58,7 +58,7 @@ describe("Unity Assets", () => {
 
   it("a cache not yet a library is offered as one; none found is said", () => {
     const h = render({ candidates: [{ path: "C:/Cache", packs: 4 }] });
-    expect(screen().textContent).toContain("4 packages · not a library yet");
+    expect(screen().textContent).toContain("A cache that is not a library yet C:/Cache 4 packs found");
     buttons().find((b) => b.textContent?.trim() === "Use as a library")!.click();
     expect(h.onusecache).toHaveBeenCalledWith({ path: "C:/Cache", packs: 4 });
     if (app) unmount(app);

@@ -64,6 +64,8 @@
     zoom = $bindable(1),
     label,
     footnote = null,
+    drawn = null,
+    keys = "arrow keys walk the tags, then the assets · Enter opens · + − 0 zoom",
     legend = TAG_LEGEND,
     hint = "scroll to zoom · drag to untangle · click a tag to search",
     zoomLabel,
@@ -78,6 +80,10 @@
     /** What the canvas is, for assistive technology. */
     label: string;
     footnote?: string | null;
+    /** What is drawn of how much (`32 of 32 tags · 14 of 14 assets drawn`): the label at the top left, with `keys`. */
+    drawn?: string | null;
+    /** The keyboard's way in, said beside `drawn`. */
+    keys?: string;
     legend?: readonly GraphLegendItem[];
     hint?: string;
     zoomLabel: (z: number) => string;
@@ -331,17 +337,25 @@
       {onpointerup}
       onpointerleave={() => (hover = null)}
       data-graph-canvas
+      data-anchor="graph.canvas"
     ></canvas>
   </div>
-  <div class="zoom" role="group" aria-label="Zoom">
+  {#if drawn}
+    <!-- What is drawn of how much, and the keyboard's way in (designs 2 §19). -->
+    <div class="label" data-graph-label data-anchor="graph.label">
+      <span class="drawn">{drawn}</span>
+      <span class="hint" data-anchor="graph.label.keys">{keys}</span>
+    </div>
+  {/if}
+  <div class="zoom" role="group" aria-label="Zoom" data-anchor="graph.zoom">
     <button type="button" title="Zoom out" aria-label="Zoom out" onclick={() => (zoom = clamp(zoom * steps.out))}>−</button>
     <span class="level" data-graph-zoom>{zoomLabel(zoom)}</span>
     <button type="button" title="Zoom in" aria-label="Zoom in" onclick={() => (zoom = clamp(zoom * steps.in))}>+</button>
     <button type="button" class="reset" title="Reset zoom" aria-label="Reset zoom" onclick={() => (zoom = 1)}>⟲</button>
   </div>
-  <div class="legend" aria-hidden="true">
+  <div class="legend" aria-hidden="true" data-anchor="graph.legend">
     {#each legend as item (item.label)}
-      <span class="item"><span class={item.mark} style:--legend-tone={item.tone ? `var(${item.tone})` : undefined}></span>{item.label}</span>
+      <span class="item" data-anchor={item.mark === "dashed" ? "graph.legend.link" : undefined}><span class={item.mark} style:--legend-tone={item.tone ? `var(${item.tone})` : undefined}></span>{item.label}</span>
     {/each}
     <span class="hint">{hint}</span>
   </div>
@@ -418,10 +432,10 @@
     text-align: center;
   }
 
-  .legend {
+  .legend,
+  .label {
     position: absolute;
     left: var(--space-14);
-    bottom: var(--space-12);
     display: flex;
     align-items: center;
     gap: var(--space-14);
@@ -432,6 +446,18 @@
     font-size: var(--fs-10);
     color: var(--ls-text-muted);
     pointer-events: none;
+  }
+
+  .legend {
+    bottom: var(--space-12);
+  }
+
+  .label {
+    top: var(--space-12);
+  }
+
+  .drawn {
+    font-family: var(--ff-mono);
   }
 
   .item {
