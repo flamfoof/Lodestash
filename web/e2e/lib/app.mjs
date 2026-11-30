@@ -944,7 +944,9 @@ export async function runApp({ ROOT, WEB }) {
       reach: async () => {
         await stageThree();
         await page.locator(q("staging.import")).click();
+        // Stopped, not merely faked: install() alone lets the page's time run on.
         await page.clock.install();
+        await page.clock.pauseAt(Date.now() + 1000);
         await page.locator(q("staging.skip")).click();
         await page.locator(q("staging.log")).waitFor({ timeout: 4000 });
         const lines = await page.locator(`${q("staging.log")} > div`).allTextContents();
@@ -2925,29 +2927,35 @@ export async function runApp({ ROOT, WEB }) {
     const before = fs.readdirSync(dir).sort();
     await stageThree();
     await page.locator(q("staging.import")).click();
-    await page.locator(q("staging.conflict")).waitFor({ timeout: 4000 });
+    await until("the tray asks about the copy already there", (s) => !!document.querySelector(s), q("staging.conflict"));
     const asked = await text(q("staging.conflict.text"));
     if (!asked.startsWith("⚠ 1 of these already exists in MyRPG")) throw new Error(`the tray asks "${asked}"`);
     await page.locator(q("staging.skip")).click();
-    await page.locator(q("staging.log")).waitFor({ timeout: 4000 });
-    await page.locator(`${q("staging.log")} > div`).filter({ hasText: /^⟡ copying → Assets\/Imported\/$/ }).waitFor({ timeout: 4000 });
-    // The done line, the drawing's, then the run gives way to the tab: what landed left the tray.
-    await page.locator(`${q("staging.log")} > div`).filter({ hasText: "✓ imported — Unity 6 imports on next editor focus" }).waitFor({ timeout: 4000 });
+    // The log's lines as they come: copying (the drawing's line — the app copies), then the done line.
+    const logged = (line) => until(`the log reads "${line}"`, ([s, l]) => [...document.querySelectorAll(s)].some((e) => e.textContent === l), [`${q("staging.log")} > div`, line]);
+    await logged("⟡ copying → Assets/Imported/");
+    await logged("✓ imported — Unity 6 imports on next editor focus");
+    // Then the run gives way to the tab: what landed left the tray, and the toast says it.
+    const toast = page.locator("[data-toasts]").getByText(/^✓ .* → MyRPG \/ Assets\/Imported\//).first();
     await until("the tray is put away as its tab", ([tray, tab]) => !document.querySelector(tray) && !!document.querySelector(tab), [q("staging"), q("staging.tab")]);
-    const said = "✓ 2 files → MyRPG / Assets/Imported/";
-    await page.locator("[data-toasts]").getByText(said).waitFor({ timeout: 4000 });
+    await toast.waitFor({ timeout: 4000 });
+    const said = await toast.textContent();
+    const job = (await api("GET", "/v1/jobs")).recent.find((j) => j.kind === "import");
+    const result = job ? (await api("GET", `/v1/jobs/${job.job_id}`)).result : null;
+    // The two picks and what they link to (the closure), all copied: the toast says how many.
+    if (!result || result.bridge !== "copy" || result.unreachable !== 0 || said !== `✓ ${result.recorded} files → MyRPG / Assets/Imported/`) throw new Error(`the toast says "${said}"; the import's result is ${JSON.stringify(result)}`);
     // On disk: the two new picks beside the fixture's earlier copy, which Skip existing left as it was.
     const after = fs.readdirSync(dir).sort();
     const added = after.filter((f) => !before.includes(f));
-    if (added.length !== 2 || !["Rock_Mossy_03.", "ambience_cave_loop."].every((n) => added.some((f) => f.startsWith(n)))) throw new Error(`the copy added ${JSON.stringify(added)} to ${dir}`);
+    if (added.length !== result.recorded || !["Rock_Mossy_03.", "ambience_cave_loop."].every((n) => added.some((f) => f.startsWith(n)))) throw new Error(`the copy added ${JSON.stringify(added)} to ${dir}`);
     if (added.some((f) => f.endsWith(".meta") || f.endsWith(".lodestash-tmp"))) throw new Error(`the copy left ${JSON.stringify(added)}`);
     if (fs.readFileSync(`${dir}/Beaver_LowPoly.fbx`, "utf8") !== "a copy an earlier import left in the project") throw new Error("Skip existing changed the copy already there");
     // The fixture as it was: the run is undone — its files leave the project, its records go.
     const [run] = (await api("GET", `/v1/history/imports?project_id=${project.id}&limit=1`)).batches;
-    if (run.file_count !== 2) throw new Error(`the run recorded ${run.file_count} files`);
+    if (run.file_count !== result.recorded) throw new Error(`the run recorded ${run.file_count} files, the job ${result.recorded}`);
     await api("POST", "/v1/history/imports/undo", { batch_id: run.batch_id });
     if (fs.readdirSync(dir).sort().join() !== before.join()) throw new Error("undo left the copies in the project");
-    return `asked about Beaver_LowPoly, skipped it, copied ${added.join(" and ")} into MyRPG; the tray emptied — "${said}"; undone`;
+    return `asked about Beaver_LowPoly, skipped it, copied ${added.join(", ")} into MyRPG; the tray emptied — "${said}"; undone`;
   });
 
   await behaviour("view preferences are the engine's: sort, layout, the inspector's width and the page size survive a reload with browser storage emptied", async () => {
@@ -4614,7 +4622,7 @@ export async function runApp({ ROOT, WEB }) {
     const result = job ? (await api("GET", `/v1/jobs/${job.job_id}`)).result : null;
     const said = (await done.textContent()).trim();
     if (!result) throw new Error(`no finished add_to_project job with a result; the toast says "${said}"`);
-    const queued = `${result.queued} ${result.queued === 1 ? "asset" : "assets"} queued`;
+    const queued = `${result.queued} ${result.queued === 1 ? "asset" : "assets"} importing`;
     if (result.queued > 0 ? !said.includes(queued) : !said.startsWith("Nothing new")) throw new Error(`the toast says "${said}"; the job's result is ${JSON.stringify(result)}`);
     if (result.extracted !== 0) throw new Error(`an extracted picture was extracted again: ${JSON.stringify(result)}`);
     return `${base(sound)}: ${wave.peaks.length} bars, ${length}, ▶ ${type} (a range: 206), still in the archive only · ${base(picture)}: "${countLine.slice(0, 60)}…" · ⇢ Add (Enter) → "${said}"`;

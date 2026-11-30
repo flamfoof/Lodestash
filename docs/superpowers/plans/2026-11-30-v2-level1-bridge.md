@@ -156,6 +156,22 @@ undoes the run; `fresh` undoes any run a state left.
 - **A copy to overwrite that changes between the answer and the write** (made a link, moved into a
   library) is left and counted in `left`; the toast does not say `left` apart yet.
 
+- **The app gate's page clock stays faked after `staging+running`**: Playwright cannot uninstall a
+  clock, so `fresh` resumes it and later states run on a fake clock flowing at real speed. One run
+  in five failed a later reload (`delete: for a pack member…`, *the Library's first card did not
+  appear*); the next run passed. Not proven to be the clock; worth a look if it recurs.
+
 ## Gates
 
-(Filled in at the final commit.)
+(On the tree merged with `main` at `c674ade` — designs 8. Windows, Rust 1.96.0 as pinned,
+`RUSTFLAGS=-D warnings` throughout, a target directory of its own.) `cargo fmt --all --check`
+clean; `cargo clippy --workspace --all-targets --all-features` clean; `cargo test --workspace`
+1061 passed, 0 failed, 25 ignored (66 test binaries). `bun run design:tokens` — 363 tokens, 0
+problems; `bun run design:check` — 111 states, 1207 anchors (no contract change from this card).
+`bun run web:check` clean (473 files; the generated types match the schema); vitest 831 passed (74
+files). `node web/e2e/gate.mjs --gallery` — 1486 checks, 0 failed (`staging-running` 8/8,
+`staging-conflict` 11/11, `connect-confirm` 21/21, with positions); `node web/e2e/gate.mjs --app`
+— 1282 checks, 0 failed (`staging+running` 8/8 on the copying line, and the Level 1 import-run
+behaviour: three files copied into MyRPG — the two picks and a linked texture — the earlier copy
+untouched, the tray emptied, *✓ 3 files → MyRPG / Assets/Imported/*, undone). `check-docs` 0 dead
+references; `check-board` 0 stale citations.

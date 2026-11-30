@@ -163,6 +163,7 @@ fn world(root: &Path, dest_subfolder: Option<&str>) -> World {
             pathname: e.pathname,
             tar_offset: e.asset_offset.map(|o| o as i64),
             color_space: None,
+            measure: Default::default(),
         })
         .collect();
 
