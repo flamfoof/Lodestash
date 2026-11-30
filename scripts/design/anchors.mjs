@@ -670,7 +670,7 @@ const traits = {
 // The first row carries the positions; its chip is the cache's ("1 excluded"), so the chip's look
 // is measured on the second row's ("exclusions").
 const SETTINGS = '[data-screen-label="Settings"]';
-const SETTINGS_LINE = "Sources, the identify profile matched to your hardware, storage caps, and the live engine bridge.";
+const SETTINGS_LINE = "Sources, the identify profile matched to your hardware, the preview cache and extracted packs, and the live engine bridge.";
 const inSettings = (text, up = 0) => ({ text, within: SETTINGS, ...(up ? { up } : {}) });
 const firstSource = (up, extra = {}) => ({ ...inSettings("Unity Asset Store cache", up), ...extra });
 const settings = {

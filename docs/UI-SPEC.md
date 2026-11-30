@@ -1178,7 +1178,8 @@ later sections keep their references.
 
 Scrollable single column (max 760px) of section cards (DESIGN-GUIDELINES §7 "Settings" groups —
 this section is the authoritative expansion). Header subtitle: *"Sources, the identify profile
-matched to your hardware, storage caps, and the live engine bridge."*
+matched to your hardware, the preview cache and extracted packs, and the live engine bridge."*
+(§11.6's two cards; it read *storage caps* until designs 5.)
 
 ### 11.1 WATCHED SOURCES
 Row per `import_source`: status dot (dimmed when paused) · name + mono path · meta (`N packs ·

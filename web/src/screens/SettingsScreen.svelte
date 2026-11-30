@@ -210,7 +210,7 @@
 <section class="screen" data-screen="settings" aria-label="Settings">
   <ScreenHead
     title="Settings"
-    subtitle="Sources, the identify profile matched to your hardware, storage caps, and the live engine bridge."
+    subtitle="Sources, the identify profile matched to your hardware, the preview cache and extracted packs, and the live engine bridge."
     data-anchor="screen.head"
     titleAttrs={{ "data-anchor": "screen.title" }}
     subtitleAttrs={{ "data-anchor": "screen.subtitle" }}
