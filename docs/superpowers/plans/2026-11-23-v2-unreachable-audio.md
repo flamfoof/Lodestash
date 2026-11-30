@@ -112,11 +112,16 @@ and `cargo fmt --all --check` clean; `protocol-schema --check` and `gen-api-type
 
 - **A last-seen time for a missing file.** Quick Look says when an unavailable library was last
   there; a scan does not record when it last saw one file (it would be a column — a migration).
+  *(Closed 2026-11-30, [designs 10](2026-11-30-v2-designs-10.md) §4: the drawing states no time for a missing file — PROVENANCE
+  2026-11-25, correction 2.)*
 - **Inert actions as DESIGN-GUIDELINES draws them** (`aria-disabled`, focusable, struck through)
   — v2-wide, not only here.
 - **The prototype drawing the plate and the panel**, so a contract state can measure them (two
   DEVIATIONS rows until then).
 - **An in-pack asset of an unavailable library** gets the plate and **Relink library…**, but its
   archive may sit outside the library's folder (a pack is retargeted, not relinked) — Quick Look
-  does not yet offer Retarget… there.
+  does not yet offer Retarget… there. *(2026-11-30, [designs 10](2026-11-30-v2-designs-10.md) §3:
+  an in-pack asset whose archive is gone is `archive_missing` and Quick Look offers Retarget…; one
+  of an unavailable library still says so first — once the library is back, an archive that lived
+  elsewhere and is still missing reads as `archive_missing`.)*
 - From before: a hand bulk relink of one moved sub-folder; a relink is not undoable.

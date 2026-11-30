@@ -768,6 +768,17 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-D10** Designs 10 — four items the merged slices left (HANDOFF §5) *(2026-11-30,
+  [plan](superpowers/plans/2026-11-30-v2-designs-10.md))*: **Compare on Favorites and Identify**,
+  drawn first (their cards' pick box and the Library's bulk bar — Identify's without ⟡ Stage all,
+  `BulkBar` `stageable`; contract states `favorites+compare`, `identify+compare`) and built by
+  lifting the Library-only gate in `LibraryApp` (`family`, `compareOffer`), the pane unchanged;
+  **the palette's tags as `namespace:value`** as drawn (`paletteTags` off `list_traits`, matched as
+  stored, 24 listed for `color:`); **Retarget… from Quick Look**, drawn first
+  (`quicklook+archive`) — `AssetSummary.unreachable.why` `archive_missing` for an in-pack asset
+  whose `.unitypackage` is gone (`ops/library.rs` `unreachable_of`, one look per archive), the
+  panel's ARCHIVE and **Retarget…** on `RetargetFlow` unchanged; **a missing file's last-seen time**
+  closed on the owner's drawing (PROVENANCE 2026-11-25, correction 2). Open: the plan's *Not done*
 - [x] **V2-B1** UI-SPEC §16.3 Level 1 — the file-copy bridge, no plugin *(2026-11-30,
   [plan](superpowers/plans/2026-11-30-v2-level1-bridge.md),
   [ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md); merged)*:
