@@ -3,6 +3,7 @@
 
 export { default as AppBar } from "./AppBar.svelte";
 export { default as ArchiveHead } from "./ArchiveHead.svelte";
+export { default as EntryListing } from "./EntryListing.svelte";
 export { default as EntryRow } from "./EntryRow.svelte";
 export { default as FileFacts } from "./FileFacts.svelte";
 export { default as NoteBox } from "./NoteBox.svelte";

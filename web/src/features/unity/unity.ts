@@ -2,7 +2,7 @@
 // library, as cards; and what a discovery found, as the import dialog lists it. Pure — the
 // gallery's fixture and the engine's answers go through the same functions.
 
-import type { DiscoveredPackage, EntriesImported, PackageRow, PackDirNode, PackEntry, PackEntryDependencies, PackSynced, SourceRow } from "../../api/generated";
+import type { DiscoveredPackage, EntriesImported, PackageRow, PackDirNode, PackEntry, PackEntryDependencies, PackEntryHierarchy, PackEntryText, PackSynced, SourceRow } from "../../api/generated";
 import type { IconName, TypeTone } from "../../ui";
 import { MEDIA_TYPES, type MediaType } from "../asset/model";
 import { colorSpaceLabel, formatBytes, typeLabel, typeTone } from "../asset/present";
@@ -105,13 +105,107 @@ export const previewable = (entry: Pick<PackEntry, "media_type" | "pathname">): 
  * (a picture, a model it reads, a sound's waveform).
  */
 export function noPreviewReason(entry: Pick<PackEntry, "media_type" | "pathname">): string | null {
-  if (previewable(entry) || entry.media_type === "audio") return null;
+  if (previewable(entry) || entry.media_type === "audio" || listed(entry)) return null;
   const ext = extOf(entry);
-  if (ext === "prefab") return "No preview before extraction — a prefab is assembled by Unity from other entries, so it has no picture of its own.";
-  if (["cs", "js", "boo", "shader", "hlsl", "cginc", "compute", "asmdef", "dll"].includes(ext)) return "No preview — a script or shader is code; it has no picture.";
+  if (["boo", "dll"].includes(ext)) return "No preview — a script or shader is code; it has no picture.";
   if (entry.media_type === "model_3d") return `No preview before extraction for a .${ext} model — FBX, OBJ and GLB are drawn from the archive; extract it and the Library draws it.`;
   if (ext === "psd") return "No preview before extraction for a .psd — extract it and the Library draws it.";
   return "No preview before extraction for this kind of file — extract it to see it.";
+}
+
+/**
+ * The extensions `package_entry_text` reads as text — the engine's own list (`text_language`,
+ * designs 9): scripts, shaders, and text and data files.
+ */
+const TEXT_EXTENSIONS = ["cs", "js", "shader", "hlsl", "cginc", "compute", "glsl", "shadergraph", "shadersubgraph", "json", "asmdef", "asmref", "inputactions", "txt", "md", "xml", "uxml", "uss", "yaml", "yml", "csv"];
+
+/** A prefab: the pane lists its hierarchy (`package_entry_hierarchy`) where a picture would be. */
+export const hasHierarchy = (entry: Pick<PackEntry, "pathname">): boolean => extOf(entry) === "prefab";
+
+/** A script, shader or text file: the pane shows its text (`package_entry_text`). */
+export const readableText = (entry: Pick<PackEntry, "pathname">): boolean => TEXT_EXTENSIONS.includes(extOf(entry));
+
+/** The pane lists what the entry says (its hierarchy or its text) in the stage's place. */
+export const listed = (entry: Pick<PackEntry, "pathname">): boolean => hasHierarchy(entry) || readableText(entry);
+
+/**
+ * Each node's lead in a hierarchy drawn as text (the prototype's `pbLeads`): `├ ` or `└ ` before
+ * a node below the root — `└ ` when no later sibling follows — after `│ ` (or two spaces) for each
+ * ancestor below the root that has (or has not) a sibling still to come. `depths` in depth-first
+ * order.
+ */
+export function treeLeads(depths: readonly number[]): string[] {
+  const last = depths.map((d, i) => {
+    for (let j = i + 1; j < depths.length; j++) {
+      if (depths[j] < d) return true;
+      if (depths[j] === d) return false;
+    }
+    return true;
+  });
+  const open: boolean[] = [];
+  return depths.map((d, i) => {
+    let lead = "";
+    for (let k = 1; k < d; k++) lead += open[k] ? "│ " : "  ";
+    if (d > 0) lead += last[i] ? "└ " : "├ ";
+    open[d] = !last[i];
+    return lead;
+  });
+}
+
+/** One row of a hierarchy as the pane draws it: its lead, its name, what is on it. */
+export interface TreeRow {
+  lead: string;
+  name: string;
+  /** `  MeshFilter · MeshRenderer`, `  prefab` for a nested one, empty for an empty object. */
+  parts: string;
+}
+
+/** What the pane lists for a prefab or a text file: a caption, the rows or the text, and what the cap left out. */
+export interface Listing {
+  head: string;
+  rows: TreeRow[] | null;
+  code: { gutter: string; text: string } | null;
+  /** `+ N more objects — …` or `Truncated at 256 KiB — …`; null when everything is listed. */
+  more: string | null;
+}
+
+/** `package_entry_hierarchy`'s answer as the pane lists it (UI-SPEC §4; contract state `unity+pack+prefab`). */
+export function hierarchyListing(h: Pick<PackEntryHierarchy, "nodes" | "total">): Listing {
+  const n = (v: number) => v.toLocaleString("en-US");
+  const leads = treeLeads(h.nodes.map((node) => node.depth));
+  const rows = h.nodes.map((node, i) => ({
+    lead: leads[i],
+    name: node.name || (node.instance ? "(nested prefab)" : "(unnamed)"),
+    parts: node.instance
+      ? "  prefab"
+      : node.components.length
+        ? `  ${[...node.components, ...(node.more_components ? [`+${node.more_components}`] : [])].join(" · ")}`
+        : "",
+  }));
+  const left = h.total - h.nodes.length;
+  return {
+    head: `HIERARCHY · ${n(h.total)} ${h.total === 1 ? "OBJECT" : "OBJECTS"}`,
+    rows,
+    code: null,
+    more: left > 0 ? `+ ${n(left)} more ${left === 1 ? "object" : "objects"} — the list stops at ${n(h.nodes.length)}` : null,
+  };
+}
+
+/** `package_entry_text`'s answer as the pane lists it — read only, numbered (contract state `unity+pack+script`). */
+export function textListing(t: Pick<PackEntryText, "language" | "text" | "lines" | "truncated">): Listing {
+  const text = t.text.endsWith("\n") ? t.text.slice(0, -1) : t.text;
+  return {
+    head: `${t.language.toUpperCase()} · ${t.lines.toLocaleString("en-US")} ${t.lines === 1 ? "LINE" : "LINES"}`,
+    rows: null,
+    code: { gutter: Array.from({ length: t.lines }, (_, i) => i + 1).join("\n"), text },
+    more: t.truncated ? "Truncated at 256 KiB — the rest is in the archive." : null,
+  };
+}
+
+/** What the pane says while a listing is read, or why it could not be. */
+export function listingWait(entry: Pick<PackEntry, "pathname">, error: string | null): string {
+  if (error) return error;
+  return hasHierarchy(entry) ? "Reading its hierarchy from the archive…" : "Reading its text from the archive…";
 }
 
 /** A picture entry's import colour space in the stat block's words ("sRGB", "linear"); null when not known. */

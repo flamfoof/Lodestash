@@ -7,7 +7,7 @@
   import { useResource } from "../data/query.svelte";
   import { opResource } from "../data/resources";
   import { plural } from "../features/packages/packages";
-  import { addedLine, audible, cacheSources, entryPlace, ENTRY_PAGE, syncLine } from "../features/unity/unity";
+  import { addedLine, audible, cacheSources, entryPlace, ENTRY_PAGE, hasHierarchy, readableText, syncLine } from "../features/unity/unity";
   import UnityScreen from "../screens/UnityScreen.svelte";
   import { entryKey, type Player } from "../state/player.svelte";
   import type { Services } from "./services.svelte";
@@ -64,7 +64,8 @@
    * **Open →** opens the pack's browser here: `package_entries`, and **Extract selected** is
    * `extract_package_entries` (a job); its **Browse in Library →** is `onopen`. The entry shown
    * in its preview pane reads `package_entry_dependencies` (⇢ Add to project's count) and, for a
-   * sound, `package_entry_waveform`; **⇢ Add to project** is `import_package_entries` into the
+   * sound, `package_entry_waveform` — for a prefab `package_entry_hierarchy`, for a script or a text
+   * file `package_entry_text` (designs 9); **⇢ Add to project** is `import_package_entries` into the
    * active project (`list_projects`), a job the app follows to its typed result. A shown sound's
    * ▶ plays it out of the archive (`package_entry_audio`) on the app's one `player` — one sound at
    * a time, the Library's included; closing the pane or the pack stops it.
@@ -119,6 +120,13 @@
   );
   const wave = useResource(cache, () =>
     openId === null || shown === null || !audible(shown) ? null : opResource(client, "package_entry_waveform", { package_id: openId, guid: shown.guid, bars: WAVE_BARS }, catalog),
+  );
+  /** What a shown prefab or text file says, read from the archive (designs 9). */
+  const hierarchy = useResource(cache, () =>
+    openId === null || shown === null || !hasHierarchy(shown) ? null : opResource(client, "package_entry_hierarchy", { package_id: openId, guid: shown.guid }, catalog),
+  );
+  const text = useResource(cache, () =>
+    openId === null || shown === null || !readableText(shown) ? null : opResource(client, "package_entry_text", { package_id: openId, guid: shown.guid }, catalog),
   );
   /** ⇢ Add to project's destination: the active project (`list_projects`). */
   const projects = useResource(cache, () => frameResources(client).projects());
@@ -318,6 +326,8 @@
         project: activeProject?.name ?? null,
         dependencies: shown ? { guid: shown.guid, data: deps.data ?? null, error: deps.data === undefined ? (deps.error?.message ?? null) : null } : null,
         wave: shown ? { guid: shown.guid, data: wave.data ?? null, error: wave.data === undefined ? (wave.error?.message ?? null) : null } : null,
+        hierarchy: shown ? { guid: shown.guid, data: hierarchy.data ?? null, error: hierarchy.data === undefined ? (hierarchy.error?.message ?? null) : null } : null,
+        text: shown ? { guid: shown.guid, data: text.data ?? null, error: text.data === undefined ? (text.error?.message ?? null) : null } : null,
         adding,
         notImportable: notImportable[browsingPack.id] ?? [],
         playback: player?.current ?? null,

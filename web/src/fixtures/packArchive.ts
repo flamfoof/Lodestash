@@ -4,7 +4,7 @@
 // named entries come first in their folder; the rest are generated from the prototype's own seed,
 // so the list reads the same. Two entries are extracted already. For the gallery only.
 
-import type { PackDirNode, PackEntries, PackEntry, PackEntryDependencies, Waveform } from "../api/generated";
+import type { PackDirNode, PackEntries, PackEntry, PackEntryDependencies, PackEntryHierarchy, PackEntryText, Waveform } from "../api/generated";
 import { tint } from "./library";
 
 const ROOT = "Assets/PolygonCity";
@@ -115,4 +115,90 @@ export function cityWave(entry: PackEntry): Waveform {
 /** `package_entry_preview`: a flat tint for what the engine draws (a model's still, a texture). */
 export function cityPreview(entry: PackEntry): string | null {
   return entry.media_type === "model_3d" ? tint(214, 16) : entry.media_type === "texture" ? tint(32, 38) : null;
+}
+
+/** The prototype's sample hierarchies (`pbTreeOf`): `[depth, name, components, nested prefab?]`. */
+const TREES: Record<string, [number, string, string[], boolean?][]> = {
+  "SM_Bld_Skyscraper_01.prefab": [
+    [0, "SM_Bld_Skyscraper_01", ["MeshFilter", "MeshRenderer", "MeshCollider"]],
+    [1, "LOD0", ["MeshRenderer"]],
+    [1, "LOD1", ["MeshRenderer"]],
+    [1, "LOD2", ["MeshRenderer"]],
+    [1, "Roof", []],
+    [2, "Antenna", ["MeshRenderer"]],
+    [2, "Water_Tank", ["MeshRenderer", "BoxCollider"]],
+    [2, "SM_Prop_Streetlight", [], true],
+    [1, "Entrance", []],
+    [2, "Door_L", ["MeshRenderer"]],
+    [2, "Door_R", ["MeshRenderer"]],
+    [2, "Door_Trigger", ["BoxCollider", "LODSwitcher"]],
+  ],
+};
+
+/** `package_entry_hierarchy`: the prototype's sample for a prefab entry (`pbTreeOf`). */
+export function cityHierarchy(packageId: number, entry: PackEntry): PackEntryHierarchy {
+  const name = entry.pathname!.split("/").pop()!;
+  const nodes: [number, string, string[], boolean?][] = TREES[name] ?? [
+    [0, name.replace(/\.prefab$/, ""), ["MeshFilter", "MeshRenderer"]],
+    [1, "LOD0", ["MeshRenderer"]],
+    [1, "LOD1", ["MeshRenderer"]],
+  ];
+  return {
+    package_id: packageId,
+    guid: entry.guid,
+    nodes: nodes.map(([depth, n, components, instance]) => ({ depth, name: n, components, more_components: 0, instance: !!instance, source_guid: null })),
+    total: nodes.length,
+  };
+}
+
+/** The prototype's sample texts (`pbTextOf`). */
+const TEXTS: Record<string, string[]> = {
+  "CameraOrbit.cs": [
+    "using UnityEngine;",
+    "",
+    "namespace PolygonCity",
+    "{",
+    "    /// Orbits the camera around the city block.",
+    "    public class CameraOrbit : MonoBehaviour",
+    "    {",
+    "        public Transform target;",
+    "        public float distance = 24f;",
+    "        public float speed = 12f;",
+    "",
+    "        void LateUpdate()",
+    "        {",
+    "            transform.RotateAround(target.position, Vector3.up, speed * Time.deltaTime);",
+    "            transform.LookAt(target);",
+    "        }",
+    "    }",
+    "}",
+  ],
+  "LODSwitcher.cs": [
+    "using UnityEngine;",
+    "",
+    "public class LODSwitcher : MonoBehaviour",
+    "{",
+    "    public LODGroup group;",
+    "",
+    "    void OnTriggerEnter(Collider other) => group.ForceLOD(0);",
+    "    void OnTriggerExit(Collider other) => group.ForceLOD(-1);",
+    "}",
+  ],
+  "package.json": ["{", '  "name": "com.syntystudios.polygoncity",', '  "version": "1.4.0",', '  "displayName": "POLYGON - City Pack"', "}"],
+};
+const LANGUAGES: Record<string, string> = { cs: "C#", json: "JSON", txt: "text", shader: "shader" };
+
+/** `package_entry_text`: the prototype's sample for a script or text entry (`pbTextOf`). */
+export function cityText(packageId: number, entry: PackEntry): PackEntryText {
+  const name = entry.pathname!.split("/").pop()!;
+  const lines = TEXTS[name] ?? [`// ${name}`];
+  return {
+    package_id: packageId,
+    guid: entry.guid,
+    language: LANGUAGES[name.split(".").pop()!] ?? "text",
+    text: `${lines.join("\n")}\n`,
+    lines: lines.length,
+    truncated: false,
+    size_bytes: entry.size_bytes ?? 0,
+  };
 }

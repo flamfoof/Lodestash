@@ -12695,6 +12695,195 @@
         "type": "object"
       },
       "method": "GET",
+      "name": "package_entry_hierarchy",
+      "output": {
+        "$defs": {
+          "PrefabNode": {
+            "description": "One GameObject of a prefab, or a prefab nested in it.",
+            "properties": {
+              "components": {
+                "description": "Its components in order, `Transform` left out: Unity's type name (`MeshRenderer`,\n`BoxCollider`); a script by its file's name where this pack holds it (`RockSpawner`), else\n`MonoBehaviour`. At most 12; empty on a nested prefab, whose own are in its source.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "depth": {
+                "description": "0 for a root.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "instance": {
+                "description": "A nested prefab instance (its insides are in its source prefab, which is not read).",
+                "type": "boolean"
+              },
+              "more_components": {
+                "description": "Components past the 12.",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "name": {
+                "description": "Its `m_Name` (cut to 120 characters); a nested prefab's, as its overrides name it, else its\nsource's file name where this pack holds the source, else empty.",
+                "type": "string"
+              },
+              "source_guid": {
+                "description": "A nested prefab's source, as a `PackEntry.guid` of this pack; `null` when the source is\nnot in this pack, or for a GameObject.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "depth",
+              "name",
+              "components",
+              "more_components",
+              "instance"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`package_entry_hierarchy` — a prefab entry's GameObject hierarchy, read from its Unity YAML in\nthe archive before it is extracted (UI-SPEC §4's pack browser). Depth-first, in the editor's\nchild order; nothing is evaluated and no other prefab is opened.",
+        "properties": {
+          "guid": {
+            "type": "string"
+          },
+          "nodes": {
+            "description": "At most 500 nodes.",
+            "items": {
+              "$ref": "#/$defs/PrefabNode"
+            },
+            "type": "array"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Every node in the prefab, the ones past `nodes` included — the pane says \"N more\".",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "guid",
+          "nodes",
+          "total"
+        ],
+        "title": "PackEntryHierarchy",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/entries/{guid}/hierarchy",
+      "summary": "A prefab entry's GameObject hierarchy — names, nesting, component types — read from its Unity YAML before it is extracted. The archive is only read, and only within fixed bounds; nothing is evaluated."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One entry of one pack — `package_entry_preview`.",
+        "properties": {
+          "guid": {
+            "description": "A `PackEntry.guid` of that pack.",
+            "type": "string"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "guid"
+        ],
+        "title": "PackEntryArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "package_entry_text",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`package_entry_text` — a text entry's text (a script, a shader, `.txt`, `.json`…), read from\nthe archive before it is extracted, for reading only: nothing is compiled, run or evaluated.",
+        "properties": {
+          "guid": {
+            "type": "string"
+          },
+          "language": {
+            "description": "What the file is, in words (`C#`, `shader`, `JSON`, `text`…).",
+            "type": "string"
+          },
+          "lines": {
+            "description": "Lines in `text`.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "description": "The whole entry's size, as the archive records it.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "description": "The text, line breaks as `\\n`: at most 256 KiB of the file, stopping at its last whole\nline when cut.",
+            "type": "string"
+          },
+          "truncated": {
+            "description": "`text` is less than the file: it stops at the 256 KiB cap.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "package_id",
+          "guid",
+          "language",
+          "text",
+          "lines",
+          "truncated",
+          "size_bytes"
+        ],
+        "title": "PackEntryText",
+        "type": "object"
+      },
+      "path": "/v1/packages/{package_id}/entries/{guid}/text",
+      "summary": "A script, shader or text entry's text, read before it is extracted, at most 256 KiB of it, to be read: nothing is compiled, run or evaluated. The archive is only read."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One entry of one pack — `package_entry_preview`.",
+        "properties": {
+          "guid": {
+            "description": "A `PackEntry.guid` of that pack.",
+            "type": "string"
+          },
+          "package_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "package_id",
+          "guid"
+        ],
+        "title": "PackEntryArgs",
+        "type": "object"
+      },
+      "method": "GET",
       "name": "package_entry_dependencies",
       "output": {
         "$defs": {
@@ -16424,7 +16613,7 @@
         "description": "What an undo of a run did to the files it had copied.",
         "properties": {
           "changed": {
-            "description": "Files removed.",
+            "description": "Files this undo removed from the project or the export folder. An export's file that was\nalready gone counts here (gone is what undo wanted); an import's counts in `refused`.\nRecords are not counted: a run whose files are dealt with is forgotten whole.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"
@@ -16573,7 +16762,7 @@
         "description": "What an undo of a run did to the files it had copied.",
         "properties": {
           "changed": {
-            "description": "Files removed.",
+            "description": "Files this undo removed from the project or the export folder. An export's file that was\nalready gone counts here (gone is what undo wanted); an import's counts in `refused`.\nRecords are not counted: a run whose files are dealt with is forgotten whole.",
             "format": "uint",
             "minimum": 0,
             "type": "integer"

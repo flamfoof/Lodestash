@@ -85,10 +85,10 @@ pub use sources::{
     AddSourceArgs, CacheCandidate, CacheCandidates, DiscoverArgs, DiscoveredPackage,
     DiscoveredPackages, EntriesImported, ExtractEntriesArgs, ImportEntriesArgs, ImportPackagesArgs,
     ImportSelection, PackDirNode, PackEntries, PackEntriesArgs, PackEntry, PackEntryArgs,
-    PackEntryDependencies, PackEntryWaveformArgs, PackSynced, PackTag, PackageArgs, PackageDetails,
-    PackageKeepArgs, PackageOverview, PackagePinnedArgs, PackageRow, PackageTree, PickFileArgs,
-    PickedFile, SourceArgs, SourceExcludeArgs, SourceExcludeRow, SourceExcludes, SourceList,
-    SourceRow, SourceWatchArgs,
+    PackEntryDependencies, PackEntryHierarchy, PackEntryText, PackEntryWaveformArgs, PackSynced,
+    PackTag, PackageArgs, PackageDetails, PackageKeepArgs, PackageOverview, PackagePinnedArgs,
+    PackageRow, PackageTree, PickFileArgs, PickedFile, PrefabNode, SourceArgs, SourceExcludeArgs,
+    SourceExcludeRow, SourceExcludes, SourceList, SourceRow, SourceWatchArgs,
 };
 pub use sources::{AnswerDropArgs, DropAnswer, DropState, DropVerdict, DroppedItem, DroppedSet};
 pub use stats::{

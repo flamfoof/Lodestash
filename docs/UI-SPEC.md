@@ -883,14 +883,30 @@ GLB) is drawn from the archive before extraction too — the same `package_entry
 rendered as an extracted model's thumbnail is; a prefab, a script or shader, or a model in another
 format says why it has no picture; a picture's line carries its import colour space ("sRGB" /
 "linear") from its `asset.meta` in the archive (`PackEntry.color_space`). Not built: an orbitable
-model, a prefab's hierarchy and a script's code inside the archive.
+model inside the archive. *(Designs 9, 2026-11-30 — plan
+[designs 9](superpowers/plans/2026-11-30-v2-designs-9.md); contract states `unity+pack+prefab`,
+`unity+pack+script`.)* **A prefab's hierarchy and a script's text are listed in the stage's
+place**, read from the archive before extraction: a 300 px box on the pane fill inside a hairline,
+scrolling both ways, under a caption in the rail heading's capitals (`HIERARCHY · 12 OBJECTS`,
+`C# · 18 LINES`). A prefab (`package_entry_hierarchy`) is one 11 px mono row per GameObject or
+nested prefab — its lead (`├ `, `└ `, `│ `) in the strong border's grey, its name bright, then dim
+its components (`MeshFilter · MeshRenderer`, a script by its file's name) or `prefab` for a nested
+one; past 500 objects the box ends `+ N more objects — the list stops at 500`. A script, shader or
+text file (`package_entry_text`: `.cs`, `.shader`, `.hlsl`, `.json`, `.txt` and the rest of its
+list) is its text, monospaced and read only — no highlighting — beside a gutter of line numbers;
+past 256 KiB it ends `Truncated at 256 KiB — the rest is in the archive.` Nothing in the box is
+run, compiled or evaluated. While it is read, and when the engine refuses it — a binary or
+malformed prefab, one over 16 MiB, a file that is not text — the stage says so in one plain line,
+in the engine's words. Anything else with no picture (a PDF, a `.dll`) says why, as before
+(`unity+pack+nopreview` is now the readme PDF).
 *(The pack browser drawn in the prototype, 2026-11-25 — plan
 [designs 2](superpowers/plans/2026-11-25-v2-designs-2.md) §1; states `unity+pack`,
 `unity+pack+model`, `unity+pack+image`, `unity+pack+sound`, `unity+pack+nopreview`,
 `unity+pack+synced`. The drawing settles: the rail lists folders and the list entries; an entry's
 type mark is the Library's diamond, none for what is not catalogued; the pane is there only while
 an entry is shown; a prefab and a script say why they have no picture — the prototype's hierarchy
-and code listing are withdrawn until the engine reads them from an archive.)*
+and code listing are withdrawn until the engine reads them from an archive.)* *(Redrawn by designs
+9, 2026-11-30, once the engine reads them: the listing above.)*
 *(Built to that drawing, 2026-11-25 — plan
 [conform 4](superpowers/plans/2026-11-25-v2-conform-4.md) §1.)* While a pack is open the browser
 **is** the screen: the Unity Assets head and the cards step aside for the pack's own head strip —

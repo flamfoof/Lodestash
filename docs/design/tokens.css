@@ -65,6 +65,8 @@
      (13px → 18.9, 12px → 17.4, 11px → 16) derives from it. The vocabulary does not collect
      line heights, so this one is named by hand. */
   --lh-body: 1.45;
+  /* A pack entry's listing (designs 9): 11 px mono rows at 1.75, as the prototype draws them. */
+  --lh-listing: 1.75;
 
   /* ---- Radius ---- */
   --r-pill: 999px;
@@ -404,6 +406,7 @@
   --pack-third-w: 56px; /* its third column, `1024²` or `0:21` in 11 px mono, as drawn */
   --pack-row-h: 28px; /* an entry's row in the pack browser */
   --pack-stage-h: 206px; /* the entry pane's stage: 204 px inside its hairline */
+  --pack-listing-h: 300px; /* the entry pane's listing in the stage's place — a prefab's hierarchy, a script's text — its hairline included (designs 9) */
   --pack-wave-h: 120px; /* the band a sound entry's bars stand in, on that stage */
   --archive-mark: 36px; /* the pack browser head's recessed mark: 34 px inside its hairline */
   --graph-zoom-w: 38px; /* the Tag Graph zoom widget's percentage (Stats) */

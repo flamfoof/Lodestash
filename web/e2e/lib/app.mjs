@@ -177,8 +177,8 @@ const WHY = {
   packDeps: "what ⇢ Add to project brings is package_entry_dependencies' answer for this model in this archive — a different count and caveats than the sample's \"3 dependencies\", so the note is another height",
   packTree:
     "the fixture keeps Forest Pack's three models at the pack's top (Forest Pack/Beaver_LowPoly.fbx), where the prototype's are a folder down (Forest Pack/Models): package_tree answers the pack's own row alone, so FOLDERS has no row inside it to measure, and the modal is that 25.5 px row shorter — being centred, everything in it sits 12.75 px lower, and what follows FOLDERS 12.75 px higher",
-  packScript:
-    "the entry Stone Cliffs has without a picture is a script — \"No preview — a script or shader is code; it has no picture.\", two lines where the prefab's reason takes three — and a script needs nothing from the archive, so the note is one sentence with no caveat; the sample's prefab stops at the walk's bounds",
+  packPrefab:
+    "Stone Cliffs' prefab (SM_Cliff_01.prefab) references two entries of its own pack — its mesh and its script — and nothing outside it: package_entry_dependencies says \"at least 2 dependencies\" (the fixture's FBX carries no asset.meta to read) with the bounds caveat alone, where the sample's prefab adds a second caveat for two references leaving the pack, so the note is a line shorter",
 };
 
 const CHIP = ["w", "color", "background", "borderColor"];
@@ -403,10 +403,8 @@ const REAL_DATA = {
   "unity+pack+sound": {
     "pack.pane.wave.bar": { ignore: ["h"], why: WHY.wave },
   },
-  "unity+pack+nopreview": {
-    "pack.pane.reason": { ignore: ["h", "y"], why: WHY.packScript },
-    "pack.pane.note": { ignore: ["h"], why: WHY.packScript },
-    "pack.pane.note.caveat": { absent: true, why: WHY.packScript },
+  "unity+pack+prefab": {
+    "pack.pane.note": { ignore: ["h"], why: WHY.packPrefab },
   },
   "unity+pack+image": {
     "pack.kind": { ignore: ["color", "borderColor"], why: "the one asset Stone Cliffs holds once its picture is extracted is that image, so the pack's kind is Images, in the image blue; the City Pack's is 3D Models, in the model violet" },
@@ -2218,7 +2216,7 @@ export async function runApp({ ROOT, WEB }) {
   // an app of its own, because reaching `unity+pack+image` extracts a texture for real (a 20th
   // asset), and every other state measures the prototype's 19.
   if (wants("pack")) {
-    const PACK_STATES = ["unity+pack", "unity+pack+model", "unity+pack+sound", "unity+pack+nopreview", "unity+pack+image", "unity+pack+synced", "jobs+done"];
+    const PACK_STATES = ["unity+pack", "unity+pack+model", "unity+pack+sound", "unity+pack+nopreview", "unity+pack+prefab", "unity+pack+script", "unity+pack+image", "unity+pack+synced", "jobs+done"];
     if (setupError) {
       for (const state of PACK_STATES) {
         for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
@@ -2288,10 +2286,21 @@ export async function runApp({ ROOT, WEB }) {
             await show(sound);
             await browser.locator(`[data-entry-preview="${sound.guid}"] [data-entry-wave]`).waitFor({ timeout: 6000 });
           });
-          await state("unity+pack+nopreview", "an entry Lodestash does not catalogue shown: why it has no picture", async () => {
-            const plain = one((e) => !e.media_type, "uncatalogued");
+          await state("unity+pack+nopreview", "an entry with no picture and nothing to read (the readme PDF) shown: why the pane has neither", async () => {
+            const plain = one((e) => e.pathname?.endsWith(".pdf"), "PDF");
             await show(plain);
             await page.locator(q("pack.pane.reason")).waitFor({ timeout: 4000 });
+          });
+          // Designs 9: what a prefab and a script say, read from the archive by the engine.
+          await state("unity+pack+prefab", "a prefab shown: its hierarchy read from the archive (package_entry_hierarchy), listed where a picture would be", async () => {
+            const prefab = one((e) => e.pathname?.endsWith(".prefab"), "prefab");
+            await show(prefab);
+            await browser.locator(`[data-entry-preview="${prefab.guid}"] [data-entry-listing="hierarchy"]`).waitFor({ timeout: 6000 });
+          });
+          await state("unity+pack+script", "a script shown: its text read from the archive (package_entry_text), listed read only", async () => {
+            const script = one((e) => e.pathname?.endsWith(".cs"), "script");
+            await show(script);
+            await browser.locator(`[data-entry-preview="${script.guid}"] [data-entry-listing="text"]`).waitFor({ timeout: 6000 });
           });
           await state("unity+pack+image", "a texture extracted for real — a job, its row reading ✓ extracted — its folder shown in the rail and the texture in the pane", async () => {
             const picture = one((e) => e.media_type === "image" || e.media_type === "texture", "picture");
@@ -4504,7 +4513,7 @@ export async function runApp({ ROOT, WEB }) {
 
   const MARK = { model_3d: "Model", texture: "Texture", audio: "Sound", image: "Image", sprite: "Sprite", material: "Material", font: "Font" };
 
-  await behaviour("unity: Stone Cliffs, never extracted — the rail counts package_entries' folders, each entry carries its type's mark; a picture (with its archived .meta's colour space) and a model are drawn from the archive before extraction, a script says why it has none; Extract this file is a real first extraction: the entry reads extracted and the library counts a 20th asset", async () => {
+  await behaviour("unity: Stone Cliffs, never extracted — the rail counts package_entries' folders, each entry carries its type's mark; a picture (with its archived .meta's colour space) and a model are drawn from the archive before extraction, a script's text and a prefab's hierarchy are listed as the engine reads them (designs 9); Extract this file is a real first extraction: the entry reads extracted and the library counts a 20th asset", async () => {
     const sealed = (await api("GET", "/v1/packages/overview")).packages.find((p) => p.name === "Stone Cliffs");
     if (!sealed) throw new Error("the fixture has no Stone Cliffs pack");
     if (sealed.count !== 0 || sealed.extracted) throw new Error(`Stone Cliffs is not sealed: ${sealed.count} asset(s), extracted ${sealed.extracted}`);
@@ -4551,11 +4560,30 @@ export async function runApp({ ROOT, WEB }) {
       return !!img && img.complete && img.naturalWidth > 0;
     }, modelShown);
     const modelSize = await page.locator(modelShown).evaluate((img) => `${img.naturalWidth}×${img.naturalHeight}`);
-    // A script: no picture, and why.
+    // A script: its text, read from the archive (package_entry_text) and listed as the engine
+    // answers it, line for line (designs 9).
     const script = wire.entries.find((e) => e.pathname?.endsWith(".cs"));
     if (!script) throw new Error("Stone Cliffs has no script entry");
     await browser.locator(`[data-entry="${script.guid}"]`).getByRole("button", { name: base(script), exact: true }).click();
-    await browser.locator(`[data-entry-preview="${script.guid}"]`).getByText("a script or shader is code").waitFor({ timeout: 4000 });
+    const code = browser.locator(`[data-entry-preview="${script.guid}"] [data-entry-listing="text"]`);
+    await code.waitFor({ timeout: 6000 });
+    const read = await api("GET", `/v1/packages/${sealed.id}/entries/${script.guid}/text`);
+    const listedText = await code.locator('[data-anchor="pack.pane.code.text"]').textContent();
+    if (listedText !== read.text.replace(/\n$/, "")) throw new Error(`the pane lists ${JSON.stringify(listedText)}; package_entry_text answers ${JSON.stringify(read.text)}`);
+    const gutter = (await code.locator('[data-anchor="pack.pane.code.gutter"]').textContent()).split("\n").length;
+    if (gutter !== read.lines || read.truncated) throw new Error(`the gutter numbers ${gutter} lines; package_entry_text says ${read.lines}, truncated ${read.truncated}`);
+    // A prefab: its hierarchy (package_entry_hierarchy), a row per node as the engine answers it.
+    const prefab = wire.entries.find((e) => e.pathname?.endsWith(".prefab"));
+    if (!prefab) throw new Error("Stone Cliffs has no prefab entry");
+    await browser.locator(`[data-entry="${prefab.guid}"]`).getByRole("button", { name: base(prefab), exact: true }).click();
+    const tree = browser.locator(`[data-entry-preview="${prefab.guid}"] [data-entry-listing="hierarchy"]`);
+    await tree.waitFor({ timeout: 6000 });
+    const nodes = (await api("GET", `/v1/packages/${sealed.id}/entries/${prefab.guid}/hierarchy`)).nodes;
+    const rows = await tree.locator(".row").evaluateAll((els) => els.map((el) => el.querySelector(".name")?.textContent));
+    if (rows.join("|") !== nodes.map((n) => n.name).join("|")) throw new Error(`the pane lists ${rows}; package_entry_hierarchy answers ${nodes.map((n) => n.name)}`);
+    const spawner = nodes.find((n) => n.components.includes("CliffSpawner"));
+    if (!spawner) throw new Error(`no node of ${base(prefab)} carries CliffSpawner by its script's name: ${JSON.stringify(nodes)}`);
+    if ((await api("GET", `/v1/packages/${sealed.id}/entries`)).entries.some((e) => e.extracted)) throw new Error("reading a prefab or a script extracted something");
     if (await browser.locator(`[data-entry="${model.guid}"]`).getByText("✓ extracted", { exact: true }).count()) throw new Error("drawing the model extracted it");
     // Extract this file, on the picture: a job; the entry then reads extracted and is an asset.
     await browser.locator(`[data-entry="${picture.guid}"]`).getByRole("button", { name: base(picture), exact: true }).click();
@@ -4565,7 +4593,7 @@ export async function runApp({ ROOT, WEB }) {
     const after = (await api("GET", `/v1/packages/${sealed.id}/entries`)).entries.find((e) => e.guid === picture.guid);
     if (!after.extracted || after.asset_id == null) throw new Error(`after the extraction package_entries says ${JSON.stringify(after)}`);
     if ((await assets()) !== 20) throw new Error(`the library holds ${await assets()} assets after the first extraction, not 20`);
-    return `rail ${rail.length} rows as counted · ${wire.entries.length} entries marked · ${base(picture)} drawn ${size} before extraction · sRGB said · ${base(model)} drawn ${modelSize} before extraction · ${base(script)}: no picture, the reason said · extracted → asset ${after.asset_id}, 20 in the library`;
+    return `rail ${rail.length} rows as counted · ${wire.entries.length} entries marked · ${base(picture)} drawn ${size} before extraction · sRGB said · ${base(model)} drawn ${modelSize} before extraction · ${base(script)}: ${read.lines} lines of ${read.language} listed as read · ${base(prefab)}: ${nodes.length} objects listed as read, ${spawner.name} carrying CliffSpawner · extracted → asset ${after.asset_id}, 20 in the library`;
   });
 
   await behaviour("unity: Stone Cliffs' preview pane — a sound is drawn as its waveform from the archive before extraction; ⇢ Add to project counts what the extracted picture needs, and adds it to the active project as a job whose typed result is said", async () => {

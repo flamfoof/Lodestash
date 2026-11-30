@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PACKAGE_ROWS, UNITY_ROWS } from "../../fixtures/library";
-import { addedLine, audible, barLine, cacheSources, dependencyCount, entryClock, headFigures, measuredFolder, drawnModel, entryColorSpace, entryGroups, entryKind, entryThird, foundRows, kindOf, noPreviewReason, packLine, pageLine, previewable, previousOffset, stateLine, syncLine, unityCards } from "./unity";
+import { addedLine, audible, barLine, cacheSources, dependencyCount, entryClock, hasHierarchy, headFigures, hierarchyListing, listingWait, measuredFolder, drawnModel, entryColorSpace, entryGroups, entryKind, entryThird, foundRows, kindOf, noPreviewReason, packLine, pageLine, previewable, previousOffset, readableText, stateLine, syncLine, textListing, treeLeads, unityCards } from "./unity";
 
 describe("the Unity Assets view model", () => {
   it("a card per pinned pack, in the engine's order, with its figures", () => {
@@ -50,12 +50,44 @@ describe("the Unity Assets view model", () => {
 
   it("an entry with no picture says why; a picture's colour space is said in the stat block's words", () => {
     const why = (media_type: string | null, pathname: string) => noPreviewReason({ media_type, pathname });
-    expect(why(null, "Assets/Barrel.prefab")).toMatch(/prefab is assembled by Unity/);
-    expect(why(null, "Assets/Spawner.cs")).toMatch(/script or shader is code/);
+    // A prefab and a script have their hierarchy or their text listed instead (designs 9).
+    expect([why(null, "Assets/Barrel.prefab"), why(null, "Assets/Spawner.cs"), why(null, "Assets/notes.txt")]).toEqual([null, null, null]);
+    expect(why(null, "Assets/Plugins/Native.dll")).toMatch(/script or shader is code/);
     expect(why("model_3d", "Assets/Rock.blend")).toMatch(/\.blend model — FBX, OBJ and GLB/);
-    expect(why(null, "Assets/readme.txt")).toMatch(/No preview before extraction/);
+    expect(why(null, "Assets/readme.pdf")).toMatch(/No preview before extraction/);
     expect([why("model_3d", "Assets/Rock.fbx"), why("texture", "Assets/T.png"), why("audio", "Assets/H.wav")]).toEqual([null, null, null]);
     expect([entryColorSpace({ color_space: "srgb" }), entryColorSpace({ color_space: "linear" }), entryColorSpace({ color_space: null }), entryColorSpace({})]).toEqual(["sRGB", "linear", null, null]);
+  });
+
+  it("a prefab lists its hierarchy and a script its text, read only; the caps are said (designs 9)", () => {
+    expect([hasHierarchy({ pathname: "a/B.PREFAB" }), hasHierarchy({ pathname: "a/B.fbx" }), hasHierarchy({ pathname: null })]).toEqual([true, false, false]);
+    expect(["a/S.cs", "a/W.shader", "a/p.json", "a/r.txt", "a/x.uss", "a/N.dll", "a/R.pdf", "a/B.prefab"].map((pathname) => readableText({ pathname }))).toEqual([true, true, true, true, true, false, false, false]);
+    // The leads the prototype draws: a later sibling keeps its ancestor's bar open.
+    expect(treeLeads([0, 1, 1, 2, 2, 1, 2, 3])).toEqual(["", "├ ", "├ ", "│ ├ ", "│ └ ", "└ ", "  └ ", "    └ "]);
+    expect(treeLeads([0, 0, 1])).toEqual(["", "", "└ "]);
+    const node = (depth: number, name: string, components: string[] = [], extra = {}) => ({ depth, name, components, more_components: 0, instance: false, source_guid: null, ...extra });
+    const tree = hierarchyListing({
+      nodes: [node(0, "Tower", ["MeshFilter", "MeshRenderer"]), node(1, "Lamp", [], { instance: true }), node(1, "", ["BoxCollider"], { more_components: 3 })],
+      total: 3,
+    });
+    expect(tree.head).toBe("HIERARCHY · 3 OBJECTS");
+    expect(tree.rows).toEqual([
+      { lead: "", name: "Tower", parts: "  MeshFilter · MeshRenderer" },
+      { lead: "├ ", name: "Lamp", parts: "  prefab" },
+      { lead: "└ ", name: "(unnamed)", parts: "  BoxCollider · +3" },
+    ]);
+    expect(tree.more).toBeNull();
+    expect(hierarchyListing({ nodes: [node(0, "Root")], total: 1501 }).more).toBe("+ 1,500 more objects — the list stops at 1");
+    expect(hierarchyListing({ nodes: [node(0, "Root")], total: 1 }).head).toBe("HIERARCHY · 1 OBJECT");
+    const code = textListing({ language: "C#", text: "using UnityEngine;\n\nclass A {}\n", lines: 3, truncated: false });
+    expect(code.head).toBe("C# · 3 LINES");
+    expect(code.code).toEqual({ gutter: "1\n2\n3", text: "using UnityEngine;\n\nclass A {}" });
+    expect(code.more).toBeNull();
+    expect(textListing({ language: "text", text: "a\n", lines: 1, truncated: true }).more).toMatch(/^Truncated at 256 KiB/);
+    // While it is read, and when the engine refuses it, the stage says so in a plain line.
+    expect(listingWait({ pathname: "a/B.prefab" }, null)).toMatch(/hierarchy/);
+    expect(listingWait({ pathname: "a/S.cs" }, null)).toMatch(/text/);
+    expect(listingWait({ pathname: "a/B.prefab" }, "This prefab is saved in Unity's binary form.")).toBe("This prefab is saved in Unity's binary form.");
   });
 
   it("a page says where it is, and Prev never steps before the first", () => {

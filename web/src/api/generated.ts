@@ -1754,6 +1754,42 @@ export interface PackEntryDependencies {
   package_id: number;
 }
 
+/**
+ * `package_entry_hierarchy` — a prefab entry's GameObject hierarchy, read from its Unity YAML in
+ * the archive before it is extracted (UI-SPEC §4's pack browser). Depth-first, in the editor's
+ * child order; nothing is evaluated and no other prefab is opened.
+ */
+export interface PackEntryHierarchy {
+  guid: string;
+  /** At most 500 nodes. */
+  nodes: PrefabNode[];
+  package_id: number;
+  /** Every node in the prefab, the ones past `nodes` included — the pane says "N more". */
+  total: number;
+}
+
+/**
+ * `package_entry_text` — a text entry's text (a script, a shader, `.txt`, `.json`…), read from
+ * the archive before it is extracted, for reading only: nothing is compiled, run or evaluated.
+ */
+export interface PackEntryText {
+  guid: string;
+  /** What the file is, in words (`C#`, `shader`, `JSON`, `text`…). */
+  language: string;
+  /** Lines in `text`. */
+  lines: number;
+  package_id: number;
+  /** The whole entry's size, as the archive records it. */
+  size_bytes: number;
+  /**
+   * The text, line breaks as `\n`: at most 256 KiB of the file, stopping at its last whole
+   * line when cut.
+   */
+  text: string;
+  /** `text` is less than the file: it stops at the 256 KiB cap. */
+  truncated: boolean;
+}
+
 /** `package_entry_waveform` — a sound entry's waveform, before extraction. */
 export interface PackEntryWaveformArgs {
   /** Peaks to return (default 200, 16–2000). */
@@ -1918,6 +1954,32 @@ export interface PipelineAdvisory {
   /** built_in | urp | hdrp. */
   package_pipeline: string;
   project_pipeline: string;
+}
+
+/** One GameObject of a prefab, or a prefab nested in it. */
+export interface PrefabNode {
+  /**
+   * Its components in order, `Transform` left out: Unity's type name (`MeshRenderer`,
+   * `BoxCollider`); a script by its file's name where this pack holds it (`RockSpawner`), else
+   * `MonoBehaviour`. At most 12; empty on a nested prefab, whose own are in its source.
+   */
+  components: string[];
+  /** 0 for a root. */
+  depth: number;
+  /** A nested prefab instance (its insides are in its source prefab, which is not read). */
+  instance: boolean;
+  /** Components past the 12. */
+  more_components: number;
+  /**
+   * Its `m_Name` (cut to 120 characters); a nested prefab's, as its overrides name it, else its
+   * source's file name where this pack holds the source, else empty.
+   */
+  name: string;
+  /**
+   * A nested prefab's source, as a `PackEntry.guid` of this pack; `null` when the source is
+   * not in this pack, or for a GameObject.
+   */
+  source_guid?: string | null;
 }
 
 /**
@@ -2857,7 +2919,11 @@ export type UiSort = "default" | "name" | "size_desc" | "size_asc" | "tris";
 
 /** What an undo of a run did to the files it had copied. */
 export interface UndoneBatch {
-  /** Files removed. */
+  /**
+   * Files this undo removed from the project or the export folder. An export's file that was
+   * already gone counts here (gone is what undo wanted); an import's counts in `refused`.
+   * Records are not counted: a run whose files are dealt with is forgotten whole.
+   */
   changed: number;
   /** Files that should have gone and could not (in use, no permission). */
   failed: number;
@@ -3315,6 +3381,10 @@ export interface Operations {
   package_entry_waveform: { input: PackEntryWaveformArgs; output: Waveform };
   /** A sound entry's own bytes, read out of a pack's archive before it is extracted, to be          played. The archive is only read, and only within fixed bounds. */
   package_entry_audio: { input: PackEntryArgs; output: Blob };
+  /** A prefab entry's GameObject hierarchy — names, nesting, component types — read from its Unity YAML before it is extracted. The archive is only read, and only within fixed bounds; nothing is evaluated. */
+  package_entry_hierarchy: { input: PackEntryArgs; output: PackEntryHierarchy };
+  /** A script, shader or text entry's text, read before it is extracted, at most 256 KiB of it, to be read: nothing is compiled, run or evaluated. The archive is only read. */
+  package_entry_text: { input: PackEntryArgs; output: PackEntryText };
   /** The entries of the same pack one entry references, directly or through one another, read off the archive's own Unity metadata within fixed bounds. */
   package_entry_dependencies: { input: PackEntryArgs; output: PackEntryDependencies };
   /** Add to project: extract chosen entries of one pack — with their dependency closure within it — and import them into the active project, as a job. The archive is only read. */
@@ -3547,6 +3617,8 @@ export const OPERATIONS = {
   package_entry_preview: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/preview", audience: "ui", effect: "read", bytes: true },
   package_entry_waveform: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/waveform", audience: "ui", effect: "read", bytes: false },
   package_entry_audio: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/audio", audience: "ui", effect: "read", bytes: true },
+  package_entry_hierarchy: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/hierarchy", audience: "ui", effect: "read", bytes: false },
+  package_entry_text: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/text", audience: "ui", effect: "read", bytes: false },
   package_entry_dependencies: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/dependencies", audience: "ui", effect: "read", bytes: false },
   import_package_entries: { method: "POST", path: "/v1/packages/{package_id}/entries/import", audience: "ui", effect: "job", bytes: false },
   extract_package_entries: { method: "POST", path: "/v1/packages/{package_id}/extract", audience: "ui", effect: "job", bytes: false },

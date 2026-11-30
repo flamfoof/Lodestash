@@ -583,7 +583,75 @@ pub const SEALED_ENTRIES: &[(&str, Option<&str>)] = &[
     ("T_Cliff_Albedo.png", Some("image")),
     ("Rockfall.wav", Some("audio")),
     ("CliffSpawner.cs", None),
+    // Designs 9: a prefab whose hierarchy the pack browser reads from the archive, and a file
+    // with neither a picture nor anything to read (the pane says why).
+    ("SM_Cliff_01.prefab", None),
+    ("Cliffs_Readme.pdf", None),
 ];
+
+/// `CliffSpawner.cs` in the sealed pack: a script the pack browser shows as text.
+const SEALED_SPAWNER_CS: &str = "using UnityEngine;
+
+namespace StoneCliffs
+{
+    /// Drops a rock from the cliff's ledge now and then.
+    public class CliffSpawner : MonoBehaviour
+    {
+        public GameObject rock;
+        public float interval = 4f;
+
+        void Start() => InvokeRepeating(nameof(Drop), interval, interval);
+
+        void Drop() => Instantiate(rock, transform.position, Quaternion.identity);
+    }
+}
+";
+
+/// `SM_Cliff_01.prefab` in the sealed pack: Unity YAML — the cliff (its mesh, renderer and
+/// collider), a ledge holding two rocks, and a spawner carrying `CliffSpawner.cs` by its GUID.
+fn sealed_cliff_prefab() -> String {
+    let object = |go: u32, t: u32, name: &str, father: u32, kids: &[u32], extra: &[u32]| {
+        let mut y = format!(
+            "--- !u!1 &{go}\nGameObject:\n  m_Component:\n  - component: {{fileID: {t}}}\n"
+        );
+        for c in extra {
+            y += &format!("  - component: {{fileID: {c}}}\n");
+        }
+        y += &format!(
+            "  m_Name: {name}\n--- !u!4 &{t}\nTransform:\n  m_GameObject: {{fileID: {go}}}\n"
+        );
+        if kids.is_empty() {
+            y += "  m_Children: []\n";
+        } else {
+            y += "  m_Children:\n";
+            for k in kids {
+                y += &format!("  - {{fileID: {k}}}\n");
+            }
+        }
+        y += &format!("  m_Father: {{fileID: {father}}}\n");
+        y
+    };
+    let component = |id: u32, class: u32, kind: &str, go: u32| {
+        format!("--- !u!{class} &{id}\n{kind}:\n  m_GameObject: {{fileID: {go}}}\n")
+    };
+    let mut y = String::from("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n");
+    y += &object(100, 400, "SM_Cliff_01", 0, &[401, 404], &[3300, 2300, 6400]);
+    y += &format!(
+        "--- !u!33 &3300\nMeshFilter:\n  m_GameObject: {{fileID: 100}}\n  m_Mesh: {{fileID: 4300000, guid: {}, type: 3}}\n",
+        guid("SM_Cliff_01.fbx")
+    );
+    y += &component(2300, 23, "MeshRenderer", 100);
+    y += &component(6400, 64, "MeshCollider", 100);
+    y += &object(101, 401, "Ledge", 400, &[402, 403], &[]);
+    y += &object(102, 402, "Rock_A", 401, &[], &[]);
+    y += &object(103, 403, "Rock_B", 401, &[], &[]);
+    y += &object(104, 404, "Spawner", 400, &[], &[11400]);
+    y += &format!(
+        "--- !u!114 &11400\nMonoBehaviour:\n  m_GameObject: {{fileID: 104}}\n  m_Script: {{fileID: 11500000, guid: {}, type: 3}}\n",
+        guid("CliffSpawner.cs")
+    );
+    y
+}
 
 /// `SM_Cliff_01.fbx` in the sealed pack: a small ASCII FBX 7.4 wedge (six corners, two
 /// triangles and three quads) — a real model the pack browser draws before extraction.
@@ -648,6 +716,8 @@ fn add_sealed_pack(cat: &mut Catalog, source: i64, lib_dir: &Path) -> Result<i64
             Some("audio") => wav(0.5),
             // A real model, so the pack browser draws it from the archive before extraction.
             Some("model_3d") => SEALED_CLIFF_FBX.as_bytes().to_vec(),
+            _ if file.ends_with(".cs") => SEALED_SPAWNER_CS.as_bytes().to_vec(),
+            _ if file.ends_with(".prefab") => sealed_cliff_prefab().into_bytes(),
             _ => format!("fixture stand-in for {file}\n").into_bytes(),
         };
         // The picture's Unity import settings travel in the archive as its `asset.meta`.

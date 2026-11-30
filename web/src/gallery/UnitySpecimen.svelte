@@ -4,7 +4,8 @@
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
   import { LIBRARIES, UNITY_ROWS, shellData } from "../fixtures/library";
-  import { cityDependencies, cityEntries, cityEntry, cityPreview, cityTree, cityWave } from "../fixtures/packArchive";
+  import { cityDependencies, cityEntries, cityEntry, cityHierarchy, cityPreview, cityText, cityTree, cityWave } from "../fixtures/packArchive";
+  import { hasHierarchy, readableText } from "../features/unity/unity";
   import UnityScreen from "../screens/UnityScreen.svelte";
   import { Toast } from "../ui";
 
@@ -16,9 +17,10 @@
    * `pack` opens the City Pack's browser on the prototype's sample archive (fixtures/packArchive),
    * in one of the six drawn states (plan 2026-11-25-v2-designs-2 §1): `open` as it opens; `model`
    * with two entries ticked and SM_Prop_Streetlight.fbx shown; `image` narrowed to Textures with an
-   * extracted texture shown; `sound` and `nopreview` (a prefab) on an entry each; `synced` with
-   * ↻ Sync's toast up; `added` the prefab after ⇢ Add to project — its row not importable
-   * (designs 8 §4).
+   * extracted texture shown; `sound` and `nopreview` (the readme PDF, designs 9) on an entry each;
+   * `prefab` and `script` with the prefab's hierarchy and CameraOrbit.cs's text listed (designs
+   * 9); `synced` with ↻ Sync's toast up; `added` the prefab after ⇢ Add to project — its row not
+   * importable (designs 8 §4).
    */
   let {
     empty = false,
@@ -26,7 +28,7 @@
     jobs = null,
   }: {
     empty?: boolean;
-    pack?: "open" | "model" | "image" | "sound" | "nopreview" | "added" | "synced" | null;
+    pack?: "open" | "model" | "image" | "sound" | "nopreview" | "prefab" | "script" | "added" | "synced" | null;
     /**
      * The jobs dock over the browser (designs 2 §13): two entries ticked and ▶ Extract selected
      * pressed — the job one of its two entries in (`running`), ended (`done`), stopped half-way.
@@ -50,7 +52,9 @@
     model: { ticked: ["amb_city_traffic_loop.wav", "sfx_car_horn_01.wav"], shown: "SM_Prop_Streetlight.fbx" },
     image: { folder: "Assets/PolygonCity/Textures", shown: "PolygonCity_Texture_01.png" },
     sound: { shown: "amb_city_traffic_loop.wav" },
-    nopreview: { folder: "Assets/PolygonCity/Prefabs", shown: "SM_Bld_Skyscraper_01.prefab" },
+    nopreview: { folder: "Assets/PolygonCity/Documentation", shown: "PolygonCity_Readme.pdf" },
+    prefab: { folder: "Assets/PolygonCity/Prefabs", shown: "SM_Bld_Skyscraper_01.prefab" },
+    script: { folder: "Assets/PolygonCity/Scripts", shown: "CameraOrbit.cs" },
     added: { folder: "Assets/PolygonCity/Prefabs", shown: "SM_Bld_Skyscraper_01.prefab" },
   };
   // svelte-ignore state_referenced_locally
@@ -95,6 +99,8 @@
           project: "MyRPG",
           dependencies: shown ? { guid: shown.guid, data: cityDependencies(open.id, shown), error: null } : null,
           wave: shown?.media_type === "audio" ? { guid: shown.guid, data: cityWave(shown), error: null } : null,
+          hierarchy: shown && hasHierarchy(shown) ? { guid: shown.guid, data: cityHierarchy(open.id, shown), error: null } : null,
+          text: shown && readableText(shown) ? { guid: shown.guid, data: cityText(open.id, shown), error: null } : null,
           notImportable,
           initial,
         }

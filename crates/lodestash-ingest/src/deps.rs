@@ -322,7 +322,7 @@ fn push_unique(v: &mut Vec<String>, item: String) {
 /// always one physical line. Rejoin them: a line that leaves a `{` open takes the lines after it
 /// until the brace closes. A document header always starts afresh, so a stray brace costs at most
 /// the rest of its own document.
-fn logical_lines(yaml: &str) -> Vec<String> {
+pub(crate) fn logical_lines(yaml: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut open = 0usize;
     for line in yaml.lines() {
@@ -368,7 +368,7 @@ const BUILTIN_RESOURCE_GUIDS: [&str; 3] = [
 /// [`material_texture_bindings`] is the same reasoning applied one level up; this catches the case
 /// that slipped past it — a prefab whose `m_Materials` list names Unity's default material
 /// (one such edge existed in the reference library).
-fn guid_in(fragment: &str) -> Option<String> {
+pub(crate) fn guid_in(fragment: &str) -> Option<String> {
     let after = fragment.split_once("guid:")?.1;
     let guid: String = after
         .trim_start()
@@ -379,7 +379,7 @@ fn guid_in(fragment: &str) -> Option<String> {
 }
 
 /// The `fileID: <n>` inside one inline mapping — a document's id within its own file.
-fn file_id_in(fragment: &str) -> Option<i64> {
+pub(crate) fn file_id_in(fragment: &str) -> Option<i64> {
     let after = fragment.split_once("fileID:")?.1.trim_start();
     let end = after
         .find(|c: char| c != '-' && !c.is_ascii_digit())
