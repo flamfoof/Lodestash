@@ -60,7 +60,10 @@ impl Fixture {
             seed(&mut c, dir.path());
         }
         let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
-        assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+        assert_eq!(
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
+            EngineStatus::Ready
+        );
         let state = Arc::new(ServerState::new(engine.clone()));
         state.bind_port(PORT);
         Fixture {

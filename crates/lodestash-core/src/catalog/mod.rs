@@ -968,7 +968,14 @@ impl Catalog {
     /// under it: another connection — a second process opening the same file — may have applied
     /// the step while this one waited, and a step applied twice fails (`ALTER TABLE … ADD COLUMN`
     /// is not idempotent) or worse, applies its data step twice.
+    ///
+    /// A **new** file — version 0, nothing in it — is built in one transaction instead
+    /// ([`Self::create_fresh`]): the steps are the same, and there is nothing for a step's own
+    /// commit to keep safe.
     fn apply_migrations_up_to(&mut self, max_version: u32) -> Result<()> {
+        if self.schema_version()? == 0 {
+            self.create_fresh(max_version)?;
+        }
         for &(version, sql) in MIGRATIONS {
             if version > max_version {
                 break;
@@ -1000,6 +1007,49 @@ impl Catalog {
                 .map_err(|e| CoreError::Catalog(format!("migration {version} commit: {e}")))?;
         }
         Ok(())
+    }
+
+    /// Build a new, empty catalog to `max_version` in **one** transaction (V2-Q1): every
+    /// migration and data step in order, `user_version` set once, one commit. A step's own
+    /// transaction protects the rows an existing catalog already holds; a new file holds none, and
+    /// 43 write transactions to create one were what a fresh engine waited on before `Ready`. Under
+    /// the write lock the file is looked at again: another connection may have begun building it
+    /// (or it was never empty — a file at version 0 with tables in it), and then nothing is done
+    /// here; the step-by-step loop that follows takes it from wherever it is.
+    fn create_fresh(&mut self, max_version: u32) -> Result<()> {
+        let fail = |what: &str, e: rusqlite::Error| {
+            CoreError::Catalog(format!("creating the catalog: {what}: {e}"))
+        };
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|e| fail("begin", e))?;
+        let version: u32 = tx
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| fail("version", e))?;
+        let objects: i64 = tx
+            .query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))
+            .map_err(|e| fail("schema", e))?;
+        if version != 0 || objects != 0 {
+            return Ok(()); // not new after all; rolls back
+        }
+        let mut reached = 0;
+        for &(version, sql) in MIGRATIONS.iter().take_while(|(v, _)| *v <= max_version) {
+            tx.execute_batch(sql)
+                .map_err(|e| CoreError::Catalog(format!("migration {version} failed: {e}")))?;
+            for &(_, step) in DATA_STEPS.iter().filter(|(v, _)| *v == version) {
+                step(&tx)?;
+            }
+            reached = version;
+        }
+        if reached == 0 {
+            return Ok(());
+        }
+        info!(version = reached, "created a new catalog");
+        // PRAGMA user_version cannot be parameterised — format is safe (u32 literal).
+        tx.execute_batch(&format!("PRAGMA user_version = {reached};"))
+            .map_err(|e| fail("set user_version", e))?;
+        tx.commit().map_err(|e| fail("commit", e))
     }
 
     /// Seed the static `media_type` lookup rows (idempotent).

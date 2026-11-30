@@ -1325,6 +1325,14 @@ transaction, in order, on open.
   two processes opening one file apply every step once; the loser of the race skips the steps the
   winner applied. A failing step rolls back alone and the open fails, leaving the catalog at the
   last good version with its backup beside it.
+- **A new file is built in one transaction** (`Catalog::create_fresh`, V2-Q1): at version 0 with
+  nothing in `sqlite_master`, every step and data step runs in order under one `BEGIN IMMEDIATE`,
+  `user_version` is set once and it commits once — a step's own transaction protects the rows an
+  existing catalog holds, and a new file holds none. It writes each page of the new file to the
+  log once instead of about twice (108 frames, not 229, at M43) and takes the write lock once
+  instead of 43 times; a failure leaves an empty file, never a half-built one. A second
+  connection that finds the file no longer empty under the lock leaves it to the step-by-step
+  path above.
 - `user_version` alone does not prove a step ran: the `exact_tag` step was briefly numbered 39
   before it became M38, so a catalog that reached v39 under that build has neither M38 nor this
   build's M39. After migrating, `open` checks the columns a version promises (`EXPECTED_COLUMNS`

@@ -5,7 +5,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use lodestash_core::catalog::{Catalog, ImportSpec};
 use lodestash_protocol::dto::*;
@@ -31,7 +30,7 @@ fn engine_over(root: &Path, seed: impl FnOnce(&mut Catalog)) -> Engine {
     }
     let engine = Engine::start_with(cfg, Models::fixed(None, None));
     assert_eq!(
-        engine.wait_settled(Duration::from_secs(5)),
+        engine.wait_settled(crate::START_UP_BOUND),
         EngineStatus::Ready
     );
     engine

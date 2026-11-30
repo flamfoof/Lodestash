@@ -17,8 +17,6 @@ use crate::types::PersistBatch;
 use crate::writer::Op;
 use crate::{Engine, EngineConfig, EngineStatus, Origin};
 
-const SETTLE: Duration = Duration::from_secs(5);
-
 fn start(root: &Path, auto_identify: bool, models: Models) -> (Engine, EngineConfig) {
     let cfg = EngineConfig::under(root);
     cfg.open_config()
@@ -28,7 +26,10 @@ fn start(root: &Path, auto_identify: bool, models: Models) -> (Engine, EngineCon
         })
         .expect("seed the config");
     let engine = Engine::start_with(cfg.clone(), models);
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     (engine, cfg)
 }
 
@@ -205,7 +206,7 @@ fn a_kick_while_paused_is_refused_and_a_restart_is_not_paused() {
     let deadline = Instant::now() + Duration::from_secs(4);
     let engine = loop {
         let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
-        match engine.wait_settled(SETTLE) {
+        match engine.wait_settled(crate::START_UP_BOUND) {
             EngineStatus::Ready => break engine,
             other => {
                 assert!(Instant::now() < deadline, "never released: {other:?}");

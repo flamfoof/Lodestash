@@ -675,6 +675,20 @@ export async function runApp({ ROOT, WEB }) {
   // for each one's mesh and is answered 404 "Nothing to show" — and keeps the pre-render, which is
   // what state `quicklook` measures ("quick look: …" below checks both paths).
   const expected = ["/mesh"];
+  /** A page of the gate's: its steps fail in 6 s, and what it asks of the desktop and what goes wrong in it are watched. */
+  function watch(p) {
+    // A step that waits on the page fails in 6 s, naming what it waited for, inside its check's budget.
+    p.setDefaultTimeout(6000);
+    // Watched, not answered: the app itself must refuse to act on this machine's desktop.
+    p.on("response", (r) => {
+      const pathname = new URL(r.url()).pathname;
+      if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
+    });
+    const unexpected = (url) => !expected.some((part) => url.includes(part));
+    p.on("pageerror", (e) => errors.push(e.message));
+    p.on("console", (m) => m.type() === "error" && unexpected(m.location()?.url ?? "") && errors.push(m.text()));
+    p.on("response", (r) => r.status() >= 400 && unexpected(r.url()) && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
+  }
   await need(
     "launch the browser and follow the sign-in URL",
     async () => {
@@ -683,17 +697,7 @@ export async function runApp({ ROOT, WEB }) {
       browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
       context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
       page = await context.newPage();
-      // A step that waits on the page fails in 6 s, naming what it waited for, inside its check's budget.
-      page.setDefaultTimeout(6000);
-      // Watched, not answered: the app itself must refuse to act on this machine's desktop.
-      page.on("response", (r) => {
-        const pathname = new URL(r.url()).pathname;
-        if (DESKTOP_SEAM.test(pathname)) fenced.push({ pathname, status: r.status() });
-      });
-      const unexpected = (url) => !expected.some((part) => url.includes(part));
-      page.on("pageerror", (e) => errors.push(e.message));
-      page.on("console", (m) => m.type() === "error" && unexpected(m.location()?.url ?? "") && errors.push(m.text()));
-      page.on("response", (r) => r.status() >= 400 && unexpected(r.url()) && errors.push(`${r.status()} ${new URL(r.url()).pathname}`));
+      watch(page);
       await page.goto(signIn, { waitUntil: "load", timeout: 20_000 });
       if (new URL(page.url()).pathname !== "/") throw new Error(`signing in ended at ${page.url()}`);
       return channel || "bundled chromium";
@@ -748,8 +752,8 @@ export async function runApp({ ROOT, WEB }) {
     // write landing after the reset below would bring that view back. Leaving kills the timer; the
     // pause lets a write already sent arrive before the reset.
     await page.evaluate(() => localStorage.clear()).catch(() => {});
-    // A state that stopped the page's clock (staging+running) lets it run again.
-    await page.clock.resume().catch(() => {});
+    // Never `page.clock` here: any call of it installs Playwright's fake clock in the whole browser
+    // context, for good. A state that stops the clock has a context of its own (`ownPage`).
     await page.goto("about:blank");
     await new Promise((r) => setTimeout(r, 600));
     await api("PUT", "/v1/ui-prefs", DEFAULT_PREFS);
@@ -821,6 +825,26 @@ export async function runApp({ ROOT, WEB }) {
       throw new Error(`the Library's first card did not appear after a reload: ${JSON.stringify(seen)}`);
     }
     await settled();
+  }
+
+  /**
+   * Make `page` a page in a browser context of its own, signed in as the main one is, until
+   * `close()` puts the main page back — for a state that stops the page's clock (`clock: true`).
+   * Playwright installs its fake clock in the whole context, and nothing uninstalls it: the first
+   * `page.clock` call of any kind (a `resume()` too) puts every later page of that context on fake
+   * timers. With the state in its own context, no other state or behaviour runs on them (V2-Q1).
+   */
+  async function ownPage() {
+    const main = page;
+    const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, storageState: await context.storageState() });
+    page = await ctx.newPage();
+    watch(page);
+    return {
+      close: async () => {
+        page = main;
+        await ctx.close();
+      },
+    };
   }
 
   /** The result drawn is the one asked for; fonts in, pictures decoded, entry animations over. */
@@ -947,8 +971,10 @@ export async function runApp({ ROOT, WEB }) {
       // plugin polls the gate's app, so the app copies into the fixture's project itself (Level 1,
       // UI-SPEC §16.3); the page's clock is stopped first, as the gallery stops the prototype's, so
       // the log stays at its copying line while it is measured — the done line and the picks
-      // giving way wait on it. `fresh` undoes the copy.
+      // giving way wait on it. `fresh` undoes the copy. The stopped clock stays in the state's own
+      // browser context (`clock`, `ownPage`), so nothing after it runs on a fake clock.
       state: "staging+running",
+      clock: true,
       reach: async () => {
         await stageThree();
         await page.locator(q("staging.import")).click();
@@ -1702,7 +1728,7 @@ export async function runApp({ ROOT, WEB }) {
   const spills = [];
   let swept = 0;
   // A state can be named on its own in LS_APP_ONLY (`library+nomatch`), as `states` names them all.
-  for (const { state, reach } of wants("states") ? STATES : STATES.filter((s) => ONLY.includes(s.state))) {
+  for (const { state, reach, clock } of wants("states") ? STATES : STATES.filter((s) => ONLY.includes(s.state))) {
     const anchors = Object.keys(ANCHORS[state]);
     const real = REAL_DATA[state] ?? {};
     if (setupError) {
@@ -1711,27 +1737,33 @@ export async function runApp({ ROOT, WEB }) {
       continue;
     }
     errors.length = 0;
-    const reached = await report.check(`${state}: the app reaches the state on real data, cleanly`, async () => {
-      await fresh();
-      await reach();
-      await settled();
-      if (errors.length) throw new Error([...new Set(errors)].join("; "));
-      if (SHOTS.includes(state)) {
-        const file = path.join(ROOT, "test-reports", "screens", `${state.replace("+", "-")}.png`);
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        await page.screenshot({ path: file });
-        return path.relative(ROOT, file);
+    let own = null;
+    try {
+      const reached = await report.check(`${state}: the app reaches the state on real data, cleanly`, async () => {
+        if (clock) own = await ownPage();
+        await fresh();
+        await reach();
+        await settled();
+        if (errors.length) throw new Error([...new Set(errors)].join("; "));
+        if (SHOTS.includes(state)) {
+          const file = path.join(ROOT, "test-reports", "screens", `${state.replace("+", "-")}.png`);
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          await page.screenshot({ path: file });
+          return path.relative(ROOT, file);
+        }
+      }, { budget: 15_000 }); // a page load, a handful of clicks and each write's change event
+      tally.push({ state, passed: await measureAnchors(state, reached.ok), of: anchors.length });
+      // Designs 6 §3: what spills sideways out of the shell's main (`overflow: hidden`) is cut off unseen.
+      if (reached.ok) {
+        const spill = await page.evaluate(() => {
+          const main = document.querySelector("main");
+          return main && main.scrollWidth > main.clientWidth ? `${main.scrollWidth} px in ${main.clientWidth}` : null;
+        });
+        if (spill) spills.push(`${state}: ${spill}`);
+        swept++;
       }
-    }, { budget: 15_000 }); // a page load, a handful of clicks and each write's change event
-    tally.push({ state, passed: await measureAnchors(state, reached.ok), of: anchors.length });
-    // Designs 6 §3: what spills sideways out of the shell's main (`overflow: hidden`) is cut off unseen.
-    if (reached.ok) {
-      const spill = await page.evaluate(() => {
-        const main = document.querySelector("main");
-        return main && main.scrollWidth > main.clientWidth ? `${main.scrollWidth} px in ${main.clientWidth}` : null;
-      });
-      if (spill) spills.push(`${state}: ${spill}`);
-      swept++;
+    } finally {
+      await own?.close();
     }
   }
   if (wants("states") || STATES.some((s) => ONLY.includes(s.state))) {

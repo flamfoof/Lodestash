@@ -166,7 +166,7 @@ async fn an_agent_reads_the_status_without_paths() {
         cfg.clone(),
         lodestash_engine::appraise::Models::fixed(None, None),
     );
-    engine.wait_settled(common::SETTLE);
+    engine.wait_settled(lodestash_engine::START_UP_BOUND);
     let state = Arc::new(ServerState::new(engine.clone()));
     state.bind_port(common::PORT);
     let app = || lodestash_api::router(state.clone());

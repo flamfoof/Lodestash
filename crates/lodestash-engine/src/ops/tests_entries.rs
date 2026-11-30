@@ -3,7 +3,6 @@
 //! temp dir with its own config.
 
 use std::path::Path;
-use std::time::Duration;
 
 use lodestash_core::catalog::{Catalog, CrawlRecord, PackageEntryRecord, TagAssignment};
 use lodestash_protocol::dto::*;
@@ -29,7 +28,7 @@ fn engine_over(root: &Path, seed: impl FnOnce(&mut Catalog)) -> (Engine, EngineC
     }
     let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
     assert_eq!(
-        engine.wait_settled(Duration::from_secs(5)),
+        engine.wait_settled(crate::START_UP_BOUND),
         EngineStatus::Ready
     );
     (engine, cfg)

@@ -3,7 +3,6 @@
 //! view preferences keep. Every engine lives in a temp dir with its own config.
 
 use std::path::Path;
-use std::time::Duration;
 
 use lodestash_core::catalog::{Catalog, CrawlRecord};
 use lodestash_protocol::dto::*;
@@ -59,7 +58,7 @@ fn engine(root: &Path) -> (Engine, i64, i64) {
     }
     let engine = Engine::start_with(cfg, Models::fixed(None, None));
     assert_eq!(
-        engine.wait_settled(Duration::from_secs(5)),
+        engine.wait_settled(crate::START_UP_BOUND),
         EngineStatus::Ready
     );
     (engine, lib, other)
