@@ -105,6 +105,27 @@ pub struct LibraryStats {
     pub heaviest: Vec<AssetSummary>,
     /// Exact-duplicate groups.
     pub duplicate_groups: usize,
+    /// Each of `heaviest`'s descriptions (DATA-MODEL §2 `asset.description`), one per entry and
+    /// in its order — the line under its name (UI-SPEC §8.1); `null` where it has none. At most
+    /// its first 160 characters: the line shows fewer. Optional in the schema; always sent.
+    #[serde(default)]
+    pub heaviest_descriptions: Vec<Option<String>>,
+    /// The live model with the most triangles and its share of `triangles_total` — the insight
+    /// "<model> alone is N% of all triangles in the library" (UI-SPEC §8.1). `null` when no live
+    /// model has a triangle count. Optional in the schema; always sent.
+    #[serde(default)]
+    pub most_triangles: Option<TriangleLeader>,
+}
+
+/// `LibraryStats.most_triangles`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TriangleLeader {
+    /// The model: the most triangles, the lower id on a tie.
+    pub asset: AssetSummary,
+    /// Its triangle count.
+    pub triangles: i64,
+    /// `triangles` of `LibraryStats.triangles_total`, in whole percent, rounded half up (0–100).
+    pub percent: i64,
 }
 
 /// A tag in the graph.

@@ -176,6 +176,7 @@ fn written(seed: u64) -> (tempfile::TempDir, Catalog) {
             tar_offset: Some(512 * (i as i64 + 1)),
             size_bytes: Some(10),
             color_space: None,
+            measure: Default::default(),
         })
         .collect();
     c.record_package_entries(pack, &entries).expect("entries");

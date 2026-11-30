@@ -25,7 +25,8 @@
     onnavigate: (id: NavId) => void;
     /** Open the Library on this pack. */
     onpack: (pack: PackageRef) => void;
-    /** Open the Library on this asset (a heaviest asset, or one in the Tag Graph). */
+    /** Open the Library on this asset (a heaviest asset, the model with the most triangles, or one
+     * in the Tag Graph). */
     onasset: (asset: Pick<AssetSummary, "id" | "name">) => void;
     /** Open the Library filtered to this tag (a Tag Graph node). */
     ontag: (value: string) => void;
@@ -37,7 +38,15 @@
 
   const figures: ResourceSpec<Stats> = (() => {
     const spec = opResource(client, "library_stats", {}, ["catalog", "config"]);
-    return { key: spec.key, tags: spec.tags, load: (signal) => spec.load(signal).then((a) => ({ ...a, data: { ...a.data, heaviest: a.data.heaviest.map(asSummary) } })) };
+    return {
+      key: spec.key,
+      tags: spec.tags,
+      load: (signal) =>
+        spec.load(signal).then((a) => {
+          const leader = a.data.most_triangles;
+          return { ...a, data: { ...a.data, heaviest: a.data.heaviest.map(asSummary), most_triangles: leader ? { ...leader, asset: asSummary(leader.asset) } : null } };
+        }),
+    };
   })();
   const stats = useResource(cache, () => figures);
   const counts = useResource(cache, () => reads.counts());
@@ -59,7 +68,10 @@
     if (key === "unidentified") onnavigate("identify");
     else if (key === "duplicates") onnavigate("duplicates");
     else if (key === "traits") onnavigate("traits");
-    else {
+    else if (key === "triangles") {
+      const leader = stats.data?.most_triangles;
+      if (leader) onasset(leader.asset);
+    } else {
       const heaviest = stats.data?.by_pack[0];
       if (heaviest?.package_id != null) onpack({ id: heaviest.package_id, name: heaviest.name });
     }

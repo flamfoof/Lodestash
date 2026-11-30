@@ -152,11 +152,12 @@ function page() {
   // contract state `unity`: the prototype's two archives; and none
   if (location.hash === "#unity") return mount(UnitySpecimen, { target: target! });
   if (location.hash === "#unity-empty") return mount(UnitySpecimen, { target: target!, props: { empty: true } });
-  // contract states `unity+pack`, `+model`, `+image`, `+sound`, `+nopreview`, `+synced`: the City Pack's
+  // contract states `unity+pack`, `+model`, `+image`, `+sound`, `+nopreview`, `+added`, `+synced`: the City Pack's
   // browser on the prototype's sample archive — as it opens; two ticked and a model shown; Textures
-  // and an extracted texture; a sound; a prefab (no picture, the walk stopped); ↻ Sync's toast
-  const pack = /^#unity-pack(?:-(model|image|sound|nopreview|synced))?$/.exec(location.hash);
-  if (pack) return mount(UnitySpecimen, { target: target!, props: { pack: (pack[1] ?? "open") as "open" | "model" | "image" | "sound" | "nopreview" | "synced" } });
+  // and an extracted texture; a sound; a prefab (no picture, the walk stopped); the prefab after
+  // ⇢ Add to project, its row not importable (`+added`); ↻ Sync's toast
+  const pack = /^#unity-pack(?:-(model|image|sound|nopreview|added|synced))?$/.exec(location.hash);
+  if (pack) return mount(UnitySpecimen, { target: target!, props: { pack: (pack[1] ?? "open") as "open" | "model" | "image" | "sound" | "nopreview" | "added" | "synced" } });
   // contract states `jobs`, `jobs+done`, `jobs+stopped`: the City Pack's browser with the jobs dock over
   // it — an extraction of two entries one in, ended, and stopped half-way
   const job = /^#jobs(?:-(done|stopped))?$/.exec(location.hash);

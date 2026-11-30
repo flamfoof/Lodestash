@@ -392,6 +392,7 @@ fn rows_minted_by_an_extract_request_show_even_when_the_extraction_fails() {
                     tar_offset: Some(512),
                     size_bytes: Some(16),
                     color_space: None,
+                    measure: Default::default(),
                 }],
             }],
         })

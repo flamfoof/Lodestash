@@ -18,7 +18,7 @@ fn open_in_memory_applies_migrations() {
         .conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .expect("user_version");
-    assert_eq!(version, 42, "every migration should have run");
+    assert_eq!(version, 43, "every migration should have run");
     assert_eq!(
         version, SCHEMA_VERSION,
         "SCHEMA_VERSION must name the last migration, or every reader refuses a current catalog"
@@ -325,6 +325,7 @@ fn the_preview_queue_leaves_out_a_model_still_inside_its_package() {
             tar_offset: Some(512),
             size_bytes: Some(64),
             color_space: None,
+            measure: Default::default(),
         }],
     )
     .expect("entries");
@@ -2091,6 +2092,7 @@ fn m6_extracted_rehydration_and_package_entries_round_trip() {
             tar_offset: Some(1536),
             size_bytes: Some(4096),
             color_space: None,
+            measure: Default::default(),
         },
         PackageEntryRecord {
             guid: "g2".into(),
@@ -2098,6 +2100,7 @@ fn m6_extracted_rehydration_and_package_entries_round_trip() {
             tar_offset: Some(8192),
             size_bytes: Some(100),
             color_space: None,
+            measure: Default::default(),
         },
     ];
     c.record_package_entries(pid, &entries).expect("entries");
@@ -2135,6 +2138,7 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
                 tar_offset: Some(1536),
                 size_bytes: Some(4096),
                 color_space: None,
+                measure: Default::default(),
             },
             PackageEntryRecord {
                 guid: "g_tex".into(),
@@ -2142,6 +2146,7 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
                 tar_offset: Some(8192),
                 size_bytes: Some(2048),
                 color_space: None,
+                measure: Default::default(),
             },
             PackageEntryRecord {
                 guid: "g_script".into(),
@@ -2149,6 +2154,7 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
                 tar_offset: Some(16384),
                 size_bytes: Some(512),
                 color_space: None,
+                measure: Default::default(),
             },
         ],
     )
@@ -2257,6 +2263,7 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
             tar_offset: Some(32768),
             size_bytes: Some(1024),
             color_space: None,
+            measure: Default::default(),
         }],
     )
     .expect("new entry");
@@ -2291,6 +2298,7 @@ fn mint_in_pack_assets_links_locators_and_skips_unclassified() {
             tar_offset: Some(65536),
             size_bytes: Some(10),
             color_space: None,
+            measure: Default::default(),
         }],
     )
     .expect("an entry the crawl already extracted");
@@ -2743,6 +2751,7 @@ fn unmaterialize_returns_only_unshared_files_and_reverts_rows() {
         tar_offset: Some(0),
         size_bytes: Some(1),
         color_space: None,
+        measure: Default::default(),
     };
     let tex = |n: &str| InPackClass {
         name: n.into(),
@@ -2856,6 +2865,7 @@ fn materialize_fills_workspace_rel_on_minted_rows_no_shadow() {
                 tar_offset: Some(1536),
                 size_bytes: Some(4096),
                 color_space: None,
+                measure: Default::default(),
             },
             PackageEntryRecord {
                 guid: "g_tex".into(),
@@ -2863,6 +2873,7 @@ fn materialize_fills_workspace_rel_on_minted_rows_no_shadow() {
                 tar_offset: Some(8192),
                 size_bytes: Some(2048),
                 color_space: None,
+                measure: Default::default(),
             },
         ],
     )
@@ -2957,6 +2968,7 @@ fn in_pack_entries_surface_with_pack_and_locator() {
             tar_offset: Some(1536),
             size_bytes: Some(4096),
             color_space: None,
+            measure: Default::default(),
         }],
     )
     .expect("entries");
@@ -3367,6 +3379,7 @@ fn known_sizes_are_every_loose_file_of_the_source_trashed_or_not() {
         tar_offset: Some(512),
         size_bytes: Some(9),
         color_space: None,
+        measure: Default::default(),
     };
     c.record_package_entries(pkg, std::slice::from_ref(&entry))
         .expect("entries");
