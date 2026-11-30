@@ -1353,6 +1353,14 @@ const libraryNoMatch = {
 };
 const libraryAiWaiting = emptyState("✦", "Press Enter to ask AI", "AI search reads meaning, not names.", "✦ Ask AI for »pickup sound for rocks«");
 const libraryAiNoModel = emptyState("✦", "AI search needs a model", NO_MODEL, "Open Settings");
+// An AI result (plan designs 13; ADR-0037): the head's label in place of the count, the first card
+// where the grid starts, and its match chip — type, colour, fill, edge and padding, not its box:
+// the percentage's digits are the data's.
+const libraryAiResults = {
+  "library.toolbar.count": { proto: inLibrary('✦ 4 ranked matches for "mossy rock"'), compare: ["type", "color"] },
+  "library.grid": { proto: { text: "Rock_Mossy_03", within: LIBRARY, up: 5 }, compare: ["pos", "space"] },
+  "card.match": { proto: { text: "✦", within: LIBRARY }, compare: ["type", "color", "fill", "edge", "space"] },
+};
 // Find similar's two other empty states, under the head `similar` measures.
 const similarNoModel = {
   "similar.empty.title": { proto: inLibrary("Find similar needs a model", 1), compare: ["pos", "type", "color"] },
@@ -1794,6 +1802,7 @@ export const ANCHORS = {
   "settings+models+none": settingsModelsNone,
   "library+nomatch": libraryNoMatch,
   "library+ai+waiting": libraryAiWaiting,
+  "library+ai+results": libraryAiResults,
   "library+ai+nomodel": libraryAiNoModel,
   "similar+nomodel": similarNoModel,
   "similar+none": similarNone,

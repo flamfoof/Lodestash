@@ -227,42 +227,47 @@ impl Engine {
                 },
             )
         })?;
-        let rows = if semantic {
-            self.semantic_rows(&args.query, limit, &scope)?
-        } else {
-            self.with_reader(|cat| {
-                let ids = match cat
-                    .search_assets_scoped(&args.query, &scope, limit)
-                    .map_err(core_err)?
-                {
-                    Some(ids) => ids,
-                    // An empty or punctuation-only query: the most recent assets, so a client
-                    // that just connected sees the library rather than nothing.
-                    None => cat
-                        .recent_scoped_asset_ids(&scope, limit)
-                        .map_err(core_err)?,
-                };
-                cat.asset_summaries(&ids).map_err(core_err)
-            })?
-        };
+        if semantic {
+            let (rows, matches) = self.semantic_rows(&args.query, limit, &scope)?;
+            let results: Vec<Value> = self
+                .summaries(caller, &rows)
+                .into_iter()
+                .zip(&rows)
+                .map(|(mut v, r)| {
+                    // Each result's share of the best result's fused score (ADR-0037).
+                    v["match"] = json!(matches.get(&r.id).copied().unwrap_or(0.0));
+                    v
+                })
+                .collect();
+            return Ok(json!({ "results": results }));
+        }
+        let rows = self.with_reader(|cat| {
+            let ids = match cat
+                .search_assets_scoped(&args.query, &scope, limit)
+                .map_err(core_err)?
+            {
+                Some(ids) => ids,
+                // An empty or punctuation-only query: the most recent assets, so a client
+                // that just connected sees the library rather than nothing.
+                None => cat
+                    .recent_scoped_asset_ids(&scope, limit)
+                    .map_err(core_err)?,
+            };
+            cat.asset_summaries(&ids).map_err(core_err)
+        })?;
         Ok(json!({ "results": self.summaries(caller, &rows) }))
     }
 
     /// The hybrid search (BM25 + per-space KNN, RRF) the desktop grid runs, scoped before it
-    /// ranks. `ai_unavailable` when no embedder can encode the query.
+    /// ranks, with each result's match — its fused score as a share of the first's (ADR-0037).
+    /// `ai_unavailable` when no embedder can encode the query.
     fn semantic_rows(
         &self,
         query: &str,
         limit: usize,
         scope: &AssetScope,
-    ) -> Result<Vec<AssetSummaryRow>, ApiError> {
-        let encode = self
-            .agents()
-            .query
-            .read()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone();
-        let spaces = encode.map(|f| f(query)).unwrap_or_default();
+    ) -> Result<(Vec<AssetSummaryRow>, std::collections::HashMap<i64, f32>), ApiError> {
+        let spaces = self.embed_query(query);
         if spaces.is_empty() {
             return Err(refusal(
                 "ai_unavailable",
@@ -275,10 +280,16 @@ impl Engine {
                 .iter()
                 .map(|(m, v)| (m.as_str(), v.as_slice()))
                 .collect();
-            let ids = cat
-                .hybrid_search_scoped(query, &borrowed, scope, limit)
+            let fused = cat
+                .hybrid_search_scoped_scored(query, &borrowed, scope, limit)
                 .map_err(core_err)?;
-            cat.asset_summaries(&ids).map_err(core_err)
+            let best = fused.first().map_or(0.0, |&(_, s)| s);
+            let matches = fused
+                .iter()
+                .map(|&(id, s)| (id, lodestash_core::fusion::relative_match(s, best)))
+                .collect();
+            let ids: Vec<i64> = fused.into_iter().map(|(id, _)| id).collect();
+            Ok((cat.asset_summaries(&ids).map_err(core_err)?, matches))
         })
     }
 

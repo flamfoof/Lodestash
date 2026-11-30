@@ -492,7 +492,7 @@ input[type=range]{accent-color:#49C9E0}
                         <div onClick="{{ a.onFav }}" title="Favorite" style="position:absolute;top:8px;right:34px;width:20px;height:20px;border-radius:4px;background:rgba(14,17,23,.75);display:flex;align-items:center;justify-content:center;color:{{ a.favColor }};font-size:12px;z-index:2;cursor:pointer" style-hover="color:#FFD98A">{{ a.favGlyph }}</div>
                         <div style="position:absolute;top:8px;right:8px;width:20px;height:20px;border-radius:4px;background:rgba(14,17,23,.75);display:flex;align-items:center;justify-content:center;color:{{ a.statusColor }};font-size:11px">{{ a.gem }}</div>
                         <div onClick="{{ a.onPick }}" title="Select for bulk actions" style="position:absolute;top:8px;left:8px;width:18px;height:18px;border-radius:4px;background:rgba(14,17,23,.8);border:1px solid {{ a.pickBd }};color:{{ a.pickFg }};display:flex;align-items:center;justify-content:center;font-size:11px;z-index:2;cursor:pointer" style-hover="border-color:#E7B765">{{ a.pickGlyph }}</div>
-                        <sc-if value="{{ a.hasMatch }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;top:8px;left:32px;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#7BF0E5;background:rgba(14,17,23,.75);border:1px solid rgba(73,214,201,.45);border-radius:999px;padding:1px 7px">✦ {{ a.match }}</div></sc-if>
+                        <sc-if value="{{ a.hasMatch }}" hint-placeholder-val="{{ false }}"><div title="{{ a.matchTitle }}" style="position:absolute;top:8px;left:32px;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#7BF0E5;background:rgba(14,17,23,.75);border:1px solid rgba(73,214,201,.45);border-radius:999px;padding:1px 7px">✦ {{ a.match }}</div></sc-if>
                         <div style="position:absolute;bottom:8px;right:8px;display:flex;gap:5px">
                           <div onClick="{{ a.onQl }}" title="Full-size preview" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid #3A465C;color:#A7B0C0;font-size:11px" style-hover="border-color:#49D6C9;color:#7BF0E5">⤢</div>
                           <div onClick="{{ a.onStage }}" title="{{ a.stageTip }}" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid {{ a.stageBd }};color:{{ a.stageFg }};font-size:11px;text-decoration:{{ a.stageDeco }}" style-hover="border-color:#E7B765;color:#FFD98A">{{ a.stageLabel }}</div>
@@ -534,7 +534,7 @@ input[type=range]{accent-color:#49C9E0}
                       <span style="width:74px;flex-shrink:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:{{ a.sizeFg }};white-space:nowrap">{{ a.sizeTier }} · {{ a.sizeLabel }}</span>
                       <span style="flex:1;min-width:0;color:#6E7689;font-size:11px;font-family:JetBrains Mono,ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ a.statsShort }}</span>
                       <!-- A ranked row's match, before its status: Find similar's and AI search's results, as a card's chip (designs 7 §3) -->
-                      <sc-if value="{{ a.hasMatch }}" hint-placeholder-val="{{ false }}"><span title="{{ a.match }} match" style="flex-shrink:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#7BF0E5;background:rgba(14,17,23,.75);border:1px solid rgba(73,214,201,.45);border-radius:999px;padding:1px 7px;white-space:nowrap">✦ {{ a.match }}</span></sc-if>
+                      <sc-if value="{{ a.hasMatch }}" hint-placeholder-val="{{ false }}"><span title="{{ a.matchTitle }}" style="flex-shrink:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#7BF0E5;background:rgba(14,17,23,.75);border:1px solid rgba(73,214,201,.45);border-radius:999px;padding:1px 7px;white-space:nowrap">✦ {{ a.match }}</span></sc-if>
                       <span style="width:96px;flex-shrink:0;color:{{ a.statusColor }};font-size:11px">{{ a.gem }} {{ a.statusLabel }}</span>
                       <div onClick="{{ a.onFav }}" title="Favorite" style="padding:2px 8px;border-radius:4px;border:1px solid #3A465C;color:{{ a.favColor }};font-size:12px;flex-shrink:0;cursor:pointer" style-hover="border-color:#E7B765;color:#FFD98A">{{ a.favGlyph }}</div>
                       <div onClick="{{ a.onQl }}" title="Full-size preview" style="padding:2px 8px;border-radius:4px;border:1px solid #3A465C;color:#A7B0C0;font-size:11px;flex-shrink:0" style-hover="border-color:#49D6C9;color:#7BF0E5">⤢</div>
@@ -4163,6 +4163,9 @@ class Component extends DCLogic {
         })
         .filter(r => r.score > 0)
         .sort((x, y) => y.score - x.score);
+      // An AI result's match is its share of the best result's score (ADR-0037): the best reads 100%.
+      const best = scored.length ? scored[0].score : 0;
+      scored.forEach(r => { r.score = best > 0 ? r.score / best : 0; });
       this.setState({ aiThinking: false, aiResults: scored });
       if (!scored.length) this.toast('✦ No good match in your library for "' + q + '"', '#5AA9F0');
     }, 900);
@@ -4702,6 +4705,8 @@ class Component extends DCLogic {
       rowRing: this.state.selId === a.id ? 'inset 0 0 0 2px #E7B765' : 'none',
       chips, imported: this.isImported(a), importedLabel: '✓ in ' + this.proj().name,
       hasMatch: score !== undefined, match: score !== undefined ? Math.round(score * 100) + '%' : '',
+      // Said in words on hover: Find similar's is a closeness, an AI result's a share of the best one's (ADR-0037)
+      matchTitle: score === undefined ? '' : Math.round(score * 100) + '%' + (this.state.mode === 'ai' && this.state.aiResults && this.state.simOf == null ? ' of the best match' : ' match'),
       cardPlayGlyph: (this.state.audioPlaying && this.state.audioId === a.id) ? '◼' : '▶',
       cardAudioActive: this.state.audioId === a.id && this.state.audioStarted,
       cardAudioPos: this.state.audioId === a.id ? this.state.audioPos : 0,

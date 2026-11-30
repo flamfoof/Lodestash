@@ -996,3 +996,58 @@ async fn similar_assets_ranks_the_neighbours_and_says_when_it_cannot() {
         (StatusCode::NOT_FOUND, Some("not_found"))
     );
 }
+
+/// An AI result's match over HTTP (ADR-0037): `mode=ai` with a model that encoded the text answers
+/// `matches`, one per asset in its order — the best result's `1`, the rest its share of the best's
+/// fused score. A Tags search answers none. The query encoder is a stand-in, and the vectors are
+/// written straight into the catalog — no model is loaded.
+#[tokio::test]
+async fn an_ai_page_answers_each_results_match() {
+    let l = Lib::new().await;
+    let [acorn, cedar, elm] = ["acorn.png", "cedar.png", "elm.png"].map(|n| l.id(n));
+    {
+        let mut cat = lodestash_core::catalog::Catalog::open(&l.f.cfg.catalog).unwrap();
+        for (id, v) in [(cedar, [1.0, 0.0]), (elm, [0.8, 0.6]), (acorn, [0.0, 1.0])] {
+            cat.upsert_embedding(id, "m", "image", None, None, &v)
+                .unwrap();
+        }
+    }
+    l.f.engine
+        .set_query_embedder(Some(Box::new(|_| vec![("m".to_string(), vec![1.0, 0.0])])));
+
+    let (s, b) = l
+        .get("/v1/library/assets?text=a%20tall%20tree&mode=ai&limit=2")
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let names: Vec<&str> = b["assets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["cedar.png", "elm.png"], "{b}");
+    let matches: Vec<f64> = b["matches"]
+        .as_array()
+        .unwrap_or_else(|| panic!("an AI page carries its matches: {b}"))
+        .iter()
+        .map(|m| m.as_f64().unwrap())
+        .collect();
+    assert_eq!(matches[0], 1.0, "{b}");
+    assert!((matches[1] - 61.0 / 62.0).abs() < 1e-6, "{b}");
+
+    // The next page is measured against the same best.
+    let cursor = b["next_cursor"].as_str().expect("a next page").to_string();
+    let (_, b) = l
+        .get(&format!(
+            "/v1/library/assets?text=a%20tall%20tree&mode=ai&limit=2&cursor={cursor}"
+        ))
+        .await;
+    assert_eq!(b["assets"][0]["name"], "acorn.png", "{b}");
+    assert!(
+        (b["matches"][0].as_f64().unwrap() - 61.0 / 63.0).abs() < 1e-6,
+        "{b}"
+    );
+
+    let (_, b) = l.get("/v1/library/assets?text=cedar&mode=tags").await;
+    assert!(b.get("matches").is_none(), "a Tags search has none: {b}");
+}

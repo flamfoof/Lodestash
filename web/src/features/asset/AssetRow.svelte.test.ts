@@ -14,9 +14,9 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function render(assets: AssetSummary[] = ASSETS, layout: "grid" | "list" = "list", matches: ReadonlyMap<number, number> | null = null) {
+function render(assets: AssetSummary[] = ASSETS, layout: "grid" | "list" = "list", matches: ReadonlyMap<number, number> | null = null, matchesRelative = false) {
   const selection = new Selection();
-  const props = $state({ assets, selection, layout, matches });
+  const props = $state({ assets, selection, layout, matches, matchesRelative });
   app = mount(GridHarness, { target: document.body, props });
   flushSync();
   return { props, selection };
@@ -47,6 +47,18 @@ describe("AssetRow", () => {
     expect(text(row(2).querySelector("[data-match] [aria-hidden]"))).toBe("✦ 50%");
     expect(row(3).querySelector("[data-match]")).toBeNull();
     expect(row(3).querySelector(".state")!.previousElementSibling!.classList.contains("stats")).toBe(true);
+  });
+
+  it("an AI result's chip says it is a share of the best match, on a row and on a card (ADR-0037)", () => {
+    for (const layout of ["list", "grid"] as const) {
+      render(ASSETS, layout, new Map([[1, 1], [2, 0.968]]), true);
+      const chip = (id: number) => document.querySelector<HTMLElement>(`[data-id="${id}"] [data-match]`)!;
+      expect(text(chip(1).querySelector('[aria-hidden="true"]'))).toBe("✦ 100%");
+      expect(text(chip(2).querySelector(".visually-hidden"))).toBe("97% of the best match");
+      expect(chip(2).getAttribute("title")).toBe("97% of the best match");
+      unmount(app!);
+      app = null;
+    }
   });
 
   it("says Unidentified in full, and names the type beside its colour", () => {

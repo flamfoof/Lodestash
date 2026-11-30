@@ -18,7 +18,7 @@
   import type { ExistingChoice } from "../api/generated";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
   import { crumbsOf, levelFolders, lineage, parentOf, placeKey, ROOT_KEY, TOP, treeRows, type FolderPlace } from "../features/library/folders";
-  import { ASSETS, COLLECTIONS, LIBRARIES, MATERIAL, PROJECT, SIZE_THRESHOLDS, TRAITS, folderLevels, nearestTo, shellData, similarTo, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import { ASSETS, COLLECTIONS, aiRanked, LIBRARIES, MATERIAL, PROJECT, SIZE_THRESHOLDS, TRAITS, folderLevels, nearestTo, shellData, similarTo, stagedFileCount, wavePeaks } from "../fixtures/library";
   import { ApiError } from "../api/client";
   import { Locator } from "../features/relink/locate.svelte";
   import { aiUnavailable, searchView } from "../features/library/search";
@@ -48,6 +48,8 @@
    * `#library-ai-waiting` and `#library-ai-nomodel` (the empty states: a Tags query nothing matches;
    * AI mode with text not asked yet; AI mode with no search model), `#similar-nomodel` and
    * `#similar-none` (Find similar with no model to encode with, and with nothing near).
+   * `#library-ai-results` (designs 13): an AI result — the head's `✦ N ranked matches`, each
+   * card's match a share of the best one's (ADR-0037).
    * `#library-paged`, `#library-paged-exact`, `#library-paged-last` (designs 2 §21): the sample's
    * audio bundle browsed in the Library — a virtual library of 12,480, a page at a time: its first
    * page under the lower-bound count, then narrowed to `music_loop`'s 138 (page 1 / 2, then 2 / 2).
@@ -78,6 +80,7 @@
     library: startLibrary = "all",
     query: startQuery = "",
     mode: startMode = "tags",
+    asked: startAsked = false,
     noModel = false,
     run = null,
     failed = false,
@@ -123,6 +126,8 @@
     /** What is typed in the search box when the page loads, and the mode it is in. */
     query?: string;
     mode?: "tags" | "ai";
+    /** AI mode: the text in the box was asked for (Enter) — the result is shown, not the wait. */
+    asked?: boolean;
     /** No search model is installed (the prototype after Settings → Remove models…). */
     noModel?: boolean;
     /** The asset Find similar ranks the Library against when the page loads. */
@@ -214,7 +219,7 @@
   let similarOf = $state<number | null>(untrack(() => startSimilar));
   const ranked = $derived(similarOf === null ? null : similarTo(similarOf));
   // The search box's state (ADR-0029): AI answers only what it was asked for, and nothing with no model.
-  let asked = $state<string | null>(null);
+  let asked = $state<string | null>(untrack(() => (startAsked ? startQuery.trim() : null)));
   // svelte-ignore state_referenced_locally
   const why = noModel ? aiUnavailable({ device: "cpu", models_dir: null, models: [] }) : null;
   const search = $derived(searchView({ mode: shell.mode, query: shell.query, asked }, why));
@@ -327,19 +332,33 @@
     if (shell.libraries.value !== "all" && String(a.library.id) !== shell.libraries.value) return false;
     if (shell.category !== "all" && !MEDIA[shell.category].includes(a.media_type)) return false;
     if (packName !== null && a.package?.name !== packName) return false;
-    const query = shell.query.trim().toLowerCase();
+    // An AI result's text is the ranking's (`aiResult`), not a substring filter.
+    const query = search.kind === "ai" ? "" : shell.query.trim().toLowerCase();
     if (!query) return true;
     return `${a.name} ${a.package?.name ?? ""} ${a.tags.map((t) => t.value).join(" ")}`.toLowerCase().includes(query);
   }
 
+  // An AI result's stand-in (ADR-0037): the prototype's ranking, in its order, under the Library's
+  // other filters — each kept asset's match its score's share of the best kept one's.
+  const aiResult = $derived(search.kind === "ai" ? aiRanked(search.text, assets) : null);
+
   const tris = (a: AssetDetail) => a.stats.tris ?? 0;
   const page = $derived.by(() => {
-    const list = assets.filter((a) => inScope(a) && (view.layout !== "folders" || inPlace(a)) && (!view.favoritesOnly || a.favorite) && passes(a, filters, SIZE_THRESHOLDS));
+    const keep = (a: AssetDetail) => inScope(a) && (view.layout !== "folders" || inPlace(a)) && (!view.favoritesOnly || a.favorite) && passes(a, filters, SIZE_THRESHOLDS);
+    if (aiResult) return aiResult.flatMap((r) => assets.filter((a) => a.id === r.id && keep(a)));
+    const list = assets.filter(keep);
     if (view.sort === "name") return [...list].sort((a, b) => a.name.localeCompare(b.name));
     if (view.sort === "size_desc") return [...list].sort((a, b) => b.size_bytes - a.size_bytes);
     if (view.sort === "size_asc") return [...list].sort((a, b) => a.size_bytes - b.size_bytes);
     if (view.sort === "tris") return [...list].sort((a, b) => tris(b) - tris(a));
     return list;
+  });
+  const aiMatchMap = $derived.by(() => {
+    if (!aiResult) return null;
+    const kept = new Set(page.map((a) => a.id));
+    const scores = aiResult.filter((r) => kept.has(r.id));
+    const best = scores[0]?.score ?? 0;
+    return new Map(scores.map((r) => [r.id, best > 0 ? r.score / best : 0]));
   });
 
   // ---- a virtual library past one page (designs 2 §21): the GDC Game Audio Bundle's archive, a
@@ -631,6 +650,8 @@
   <LibraryScreen
     assets={paged ? virtual : page}
     {search}
+    matches={aiMatchMap}
+    ranked={aiResult ? search.text : null}
     onaskai={() => {
       asked = shell.query.trim();
       shell.mode = "ai";

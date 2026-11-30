@@ -121,6 +121,8 @@ const PAGES = [
   screen("library-paged-exact", "#library-paged-exact", "library+paged+exact"),
   screen("library-paged-last", "#library-paged-last", "library+paged+last"),
   screen("library-ai-waiting", "#library-ai-waiting", "library+ai+waiting"),
+  // An AI result: the head's label and each card's match (plan designs 13; ADR-0037).
+  screen("library-ai-results", "#library-ai-results", "library+ai+results"),
   screen("library-ai-nomodel", "#library-ai-nomodel", "library+ai+nomodel"),
   screen("library-missing", "#library-missing", "library+missing"),
   screen("quicklook-unreachable", "#quicklook-unreachable", "quicklook+unreachable"),

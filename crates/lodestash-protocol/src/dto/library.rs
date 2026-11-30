@@ -259,7 +259,8 @@ pub struct MaterialMap {
 pub struct QueryAssetsArgs {
     /// Words to match (name, tags, description).
     pub text: Option<String>,
-    /// `tags` (default: full-text) | `ai` (ranked by meaning; full-text when no model is loaded).
+    /// `tags` (default: full-text) | `ai` (ranked by meaning, each result's match in
+    /// `AssetPage.matches`; full-text, with no matches, when no model is loaded).
     pub mode: Option<String>,
     /// Only these media types.
     pub media_types: Option<Vec<String>>,
@@ -375,6 +376,14 @@ pub struct AssetPage {
     pub total_is_lower_bound: bool,
     /// Pass back for the next page; `null` on the last.
     pub next_cursor: Option<String>,
+    /// Present only when the page is an AI ranking (`mode` `ai` with a model that encoded the
+    /// text): each of `assets`' match, in its order — its fused score as a share of the best
+    /// fused score of the whole result (every page, under its filters), so the best result is
+    /// `1` and the rest are less, never below `0` (IDENTIFICATION-AND-SEARCH §5B, ADR-0037).
+    /// Relative to this result, not a probability. `null` for an asset the AI ranking did not place (its name matched the text).
+    /// Absent: not an AI ranking — a Tags search, or AI mode with no model, which ranks by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matches: Option<Vec<Option<f32>>>,
 }
 
 /// `similar_assets` — Find similar: the assets nearest one asset in its own embedding space.

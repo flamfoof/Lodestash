@@ -15,8 +15,8 @@
    * A row is a container whose primary action is the name; its buttons are `tabindex="-1"`.
    *
    * The pick box sits over the thumb and shows as the card's does: on hover, with focus inside,
-   * and while anything is picked. Rows carry no tag chips; a ranked row (`match`, Find similar's)
-   * carries its match chip before the status, as a card carries it on its picture.
+   * and while anything is picked. Rows carry no tag chips; a ranked row (`match`, Find similar's or
+   * an AI result's) carries its match chip before the status, as a card carries it on its picture.
    */
   let {
     asset,
@@ -27,6 +27,7 @@
     alt = false,
     thresholds,
     match,
+    matchRelative = false,
     anchors,
     row,
     col,
@@ -50,6 +51,8 @@
     thresholds: SizeThresholds;
     /** How close this row sits to what the list is ranked against, 0–1; absent: not ranked. */
     match?: number;
+    /** `match` is an AI result's share of the best result's (ADR-0037), and is said so. */
+    matchRelative?: boolean;
     /**
      * What the contract gate marks on this row: every part of the `first`, the row itself on the
      * `alt` one, the name on the first `unknown` one.
@@ -79,7 +82,7 @@
 
 <!-- Outside the row's children: only a ranked row is handed it, so an unranked row has no column for it. -->
 {#snippet matchChip()}
-  {#if match !== undefined}<MatchPill score={match} data-match="" data-anchor={anchor("row.match")} />{/if}
+  {#if match !== undefined}<MatchPill score={match} relative={matchRelative} data-match="" data-anchor={anchor("row.match")} />{/if}
 {/snippet}
 
 <ItemRow

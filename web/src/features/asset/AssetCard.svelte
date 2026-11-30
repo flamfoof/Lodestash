@@ -30,6 +30,7 @@
     anchorMissing = false,
     stageable = true,
     match,
+    matchRelative = false,
     row,
     col,
     onopen,
@@ -58,6 +59,8 @@
     stageable?: boolean;
     /** How close it sits to what a ranking asked (0–1): its `✦ N%` chip. Undefined where nothing ranks. */
     match?: number;
+    /** `match` is an AI result's share of the best result's (ADR-0037), and is said so. */
+    matchRelative?: boolean;
     /** The card's place in the grid, 1-based: it says so itself (AssetGrid explains why). */
     row?: number;
     col?: number;
@@ -132,7 +135,7 @@
   {/snippet}
 
   {#snippet topNote()}
-    {#if match !== undefined}<MatchPill score={match} data-match="" data-anchor={anchor("card.match")} />{/if}
+    {#if match !== undefined}<MatchPill score={match} relative={matchRelative} data-match="" data-anchor={anchor("card.match")} />{/if}
   {/snippet}
 
   {#snippet topEnd()}

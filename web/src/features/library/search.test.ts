@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelsStatus } from "../../api/generated";
-import { aiUnavailable, askAi, entered, NO_SEARCH, queryOf, searchFor, searchView, stillUnidentified, switched, typed, type SearchState } from "./search";
+import { aiMatches, aiUnavailable, askAi, rankedLabel, entered, NO_SEARCH, queryOf, searchFor, searchView, stillUnidentified, switched, typed, type SearchState } from "./search";
 
 const models = (installed: string[]): ModelsStatus => ({
   device: "cpu",
@@ -103,5 +103,30 @@ describe("search — AI with no model says why", () => {
     expect(stillUnidentified(1)).toBe("1 asset is still Unidentified — it can’t be found yet.");
     expect(stillUnidentified(3912)).toBe("3,912 assets are still Unidentified — they can’t be found yet.");
     expect(stillUnidentified(0)).toBeNull();
+  });
+});
+
+describe("an AI result's match (ADR-0037)", () => {
+  const assets = [{ id: 7 }, { id: 3 }, { id: 9 }] as never[];
+  it("is the engine's share of the best, by asset — only for an AI view, and only when the engine ranked", () => {
+    const m = aiMatches({ kind: "ai", text: "mossy rock" }, { assets, matches: [1, 0.5, null] });
+    expect(m && [...m]).toEqual([
+      [7, 1],
+      [3, 0.5],
+    ]);
+    // A name match only: no entry, so no chip.
+    expect(m?.has(9)).toBe(false);
+    // The engine ranked by name (no model) or this is a Tags result: no matches, no ranking.
+    expect(aiMatches({ kind: "ai", text: "mossy rock" }, { assets })).toBeNull();
+    expect(aiMatches({ kind: "ai", text: "mossy rock" }, { assets, matches: null })).toBeNull();
+    expect(aiMatches({ kind: "tags", text: "mossy rock" }, { assets, matches: [1, 0.5, null] })).toBeNull();
+    expect(aiMatches({ kind: "ai-waiting", text: "mossy rock" }, { assets, matches: [1, 0.5, null] })).toBeNull();
+    expect(aiMatches({ kind: "ai", text: "mossy rock" }, undefined)).toBeNull();
+  });
+
+  it("heads its result as the prototype draws it", () => {
+    expect(rankedLabel(4, "mossy rock")).toBe('✦ 4 ranked matches for "mossy rock"');
+    expect(rankedLabel(1, "lantern")).toBe('✦ 1 ranked match for "lantern"');
+    expect(rankedLabel(12_480, "rain")).toBe('✦ 12,480 ranked matches for "rain"');
   });
 });

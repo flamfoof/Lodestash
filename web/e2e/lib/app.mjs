@@ -1577,9 +1577,13 @@ export async function runApp({ ROOT, WEB }) {
     {
       // AI mode with text, on a profile with no search model: it says why and asks the engine nothing.
       // `library+ai+waiting` (*Press Enter to ask AI*) needs a model that could answer, which an
-      // overridden profile never has: the gallery measures it.
+      // overridden profile never has: the gallery measures it. So does `library+ai+results` (designs
+      // 13): an AI ranking, and its matches, need a model to encode the text. What the real engine
+      // can show here is the other half of ADR-0037 — AI mode answered by name claims no match.
       state: "library+ai+nomodel",
       reach: async () => {
+        const byName = await api("GET", "/v1/library/assets?text=rock&mode=ai&limit=5");
+        if (!byName.assets?.length || "matches" in byName) throw new Error(`AI mode with no model answers by name, with no matches: ${JSON.stringify(byName).slice(0, 200)}`);
         await page.locator(q("topbar.mode")).getByRole("button", { name: /AI/ }).click();
         await page.locator(`${q("topbar.search")} input`).fill("pickup sound for rocks");
         await page.locator('[data-search="ai-unavailable"]').waitFor({ timeout: 4000 });

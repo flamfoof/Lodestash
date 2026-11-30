@@ -23,6 +23,28 @@ use std::collections::HashMap;
 /// assert_eq!(result, vec![1, 3, 2]);
 /// ```
 pub fn rrf_fuse(rankings: &[Vec<i64>], k: f32, limit: usize) -> Vec<i64> {
+    rrf_fuse_scored(rankings, k, limit)
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// An AI result's **match** (IDENTIFICATION-AND-SEARCH §5B, ADR-0037): its fused score as a share
+/// of the best fused score in the same result — `1.0` for the best, less down the order, never
+/// below `0.0`. Relative by definition: a fusion of ranks says how a result stands against the
+/// others, not how well any of them fits the words, so the best of a poor result is `1.0` too.
+/// `best` that is not positive gives `0.0`.
+pub fn relative_match(fused: f64, best: f64) -> f32 {
+    if best > 0.0 && fused.is_finite() {
+        (fused / best).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    }
+}
+
+/// [`rrf_fuse`] with each id's fused score beside it — the order it is sorted by. What an AI
+/// result's match is measured from (IDENTIFICATION-AND-SEARCH §5B, ADR-0037).
+pub fn rrf_fuse_scored(rankings: &[Vec<i64>], k: f32, limit: usize) -> Vec<(i64, f64)> {
     if rankings.is_empty() || limit == 0 {
         return Vec::new();
     }
@@ -64,7 +86,8 @@ pub fn rrf_fuse(rankings: &[Vec<i64>], k: f32, limit: usize) -> Vec<i64> {
             .then_with(|| a.0.cmp(&b.0))
     });
 
-    result.into_iter().take(limit).map(|(id, _)| id).collect()
+    result.truncate(limit);
+    result
 }
 
 #[cfg(test)]
@@ -125,6 +148,26 @@ mod tests {
             rrf_fuse(&[vec![], vec![]], 60.0, 10).is_empty(),
             "all empty rankings → empty"
         );
+    }
+
+    #[test]
+    fn scored_fusion_carries_the_score_it_is_sorted_by() {
+        let rankings = vec![vec![1, 2], vec![2]];
+        let scored = rrf_fuse_scored(&rankings, 60.0, 5);
+        let ids: Vec<i64> = scored.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, rrf_fuse(&rankings, 60.0, 5), "the same order");
+        assert!((scored[0].1 - (1.0 / 62.0 + 1.0 / 61.0)).abs() < 1e-12);
+        assert!((scored[1].1 - 1.0 / 61.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_match_is_a_share_of_the_best() {
+        assert_eq!(relative_match(2.0, 2.0), 1.0);
+        assert_eq!(relative_match(1.0, 2.0), 0.5);
+        assert_eq!(relative_match(3.0, 2.0), 1.0, "never past the best");
+        assert_eq!(relative_match(-1.0, 2.0), 0.0, "never below none");
+        assert_eq!(relative_match(1.0, 0.0), 0.0, "no best, no share");
+        assert_eq!(relative_match(f64::NAN, 2.0), 0.0);
     }
 
     #[test]

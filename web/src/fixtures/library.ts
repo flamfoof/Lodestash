@@ -363,6 +363,25 @@ export const DESCRIPTIONS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * An AI search's stand-in, as the prototype's `runAI` scores it: the share of the query's words
+ * (longer than two letters) found in an asset's name, description and tags, over the assets that
+ * are not Unidentified — best first, those with none left out. Raw scores: the caller measures
+ * each against the best it keeps (ADR-0037), as the engine measures each fused score.
+ */
+export function aiRanked(text: string, assets: readonly AssetDetail[] = ASSETS): { id: number; score: number }[] {
+  const words = text.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+  if (words.length === 0) return [];
+  return assets
+    .filter((a) => a.status !== "discovered" && a.status !== "indexed")
+    .map((a) => {
+      const hay = `${a.name} ${DESCRIPTIONS[a.name] ?? ""} ${a.tags.map((t) => t.value).join(" ")}`.toLowerCase();
+      return { id: a.id, score: words.filter((w) => hay.includes(w)).length / words.length };
+    })
+    .filter((r) => r.score > 0)
+    .sort((x, y) => y.score - x.score);
+}
+
+/**
  * The packs as `package_overview` answers them, summed from the assets above — publisher being the
  * library's name, as the prototype's Packages screen groups them. Every archive is present and
  * extracted, and nothing is pinned or kept: the prototype's fresh page.

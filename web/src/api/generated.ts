@@ -273,6 +273,15 @@ export interface AssetLink {
 /** One page of `query_assets`. */
 export interface AssetPage {
   assets: AssetSummary[];
+  /**
+   * Present only when the page is an AI ranking (`mode` `ai` with a model that encoded the
+   * text): each of `assets`' match, in its order — its fused score as a share of the best
+   * fused score of the whole result (every page, under its filters), so the best result is
+   * `1` and the rest are less, never below `0` (IDENTIFICATION-AND-SEARCH §5B, ADR-0037).
+   * Relative to this result, not a probability. `null` for an asset the AI ranking did not place (its name matched the text).
+   * Absent: not an AI ranking — a Tags search, or AI mode with no model, which ranks by name.
+   */
+  matches?: (number | null)[] | null;
   /** Pass back for the next page; `null` on the last. */
   next_cursor?: string | null;
   /** Every match, not only this page — exactly, unless `total_is_lower_bound`. */
@@ -2232,7 +2241,10 @@ export interface QueryAssetsArgs {
   limit?: number | null;
   /** Only these media types. */
   media_types?: string[] | null;
-  /** `tags` (default: full-text) | `ai` (ranked by meaning; full-text when no model is loaded). */
+  /**
+   * `tags` (default: full-text) | `ai` (ranked by meaning, each result's match in
+   * `AssetPage.matches`; full-text, with no matches, when no model is loaded).
+   */
   mode?: string | null;
   package_id?: number | null;
   /** s | m | l | xl (the person's size tiers). */
@@ -3277,7 +3289,7 @@ export interface Operations {
   get_server_info: { input: NoInput; output: unknown };
   /** Search the asset catalog by text; returns asset summaries. */
   search_assets: { input: SearchArgs; output: unknown };
-  /** Find assets by description ("mossy stone wall", "metallic clang"). Ranks by meaning, not filename. Errors if no embedding model is loaded. */
+  /** Find assets by description ("mossy stone wall", "metallic clang"). Ranks by meaning, not filename. Each result's `match` is its share of the first result's score (1 for the first): relative to this answer, not a probability. Errors if no embedding model is loaded. */
   semantic_search: { input: SearchArgs; output: unknown };
   /** The libraries in this catalog (id, name, kind, asset_count), paged by cursor. Use an id as source_id for list_assets and the search tools. */
   list_libraries: { input: ListLibrariesArgs; output: unknown };

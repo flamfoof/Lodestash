@@ -171,7 +171,7 @@ against the `claude-api` skill before implementing.
 | Tool | Input | Output |
 |---|---|---|
 | `search_assets` | `query`, filters (`type`, `tags[]`, `category`, `format`, `min/max` size…), `limit`, `cursor` | paginated asset summaries (id, name, type, format, tags, thumbnail URI) |
-| `semantic_search` | `query` (natural language), `type?`, `limit` | ranked summaries (embedding index) |
+| `semantic_search` | `query` (natural language), `type?`, `limit` | ranked summaries (embedding index), each with `match` — its share of the first result's score, relative ([ADR-0037](decisions/ADR-0037-an-ai-match-is-a-share-of-the-best.md)) |
 | `list_libraries` | `limit?`, `cursor?` | libraries (id, name, kind, asset_count), cursor-paged ([ENGINE-API §8.1](ENGINE-API.md#81-discovery-selection-and-detail)) |
 | `list_assets` | `source_id`, `package_id?`, `media_type?`, `status?`, `tag_state?`, `selection?` (ordered/random), `limit?`, `cursor?` | one library walked completely, or sampled — search ranks, this visits (§8.1) |
 | `get_assets` | `asset_ids` (1–100), `source_id?` | full detail in the order asked, plus the ids that could not be returned (§8.1) |
