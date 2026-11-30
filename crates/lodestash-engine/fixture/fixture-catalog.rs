@@ -207,7 +207,7 @@ mod tests {
 
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         let check = |when: &str| {
@@ -310,7 +310,7 @@ mod tests {
         );
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         let overview = engine
@@ -392,7 +392,7 @@ mod tests {
         let built = build(dir.path()).expect("build");
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         let sealed = engine
@@ -512,7 +512,7 @@ mod tests {
         let m = built.missing.as_ref().expect("the missing asset");
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         assert_eq!(total(&engine), 20, "a missing file is drawn, unreachable");
@@ -582,7 +582,7 @@ mod tests {
         let (cfg, first) = build_empty(dir.path()).expect("build");
         let engine = Engine::start_with(cfg, Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         assert_eq!(total(&engine), 0);
@@ -608,7 +608,7 @@ mod tests {
         assert_eq!((built.ids.len(), built.loose.len()), (19, 2));
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         {
@@ -661,7 +661,7 @@ mod tests {
         let built = build(dir.path()).expect("build");
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         let failed = engine
@@ -709,7 +709,7 @@ mod tests {
         assert_eq!((built.ids.len(), built.copies.len()), (19, 4));
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         let ui = Caller::Ui;
@@ -868,7 +868,7 @@ mod tests {
         let built = build(dir.path()).expect("build");
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         let similar = |name: &str| {
@@ -906,7 +906,7 @@ mod tests {
         assert_eq!(built.ids.len(), 19);
         let engine = Engine::start_with(built.cfg.clone(), Models::fixed(None, None));
         assert_eq!(
-            engine.wait_settled(Duration::from_secs(5)),
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
             EngineStatus::Ready
         );
         let similar = |name: &str| {

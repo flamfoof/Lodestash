@@ -238,6 +238,20 @@ impl Drop for Inner {
     }
 }
 
+/// How long a test waits for a new engine to settle ([`Engine::wait_settled`]) — the one declared
+/// start-up wait, shared by every test that starts an engine (V2-Q1,
+/// `docs/superpowers/plans/2026-11-30-v2-flakes.md`).
+///
+/// **Declared over the 5 s rule, and why.** Between start and `Ready` the engine does one thing:
+/// its writer thread creates (or opens) the catalog. On the workstation a new catalog takes
+/// ~30 ms in a debug build and ~0.4 s at worst with sixteen starting at once; a healthy start
+/// returns as soon as it is `Ready`, so the bound only decides how long a broken one hangs. On
+/// the shared Windows CI runner (4 vCPUs, four tests at a time) the file-system-heavy tests ran
+/// 6–31× slower than on the workstation, and two starts beside them passed 5 s (CI run
+/// 46411796537, 2026-11-30) — so 5 s is within reach of a healthy cold start there.
+#[doc(hidden)]
+pub const START_UP_BOUND: Duration = Duration::from_secs(15);
+
 /// The engine: the catalog's one owner. Cheap to clone; every clone is the same engine.
 #[derive(Clone)]
 pub struct Engine {
@@ -454,7 +468,8 @@ impl Engine {
         self.inner.config.dismiss_recovered();
     }
 
-    /// Wait until the engine is `Ready` or `Failed`, at most `timeout`, and say which.
+    /// Wait until the engine is `Ready` or `Failed`, at most `timeout`, and say which. A test
+    /// passes [`START_UP_BOUND`].
     pub fn wait_settled(&self, timeout: Duration) -> EngineStatus {
         let deadline = Instant::now() + timeout;
         let cell = &self.inner.status;

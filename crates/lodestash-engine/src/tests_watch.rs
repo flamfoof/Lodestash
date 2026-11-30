@@ -36,7 +36,7 @@ fn start(root: &Path, watch_sources: bool) -> (Engine, EngineConfig, PathBuf) {
     write_png(&lib.join("first.png"));
     let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
     assert_eq!(
-        engine.wait_settled(Duration::from_secs(5)),
+        engine.wait_settled(crate::START_UP_BOUND),
         EngineStatus::Ready
     );
     // The library is added the way `add_source` adds it: a crawl, persisted on the writer.

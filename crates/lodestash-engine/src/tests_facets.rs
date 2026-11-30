@@ -4,7 +4,6 @@
 //! connection.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use lodestash_core::catalog::{AssetFacts, AssetMetrics, Catalog, CrawlRecord};
 
@@ -69,7 +68,7 @@ fn start(root: &Path, seed: impl FnOnce(&Catalog, &[i64])) -> (Engine, EngineCon
     };
     let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
     assert_eq!(
-        engine.wait_settled(Duration::from_secs(5)),
+        engine.wait_settled(crate::START_UP_BOUND),
         EngineStatus::Ready
     );
     (engine, cfg, ids)

@@ -154,7 +154,7 @@ fn engine(root: &Path) -> Engine {
         })
         .expect("seed");
     let engine = Engine::start(cfg);
-    engine.wait_settled(PATIENCE);
+    engine.wait_settled(crate::START_UP_BOUND);
     engine
 }
 

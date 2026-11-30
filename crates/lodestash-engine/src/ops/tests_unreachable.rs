@@ -67,7 +67,10 @@ fn engine(root: &Path) -> Engine {
     std::fs::write(lib.join("moved").join("stone.png"), b"stone").unwrap();
     std::fs::write(lib.join("edited.png"), b"stone, edited").unwrap();
     let engine = Engine::start_with(cfg, Models::fixed(None, None));
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     engine
 }
 
