@@ -313,6 +313,17 @@ export const STATES = {
   // head; and against an Unidentified asset, which has no embedding yet.
   similar: { screen: "Find similar", steps: async (page) => { await inspect(page, "Beaver_LowPoly"); await clickText(page, "⌕ Find similar →"); } },
   "similar+unencoded": { screen: "Find similar", steps: async (page) => { await inspect(page, "SM_Asset_0117"); await clickText(page, "⌕ Find similar →"); } },
+  // The same ranking in the ☰ list (drawn 2026-11-30, plan designs 7 §3): each row's match chip
+  // before its status.
+  "similar+list": {
+    screen: "Find similar",
+    steps: async (page) => {
+      await openLibrary(page);
+      await clickText(page, "☰");
+      await clickText(page, "Beaver_LowPoly");
+      await clickText(page, "⌕ Find similar →");
+    },
+  },
   // An unreachable file (DESIGN-GUIDELINES "Unreachable file", UI-SPEC §11.1): the Library on the
   // Humble library, where ui_frame_gold's card carries the plate; its Quick Look's panel.
   "library+missing": { screen: "Library", steps: async (page) => { await openLibrary(page); await clickText(page, "Humble"); } },

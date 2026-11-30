@@ -1112,6 +1112,28 @@ describe("the search box — the Tags / AI toggle with escalation (ADR-0029)", (
     await press(() => button("Open Settings")!.click());
     expect(document.querySelector('[data-screen="settings"]')).not.toBeNull();
   });
+
+  it("the box opens in the mode last used, and every change of mode is written back — the toggle's and an escalation's", async () => {
+    installed = ["siglip", "ort"];
+    server.prefs = { ...server.prefs, search_mode: "ai" };
+    await ready();
+    expect(pressed()).toBe("AI");
+    await type("lantern");
+    expect(screen().textContent).toContain("Press Enter to ask AI");
+    await press(() => mode("Tags").click());
+    await services.prefs.flush();
+    await type("lantern");
+    await press(() => button("✦ Ask AI for »lantern«")!.click());
+    await services.prefs.flush();
+    expect(net.sent.filter((s) => s.method === "PUT" && s.url === "/v1/ui-prefs").map((s) => s.body)).toEqual([{ search_mode: "tags" }, { search_mode: "ai" }]);
+  });
+
+  it("never stored: Tags, and nothing is written until the mode changes", async () => {
+    await ready();
+    expect(pressed()).toBe("Tags");
+    await services.prefs.flush();
+    expect(net.sent.filter((s) => s.method === "PUT" && s.url === "/v1/ui-prefs")).toEqual([]);
+  });
 });
 
 describe("Stats' Tag Graph (UI-SPEC §8.2)", () => {
@@ -1843,6 +1865,36 @@ describe("the command palette (UI-SPEC §0.6)", () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Remove from the library?");
     await ctrlK();
     expect(palette()).toBeNull();
+  });
+
+  it("/ focuses the search box from anywhere, its text selected — never from a text field, nor behind a dialog", async () => {
+    await ready();
+    const box = document.querySelector<HTMLInputElement>('[data-anchor="topbar.search"] input')!;
+    box.value = "rock";
+    // From the grid: the box takes focus, and the / is not typed into it.
+    cards()[0].querySelector<HTMLElement>(".open")!.focus();
+    const slash = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    document.activeElement!.dispatchEvent(slash);
+    await flush();
+    expect(document.activeElement).toBe(box);
+    expect(slash.defaultPrevented).toBe(true);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([0, 4]);
+    // In a text field the key is the field's: the box keeps its /, and nothing moves.
+    const typed = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    box.dispatchEvent(typed);
+    await flush();
+    expect(typed.defaultPrevented).toBe(false);
+    // Behind an open dialog it does nothing.
+    cards()[1].querySelector<HTMLElement>(".open")!.click();
+    await flush();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true }));
+    await flush();
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Remove from the library?");
+    const before = document.activeElement;
+    await key("/");
+    expect(document.activeElement).toBe(before);
+    expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
   it("a tag typed for filters the Library by it; a Settings section is a jump to its card", async () => {

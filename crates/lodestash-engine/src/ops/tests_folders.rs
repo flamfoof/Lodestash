@@ -387,3 +387,85 @@ fn the_view_preferences_keep_the_folders_stop_and_its_place() {
         .unwrap();
     assert_eq!(top.folder, UiFolder::default());
 }
+
+#[test]
+fn the_view_preferences_keep_the_search_mode_and_a_write_without_it_leaves_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, _, _) = engine(dir.path());
+    assert_eq!(
+        engine.get_ui_prefs(&UI, NoInput {}).unwrap().search_mode,
+        UiSearchMode::Tags,
+        "never set: Tags"
+    );
+    let saved = engine
+        .update_ui_prefs(
+            &UI,
+            UiPrefsPatch {
+                search_mode: Some(UiSearchMode::Ai),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(saved.search_mode, UiSearchMode::Ai);
+    let other = engine
+        .update_ui_prefs(
+            &UI,
+            UiPrefsPatch {
+                layout: Some(UiLayout::List),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        other.search_mode,
+        UiSearchMode::Ai,
+        "a write that does not name it keeps it"
+    );
+    assert_eq!(
+        engine.get_ui_prefs(&UI, NoInput {}).unwrap().search_mode,
+        UiSearchMode::Ai
+    );
+}
+
+#[test]
+fn a_folder_counts_the_folders_directly_under_it_that_hold_a_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, lib, other) = engine(dir.path());
+    let counts = |l: &LibraryFolders| -> Vec<(String, usize)> {
+        l.folders
+            .iter()
+            .map(|f| (f.name.clone(), f.folders))
+            .collect()
+    };
+    // At the top a library's folders are its top-level ones: Lib has Props and Walls.
+    assert_eq!(
+        counts(&level(&engine, None, "")),
+        vec![("Lib".to_string(), 2), ("Other".to_string(), 0)]
+    );
+    // Props holds Small (Props/Small/pebble.fbx); Walls holds none. Small, deeper, holds none.
+    assert_eq!(
+        counts(&level(&engine, Some(lib), "")),
+        vec![("Props".to_string(), 1), ("Walls".to_string(), 0)]
+    );
+    assert_eq!(
+        counts(&level(&engine, Some(lib), "Props")),
+        vec![("Small".to_string(), 0)]
+    );
+    // Counted under the facets: with only images, Props holds no match, and nothing under it does.
+    let images = engine
+        .library_folders(
+            &UI,
+            LibraryFoldersArgs {
+                library_id: None,
+                media_types: Some(vec!["image".into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        counts(&images),
+        vec![("Lib".to_string(), 1), ("Other".to_string(), 0)],
+        "Props has no image: only Walls is counted"
+    );
+    let _ = other;
+}

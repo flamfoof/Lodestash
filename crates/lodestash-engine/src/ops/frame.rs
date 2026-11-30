@@ -108,6 +108,7 @@ fn prefs_of(web: &WebPrefs) -> UiPrefs {
             library_id: web.folder_library,
             path: web.folder_path.clone(),
         }),
+        search_mode: stored(&web.search_mode),
     }
 }
 
@@ -251,6 +252,9 @@ impl Engine {
                 if let Some(size) = patch.page_size {
                     c.web.page_size = size.clamp(PAGE_SIZE_MIN, PAGE_SIZE_MAX);
                 }
+                if let Some(mode) = patch.search_mode {
+                    c.web.search_mode = text(mode);
+                }
                 prefs_of(&c.web)
             })
             .map_err(|e| {
@@ -318,6 +322,7 @@ mod tests {
             sort: "rating".into(),
             inspector_width: 9000,
             page_size: 9000,
+            search_mode: "meaning".into(),
             ..Default::default()
         };
         assert_eq!(
@@ -329,10 +334,17 @@ mod tests {
                 sort: UiSort::Default,
                 page_size: PAGE_SIZE_MAX,
                 folder: UiFolder::default(),
+                search_mode: UiSearchMode::Tags,
             }
         );
         assert_eq!(prefs_of(&WebPrefs::default()), UiPrefs::default());
         assert_eq!(text(UiSort::SizeDesc), "size_desc");
+        assert_eq!(text(UiSearchMode::Ai), "ai");
+        let ai = WebPrefs {
+            search_mode: "ai".into(),
+            ..Default::default()
+        };
+        assert_eq!(prefs_of(&ai).search_mode, UiSearchMode::Ai);
     }
 
     #[test]

@@ -111,6 +111,8 @@ pub struct FolderCount {
     pub recursive: usize,
     /// Some row lies in a folder under it (the tree draws a chevron).
     pub has_children: bool,
+    /// The folders directly under it that hold a row (a tile's `N folders`).
+    pub folders: usize,
 }
 
 /// One level of a library's folders ([`Catalog::library_folder_level`]).
@@ -132,6 +134,8 @@ pub struct FolderRoot {
     pub direct: usize,
     pub recursive: usize,
     pub has_children: bool,
+    /// Its top-level folders that hold a row.
+    pub folders: usize,
 }
 
 /// `path` as a browse path's prefix: `"a/b"` → `"a/b/"`, and its length in characters (SQLite's
@@ -562,15 +566,21 @@ impl Catalog {
         let (filter, mut params) = Self::listing_where(&scoped);
         let start = folder_prefix(parent).map_or(1, |(_, chars)| chars + 1);
         // `rest` is the path below `parent`; `k` where its first segment ends (0: a file in
-        // `parent` itself). A folder's own rows are those whose `rest` has one more `/`.
+        // `parent` itself). `sub` is the path below that folder, `j` where its first segment ends
+        // (0: a file directly in the folder). A folder's own rows are those with `j` 0; the
+        // others lie in one of its folders, `child`, counted once each.
         let sql = format!(
-            "SELECT name, SUM(here), COUNT(*), MAX(deeper) FROM (
+            "SELECT name, SUM(here), COUNT(*), MAX(deeper), COUNT(DISTINCT child) FROM (
                SELECT CASE WHEN k = 0 THEN NULL ELSE substr(rest, 1, k - 1) END AS name,
-                      CASE WHEN k = 0 THEN 1 ELSE instr(substr(rest, k + 1), '/') = 0 END AS here,
-                      CASE WHEN k = 0 THEN 0 ELSE instr(substr(rest, k + 1), '/') > 0 END AS deeper
-                 FROM (SELECT rest, instr(rest, '/') AS k
-                         FROM (SELECT substr({BROWSE_PATH}, ?) AS rest
-                                 FROM {ROWS} WHERE {IN_LIBRARY}{filter})))
+                      CASE WHEN k = 0 THEN 1 ELSE j = 0 END AS here,
+                      CASE WHEN k = 0 THEN 0 ELSE j > 0 END AS deeper,
+                      CASE WHEN k = 0 OR j = 0 THEN NULL ELSE substr(sub, 1, j - 1) END AS child
+                 FROM (SELECT rest, k, sub, instr(sub, '/') AS j
+                         FROM (SELECT rest, k,
+                                      CASE WHEN k = 0 THEN '' ELSE substr(rest, k + 1) END AS sub
+                                 FROM (SELECT rest, instr(rest, '/') AS k
+                                         FROM (SELECT substr({BROWSE_PATH}, ?) AS rest
+                                                 FROM {ROWS} WHERE {IN_LIBRARY}{filter})))))
              GROUP BY name"
         );
         params.insert(0, SqlValue::from(start));
@@ -585,12 +595,13 @@ impl Catalog {
                     r.get::<_, i64>(1)?,
                     r.get::<_, i64>(2)?,
                     r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
                 ))
             })
             .map_err(|e| CoreError::Catalog(format!("folder level query: {e}")))?;
         let mut level = FolderLevel::default();
         for row in rows {
-            let (name, here, all, deeper) =
+            let (name, here, all, deeper, children) =
                 row.map_err(|e| CoreError::Catalog(format!("folder level row: {e}")))?;
             let all = all.max(0) as usize;
             level.recursive += all;
@@ -601,6 +612,7 @@ impl Catalog {
                     direct: here.max(0) as usize,
                     recursive: all,
                     has_children: deeper > 0,
+                    folders: children.max(0) as usize,
                 }),
             }
         }
@@ -622,7 +634,10 @@ impl Catalog {
         let (filter, params) = Self::listing_where(&every);
         let sql = format!(
             "SELECT a.source_id, SUM(instr({BROWSE_PATH}, '/') = 0), COUNT(*),
-                    MAX(instr({BROWSE_PATH}, '/') > 0)
+                    MAX(instr({BROWSE_PATH}, '/') > 0),
+                    COUNT(DISTINCT CASE WHEN instr({BROWSE_PATH}, '/') > 0
+                                        THEN substr({BROWSE_PATH}, 1, instr({BROWSE_PATH}, '/') - 1)
+                                   END)
                FROM {ROWS} WHERE {IN_LIBRARY}{filter}
               GROUP BY a.source_id ORDER BY a.source_id"
         );
@@ -637,6 +652,7 @@ impl Catalog {
                     direct: r.get::<_, i64>(1)?.max(0) as usize,
                     recursive: r.get::<_, i64>(2)?.max(0) as usize,
                     has_children: r.get::<_, i64>(3)? > 0,
+                    folders: r.get::<_, i64>(4)?.max(0) as usize,
                 })
             })
             .map_err(|e| CoreError::Catalog(format!("folder roots query: {e}")))?;

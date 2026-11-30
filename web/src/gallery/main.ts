@@ -56,6 +56,8 @@ const LIBRARY: Record<string, LibraryProps> = {
   // and on SM_Asset_0117, which is Unidentified and so not encoded
   "#similar": { similar: 1 },
   "#similar-unencoded": { similar: 5 },
+  // `similar+list`: the same ranking in the ☰ list — each row's match chip before its status
+  "#similar-list": { similar: 1, layout: "list" },
   // `similar+nomodel`, `similar+none`: the same Unidentified asset while no model is installed to
   // encode it; and ambience_cave_loop, which is encoded and has nothing near it
   "#similar-nomodel": { similar: 5, noModel: true },

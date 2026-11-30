@@ -300,7 +300,7 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
     let put = |body: Value| fr.call(Method::PUT, "/v1/ui-prefs", body);
     let defaults = json!({
         "inspector_width": 300, "layout": "grid", "grid_size": "cozy", "sort": "default",
-        "page_size": 100, "folder": { "library_id": null, "path": "" }
+        "page_size": 100, "folder": { "library_id": null, "path": "" }, "search_mode": "tags"
     });
     let (s, prefs) = fr.get("/v1/ui-prefs").await;
     assert_eq!((s, &prefs), (StatusCode::OK, &defaults));
@@ -312,7 +312,7 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
     assert_eq!(s, StatusCode::OK, "{stored}");
     let want = json!({
         "inspector_width": 332, "layout": "list", "grid_size": "cozy", "sort": "size_desc",
-        "page_size": 100, "folder": { "library_id": null, "path": "" }
+        "page_size": 100, "folder": { "library_id": null, "path": "" }, "search_mode": "tags"
     });
     assert_eq!(stored, want, "the width written before is still there");
     assert_eq!(fr.get("/v1/ui-prefs").await.1, want);
@@ -352,6 +352,21 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
     let (_, stored) = put(json!({ "page_size": 75 })).await;
     assert_eq!(stored["page_size"], 75);
 
+    // The search box's mode (ADR-0029): Tags until changed, and kept apart from the view.
+    let (s, stored) = put(json!({ "search_mode": "ai" })).await;
+    assert_eq!(s, StatusCode::OK, "{stored}");
+    assert_eq!(
+        (stored["search_mode"].as_str(), stored["layout"].as_str()),
+        (Some("ai"), Some("list")),
+        "only the mode moved"
+    );
+    assert_eq!(
+        fr.f.cfg.open_config().read(|c| c.web.search_mode.clone()),
+        "ai"
+    );
+    let (_, stored) = put(json!({ "search_mode": "tags" })).await;
+    assert_eq!(stored["search_mode"], "tags");
+
     // The Folders stop and its place; the flat view's row style is kept beside it.
     let (s, stored) = put(json!({
         "layout": "folders", "folder": { "library_id": 7, "path": "Props/Small" }
@@ -383,6 +398,7 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
         json!({ "inspector_width": "wide" }),
         json!({ "page_size": "lots" }),
         json!({ "page_size": -5 }),
+        json!({ "search_mode": "meaning" }),
     ] {
         let (s, e) = put(bad.clone()).await;
         assert_eq!(
@@ -396,7 +412,7 @@ async fn view_preferences_change_only_what_a_write_names_and_survive_a_restart()
         stored,
         json!({
             "inspector_width": 260, "layout": "list", "grid_size": "cozy", "sort": "size_desc",
-            "page_size": 75, "folder": { "library_id": null, "path": "" }
+            "page_size": 75, "folder": { "library_id": null, "path": "" }, "search_mode": "tags"
         }),
         "an empty write and the refused ones changed nothing"
     );

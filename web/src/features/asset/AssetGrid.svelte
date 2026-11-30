@@ -386,6 +386,7 @@
         picking={selection.picking}
         tabStop={tabStop === asset.id}
         {thresholds}
+        match={matches?.get(asset.id)}
         anchors={!anchored ? undefined : i === 0 ? "first" : i === 1 ? "alt" : asset.id === firstUnknown ? "unknown" : undefined}
         onopen={(event) => open(asset, event)}
         onpick={() => selection.toggle(asset.id)}

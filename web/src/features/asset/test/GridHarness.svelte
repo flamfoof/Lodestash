@@ -11,6 +11,7 @@
     selection,
     columns = 5,
     layout = "grid",
+    matches = null,
     onintent = () => {},
     onmenu = () => {},
     onpack = () => {},
@@ -21,6 +22,7 @@
     selection: Selection;
     columns?: number;
     layout?: "grid" | "list";
+    matches?: ReadonlyMap<number, number> | null;
     onintent?: (intent: AssetIntent) => void;
     onmenu?: (asset: AssetSummary, at: { event?: MouseEvent; anchor?: HTMLElement }) => void;
     onpack?: (pack: PackageRef) => void;
@@ -30,5 +32,5 @@
 </script>
 
 <button id="before">before</button>
-<AssetGrid {assets} {selection} project={PROJECT} traits={TRAITS} thresholds={SIZE_THRESHOLDS} {columns} {layout} {onintent} {onmenu} {onpack} {ontag} {onedge} />
+<AssetGrid {assets} {selection} project={PROJECT} traits={TRAITS} thresholds={SIZE_THRESHOLDS} {columns} {layout} {matches} {onintent} {onmenu} {onpack} {ontag} {onedge} />
 <button id="after">after</button>

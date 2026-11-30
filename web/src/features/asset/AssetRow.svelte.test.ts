@@ -14,9 +14,9 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function render(assets: AssetSummary[] = ASSETS, layout: "grid" | "list" = "list") {
+function render(assets: AssetSummary[] = ASSETS, layout: "grid" | "list" = "list", matches: ReadonlyMap<number, number> | null = null) {
   const selection = new Selection();
-  const props = $state({ assets, selection, layout });
+  const props = $state({ assets, selection, layout, matches });
   app = mount(GridHarness, { target: document.body, props });
   flushSync();
   return { props, selection };
@@ -36,6 +36,17 @@ describe("AssetRow", () => {
     expect(column(1, "state")).toBe("Confirmed");
     expect(column(8, "stats")).toBe("0:01 · 44.1 kHz");
     expect(column(8, "size")).toBe("S · 210 KB");
+  });
+
+  it("a ranked row carries its match chip before its status, said in words; an unranked one none", () => {
+    render(ASSETS, "list", new Map([[1, 0.934], [2, 0.5]]));
+    const chip = row(1).querySelector<HTMLElement>("[data-match]")!;
+    expect(text(chip.querySelector('[aria-hidden="true"]'))).toBe("✦ 93%");
+    expect(text(chip.querySelector(".visually-hidden"))).toBe("93% match");
+    expect(chip.parentElement!.nextElementSibling!.classList.contains("state")).toBe(true);
+    expect(text(row(2).querySelector("[data-match] [aria-hidden]"))).toBe("✦ 50%");
+    expect(row(3).querySelector("[data-match]")).toBeNull();
+    expect(row(3).querySelector(".state")!.previousElementSibling!.classList.contains("stats")).toBe(true);
   });
 
   it("says Unidentified in full, and names the type beside its colour", () => {

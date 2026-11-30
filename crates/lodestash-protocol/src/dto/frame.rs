@@ -109,6 +109,16 @@ pub enum UiSort {
     Tris,
 }
 
+/// The search box's mode (ADR-0029): **Tags** filters by substring, **AI** searches by meaning.
+/// Kept so the box opens in the mode last used (FEATURES §0.2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UiSearchMode {
+    #[default]
+    Tags,
+    Ai,
+}
+
 /// The narrowest and widest the inspector is remembered at, and where it starts (UI-SPEC §13).
 pub const INSPECTOR_WIDTH_MIN: u32 = 260;
 pub const INSPECTOR_WIDTH_MAX: u32 = 520;
@@ -141,6 +151,9 @@ pub struct UiPrefs {
     /// The Folders view's place. (Optional in the schema, like `page_size`; always sent.)
     #[serde(default)]
     pub folder: UiFolder,
+    /// The search box's mode, last used. (Optional in the schema, like `page_size`; always sent.)
+    #[serde(default)]
+    pub search_mode: UiSearchMode,
 }
 
 impl Default for UiPrefs {
@@ -152,6 +165,7 @@ impl Default for UiPrefs {
             sort: UiSort::default(),
             page_size: PAGE_SIZE_DEFAULT,
             folder: UiFolder::default(),
+            search_mode: UiSearchMode::default(),
         }
     }
 }
@@ -170,6 +184,8 @@ pub struct UiPrefsPatch {
     pub page_size: Option<u32>,
     /// The Folders view's place; `{library_id: null, path: ""}` is the top.
     pub folder: Option<UiFolder>,
+    /// The search box's mode.
+    pub search_mode: Option<UiSearchMode>,
 }
 
 // ---------------------------------------------------------------------------------------------

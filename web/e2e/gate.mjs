@@ -105,6 +105,8 @@ const PAGES = [
   // Find similar and an unreachable file (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §4–§5).
   screen("similar", "#similar", "similar"),
   screen("similar-unencoded", "#similar-unencoded", "similar+unencoded"),
+  // The ranking in the ☰ list: a row's match chip (designs 7 §3).
+  screen("similar-list", "#similar-list", "similar+list"),
   // Its other two empty states, and the Library's own (drawn 2026-11-25; plan 2026-11-25-v2-conform-4 §4–§5).
   screen("similar-nomodel", "#similar-nomodel", "similar+nomodel"),
   screen("similar-none", "#similar-none", "similar+none"),

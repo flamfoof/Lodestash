@@ -1,5 +1,6 @@
 // The window's view preferences (UI-SPEC §19 "View preferences"; plan P7 Screens A, item 0): the
-// Library's sort, card size and layout, the inspector's width and the page size — kept by the engine
+// Library's sort, card size and layout, the inspector's width, the page size, the Folders view's
+// place and the search box's mode (ADR-0029) — kept by the engine
 // (`get_ui_prefs` / `update_ui_prefs`), because the window's origin has a new port on every launch
 // and browser storage is per origin.
 //
@@ -20,7 +21,8 @@ import type { UiPrefs, UiPrefsPatch } from "../api/generated";
 import { clampInspectorWidth, INSPECTOR_WIDTH } from "../app/inspectorWidth";
 import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
 import { TOP, type FolderPlace } from "../features/library/folders";
-import { clampPerPage, folderOf, folderPatch, patchOf, PER_PAGE, viewOf, type KeptView } from "./prefs";
+import type { SearchMode } from "../app/shell";
+import { clampPerPage, folderOf, folderPatch, patchOf, PER_PAGE, searchModeOf, viewOf, type KeptView } from "./prefs";
 
 /** How long a change waits for the next one before it is written. */
 export const PREFS_WRITE_DELAY_MS = 400;
@@ -42,6 +44,8 @@ export class ViewPrefs {
   perPage = $state<number>(PER_PAGE.default);
   /** Where the Folders view is: a library and a folder in it, or the top. */
   folder = $state.raw<FolderPlace>(TOP);
+  /** The search box's mode, last used: the box opens in it. */
+  searchMode = $state<SearchMode>("tags");
   /** The stored values have been read (or could not be): a screen may draw without a flash of defaults. */
   hydrated = $state(false);
   #hydrating: Promise<void> | null = null;
@@ -88,6 +92,7 @@ export class ViewPrefs {
     if (!this.#touched.has("inspector_width")) this.inspectorWidth = clampInspectorWidth(stored.inspector_width);
     if (!this.#touched.has("page_size") && stored.page_size !== undefined) this.perPage = clampPerPage(stored.page_size);
     if (!this.#touched.has("folder")) this.folder = folderOf(stored);
+    if (!this.#touched.has("search_mode")) this.searchMode = searchModeOf(stored);
     return true;
   }
 
@@ -108,6 +113,13 @@ export class ViewPrefs {
     if (place.libraryId === this.folder.libraryId && place.path === this.folder.path) return;
     this.folder = place;
     this.#queue(folderPatch(place));
+  }
+
+  /** The search box was put in `mode` — by its toggle, an escalation to AI, or a search by name. */
+  setSearchMode(mode: SearchMode): void {
+    if (mode === this.searchMode) return;
+    this.searchMode = mode;
+    this.#queue({ search_mode: mode });
   }
 
   setPerPage(perPage: number): void {

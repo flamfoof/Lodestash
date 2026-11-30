@@ -49,8 +49,9 @@ describe("the tree that starts at All libraries (the prototype's first row)", ()
     expect(shape(treeRows(LEVELS, new Set([ROOT_KEY]), 2, true))).toEqual(["Kenney 3 1/1"]);
   });
 
-  it("a folder's tile says what it holds", () => {
-    expect([tileMeta({ recursive: 1 }), tileMeta({ recursive: 3 }), tileMeta({ recursive: 0 })]).toEqual(["1 asset", "3 assets", "0 assets"]);
+  it("a folder's tile says what it holds: its folders first when it has any", () => {
+    expect([tileMeta({ recursive: 1 }), tileMeta({ recursive: 3, folders: 0 }), tileMeta({ recursive: 0 })]).toEqual(["1 asset", "3 assets", "0 assets"]);
+    expect([tileMeta({ recursive: 14, folders: 2 }), tileMeta({ recursive: 1, folders: 1 })]).toEqual(["2 folders · 14 assets", "1 folder · 1 asset"]);
   });
 });
 

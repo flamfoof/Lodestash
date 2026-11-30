@@ -435,6 +435,7 @@ export function packageDetails(packageId: number): PackageDetails {
 export function folderLevels(assets: readonly AssetDetail[] = ASSETS): Map<string, LibraryFolders[]> {
   const levels = new Map<string, LibraryFolders[]>();
   const inLibrary = (id: number) => assets.filter((a) => a.library.id === id);
+  const packsIn = (id: number) => [...new Set(inLibrary(id).map((a) => a.package?.name ?? ""))].filter(Boolean).sort((a, b) => a.localeCompare(b));
   levels.set("top", [
     {
       direct: 0,
@@ -443,11 +444,12 @@ export function folderLevels(assets: readonly AssetDetail[] = ASSETS): Map<strin
       library_id: null,
       total: LIBRARIES.length,
       next_offset: null,
-      folders: LIBRARIES.map((l) => ({ library_id: l.id, path: "", name: l.name, direct: 0, recursive: inLibrary(l.id).length, has_children: true })),
+      // A library's folders are its packs (the prototype's `packsOf`): its tile says how many.
+      folders: LIBRARIES.map((l) => ({ library_id: l.id, path: "", name: l.name, direct: 0, recursive: inLibrary(l.id).length, has_children: true, folders: packsIn(l.id).length })),
     },
   ]);
   for (const l of LIBRARIES) {
-    const packs = [...new Set(inLibrary(l.id).map((a) => a.package?.name ?? ""))].filter(Boolean).sort((a, b) => a.localeCompare(b));
+    const packs = packsIn(l.id);
     const held = (pack: string) => inLibrary(l.id).filter((a) => a.package?.name === pack).length;
     levels.set(`${l.id}:`, [
       {
@@ -457,7 +459,7 @@ export function folderLevels(assets: readonly AssetDetail[] = ASSETS): Map<strin
         library_id: l.id,
         total: packs.length,
         next_offset: null,
-        folders: packs.map((pack) => ({ library_id: l.id, path: pack, name: pack, direct: held(pack), recursive: held(pack), has_children: false })),
+        folders: packs.map((pack) => ({ library_id: l.id, path: pack, name: pack, direct: held(pack), recursive: held(pack), has_children: false, folders: 0 })),
       },
     ]);
     for (const pack of packs) levels.set(`${l.id}:${pack}`, [{ direct: held(pack), recursive: held(pack), path: pack, library_id: l.id, total: 0, next_offset: null, folders: [] }]);

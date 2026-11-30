@@ -6,7 +6,8 @@
   /**
    * The item card's list form (DESIGN-GUIDELINES §7 "Asset list row"): one 38 px line in fixed
    * columns — thumb · mark · name · pack · size · stats · status · actions — so a column reads
-   * straight down the list.
+   * straight down the list. A ranked row (`match`) carries its chip before the status, taking its
+   * room from the stats, so the columns after it do not move.
    *
    * Like the card it is a container, never a button: a cell of a grid (`role="gridcell"`, the
    * grid's one tab stop when `tabStop`) with **one primary action**, the item's name, a real
@@ -35,6 +36,7 @@
     pack,
     size,
     stats,
+    match,
     state,
     actions,
     ...rest
@@ -61,6 +63,8 @@
     pack?: Snippet;
     size?: Snippet;
     stats?: Snippet;
+    /** A ranked row's match chip, before the status. */
+    match?: Snippet;
     /** The status, in words. */
     state?: Snippet;
     actions?: Snippet;
@@ -77,6 +81,7 @@
   <span class="pack" {...packAttrs}>{@render pack?.()}</span>
   <span class="size">{@render size?.()}</span>
   <span class="stats" {...statsAttrs}>{@render stats?.()}</span>
+  {#if match}<span class="match">{@render match()}</span>{/if}
   <span class="state">{@render state?.()}</span>
   <span class="actions">{@render actions?.()}</span>
 </div>
@@ -201,6 +206,7 @@
   }
 
   .size,
+  .match,
   .state {
     display: flex;
     flex: none;

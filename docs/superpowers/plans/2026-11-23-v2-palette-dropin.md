@@ -112,4 +112,4 @@
 - A dropped `.unitypackage` is not imported; a dropped file is not added via its folder. Both are
   said in the drop question.
 - `/` (UI-SPEC §0.4: focus the search box) is still unbound in v2 — the palette offers it as a
-  command; the key is a separate gap.
+  command; the key is a separate gap. *(Bound 2026-11-30, [designs 7](2026-11-30-v2-designs-7.md).)*

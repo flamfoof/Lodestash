@@ -24,8 +24,16 @@ export const samePlace = (a: FolderPlace, b: FolderPlace): boolean => a.libraryI
 
 export const nodePlace = (n: Pick<FolderNode, "library_id" | "path">): FolderPlace => ({ libraryId: n.library_id, path: n.path });
 
-/** What a folder's tile says it holds: the matches at or under it ("3 assets"). */
-export const tileMeta = (n: Pick<FolderNode, "recursive">): string => `${n.recursive} ${n.recursive === 1 ? "asset" : "assets"}`;
+/**
+ * What a folder's tile says it holds, as the prototype's tiles do: the folders directly under it
+ * that hold a match, then the matches at or under it ("2 folders · 14 assets"). A folder with none
+ * under it says its assets alone ("3 assets").
+ */
+export function tileMeta(n: Pick<FolderNode, "recursive" | "folders">): string {
+  const assets = `${n.recursive} ${n.recursive === 1 ? "asset" : "assets"}`;
+  const folders = n.folders ?? 0;
+  return folders > 0 ? `${folders} ${folders === 1 ? "folder" : "folders"} · ${assets}` : assets;
+}
 
 /** One level up: a folder's parent, a library's top's the top; null at the top. */
 export function parentOf(p: FolderPlace): FolderPlace | null {

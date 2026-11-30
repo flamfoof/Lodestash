@@ -6,6 +6,7 @@
 // across launches. The engine stores it within 1–500 and starts a new profile at 100.
 
 import type { UiPrefs, UiPrefsPatch } from "../api/generated";
+import type { SearchMode } from "../app/shell";
 import { TOP, type FolderPlace } from "../features/library/folders";
 import { DEFAULT_VIEW, SORT_OPTIONS, type LibraryView } from "../features/library/view";
 
@@ -44,6 +45,9 @@ export function folderOf(stored: UiPrefs): FolderPlace {
   if (typeof id !== "number" || !Number.isSafeInteger(id)) return TOP;
   return { libraryId: id, path: typeof stored.folder?.path === "string" ? stored.folder.path : "" };
 }
+
+/** The search box's mode as the view reads it (ADR-0029): Tags unless the engine says AI. */
+export const searchModeOf = (stored: UiPrefs): SearchMode => (stored.search_mode === "ai" ? "ai" : "tags");
 
 /** A place as `update_ui_prefs` takes it. */
 export const folderPatch = (place: FolderPlace): UiPrefsPatch => ({ folder: { library_id: place.libraryId, path: place.path } });

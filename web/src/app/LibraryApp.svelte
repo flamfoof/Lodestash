@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { ApiError } from "../api/client";
   import type { ExportResult } from "../api/generated";
   import { frameMutations } from "../data/frame";
@@ -94,7 +95,21 @@
   // ---- view state ----
   let route = $state<NavId>("library");
   /** The search box: its mode, its text, and what AI was asked for (`features/library/search.ts`). */
-  let search = $state.raw<SearchState>(NO_SEARCH);
+  let search = $state.raw<SearchState>({ ...NO_SEARCH, mode: prefs.searchMode });
+  // The mode is remembered (FEATURES §0.2, ADR-0029): the box opens in the one last used, however
+  // it was set — the toggle, an escalation to AI, a search by name. The kept mode is adopted when
+  // the engine's copy arrives; every change after is written back. Only the mode: the text and
+  // what AI was asked are this visit's.
+  $effect(() => {
+    const kept = prefs.searchMode;
+    untrack(() => {
+      if (search.mode !== kept) search = switched(search, kept);
+    });
+  });
+  $effect(() => {
+    const mode = search.mode;
+    untrack(() => prefs.setSearchMode(mode));
+  });
   let category = $state<Category>("all");
   let status = $state<StatusFacet>("all");
   let library = $state("all");
@@ -655,6 +670,11 @@
     return () => off.forEach((unbind) => unbind());
   });
 
+  // `/` (UI-SPEC §0.4): focus the search box, from anywhere — but not while typing in a field (the
+  // keymap leaves a text field its own keys) nor behind an open dialog, menu or popover (its
+  // blocking scope stops the key).
+  $effect(() => keymap.bind("/", () => focusSearch()));
+
   // Ctrl/Cmd-K (UI-SPEC §0.4): anywhere — the search box too — but never behind an open overlay,
   // whose blocking scope stops it.
   $effect(() =>
@@ -667,6 +687,15 @@
       { inInputs: true },
     ),
   );
+
+  /** The top bar's search box takes focus, its text selected so typing replaces it. False: no box is drawn. */
+  function focusSearch(): boolean {
+    const box = document.querySelector<HTMLInputElement>('[data-anchor="topbar.search"] input');
+    if (!box) return false;
+    box.focus();
+    box.select();
+    return true;
+  }
 
   /** A folder becomes a library: the folder dialog, then `add_source` (a job the tray shows). */
   async function addSource() {
@@ -717,7 +746,7 @@
       intent: (intent) => void carryOut(intent),
       settings: (section) => toSettings(section),
       addSource: () => void addSource(),
-      focusSearch: () => document.querySelector<HTMLInputElement>('[data-anchor="topbar.search"] input')?.focus(),
+      focusSearch,
       undo: () => void undo(),
       redo: () => void redo(),
     }),

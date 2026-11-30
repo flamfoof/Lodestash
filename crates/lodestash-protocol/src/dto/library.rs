@@ -307,6 +307,10 @@ pub struct FolderNode {
     pub recursive: usize,
     /// A folder under it holds a matching asset (the tree draws a chevron).
     pub has_children: bool,
+    /// How many folders directly under it hold a matching asset — the tile's `N folders`.
+    /// (Optional in the schema so a shape built before it existed still fits; always sent.)
+    #[serde(default)]
+    pub folders: usize,
 }
 
 /// One level of `library_folders`.

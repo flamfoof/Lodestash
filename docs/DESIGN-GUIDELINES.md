@@ -386,6 +386,9 @@ zebra via `--ls-surface`/`--ls-surface-raised`, sortable columns.
 *(v2 web UI, 2026-11-19: 38 px rows, the prototype's — UI-SPEC §2 item 5 allows 32–38 — with the
 zebra as `--ls-row-alt`, no column headers (sorting is the toolbar's), and the card's selection,
 focus and pick model unchanged: the grid renders rows or cards from one loop.)*
+*(2026-11-30, [designs 7](superpowers/plans/2026-11-30-v2-designs-7.md):* a ranked row — Find
+similar's — carries the card's `✦ N%` match chip before its status, its room taken from the stats
+column, so the columns after it stay where they are; an unranked row has no such column.)*
 
 ### Detail / preview pane — the "stat block"
 Split: preview (3D viewport / audio player+waveform / image viewer) over a **stat block**:

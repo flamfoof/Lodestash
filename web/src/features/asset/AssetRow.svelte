@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Checkbox, Icon, ItemRow, SizeTier, StatusLine, TextLink, Thumb, TypeMark } from "../../ui";
+  import { Button, Checkbox, Icon, ItemRow, MatchPill, SizeTier, StatusLine, TextLink, Thumb, TypeMark } from "../../ui";
   import { unreachableLine, whyNot, type AssetActionId } from "./actions";
   import type { AssetSummary, PackageRef, SizeThresholds } from "./model";
   import { formatBytes, sizeTier, statLine, typeLabel, typeTone, userStatus } from "./present";
@@ -15,7 +15,8 @@
    * A row is a container whose primary action is the name; its buttons are `tabindex="-1"`.
    *
    * The pick box sits over the thumb and shows as the card's does: on hover, with focus inside,
-   * and while anything is picked. Rows carry no chips.
+   * and while anything is picked. Rows carry no tag chips; a ranked row (`match`, Find similar's)
+   * carries its match chip before the status, as a card carries it on its picture.
    */
   let {
     asset,
@@ -25,6 +26,7 @@
     tabStop = false,
     alt = false,
     thresholds,
+    match,
     anchors,
     row,
     col,
@@ -46,6 +48,8 @@
     /** Every second row (the zebra). */
     alt?: boolean;
     thresholds: SizeThresholds;
+    /** How close this row sits to what the list is ranked against, 0–1; absent: not ranked. */
+    match?: number;
     /**
      * What the contract gate marks on this row: every part of the `first`, the row itself on the
      * `alt` one, the name on the first `unknown` one.
@@ -73,6 +77,11 @@
   const pickAnchor = $derived(anchors === "first" && picked ? "row.pick.on" : anchors === "alt" && !picked && picking ? "row.pick" : undefined);
 </script>
 
+<!-- Outside the row's children: only a ranked row is handed it, so an unranked row has no column for it. -->
+{#snippet matchChip()}
+  {#if match !== undefined}<MatchPill score={match} data-match="" data-anchor={anchor("row.match")} />{/if}
+{/snippet}
+
 <ItemRow
   {status}
   title={asset.name}
@@ -91,6 +100,7 @@
   titleAttrs={{ "data-anchor": anchors === "unknown" ? "row.name.unknown" : anchor("row.name") }}
   packAttrs={{ "data-anchor": anchor("row.pack") }}
   statsAttrs={{ "data-anchor": anchor("row.stats") }}
+  match={match === undefined ? undefined : matchChip}
 >
   {#snippet media()}
     <Thumb size="row" src={asset.preview_url} unknown={unidentified && !asset.unreachable} unavailable={!!asset.unreachable} title={unreachableLine(asset)} data-unreachable={asset.unreachable?.why} data-anchor={anchor("row.thumb")}>
