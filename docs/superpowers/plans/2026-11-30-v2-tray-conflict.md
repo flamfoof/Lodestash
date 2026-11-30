@@ -127,4 +127,13 @@ conflict body through the MCP tool and a raw REST body, for both operations, and
 
 ## Gates
 
-(Filled in at the final commit.)
+(At `5084a6f`; the commit after it touches only this plan. `RUSTFLAGS=-D warnings` throughout, a
+target directory of its own.) `cargo fmt --all --check` clean; `cargo clippy --workspace
+--all-targets --all-features` clean; `cargo test --workspace` 1029 passed, 0 failed, 24 ignored
+(65 test binaries). `bun run design:tokens` — 363 tokens, 0 problems (one added,
+`--run-log-min-h`); `bun run design:check` — 109 states, 1198 anchors (was 107, 1179).
+`bun run web:check` clean (472 files); vitest 818 passed (74 files); `bun run scripts:test` 33
+passed. `node web/e2e/gate.mjs --gallery` — 1471 checks, 0 failed (`staging-conflict` 11/11,
+`staging-running` 8/8, with positions); `node web/e2e/gate.mjs --app` — 1272 checks, 0 failed
+(`staging+conflict` 11/11, `staging+running` 8/8, and the import-run behaviour). `check-docs` 0
+dead references, `check-board` 0 stale citations.
