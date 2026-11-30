@@ -2347,15 +2347,18 @@ export async function runApp({ ROOT, WEB }) {
             if (await page.locator(q("screen.head")).count()) throw new Error("the Unity Assets head is still drawn over the browser");
             await page.mouse.move(0, 0);
           });
-          await state("unity+pack+model", "two entries ticked — Extract selected (2) — and a model shown: its still from the archive", async () => {
+          await state("unity+pack+model", "two entries ticked — Extract selected (2) — and a model shown: orbited from the archive (designs 14), or its still where it cannot be", async () => {
             for (const e of wire.entries.slice(0, 2)) await row(e).locator("input").check();
             await browser.getByRole("button", { name: "▶ Extract selected (2)" }).waitFor({ timeout: 4000 });
             const model = one((e) => e.media_type === "model_3d", "model");
             await show(model);
+            // The sealed entry is orbited (package_entry_mesh); the still stands until it is drawn,
+            // and stays only if it cannot be — so wait for the viewport to settle either way.
             await until("the model is drawn from the archive", (s) => {
-              const img = document.querySelector(s);
-              return !!img && img.complete && img.naturalWidth > 0;
-            }, `[data-entry-preview="${model.guid}"] img`);
+              const view = document.querySelector(`${s} [data-viewer]`)?.getAttribute("data-viewer");
+              const img = document.querySelector(`${s} img`);
+              return view === "ready" || (view === "failed" && !!img && img.complete && img.naturalWidth > 0);
+            }, `[data-entry-preview="${model.guid}"]`);
           });
           await state("unity+pack+sound", "a sound shown: its waveform from the archive over the transport", async () => {
             for (const e of wire.entries.slice(0, 2)) await row(e).locator("input").uncheck();
@@ -4710,11 +4713,14 @@ export async function runApp({ ROOT, WEB }) {
     let releaseMesh;
     const meshHeld = new Promise((resolve) => (releaseMesh = resolve));
     const meshRoute = /\/v1\/packages\/\d+\/entries\/[^/]+\/mesh$/;
-    let meshAsks = 0;
+    // Each answer's status: a `busy` (both heavy-work slots taken by the still's render) is asked
+    // again by the viewer (`whenFree`), so only the answered reads are counted.
+    const meshAnswers = [];
     await page.route(meshRoute, async (route) => {
-      meshAsks++;
       await meshHeld;
-      await route.continue();
+      const response = await route.fetch();
+      meshAnswers.push(response.status());
+      await route.fulfill({ response });
     });
     let modelSize, orbited;
     try {
@@ -4740,7 +4746,8 @@ export async function runApp({ ROOT, WEB }) {
       const said = await page.locator(`${pane} [data-anchor="pack.pane.caption"]`).textContent();
       if (said !== "drag to orbit · scroll zooms · double-click fits") throw new Error(`the caption reads "${said}"`);
       if (!(facts.tris > 0) || facts.painted !== 0) throw new Error(`the viewport reports ${JSON.stringify(facts)}`);
-      if (meshAsks !== 1) throw new Error(`the entry's mesh was asked for ${meshAsks} time(s)`);
+      const read = meshAnswers.filter((s) => s === 200).length;
+      if (read !== 1 || meshAnswers.some((s) => s !== 200 && s !== 429)) throw new Error(`the entry's mesh was answered ${JSON.stringify(meshAnswers)} — read ${read} time(s), not once`);
       if ((await page.locator(`${pane} img`).count()) !== 0) throw new Error("the still is drawn under the live model");
       orbited = `orbited from package_entry_mesh (${lsm.length} B LSM1, ${facts.tris} triangles, untextured) ${ms} ms after it was let through`;
     } finally {

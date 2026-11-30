@@ -171,13 +171,13 @@
    * untextured. Keyed on the entry, so a refreshed listing does not read the mesh again. The
    * viewport is Quick Look's own chunk, fetched the first time one is shown.
    */
-  const orbitKey = $derived(!!current && !!meshes && orbitableEntry(current) ? (current.asset_id != null ? `asset:${current.asset_id}` : `entry:${current.guid}`) : null);
+  const orbitKey = $derived(!!current && !!meshes && orbitableEntry(current) ? (current.asset_id != null ? `asset:${current.asset_id}` : `entry:${pack.id}:${current.guid}`) : null);
   const orbit = $derived.by((): { id: number; source: MeshSource } | null => {
     const key = orbitKey;
     if (key === null || !meshes) return null;
-    const at = key.indexOf(":");
-    if (key.slice(0, at) === "asset") return { id: Number(key.slice(at + 1)), source: meshes };
-    const source = entrySource(meshes, pack.id, key.slice(at + 1));
+    const [kind, first, guid] = key.split(":");
+    if (kind === "asset") return { id: Number(first), source: meshes };
+    const source = entrySource(meshes, Number(first), guid);
     return source && { id: 0, source };
   });
   const orbitable = $derived(orbit !== null);
