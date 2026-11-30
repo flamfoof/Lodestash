@@ -679,3 +679,212 @@ async fn a_missing_file_is_judged_then_relinked_to_the_same_bytes_only() {
         (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid"))
     );
 }
+
+/// A sub-folder moved by hand inside its library (UI-SPEC §11.1 "Missing files", a folder
+/// relink): the verdict counts every missing file under it — the same bytes at the same place
+/// under the new folder, at any depth, and why the rest would stay — and writes nothing; Relink
+/// points the matching ones at it in one step, each the same asset, the rest left missing; the
+/// files on disk are never touched. A folder outside the library, a folder with nothing missing
+/// and a path that climbs out are refused.
+#[tokio::test]
+async fn a_moved_folder_is_judged_then_its_files_relinked_in_one_step() {
+    let f = Fixture::new(|cat, dir| {
+        let lib = dir.join("lib");
+        std::fs::create_dir_all(lib.join("Frames_v2").join("deep")).unwrap();
+        std::fs::write(lib.join("oak.png"), b"oak").unwrap();
+        let rec = |rel: &str, bytes: &[u8]| CrawlRecord {
+            rel_path: rel.into(),
+            name: rel.rsplit('/').next().unwrap().into(),
+            media_type: "image".into(),
+            size_bytes: bytes.len() as i64,
+            mtime: 1,
+            workspace_rel: None,
+            content_hash: Some(blake3::hash(bytes).to_hex().to_string()),
+        };
+        let src = cat
+            .upsert_import_source("lib", &lib.to_string_lossy(), "folder")
+            .unwrap();
+        cat.record_crawl(
+            src,
+            None,
+            &[
+                rec("Frames/gold.png", b"gold"),
+                rec("Frames/silver.png", b"silver"),
+                rec("Frames/deep/bronze.png", b"bronze"),
+                rec("Frames/edited.png", b"edited"),
+                rec("Frames/lost.png", b"lost"),
+                rec("oak.png", b"oak"),
+            ],
+        )
+        .unwrap();
+        let present = ["oak.png".to_string()].into_iter().collect();
+        cat.reconcile_missing(src, &present).unwrap();
+        // `Frames` was renamed `Frames_v2` with nothing scanned since; one file was edited on the
+        // way and one did not come along.
+        let v2 = lib.join("Frames_v2");
+        std::fs::write(v2.join("gold.png"), b"gold").unwrap();
+        std::fs::write(v2.join("silver.png"), b"silver").unwrap();
+        std::fs::write(v2.join("deep").join("bronze.png"), b"bronze").unwrap();
+        std::fs::write(v2.join("edited.png"), b"edited, saved again").unwrap();
+        std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+    });
+    let cookie = sign_in(&f).await;
+    let get = |uri: String| send(f.app(), ui(Method::GET, &uri, &cookie, None, None));
+    let lib = f.dir.path().join("lib");
+    let v2 = lib.join("Frames_v2");
+    let (_, sources) = get("/v1/sources".into()).await;
+    let src = sources["sources"][0]["id"].as_i64().unwrap();
+    assert_eq!(sources["sources"][0]["missing"], 5);
+    let judge = |from: &str, path: &Path| {
+        get(format!(
+            "/v1/sources/{src}/relink-folder-preview?from={from}&path={}",
+            query(path)
+        ))
+    };
+    let relink = |from: &str, path: &Path| {
+        send(
+            f.app(),
+            ui(
+                Method::POST,
+                &format!("/v1/sources/{src}/relink-folder"),
+                &cookie,
+                Some(ORIGIN),
+                Some(json!({ "from": from, "path": text(path) })),
+            ),
+        )
+    };
+    let on_disk = || -> Vec<(PathBuf, Vec<u8>)> {
+        ["gold.png", "silver.png", "deep/bronze.png", "edited.png"]
+            .iter()
+            .map(|r| v2.join(r))
+            .chain([lib.join("oak.png")])
+            .map(|p| (p.clone(), std::fs::read(&p).unwrap()))
+            .collect()
+    };
+    let before = on_disk();
+
+    let (s, v) = judge("Frames", &v2).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (
+            v["verdict"].as_str(),
+            v["ok"].as_bool(),
+            v["total"].as_u64(),
+            v["matched"].as_u64(),
+            v["absorbs"].as_u64()
+        ),
+        (Some("matched"), Some(true), Some(5), Some(3), Some(0)),
+        "{v}"
+    );
+    assert_eq!(v["rel_path"], "Frames_v2");
+    assert_eq!(
+        v["left"],
+        json!([{ "why": "different", "count": 1 }, { "why": "not_found", "count": 1 }]),
+        "{v}"
+    );
+    let message = v["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("3 of 5 missing files under Frames are in Frames_v2"),
+        "{message}"
+    );
+    assert!(
+        message.contains("2 would stay missing: 1 a different file, 1 not in that folder."),
+        "{message}"
+    );
+    assert_eq!(
+        get(format!("/v1/sources/{src}/missing")).await.1["total"],
+        5,
+        "a verdict writes nothing"
+    );
+
+    // Refused: a folder outside the library, a folder with nothing missing, a path that climbs.
+    let elsewhere = f.dir.path().join("elsewhere");
+    let (_, v) = judge("Frames", &elsewhere).await;
+    assert_eq!(
+        (v["verdict"].as_str(), v["ok"].as_bool()),
+        (Some("outside"), Some(false)),
+        "{v}"
+    );
+    let (s, e) = relink("Frames", &elsewhere).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::CONFLICT, Some("conflict")),
+        "{e}"
+    );
+    assert_eq!(e["error"]["message"], v["message"]);
+    let (_, v) = judge("Nowhere", &v2).await;
+    assert_eq!(v["verdict"], "nothing_missing", "{v}");
+    let (s, e) = judge("../lib", &v2).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid")),
+        "{e}"
+    );
+    let (s, e) = judge("Frames", &lib.join("no_such_folder")).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid")),
+        "{e}"
+    );
+    let (s, e) = get(format!(
+        "/v1/sources/999/relink-folder-preview?from=Frames&path={}",
+        query(&v2)
+    ))
+    .await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::NOT_FOUND, Some("not_found")),
+        "{e}"
+    );
+
+    // Relink: the three, in one step; the edited and the lost one stay missing.
+    let moving: Vec<i64> = get(format!("/v1/sources/{src}/missing")).await.1["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| ["gold.png", "silver.png", "bronze.png"].contains(&m["name"].as_str().unwrap()))
+        .map(|m| m["asset_id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(moving.len(), 3);
+    let (s, w) = relink("Frames", &v2).await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["changed"], 3);
+    assert_eq!(w["op_id"], Value::Null, "not undoable, as every relink");
+    let (_, left) = get(format!("/v1/sources/{src}/missing")).await;
+    let left: Vec<&str> = left["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["rel_path"].as_str().unwrap())
+        .collect();
+    assert_eq!(left, ["Frames/edited.png", "Frames/lost.png"]);
+    for id in moving {
+        let (_, detail) = get(format!("/v1/assets/{id}/detail")).await;
+        assert_eq!(detail["id"], id, "the same asset");
+        let at = PathBuf::from(detail["abs_path"].as_str().unwrap());
+        assert!(at.is_file(), "{at:?}");
+        assert!(
+            std::fs::canonicalize(&at)
+                .unwrap()
+                .starts_with(std::fs::canonicalize(&v2).unwrap()),
+            "{at:?} is under Frames_v2"
+        );
+    }
+    assert_eq!(on_disk(), before, "no file was touched");
+    assert!(!lib.join("Frames").exists(), "nothing was written back");
+
+    // Nothing left that matches: refused with the verdict's reason, nothing written.
+    let (_, v) = judge("Frames", &v2).await;
+    assert_eq!(
+        (v["verdict"].as_str(), v["matched"].as_u64()),
+        (Some("none"), Some(0)),
+        "{v}"
+    );
+    let (s, e) = relink("Frames", &v2).await;
+    assert_eq!(
+        (s, code(&e)),
+        (StatusCode::CONFLICT, Some("conflict")),
+        "{e}"
+    );
+    assert_eq!(e["error"]["message"], v["message"]);
+}

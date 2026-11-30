@@ -1544,6 +1544,18 @@ impl Operations for Engine {
         self.relink_asset(input)
     }
 
+    fn relink_folder_preview(
+        &self,
+        _: &Caller,
+        input: FolderRelinkArgs,
+    ) -> Result<FolderRelinkVerdict, ApiError> {
+        self.relink_folder_preview(input)
+    }
+
+    fn relink_folder(&self, _: &Caller, input: FolderRelinkArgs) -> Result<WriteAnswer, ApiError> {
+        self.relink_folder(input)
+    }
+
     fn retarget_preview(&self, _: &Caller, input: RetargetArgs) -> Result<MatchCount, ApiError> {
         self.retarget_preview(input)
     }

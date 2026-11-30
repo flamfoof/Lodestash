@@ -16400,6 +16400,188 @@
       "effect": "read",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A folder a library's missing files were in, and where it is now — `relink_folder_preview`,\n`relink_folder` (UI-SPEC §11.1 \"Missing files\": a sub-folder moved by hand).",
+        "properties": {
+          "from": {
+            "description": "The folder the files were in, relative to the library's folder and `/`-separated, as\n`missing_files` lists their paths (`FantasyUIKit/Frames`). Every missing file under it, at\nany depth, is judged; `\"\"` is the library's folder itself.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where that folder is now: an absolute path to a folder inside the same library. Each file\nis looked for at the same place under it (`from/deep/a.png` → `<path>/deep/a.png`).",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id",
+          "from",
+          "path"
+        ],
+        "title": "FolderRelinkArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "relink_folder_preview",
+      "output": {
+        "$defs": {
+          "RelinkLeft": {
+            "description": "Missing files a folder relink would leave missing, for one reason.",
+            "properties": {
+              "count": {
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "why": {
+                "description": "not_found (no file at its place in the folder) | different (other bytes) | held (its place\nis an asset with data of its own) | unverified (never read) | not_missing (its file is\nback where the catalog has it — a rescan clears the mark) | outside (its place leads out of\nthe library).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "why",
+              "count"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What relinking every missing file under a folder would do, judged before anything is written\n— each file as `relink_asset_preview` judges one: only the bytes it was catalogued with are\nthe same asset (ADR-0025).",
+        "properties": {
+          "absorbs": {
+            "description": "Of `matched`, those whose place an untouched duplicate holds; its entry is removed, as a\nsingle relink's take-over removes it.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "left": {
+            "description": "The rest, by reason — they stay missing, untouched.",
+            "items": {
+              "$ref": "#/$defs/RelinkLeft"
+            },
+            "type": "array"
+          },
+          "matched": {
+            "description": "Of them, those the folder holds with the bytes they were catalogued with — what\n`relink_folder` points at it, each keeping its identity.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "message": {
+            "description": "One sentence for the person: how many would be relinked and how many would stay missing,\nor why none would and what to do instead.",
+            "type": "string"
+          },
+          "ok": {
+            "description": "`relink_folder` would write (`matched`: at least one file).",
+            "type": "boolean"
+          },
+          "rel_path": {
+            "description": "The folder judged, relative to the library's folder; `null` when it is not inside it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "description": "Missing files under `from`.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "verdict": {
+            "description": "matched — `relink_folder` writes; or why it would write nothing: none (no file matched) |\nnothing_missing | outside | other_library | library_unavailable.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "ok",
+          "message",
+          "total",
+          "matched",
+          "absorbs",
+          "left"
+        ],
+        "title": "FolderRelinkVerdict",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/relink-folder-preview",
+      "summary": "What pointing every missing file under one of a library's folders at the folder it moved to would do, before anything is written: how many hold the same bytes, and why the rest would stay missing."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "write",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "A folder a library's missing files were in, and where it is now — `relink_folder_preview`,\n`relink_folder` (UI-SPEC §11.1 \"Missing files\": a sub-folder moved by hand).",
+        "properties": {
+          "from": {
+            "description": "The folder the files were in, relative to the library's folder and `/`-separated, as\n`missing_files` lists their paths (`FantasyUIKit/Frames`). Every missing file under it, at\nany depth, is judged; `\"\"` is the library's folder itself.",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where that folder is now: an absolute path to a folder inside the same library. Each file\nis looked for at the same place under it (`from/deep/a.png` → `<path>/deep/a.png`).",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id",
+          "from",
+          "path"
+        ],
+        "title": "FolderRelinkArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "relink_folder",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "What every write answers.",
+        "properties": {
+          "changed": {
+            "description": "Rows the write changed.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "gen": {
+            "description": "The catalog generation the write committed at.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The undo-log row this write recorded — what `undo` takes; `null` when it is not undoable.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "changed",
+          "gen"
+        ],
+        "title": "WriteAnswer",
+        "type": "object"
+      },
+      "path": "/v1/sources/{source_id}/relink-folder",
+      "summary": "Point every missing file under a folder that moved inside its library at the same file there, in one step; each keeps its identity. Judged again before writing; those that do not hold the same bytes stay missing."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "An archive to judge a retarget against — `retarget_preview`, `retarget_package`.",
         "properties": {
           "package_id": {

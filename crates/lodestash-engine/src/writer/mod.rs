@@ -135,6 +135,12 @@ pub enum Op {
         asset_id: i64,
         place: lodestash_core::catalog::RelinkPlace,
     },
+    /// A folder relink (UI-SPEC §11.1 "Missing files"): every asset at its place, in one
+    /// transaction, each judged again as [`Op::RelinkAsset`] is; those that may not be written
+    /// stay as they are. `changed` is the number relinked.
+    RelinkFolder {
+        places: Vec<(i64, lodestash_core::catalog::RelinkPlace)>,
+    },
     /// Soft delete / restore. Catalog-only; the file on disk is never touched (DATA-MODEL §8).
     SetTrashed {
         ids: Vec<i64>,
@@ -1937,6 +1943,14 @@ fn run(
                 ..Default::default()
             }),
             Ok(j) => Err(format!("it was not relinked: {j:?}")),
+            Err(e) => Err(e.to_string()),
+        },
+        Op::RelinkFolder { places } => match catalog.relink_assets(&places) {
+            Ok(judged) if judged.iter().any(|j| j.writes()) => Ok(WriteResult {
+                changed: judged.iter().filter(|j| j.writes()).count(),
+                ..Default::default()
+            }),
+            Ok(_) => Err("none of the folder's files may be relinked now".to_string()),
             Err(e) => Err(e.to_string()),
         },
 

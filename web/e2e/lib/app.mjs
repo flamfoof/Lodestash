@@ -2175,6 +2175,9 @@ export async function runApp({ ROOT, WEB }) {
   // is the plate; `quicklook+unreachable` its Quick Look, the panel over the hatched stage.
   if (wants("missing")) {
     const LOST_STATES = ["library+missing", "quicklook+unreachable", "settings+missing", "settings+missing+locate", "settings+missing+refused", "settings+missing+verdict"];
+    // (settings+missing+folder and +verdict — a folder of missing files, designs 12 §2 — are the gallery's
+    // alone: the fixture's one missing file has no folder of its own. The behaviour "relink: a folder of
+    // missing files" drives Locate folder… and Relink 2 files on real files in this fixture's temp dir.)
     if (setupError) {
       for (const state of LOST_STATES) {
         for (const n of Object.keys(ANCHORS[state])) report.notRun(`${state}: ${n}`, setupError);
@@ -4075,6 +4078,74 @@ export async function runApp({ ROOT, WEB }) {
       if (bytes() !== before || fs.existsSync(m.was)) throw new Error("a file was written, moved or restored");
       return `Settings refused "${refused.slice(0, 50)}…"; plate + ⟡ "${why.slice(0, 40)}…"; Quick Look relinked ${m.name} → Moved/${m.name}, asset ${m.id} kept`;
     }, ["--missing-file"]),
+  );
+
+  // A folder moved by hand (designs 12 §2), on real files in the --missing-file fixture's temp dir:
+  // three frames scanned in `Frames/`, taken out of the library and scanned again (missing), then
+  // put back under `Frames_v2/` — one saved again on the way — with nothing scanned since.
+  await behaviour("relink: a folder of missing files (the --missing-file fixture, three frames moved by hand) has Locate folder… in Settings — the dialog refused, the folder typed — whose verdict counts two of three the same bytes and writes nothing; Relink 2 files relinks them in one step, the same assets, the edited one left missing, no file touched", () =>
+    onLooseFixture(async (dir, built) => {
+      const library = built.missing.library;
+      if (!inside(dir, library)) throw new Error(`${library} is not inside the fixture's temp directory`);
+      const source = () => api("GET", "/v1/sources").then((r) => r.sources.find((s) => s.name === "Moved files"));
+      const src = await source();
+      const png = fs.readFileSync(built.missing.edited);
+      const names = ["frame_a.png", "frame_b.png", "frame_c.png"];
+      const bytes = names.map((_, i) => Buffer.concat([png, Buffer.from([i + 1])]));
+      const old = path.join(library, "Frames");
+      const away = path.join(dir, "away");
+      fs.mkdirSync(old, { recursive: true });
+      names.forEach((n, i) => fs.writeFileSync(path.join(old, n), bytes[i]));
+      const scan = async (missing) => {
+        const job = await api("POST", `/v1/sources/${src.id}/rescan`, {});
+        const by = Date.now() + 20_000;
+        while (!["done", "failed", "cancelled"].includes((await api("GET", `/v1/jobs/${job.job_id}`)).state)) {
+          if (Date.now() > by) throw new Error("the rescan did not finish in 20 s");
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        if ((await source()).missing !== missing) throw new Error(`the rescan left ${(await source()).missing} missing, not ${missing}`);
+      };
+      await scan(1);
+      fs.renameSync(old, away);
+      await scan(4);
+      const v2 = path.join(library, "Frames_v2");
+      fs.renameSync(away, v2);
+      fs.writeFileSync(path.join(v2, "frame_c.png"), Buffer.concat([png, Buffer.from("saved again")]));
+      const onDisk = () => names.map((n) => fs.readFileSync(path.join(v2, n)).toString("base64")).join();
+      const before = onDisk();
+      const ids = Object.fromEntries((await api("GET", `/v1/sources/${src.id}/missing`)).files.filter((f) => names.includes(f.name)).map((f) => [f.name, f.asset_id]));
+      if (Object.keys(ids).length !== 3) throw new Error(`missing_files lists ${JSON.stringify(ids)}`);
+
+      await goTo("Settings");
+      await page.getByRole("button", { name: "Missing files of Moved files" }).click();
+      const panel = page.locator("[data-missing-files]");
+      const well = panel.locator('[data-missing-folder="Frames"]');
+      await well.waitFor({ timeout: 4000 });
+      if (!(await well.textContent()).includes("Frames · 3 missing files")) throw new Error(`the folder's well reads "${(await well.textContent()).trim()}"`);
+      expected.push("/v1/system/pick-folder");
+      const asked = fenced.length;
+      await well.getByRole("button", { name: "Locate folder…" }).click();
+      const field = well.locator("[data-missing-folder-path]");
+      await field.waitFor({ timeout: 4000 });
+      if (fenced.slice(asked).map((r) => `${r.pathname} ${r.status}`).join() !== "/v1/system/pick-folder 503") throw new Error("Locate folder… did not ask the desktop, or was answered");
+      await field.fill(v2);
+      await well.getByRole("button", { name: "Check" }).click();
+      await well.locator('[data-verdict="matched"]').waitFor({ timeout: 8000 });
+      const verdict = (await well.locator('[data-verdict="matched"]').textContent()).trim();
+      if (!verdict.startsWith("◆ 2 of 3 missing files under Frames are in Frames_v2")) throw new Error(`the verdict reads "${verdict}"`);
+      if ((await source()).missing !== 4) throw new Error("a verdict wrote something");
+      await afterFeed(() => well.getByRole("button", { name: "Relink 2 files" }).click());
+      await page.locator("[data-toasts]").getByText("2 files relinked to Frames_v2", { exact: false }).waitFor({ timeout: 4000 });
+      if ((await source()).missing !== 2) throw new Error(`after the relink ${(await source()).missing} are missing, not 2`);
+      for (const n of ["frame_a.png", "frame_b.png"]) {
+        const detail = await api("GET", `/v1/assets/${ids[n]}/detail`);
+        if (path.resolve(detail.abs_path) !== path.resolve(v2, n)) throw new Error(`${n} (asset ${ids[n]}) points at ${detail.abs_path}`);
+      }
+      const left = (await api("GET", `/v1/sources/${src.id}/missing`)).files.map((f) => f.name).sort();
+      if (left.join() !== "Ember.png,frame_c.png") throw new Error(`still missing: ${left}`);
+      if (onDisk() !== before || fs.existsSync(old)) throw new Error("a file was written, moved or restored");
+      return `"${verdict.slice(0, 60)}…"; frame_a, frame_b relinked (assets ${ids["frame_a.png"]}, ${ids["frame_b.png"]} kept); frame_c and Ember left missing`;
+    }, ["--missing-file"], "-folder"),
   );
 
   // ---- Unity Assets (plan P7 Screens B, item 2; UI-SPEC §0.2, §19) ----

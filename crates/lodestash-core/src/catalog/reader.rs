@@ -175,6 +175,7 @@ reads! {
     fn relink_preview(&self, source_id: i64, new_root: &Path) -> Result<RelinkPreview>;
     fn missing_files(&self, source_id: i64, limit: usize) -> Result<(usize, Vec<MissingFile>)>;
     fn missing_file_counts(&self) -> Result<HashMap<i64, usize>>;
+    fn missing_files_under(&self, source_id: i64, folder: &str) -> Result<Vec<MissingFile>>;
     fn relink_subject(&self, asset_id: i64) -> Result<Option<RelinkSubject>>;
     fn relink_judgement(&self, asset_id: i64, place: &RelinkPlace) -> Result<RelinkJudgement>;
     fn retarget_match(&self, package_id: i64, candidate_guids: &[String]) -> Result<(usize, usize)>;

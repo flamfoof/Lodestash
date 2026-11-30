@@ -967,6 +967,61 @@ export interface FolderNode {
   recursive: number;
 }
 
+/**
+ * A folder a library's missing files were in, and where it is now — `relink_folder_preview`,
+ * `relink_folder` (UI-SPEC §11.1 "Missing files": a sub-folder moved by hand).
+ */
+export interface FolderRelinkArgs {
+  /**
+   * The folder the files were in, relative to the library's folder and `/`-separated, as
+   * `missing_files` lists their paths (`FantasyUIKit/Frames`). Every missing file under it, at
+   * any depth, is judged; `""` is the library's folder itself.
+   */
+  from: string;
+  /**
+   * Where that folder is now: an absolute path to a folder inside the same library. Each file
+   * is looked for at the same place under it (`from/deep/a.png` → `<path>/deep/a.png`).
+   */
+  path: string;
+  source_id: number;
+}
+
+/**
+ * What relinking every missing file under a folder would do, judged before anything is written
+ * — each file as `relink_asset_preview` judges one: only the bytes it was catalogued with are
+ * the same asset (ADR-0025).
+ */
+export interface FolderRelinkVerdict {
+  /**
+   * Of `matched`, those whose place an untouched duplicate holds; its entry is removed, as a
+   * single relink's take-over removes it.
+   */
+  absorbs: number;
+  /** The rest, by reason — they stay missing, untouched. */
+  left: RelinkLeft[];
+  /**
+   * Of them, those the folder holds with the bytes they were catalogued with — what
+   * `relink_folder` points at it, each keeping its identity.
+   */
+  matched: number;
+  /**
+   * One sentence for the person: how many would be relinked and how many would stay missing,
+   * or why none would and what to do instead.
+   */
+  message: string;
+  /** `relink_folder` would write (`matched`: at least one file). */
+  ok: boolean;
+  /** The folder judged, relative to the library's folder; `null` when it is not inside it. */
+  rel_path?: string | null;
+  /** Missing files under `from`. */
+  total: number;
+  /**
+   * matched — `relink_folder` writes; or why it would write nothing: none (no file matched) |
+   * nothing_missing | outside | other_library | library_unavailable.
+   */
+  verdict: string;
+}
+
 /** `get_assets` (ENGINE-API §8.1). Read-only, though it travels as a POST body. */
 export interface GetAssetsArgs {
   /** 1 to 100 distinct asset ids. */
@@ -2204,6 +2259,18 @@ export interface RelinkArgs {
   /** The library's new folder: an absolute path to a folder that exists. */
   path: string;
   source_id: number;
+}
+
+/** Missing files a folder relink would leave missing, for one reason. */
+export interface RelinkLeft {
+  count: number;
+  /**
+   * not_found (no file at its place in the folder) | different (other bytes) | held (its place
+   * is an asset with data of its own) | unverified (never read) | not_missing (its file is
+   * back where the catalog has it — a rescan clears the mark) | outside (its place leads out of
+   * the library).
+   */
+  why: string;
 }
 
 /** `rename_category`. */
@@ -3489,6 +3556,10 @@ export interface Operations {
   relink_asset_preview: { input: AssetRelinkArgs; output: AssetRelinkVerdict };
   /** Point one asset whose file is missing at the same file where it is now; it keeps its identity. Judged again before writing; a refused relink writes nothing. */
   relink_asset: { input: AssetRelinkArgs; output: WriteAnswer };
+  /** What pointing every missing file under one of a library's folders at the folder it moved to would do, before anything is written: how many hold the same bytes, and why the rest would stay missing. */
+  relink_folder_preview: { input: FolderRelinkArgs; output: FolderRelinkVerdict };
+  /** Point every missing file under a folder that moved inside its library at the same file there, in one step; each keeps its identity. Judged again before writing; those that do not hold the same bytes stay missing. */
+  relink_folder: { input: FolderRelinkArgs; output: WriteAnswer };
   /** How many of a pack's entries another archive has, before retargeting to it. */
   retarget_preview: { input: RetargetArgs; output: MatchCount };
   /** Point a pack at the .unitypackage it moved to. */
@@ -3678,6 +3749,8 @@ export const OPERATIONS = {
   missing_files: { method: "GET", path: "/v1/sources/{source_id}/missing", audience: "ui", effect: "read", bytes: false },
   relink_asset_preview: { method: "GET", path: "/v1/assets/{asset_id}/relink-preview", audience: "ui", effect: "read", bytes: false },
   relink_asset: { method: "POST", path: "/v1/assets/{asset_id}/relink", audience: "ui", effect: "write", bytes: false },
+  relink_folder_preview: { method: "GET", path: "/v1/sources/{source_id}/relink-folder-preview", audience: "ui", effect: "read", bytes: false },
+  relink_folder: { method: "POST", path: "/v1/sources/{source_id}/relink-folder", audience: "ui", effect: "write", bytes: false },
   retarget_preview: { method: "GET", path: "/v1/packages/{package_id}/retarget-preview", audience: "ui", effect: "read", bytes: false },
   retarget_package: { method: "POST", path: "/v1/packages/{package_id}/retarget", audience: "ui", effect: "write", bytes: false },
   recent_imports: { method: "GET", path: "/v1/history/imports", audience: "ui", effect: "read", bytes: false },
