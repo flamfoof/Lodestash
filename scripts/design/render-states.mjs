@@ -10,7 +10,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { openPrototype } from "./lib/prototype.mjs";
+import { openPrototype, assertFontsLoaded, finishMotionInPage } from "./lib/prototype.mjs";
 import { STATES } from "./states.mjs";
 
 const [outDir, ...wanted] = process.argv.slice(2);
@@ -38,6 +38,8 @@ for (const name of names) {
     );
     if (!shown) throw new Error(`screen "${state.screen}" not visible after its steps`);
     if (errors.length) throw new Error(errors.join("; "));
+    await assertFontsLoaded(page);
+    await page.evaluate(finishMotionInPage);
     const file = path.join(outDir, `${name.replace(/\+/g, "_")}.png`);
     await page.screenshot({ path: file });
     console.log(`wrote ${path.relative(process.cwd(), file)}`);

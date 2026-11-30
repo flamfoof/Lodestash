@@ -15,7 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { openPrototype, DESIGN_DIR, PROTOTYPE, VIEWPORT } from "./lib/prototype.mjs";
+import { openPrototype, assertFontsLoaded, snapshotInPage, DESIGN_DIR, PROTOTYPE, VIEWPORT } from "./lib/prototype.mjs";
 import { measureInPage, vocabularyInPage } from "./lib/measure.mjs";
 import { sourceVocabulary } from "./lib/source-vocab.mjs";
 import { STATES } from "./states.mjs";
@@ -37,8 +37,12 @@ const vocabulary = {};
 const failures = [];
 
 for (const [name, state] of Object.entries(STATES)) {
-  const { page, close, errors } = await openPrototype();
+  // Opened inside the try: a page that cannot open is this state's failure, reported with the
+  // rest, not an exception that ends the run nine minutes in (CI run 46455818273).
+  let opened;
   try {
+    opened = await openPrototype();
+    const { page, errors } = opened;
     await state.steps(page);
     const shown = await page.evaluate(
       (label) => [...document.querySelectorAll(`[data-screen-label="${label}"]`)].some((e) => e.getBoundingClientRect().width > 0),
@@ -48,14 +52,19 @@ for (const [name, state] of Object.entries(STATES)) {
       failures.push(`${name}: screen "${state.screen}" not visible after its steps`);
       continue;
     }
-    const vocab = await page.evaluate(vocabularyInPage, '[data-screen-label="Lodestash"]');
+    // Its fonts loaded; then, in one synchronous task, nothing left in flight and everything
+    // measured — no timer or render can land in between (V2-Q2).
+    await assertFontsLoaded(page);
+    const defs = Object.entries(ANCHORS[name] ?? {}).map(([anchor, def]) => [anchor, def.proto]);
+    const snap = await snapshotInPage(page, { vocabularyInPage, measureInPage }, '[data-screen-label="Lodestash"]', defs);
+    const vocab = snap.vocab;
     for (const [cat, values] of Object.entries(vocab)) {
       vocabulary[cat] ??= {};
       for (const [v, n] of Object.entries(values)) vocabulary[cat][v] = (vocabulary[cat][v] ?? 0) + n;
     }
     const anchors = {};
-    for (const [anchor, def] of Object.entries(ANCHORS[name] ?? {})) {
-      const m = await page.evaluate(measureInPage, def.proto);
+    for (const [anchor] of defs) {
+      const m = snap.anchors[anchor];
       if (!m.ok) failures.push(`${name}/${anchor}: ${m.reason}`);
       else anchors[anchor] = { tag: m.tag, box: m.box, style: m.style };
     }
@@ -64,7 +73,7 @@ for (const [name, state] of Object.entries(STATES)) {
   } catch (e) {
     failures.push(`${name}: ${e.message}`);
   } finally {
-    await close();
+    await opened?.close();
   }
 }
 
@@ -107,6 +116,16 @@ if (failures.length) {
   process.exit(1);
 }
 
+/** Every leaf that differs between two JSON values, as `path: committed → measured`. */
+function differences(a, b, at = "") {
+  const leaf = (v) => v === null || typeof v !== "object";
+  if (leaf(a) || leaf(b)) {
+    return JSON.stringify(a) === JSON.stringify(b) ? [] : [`${at || "."}: ${JSON.stringify(a)} → ${JSON.stringify(b)}`];
+  }
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].flatMap((k) => differences(a[k], b[k], `${at}/${k}`));
+}
+
 let stale = 0;
 for (const [file, text] of Object.entries(outputs)) {
   const rel = path.relative(process.cwd(), file);
@@ -114,6 +133,16 @@ for (const [file, text] of Object.entries(outputs)) {
     const current = fs.existsSync(file) ? fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") : "";
     if (current !== text) {
       console.error(`stale: ${rel} — run node scripts/design/extract-contract.mjs`);
+      // Say what moved: a red CI run is otherwise unreadable (run 46462305378 said only "stale").
+      let committed = {};
+      try {
+        committed = JSON.parse(current);
+      } catch {
+        /* not JSON: every value counts as moved */
+      }
+      const moved = differences(committed, JSON.parse(text));
+      for (const d of moved.slice(0, 20)) console.error(`  ${d}`);
+      if (moved.length > 20) console.error(`  … and ${moved.length - 20} more`);
       stale++;
     }
   } else {
