@@ -2,7 +2,7 @@
   import Slider from "./Slider.svelte";
 
   /**
-   * A cap and what sits under it (DESIGN-GUIDELINES, the prototype's STORAGE CAPS): the cap's name
+   * A cap and what sits under it (DESIGN-GUIDELINES, the prototype's PREVIEW CACHE card): the cap's name
    * and its figure in bright gold mono, a gold slider that sets it, then a recessed bar of how full
    * it is against the cap — green, amber past 80 %, red over — with what is used and the headroom
    * under it in dim mono (the headroom in the bar's colour). The slider commits on release

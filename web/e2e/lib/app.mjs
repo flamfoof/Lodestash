@@ -1190,7 +1190,7 @@ export async function runApp({ ROOT, WEB }) {
     },
     // ---- Settings as built (designs 2 §16; plan 2026-11-25-v2-conform-6 §2): CLOUD TAGGING as a new
     // profile has it, then switched on and Test answered by the gate's loopback stand-in; STORAGE's
-    // rows; an agent's request waiting, under an export it ran and the fixture's imports ----
+    // two cards; an agent's request waiting, under an export it ran and the fixture's imports ----
     {
       state: "settings+cloud",
       reach: async () => {
@@ -1220,11 +1220,20 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     {
+      // STORAGE's two cards (UI-SPEC §11.6; designs 4), scrolled as the contract's step scrolls:
+      // PREVIEW CACHE's heading to the top, so both heads and the second card's start have positions.
       state: "settings+storage",
       reach: async () => {
         await goTo("Settings");
-        await page.locator(q("storage.rows")).scrollIntoViewIfNeeded();
+        await page.locator(q("storage.rows")).waitFor({ timeout: 8000 });
+        // The column's own scroll only (scrollIntoView would also shift the shell's clipped main).
+        await page.locator(q("storage.cache.heading")).evaluate((h) => {
+          let box = h.parentElement;
+          while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+          box.scrollTop += h.getBoundingClientRect().top - box.getBoundingClientRect().top;
+        });
         await page.mouse.move(0, 0);
+        await page.waitForTimeout(300); // the contract's step settles as long
       },
     },
     {

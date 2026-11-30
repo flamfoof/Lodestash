@@ -16,7 +16,8 @@
    * LABELS; MODEL CONTEXT PROTOCOL — the app's MCP server over HTTP (`McpCard`); CLOUD TAGGING —
    * the endpoint, its presets, a test, and the per-modality consent
    * (ADR-0020: image bytes leave only with their switch on, audio never, a loopback endpoint needs
-   * none); STORAGE — the preview cache and the workspace; ENGINE BRIDGE — what agents can reach,
+   * none); PREVIEW CACHE and EXTRACTED PACKS — WORKSPACE (UI-SPEC §11.6's two storage cards: the
+   * cap, auto-purge and Clear; keep-cached, Reclaim… and the packs); ENGINE BRIDGE — what agents can reach,
    * confirm before Remove, the first-run screen (bytes to agents are the MCP card's FILE BYTES TO
    * AGENTS since 2026-11-23); AGENT REQUESTS waiting for the
    * person; RECENT IMPORTS AND EXPORTS with their undo.
@@ -352,7 +353,9 @@
         </SectionCard>
       {/if}
 
-      <SectionCard heading="STORAGE" description="The preview cache regenerates; the workspace holds what was pulled out of packs, and only what nothing uses is ever reclaimed." data-settings="storage">
+      <!-- STORAGE is two cards (UI-SPEC §11.6): what regenerates and is capped, then what was
+           pulled out of packs and is kept or reclaimed by choice. -->
+      <SectionCard heading="PREVIEW CACHE" description="Thumbnails and viewer scratch, all rebuilt from the source asset — so it is capped, and safe to clear." data-settings="storage" data-anchor="storage.cache" headingAttrs={{ "data-anchor": "storage.cache.heading" }} descriptionAttrs={{ "data-anchor": "storage.cache.intro" }}>
         {#if storageFailure}
           <Text variant="warning">{storageFailure}</Text>
         {:else if !storage}
@@ -380,12 +383,23 @@
               {#snippet control()}<Switch checked={settings.auto_purge_preview_cache} labelledby="set-purge" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ auto_purge_preview_cache: on })} />{/snippet}
             </SettingRow>
           {/if}
-          <div class="rows" class:top={!!settings} data-anchor="storage.rows">
+          <div class="rows" class:top={!!settings}>
             <SettingRow single title="Preview cache" line="{formatBytes(storage.preview_cache_bytes)} in {plural(storage.preview_cache_files, 'file')} — thumbnails and viewer scratch" attrs={{ row: "storage.row", title: "storage.row.title", line: "storage.row.line" }}>
               {#snippet control()}<Button size="line" disabled={isBusy("previews") || storage.preview_cache_files === 0} onclick={() => onclearpreviews?.()} data-anchor="storage.clear">Clear preview cache</Button>{/snippet}
             </SettingRow>
+          </div>
+        {/if}
+      </SectionCard>
+
+      <SectionCard heading="EXTRACTED PACKS — WORKSPACE" description="What was pulled out of packs. A pack not kept stays searchable, read from its archive; only what nothing uses is reclaimed." data-settings="workspace" data-anchor="storage.workspace" headingAttrs={{ "data-anchor": "storage.workspace.heading" }} descriptionAttrs={{ "data-anchor": "storage.workspace.intro" }}>
+        {#if storageFailure}
+          <Text variant="warning">{storageFailure}</Text>
+        {:else if !storage}
+          <Spinner label="Measuring the workspace" size="16" />
+        {:else}
+          <div class="rows" data-anchor="storage.rows">
             {#if settings}
-              <SettingRow single title="Keep every extracted pack cached" titleId="set-keep" line="Otherwise a pack's extracted files are reclaimed once nothing uses them; each pack also has its own mark (Packages ◉ Stats).">
+              <SettingRow single title="Keep every extracted pack cached" titleId="set-keep" line="Otherwise a pack's extracted files are reclaimed once nothing uses them; each pack also has its own mark (Packages ◉ Stats)." attrs={{ row: "storage.keep" }}>
                 {#snippet control()}<Switch checked={settings.cache_extracted} labelledby="set-keep" disabled={isBusy("settings")} onchange={(on) => onsettings?.({ cache_extracted: on })} />{/snippet}
               </SettingRow>
             {/if}
@@ -499,7 +513,7 @@
     margin-top: var(--space-8);
   }
 
-  /* STORAGE's cap, 11 px over Auto-purge's well (the drawn STORAGE CAPS). */
+  /* PREVIEW CACHE's cap, 11 px over Auto-purge's well, as drawn. */
   .cap {
     margin-bottom: var(--space-11);
   }

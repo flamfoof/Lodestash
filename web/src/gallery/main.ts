@@ -180,7 +180,9 @@ function page() {
   // the panel; Locate… where there is no file dialog; the verdict on the same bytes, and on another file
   // contract states `settings+cloud`, `+cloud+tested`, `+storage`, `+requests` (designs 2 §16): the four
   // cards below MODEL CONTEXT PROTOCOL on the prototype's answers; CLOUD TAGGING on and Test answered
-  if (location.hash === "#settings-cloud" || location.hash === "#settings-storage" || location.hash === "#settings-requests") return mount(SettingsSpecimen, { target: target!, props: { drawn: true } });
+  if (location.hash === "#settings-cloud" || location.hash === "#settings-requests") return mount(SettingsSpecimen, { target: target!, props: { drawn: true } });
+  // …and `settings+storage` (designs 4): scrolled, as the contract's step is, to PREVIEW CACHE's head
+  if (location.hash === "#settings-storage") return mount(SettingsSpecimen, { target: target!, props: { drawn: true, at: "storage.cache.heading" } });
   if (location.hash === "#settings-cloud-tested") return mount(SettingsSpecimen, { target: target!, props: { drawn: true, cloud: "tested" } });
   const lost = /^#settings-missing(?:-(locate|verdict|refused))?$/.exec(location.hash);
   if (lost) return mount(SettingsSpecimen, { target: target!, props: { lost: (lost[1] ?? "open") as "open" | "locate" | "verdict" | "refused" } });

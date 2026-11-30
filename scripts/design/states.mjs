@@ -541,8 +541,8 @@ export const STATES = {
   },
 
   // Settings' cards as built, each scrolled to the top. CLOUD TAGGING as a new install has it
-  // (off, nothing set); then switched on, a local endpoint typed and Test answered. STORAGE's rows
-  // under the cap. AGENT REQUESTS with one waiting, and RECENT IMPORTS AND EXPORTS under it.
+  // (off, nothing set); then switched on, a local endpoint typed and Test answered. STORAGE as
+  // two cards. AGENT REQUESTS with one waiting, and RECENT IMPORTS AND EXPORTS under it.
   "settings+cloud": { screen: "Cloud tagging", steps: (page) => settingsAt(page, "CLOUD TAGGING") },
   "settings+cloud+tested": {
     screen: "Cloud tagging",
@@ -553,7 +553,8 @@ export const STATES = {
       await clickText(page, "Test");
     },
   },
-  "settings+storage": { screen: "Storage rows", steps: (page) => settingsAt(page, "STORAGE CAPS") },
+  // STORAGE's two cards (UI-SPEC §11.6; designs 4), scrolled to the first one's head.
+  "settings+storage": { screen: "Preview cache", steps: (page) => settingsAt(page, "PREVIEW CACHE") },
   "settings+requests": { screen: "Agent requests", steps: (page) => settingsAt(page, "AGENT REQUESTS") },
   // Pack stats (UI-SPEC §15) from a pack's ◉ Stats in Packages — the modal was in no state — with
   // what the app added: the pack's folders, Add to Library and Keep cached.

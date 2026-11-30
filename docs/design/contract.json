@@ -2,7 +2,7 @@
   "generatedBy": "scripts/design/extract-contract.mjs",
   "prototype": {
     "file": "Lodestash Prototype.dc.html",
-    "sha256": "f1e09b28b5741c24",
+    "sha256": "37d535ebe7002e22",
     "runtime": "5de6a1b840537ef0"
   },
   "viewport": {
@@ -36359,15 +36359,15 @@
       }
     },
     "settings+storage": {
-      "screen": "Storage rows",
+      "screen": "Preview cache",
       "anchors": {
-        "storage.rows": {
+        "storage.cache": {
           "tag": "div",
           "box": {
-            "x": 248,
-            "y": 311.5,
-            "w": 726,
-            "h": 231.5
+            "x": 231,
+            "y": 119.5,
+            "w": 760,
+            "h": 279
           },
           "style": {
             "fontFamily": "Inter",
@@ -36377,6 +36377,38 @@
             "letterSpacing": "normal",
             "textTransform": "none",
             "color": "#e6e9f0",
+            "background": "#161b26",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#2c3547",
+            "radius": 10,
+            "padding": [
+              14,
+              16,
+              14,
+              16
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "storage.cache.heading": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 134.5,
+            "w": 726,
+            "h": 14.5
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 10,
+            "fontWeight": 600,
+            "lineHeight": 14.5,
+            "letterSpacing": 1.2,
+            "textTransform": "none",
+            "color": "#6e7689",
             "background": "transparent",
             "backgroundImage": null,
             "borderWidth": 0,
@@ -36388,10 +36420,39 @@
               0,
               0
             ],
-            "gap": [
-              8,
-              8
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "storage.cache.intro": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 153,
+            "w": 726,
+            "h": 16
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 11,
+            "fontWeight": 400,
+            "lineHeight": 16,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#a7b0c0",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
             ],
+            "gap": null,
             "shadow": null,
             "opacity": 1
           }
@@ -36400,7 +36461,7 @@
           "tag": "div",
           "box": {
             "x": 248,
-            "y": 311.5,
+            "y": 331.5,
             "w": 726,
             "h": 52
           },
@@ -36435,7 +36496,7 @@
           "tag": "div",
           "box": {
             "x": 261,
-            "y": 321.5,
+            "y": 341.5,
             "w": 560.5,
             "h": 17.5
           },
@@ -36467,7 +36528,7 @@
           "tag": "div",
           "box": {
             "x": 261,
-            "y": 339,
+            "y": 359,
             "w": 560.5,
             "h": 14.5
           },
@@ -36499,7 +36560,7 @@
           "tag": "div",
           "box": {
             "x": 832.5,
-            "y": 326.5,
+            "y": 346.5,
             "w": 128.5,
             "h": 22
           },
@@ -36527,11 +36588,177 @@
             "opacity": 1
           }
         },
+        "storage.workspace": {
+          "tag": "div",
+          "box": {
+            "x": 231,
+            "y": 412.5,
+            "w": 760,
+            "h": 247
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 13,
+            "fontWeight": 400,
+            "lineHeight": 18.9,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#e6e9f0",
+            "background": "#161b26",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#2c3547",
+            "radius": 10,
+            "padding": [
+              14,
+              16,
+              14,
+              16
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "storage.workspace.heading": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 427.5,
+            "w": 726,
+            "h": 14.5
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 10,
+            "fontWeight": 600,
+            "lineHeight": 14.5,
+            "letterSpacing": 1.2,
+            "textTransform": "none",
+            "color": "#6e7689",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "storage.workspace.intro": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 446,
+            "w": 726,
+            "h": 16
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 11,
+            "fontWeight": 400,
+            "lineHeight": 16,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#a7b0c0",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": null,
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "storage.rows": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 473,
+            "w": 726,
+            "h": 171.5
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 13,
+            "fontWeight": 400,
+            "lineHeight": 18.9,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#e6e9f0",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 0,
+            "borderColor": null,
+            "radius": 0,
+            "padding": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "gap": [
+              8,
+              8
+            ],
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "storage.keep": {
+          "tag": "div",
+          "box": {
+            "x": 248,
+            "y": 473,
+            "w": 726,
+            "h": 52
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 13,
+            "fontWeight": 400,
+            "lineHeight": 18.9,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#e6e9f0",
+            "background": "#0e1117",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#2c3547",
+            "radius": 7,
+            "padding": [
+              9,
+              12,
+              9,
+              12
+            ],
+            "gap": [
+              11,
+              11
+            ],
+            "shadow": null,
+            "opacity": 1
+          }
+        },
         "storage.reclaim": {
           "tag": "div",
           "box": {
             "x": 888.5,
-            "y": 446.5,
+            "y": 547.5,
             "w": 72.5,
             "h": 22
           },
@@ -36563,7 +36790,7 @@
           "tag": "div",
           "box": {
             "x": 261,
-            "y": 459,
+            "y": 560,
             "w": 616.5,
             "h": 14.5
           },
@@ -36595,7 +36822,7 @@
           "tag": "div",
           "box": {
             "x": 248,
-            "y": 491.5,
+            "y": 592.5,
             "w": 726,
             "h": 52
           },
@@ -36630,7 +36857,7 @@
           "tag": "span",
           "box": {
             "x": 248,
-            "y": 160,
+            "y": 180,
             "w": 112,
             "h": 17.5
           },
@@ -36662,7 +36889,7 @@
           "tag": "span",
           "box": {
             "x": 945,
-            "y": 161,
+            "y": 181,
             "w": 29,
             "h": 17.5
           },
@@ -36694,7 +36921,7 @@
           "tag": "input",
           "box": {
             "x": 250,
-            "y": 194.5,
+            "y": 214.5,
             "w": 726,
             "h": 4
           },
@@ -36726,7 +36953,7 @@
           "tag": "div",
           "box": {
             "x": 248,
-            "y": 213,
+            "y": 233,
             "w": 726,
             "h": 8
           },
@@ -36758,7 +36985,7 @@
           "tag": "span",
           "box": {
             "x": 248,
-            "y": 226,
+            "y": 246,
             "w": 66,
             "h": 14.5
           },
@@ -36790,7 +37017,7 @@
           "tag": "span",
           "box": {
             "x": 908,
-            "y": 226,
+            "y": 246,
             "w": 66,
             "h": 14.5
           },
@@ -36926,7 +37153,7 @@
           "tag": "div",
           "box": {
             "x": 261,
-            "y": 643,
+            "y": 643.5,
             "w": 559.5,
             "h": 14.5
           },
@@ -37022,7 +37249,7 @@
           "tag": "div",
           "box": {
             "x": 231,
-            "y": 696.5,
+            "y": 697,
             "w": 760,
             "h": 187
           },
@@ -37054,7 +37281,7 @@
           "tag": "div",
           "box": {
             "x": 248,
-            "y": 711.5,
+            "y": 712,
             "w": 726,
             "h": 14.5
           },
@@ -37086,7 +37313,7 @@
           "tag": "div",
           "box": {
             "x": 261,
-            "y": 767,
+            "y": 767.5,
             "w": 623.5,
             "h": 17.5
           },
@@ -37118,7 +37345,7 @@
           "tag": "div",
           "box": {
             "x": 261,
-            "y": 827,
+            "y": 827.5,
             "w": 623.5,
             "h": 17.5
           },
@@ -37150,7 +37377,7 @@
           "tag": "div",
           "box": {
             "x": 895.5,
-            "y": 772,
+            "y": 772.5,
             "w": 65.5,
             "h": 22
           },

@@ -1452,6 +1452,17 @@ neither is planned: a size cap needs last-used times the workspace does not reco
 everything" is the wrong verb for a store where one folder may be a pack's only surviving copy.
 Reclaim-what-is-unreferenced is the safe form of the same intent.)*
 
+*As built 2026-11-29 ([designs 4](superpowers/plans/2026-11-29-v2-designs-4.md)):* the prototype and
+the app draw the two cards, each a settings card with its caps head and a line. **PREVIEW CACHE**
+(`data-settings="storage"`, where the palette's *Storage* lands): the cap, *Auto-purge over cap*,
+then the *Preview cache* row (`<size> in N files`) with **Clear preview cache**. **EXTRACTED PACKS —
+WORKSPACE** (`data-settings="workspace"`): *Keep every extracted pack cached*, the *Workspace* row
+(the unreferenced size and folders, or *nothing to reclaim*) with **Reclaim…** behind the confirm,
+then a row per cached pack, largest first, with its mark (*kept* / *evictable*) and, when its
+archive is gone, *archive missing — never reclaimed (Retarget… in Packages)*: **Retarget…** itself
+is Packages' (§15), not a button on this card. Both cards wait on `storage_usage`; neither stores
+anything the one card did not.
+
 ### 11.6b Agent approval prompt (shipped)
 A modal over a dimmed library, warning-bordered: **"An agent is asking to write files"**, the job's
 one-line summary (`Export N asset(s) to <path>`), the reassurance that originals are only copied,
@@ -1489,8 +1500,9 @@ count before `relink_source`; + Add source → the folder dialog → `add_source
 and Remove models…, auto-identify), ON-SCREEN QUALITY, FILE-SIZE LABELS (four MB fields, Reset
 defaults), CLOUD TAGGING (cloud tagging on/off; **Allow image bytes to leave this machine**, off
 by default — ADR-0020; the endpoint, model, write-only key and per-run cap with the presets;
-where the endpoint is, said before **Test**), STORAGE (§11.6: the preview cache and Clear, auto-purge,
-keep every extracted pack, the workspace's reclaimable size and Reclaim…, each cached pack),
+where the endpoint is, said before **Test**), STORAGE as §11.6's two cards (PREVIEW CACHE: the cap,
+auto-purge, the cache's usage and Clear; EXTRACTED PACKS — WORKSPACE: keep every extracted pack, the
+workspace's reclaimable size and Reclaim…, each cached pack),
 ENGINE BRIDGE (`bridge_status`, **Confirm before Remove**, the first-run screen; agents' bytes
 moved to §11.5's FILE BYTES TO AGENTS on 2026-11-23), AGENT REQUESTS (§11.6b's waiting jobs with Approve / Deny), RECENT IMPORTS AND EXPORTS
 with ↩ Undo (asks first). Since 2026-11-22, MODEL CONTEXT PROTOCOL after FILE-SIZE LABELS (§11.5:
@@ -1514,6 +1526,10 @@ bright gold mono, the 1–16 GB slider (`preview_cache_cap_gb`, written when the
 recessed bar of what the cache holds against the cap — green, amber past 80 %, red over — and under
 it `<size> used` and the headroom (`N GB free` / `over by N GB`, in the bar's colour). The size is
 `storage_report`'s, the same figure as the *Preview cache* row; *Auto-purge over cap* follows.
+
+*STORAGE as two cards, drawn and built 2026-11-29 ([designs 4](superpowers/plans/2026-11-29-v2-designs-4.md);
+contract state `settings+storage`):* §11.6's split, nothing else — every control writes what it
+wrote in the one card. See §11.6's *As built*.
 
 ---
 

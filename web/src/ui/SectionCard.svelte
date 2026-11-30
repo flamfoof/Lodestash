@@ -6,7 +6,8 @@
    * as the prototype writes it — not transformed), an optional line of
    * explanation, and its controls. `actions` sits right of the heading ("+ Add source"). A
    * `<section>` named by its heading. `roomy` gives the heading the 10 px under it that a Stats
-   * section has, where a settings group has 4. `data-*` reaches the card, `headingAttrs` the heading.
+   * section has, where a settings group has 4. `data-*` reaches the card, `headingAttrs` the heading,
+   * `descriptionAttrs` its line.
    */
   let {
     heading,
@@ -14,11 +15,13 @@
     actions,
     roomy = false,
     headingAttrs = {},
+    descriptionAttrs = {},
     children,
     ...rest
   }: Record<`data-${string}`, string | undefined> & {
     roomy?: boolean;
     headingAttrs?: Record<`data-${string}`, string | undefined>;
+    descriptionAttrs?: Record<`data-${string}`, string | undefined>;
     heading: string;
     description?: string;
     actions?: Snippet;
@@ -33,7 +36,7 @@
     <h3 id="{uid}-h" class="heading" {...headingAttrs}>{heading}</h3>
     {#if actions}<div class="actions">{@render actions()}</div>{/if}
   </div>
-  {#if description}<p class="desc">{description}</p>{/if}
+  {#if description}<p class="desc" {...descriptionAttrs}>{description}</p>{/if}
   {@render children()}
 </section>
 

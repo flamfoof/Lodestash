@@ -1778,9 +1778,10 @@ input[type=range]{accent-color:#49C9E0}
                 </div>
               </div>
 
-              <!-- Storage caps -->
-              <div style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
-                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:11px">STORAGE CAPS</div>
+              <!-- Preview cache (UI-SPEC §11.6): regenerable from the source asset, so capped and disposable -->
+              <div data-screen-label="Preview cache" style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:4px">PREVIEW CACHE</div>
+                <div style="font-size:11px;color:#A7B0C0;margin-bottom:11px">Thumbnails and viewer scratch, all rebuilt from the source asset — so it is capped, and safe to clear.</div>
                 <!-- The preview cache's cap (UI-SPEC §11.6: 1–16 GB) over what the cache holds now — the same measure as the Preview cache row -->
                 <div data-screen-label="Preview cache cap">
                   <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:6px">
@@ -1805,15 +1806,20 @@ input[type=range]{accent-color:#49C9E0}
                     <div style="width:14px;height:14px;border-radius:99px;background:{{ autoPurge.knobBg }};margin:2px 0 2px {{ autoPurge.knobML }};transition:margin-left .15s ease"></div>
                   </div>
                 </div>
-                <!-- As built (storage_report): the preview cache, the workspace of what was pulled out of packs, and what may be reclaimed -->
-                <div data-screen-label="Storage rows" style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-                  <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
-                    <div style="flex:1;min-width:0">
-                      <div style="font-size:12px;font-weight:600;color:#E6E9F0">Preview cache</div>
-                      <div style="font-size:10px;color:#6E7689">{{ storPreviewLine }}</div>
-                    </div>
-                    <div onClick="{{ storClear }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0;opacity:{{ storClearOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Clear preview cache</div>
+                <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px;margin-top:8px">
+                  <div style="flex:1;min-width:0">
+                    <div style="font-size:12px;font-weight:600;color:#E6E9F0">Preview cache</div>
+                    <div style="font-size:10px;color:#6E7689">{{ storPreviewLine }}</div>
                   </div>
+                  <div onClick="{{ storClear }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0;opacity:{{ storClearOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Clear preview cache</div>
+                </div>
+              </div>
+
+              <!-- Extracted packs — workspace (UI-SPEC §11.6): not a cap but a choice, per pack (as built: storage_report) -->
+              <div data-screen-label="Extracted packs" style="background:#161B26;border:1px solid #2C3547;border-radius:10px;padding:14px 16px">
+                <div style="font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600;margin-bottom:4px">EXTRACTED PACKS — WORKSPACE</div>
+                <div style="font-size:11px;color:#A7B0C0;margin-bottom:11px">What was pulled out of packs. A pack not kept stays searchable, read from its archive; only what nothing uses is reclaimed.</div>
+                <div data-screen-label="Storage rows" style="display:flex;flex-direction:column;gap:8px">
                   <div style="display:flex;align-items:center;gap:11px;background:#0E1117;border:1px solid #2C3547;border-radius:7px;padding:9px 12px">
                     <div style="flex:1;min-width:0">
                       <div style="font-size:12px;font-weight:600;color:#E6E9F0">Keep every extracted pack cached</div>

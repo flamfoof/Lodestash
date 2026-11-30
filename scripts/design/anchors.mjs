@@ -1454,6 +1454,11 @@ const REQUESTS = '[data-screen-label="Agent requests"]';
 const RUNS = '[data-screen-label="Recent runs"]';
 const within = (scope) => (text, up = 0) => ({ text, within: scope, ...(up ? { up } : {}) });
 const inCloud = within(CLOUD), inStorage = within(STORAGE), inRequests = within(REQUESTS), inRuns = within(RUNS);
+// STORAGE is two cards (UI-SPEC §11.6; drawn and built 2026-11-29, designs 4): PREVIEW CACHE, then
+// EXTRACTED PACKS — WORKSPACE, whose rows are the drawn "Storage rows".
+const PREVIEW = '[data-screen-label="Preview cache"]';
+const WORKSPACE = '[data-screen-label="Extracted packs"]';
+const inPreview = within(PREVIEW), inWorkspace = within(WORKSPACE);
 const CAP = '[data-screen-label="Preview cache cap"]';
 const inCap = within(CAP);
 const settingsCloud = {
@@ -1472,12 +1477,21 @@ const settingsCloudTested = {
   "cloud.switch": { proto: { ...inCloud("Cloud tagging", 2), child: 1 }, compare: ["box", "fill"] },
   "cloud.answer": { proto: inCloud("Answered from localhost:11434: ready — on this machine, so no permission is needed", 1), compare: ["type", "color"] },
 };
+// Scrolled to PREVIEW CACHE's heading, so the two heads and where the second card starts are
+// measured with positions; the rest is each card's look.
 const settingsStorage = {
-  "storage.rows": { proto: { css: STORAGE }, compare: ["space"] },
-  "storage.row": { proto: inStorage("Preview cache", 2), compare: ["box", "fill", "edge", "space"] },
-  "storage.row.title": { proto: inStorage("Preview cache"), compare: ["type", "color"] },
-  "storage.row.line": { proto: inStorage("3.0 MB in 19 files — thumbnails and viewer scratch", 1), compare: ["type", "color"] },
-  "storage.clear": { proto: inStorage("Clear preview cache"), compare: control },
+  "storage.cache": { proto: { css: PREVIEW }, compare: ["fill", "edge", "space"] },
+  "storage.cache.heading": { proto: inPreview("PREVIEW CACHE"), compare: ["pos", "type", "color"] },
+  "storage.cache.intro": { proto: inPreview("Thumbnails and viewer scratch, all rebuilt from the source asset — so it is capped, and safe to clear."), compare: ["pos", "type", "color"] },
+  "storage.row": { proto: inPreview("Preview cache", 2), compare: ["box", "pos", "fill", "edge", "space"] },
+  "storage.row.title": { proto: inPreview("Preview cache"), compare: ["type", "color"] },
+  "storage.row.line": { proto: inPreview("3.0 MB in 19 files — thumbnails and viewer scratch", 1), compare: ["type", "color"] },
+  "storage.clear": { proto: inPreview("Clear preview cache"), compare: control },
+  "storage.workspace": { proto: { css: WORKSPACE }, compare: ["pos", "fill", "edge", "space"] },
+  "storage.workspace.heading": { proto: inWorkspace("EXTRACTED PACKS — WORKSPACE"), compare: ["pos", "type", "color"] },
+  "storage.workspace.intro": { proto: inWorkspace("What was pulled out of packs. A pack not kept stays searchable, read from its archive; only what nothing uses is reclaimed."), compare: ["type", "color"] },
+  "storage.rows": { proto: { css: STORAGE }, compare: ["pos", "space"] },
+  "storage.keep": { proto: inStorage("Keep every extracted pack cached", 2), compare: ["box", "fill", "edge", "space"] },
   "storage.reclaim": { proto: inStorage("Reclaim…"), compare: control },
   "storage.workspace.line": { proto: inStorage("212 MB is not referenced by the catalog · 3 folders left behind", 1), compare: ["type", "color"] },
   "storage.pack": { proto: inStorage("POLYGON - City Pack", 3), compare: ["box", "fill", "edge", "space"] },

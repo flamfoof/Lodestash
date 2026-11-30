@@ -44,7 +44,8 @@ view controls** to the asset browser. Concretely:
 4. **Library nav-glyph reset** — clicking the top-level *Library* nav returns to All libraries and
    clears active filters; switching between *source* libraries preserves the current filter.
 5. **Settings screen** with these groups: **Sources** (with per-source blacklist), **Identify
-   profile / on-screen quality**, **File-size labels**, **MCP**, **Storage caps**, **Engine bridge**.
+   profile / on-screen quality**, **File-size labels**, **MCP**, **Storage** (two cards: **Preview
+   cache**, **Extracted packs — workspace**), **Engine bridge**.
 6. **On-screen preview quality** that only affects the grid — the **full-detail preview is reserved
    for full-size Quick Look**.
 
@@ -244,7 +245,11 @@ below and maps onto those.
   the Allowed actions, one switch per real tool. What it does and where it differs from the
   prototype: UI-SPEC §11.5 *Shipped*, DEVIATIONS.md `settings+mcp`.
 
-#### 5.5 Storage caps
+#### 5.5 Storage — Preview cache, Extracted packs — workspace
+
+*Two cards since 2026-11-29, drawn and built together ([designs 4](../superpowers/plans/2026-11-29-v2-designs-4.md));
+what each holds is UI-SPEC §11.6's. The lines below are the original brief for the first card.*
+
 
 - **Preview cache limit** slider + a live usage bar that scales with the current on-screen quality
   (higher quality = larger per-asset cache) and turns `WARNING` near / `DANGER` over the cap.

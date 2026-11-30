@@ -102,6 +102,31 @@ describe("Settings", () => {
     expect(h.onundoimport).not.toHaveBeenCalled();
   });
 
+  it("STORAGE is two cards, each holding only its own controls (UI-SPEC §11.6)", () => {
+    const h = render({ storage: { kept_folders: 1, packs: [{ id: 7, name: "Old Pack", files: 4, keep_cached: true, archive_present: false, package_path: "D:/gone.unitypackage" }], preview_cache_bytes: 1024, preview_cache_files: 2, reclaimable_bytes: 2048, reclaimable_files: 1, reclaimable_folders: 1 } });
+    const cache = screen().querySelector<HTMLElement>('[data-settings="storage"]')!;
+    const workspace = screen().querySelector<HTMLElement>('[data-settings="workspace"]')!;
+    const heading = (card: HTMLElement) => card.querySelector("h3")!.textContent;
+    expect([heading(cache), heading(workspace)]).toEqual(["PREVIEW CACHE", "EXTRACTED PACKS — WORKSPACE"]);
+    // PREVIEW CACHE: the cap slider, Auto-purge over cap, live usage, Clear preview cache.
+    expect(cache.querySelector('[role="slider"], input[type="range"]')).not.toBeNull();
+    expect(cache.querySelector('[aria-labelledby="set-purge"]')).not.toBeNull();
+    expect(cache.textContent).toContain("1 KB used");
+    expect(cache.textContent).toContain("Clear preview cache");
+    expect(cache.querySelector('[aria-labelledby="set-keep"]')).toBeNull();
+    expect(cache.textContent).not.toContain("Reclaim");
+    // EXTRACTED PACKS — WORKSPACE: keep-cached, the unreferenced size with Reclaim…, the packs.
+    expect(workspace.querySelector('[aria-labelledby="set-purge"]')).toBeNull();
+    expect(workspace.textContent).not.toContain("Clear preview cache");
+    expect(workspace.textContent).toContain("2 KB is not referenced by the catalog");
+    expect(workspace.textContent).toContain("Old Pack");
+    expect(workspace.textContent).toContain("archive missing");
+    // The switches write what they wrote as one card: the card count stores nothing.
+    workspace.querySelector<HTMLButtonElement>('[aria-labelledby="set-keep"]')!.click();
+    cache.querySelector<HTMLButtonElement>('[aria-labelledby="set-purge"]')!.click();
+    expect(h.onsettings.mock.calls).toEqual([[{ cache_extracted: true }], [{ auto_purge_preview_cache: true }]]);
+  });
+
   it("a source whose scans skip anything says how many, in amber; one that skips nothing says exclusions", () => {
     expect(excludesChip({ excludes: 2 })).toEqual({ label: "2 excluded", caution: true });
     expect(excludesChip({ excludes: 0 })).toEqual({ label: "exclusions", caution: false });

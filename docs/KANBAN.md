@@ -809,6 +809,13 @@ tracking; these cards track phases).
   `settings+mcp+two`) and the config notices (`library+config` reached by the app gate on a
   `config.json` that does not parse) — each drawn, measured by both gates (or the gallery, with
   the reason), its DEVIATIONS rows retired. Open: the plan's *What remains*
+- [ ] **V2-D4** Designs 4 — STORAGE as UI-SPEC §11.6's two cards, drawn and built together
+  *(2026-11-29, [plan](superpowers/plans/2026-11-29-v2-designs-4.md); awaiting review)*: STORAGE
+  CAPS split into PREVIEW CACHE (the cap, auto-purge, the preview cache and Clear) and EXTRACTED
+  PACKS — WORKSPACE (keep-cached, the workspace and Reclaim…, the cached packs) in the prototype
+  and in `SettingsScreen`; `settings+storage` measures both heads and the second card's start.
+  Layout only: no engine, config or stored value changed. Open: Retarget… stays Packages' (the
+  plan's *Not done*)
 - [ ] **V2-C6** Conform 6 — the last eight deferred states, built to their drawings *(2026-11-25,
   branch `v2/conform-6`, [plan](superpowers/plans/2026-11-25-v2-conform-6.md); awaiting merge)*:
   Pack stats at the drawn 620 px (`Dialog size="stats"`, `DialogHead icon`, `Stat size="sm"`,

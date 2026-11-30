@@ -101,6 +101,11 @@ confirm its claim against the code (CLAUDE.md rule 9).
 
 ## 5. What is pending
 
+- **Drawn and built together, awaiting review: designs 4** — STORAGE as UI-SPEC §11.6's two
+  cards, PREVIEW CACHE and EXTRACTED PACKS — WORKSPACE (owner decision 2026-11-29; layout only),
+  [its plan](superpowers/plans/2026-11-29-v2-designs-4.md) (*Not done* there: Retarget… stays
+  Packages').
+
 - **Drawn and built together, awaiting merge: designs 3** — designs 2's combined slice, item by
   item with both gates at 0 failed: a list row's pick box (`library+list+picks`), Identify's
   backlog by library, STORAGE's preview-cache cap (built), a pack line's size / Retarget… /

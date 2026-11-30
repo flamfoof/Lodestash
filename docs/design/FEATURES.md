@@ -344,7 +344,8 @@ Scrollable, max content width ~760px, section cards on `SURFACE`. Sections:
   **real** MCP tools that exist on both planes (`search_assets`, `find_similar`, `identify_asset`,
   `suggest_tags`, `add_tag`/`retag`, …); keep **MCP↔REST 1:1** (`MCP-AND-ENGINES.md §2`,
   `ENGINE-API.md §2`). (Names must match the canonical inventory — §1.6 already uses `search_assets`.)
-- **6.6 Storage caps** — preview-cache limit slider + live usage bar (scales with on-screen quality;
+- **6.6 Storage** — two cards, PREVIEW CACHE and EXTRACTED PACKS — WORKSPACE (UI-SPEC §11.6, which
+  owns what each holds; drawn and built 2026-11-29). The first: preview-cache limit slider + live usage bar (scales with on-screen quality;
   `WARNING` near / `DANGER` over cap) + **auto-purge over cap** toggle. Also holds the **cache
   directory location** — where surgically-pulled previews and on-demand extractions are written
   (defaults to the OS temp dir; **Change…** picks another, **Reveal** opens it). This cache is
