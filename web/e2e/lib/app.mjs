@@ -4105,15 +4105,17 @@ export async function runApp({ ROOT, WEB }) {
         }
         if ((await source()).missing !== missing) throw new Error(`the rescan left ${(await source()).missing} missing, not ${missing}`);
       };
-      await scan(1);
+      // The scan follows Ember.png to Moved/ by its bytes (the fixture's one missing file), so none is left.
+      await scan(0);
       fs.renameSync(old, away);
-      await scan(4);
+      await scan(3);
       const v2 = path.join(library, "Frames_v2");
       fs.renameSync(away, v2);
       fs.writeFileSync(path.join(v2, "frame_c.png"), Buffer.concat([png, Buffer.from("saved again")]));
       const onDisk = () => names.map((n) => fs.readFileSync(path.join(v2, n)).toString("base64")).join();
       const before = onDisk();
-      const ids = Object.fromEntries((await api("GET", `/v1/sources/${src.id}/missing`)).files.filter((f) => names.includes(f.name)).map((f) => [f.name, f.asset_id]));
+      const base = (f) => f.rel_path.split("/").pop();
+      const ids = Object.fromEntries((await api("GET", `/v1/sources/${src.id}/missing`)).files.filter((f) => names.includes(base(f))).map((f) => [base(f), f.asset_id]));
       if (Object.keys(ids).length !== 3) throw new Error(`missing_files lists ${JSON.stringify(ids)}`);
 
       await goTo("Settings");
@@ -4133,18 +4135,18 @@ export async function runApp({ ROOT, WEB }) {
       await well.locator('[data-verdict="matched"]').waitFor({ timeout: 8000 });
       const verdict = (await well.locator('[data-verdict="matched"]').textContent()).trim();
       if (!verdict.startsWith("◆ 2 of 3 missing files under Frames are in Frames_v2")) throw new Error(`the verdict reads "${verdict}"`);
-      if ((await source()).missing !== 4) throw new Error("a verdict wrote something");
+      if ((await source()).missing !== 3) throw new Error("a verdict wrote something");
       await afterFeed(() => well.getByRole("button", { name: "Relink 2 files" }).click());
       await page.locator("[data-toasts]").getByText("2 files relinked to Frames_v2", { exact: false }).waitFor({ timeout: 4000 });
-      if ((await source()).missing !== 2) throw new Error(`after the relink ${(await source()).missing} are missing, not 2`);
+      if ((await source()).missing !== 1) throw new Error(`after the relink ${(await source()).missing} are missing, not 1`);
       for (const n of ["frame_a.png", "frame_b.png"]) {
         const detail = await api("GET", `/v1/assets/${ids[n]}/detail`);
         if (path.resolve(detail.abs_path) !== path.resolve(v2, n)) throw new Error(`${n} (asset ${ids[n]}) points at ${detail.abs_path}`);
       }
-      const left = (await api("GET", `/v1/sources/${src.id}/missing`)).files.map((f) => f.name).sort();
-      if (left.join() !== "Ember.png,frame_c.png") throw new Error(`still missing: ${left}`);
+      const left = (await api("GET", `/v1/sources/${src.id}/missing`)).files.map(base).sort();
+      if (left.join() !== "frame_c.png") throw new Error(`still missing: ${left}`);
       if (onDisk() !== before || fs.existsSync(old)) throw new Error("a file was written, moved or restored");
-      return `"${verdict.slice(0, 60)}…"; frame_a, frame_b relinked (assets ${ids["frame_a.png"]}, ${ids["frame_b.png"]} kept); frame_c and Ember left missing`;
+      return `"${verdict.slice(0, 60)}…"; frame_a, frame_b relinked (assets ${ids["frame_a.png"]}, ${ids["frame_b.png"]} kept); frame_c left missing`;
     }, ["--missing-file"], "-folder"),
   );
 
