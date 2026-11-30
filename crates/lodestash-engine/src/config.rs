@@ -413,8 +413,10 @@ fn default_true() -> bool {
     true
 }
 
+/// 2 GB: the owner's choice (2026-11-29) for a small footprint — the preview cache is all
+/// regenerable. Only a config that never stored a cap gets this; a saved one keeps its own.
 fn default_preview_cache_cap_gb() -> u32 {
-    8
+    2
 }
 
 fn default_workspace_cache_cap_gb() -> u32 {
@@ -897,6 +899,18 @@ mod tests {
 
     fn p(s: &str) -> PathBuf {
         PathBuf::from(s)
+    }
+
+    #[test]
+    fn a_new_config_caps_previews_at_2_gb_and_a_saved_cap_is_kept() {
+        assert_eq!(AppConfig::default().preview_cache_cap_gb, 2);
+        let mut json = serde_json::to_value(AppConfig::default()).unwrap();
+        json.as_object_mut().unwrap().remove("preview_cache_cap_gb");
+        let missing: AppConfig = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(missing.preview_cache_cap_gb, 2, "a config without a cap gets the default");
+        json["preview_cache_cap_gb"] = serde_json::json!(8);
+        let saved: AppConfig = serde_json::from_value(json).unwrap();
+        assert_eq!(saved.preview_cache_cap_gb, 8, "a stored cap is never replaced by the default");
     }
 
     #[test]

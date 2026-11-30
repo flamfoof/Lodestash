@@ -1420,7 +1420,7 @@ anyone noticing: `cache_extracted`, `preview_cache_cap_gb` and `auto_purge_previ
 loaded from config, written back to config, and read by nothing.
 
 **PREVIEW CACHE** — thumbnails, decimated meshes, in-pack scratch. All regenerable from the source
-asset, so it is capped and disposable: a cap slider (1–16 GB), **Auto-purge over cap**, live usage,
+asset, so it is capped and disposable: a cap slider (1–16 GB; **2 GB on a new install**, the owner's choice of 2026-11-29 for a small footprint — a saved cap is kept), **Auto-purge over cap**, live usage,
 and **Clear preview cache**. Purge is oldest-by-mtime rather than truly
 least-recently-*viewed* — reads do not touch mtime, and recording access times would mean a write
 on every preview read for files that are cheap to rebuild. Applied at startup: the cache grows one
