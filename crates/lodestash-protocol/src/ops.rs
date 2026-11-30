@@ -571,7 +571,8 @@ operations! {
         "A sound entry's waveform peaks, read before it is extracted. The archive is only read, \
          and only within fixed bounds.";
     package_entry_audio: GET "/v1/packages/{package_id}/entries/{guid}/audio" (PackEntryArgs) -> FileAnswer, Ui, Read,
-        "A sound entry's own bytes, read out of a pack's archive before it is extracted, to be          played. The archive is only read, and only within fixed bounds.";
+        "A sound entry's own bytes, read out of a pack's archive before it is extracted, to be \
+         played. The archive is only read, and only within fixed bounds.";
     package_entry_hierarchy: GET "/v1/packages/{package_id}/entries/{guid}/hierarchy" (PackEntryArgs) -> PackEntryHierarchy, Ui, Read,
         "A prefab entry's GameObject hierarchy — names, nesting, component types — read from its \
          Unity YAML before it is extracted. The archive is only read, and only within fixed \
@@ -666,9 +667,11 @@ operations! {
         "Replace the MCP server's access token; a running server restarts on the new one, and \
          every host configured with the old one is refused from then on.";
     list_agent_tools: GET "/v1/settings/mcp/tools" (NoInput) -> AgentTools, Ui, Read,
-        "Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over          MCP (stdio or HTTP) or REST alike.";
+        "Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over \
+         MCP (stdio or HTTP) or REST alike.";
     set_agent_tool: PUT "/v1/settings/mcp/tools/{name}" (SetAgentToolArgs) -> AgentTools, Ui, Write,
-        "Switch one agent tool on or off. The person's own session only; an agent is refused. A          tool switched off answers `tool_disabled` to every agent caller from the next request.";
+        "Switch one agent tool on or off. The person's own session only; an agent is refused. A \
+         tool switched off answers `tool_disabled` to every agent caller from the next request.";
     relink_preview: GET "/v1/sources/{source_id}/relink-preview" (RelinkArgs) -> MatchCount, Ui, Read,
         "How many of a library's files a folder has, before relinking to it.";
     relink_source: POST "/v1/sources/{source_id}/relink" (RelinkArgs) -> WriteAnswer, Ui, Write,

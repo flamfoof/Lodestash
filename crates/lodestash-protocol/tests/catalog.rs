@@ -36,6 +36,22 @@ fn names_are_unique_and_every_address_is_distinct() {
     }
 }
 
+/// A summary is one line of prose: it is an MCP tool's description and the schema's. A string
+/// continued without its `\` keeps the next line's newline and indentation, and that run of
+/// spaces reaches every surface (`package_entry_audio`'s did, until 2026-11-30).
+#[test]
+fn no_summary_carries_a_newline_or_a_run_of_spaces() {
+    for op in OPERATIONS {
+        assert!(
+            !op.summary.contains('\n') && !op.summary.contains("  "),
+            "{}'s summary has a newline or a run of spaces — a line continued without its `\\`: \
+             {:?}",
+            op.name,
+            op.summary
+        );
+    }
+}
+
 #[test]
 fn find_op_finds_exactly_the_declared_operations() {
     for op in OPERATIONS {
