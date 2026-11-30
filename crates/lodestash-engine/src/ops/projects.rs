@@ -508,8 +508,14 @@ impl Engine {
             Ok(s) => s,
             Err(e) => return job.fail(e.message),
         };
+        // Only what this request sends: a staged pick left out of it (skipped) is looked at to
+        // clear the tray, never offered for writing over.
         let replace: Vec<(i64, String)> = if req.existing == ExistingChoice::Overwrite {
-            standing.replaceable
+            standing
+                .replaceable
+                .into_iter()
+                .filter(|(id, _)| ids.contains(id))
+                .collect()
         } else {
             Vec::new()
         };
