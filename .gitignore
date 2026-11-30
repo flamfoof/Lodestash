@@ -50,9 +50,8 @@ node_modules/
 # thousands of dependency files onto main.
 node_modules/
 
-# Root lockfile: the root package.json is a task runner with no dependencies, so a stray
-# `bun install` here would write a second lockfile next to the real one in web/bun.lock.
-/bun.lock
+# The root lockfile (bun.lock) is committed: the root package.json pins one dev tool, the Tauri
+# CLI that `bun run release` bundles with (TECH-STACK §5).
 
 # Per-run e2e reports (TECH-STACK §5.2) — local evidence, not source.
 /test-reports/

@@ -87,8 +87,8 @@ flagged.
 | **Tests** | `cargo test` + `insta` (snapshots) + `proptest` (properties) + `criterion` (benches); a **regression corpus** of small real asset samples — full layer matrix in **§5.1** |
 | **Frontend build** | `bun` + Vite, in `web/` (the old `crates/lodestash-desktop/ui/` was deleted in v2 plan P5). `bun run build` gates on `svelte-check`, so a type error fails the build; a release build of the app embeds `web/dist` (`crates/lodestash-api/build.rs`). **The UI ships no runtime dependency beyond Svelte** — a web app is where a dependency tree metastasises, and every added package is another thing to audit for a runtime network fetch against the offline invariant. `web/bun.lock` is committed and installs are offline-reproducible; there is no npm lockfile. The root `package.json` is a task runner only (`setup`, `dev`, `build`, `check`, `e2e` all point at `web/`). |
 | **CI** | GitHub Actions: `fmt` + `clippy` (`-D warnings`) + build + test on Windows/macOS/Linux; sccache; artifact upload |
-| **Packaging** | `cargo-dist` (installers) / `cargo-bundle` / WiX (Windows); single binary + bundled sidecar; first-run **model download** step |
-| **Versioning** | semver for the app; the engine **REST/MCP surface is `/v1/`** and independently versioned |
+| **Packaging** | **Tauri 2's bundler**, through `@tauri-apps/cli` 2.12.5 (Apache-2.0 OR MIT; a dev tool, pinned exactly in the root `package.json` — the one root dev dependency — and never shipped). `bun run release` (`scripts/release.mjs`) builds, for Windows x64 only (ADR-0039), a **per-user NSIS installer** (`bundle.targets: ["nsis"]`, `installMode: currentUser`: no admin rights; Tauri's WebView2 download bootstrapper when the machine has none) and a **portable zip** of the same files. Both hold `lodestash-desktop.exe` (`mainBinaryName` keeps the name `lodestash-mcp` launches), `lodestash-mcp.exe` beside it (`bundle.externalBin`, staged by the script under its target-triple name), `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` (§6). The staged files are a release-time overlay of `tauri.conf.json`, not the committed config, because `tauri-build` checks them on every compile. Uninstall hooks: `crates/lodestash-desktop/nsis/hooks.nsh`. **Signing:** none until a certificate exists (ADR-0039); `LODESTASH_SIGN_COMMAND`, when set, becomes Tauri's `signCommand` for both exes, the installer's plugin DLLs, the uninstaller and the installer. cargo-dist, cargo-bundle and WiX were the v1 plan and are not used. The models and the ONNX Runtime stay first-run downloads (AI-MODELS-BY-GPU). How to run it: the desktop README, "Running it" |
+| **Versioning** | semver for the app; the engine **REST/MCP surface is `/v1/`** and independently versioned. **One app version**, `[workspace.package] version` in `Cargo.toml` (1.0.0): every crate inherits it, `tauri.conf.json` names none so Tauri reads Cargo's, and `web/package.json` repeats it — `bun run release` refuses to build when they disagree |
 | **Errors/logging** | `thiserror` (libs) + `anyhow` (boundaries) + `tracing` (structured logs) |
 
 **Test dev-dependencies** (workspace `[dev-dependencies]`, not shipped): `insta` (snapshot
@@ -203,6 +203,19 @@ git-ignored): one row per check with its result, seconds and origin.
   the proprietary Autodesk FBX SDK — prefer Assimp, or treat FBX2glTF as an optional external tool.
 - **AssetRipper is GPL-3.0** — only ever invoke as a *separate CLI subprocess*, never link.
 - `UnityPy` MIT ✅; `CUE4Parse` Apache-2.0 ✅ (Unreal, later).
+- **Lodestash itself is MIT** (`LICENSE`, ADR-0039).
+- **Notices travel with the binaries.** `bun run release` writes `THIRD-PARTY-NOTICES.txt` and the
+  installer puts it beside `lodestash-desktop.exe` (`scripts/notices.mjs`): every Rust crate
+  compiled in for x86_64-pc-windows-msvc (normal dependencies; build and dev ones are not shipped),
+  the web runtime Vite bundles (Svelte, Vite's preload helper), the fonts' OFL texts, and the
+  ONNX Runtime and models the app downloads on request (`scripts/notices/downloads.txt`, its
+  revisions held to `models.rs` by a test).
+- **The crate allow-list is enforced**, by `cargo-about` 0.9.3 (MIT OR Apache-2.0; a dev tool, never
+  shipped; `cargo install cargo-about --locked --version 0.9.3 --features cli`) with
+  `scripts/notices/about.toml`: MIT, Apache-2.0 (also WITH LLVM-exception), BSD-2/3-Clause, ISC,
+  Zlib, Unicode-3.0, MPL-2.0 (file-level copyleft; shipped unmodified: symphonia, cssparser,
+  selectors, option-ext), CC0-1.0, CDLA-Permissive-2.0 (webpki-roots' data), BSL-1.0. A crate under
+  anything else fails the release; widening the list is a licensing decision recorded here.
 
 ---
 

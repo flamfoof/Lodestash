@@ -2899,7 +2899,7 @@ dependencies = [
 
 [[package]]
 name = "lodestash-ai"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "image",
  "lodestash-core",
@@ -2915,7 +2915,7 @@ dependencies = [
 
 [[package]]
 name = "lodestash-api"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "blake3",
@@ -2939,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "lodestash-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "proptest",
@@ -2954,7 +2954,7 @@ dependencies = [
 
 [[package]]
 name = "lodestash-desktop"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lodestash-api",
  "lodestash-engine",
@@ -2973,7 +2973,7 @@ dependencies = [
 
 [[package]]
 name = "lodestash-engine"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "dirs 5.0.1",
@@ -3001,7 +3001,7 @@ dependencies = [
 
 [[package]]
 name = "lodestash-ingest"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "flate2",
@@ -3024,7 +3024,7 @@ dependencies = [
 
 [[package]]
 name = "lodestash-mcp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3049,7 +3049,7 @@ dependencies = [
 
 [[package]]
 name = "lodestash-protocol"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "schemars 1.2.1",
  "serde",

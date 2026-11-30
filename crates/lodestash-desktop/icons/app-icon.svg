@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!--
+    Lodestash's app icon master: the lodestone, the brand mark the app draws beside its name
+    (web/src/ui/Wordmark.svelte) - a square turned 45 degrees, gold-edged (ls-gold #e7b765) over
+    the gold-tinted app ground (ls-gold-a15 over #0e1117 = #2f2a23), with a bright core
+    (ls-gold-bright #ffd98a) and a soft gold glow. The Wordmark's proportions, scaled from its
+    22-unit stone to 600: a 2-unit edge (54), a 4-unit corner radius (109), a 5-unit core (136).
+    The PNG/ICO/ICNS files beside it are generated from this file (desktop README, "Icons").
+  -->
+  <defs>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+  </defs>
+  <g transform="rotate(45 512 512)">
+    <!-- the glow: the stone's edge, blurred, at half strength -->
+    <rect x="239" y="239" width="546" height="546" rx="82" fill="none" stroke="#e7b765"
+          stroke-width="54" opacity="0.5" filter="url(#glow)"/>
+    <!-- the stone: the ground, then the edge (a 54 stroke centred on a 546 box: 600 outside) -->
+    <rect x="239" y="239" width="546" height="546" rx="82" fill="#2f2a23" stroke="#e7b765"
+          stroke-width="54"/>
+  </g>
+  <!-- the core -->
+  <circle cx="512" cy="512" r="68" fill="#ffd98a"/>
+</svg>

@@ -79,7 +79,7 @@ the small audio stack (CLAP + YAMNet/PANNs) which fits in well under 1 GB.
 | WD **ViT-Large** v3 | ~1.5 GB | ONNX |
 | WD **EVA02-Large** v3 | ~2.5 GB | ONNX |
 
-**Audio (all light — fit together in <1 GB):** LAION-**CLAP** (embeddings + zero-shot description,
+**Audio (all light — fit together in <1 GB):** LAION-**CLAP** (Apache-2.0; embeddings + zero-shot description,
 joint text↔audio), **YAMNet**/**PANNs** (event tags: explosion/footstep/wind…), **Whisper** for speech.
 
 **Optional vision-LLM captions (via Ollama, quantized):**

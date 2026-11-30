@@ -749,10 +749,15 @@ Scope decided 2026-11-30 (ADR-0039): Windows x64, MIT, 1.0.0, GitHub Releases, u
 certificate exists, Level 1 ships and the plugin is 1.1. Batches are the review's §8; each batch's
 agent ticks its own card, and no two batches in a wave share a file.
 
-- [ ] **R1** Batch 1 — installer and identity: a per-user NSIS installer from `bun run release`
+- [x] **R1** Batch 1 — installer and identity: a per-user NSIS installer from `bun run release`
   (M2), one version 1.0.0 and the bundle's metadata (M3), `LICENSE` and third-party notices (M4),
   uninstall and what it leaves (M5), the icon set (S3), an optional sign command from the
-  environment (S1's wiring)
+  environment (S1's wiring) *(built 2026-11-30, [plan](superpowers/plans/2026-11-30-r1-installer.md):
+  `scripts/release.mjs` runs `tauri build` (CLI 2.12.5) to `Lodestash_1.0.0_x64-setup.exe` plus a
+  portable zip, `lodestash-mcp` as `externalBin` in a release overlay; `THIRD-PARTY-NOTICES.txt`
+  from `scripts/notices.mjs` (cargo-about allow-list); `nsis/hooks.nsh` removes the `Lodestash`
+  folders and credentials only when the box is ticked (`scripts/nsis-hooks.test.mjs`);
+  `icons/app-icon.svg`; `LODESTASH_SIGN_COMMAND`. Not run here: install and uninstall, R7's)*
 - [ ] **R2** Batch 2 — Unity import correctness: a Level 1 import keeps the references inside what
   it copies (M6), the tray's result names what it could not carry (S5), ROADMAP and MILESTONES say
   1.0 ships Level 1 (M7)

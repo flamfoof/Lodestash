@@ -1,0 +1,28 @@
+Lodestash does not include the files below. Settings downloads them when you ask it to, from
+their publishers, into your own profile, and checks each against a pinned digest
+(crates/lodestash-engine/src/models.rs; docs/AI-MODELS-BY-GPU.md). They are listed here so their
+licences travel with the app that fetches them.
+
+ONNX Runtime 1.22.1
+  Package:  Microsoft.ML.OnnxRuntime 1.22.1, from nuget.org
+            (https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.22.1)
+  Files:    onnxruntime.dll, onnxruntime_providers_shared.dll (win-x64)
+  Licence:  MIT. Copyright (c) Microsoft Corporation.
+            The full licence and Microsoft's own third-party notices are in the package
+            (LICENSE.txt, ThirdPartyNotices.txt) and at
+            https://github.com/microsoft/onnxruntime/blob/v1.22.1/LICENSE and
+            https://github.com/microsoft/onnxruntime/blob/v1.22.1/ThirdPartyNotices.txt
+
+SigLIP 2 base (image and 3D search)
+  Model:    google/siglip2-base-patch16-256, Apache-2.0
+            (https://huggingface.co/google/siglip2-base-patch16-256)
+  Files:    the ONNX conversion onnx-community/siglip2-base-patch16-256-ONNX at revision
+            d1114256522a37ffa257a0a58017348ab0058db2 (vision and text towers, uint8; tokenizer)
+  Licence:  Apache License 2.0 (its text is in section 1 of this file, under Apache-2.0).
+
+CLAP, HTSAT unfused (sound search)
+  Model:    laion/clap-htsat-unfused, Apache-2.0
+            (https://huggingface.co/laion/clap-htsat-unfused)
+  Files:    the ONNX conversion Xenova/clap-htsat-unfused at revision
+            c28f2883575e590e04d3146ff0713c2448d691ba (audio and text towers, quantized; tokenizer)
+  Licence:  Apache License 2.0 (its text is in section 1 of this file, under Apache-2.0).

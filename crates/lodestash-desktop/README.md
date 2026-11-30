@@ -23,8 +23,9 @@ crates/lodestash-desktop/
   src/devserver.rs  debug builds: the Vite dev server of web/
   src/system.rs     the engine's desktop seam: reveal, open, the folder dialog
   shell/            the shell's own page — what the window says while there is no UI
-  tauri.conf.json   identifier, the shell page's CSP, bundle (no window is declared: it is built in code)
-  icons/            app icon — placeholder, regenerate from docs/design/icons/logo.svg
+  tauri.conf.json   identifier, the shell page's CSP, the installer (no window is declared: it is built in code)
+  nsis/hooks.nsh    the installer's hooks: the MCP server's running check, uninstall's data removal
+  icons/            app-icon.svg, the master; the PNG/ICO/ICNS set generated from it ("Icons")
 ```
 
 ## How it runs
@@ -58,16 +59,16 @@ from the desktop is an engine operation backed by `system.rs`, not an exception 
 
 ## Running it
 
-Everything runs **from the repo root**; the root `package.json` is a task runner with no
-dependencies of its own. **Bun** is the package manager and script runner (`web/bun.lock`). No
-Tauri CLI is installed, deliberately.
+Everything runs **from the repo root**; the root `package.json` is a task runner whose one
+dependency is the Tauri CLI the release bundles with (pinned, `bun.lock`). **Bun** is the package
+manager and script runner (`web/bun.lock` for the UI).
 
 ```sh
-bun run setup         # once: bun install into web/
+bun run setup         # once: bun install at the root (the Tauri CLI) and into web/
 
 bun run dev           # cargo run -p lodestash-desktop — the debug window
-bun run release       # THE release build: web/, then lodestash-desktop + lodestash-mcp (--release)
-bun run dev:release   # bun run release, then run the release app
+bun run release       # THE release build: the installer and the portable zip (below)
+bun run dev:release   # bun run release, then run the release app it built
 bun run build         # build web/ (svelte-check first) into web/dist
 bun run check         # the web gates (types, styles, imports, icons, generated API types)
 bun run e2e           # the browser gate (web/e2e/gate.mjs)
@@ -84,11 +85,34 @@ window says the build has no interface).
 **Release builds** embed `web/dist` at compile time, and a release compiled without it embeds
 nothing and opens on "This build has no interface". So a release is built with one command,
 `bun run release` ([`scripts/release.mjs`](../../scripts/release.mjs)), never with a bare
-`cargo build --release`: it builds `web/` (svelte-check first), refuses to go on if
-`web/dist/index.html` is missing, then runs
-`cargo build --release -p lodestash-desktop -p lodestash-mcp` and prints the two binaries'
-paths. They land side by side in `<target>/release`, which is where `lodestash-mcp` looks for the
-app it launches. No Tauri CLI and no installer: the deliverables are those two files.
+`cargo build --release`. On Windows (the 1.0 platform, ADR-0039) it:
+
+1. refuses to start if the version disagrees (Cargo's `[workspace.package]` is the one source,
+   `web/package.json` repeats it, `tauri.conf.json` names none), or the Tauri CLI or `cargo-about`
+   is missing — it prints the install command;
+2. builds `web/` (svelte-check first) and refuses to go on if `web/dist/index.html` is missing;
+3. writes the third-party notices (`cargo about`, failing on a licence outside the allow-list —
+   TECH-STACK §6);
+4. builds `lodestash-mcp` and stages it for the bundler;
+5. runs `tauri build`, which compiles `lodestash-desktop` and makes the installer;
+6. zips the portable copy.
+
+It needs, once: `bun run setup`, and
+`cargo install cargo-about --locked --version 0.9.3 --features cli`. Tauri's CLI downloads NSIS
+into its own tool cache the first time. What it produces, under `<target>/release/bundle/`:
+
+| File | What |
+|---|---|
+| `nsis/Lodestash_<version>_x64-setup.exe` | the per-user installer (below) |
+| `portable/Lodestash_<version>_x64_portable.zip` | a `Lodestash` folder with the same four files; no Start-menu entry, no uninstaller, and WebView2 must already be on the machine |
+
+The two exes are also in `<target>/release`, side by side, which is where `lodestash-mcp` looks
+for the app it launches. **Signing:** set `LODESTASH_SIGN_COMMAND` to a command line in which `%1`
+is the file to sign (e.g. a `signtool sign … %1`), and Tauri runs it on both exes, the
+installer's NSIS plugin DLLs, the uninstaller and the installer; the portable zip takes the same
+signed copies. Unset — the default until a certificate exists (ADR-0039) —
+nothing is signed, the build prints `UNSIGNED`, and Windows SmartScreen warns on the downloaded
+installer. On macOS and Linux `bun run release` builds the UI and the two binaries only.
 
 **A browser instead of the window** (the web gate does this):
 
@@ -96,6 +120,65 @@ app it launches. No Tauri CLI and no installer: the deliverables are those two f
 cargo run -p lodestash-desktop -- --serve      # prints the sign-in URL
 LODESTASH_ENGINE=http://127.0.0.1:<port> bun run web:dev   # optional: hot reload on :5180
 ```
+
+## Install and uninstall
+
+The installer is **per user**: no administrator prompt, installed by default to
+`%LOCALAPPDATA%\Lodestash`, with a Start-menu entry and an Apps & features entry (publisher
+`flamfoof`). That default is Tauri's (`$LOCALAPPDATA\<productName>`; the bundler has no setting
+for it) and is also the folder the engine keeps its cache in (below); the uninstaller removes its
+own files from it by name and never empties the folder unless asked to. It shows the MIT licence first. If WebView2 is missing (rare on Windows 11), it
+downloads Microsoft's bootstrapper. Before replacing files it checks that neither the app nor
+`lodestash-mcp.exe` is running, and offers to close either; an MCP host (Claude Code, Codex)
+that had spawned `lodestash-mcp` starts it again on its next call.
+
+What is installed, side by side in the install folder:
+
+| File | |
+|---|---|
+| `lodestash-desktop.exe` | the app |
+| `lodestash-mcp.exe` | the MCP server, for hosts to register ([its README](../lodestash-mcp/README.md)) |
+| `LICENSE.txt` | Lodestash's MIT licence |
+| `THIRD-PARTY-NOTICES.txt` | every third-party licence the app ships or fetches (TECH-STACK §6) |
+| `uninstall.exe` | Tauri's uninstaller |
+
+**The notices' path, for the app** (the About card, KANBAN R3): `THIRD-PARTY-NOTICES.txt` beside
+the running exe — `std::env::current_exe()?.with_file_name("THIRD-PARTY-NOTICES.txt")`. Tauri's
+`resource_dir()` is the same folder on Windows. The portable zip keeps the same layout; a
+`cargo build` has no such file, so the card must say so rather than link a missing file.
+
+**Uninstall** removes the program files, the shortcuts and the Apps & features entry. Its
+confirm page has a box, **unticked by default**, "Delete the application data". Unticked, the
+person's data stays, and a reinstall picks it up:
+
+| Where | What |
+|---|---|
+| `%APPDATA%\Lodestash` | `catalog.db` and its backups (the person's tags, confirmations, collections), `config.json`, `models\` (~560 MB), `runtime\` (the ONNX Runtime) |
+| `%LOCALAPPDATA%\Lodestash` | `thumbs\`, `workspace\` (files extracted from packs), `engine.json` |
+| Credential Manager | `api_key.Lodestash` (the cloud API key), `mcp_http_token.Lodestash` (the MCP HTTP token) |
+| `%APPDATA%\dev.flamfoof.lodestash`, `%LOCALAPPDATA%\dev.flamfoof.lodestash` | the window's remembered size and its WebView2 profile |
+
+Ticked, all of it goes: Tauri's own step removes the two `dev.flamfoof.lodestash` folders, and
+Lodestash's hook ([`nsis/hooks.nsh`](nsis/hooks.nsh)) removes the two `Lodestash` folders and
+deletes the two credentials. An update's uninstall and a silent uninstall (`/S`) never remove
+data. Files Lodestash copied into Unity projects belong to those projects and are never touched.
+The hook's rules are checked against the engine's paths and credential names, and against the
+pinned CLI's installer template, by `scripts/nsis-hooks.test.mjs`; the real install and uninstall
+run on a clean VM is the owner's (KANBAN R7).
+
+## Icons
+
+`icons/app-icon.svg` is the master: the lodestone from the app's own wordmark
+(`web/src/ui/Wordmark.svelte`) in the prototype's gold. The rest of `icons/` is generated from it
+— never edit those files:
+
+```sh
+node node_modules/@tauri-apps/cli/tauri.js icon crates/lodestash-desktop/icons/app-icon.svg -o <scratch dir>
+```
+
+then copy `32x32.png`, `64x64.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, `icon.ico`
+(16–256 px) and `icon.icns` into `icons/`. The Store logos and the `android/` and `ios/` folders
+it also writes are not used.
 
 ## Not your real library
 

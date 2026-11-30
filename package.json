@@ -1,12 +1,12 @@
 {
   "name": "lodestash",
   "private": true,
-  "description": "Root task runner — the app and its gates, runnable from the repo root. Frontend deps live in web/.",
+  "description": "Root task runner — the app and its gates, runnable from the repo root. Frontend deps live in web/; the one root dev dependency is the Tauri CLI the release bundles with.",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:release": "node scripts/dev.mjs --release",
     "release": "node scripts/release.mjs",
-    "setup": "bun install --cwd web",
+    "setup": "bun install && bun install --cwd web",
     "web:dev": "bun run --cwd web dev",
     "web:build": "bun run --cwd web build",
     "web:check": "bun run --cwd web check && node scripts/design/check-styles.mjs && node scripts/design/check-imports.mjs && node scripts/design/gen-icons.mjs --check && node scripts/gen-api-types.mjs --check",
@@ -23,5 +23,8 @@
     "api:types": "node scripts/gen-api-types.mjs",
     "scripts:test": "node --test \"scripts/**/*.test.mjs\"",
     "check-board": "node scripts/check-board.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.5"
   }
 }

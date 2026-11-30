@@ -49,9 +49,16 @@ branches off `main` and merges back locally.
   `--mcp` — and the `bun run` scripts:
   [`crates/lodestash-desktop/README.md`](../crates/lodestash-desktop/README.md). The wire side of
   the same (handshake, session, who acts on the desktop): [`ENGINE-API.md`](ENGINE-API.md) §1.
-- **A release is one command: `bun run release`** — `web/`, then `lodestash-desktop` and
-  `lodestash-mcp` side by side in `<target>/release`. A bare `cargo build --release` skips the UI
-  and the window says "This build has no interface". The desktop README's "Running it".
+- **A release is one command: `bun run release`** — on Windows, the per-user NSIS installer
+  `Lodestash_<version>_x64-setup.exe` and a portable zip under `<target>/release/bundle/`, both
+  holding `lodestash-desktop.exe`, `lodestash-mcp.exe` beside it, `LICENSE.txt` and
+  `THIRD-PARTY-NOTICES.txt`. Once per machine: `bun run setup` (the pinned Tauri CLI) and
+  `cargo install cargo-about --locked --version 0.9.3 --features cli`. The version is Cargo's
+  `[workspace.package]` (1.0.0; `web/package.json` must agree). Unsigned unless
+  `LODESTASH_SIGN_COMMAND` is set (ADR-0039). A bare `cargo build --release` skips the UI and
+  the window says "This build has no interface". What it does, what install and uninstall leave
+  behind, and where the notices are: the desktop README's "Running it" and "Install and
+  uninstall"; why: TECH-STACK §5 "Packaging" and §6.
 - **Never on your real library.** The `LODESTASH_CATALOG`, `LODESTASH_CONFIG_DIR`,
   `LODESTASH_CACHE_DIR`, `LODESTASH_ENGINE_JSON`, `LODESTASH_WEB_DIST` and `LODESTASH_MODELS_DIR`
   overrides and what each changes: the desktop README's "Not your real library". Two more that

@@ -7,9 +7,11 @@
  * to (`crates/lodestash-desktop/src/devserver.rs`). So this starts no Vite — a server already on
  * :5180 would not be used by the app, which then falls back to the built `web/dist` and says so.
  *
- * `bun run dev:release` — `bun run release` first (`scripts/release.mjs`: `web/`, then the release
- * app and `lodestash-mcp`; the app embeds `web/dist` at compile time,
- * `crates/lodestash-api/build.rs`), then runs the release app. Nothing listens on :5180.
+ * `bun run dev:release` — `bun run release` first (`scripts/release.mjs`: `web/`, the release app
+ * and `lodestash-mcp` and, on Windows, the installer; the app embeds `web/dist` at compile time,
+ * `crates/lodestash-api/build.rs`), then runs the release app it built — the binary itself, not
+ * `cargo run --release`, which would compile it again without the bundler's configuration. Nothing
+ * listens on :5180.
  *
  * Spawn shapes: `shell: true` resolves to whatever shell *this* process was started from, which
  * hangs under Git Bash without ever launching anything — so Bun goes through `cmd.exe` on
@@ -35,15 +37,12 @@ function killTree(child) {
   }
 }
 
-if (release) {
-  // The web build gates on svelte-check, so a type error fails here rather than shipping.
-  await buildRelease();
-}
+// The web build gates on svelte-check, so a type error fails here rather than shipping.
+const built = release ? await buildRelease() : null;
 
-const app = spawn("cargo", ["run", ...(release ? ["--release"] : []), "-p", "lodestash-desktop"], {
-  cwd: REPO,
-  stdio: "inherit",
-});
+const app = built
+  ? spawn(built.binaries[0], [], { cwd: REPO, stdio: "inherit" })
+  : spawn("cargo", ["run", "-p", "lodestash-desktop"], { cwd: REPO, stdio: "inherit" });
 
 process.once("SIGINT", () => {
   killTree(app);
