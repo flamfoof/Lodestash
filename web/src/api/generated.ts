@@ -3289,7 +3289,7 @@ export interface Operations {
   get_server_info: { input: NoInput; output: unknown };
   /** Search the asset catalog by text; returns asset summaries. */
   search_assets: { input: SearchArgs; output: unknown };
-  /** Find assets by description ("mossy stone wall", "metallic clang"). Ranks by meaning, not filename. Each result's `match` is its share of the first result's score (1 for the first): relative to this answer, not a probability. Errors if no embedding model is loaded. */
+  /** Find assets by description ("mossy stone wall", "metallic clang"). Ranks by meaning, not filename. Each result's `match` is its share of the first result's score (1 for the first): relative to this answer, not a probability. A picture or model too far from the words is not returned, so an empty answer means nothing close. Errors if no embedding model is loaded. */
   semantic_search: { input: SearchArgs; output: unknown };
   /** The libraries in this catalog (id, name, kind, asset_count), paged by cursor. Use an id as source_id for list_assets and the search tools. */
   list_libraries: { input: ListLibrariesArgs; output: unknown };
@@ -3503,6 +3503,8 @@ export interface Operations {
   package_entries: { input: PackEntriesArgs; output: PackEntries };
   /** A PNG thumbnail of one picture or model (FBX, OBJ, GLB) entry of a pack's archive, read before it is extracted. The archive is only read, and only within fixed bounds. */
   package_entry_preview: { input: PackEntryArgs; output: Blob };
+  /** A model (FBX, OBJ, GLB) entry's geometry as LSM1 for the viewer, read out of a pack's archive before it is extracted, untextured. The archive is only read, and only within fixed bounds. */
+  package_entry_mesh: { input: PackEntryArgs; output: Blob };
   /** A sound entry's waveform peaks, read before it is extracted. The archive is only read, and only within fixed bounds. */
   package_entry_waveform: { input: PackEntryWaveformArgs; output: Waveform };
   /** A sound entry's own bytes, read out of a pack's archive before it is extracted, to be          played. The archive is only read, and only within fixed bounds. */
@@ -3746,6 +3748,7 @@ export const OPERATIONS = {
   sync_package: { method: "POST", path: "/v1/packages/{package_id}/sync", audience: "ui", effect: "job", bytes: false },
   package_entries: { method: "GET", path: "/v1/packages/{package_id}/entries", audience: "ui", effect: "read", bytes: false },
   package_entry_preview: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/preview", audience: "ui", effect: "read", bytes: true },
+  package_entry_mesh: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/mesh", audience: "ui", effect: "read", bytes: true },
   package_entry_waveform: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/waveform", audience: "ui", effect: "read", bytes: false },
   package_entry_audio: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/audio", audience: "ui", effect: "read", bytes: true },
   package_entry_hierarchy: { method: "GET", path: "/v1/packages/{package_id}/entries/{guid}/hierarchy", audience: "ui", effect: "read", bytes: false },

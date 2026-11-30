@@ -181,7 +181,35 @@ describe("Unity Assets", () => {
       expect(contexts).toHaveLength(1);
     });
 
-    it("an entry the catalog holds no asset for, or no mesh source, keeps its still: no viewport, no caption", () => {
+    it("a sealed pack's entry, no asset, is read as the entry (package_entry_mesh, designs 14) — orbited untextured, nothing asked by asset", async () => {
+      asked.length = 0;
+      const entryAsked: [number, string][] = [];
+      const textures: number[] = [];
+      const withEntries: MeshSource = {
+        ...meshes,
+        slotTexture: async (id) => {
+          textures.push(id);
+          throw new Error("unpainted");
+        },
+        entryMesh: async (packageId, guid) => {
+          entryAsked.push([packageId, guid]);
+          return encodeLsm1(fixtureFigure());
+        },
+      };
+      const sealed = { ...cityEntry("SM_Prop_Streetlight.fbx"), asset_id: null };
+      const pane = show(sealed, withEntries);
+      await vi.waitFor(() => {
+        flushSync();
+        expect(pane.querySelector("[data-viewer]")?.getAttribute("data-viewer")).toBe("ready");
+      });
+      expect(entryAsked).toEqual([[UNITY_ROWS[0].id, sealed.guid]]);
+      expect(asked).toEqual([]);
+      expect(textures).toEqual([]);
+      expect(pane.querySelector("[data-viewer]")?.getAttribute("data-painted")).toBe("0");
+      expect(pane.querySelector('[data-anchor="pack.pane.caption"]')!.textContent).toBe("drag to orbit · scroll zooms · double-click fits");
+    });
+
+    it("an entry with no asset and a source that serves no entry, or no mesh source, keeps its still: no viewport, no caption", () => {
       asked.length = 0;
       const bare = { ...cityEntry("SM_Prop_Streetlight.fbx"), asset_id: null };
       let pane = show(bare, meshes);

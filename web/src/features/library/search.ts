@@ -105,6 +105,12 @@ export function aiMatches(view: SearchView, page: { assets: readonly { id: numbe
   return new Map(page.assets.flatMap((a, i): [number, number][] => (typeof matches[i] === "number" ? [[a.id, matches[i]]] : [])));
 }
 
+/**
+ * Why sort is inert while an AI result is shown (UI-SPEC §2 item 2): its order is the ranking, and
+ * a re-sort would put the match chips out of order. The person's sort is kept for the next result.
+ */
+export const SORT_UNDER_AI = "AI results stay in ranked order — switch to Tags to sort";
+
 /** The result head's label for an AI ranking (UI-SPEC §2 item 2): `✦ 4 ranked matches for "mossy rock"`. */
 export function rankedLabel(count: number, text: string): string {
   return `✦ ${count.toLocaleString("en-US")} ranked ${count === 1 ? "match" : "matches"} for "${text}"`;

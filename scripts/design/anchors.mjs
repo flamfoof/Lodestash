@@ -1355,9 +1355,11 @@ const libraryAiWaiting = emptyState("✦", "Press Enter to ask AI", "AI search r
 const libraryAiNoModel = emptyState("✦", "AI search needs a model", NO_MODEL, "Open Settings");
 // An AI result (plan designs 13; ADR-0037): the head's label in place of the count, the first card
 // where the grid starts, and its match chip — type, colour, fill, edge and padding, not its box:
-// the percentage's digits are the data's.
+// the percentage's digits are the data's. The sort select is there, inert (plan designs 14 §1): its
+// box and look are measured; that it is struck and at 35 % is the app's tests' to say.
 const libraryAiResults = {
   "library.toolbar.count": { proto: inLibrary('✦ 4 ranked matches for "mossy rock"'), compare: ["type", "color"] },
+  "library.sort": { proto: { css: '[data-screen-label="Library"] select' }, compare: ["box", "type", "color", "fill", "edge", "space"] },
   "library.grid": { proto: { text: "Rock_Mossy_03", within: LIBRARY, up: 5 }, compare: ["pos", "space"] },
   "card.match": { proto: { text: "✦", within: LIBRARY }, compare: ["type", "color", "fill", "edge", "space"] },
 };

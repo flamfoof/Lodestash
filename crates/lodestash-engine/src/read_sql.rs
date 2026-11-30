@@ -247,13 +247,12 @@ impl Ranking {
     }
 
     /// The best fused score among `ids` — every row a query keeps, so the filters decide which
-    /// result is the best one. `None` when this is not an AI ranking.
+    /// result is the best one. `None` when this is not an AI ranking, or when it placed none of
+    /// them — nothing was close (ADR-0038), and what is kept was kept by its name alone.
     pub fn best_among(&self, ids: impl Iterator<Item = i64>) -> Option<f64> {
         let fused = self.fused.as_ref()?;
-        Some(
-            ids.filter_map(|id| fused.get(&id).copied())
-                .fold(0.0f64, f64::max),
-        )
+        ids.filter_map(|id| fused.get(&id).copied())
+            .reduce(f64::max)
     }
 
     /// The match of each of `page` (ADR-0037): its fused score as a share of `best`
@@ -274,7 +273,8 @@ impl Ranking {
 }
 
 /// AI-mode ranks: full-text fused with the query embedded into every space in `spaces`
-/// ([`LibraryQuery::spaces`]), each hit with its fused score. `None` when `spaces` is empty — no
+/// ([`LibraryQuery::spaces`]), each hit with its fused score; a neighbour under its space's floor
+/// is not close and does not rank (ADR-0038). `None` when `spaces` is empty — no
 /// model could encode the query; the caller then falls back to [`search_ranks`].
 pub fn ai_ranks(
     cat: &CatalogReader,
@@ -284,13 +284,14 @@ pub fn ai_ranks(
     if needle.is_empty() || spaces.is_empty() {
         return None;
     }
-    let borrowed: Vec<(&str, &[f32])> = spaces
-        .iter()
-        .map(|(m, v)| (m.as_str(), v.as_slice()))
-        .collect();
     const HIT_CAP: usize = 100_000;
     let fused = cat
-        .hybrid_search_scored(needle, &borrowed, None, HIT_CAP)
+        .hybrid_search_scored(
+            needle,
+            &crate::appraise::floored_spaces(spaces),
+            None,
+            HIT_CAP,
+        )
         .ok()?;
     Some(Ranking {
         at: fused

@@ -1260,6 +1260,41 @@ describe("the search box — the Tags / AI toggle with escalation (ADR-0029)", (
     expect(net.to("/v1/library/assets").filter((s) => s.url.includes("text=glowing") && s.url.includes("mode=ai"))).toHaveLength(1);
   });
 
+  it("sort is inert while an AI result is shown: asked in ranked order, struck with why, the kept sort back for Tags (UI-SPEC §2 item 2)", async () => {
+    installed = ["siglip", "ort"];
+    server.prefs = { ...server.prefs, sort: "name" };
+    await ready();
+    const sort = () => document.querySelector<HTMLSelectElement>('[data-anchor="library.sort"]')!;
+    expect(sort().getAttribute("aria-disabled")).toBeNull();
+    await press(() => mode("AI").click());
+    await type("glowing stone");
+    await enter();
+    // Asked in the ranking's own order, whatever sort is kept: the chips fall down the page.
+    const ai = net.to("/v1/library/assets").filter((s) => s.url.includes("mode=ai"));
+    expect(ai).toHaveLength(1);
+    expect(ai[0].url).not.toContain("sort=");
+    expect(names()).toEqual(["Rock_Mossy_03", "Rock_Mossy_L", "rock_pickup_01"]);
+    // Drawn inert, by shape too, with the reason — and still reachable from the keyboard.
+    expect(sort().getAttribute("aria-disabled")).toBe("true");
+    expect(sort().disabled).toBe(false);
+    expect(sort().title).toBe("AI results stay in ranked order — switch to Tags to sort");
+    expect(sort().classList.contains("struck")).toBe(true);
+    expect(sort().value).toBe("name");
+    const writes = () => net.sent.filter((s) => s.method === "PUT" && s.url === "/v1/ui-prefs" && "sort" in (s.body as object));
+    const key = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+    sort().dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(true);
+    const click = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    sort().dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(writes()).toEqual([]);
+
+    // Tags: the kept sort is live again and asked for.
+    await press(() => mode("Tags").click());
+    expect(sort().getAttribute("aria-disabled")).toBeNull();
+    expect(net.to("/v1/library/assets").at(-1)?.url).toContain("sort=name");
+  });
+
   it("an AI answer with no matches — the engine ranked by name — claims no ranking", async () => {
     installed = ["siglip", "ort"];
     await ready();

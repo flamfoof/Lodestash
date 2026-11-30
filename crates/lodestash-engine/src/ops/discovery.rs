@@ -260,6 +260,7 @@ impl Engine {
 
     /// The hybrid search (BM25 + per-space KNN, RRF) the desktop grid runs, scoped before it
     /// ranks, with each result's match — its fused score as a share of the first's (ADR-0037).
+    /// Each space is held to its floor (ADR-0038), so nothing close is an empty answer.
     /// `ai_unavailable` when no embedder can encode the query.
     fn semantic_rows(
         &self,
@@ -276,12 +277,13 @@ impl Engine {
             ));
         }
         self.with_reader(|cat| {
-            let borrowed: Vec<(&str, &[f32])> = spaces
-                .iter()
-                .map(|(m, v)| (m.as_str(), v.as_slice()))
-                .collect();
             let fused = cat
-                .hybrid_search_scoped_scored(query, &borrowed, scope, limit)
+                .hybrid_search_scoped_scored(
+                    query,
+                    &crate::appraise::floored_spaces(&spaces),
+                    scope,
+                    limit,
+                )
                 .map_err(core_err)?;
             let best = fused.first().map_or(0.0, |&(_, s)| s);
             let matches = fused

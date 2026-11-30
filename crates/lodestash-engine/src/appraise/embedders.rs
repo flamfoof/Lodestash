@@ -78,6 +78,41 @@ pub fn query_spaces(query: &str) -> Vec<(String, Vec<f32>)> {
     .collect()
 }
 
+/// The least cosine a SigLIP neighbour must reach to be **close** to a query (IDENTIFICATION-AND-
+/// SEARCH §5B "or nothing", ADR-0038). Under it, a picture or model does not rank for the query.
+///
+/// From the one SigLIP measurement on file (`lodestash_ai::zeroshot`, 2026-08-30): a real Synty
+/// atlas against the label vocabulary, each label embedded bare as a query is. Its correct labels
+/// read **0.113, 0.097 and 0.079**; its wrong ones 0.052–0.079. So no absolute floor tells a weak
+/// right match from a strong wrong one (0.079 is both), and the floor is set to cut neither: **under
+/// every correct reading** by 0.009 — more than the 0.005 its closest facet's top three spanned —
+/// and over the unrelated tail (six of its eleven wrong readings, 0.052–0.063). It drops what reads
+/// as unrelated; it does not certify what remains.
+pub const SIGLIP_NEAR_FLOOR: f32 = 0.07;
+
+/// The floor an AI search holds `model_id`'s space to (ADR-0038): SigLIP's measured one, and none
+/// for any other space — CLAP's cosines have never been measured here, so every sound neighbour
+/// still ranks.
+pub fn near_floor(model_id: &str) -> Option<f32> {
+    (model_id == SIGLIP_MODEL_ID).then_some(SIGLIP_NEAR_FLOOR)
+}
+
+/// A query embedded into each space (`query_spaces`, `Engine::embed_query`) as the catalog's
+/// search asks it: each space with its [`near_floor`]. One mapping for the Library's AI mode and
+/// the agents' `semantic_search`, so the two find nothing close alike.
+pub fn floored_spaces(
+    spaces: &[(String, Vec<f32>)],
+) -> Vec<lodestash_core::catalog::QuerySpace<'_>> {
+    spaces
+        .iter()
+        .map(|(model_id, vector)| lodestash_core::catalog::QuerySpace {
+            model_id,
+            vector,
+            floor: near_floor(model_id),
+        })
+        .collect()
+}
+
 /// How long a failed embedder resolve is remembered before [`query_spaces`] tries again.
 pub const EMBEDDER_RETRY: std::time::Duration = std::time::Duration::from_secs(60);
 

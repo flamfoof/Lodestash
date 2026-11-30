@@ -256,6 +256,164 @@ fn a_model_entry_is_drawn_from_the_archive_and_the_rest_say_why_not() {
     assert_eq!(code('1').code, codes::CONFLICT);
 }
 
+fn entry_mesh(engine: &Engine, package_id: i64, c: char) -> Result<Vec<u8>, ApiError> {
+    Operations::package_entry_mesh(
+        engine,
+        &UI,
+        PackEntryArgs {
+            package_id,
+            guid: g(c),
+        },
+    )
+    .map(|a| {
+        assert_eq!(a.content_type, "application/octet-stream");
+        std::fs::read(a.path).expect("the LSM1 file")
+    })
+}
+
+/// A sealed pack's model entry — no asset, nothing extracted — is served as its mesh for the pack
+/// browser's orbit view (designs 14 §3), bounded exactly as `asset_mesh`'s in-pack path: recorded
+/// over 64 MiB it is refused before the archive is opened, the payload is the verified pull under
+/// a heavy-work slot (`busy` with both taken), and it is parsed by `load_untrusted_slotted`.
+/// A picture, a prefab and a model format read only from disk are `404`; a replaced archive's old
+/// locator `409`-class. The archive is only read; the workspace stays empty; nothing is minted.
+#[test]
+fn a_sealed_packs_model_entry_is_served_as_its_mesh() {
+    use std::sync::{Arc, Barrier};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Props.unitypackage");
+    archive(
+        &path,
+        &[
+            ('1', "Assets/Props/Crate.fbx", TRIANGLE_FBX.into(), None),
+            ('2', "Assets/Props/Rock.obj", OBJ_QUAD.to_vec(), None),
+            (
+                '3',
+                "Assets/Props/Broken.fbx",
+                b"Kaydara FBX".to_vec(),
+                None,
+            ),
+            ('4', "Assets/Props/Huge.fbx", TRIANGLE_FBX.into(), None),
+            (
+                '5',
+                "Assets/Props/Crate.prefab",
+                b"--- !u!1 &1\n".to_vec(),
+                None,
+            ),
+            ('6', "Assets/Props/Moss.png", png(4, 4), None),
+            ('7', "Assets/Props/Crate.blend", b"BLENDER".to_vec(), None),
+        ],
+    );
+    let mut recorded = manifest(&path);
+    for e in &mut recorded {
+        if e.guid == g('4') {
+            e.size_bytes = Some(65 * 1024 * 1024); // one MiB past the viewer's bound
+        }
+    }
+    let before = std::fs::read(&path).unwrap();
+    let mut id = 0;
+    let (engine, cfg) = engine_over(dir.path(), |c| {
+        id = record(c, dir.path(), "Props", &recorded);
+    });
+
+    // The FBX's triangle and the OBJ's quad: LSM1 with its slot trailer, exactly what
+    // `load_untrusted_slotted` makes of the entry's own bytes; asked again, the cached bytes.
+    for (c, bytes, ext) in [
+        ('1', TRIANGLE_FBX.as_bytes(), "fbx"),
+        ('2', OBJ_QUAD, "obj"),
+    ] {
+        let lsm = entry_mesh(&engine, id, c).expect("a model entry's mesh");
+        assert_eq!(&lsm[..4], b"LSM1", "{c}");
+        assert!(lsm.windows(4).any(|w| w == b"SLT1"), "{c}: split by slot");
+        assert_eq!(
+            lsm,
+            crate::media::untrusted_model_mesh(bytes, ext).unwrap(),
+            "{c}"
+        );
+        assert_eq!(entry_mesh(&engine, id, c).unwrap(), lsm, "{c}: cached");
+    }
+    let code = |c| entry_mesh(&engine, id, c).unwrap_err();
+    assert_eq!(code('3').code, codes::NOT_FOUND, "not a model inside");
+    let huge = code('4');
+    assert_eq!(huge.code, codes::TOO_LARGE, "{}", huge.message);
+    assert!(huge.message.contains("64 MiB"), "{}", huge.message);
+    for (c, why) in [
+        ('5', "a prefab"),
+        ('6', "a picture"),
+        ('7', "once it is extracted"),
+    ] {
+        let e = code(c);
+        assert_eq!(e.code, codes::NOT_FOUND, "{c}");
+        assert!(e.message.contains(why), "{c}: {}", e.message);
+    }
+    let stranger = Operations::package_entry_mesh(
+        &engine,
+        &UI,
+        PackEntryArgs {
+            package_id: id,
+            guid: g('8'),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(stranger.code, codes::NOT_FOUND, "not a recorded entry");
+
+    // Heavy work (ENGINE-API §8.2): with both slots held, an uncached pull is `busy` at once.
+    std::fs::remove_dir_all(cfg.cache_dir.join("inpack")).unwrap();
+    std::fs::remove_dir_all(cfg.cache_dir.join("mesh")).unwrap();
+    let release = Arc::new(Barrier::new(3));
+    let holders: Vec<_> = (0..2)
+        .map(|_| {
+            let (engine, gate) = (engine.clone(), release.clone());
+            std::thread::spawn(move || {
+                engine.heavy(move || {
+                    gate.wait();
+                    Ok(())
+                })
+            })
+        })
+        .collect();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while engine.heavy_in_flight() < 2 {
+        assert!(Instant::now() < deadline, "the holders never started");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(code('1').code, codes::BUSY);
+    release.wait();
+    for h in holders {
+        h.join().unwrap().unwrap();
+    }
+    assert!(entry_mesh(&engine, id, '1').is_ok(), "answered once free");
+
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        before,
+        "the archive is only read"
+    );
+    assert!(
+        std::fs::read_dir(&cfg.workspace_dir).map_or(true, |mut d| d.next().is_none()),
+        "nothing extracted into the workspace"
+    );
+    assert!(
+        entries(&engine, id)
+            .values()
+            .all(|e| !e.extracted && e.asset_id.is_none()),
+        "nothing extracted, nothing minted"
+    );
+
+    // The archive re-exported in place: the old locator is not followed.
+    std::fs::remove_dir_all(cfg.cache_dir.join("inpack")).unwrap();
+    std::fs::remove_dir_all(cfg.cache_dir.join("mesh")).unwrap();
+    archive(
+        &path,
+        &[('9', "Assets/Props/Other.fbx", TRIANGLE_FBX.into(), None)],
+    );
+    let moved = code('2');
+    assert!(
+        ["source_changed", "archive_missing"].contains(&moved.code.as_str()),
+        "{moved:?}"
+    );
+}
+
 fn ended(engine: &Engine, job_id: &str) -> JobStatus {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

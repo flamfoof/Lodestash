@@ -1273,6 +1273,10 @@ impl Operations for Engine {
         self.package_entry_preview(input)
     }
 
+    fn package_entry_mesh(&self, _: &Caller, input: PackEntryArgs) -> Result<FileAnswer, ApiError> {
+        self.package_entry_mesh(input)
+    }
+
     fn package_entry_waveform(
         &self,
         _: &Caller,

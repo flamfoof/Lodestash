@@ -265,18 +265,20 @@ impl Catalog {
         scope: &AssetScope,
         limit: usize,
     ) -> Result<Vec<i64>> {
+        let spaces: Vec<QuerySpace> = spaces.iter().copied().map(QuerySpace::from).collect();
         Ok(self
-            .hybrid_search_scoped_scored(query, spaces, scope, limit)?
+            .hybrid_search_scoped_scored(query, &spaces, scope, limit)?
             .into_iter()
             .map(|(id, _)| id)
             .collect())
     }
 
-    /// [`Self::hybrid_search_scoped`] with each id's fused RRF score beside it, best first.
+    /// [`Self::hybrid_search_scoped`] with each id's fused RRF score beside it, best first, each
+    /// space held to its floor as [`Self::hybrid_search_scored`] holds it (ADR-0038).
     pub fn hybrid_search_scoped_scored(
         &self,
         query: &str,
-        spaces: &[(&str, &[f32])],
+        spaces: &[QuerySpace],
         scope: &AssetScope,
         limit: usize,
     ) -> Result<Vec<(i64, f64)>> {
@@ -290,16 +292,9 @@ impl Catalog {
                 .unwrap_or_default(),
         );
         let eligible = self.scoped_asset_ids(scope)?;
-        for (model_id, query_vec) in spaces {
-            let snapshot = self.embedding_snapshot(model_id)?;
-            rankings.push(
-                snapshot
-                    .index
-                    .knn_eligible(query_vec, depth, &eligible)
-                    .into_iter()
-                    .map(|(id, _)| id)
-                    .collect(),
-            );
+        for space in spaces {
+            let snapshot = self.embedding_snapshot(space.model_id)?;
+            rankings.push(space.close(snapshot.index.knn_eligible(space.vector, depth, &eligible)));
         }
         Ok(crate::fusion::rrf_fuse_scored(&rankings, 60.0, limit))
     }

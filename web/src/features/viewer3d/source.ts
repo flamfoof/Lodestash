@@ -17,6 +17,29 @@ export interface MeshSource {
   slotTexture(id: number, slot: number, signal: AbortSignal): Promise<Blob>;
   /** A material's texture maps (`asset_material_maps`); absent where nothing names them. */
   maps?(id: number, signal: AbortSignal): Promise<MaterialMaps>;
+  /**
+   * A model entry of a pack, never extracted, as `LSM1` (`package_entry_mesh`, designs 14 §3) —
+   * the pack browser's orbit view of an entry that is no asset. Absent where nothing serves one.
+   */
+  entryMesh?(packageId: number, guid: string, signal: AbortSignal): Promise<ArrayBuffer>;
+}
+
+/** Why an entry's slots stay their flat colour: a slot is painted from the catalog's graph. */
+export const ENTRY_UNTEXTURED = "A pack entry not yet extracted is drawn untextured — its textures are found once it is an asset.";
+
+/**
+ * The viewport's source for one model entry of a sealed pack (designs 14 §3): its mesh read out
+ * of the archive by `package_entry_mesh`, and no texture — a slot is painted from the catalog's
+ * graph, which only an asset has, so every slot keeps its flat colour. Null when `meshes` serves
+ * no entry.
+ */
+export function entrySource(meshes: MeshSource, packageId: number, guid: string): MeshSource | null {
+  const read = meshes.entryMesh;
+  if (!read) return null;
+  return {
+    mesh: (_id, signal) => read(packageId, guid, signal),
+    slotTexture: () => Promise.reject(new ApiError("not_found", ENTRY_UNTEXTURED, 404, "client")),
+  };
 }
 
 /**
@@ -57,6 +80,8 @@ export function engineMeshes(client: Client): MeshSource {
     mesh: (id, signal) => whenFree(async () => (await client.call("asset_mesh", { id }, { signal })).data.arrayBuffer(), signal),
     slotTexture: (id, slot, signal) => whenFree(async () => (await client.call("asset_slot_texture", { id, slot }, { signal })).data, signal),
     maps: async (id, signal) => (await client.call("asset_material_maps", { id }, { signal })).data,
+    entryMesh: (packageId, guid, signal) =>
+      whenFree(async () => (await client.call("package_entry_mesh", { package_id: packageId, guid }, { signal })).data.arrayBuffer(), signal),
   };
 }
 

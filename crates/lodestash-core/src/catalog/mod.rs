@@ -7477,19 +7477,23 @@ impl Catalog {
         media_type_id: Option<i64>,
         limit: usize,
     ) -> Result<Vec<i64>> {
+        let spaces: Vec<QuerySpace> = spaces.iter().copied().map(QuerySpace::from).collect();
         Ok(self
-            .hybrid_search_scored(query, spaces, media_type_id, limit)?
+            .hybrid_search_scored(query, &spaces, media_type_id, limit)?
             .into_iter()
             .map(|(id, _)| id)
             .collect())
     }
 
     /// [`Self::hybrid_search`] with each id's fused RRF score beside it, best first — what an AI
-    /// result's match is measured from (IDENTIFICATION-AND-SEARCH §5B, ADR-0037).
+    /// result's match is measured from (IDENTIFICATION-AND-SEARCH §5B, ADR-0037) — and each
+    /// space held to its [`QuerySpace::floor`] (ADR-0038): a neighbour under it is not close and
+    /// does not rank, so a space with nothing close says nothing, and a search no retriever
+    /// answers is empty.
     pub fn hybrid_search_scored(
         &self,
         query: &str,
-        spaces: &[(&str, &[f32])],
+        spaces: &[QuerySpace],
         media_type_id: Option<i64>,
         limit: usize,
     ) -> Result<Vec<(i64, f64)>> {
@@ -7508,21 +7512,49 @@ impl Catalog {
         // other side has already excluded — and a trashed asset cannot reach the fused list.
         let eligible = self.eligible_for_search(media_type_id)?;
         rankings[0].retain(|id| eligible.contains(id));
-        for (model_id, query_vec) in spaces {
+        for space in spaces {
             // Resident per generation rather than rebuilt per query.
-            let snapshot = self.embedding_snapshot(model_id)?;
-            rankings.push(
-                snapshot
-                    .index
-                    .knn_eligible(query_vec, depth, &eligible)
-                    .into_iter()
-                    .map(|(id, _)| id)
-                    .collect(),
-            );
+            let snapshot = self.embedding_snapshot(space.model_id)?;
+            rankings.push(space.close(snapshot.index.knn_eligible(space.vector, depth, &eligible)));
         }
 
         // RRF fuses on rank, so an empty retriever simply contributes nothing (k≈60, §3).
         Ok(rrf_fuse_scored(&rankings, 60.0, limit))
+    }
+}
+
+/// One vector space an AI search asks (IDENTIFICATION-AND-SEARCH §5B): the model whose embeddings
+/// it ranks, the query embedded by that model, and the least cosine a neighbour must reach to
+/// count as **close** ([ADR-0038]). `None` is no floor — every neighbour ranks — for a space
+/// whose readings have not been measured; this crate knows no model, so the caller says it.
+///
+/// [ADR-0038]: ../../../docs/decisions/ADR-0038-an-ai-search-can-find-nothing-close.md
+#[derive(Debug, Clone, Copy)]
+pub struct QuerySpace<'a> {
+    pub model_id: &'a str,
+    pub vector: &'a [f32],
+    pub floor: Option<f32>,
+}
+
+impl<'a> From<(&'a str, &'a [f32])> for QuerySpace<'a> {
+    /// A space with no floor: every neighbour ranks.
+    fn from((model_id, vector): (&'a str, &'a [f32])) -> Self {
+        Self {
+            model_id,
+            vector,
+            floor: None,
+        }
+    }
+}
+
+impl QuerySpace<'_> {
+    /// The neighbours this space ranks, best first: those at or over its floor.
+    pub fn close(&self, neighbours: Vec<(i64, f32)>) -> Vec<i64> {
+        neighbours
+            .into_iter()
+            .filter(|&(_, cosine)| self.floor.is_none_or(|floor| cosine >= floor))
+            .map(|(id, _)| id)
+            .collect()
     }
 }
 

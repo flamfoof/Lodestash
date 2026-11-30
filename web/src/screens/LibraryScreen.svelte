@@ -13,7 +13,7 @@
   import { nodePlace, placeKey, samePlace, tileMeta, type Crumb, type FolderPlace, type TreeRow } from "../features/library/folders";
   import FolderTree from "../features/library/FolderTree.svelte";
   import type { FolderNode } from "../api/generated";
-  import { rankedLabel, stillUnidentified, type SearchView } from "../features/library/search";
+  import { rankedLabel, SORT_UNDER_AI, stillUnidentified, type SearchView } from "../features/library/search";
   import LibraryToolbar from "../features/library/LibraryToolbar.svelte";
   import Pager from "../features/library/Pager.svelte";
   import UnidentifiedBanner from "../features/library/UnidentifiedBanner.svelte";
@@ -427,6 +427,7 @@
     filterCount={filterCount(filters)}
     {filtersOpen}
     {filtersId}
+    sortUnavailable={search.kind === "ai" ? SORT_UNDER_AI : undefined}
     {onview}
     onfilters={(anchor) => {
       filtersAnchor = anchor;

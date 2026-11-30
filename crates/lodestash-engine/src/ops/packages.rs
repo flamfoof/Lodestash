@@ -653,6 +653,88 @@ impl Engine {
         })
     }
 
+    /// `package_entry_mesh` — a model entry's geometry as `LSM1` for the pack browser's orbit view,
+    /// read out of the archive **before it is extracted** (designs 14 §3): an entry of a sealed pack
+    /// has no asset, so `asset_mesh` cannot name it. Bounded exactly as `asset_mesh`'s in-pack path
+    /// is: recorded over [`super::files::VIEW_MODEL_MAX_BYTES`] (64 MiB) it is `413 too_large`
+    /// before the archive is opened; the payload is the verified surgical pull (`pull_in_pack`: its
+    /// tar header checked against the recorded GUID and size, the archive's identity in the scratch
+    /// key) under a heavy-work slot (§8.2: `busy`, `deadline_exceeded`); and it is parsed from
+    /// memory by `mesh::load_untrusted_slotted` — no other file opened, the triangle and allocator
+    /// bounds. **Untextured:** a slot is painted from the catalog's graph, which only an asset has,
+    /// so the viewer asks for no texture. Anything but an FBX, OBJ or GLB entry is `404`, with why;
+    /// an entry whose locator a Sync cleared `409`. Nothing is extracted and no asset is minted.
+    pub(crate) fn package_entry_mesh(&self, args: PackEntryArgs) -> Result<FileAnswer, ApiError> {
+        let name = self.package_name(args.package_id)?;
+        let (pkg, entry) = self.with_reader(|cat| {
+            let pkg = cat
+                .list_packages()
+                .map_err(core_err)?
+                .into_iter()
+                .find(|p| p.id == args.package_id)
+                .ok_or_else(|| ApiError::new(codes::NOT_FOUND, "no such package"))?;
+            let entry = cat
+                .package_entry_locator(args.package_id, &args.guid)
+                .map_err(core_err)?;
+            Ok((pkg, entry))
+        })?;
+        let entry = entry.ok_or_else(|| {
+            ApiError::new(
+                codes::NOT_FOUND,
+                format!(
+                    "{} is not a recorded entry of {name} — Sync the pack first",
+                    args.guid
+                ),
+            )
+        })?;
+        let pathname = entry.pathname.clone().unwrap_or_default();
+        match entry_drawn(&pathname) {
+            Ok(Drawn::Model) => {}
+            Ok(Drawn::Picture) => {
+                return Err(ApiError::new(
+                    codes::NOT_FOUND,
+                    format!("{pathname:?}: a picture has no mesh — its preview is its picture"),
+                ))
+            }
+            Err(why) => {
+                return Err(ApiError::new(
+                    codes::NOT_FOUND,
+                    format!("{pathname:?}: {why}"),
+                ))
+            }
+        }
+        let (Some(offset), Some(size)) = (entry.tar_offset, entry.size_bytes) else {
+            return Err(ApiError::new(
+                codes::CONFLICT,
+                format!(
+                    "{name}'s record of {pathname:?} has no locator — it is not in the archive \
+                     its last Sync read; Sync the pack"
+                ),
+            ));
+        };
+        let ext = Path::new(&pathname)
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        let pulled = self.pull_for_view(
+            lodestash_core::catalog::InPackEntry {
+                package_path: pkg.package_path,
+                guid: entry.guid,
+                offset,
+                size,
+                ext: ext.clone(),
+            },
+            super::files::VIEW_MODEL_MAX_BYTES,
+            "model",
+        )?;
+        crate::media::untrusted_mesh_file(&pulled, &ext, &self.config().cache_dir)
+            .map(|path| FileAnswer {
+                path,
+                content_type: "application/octet-stream".into(),
+            })
+            .map_err(super::files::media_err)
+    }
+
     /// `extract_package_entries` — pull chosen entries into the workspace, as a job (UI-SPEC
     /// §0.2 surgical extraction). The archive is only read; the pack is not recorded as
     /// unpacked, since a selection is not the whole of it.

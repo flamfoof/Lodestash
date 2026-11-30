@@ -94,7 +94,7 @@ fn not_local() -> ApiError {
 
 /// What a media failure answers (the byte routes): nothing to show is `not_found` with the
 /// reason, bytes out of reach are `not_local`, our own cache failing is `internal`.
-fn media_err(e: MediaError) -> ApiError {
+pub(super) fn media_err(e: MediaError) -> ApiError {
     match e {
         MediaError::NotLocal(_) => not_local(),
         MediaError::Io(why) => {
@@ -603,7 +603,12 @@ impl Engine {
     /// One in-pack payload pulled for the viewer: refused before the archive is opened when the
     /// size the archive declares is past `cap` (`too_large`), else the verified pull under the
     /// heavy-work slots and deadline.
-    fn pull_for_view(&self, entry: InPackEntry, cap: u64, what: &str) -> Result<PathBuf, ApiError> {
+    pub(super) fn pull_for_view(
+        &self,
+        entry: InPackEntry,
+        cap: u64,
+        what: &str,
+    ) -> Result<PathBuf, ApiError> {
         let size = u64::try_from(entry.size).unwrap_or(u64::MAX);
         if size > cap {
             return Err(ApiError::new(

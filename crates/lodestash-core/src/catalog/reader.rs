@@ -111,7 +111,7 @@ reads! {
     fn hybrid_search_scoped_scored(
         &self,
         query: &str,
-        spaces: &[(&str, &[f32])],
+        spaces: &[QuerySpace<'_>],
         scope: &AssetScope,
         limit: usize,
     ) -> Result<Vec<(i64, f64)>>;
@@ -232,7 +232,7 @@ reads! {
     fn hybrid_search_scored(
         &self,
         query: &str,
-        spaces: &[(&str, &[f32])],
+        spaces: &[QuerySpace<'_>],
         media_type_id: Option<i64>,
         limit: usize,
     ) -> Result<Vec<(i64, f64)>>;

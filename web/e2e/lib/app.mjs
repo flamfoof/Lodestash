@@ -406,7 +406,6 @@ const REAL_DATA = {
     "pack.folder": { ignore: ["y", "padding"], why: WHY.packFolders },
     "pack.entry.type": { ignore: ["w", "h", "background", "radius"], why: WHY.packFirst },
     "pack.pane.note": { ignore: ["h"], why: WHY.packDeps },
-    "pack.pane.caption": { absent: true, why: `${WHY.sealed}: its model entry is no asset, and only an asset's mesh is orbited (designs 11) — the still stands, uncaptioned` },
   },
   "unity+pack+sound": {
     "pack.pane.wave.bar": { ignore: ["h"], why: WHY.wave },
@@ -4707,13 +4706,47 @@ export async function runApp({ ROOT, WEB }) {
     if (picture.color_space !== "srgb") throw new Error(`package_entries says ${base(picture)}'s colour space is ${picture.color_space}, not srgb`);
     await browser.locator(`[data-entry-preview="${picture.guid}"]`).getByText(" · sRGB · in the archive only").waitFor({ timeout: 4000 });
     // A model: drawn from the archive too (package_entry_preview renders it), before extraction.
-    await browser.locator(`[data-entry="${model.guid}"]`).getByRole("button", { name: base(model), exact: true }).click();
-    const modelShown = `[data-entry-preview="${model.guid}"] img`;
-    await until(`${base(model)} is drawn from the archive`, (s) => {
-      const img = document.querySelector(s);
-      return !!img && img.complete && img.naturalWidth > 0;
-    }, modelShown);
-    const modelSize = await page.locator(modelShown).evaluate((img) => `${img.naturalWidth}×${img.naturalHeight}`);
+    // Its live view waits until the still is read: the still goes once the model is drawn.
+    let releaseMesh;
+    const meshHeld = new Promise((resolve) => (releaseMesh = resolve));
+    const meshRoute = /\/v1\/packages\/\d+\/entries\/[^/]+\/mesh$/;
+    let meshAsks = 0;
+    await page.route(meshRoute, async (route) => {
+      meshAsks++;
+      await meshHeld;
+      await route.continue();
+    });
+    let modelSize, orbited;
+    try {
+      await browser.locator(`[data-entry="${model.guid}"]`).getByRole("button", { name: base(model), exact: true }).click();
+      const modelShown = `[data-entry-preview="${model.guid}"] img`;
+      await until(`${base(model)} is drawn from the archive`, (s) => {
+        const img = document.querySelector(s);
+        return !!img && img.complete && img.naturalWidth > 0;
+      }, modelShown);
+      modelSize = await page.locator(modelShown).evaluate((img) => `${img.naturalWidth}×${img.naturalHeight}`);
+      // …and orbited before extraction (designs 14 §3): the sealed entry is no asset, so its own
+      // mesh is read out of the archive (package_entry_mesh), untextured, and the caption says how
+      // to move it. The engine's answer first, as the viewport will read it.
+      const answered = await fetch(`${origin}/v1/packages/${sealed.id}/entries/${model.guid}/mesh`, { headers: { cookie, origin } });
+      const lsm = Buffer.from(await answered.arrayBuffer());
+      if (answered.status !== 200 || lsm.subarray(0, 4).toString() !== "LSM1") throw new Error(`package_entry_mesh answered ${answered.status}, ${lsm.length} bytes`);
+      const pane = `[data-entry-preview="${model.guid}"]`;
+      const asked = Date.now();
+      releaseMesh();
+      await until(`${base(model)} is orbited`, (s) => document.querySelector(`${s} [data-viewer]`)?.getAttribute("data-viewer") === "ready", pane);
+      const ms = Date.now() - asked;
+      const facts = await page.locator(`${pane} [data-viewer]`).evaluate((v) => ({ tris: Number(v.getAttribute("data-triangles")), painted: Number(v.getAttribute("data-painted")) }));
+      const said = await page.locator(`${pane} [data-anchor="pack.pane.caption"]`).textContent();
+      if (said !== "drag to orbit · scroll zooms · double-click fits") throw new Error(`the caption reads "${said}"`);
+      if (!(facts.tris > 0) || facts.painted !== 0) throw new Error(`the viewport reports ${JSON.stringify(facts)}`);
+      if (meshAsks !== 1) throw new Error(`the entry's mesh was asked for ${meshAsks} time(s)`);
+      if ((await page.locator(`${pane} img`).count()) !== 0) throw new Error("the still is drawn under the live model");
+      orbited = `orbited from package_entry_mesh (${lsm.length} B LSM1, ${facts.tris} triangles, untextured) ${ms} ms after it was let through`;
+    } finally {
+      releaseMesh();
+      await page.unroute(meshRoute);
+    }
     // A script: its text, read from the archive (package_entry_text) and listed as the engine
     // answers it, line for line (designs 9).
     const script = wire.entries.find((e) => e.pathname?.endsWith(".cs"));
@@ -4747,7 +4780,7 @@ export async function runApp({ ROOT, WEB }) {
     const after = (await api("GET", `/v1/packages/${sealed.id}/entries`)).entries.find((e) => e.guid === picture.guid);
     if (!after.extracted || after.asset_id == null) throw new Error(`after the extraction package_entries says ${JSON.stringify(after)}`);
     if ((await assets()) !== 20) throw new Error(`the library holds ${await assets()} assets after the first extraction, not 20`);
-    return `rail ${rail.length} rows as counted · ${wire.entries.length} entries marked · ${base(picture)} drawn ${size} before extraction · sRGB said · ${base(model)} drawn ${modelSize} before extraction · ${base(script)}: ${read.lines} lines of ${read.language} listed as read · ${base(prefab)}: ${nodes.length} objects listed as read, ${spawner.name} carrying CliffSpawner · extracted → asset ${after.asset_id}, 20 in the library`;
+    return `rail ${rail.length} rows as counted · ${wire.entries.length} entries marked · ${base(picture)} drawn ${size} before extraction · sRGB said · ${base(model)} drawn ${modelSize} before extraction, ${orbited} · ${base(script)}: ${read.lines} lines of ${read.language} listed as read · ${base(prefab)}: ${nodes.length} objects listed as read, ${spawner.name} carrying CliffSpawner · extracted → asset ${after.asset_id}, 20 in the library`;
   });
 
   await behaviour("unity: Stone Cliffs' preview pane — a sound is drawn as its waveform from the archive before extraction; ⇢ Add to project counts what the extracted picture needs, and adds it to the active project as a job whose typed result is said", async () => {

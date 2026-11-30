@@ -279,7 +279,8 @@ input[type=range]{accent-color:#49C9E0}
                 <div style="margin-left:auto"></div>
               </sc-if>
               <sc-if value="{{ tbFull }}" hint-placeholder-val="{{ true }}">
-              <select value="{{ sortBy }}" onChange="{{ setSortBy }}" style="background:#232C3D;border:1px solid #3A465C;border-radius:6px;color:#A7B0C0;font-size:11px;padding:4px 8px;outline:none;cursor:pointer">
+              <!-- While an AI ranking is shown its order is the ranking (UI-SPEC §2 item 2): the select stays, struck through at 35 %, the reason its tooltip -->
+              <select value="{{ sortBy }}" onChange="{{ setSortBy }}" disabled="{{ sortOff }}" title="{{ sortTip }}" style="background:#232C3D;border:1px solid #3A465C;border-radius:6px;color:#A7B0C0;font-size:11px;padding:4px 8px;outline:none;cursor:{{ sortCursor }};opacity:{{ sortOp }};text-decoration:{{ sortDeco }}">
                 <option value="default">sort · default</option>
                 <option value="name">sort · name A–Z</option>
                 <option value="sizeDesc">sort · largest first</option>
@@ -344,7 +345,7 @@ input[type=range]{accent-color:#49C9E0}
                     <div data-screen-label="Sort and grid size" style="position:absolute;top:34px;right:0;min-width:180px;background:#1E2533;border:1px solid #3A465C;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.55);z-index:50;padding:4px;animation:lsRise .15s ease">
                       <sc-for list="{{ tbMoreRows }}" as="m" hint-placeholder-count="8">
                         <sc-if value="{{ m.rule }}" hint-placeholder-val="{{ false }}"><div style="height:1px;background:#2C3547;margin:4px 0"></div></sc-if>
-                        <div onClick="{{ m.onPick }}" style="cursor:pointer;padding:5px 10px;border-radius:5px;font-size:12px;color:#E6E9F0;white-space:nowrap" style-hover="background:#232C3D">{{ m.label }}</div>
+                        <div onClick="{{ m.onPick }}" title="{{ m.tip }}" style="cursor:pointer;padding:5px 10px;border-radius:5px;font-size:12px;color:{{ m.fg }};text-decoration:{{ m.deco }};white-space:nowrap" style-hover="background:#232C3D">{{ m.label }}</div>
                       </sc-for>
                     </div>
                   </sc-if>
@@ -5263,13 +5264,18 @@ class Component extends DCLogic {
     const pickSort = v => () => this.setState({ sortBy: v, tbMoreOpen: false });
     const pickSize = k => () => this.setState({ gridSize: k, tbMoreOpen: false });
     const tick = (on, label) => (on ? '✓ ' : '') + label;
+    const sortOff = s.screen === 'library' && s.mode === 'ai' && !!s.aiResults;
+    const SORT_OFF_TIP = 'AI results stay in ranked order — switch to Tags to sort';
     return {
       tbHint: tbW >= 720, tbNoHint: tbW < 720, tbFull: !tbFold, tbFold, tbGridSizes: grid && !tbFold,
       tbMoreOpen: tbFold && !!s.tbMoreOpen,
       toggleTbMore: () => this.setState(x => ({ tbMoreOpen: !x.tbMoreOpen })), closeTbMore: () => this.setState({ tbMoreOpen: false }),
+      // An AI ranking has its own order (UI-SPEC §2 item 2): sort is inert while one is shown — struck,
+      // at 35 %, with why — and the person's choice is kept for the result after it.
+      sortOff: sortOff, sortTip: sortOff ? SORT_OFF_TIP : '', sortOp: sortOff ? '.35' : '1', sortDeco: sortOff ? 'line-through' : 'none', sortCursor: sortOff ? 'default' : 'pointer',
       tbMoreRows: [['default', 'sort · default'], ['name', 'sort · name A–Z'], ['sizeDesc', 'sort · largest first'], ['sizeAsc', 'sort · smallest first'], ['tris', 'sort · tri count']]
-        .map(([v, label]) => ({ rule: false, label: tick((s.sortBy || 'default') === v, label), onPick: pickSort(v) }))
-        .concat(grid ? [['s', 'Compact'], ['m', 'Cozy'], ['l', 'Large']].map(([k, title], i) => ({ rule: i === 0, label: tick((s.gridSize || 'm') === k, 'grid · ' + title.toLowerCase()), onPick: pickSize(k) })) : []),
+        .map(([v, label]) => ({ rule: false, label: tick((s.sortBy || 'default') === v, label), onPick: sortOff ? () => {} : pickSort(v), tip: sortOff ? SORT_OFF_TIP : '', fg: sortOff ? '#6E7689' : '#E6E9F0', deco: sortOff ? 'line-through' : 'none' }))
+        .concat(grid ? [['s', 'Compact'], ['m', 'Cozy'], ['l', 'Large']].map(([k, title], i) => ({ rule: i === 0, label: tick((s.gridSize || 'm') === k, 'grid · ' + title.toLowerCase()), onPick: pickSize(k), tip: '', fg: '#E6E9F0', deco: 'none' })) : []),
       viewFolders: on,
       fNarrow: narrow, fTreeWide: on && !narrow, fTreeOver: over,
       fTreeToggle: () => this.setState({ fTreeOpen: !s.fTreeOpen }), fTreeFold: () => this.setState({ fTreeOpen: false }),

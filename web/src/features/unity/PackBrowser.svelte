@@ -5,7 +5,7 @@
   import { formatBytes } from "../asset/present";
   import { visibleFolders } from "../packages/packages";
   import { entryKey } from "../../state/player.svelte";
-  import type { MeshSource, ViewerStatus } from "../viewer3d/source";
+  import { entrySource, type MeshSource, type ViewerStatus } from "../viewer3d/source";
   import { audible, barLine as barLineOf, dependencyCount, drawnModel, entryClock, entryColorSpace, entryGroups, entryKind, entryPlace, entryThird, hasHierarchy, headFigures, hierarchyListing, kindOf, listed, listingWait, measuredFolder, noPreviewReason, orbitableEntry, orbitCaption, pageLine, previewable, previousOffset, readableText, textListing, type EntryRead } from "./unity";
 
   /**
@@ -24,8 +24,9 @@
    *   and pages;
    * - the entry picked by its name: its picture before extraction where the engine draws one
    *   (`package_entry_preview`: image and texture entries, and an FBX / OBJ / GLB model drawn as a
-   *   still — and orbited live over it where the catalog holds the model as an asset, its one payload
-   *   read out of the archive by the engine, never extracted: designs 11), a sound's waveform (`package_entry_waveform`) over its transport — ▶ plays it out of
+   *   still — and orbited live over it, its one payload read out of the archive by the engine, never
+   *   extracted: as the asset's mesh where the catalog holds the model as an asset (designs 11), else
+   *   as the entry's own, untextured (`package_entry_mesh`, designs 14 §3)), a sound's waveform (`package_entry_waveform`) over its transport — ▶ plays it out of
    *   the archive (`package_entry_audio`), as an extracted sound plays — a prefab's hierarchy
    *   (`package_entry_hierarchy`) or a script's, shader's or text file's text (`package_entry_text`)
    *   listed in the stage's place, read only (designs 9; a refusal is said on the stage in a plain
@@ -164,11 +165,22 @@
   const noProject = "No Unity project is active — connect one from the project chip in the top bar to add files to it.";
 
   /**
-   * A model entry the catalog holds, orbited in the stage's place before extraction (designs 11):
-   * the still shows while its mesh is read out of the archive and stays, captioned with why, when
-   * it cannot be. The viewport is Quick Look's own chunk, fetched the first time one is shown.
+   * A model entry, orbited in the stage's place before extraction: the still shows while its mesh is
+   * read out of the archive and stays, captioned with why, when it cannot be. An asset's mesh is the
+   * asset's (designs 11); a sealed pack's entry, no asset, is read as the entry (designs 14 §3) —
+   * untextured. Keyed on the entry, so a refreshed listing does not read the mesh again. The
+   * viewport is Quick Look's own chunk, fetched the first time one is shown.
    */
-  const orbitable = $derived(!!current && !!meshes && orbitableEntry(current));
+  const orbitKey = $derived(!!current && !!meshes && orbitableEntry(current) ? (current.asset_id != null ? `asset:${current.asset_id}` : `entry:${current.guid}`) : null);
+  const orbit = $derived.by((): { id: number; source: MeshSource } | null => {
+    const key = orbitKey;
+    if (key === null || !meshes) return null;
+    const at = key.indexOf(":");
+    if (key.slice(0, at) === "asset") return { id: Number(key.slice(at + 1)), source: meshes };
+    const source = entrySource(meshes, pack.id, key.slice(at + 1));
+    return source && { id: 0, source };
+  });
+  const orbitable = $derived(orbit !== null);
   let Viewer3D = $state.raw<typeof import("../viewer3d/Viewer3D.svelte").default | null>(null);
   let fetching = false;
   let unloadable = $state(false);
@@ -377,10 +389,10 @@
                 data-entry-wave={sound.data.peaks.length}
               />
             {/if}
-            {#if orbitable && meshes && current.asset_id != null}
+            {#if orbit}
               {@const guid = current.guid}
               {#if Viewer3D}
-                <Viewer3D assetId={current.asset_id} source={meshes} label={place.name} onstatus={(status) => (reported = { guid, status })} data-entry-orbit={guid} />
+                <Viewer3D assetId={orbit.id} source={orbit.source} label={place.name} onstatus={(status) => (reported = { guid, status })} data-entry-orbit={guid} />
               {/if}
               <span class="caption"><Text variant="caption" data-anchor="pack.pane.caption">{orbitCaption(view)}</Text></span>
             {/if}

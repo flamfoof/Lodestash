@@ -7,25 +7,47 @@
    * options' own text carries the visible context ("sort · default").
    * The prototype never styled its select's font, so it measures Arial there; the app's select
    * uses the UI font (docs/design/DEVIATIONS.md, `library.sort`).
+   *
+   * `unavailable` is why it cannot be changed now, drawn as `Button`'s is — struck through, at
+   * 35 % (DESIGN-GUIDELINES: dimness alone never carries a state) — and, unlike `disabled`, kept in
+   * the tab order with the reason as its tooltip (`aria-disabled`): it does not open and its keys
+   * change nothing, so the choice shown stays the one kept.
    */
   let {
     options,
     value = $bindable(),
     onchange,
     label,
+    unavailable,
+    title,
     ...rest
   }: Omit<HTMLSelectAttributes, "onchange" | "value"> & {
     options: { value: V; label: string }[];
     value: V;
     onchange?: (value: V) => void;
     label: string;
+    unavailable?: string;
   } = $props();
+
+  const inert = $derived(unavailable !== undefined);
+
+  /** While inert: the pointer does not open it, and no key but Tab moves or changes it. */
+  function hold(event: Event) {
+    if (!inert) return;
+    if (event instanceof KeyboardEvent && event.key === "Tab") return;
+    event.preventDefault();
+  }
 </script>
 
 <select
   class="select"
+  class:struck={inert}
   aria-label={label}
+  aria-disabled={inert ? "true" : undefined}
+  title={unavailable ?? title}
   bind:value
+  onmousedown={hold}
+  onkeydown={hold}
   onchange={() => onchange?.(value)}
   {...rest}
 >
@@ -53,6 +75,17 @@
 
   .select:hover {
     border-color: var(--ls-text-dim);
+  }
+
+  /* Inert, with a reason to read: marked by shape too, as the prototype draws the AI ranking's. */
+  .select.struck {
+    opacity: var(--op-35);
+    text-decoration: line-through;
+    cursor: default;
+  }
+
+  .select.struck:hover {
+    border-color: var(--ls-border-strong);
   }
 
   option {

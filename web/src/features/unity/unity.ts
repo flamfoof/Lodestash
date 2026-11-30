@@ -92,11 +92,12 @@ const DRAWN_MODELS = new Set(["fbx", "obj", "glb"]);
 export const drawnModel = (entry: Pick<PackEntry, "media_type" | "pathname">): boolean => entry.media_type === "model_3d" && DRAWN_MODELS.has(extOf(entry));
 
 /**
- * A model entry the pane can orbit (designs 11): one `package_entry_preview` draws, that the catalog
- * holds as an asset — its mesh is the asset's (`asset_mesh`), read out of the archive by the
- * engine's verified pull, never extracted.
+ * A model entry the pane can orbit: one `package_entry_preview` draws. An entry the catalog holds as
+ * an asset is read as the asset's mesh (`asset_mesh`, designs 11), its slots painted from the graph;
+ * one a sealed pack holds, never extracted and no asset, as the entry's own (`package_entry_mesh`,
+ * designs 14 §3), untextured. Either way the archive is only read, by the engine's verified pull.
  */
-export const orbitableEntry = (entry: Pick<PackEntry, "media_type" | "pathname" | "asset_id">): boolean => drawnModel(entry) && entry.asset_id != null;
+export const orbitableEntry = (entry: Pick<PackEntry, "media_type" | "pathname">): boolean => drawnModel(entry);
 
 /** The orbitable entry's caption, by what its viewport reports (null: not orbitable). */
 export function orbitCaption(view: { state: "loading" } | { state: "ready" } | { state: "failed"; why: string }): string {

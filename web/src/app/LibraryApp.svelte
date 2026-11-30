@@ -190,7 +190,9 @@
   let similarTo = $state.raw<AssetSummary | null>(null);
   const finding = $derived(route === "library" && similarTo !== null);
   const similar = useResource(cache, () => (finding && similarTo ? reads.similar(similarTo.id) : null));
-  const libraryState = $derived(asking === null ? null : { query: asking.query, mode: asking.mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: view.sort });
+  // An AI result is in ranked order (UI-SPEC §2 item 2): it is asked unsorted, and the kept sort
+  // waits for the next result — the toolbar draws it inert meanwhile.
+  const libraryState = $derived(asking === null ? null : { query: asking.query, mode: asking.mode, category, status, library, packageId: pack?.id ?? null, collectionId: collection?.id ?? null, filters, favoritesOnly: view.favoritesOnly, sort: asking.mode === "ai" ? ("default" as const) : view.sort });
   // The Folders view (the view toggle's third stop): its tree counts by the Library's facets, and
   // its folder narrows the page — at the top no asset is listed, every one being in a library.
   const inFolders = $derived(route === "library" && view.layout === "folders" && similarTo === null);

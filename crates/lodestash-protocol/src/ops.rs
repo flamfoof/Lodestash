@@ -269,8 +269,9 @@ operations! {
     semantic_search: GET "/v1/search?mode=ai" (SearchArgs) -> Value, Agent, Read,
         "Find assets by description (\"mossy stone wall\", \"metallic clang\"). Ranks by meaning, \
          not filename. Each result's `match` is its share of the first result's score (1 for the \
-         first): relative to this answer, not a probability. Errors if no embedding model is \
-         loaded.";
+         first): relative to this answer, not a probability. A picture or model too far from the \
+         words is not returned, so an empty answer means nothing close. Errors if no embedding \
+         model is loaded.";
     list_libraries: GET "/v1/libraries" (ListLibrariesArgs) -> Value, Agent, Read,
         "The libraries in this catalog (id, name, kind, asset_count), paged by cursor. Use an id \
          as source_id for list_assets and the search tools.";
@@ -569,6 +570,10 @@ operations! {
     package_entry_preview: GET "/v1/packages/{package_id}/entries/{guid}/preview" (PackEntryArgs) -> FileAnswer, Ui, Read,
         "A PNG thumbnail of one picture or model (FBX, OBJ, GLB) entry of a pack's archive, read \
          before it is extracted. The archive is only read, and only within fixed bounds.";
+    package_entry_mesh: GET "/v1/packages/{package_id}/entries/{guid}/mesh" (PackEntryArgs) -> FileAnswer, Ui, Read,
+        "A model (FBX, OBJ, GLB) entry's geometry as LSM1 for the viewer, read out of a pack's \
+         archive before it is extracted, untextured. The archive is only read, and only within \
+         fixed bounds.";
     package_entry_waveform: GET "/v1/packages/{package_id}/entries/{guid}/waveform" (PackEntryWaveformArgs) -> Waveform, Ui, Read,
         "A sound entry's waveform peaks, read before it is extracted. The archive is only read, \
          and only within fixed bounds.";

@@ -18,7 +18,7 @@
     filterCount = 0,
     filtersOpen = false,
     filtersId,
-    sortDisabled = false,
+    sortUnavailable,
     onview,
     onfilters,
   }: {
@@ -31,8 +31,11 @@
     filtersOpen?: boolean;
     /** The id of the popover the ⚑ button opens (`aria-controls`). */
     filtersId?: string;
-    /** AI-ranked results have their own order (UI-SPEC §2.2). */
-    sortDisabled?: boolean;
+    /**
+     * Why sort cannot be changed now — an AI ranking has its own order (UI-SPEC §2 item 2): the
+     * select is drawn inert with this as its tooltip, and the ⋯ menu's sort rows likewise.
+     */
+    sortUnavailable?: string;
     onview?: (patch: Partial<LibraryView>) => void;
     /** The ⚑ button was pressed: open the Filters popover at this element, or close it. */
     onfilters?: (anchor: HTMLElement) => void;
@@ -51,7 +54,7 @@
   // The ⋯ menu repeats sort and grid size; the current choice of each is checked.
   const check = (on: boolean, text: string) => (on ? `✓ ${text}` : text);
   const more = $derived<MenuEntry[]>([
-    ...SORT_OPTIONS.map((o) => ({ id: `sort:${o.value}`, label: check(o.value === view.sort, o.label), disabled: sortDisabled })),
+    ...SORT_OPTIONS.map((o) => ({ id: `sort:${o.value}`, label: check(o.value === view.sort, o.label), disabled: sortUnavailable !== undefined, hint: sortUnavailable })),
     ...(view.layout !== "list"
       ? [{ separator: true as const }, ...SIZES.map((s) => ({ id: `size:${s.value}`, label: check(s.value === view.size, `grid · ${s.title.toLowerCase()}`) }))]
       : []),
@@ -77,7 +80,7 @@
       label="Sort"
       value={view.sort}
       options={[...SORT_OPTIONS]}
-      disabled={sortDisabled}
+      unavailable={sortUnavailable}
       onchange={(sort) => onview?.({ sort })}
       data-anchor="library.sort"
     />

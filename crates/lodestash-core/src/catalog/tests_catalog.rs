@@ -1861,6 +1861,42 @@ fn hybrid_search_fuses_bm25_and_knn() {
     assert!(!structural.contains(&oak), "no vector → tree not found");
     assert!(structural.contains(&wall) && structural.contains(&floor));
     assert!(c.hybrid_search("rock", &[], None, 0).unwrap().is_empty());
+
+    // A floor (ADR-0038): a neighbour under it is not close and does not rank. Floored at 0.5,
+    // the vector side keeps wall (1.0) and oak (~0.99) and drops floor (0.0) — which full text
+    // still finds; floored past every neighbour, the space says nothing and words alone answer.
+    let floored = |floor: f32, text: &str| {
+        let space = QuerySpace {
+            model_id: "m",
+            vector: &[1.0, 0.0, 0.0],
+            floor: Some(floor),
+        };
+        c.hybrid_search_scored(text, &[space], None, 10)
+            .expect("floored")
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(floored(0.5, "zzz"), [wall, oak]);
+    assert_eq!(floored(0.5, "rock")[0], wall);
+    assert!(
+        floored(0.5, "rock").contains(&floor),
+        "full text still ranks it"
+    );
+    assert!(floored(1.5, "zzz").is_empty(), "nothing close: nothing");
+    assert_eq!(floored(1.5, "oak"), [oak], "words still find a name");
+}
+
+#[test]
+fn a_query_space_keeps_the_neighbours_at_or_over_its_floor() {
+    let near = vec![(1, 0.30), (2, 0.07), (3, 0.069), (4, -0.2)];
+    let open: QuerySpace = ("m", &[1.0f32][..]).into();
+    assert_eq!(open.close(near.clone()), [1, 2, 3, 4], "no floor: all rank");
+    let held = QuerySpace {
+        floor: Some(0.07),
+        ..open
+    };
+    assert_eq!(held.close(near), [1, 2]);
 }
 
 #[test]

@@ -553,7 +553,7 @@ export const STATES = {
   "library+ai+waiting": { screen: "Library", steps: async (page) => { await openLibrary(page); await clickText(page, "✦ AI"); await search(page, "describe", "pickup sound for rocks"); } },
   // An AI result (drawn 2026-11-30, plan designs 13): Enter asks, and after the ✦ sieving… the
   // head reads `✦ N ranked matches for "q"` and each card carries its match — a share of the best
-  // result's (ADR-0037), so the first reads 100%.
+  // result's (ADR-0037), so the first reads 100%. Sort is inert while it is shown (designs 14 §1).
   "library+ai+results": {
     screen: "Library",
     steps: async (page) => {

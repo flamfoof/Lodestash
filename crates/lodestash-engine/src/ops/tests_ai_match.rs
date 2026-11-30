@@ -241,3 +241,109 @@ fn the_agents_semantic_search_carries_the_same_match() {
         .expect("a search");
     assert!(plain["results"][0].get("match").is_none(), "{plain}");
 }
+
+/// IDENTIFICATION-AND-SEARCH §5B's *or nothing* (ADR-0038), on SigLIP's own space: pictures at
+/// cosines 0.10, 0.072 and 0.05 from where the stand-in puts the query, and one turned away. A
+/// neighbour under [`crate::appraise::SIGLIP_NEAR_FLOOR`] is not close and does not rank — on the
+/// Library's `query_assets` and the agents' `semantic_search` alike.
+#[test]
+fn an_ai_search_with_nothing_close_finds_nothing() {
+    use crate::appraise::SIGLIP_NEAR_FLOOR;
+    use crate::paths::SIGLIP_MODEL_ID;
+    assert_eq!(SIGLIP_NEAR_FLOOR, 0.07);
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = crate::EngineConfig::under(dir.path());
+    cfg.open_config()
+        .update(|c| {
+            c.auto_identify = false;
+            c.watch_sources = false;
+        })
+        .expect("seed the config");
+    {
+        let mut c = Catalog::open(&cfg.catalog).expect("catalog");
+        c.seed_media_types().expect("media types");
+        let src = c.upsert_import_source("Lib", "C:/lib", "folder").unwrap();
+        let placed = [
+            ("near.png", 0.10f32),
+            ("edge.png", 0.072),
+            ("far.png", 0.05),
+            ("away.png", -1.0),
+        ];
+        let records: Vec<CrawlRecord> = placed.iter().map(|(n, _)| rec(n, "image")).collect();
+        c.record_crawl(src, None, &records).unwrap();
+        let ids = c.recent_asset_ids(10).unwrap();
+        let rows = c.asset_summaries(&ids).unwrap();
+        for (name, cosine) in placed {
+            let id = rows.iter().find(|r| r.name == name).unwrap().id;
+            let v = [cosine, (1.0 - cosine * cosine).max(0.0).sqrt()];
+            c.upsert_embedding(id, SIGLIP_MODEL_ID, "visual", None, Some(src), &v)
+                .unwrap();
+        }
+    }
+    let engine = Engine::start_with(cfg, Models::fixed(None, None));
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
+    let aim = |at: [f32; 2]| {
+        engine.set_query_embedder(Some(Box::new(move |_| {
+            vec![(SIGLIP_MODEL_ID.to_string(), at.to_vec())]
+        })));
+    };
+    let library = |text: &str| {
+        let page = wire(
+            engine
+                .query_assets(&Caller::Ui, ask(text, "ai"))
+                .expect("a page"),
+        );
+        let names: Vec<String> = page["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["name"].as_str().unwrap().to_string())
+            .collect();
+        (names, page)
+    };
+    let agents = |text: &str| {
+        let found = engine
+            .semantic_search(
+                &Caller::Agent,
+                SearchArgs {
+                    query: text.into(),
+                    limit: Some(10),
+                    ..Default::default()
+                },
+            )
+            .expect("a search");
+        found["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+
+    // Close: the two at or over the floor rank and the best reads 1; the two under it do not.
+    aim([1.0, 0.0]);
+    let (names, page) = library("zzz");
+    assert_eq!(names, ["near.png", "edge.png"], "{page}");
+    assert_eq!(page["matches"][0], 1.0, "{page}");
+    assert_eq!(agents("zzz"), ["near.png", "edge.png"]);
+
+    // Nothing close: no neighbour reaches the floor and no name holds the text — nothing at all,
+    // on both planes, rather than the least far one reading 100 %.
+    aim([0.0, -1.0]);
+    let (names, page) = library("zzz");
+    assert!(names.is_empty(), "{page}");
+    assert_eq!(page["total"], 0, "{page}");
+    assert!(
+        page.get("matches").is_none_or(Value::is_null),
+        "nothing ranked, nothing claimed: {page}"
+    );
+    assert!(agents("zzz").is_empty());
+
+    // Words still find what holds them: the full text ranks its own hits, close or not.
+    let (names, page) = library("far");
+    assert_eq!(names, ["far.png"], "{page}");
+    assert_eq!(agents("far"), ["far.png"]);
+}
