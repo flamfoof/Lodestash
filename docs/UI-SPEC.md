@@ -1414,13 +1414,10 @@ govern every agent plane.
 
 ### 11.6 STORAGE
 
-**One card, two stores** (owner decision 2026-11-29). The 2026-08-29 rework split it into two
-cards because one STORAGE CAPS card had let three controls sit inert without anyone noticing
-(`cache_extracted`, `preview_cache_cap_gb` and `auto_purge_preview_cache` were loaded from config,
-written back to config, and read by nothing). Every control is now read by the engine and the
-card is measured in `settings+storage`, so that reason is gone; the owner keeps the one STORAGE
-card, as the prototype draws it, with the two stores as its sections. How many cards Settings
-shows has no bearing on how much disk either store uses.
+**Two cards, not one** (reworked 2026-08-29). They were a single **STORAGE CAPS** card governing
+two unrelated stores, and folding them together is what let three controls sit inert without
+anyone noticing: `cache_extracted`, `preview_cache_cap_gb` and `auto_purge_preview_cache` were
+loaded from config, written back to config, and read by nothing.
 
 **PREVIEW CACHE** — thumbnails, decimated meshes, in-pack scratch. All regenerable from the source
 asset, so it is capped and disposable: a cap slider (1–16 GB), **Auto-purge over cap**, live usage,
