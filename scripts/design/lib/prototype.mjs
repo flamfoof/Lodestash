@@ -66,66 +66,188 @@ export async function serveDir(dir) {
   return { base: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() };
 }
 
-/** CSS equivalent to the prototype's Google Fonts link, pointing at local files. */
-function localFontCss(fontBase) {
-  const face = (family, file, weights) =>
-    `@font-face{font-family:"${family}";src:url("${fontBase}${file}") format("truetype");font-weight:${weights};font-display:block}`;
-  return [
-    face("Inter", "Inter.ttf", "100 900"),
-    face("Cinzel", "Cinzel.ttf", "400 900"),
-    face("JetBrains Mono", "JetBrainsMono.ttf", "100 800"),
-  ].join("\n");
+/** The page clock's fixed start, and where it stops once the first screen is drawn (`stopClock`). */
+const CLOCK_START = Date.parse("2026-11-30T12:00:00Z");
+const CLOCK_STOP_AFTER = 10 * 60_000;
+
+/** The bundled faces, as the prototype's Google Fonts link declares them (weights as ranges). */
+const FACES = [
+  { family: "Inter", file: "Inter.ttf", weight: "100 900" },
+  { family: "Cinzel", file: "Cinzel.ttf", weight: "400 900" },
+  { family: "JetBrains Mono", file: "JetBrainsMono.ttf", weight: "100 800" },
+];
+let fontCss;
+
+/**
+ * CSS equivalent to the prototype's Google Fonts link, with each face's bytes inline as a `data:`
+ * URL (V2-Q2). The faces used to be fetched from a second loopback server; a fetch that failed —
+ * the only way a bundled face reaches `error` (a slow one is waited for) — failed the whole run.
+ * Bytes inline, no fetch can: a face is the file's bytes, decoded, or a decode error, every time.
+ */
+function localFontCss() {
+  fontCss ??= FACES.map(
+    ({ family, file, weight }) =>
+      `@font-face{font-family:"${family}";src:url("data:font/ttf;base64,${fs.readFileSync(path.join(fontsDir(), file)).toString("base64")}") format("truetype");font-weight:${weight};font-display:block}`,
+  ).join("\n");
+  return fontCss;
 }
 
 /**
  * Launch a browser on the prototype. Returns { browser, page, close, errors }.
  * The browser channel defaults to Edge (always present on Windows); set LS_BROWSER_CHANNEL=""
- * to use Playwright's bundled Chromium.
+ * to use Playwright's bundled Chromium. LS_CPU_THROTTLE=<n> slows the page's CPU n times
+ * (Chromium's own emulation) — the loaded machine on demand, to prove the waits below.
  */
 export async function openPrototype({ viewport = VIEWPORT } = {}) {
   const { chromium } = loadPlaywright();
   const site = await serveDir(DESIGN_DIR);
-  const fonts = await serveDir(fontsDir());
   const channel = process.env.LS_BROWSER_CHANNEL ?? "msedge";
   const browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+  const throttle = Number(process.env.LS_CPU_THROTTLE ?? 1);
+  if (throttle > 1) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle });
+  }
   const errors = [];
+  const consoleLines = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  page.on("console", (m) => consoleLines.push(m.text()));
   await page.route(/fonts\.googleapis\.com/, (route) =>
-    route.fulfill({ status: 200, contentType: "text/css", body: localFontCss(fonts.base) }),
+    route.fulfill({ status: 200, contentType: "text/css", body: localFontCss() }),
   );
   await page.route(/fonts\.gstatic\.com/, (route) => route.abort());
+  // Virtual time (`stopClock`) unless LS_VIRTUAL_TIME=0 asks for the wall clock, to compare. The
+  // clock starts at a fixed moment and runs while the page loads and boots.
+  const virtual = process.env.LS_VIRTUAL_TIME !== "0";
+  if (virtual) await page.clock.install({ time: CLOCK_START });
   await page.goto(site.base + encodeURIComponent(PROTOTYPE), { waitUntil: "networkidle", timeout: 30000 });
-  await assertFontsLoaded(page);
   await settle(page);
+  page.clockInstalled = virtual;
+  page.consoleLines = consoleLines;
   const close = async () => {
     await browser.close();
     site.close();
-    fonts.close();
   };
   return { browser, page, close, errors };
 }
 
 /**
- * Load the three bundled families and fail unless every one of them is in use. A page whose fonts
- * did not load still reports the declared family in `getComputedStyle`, so a measurement taken in
- * fallback fonts looks right everywhere except in its widths — check, never assume.
+ * Every bundled face loaded — checked after a state's steps, on its own screen (V2-Q2). A page
+ * whose fonts did not load still reports the declared family in `getComputedStyle`, so a
+ * measurement taken in fallback fonts looks right everywhere except in its widths — check, never
+ * assume. Not at the page's load: the prototype boots after `networkidle` (states.mjs `booted`),
+ * and a step can bring in text in a face nothing used before. Every face of the three families
+ * must be `loaded`, not merely not `error`.
  */
 export async function assertFontsLoaded(page) {
-  const problems = await page.evaluate(async () => {
+  const problems = await page.evaluate(async (families) => {
     const wanted = ['400 12px "Inter"', '700 16px "Cinzel"', '400 11px "JetBrains Mono"'];
     await Promise.all(wanted.map((f) => document.fonts.load(f).catch(() => [])));
     await document.fonts.ready;
-    const failed = [...document.fonts].filter((f) => f.status === "error").map((f) => `${f.family} failed to load`);
+    const ours = [...document.fonts].filter((f) => families.includes(f.family.replace(/["']/g, "")));
+    const notLoaded = ours.filter((f) => f.status !== "loaded").map((f) => `${f.family} is ${f.status}`);
     const missing = wanted.filter((f) => !document.fonts.check(f)).map((f) => `${f} is not available`);
-    return [...failed, ...missing];
-  });
-  if (problems.length) throw new Error(`bundled fonts: ${problems.join("; ")}`);
+    return [...notLoaded, ...missing];
+  }, FACES.map((f) => f.family));
+  if (problems.length) {
+    const said = (page.consoleLines ?? []).filter((l) => /font|OTS/i.test(l));
+    throw new Error(`bundled fonts: ${problems.join("; ")}${said.length ? ` — the page said: ${said.join(" | ")}` : ""}`);
+  }
 }
 
-/** Let animations (lsRise is 360 ms) finish before measuring. */
+/**
+ * Nothing in flight (V2-Q2): finish every finite CSS animation and transition — move it to its
+ * end, which is what `settle` waits for and a loaded machine does not always reach (an `lsRise`
+ * caught at opacity 0.778; under 10× CPU throttling four states were measured mid-flight).
+ * Finished through the Web Animations API rather than an injected `animation:none`, which would
+ * also zero the computed durations the motion vocabulary is read from. Infinite animations are
+ * left running (no measured state has one). Runs in the page, self-contained: call it in the
+ * same synchronous task as the measurement (`snapshotInPage`), or a timer can start a new one in
+ * between. Returns how many it finished.
+ */
+export function finishMotionInPage() {
+  let finished = 0;
+  for (const a of document.getAnimations()) {
+    if (a.playState !== "finished" && Number.isFinite(a.effect?.getComputedTiming().endTime)) {
+      a.finish();
+      finished++;
+    }
+  }
+  return finished;
+}
+
+/**
+ * One synchronous in-page task: motion finished, then the vocabulary walked and every anchor
+ * measured — nothing else can run in between. `fns` are self-contained in-page functions
+ * (measure.mjs), passed as source. Returns { vocab, anchors: { name: measurement } }.
+ */
+export async function snapshotInPage(page, { vocabularyInPage, measureInPage }, root, anchors) {
+  const expr = `(() => {
+    const finishMotion = ${finishMotionInPage};
+    const vocabularyInPage = ${vocabularyInPage};
+    const measureInPage = ${measureInPage};
+    finishMotion();
+    const vocab = vocabularyInPage(${JSON.stringify(root)});
+    const anchors = {};
+    for (const [name, proto] of ${JSON.stringify(anchors)}) anchors[name] = measureInPage(proto);
+    return { vocab, anchors };
+  })()`;
+  return page.evaluate(expr);
+}
+
+/**
+ * From here on the page runs on virtual time (V2-Q2), once it has drawn its first screen
+ * (states.mjs `booted`): its clock stops, and only `settle` moves it. The prototype's own timers
+ * — the watched-folder drop 9 s after the Library opens, a toast's 3.2 s, a job's ticks — then
+ * fire at the same point of a state's steps on every run, however long the steps took in real
+ * time. On the wall clock, thirteen states were measured within 1.5 s of one of them, and a
+ * faster or slower run captured a toast, a dropped file or a finished job differently.
+ */
+export async function stopClock(page) {
+  if (!page.clockInstalled || page.virtualTime) return;
+  // A fixed moment, not "now + ε": the clock is running, and under load "now" was already past
+  // by the time the pause arrived (`Cannot fast-forward to the past`). Ten minutes after the
+  // start is past any load and boot; the jump fires what boot left pending, once.
+  await page.clock.pauseAt(CLOCK_START + CLOCK_STOP_AFTER);
+  page.virtualTime = true;
+}
+
+/**
+ * Let `ms` pass for the page: its timers fire and their renders land before the next step. On
+ * virtual time (`page.virtualTime`) the page's clock is advanced exactly `ms` and the page is
+ * then let go quiet; in real time it is a plain wait.
+ */
 export async function settle(page, ms = 700) {
-  await page.waitForTimeout(ms);
+  if (!page.virtualTime) {
+    await page.waitForTimeout(ms);
+    return;
+  }
+  await page.clock.runFor(ms);
+  await quiet(page);
+  // CSS animations run on the document's own timeline, not the fake clock: the time that just
+  // passed covers them (every settle is ≥ 250 ms; lsRise is 360 ms at most with its delay — and a
+  // step must not act on a layout still rising, as scrollIntoView did, 8 px short).
+  await page.evaluate(finishMotionInPage);
+  await quiet(page);
+}
+
+/**
+ * Let the page finish what its timers set off. React renders and runs effects in tasks it posts
+ * through a MessageChannel (not a timer, so not on the fake clock), first-in first-out with ours:
+ * a few round trips of our own come back only after that work — including the renders its
+ * effects start.
+ */
+async function quiet(page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const ch = new MessageChannel();
+        let n = 0;
+        ch.port1.onmessage = () => (++n < 8 ? ch.port2.postMessage(0) : resolve());
+        ch.port2.postMessage(0);
+      }),
+  );
 }
 
 /** Click the nth visible element whose own text equals `text` exactly. */

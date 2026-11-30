@@ -4,7 +4,7 @@
 //
 // The app gate (spec §10.4) drives the real app into the same named states by its own steps.
 
-import { clickCss, clickText, settle } from "./lib/prototype.mjs";
+import { clickCss, clickText, settle, stopClock } from "./lib/prototype.mjs";
 
 /**
  * Wait until the prototype has drawn its first screen — the onboarding panel with its visible
@@ -128,7 +128,7 @@ export const STATES = {
       await clickText(page, "♪ Sounds");
       await clickText(page, "Identified", 1); // the sidebar facet: the top bar's meter says it first
       await clickCss(page, `${LIBRARY} [title="Favorite"]`, 0);
-      await page.waitForTimeout(3400);
+      await settle(page, 3400);
       await clickText(page, "★ Favorites");
     },
   },
@@ -163,7 +163,7 @@ export const STATES = {
       await clickText(page, "+ stage", 0); // Beaver_LowPoly
       await clickText(page, "+ stage", 0); // Rock_Mossy_03 — the first card now reads "✓ staged"
       await clickText(page, "+ stage", 5); // rock_pickup_01
-      await page.waitForTimeout(3400);
+      await settle(page, 3400);
     },
   },
   // The import run (UI-SPEC §16.2): the same three staged, then the tray's Export to → pressed.
@@ -185,7 +185,7 @@ export const STATES = {
     steps: async (page) => {
       await STATES.staging.steps(page);
       await clickText(page, "Export to →");
-      await page.clock.install();
+      if (!page.virtualTime) await page.clock.install(); // on virtual time it is stopped already
       await clickText(page, "Skip existing");
       const lines = () =>
         page.evaluate(() => document.querySelectorAll('[data-screen-label="Staging tray"] > div:nth-child(5) > div').length);
@@ -211,7 +211,7 @@ export const STATES = {
       await openLibrary(page);
       for (const i of [0, 1, 2]) await clickCss(page, `${LIBRARY} [title="Favorite"]`, i);
       await clickText(page, "Favorites");
-      await page.waitForTimeout(3400);
+      await settle(page, 3400);
     },
   },
   "favorites+empty": { screen: "Favorites", steps: nav("Favorites") },
@@ -223,7 +223,7 @@ export const STATES = {
       await openLibrary(page);
       for (const i of [0, 1, 2]) await clickCss(page, `${LIBRARY} [title="Favorite"]`, i);
       await clickText(page, "Favorites");
-      await page.waitForTimeout(3400);
+      await settle(page, 3400);
       for (const i of [0, 1]) await clickCss(page, `${FAVORITES} [title="Select for bulk actions"]`, i);
     },
   },
@@ -255,7 +255,7 @@ export const STATES = {
       await nav("Duplicates")(page);
       await clickText(page, "Keep both");
       await page.keyboard.press("ArrowDown");
-      await page.waitForTimeout(3400);
+      await settle(page, 3400);
     },
   },
   // Every group decided: the list keeps the four rows, dimmed with their outcomes, and the pane
@@ -265,7 +265,7 @@ export const STATES = {
     steps: async (page) => {
       await nav("Duplicates")(page);
       for (let i = 0; i < 5; i++) await clickText(page, "Keep both");
-      await page.waitForTimeout(3400);
+      await settle(page, 3400);
     },
   },
   // The prototype's one way into the Trash is the duplicate review: its "Remove duplicate"
@@ -277,7 +277,7 @@ export const STATES = {
       await clickText(page, "Duplicates");
       await clickText(page, "Remove duplicate");
       await clickText(page, "Trash");
-      await page.waitForTimeout(3400);
+      await settle(page, 3400);
     },
   },
   "trash+empty": { screen: "Trash", steps: nav("Trash") },
@@ -524,14 +524,14 @@ export const STATES = {
   // Step 2 while it runs: each source is a job; the first has ended, the second takes 6 s.
   "onboarding+scan": { screen: "First-run onboarding", steps: scanFirstRun },
   // …and once every source ended: the summary line and the arcane callout (appraisal has started).
-  "onboarding+done": { screen: "First-run onboarding", steps: async (page) => { await scanFirstRun(page); await page.waitForTimeout(5800); } },
+  "onboarding+done": { screen: "First-run onboarding", steps: async (page) => { await scanFirstRun(page); await settle(page, 5800); } },
   // The same with "Appraise new assets on this machine" switched off first: the amber callout.
   "onboarding+done+off": {
     screen: "First-run onboarding",
     steps: async (page) => {
       await clickCss(page, '[data-screen-label="First-run onboarding"] [title="Appraise new assets on this machine"]');
       await scanFirstRun(page);
-      await page.waitForTimeout(5800);
+      await settle(page, 5800);
     },
   },
 
@@ -593,7 +593,7 @@ export const STATES = {
       await dragEvent(page, "dragenter");
       await dragEvent(page, "drop");
       await clickText(page, "Add 1 folder");
-      await page.waitForTimeout(3400);
+      await settle(page, 3400);
       await dragEvent(page, "dragenter");
       await dragEvent(page, "drop");
     },
@@ -660,13 +660,13 @@ export const STATES = {
       await clickText(page, "grass_tile_02");
       await clickText(page, "Remove duplicate");
       await clickText(page, "Trash");
-      await page.waitForTimeout(3400);
+      await settle(page, 3400);
     },
   },
   // The jobs dock (UI-SPEC §18): two entries ticked in the pack browser and ▶ Extract selected —
   // a job, one of its two entries done (the second takes 6 s); then ended; and one stopped half-way.
-  jobs: { screen: "Jobs", steps: async (page) => { await extractTwo(page); await page.waitForTimeout(900); } }, // the bars' .4 s ease has ended
-  "jobs+done": { screen: "Jobs", steps: async (page) => { await extractTwo(page); await page.waitForTimeout(5800); } },
+  jobs: { screen: "Jobs", steps: async (page) => { await extractTwo(page); await settle(page, 900); } }, // the bars' .4 s ease has ended
+  "jobs+done": { screen: "Jobs", steps: async (page) => { await extractTwo(page); await settle(page, 5800); } },
   "jobs+stopped": { screen: "Jobs", steps: async (page) => { await extractTwo(page); await clickText(page, "Stop"); } },
 
   // ---- drawn 2026-11-25, fourth commit on (plan designs 2 §14 on) ----
@@ -683,9 +683,9 @@ export const STATES = {
     steps: async (page) => {
       await nav("Identify")(page);
       await clickText(page, "✦ Identify all (5)");
-      await page.waitForTimeout(300); // the first asset is in hand (750 ms), the second not yet (1500 ms)
+      await settle(page, 300); // the first asset is in hand (750 ms), the second not yet (1500 ms)
       await clickText(page, "⏸ Pause");
-      await page.waitForTimeout(700);
+      await settle(page, 700);
     },
   },
   "identify+failed": { screen: "Identify failed", steps: appraiseAll },
@@ -755,6 +755,7 @@ for (const state of Object.values(STATES)) {
   const steps = state.steps;
   state.steps = async (page) => {
     await booted(page);
+    await stopClock(page); // virtual time from here (V2-Q2)
     await steps(page);
   };
 }
@@ -772,7 +773,7 @@ async function settingsAt(page, heading) {
 async function appraiseAll(page) {
   await nav("Identify")(page);
   await clickText(page, "✦ Identify all (5)");
-  await page.waitForTimeout(12500);
+  await settle(page, 12500);
 }
 
 async function extractTwo(page) {
@@ -786,7 +787,7 @@ async function browseBundle(page) {
   await nav("Unity Assets")(page);
   await clickText(page, "Open →", 1);
   await clickText(page, "Browse in Library →");
-  await page.waitForTimeout(3400);
+  await settle(page, 3400);
 }
 
 async function narrowFolders(page) {
@@ -823,7 +824,7 @@ async function removeModels(page) {
   await nav("Settings")(page);
   await clickText(page, "Remove models…");
   await clickText(page, "Remove models");
-  await page.waitForTimeout(3400);
+  await settle(page, 3400);
 }
 
 /** Type into the top bar's search box (found by how its placeholder starts). */
@@ -904,5 +905,5 @@ async function openConnect(page) {
   await openLibrary(page);
   await clickText(page, "MyRPG · Unity 6");
   await clickText(page, "Connect Unity project…");
-  await page.waitForTimeout(250); // the panel's rise
+  await settle(page, 250); // the panel's rise
 }

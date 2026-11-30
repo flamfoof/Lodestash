@@ -3507,7 +3507,7 @@ export interface Operations {
   package_entry_mesh: { input: PackEntryArgs; output: Blob };
   /** A sound entry's waveform peaks, read before it is extracted. The archive is only read, and only within fixed bounds. */
   package_entry_waveform: { input: PackEntryWaveformArgs; output: Waveform };
-  /** A sound entry's own bytes, read out of a pack's archive before it is extracted, to be          played. The archive is only read, and only within fixed bounds. */
+  /** A sound entry's own bytes, read out of a pack's archive before it is extracted, to be played. The archive is only read, and only within fixed bounds. */
   package_entry_audio: { input: PackEntryArgs; output: Blob };
   /** A prefab entry's GameObject hierarchy — names, nesting, component types — read from its Unity YAML before it is extracted. The archive is only read, and only within fixed bounds; nothing is evaluated. */
   package_entry_hierarchy: { input: PackEntryArgs; output: PackEntryHierarchy };
@@ -3589,9 +3589,9 @@ export interface Operations {
   reveal_mcp_token: { input: NoInput; output: McpToken };
   /** Replace the MCP server's access token; a running server restarts on the new one, and every host configured with the old one is refused from then on. */
   regenerate_mcp_token: { input: NoInput; output: McpServerStatus };
-  /** Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over          MCP (stdio or HTTP) or REST alike. */
+  /** Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over MCP (stdio or HTTP) or REST alike. */
   list_agent_tools: { input: NoInput; output: AgentTools };
-  /** Switch one agent tool on or off. The person's own session only; an agent is refused. A          tool switched off answers `tool_disabled` to every agent caller from the next request. */
+  /** Switch one agent tool on or off. The person's own session only; an agent is refused. A tool switched off answers `tool_disabled` to every agent caller from the next request. */
   set_agent_tool: { input: SetAgentToolArgs; output: AgentTools };
   /** How many of a library's files a folder has, before relinking to it. */
   relink_preview: { input: RelinkArgs; output: MatchCount };

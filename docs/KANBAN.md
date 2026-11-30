@@ -780,6 +780,17 @@ tracking; these cards track phases).
   model orbited** — `package_entry_mesh` (`Ui`, REST only), bounded as `asset_mesh`'s in-pack path,
   untextured (`entrySource`), measured on the fixture's Stone Cliffs by the app gate. Open: the
   plan's *Not done*
+- [x] **V2-Q2** Three robustness fixes, each cause found and measured *(2026-11-30,
+  [plan](superpowers/plans/2026-11-30-v2-robustness.md))*: **the design check** — a bundled face
+  `error`s only on a failed fetch or decode (an injected abort reproduces CI's message), so the
+  faces are inline `data:` URLs and checked on each state's own screen (`assertFontsLoaded`); 13
+  states were measured within 1.5 s of one of the prototype's own timers, so the page runs on
+  Playwright's clock, stopped once booted and moved only by `settle` (`stopClock`); finite
+  animations are finished in the measuring task itself (`snapshotInPage`), not disabled.
+  **`--background` on Linux** asks the session bus before taking the lock
+  (`background::session_bus_reachable`; the plugin unwraps the bus address), headless without
+  one. **Three operation summaries** lost their line continuation; a catalog test bars the class.
+  Open: the plan's *Not done*
 - [x] **V2-D13** Designs 13 — AI results carry a match, and the AI result header (HANDOFF §5; V2-ST,
   ADR-0029) *(2026-11-30, [plan](superpowers/plans/2026-11-30-v2-designs-13.md))*: the match
   defined first, in IDENTIFICATION-AND-SEARCH §5B and

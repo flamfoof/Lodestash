@@ -57,9 +57,11 @@ pub fn run() {
     match mode {
         headless::Mode::Window => window::run(),
         headless::Mode::Background
-            if background::holds_the_instance(&boot::Profile::from_env(), |name| {
-                std::env::var_os(name)
-            }) =>
+            if background::holds_the_instance(
+                &boot::Profile::from_env(),
+                |name| std::env::var_os(name),
+                background::session_bus_reachable,
+            ) =>
         {
             std::process::exit(background::run())
         }

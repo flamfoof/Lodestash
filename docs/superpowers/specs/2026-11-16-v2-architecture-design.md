@@ -618,6 +618,12 @@ extractor records, for named anchors, the box (x, y, w, h), padding, gap, font, 
 and radius → `docs/design/contract.json`. Anchors are located in the prototype by structure and
 text and in the app by `data-anchor`.
 
+*As built (2026-11-30, V2-Q2;* [plan](../plans/2026-11-30-v2-robustness.md)*):* the extraction is
+deterministic — two runs write identical files. The prototype runs on Playwright's clock, stopped
+once its first screen is drawn and moved only by a state's own waits, so its timers (a toast's
+dismissal, the watched-folder drop) fire at the same step on every run; its fonts are the
+bundled bytes inline, never fetched; finite animations are finished in the task that measures.
+
 ### 10.4 The gate
 
 `web/e2e/` runs Playwright in Chromium against `lodestash-desktop --serve` on the **fixture

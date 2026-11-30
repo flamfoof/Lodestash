@@ -12829,7 +12829,7 @@
         "type": "object"
       },
       "path": "/v1/packages/{package_id}/entries/{guid}/audio",
-      "summary": "A sound entry's own bytes, read out of a pack's archive before it is extracted, to be          played. The archive is only read, and only within fixed bounds."
+      "summary": "A sound entry's own bytes, read out of a pack's archive before it is extracted, to be played. The archive is only read, and only within fixed bounds."
     },
     {
       "audience": "ui",
@@ -16088,7 +16088,7 @@
         "type": "object"
       },
       "path": "/v1/settings/mcp/tools",
-      "summary": "Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over          MCP (stdio or HTTP) or REST alike."
+      "summary": "Every agent tool with its switch (ALLOWED ACTIONS): what an agent caller may call, over MCP (stdio or HTTP) or REST alike."
     },
     {
       "audience": "ui",
@@ -16188,7 +16188,7 @@
         "type": "object"
       },
       "path": "/v1/settings/mcp/tools/{name}",
-      "summary": "Switch one agent tool on or off. The person's own session only; an agent is refused. A          tool switched off answers `tool_disabled` to every agent caller from the next request."
+      "summary": "Switch one agent tool on or off. The person's own session only; an agent is refused. A tool switched off answers `tool_disabled` to every agent caller from the next request."
     },
     {
       "audience": "ui",

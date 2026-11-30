@@ -168,6 +168,14 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   Playwright's fake clock from the first state; `staging+running` has a browser context of its own
   now. Seven full app-gate runs passed after it; that failure's own cause is not proven (the plan's
   *Not done*). Only CI can show the Windows and macOS legs stay green.
+  **V2-Q2** ([plan](superpowers/plans/2026-11-30-v2-robustness.md)), the design check's next
+  three: a bundled face "failed to load" (a failed fetch from the second loopback server — the
+  faces are inline `data:` URLs now, checked on each state's screen); `vocabulary.json`'s counts
+  moving between runs (13 states measured within 1.5 s of one of the prototype's own timers — the
+  page runs on Playwright's clock, stopped once booted, moved only by `settle`); a value caught
+  mid-animation (finished in the measuring task). Two extractions now write identical files.
+  Also: `--background` on Linux without a reachable session bus runs headless (it panicked or
+  held no lock), and the operation summaries carry no run of spaces.
 - **V2-B1, Level 1 — merged** ([plan](superpowers/plans/2026-11-30-v2-level1-bridge.md),
   [ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md)): the engine now writes into a
   Unity project. With no plugin polling the project (the queue poll is the heartbeat; 60 s), an

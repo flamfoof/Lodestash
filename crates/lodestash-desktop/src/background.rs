@@ -40,20 +40,51 @@ const WAKE_POLL: Duration = Duration::from_millis(100);
 /// Does `--background` run under the windowless event loop and hold the single-instance lock?
 /// As the person's own app, where a normal launch would otherwise be refused the catalog — or on
 /// a private profile that names a lock of its own (`Profile::instance`: a test of this very
-/// loop, never the person's lock). And only where a window could be opened when it wakes: on
-/// Linux that is a session with a display (`DISPLAY` or `WAYLAND_DISPLAY`); Windows and macOS
-/// always have one.
-pub fn holds_the_instance(profile: &Profile, var: impl Fn(&str) -> Option<OsString>) -> bool {
-    (profile.own || profile.instance.is_some()) && display_available(var)
+/// loop, never the person's lock). And only where the lock can be held and a window opened when
+/// it wakes: on Linux that is a session with a display (`DISPLAY` or `WAYLAND_DISPLAY`) **and** a
+/// session bus `session_bus` reaches ([`session_bus_reachable`]; asked only then) — the lock is a
+/// D-Bus name there. Windows and macOS always have both.
+pub fn holds_the_instance(
+    profile: &Profile,
+    var: impl Fn(&str) -> Option<OsString>,
+    session_bus: impl FnOnce() -> bool,
+) -> bool {
+    (profile.own || profile.instance.is_some())
+        && lock_possible(cfg!(target_os = "linux"), var, session_bus)
 }
 
-fn display_available(var: impl Fn(&str) -> Option<OsString>) -> bool {
-    if !cfg!(target_os = "linux") {
+/// The platform half of [`holds_the_instance`], with the platform named so both halves are tested
+/// everywhere. Linux: a display, then the bus — never asked without a display.
+fn lock_possible(
+    linux: bool,
+    var: impl Fn(&str) -> Option<OsString>,
+    session_bus: impl FnOnce() -> bool,
+) -> bool {
+    if !linux {
         return true;
     }
-    ["DISPLAY", "WAYLAND_DISPLAY"]
+    let display = ["DISPLAY", "WAYLAND_DISPLAY"]
         .iter()
-        .any(|name| var(name).is_some_and(|v| !v.is_empty()))
+        .any(|name| var(name).is_some_and(|v| !v.is_empty()));
+    display && session_bus()
+}
+
+/// Can this process connect to its session bus — the bus `tauri-plugin-single-instance` takes the
+/// lock on, as a D-Bus name, on Linux? The plugin unwraps the bus's address
+/// (`Builder::session().unwrap()`), so a set but unusable `DBUS_SESSION_BUS_ADDRESS` (empty, say)
+/// panics the process; with no bus at all it carries on holding nothing, and a normal launch
+/// then meets this instance at the catalog lock. Asked of the bus itself, through the same zbus
+/// call the plugin makes, rather than predicted from the environment. Elsewhere there is no bus
+/// to ask: `true`.
+pub fn session_bus_reachable() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        zbus::blocking::Connection::session().is_ok()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
 }
 
 /// The server this process runs: its state and port, or why it could not start.
@@ -352,6 +383,46 @@ mod tests {
         }
     }
 
+    /// A session bus that answers.
+    fn bus() -> bool {
+        true
+    }
+
+    /// A bus that must not be asked: the decision was already made without it.
+    fn unasked() -> bool {
+        panic!("the session bus was asked although the answer could not change the decision")
+    }
+
+    /// On Linux the lock is a D-Bus name: a display without a reachable session bus keeps the
+    /// headless `--background`, as no display does — rather than the plugin panicking on an
+    /// unusable address, or holding nothing while a normal launch meets this instance at the
+    /// catalog lock. The bus is asked only on Linux, and only once there is a display.
+    #[test]
+    fn a_session_without_a_session_bus_keeps_the_headless_background() {
+        let display = [("DISPLAY", ":0")];
+        let wayland = [("WAYLAND_DISPLAY", "wayland-0")];
+        assert!(!lock_possible(true, vars(&display), || false));
+        assert!(!lock_possible(true, vars(&wayland), || false));
+        assert!(lock_possible(true, vars(&display), bus));
+        assert!(
+            !lock_possible(true, vars(&[]), unasked),
+            "no display: never asked"
+        );
+        assert!(
+            lock_possible(false, vars(&[]), unasked),
+            "not Linux: never asked"
+        );
+
+        let own = Profile::from(vars(&[]));
+        let other = Profile::from(vars(&[("LODESTASH_CATALOG", "x")]));
+        assert!(
+            !holds_the_instance(&other, vars(&display), unasked),
+            "another profile: never asked"
+        );
+        let no_bus = holds_the_instance(&own, vars(&display), || false);
+        assert_eq!(no_bus, !cfg!(target_os = "linux"));
+    }
+
     /// The person's own profile holds the lock; any override keeps today's headless
     /// `--background` — so a test or a fixture run never takes the person's lock — unless a private
     /// profile names a lock of its own.
@@ -359,7 +430,7 @@ mod tests {
     fn only_the_persons_own_profile_holds_the_instance() {
         let own = Profile::from(vars(&[]));
         let display = [("DISPLAY", ":0")];
-        assert!(holds_the_instance(&own, vars(&display)));
+        assert!(holds_the_instance(&own, vars(&display), bus));
         for name in [
             "LODESTASH_CATALOG",
             "LODESTASH_CONFIG_DIR",
@@ -367,14 +438,17 @@ mod tests {
             "LODESTASH_ENGINE_JSON",
         ] {
             let other = Profile::from(vars(&[(name, "x")]));
-            assert!(!holds_the_instance(&other, vars(&display)), "{name}");
+            assert!(
+                !holds_the_instance(&other, vars(&display), unasked),
+                "{name}"
+            );
         }
         let test = Profile::from(vars(&[
             ("LODESTASH_CONFIG_DIR", "cfg"),
             ("LODESTASH_ENGINE_JSON", "e.json"),
             ("LODESTASH_INSTANCE_ID", "t-1"),
         ]));
-        assert!(holds_the_instance(&test, vars(&display)));
+        assert!(holds_the_instance(&test, vars(&display), bus));
         assert_eq!(
             context(&test).config().identifier,
             "dev.flamfoof.lodestash.instance-t-1",
@@ -388,9 +462,9 @@ mod tests {
     #[test]
     fn a_session_without_a_display_keeps_the_headless_background() {
         let own = Profile::from(vars(&[]));
-        let none = holds_the_instance(&own, vars(&[]));
-        let empty = holds_the_instance(&own, vars(&[("DISPLAY", "")]));
-        let wayland = holds_the_instance(&own, vars(&[("WAYLAND_DISPLAY", "wayland-0")]));
+        let none = holds_the_instance(&own, vars(&[]), bus);
+        let empty = holds_the_instance(&own, vars(&[("DISPLAY", "")]), bus);
+        let wayland = holds_the_instance(&own, vars(&[("WAYLAND_DISPLAY", "wayland-0")]), bus);
         if cfg!(target_os = "linux") {
             assert!(!none && !empty && wayland);
         } else {
