@@ -39,8 +39,11 @@ the person.
 
 **Where it does not apply**, `--background` stays the plain headless process of `headless.rs`:
 under any `LODESTASH_*` location override (a test, the web gate, a fixture run — another app, which
-must never take the person's lock), and on a Linux session with no display, where no window could
-open. A private profile (config and handshake both overridden) may name a lock of its own with
+must never take the person's lock), on a Linux session with no display, where no window could
+open, and on a Linux session whose session bus cannot be reached, where the lock (a D-Bus name)
+cannot be held — the plugin would panic on an unusable bus address, or hold nothing (2026-11-30,
+[V2-Q2](../superpowers/plans/2026-11-30-v2-robustness.md); the window mode takes no lock there
+either). A private profile (config and handshake both overridden) may name a lock of its own with
 `LODESTASH_INSTANCE_ID`, so a test can run this event loop and its lock without touching the
 person's; it is never read on the person's profile.
 
