@@ -907,10 +907,16 @@ mod tests {
         let mut json = serde_json::to_value(AppConfig::default()).unwrap();
         json.as_object_mut().unwrap().remove("preview_cache_cap_gb");
         let missing: AppConfig = serde_json::from_value(json.clone()).unwrap();
-        assert_eq!(missing.preview_cache_cap_gb, 2, "a config without a cap gets the default");
+        assert_eq!(
+            missing.preview_cache_cap_gb, 2,
+            "a config without a cap gets the default"
+        );
         json["preview_cache_cap_gb"] = serde_json::json!(8);
         let saved: AppConfig = serde_json::from_value(json).unwrap();
-        assert_eq!(saved.preview_cache_cap_gb, 8, "a stored cap is never replaced by the default");
+        assert_eq!(
+            saved.preview_cache_cap_gb, 8,
+            "a stored cap is never replaced by the default"
+        );
     }
 
     #[test]

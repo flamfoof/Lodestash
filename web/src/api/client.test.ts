@@ -61,7 +61,10 @@ describe("client", () => {
     const { net, client } = setup();
     net.respond = () => ({ text: "PNG", headers: { "content-type": "image/png" } });
     const { data } = await client.call("get_asset_preview", { id: 3 }, { signal: signal() });
-    expect(data).toBeInstanceOf(Blob);
+    // Not `toBeInstanceOf(Blob)`: under jsdom on Node 22 the fetch Response's Blob is Node's,
+    // not jsdom's global, so the realm check fails though the value is a Blob (CI, 2026-11-30).
+    expect(Object.prototype.toString.call(data)).toBe("[object Blob]");
+    expect((data as Blob).type).toBe("image/png");
     expect(await (data as Blob).text()).toBe("PNG");
   });
 

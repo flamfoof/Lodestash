@@ -82,7 +82,7 @@ flagged.
 
 | Area | Choice |
 |---|---|
-| **Toolchain** | Rust stable, Cargo workspace; pin via `rust-toolchain.toml` |
+| **Toolchain** | Rust stable, Cargo workspace; pinned to an exact release in `rust-toolchain.toml` (1.96.0 since 2026-11-30, when a floating `stable` broke CI with newer lints) — bump it deliberately, and CI's `dtolnay/rust-toolchain@<version>` with it |
 | **Lint/format** | `rustfmt` + `clippy` (CI: `-D warnings`) |
 | **Tests** | `cargo test` + `insta` (snapshots) + `proptest` (properties) + `criterion` (benches); a **regression corpus** of small real asset samples — full layer matrix in **§5.1** |
 | **Frontend build** | `bun` + Vite, in `web/` (the old `crates/lodestash-desktop/ui/` was deleted in v2 plan P5). `bun run build` gates on `svelte-check`, so a type error fails the build; a release build of the app embeds `web/dist` (`crates/lodestash-api/build.rs`). **The UI ships no runtime dependency beyond Svelte** — a web app is where a dependency tree metastasises, and every added package is another thing to audit for a runtime network fetch against the offline invariant. `web/bun.lock` is committed and installs are offline-reproducible; there is no npm lockfile. The root `package.json` is a task runner only (`setup`, `dev`, `build`, `check`, `e2e` all point at `web/`). |

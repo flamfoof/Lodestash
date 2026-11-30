@@ -214,12 +214,19 @@ async fn serve_http(port: u16, token: http::Token) -> std::io::Result<()> {
 }
 
 /// Test stand-ins shared with the integration tests: fake app binaries and a raw listener.
+// Declared at the crate root, not inside `mod testkit { … }`: a `#[path]` in an inline module is
+// resolved from `src/testkit/`, a directory that does not exist, and `src/testkit/../..` only
+// resolves where the OS normalises the path lexically (Windows) — Linux rustfmt and rustc fail.
+#[cfg(test)]
+#[path = "../tests/common/fake_app.rs"]
+mod testkit_fake_app;
+#[cfg(test)]
+#[path = "../tests/common/raw.rs"]
+mod testkit_raw;
 #[cfg(test)]
 mod testkit {
-    #[path = "../../tests/common/fake_app.rs"]
-    pub mod fake_app;
-    #[path = "../../tests/common/raw.rs"]
-    pub mod raw;
+    pub(crate) use super::testkit_fake_app as fake_app;
+    pub(crate) use super::testkit_raw as raw;
 }
 
 #[cfg(test)]
