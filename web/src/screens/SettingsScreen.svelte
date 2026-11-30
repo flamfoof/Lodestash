@@ -489,7 +489,12 @@
     min-height: 0;
   }
 
+  /* The containing block of what is positioned in the column (a visually hidden label is
+     `position: absolute`), so the column clips it. Positioned against the shell's main instead,
+     it gave main a scroll range, and a jump's scrollIntoView scrolled main under the screen head
+     (designs 5 §2). */
   .scroll {
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;

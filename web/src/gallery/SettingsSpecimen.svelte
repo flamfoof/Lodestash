@@ -34,9 +34,9 @@
    * `settings+cloud`, `+storage`, `+requests`): PREVIEW CACHE's 19 previews; EXTRACTED PACKS —
    * WORKSPACE's 212 MB and the City Pack's two files (STORAGE's two cards, designs 4); Codex's waiting request; an import into MyRPG two hours ago and an
    * export yesterday. `cloud="tested"` is CLOUD TAGGING switched on, a model on this machine's
-   * Ollama saved and **Test** answered (`settings+cloud+tested`). `at` names an anchor scrolled to
-   * the top of the column on mount, as the contract's step scrolls (`settings+storage`: PREVIEW
-   * CACHE's heading).
+   * Ollama saved and **Test** answered (`settings+cloud+tested`). `at` names an anchor scrolled into
+   * view on mount, by `scrollIntoView` as the contract's step scrolls (`settings+storage`: PREVIEW
+   * CACHE's heading) — only the column moves, the shell's main having no scroll range (designs 5 §2).
    */
   let {
     mcp = false,
@@ -76,17 +76,11 @@
     if (!settings.mcp_bytes_enabled || list.length === 0) return [];
     return [list.every((d) => d.visual_bytes) ? "visual" : null, list.every((d) => d.audio_bytes && !d.remote) ? "audio" : null].filter((m): m is string => m !== null);
   });
-  /** `el` to the top of the column's own scroll — only that one: `scrollIntoView` would also shift the shell's clipped main. */
-  function toTop(el: HTMLElement | null) {
-    let box = el?.parentElement ?? null;
-    while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-    if (el && box) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top;
-  }
   // Review → pressed, as the person does it.
   onMount(() => {
     if (local === "ask") [...document.querySelectorAll<HTMLButtonElement>("[data-settings-models] button")].find((b) => b.textContent?.trim() === "Remove models…")?.click();
     if (bytes === "review") [...document.querySelectorAll<HTMLButtonElement>("[data-mcp-carried] button")].find((b) => b.textContent?.trim() === "Review →")?.click();
-    if (at) toTop(document.querySelector<HTMLElement>(`[data-anchor="${at}"]`));
+    if (at) document.querySelector<HTMLElement>(`[data-anchor="${at}"]`)?.scrollIntoView({ block: "start" });
   });
   // svelte-ignore state_referenced_locally
   const have = local !== "none";

@@ -1226,12 +1226,8 @@ export async function runApp({ ROOT, WEB }) {
       reach: async () => {
         await goTo("Settings");
         await page.locator(q("storage.rows")).waitFor({ timeout: 8000 });
-        // The column's own scroll only (scrollIntoView would also shift the shell's clipped main).
-        await page.locator(q("storage.cache.heading")).evaluate((h) => {
-          let box = h.parentElement;
-          while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
-          box.scrollTop += h.getBoundingClientRect().top - box.getBoundingClientRect().top;
-        });
+        // As the contract's step scrolls; only the column moves (main has no scroll range: designs 5 §2).
+        await page.locator(q("storage.cache.heading")).evaluate((h) => h.scrollIntoView({ block: "start" }));
         await page.mouse.move(0, 0);
         await page.waitForTimeout(300); // the contract's step settles as long
       },
@@ -4516,6 +4512,37 @@ export async function runApp({ ROOT, WEB }) {
     const starred = (await api("GET", "/v1/library/assets?favorites=true&limit=50")).assets.map((a) => a.name);
     if (starred.join() !== "Cart_Wooden") throw new Error(`favorites after the palette's action: ${starred}`);
     return `"cart_wood" → Cart_Wooden selected; "add to fav" → set_favorite stored`;
+  });
+
+  // Designs 5 §2: a jump's scrollIntoView reaches every scroll container above the card, the
+  // shell's main (`overflow: hidden`) among them. While a box in the column was positioned against
+  // main, main had a scroll range, and a jump scrolled it under the screen head for good.
+  await behaviour("palette: Settings › jumps scroll only Settings' column — the card lands in it, the shell's main never moves and the screen head stays in view", async () => {
+    const said = [];
+    for (const [typed, section] of [["watched sources", "sources"], ["storage", "storage"], ["recent imports", "history"]]) {
+      await page.keyboard.press("Control+k");
+      await paletteField().fill(typed);
+      await palette().locator(`[data-command="settings:${section}"]`).click();
+      await palette().waitFor({ state: "detached", timeout: 4000 });
+      await page.locator(`[data-screen="settings"] [data-settings="${section}"]:focus`).waitFor({ timeout: 4000 });
+      await page.waitForTimeout(100);
+      const at = await page.evaluate((section) => {
+        const main = document.querySelector("main#main");
+        const card = document.querySelector(`[data-screen="settings"] [data-settings="${section}"]`);
+        const column = document.querySelector('[data-anchor="settings.body"]').parentElement;
+        const top = (el) => Math.round(el.getBoundingClientRect().top);
+        // What gives main a scroll range: boxes positioned against main itself, so no inner scroller clips them.
+        const escaped = [...main.querySelectorAll("*")].filter((e) => e.offsetParent === main && column.contains(e) && /absolute|fixed/.test(getComputedStyle(e).position)).map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join(".")} in ${e.closest("[data-anchor]")?.dataset.anchor}`);
+        return { escaped, mainHeight: `${main.scrollHeight} in ${main.clientHeight}`, mainScroll: main.scrollTop, main: top(main), head: top(document.querySelector('[data-screen="settings"] [data-anchor="screen.head"]')), column: top(column), columnBottom: Math.round(column.getBoundingClientRect().bottom), card: top(card), cardBottom: Math.round(card.getBoundingClientRect().bottom), columnScroll: column.scrollTop, columnMax: column.scrollHeight - column.clientHeight };
+      }, section);
+      if (at.mainScroll !== 0) throw new Error(`Settings › ${section} scrolled the shell's main by ${at.mainScroll} px (screen head at ${at.head}, main at ${at.main}; main ${at.mainHeight} px, held past its box by ${at.escaped.join(", ") || "nothing positioned in the column"})`);
+      if (at.head < at.main) throw new Error(`Settings › ${section} left the screen head ${at.main - at.head} px above main`);
+      // At the column's top, or as far as the column scrolls (the last card cannot reach the top).
+      const landed = Math.abs(at.card - at.column) <= 1 || (at.columnScroll >= at.columnMax - 1 && at.cardBottom <= at.columnBottom + 1);
+      if (!landed) throw new Error(`Settings › ${section}'s card is at ${at.card}, the column's top at ${at.column} (scrolled ${at.columnScroll} of ${at.columnMax})`);
+      said.push(`${section}: card ${at.card - at.column} px from the column's top, column ${at.columnScroll}/${at.columnMax}, main 0`);
+    }
+    return said.join(" · ");
   });
 
   if (setupError) report.notRun("drag-in: under the gate's profile the window-less app has no desktop — dropped_paths is refused, and the page never asked", setupError);

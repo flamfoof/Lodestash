@@ -816,6 +816,13 @@ tracking; these cards track phases).
   and in `SettingsScreen`; `settings+storage` measures both heads and the second card's start.
   Layout only: no engine, config or stored value changed. Open: Retarget… stays Packages' (the
   plan's *Not done*)
+- [ ] **V2-D5** Designs 5 — Settings' subtitle, and the shell's main that scrolled *(2026-11-29,
+  [plan](superpowers/plans/2026-11-29-v2-designs-5.md); awaiting review)*: the subtitle names *the
+  preview cache and extracted packs* (was *storage caps*) in the prototype, `SettingsScreen` and
+  UI-SPEC §11; the palette's *Settings ›* jump scrolled the shell's `main` by 85 px in the app (a
+  visually hidden label positioned against `main` gave it a scroll range), fixed by making
+  Settings' column the containing block (`position: relative`), checked by the app gate, and the
+  gallery's and app gate's column-only workarounds dropped
 - [ ] **V2-C6** Conform 6 — the last eight deferred states, built to their drawings *(2026-11-25,
   branch `v2/conform-6`, [plan](superpowers/plans/2026-11-25-v2-conform-6.md); awaiting merge)*:
   Pack stats at the drawn 620 px (`Dialog size="stats"`, `DialogHead icon`, `Stat size="sm"`,
