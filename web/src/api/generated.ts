@@ -2818,6 +2818,12 @@ export interface UndoneBatch {
   /** Files that should have gone and could not (in use, no permission). */
   failed: number;
   gen: number;
+  /**
+   * Files left on disk because they are originals — inside a library source root or the Unity
+   * Asset Store cache (the non-destructive invariant). Their records stay, so the run stays
+   * listed. Absent from an answer older than it: read as 0.
+   */
+  kept?: number;
   /** Always `null`: undoing a run is not itself undoable. */
   op_id?: number | null;
   /** Files left alone: no longer there, or outside the folder the run recorded. */

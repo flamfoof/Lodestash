@@ -4805,13 +4805,31 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("export files row: {e}")))
     }
 
-    /// Drop a run from the history. Called **after** its files are dealt with, never before: a
-    /// record removed first would leave orphaned copies nothing can find again.
-    pub fn forget_export_batch(&self, batch_id: &str) -> Result<usize> {
+    /// Drop a run from the history, except the records of the files in `keep` — `(dest_path,
+    /// file_name)` as [`Self::export_batch_files`] gives them: copies undo left on disk because
+    /// they now lie inside a library root. Called **after** its files are dealt with, never
+    /// before: a record removed first would leave orphaned copies nothing can find again.
+    pub fn forget_export_batch(&self, batch_id: &str, keep: &[(String, String)]) -> Result<usize> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, dest_path, file_name FROM export_record WHERE batch_id = ?1")
+            .map_err(|e| CoreError::Catalog(format!("export forget prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![batch_id], |r| {
+                Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?)))
+            })
+            .map_err(|e| CoreError::Catalog(format!("export forget query: {e}")))?
+            .collect::<std::result::Result<Vec<(i64, (String, String))>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("export forget row: {e}")))?;
+        let doomed: Vec<i64> = rows
+            .into_iter()
+            .filter(|(_, file)| !keep.contains(file))
+            .map(|(id, _)| id)
+            .collect();
         self.conn
             .execute(
-                "DELETE FROM export_record WHERE batch_id = ?1",
-                params![batch_id],
+                "DELETE FROM export_record WHERE id IN (SELECT value FROM json_each(?1))",
+                params![serde_json::to_string(&doomed).unwrap_or_else(|_| "[]".into())],
             )
             .map_err(|e| CoreError::Catalog(format!("export forget: {e}")))
     }
@@ -4873,13 +4891,37 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("import files row: {e}")))
     }
 
-    /// Drop an import run's records. Called **after** its files are dealt with, like
-    /// [`Self::forget_export_batch`]; catalog assets are never touched.
-    pub fn forget_import_batch(&self, batch_id: &str) -> Result<usize> {
+    /// Drop an import run's records, except those of the files in `keep` — `(project_path,
+    /// dest_path)` as [`Self::import_batch_files`] gives them: copies undo left on disk because
+    /// they are originals (inside a library root), so their records stay true and the run stays
+    /// listed. Called **after** its files are dealt with, like [`Self::forget_export_batch`];
+    /// catalog assets are never touched.
+    pub fn forget_import_batch(&self, batch_id: &str, keep: &[(String, String)]) -> Result<usize> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT ir.id, p.project_path, ir.dest_path
+                   FROM import_record ir
+                   JOIN project p ON p.id = ir.project_id
+                  WHERE ir.batch_id = ?1",
+            )
+            .map_err(|e| CoreError::Catalog(format!("import forget prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![batch_id], |r| {
+                Ok((r.get::<_, i64>(0)?, (r.get(1)?, r.get(2)?)))
+            })
+            .map_err(|e| CoreError::Catalog(format!("import forget query: {e}")))?
+            .collect::<std::result::Result<Vec<(i64, (String, String))>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("import forget row: {e}")))?;
+        let doomed: Vec<i64> = rows
+            .into_iter()
+            .filter(|(_, file)| !keep.contains(file))
+            .map(|(id, _)| id)
+            .collect();
         self.conn
             .execute(
-                "DELETE FROM import_record WHERE batch_id = ?1",
-                params![batch_id],
+                "DELETE FROM import_record WHERE id IN (SELECT value FROM json_each(?1))",
+                params![serde_json::to_string(&doomed).unwrap_or_else(|_| "[]".into())],
             )
             .map_err(|e| CoreError::Catalog(format!("import forget: {e}")))
     }

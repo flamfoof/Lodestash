@@ -64,7 +64,39 @@ pub fn router(state: Shared) -> Router {
             crate::auth::request_checks,
         ))
         .layer(from_fn_with_state(state.clone(), crate::auth::activity))
+        .layer(axum::middleware::from_fn(read_body_first))
         .with_state(state)
+}
+
+/// Read a request's body before anything answers it (V2-S1) — when it declares a length no larger
+/// than [`MAX_BODY`], the most any operation reads.
+///
+/// The caller check, the Host/Origin checks and the allow-list gate refuse before an operation
+/// decodes a body. Answering with the body unread makes hyper close the connection with bytes still
+/// arriving, and the kernel resets it: on macOS the client's next `setsockopt` then fails before it
+/// reads the answer already in its buffer, and `lodestash-mcp` reported `app_unavailable` for what
+/// was `403 tool_disabled`. Reading the body first — what a server does to keep a connection it
+/// answered early (Go's `net/http` drains up to 256 KiB) — leaves nothing unread, so the
+/// connection ends cleanly or is kept. Larger or unframed bodies pass through as before; every one
+/// of those is refused by the operation's own bound anyway.
+async fn read_body_first(req: Request, next: axum::middleware::Next) -> Response {
+    let declared = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    if !declared.is_some_and(|n| n > 0 && n <= MAX_BODY as u64) {
+        return next.run(req).await;
+    }
+    let (parts, body) = req.into_parts();
+    match axum::body::to_bytes(body, MAX_BODY).await {
+        Ok(bytes) => {
+            next.run(Request::from_parts(parts, Body::from(bytes)))
+                .await
+        }
+        // The body did not arrive as declared: the caller went away, or sent a different length.
+        Err(_) => envelope(invalid_argument("the request body could not be read")),
+    }
 }
 
 /// A path no route has. Under `/v1` it is the envelope's `404` — but only to a caller that passed

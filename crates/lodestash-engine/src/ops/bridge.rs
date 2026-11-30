@@ -710,10 +710,19 @@ impl Engine {
                 format!("no such run {batch_id:?}"),
             ));
         }
+        // The Asset Store cache is fenced like a library root; the writer reads the library roots
+        // itself, at the moment it deletes.
+        let cache_roots = self.unity_cache_roots();
         let op = if import {
-            Op::UndoImportBatch { batch_id }
+            Op::UndoImportBatch {
+                batch_id,
+                cache_roots,
+            }
         } else {
-            Op::UndoExportBatch { batch_id }
+            Op::UndoExportBatch {
+                batch_id,
+                cache_roots,
+            }
         };
         let r = self
             .writer()
@@ -725,6 +734,7 @@ impl Engine {
             gen: self.catalog_generation(),
             refused: r.refused,
             failed: r.failed,
+            kept: r.kept,
         })
     }
 }

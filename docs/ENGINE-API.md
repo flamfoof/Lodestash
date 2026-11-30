@@ -344,8 +344,8 @@ caller is `403 denied`; shapes in §3 "The Library's shapes"):
 | `missing_files` | `GET /v1/sources/{source_id}/missing?limit=` | a library's assets whose files a scan could not find (`asset_file.missing`), loose and live, by path: `{source_id, total, files: [{asset_id, name, rel_path, media_type, size_bytes}]}` (limit default 50, at most 500). `SourceRow.missing` counts them. Unknown library `404` |
 | `relink_asset_preview` / `relink_asset` | `GET /v1/assets/{asset_id}/relink-preview?path=` / `POST /v1/assets/{asset_id}/relink` `{path}` | one missing file pointed at where it is now (UI-SPEC §11.1 "Missing files"). `path` is absolute (`422`): the file, or a folder holding a file of the asset's file name. The preview answers `{verdict, ok, message, path, rel_path, other_id, other_name}` and writes nothing; the file is read (BLAKE3) as **heavy work** (§8.2: a slot, `busy` when both are taken, `deadline_exceeded` past the deadline while the read runs on) and the hash is kept by the file's path, length and modification time (the last 32), so a retry — and the `relink_asset` that follows a verdict — reads nothing again, and a file rewritten since is read afresh. `ok` — `same` (the bytes it was catalogued with, at a free path in its own library) or `absorbs` (that path is held by an untouched duplicate of the same bytes, whose row the relink removes, as DATA-MODEL §6.1 step 6) — or refused: `different`, `unverified` (never read), `held` (an asset with data of its own), `outside`, `other_library`, `not_found`, `not_missing`, `in_pack`, `trashed`, `library_unavailable`, each with its sentence. The relink judges again — the catalog's half once more in the writer's transaction — and writes only when `ok`; otherwise `409` with the message. A rename of one row, not a rescan: id, tags and history stay; nothing on disk moves. Not undoable (`op_id: null`), as `relink_source` — by design: [DATA-MODEL](DATA-MODEL.md) §6.1 "A relink is not undoable". Unknown asset `404` |
 | `retarget_preview` / `retarget_package` | `GET /v1/packages/{package_id}/retarget-preview?path=` / `POST /v1/packages/{package_id}/retarget` `{path}` | the preview reads the candidate archive's manifest and answers `{matched, total}` by GUID — reported, never a verdict (an updated pack reshuffles GUIDs). The archive is read on a worker, not on the request: the request waits at most 2 s and otherwise answers `busy` (429, "still being read — ask again"); the finished read is kept by the file's path, size and mtime (the last 8), so asking again answers at once, and a changed file is read afresh. Retargeting moves only the pack's path. `path` is an absolute file that exists (`422`) |
-| `recent_imports` / `undo_import` | `GET /v1/history/imports?limit=&project_id=` / `POST /v1/history/imports/undo` `{batch_id}` | import runs into projects, newest first (`{batch_id, project_id, project_name, dest, file_count, imported_at}`; default 4, at most 50); with `project_id`, that project's runs only, and the limit counts them alone (an unknown id answers none). Undo removes the files that run copied into the project and its `import_record`s → `{op_id: null, changed, gen, refused, failed}`; catalog assets are untouched |
-| `recent_exports` / `undo_export` | `GET /v1/history/exports?limit=` / `POST /v1/history/exports/undo` `{batch_id}` | exports to a folder (`{batch_id, dest_path, files, exported_at}`). Undo removes exactly the files the run recorded, under the folder it recorded; originals are never in scope |
+| `recent_imports` / `undo_import` | `GET /v1/history/imports?limit=&project_id=` / `POST /v1/history/imports/undo` `{batch_id}` | import runs into projects, newest first (`{batch_id, project_id, project_name, dest, file_count, imported_at}`; default 4, at most 50); with `project_id`, that project's runs only, and the limit counts them alone (an unknown id answers none). Undo removes the files that run copied into the project and its `import_record`s → `{op_id: null, changed, gen, refused, failed, kept}`; catalog assets are untouched. **Originals are never deleted** (V2-S1): a recorded file that resolves inside any library source root (a library registered over the project's own `Assets/`, say) or the Unity Asset Store cache is **kept** — with its `.meta` and its record, so the run stays listed — and counted in `kept`; it is the fence overwrite holds to (§5.4). Source roots that cannot be read refuse the whole undo |
+| `recent_exports` / `undo_export` | `GET /v1/history/exports?limit=` / `POST /v1/history/exports/undo` `{batch_id}` | exports to a folder (`{batch_id, dest_path, files, exported_at}`). Undo removes exactly the files the run recorded, under the folder it recorded; originals are never in scope — a file whose folder is now inside a library source root, or **resolves** (through a link) inside one or the Unity Asset Store cache, is kept with its record and counted in `kept`, as `undo_import`'s is |
 | `delete_collection` | `DELETE /v1/collections/{collection_id}` | the collection and its memberships; assets untouched; an unknown id is `404`, a staging tray `422`; not undoable |
 | `ignore_link` / `restore_link` | `POST /v1/links/{link_id}/ignore` / `…/restore` | one dependency edge |
 | `undo` / `redo` | `POST /v1/undo` / `/v1/redo` | `{op_id}` — that op, never "the newest" |
@@ -439,6 +439,10 @@ in-editor import (§5). Both reuse the **same dependency-closure resolution** de
 > for an `array` (so `tags=a` is a list of one); a repeated scalar keeps its last value, as v1 did.
 > A query key the operation does not name is ignored. A body must be `application/json` (else `415
 > unsupported_media_type`) and at most 2 MiB (else `413 resource_too_large`); an empty body is `{}`.
+> A body that declares a length within that bound is **read before anything answers** — the caller
+> check (`401`), the Host/Origin checks and the allow-list gate (`403 tool_disabled`) included — so
+> an early refusal never closes a connection with the body still arriving (a TCP reset, which on
+> macOS lost the answer to the client; `routes::read_body_first`, V2-S1).
 > A job or gated operation answers `202` when it started a job (its answer carries `job_id`) and
 > `200` otherwise — a replayed `write_tags`, an import the dup-guard emptied.
 >
@@ -471,7 +475,9 @@ in-editor import (§5). Both reuse the **same dependency-closure resolution** de
 > **Export sandbox (shipped).** `dest_path` must be absolute, free of `..` (`400 path_traversal`),
 > and outside every registered library source root (`400 forbidden_destination`) — the library is
 > read-only by invariant, so an agent can never turn an export into a write into the user's own
-> asset folders. The rule is a fence only while the roots are known: when they cannot be read the
+> asset folders. The folder is judged where it **resolves** as well as how it is spelt, and the
+> Unity Asset Store cache counts as a root (V2-S1): an export overwrites a same-named file, so a
+> link into a library, or the cache, is refused too. The rule is a fence only while the roots are known: when they cannot be read the
 > export is refused (`503 unavailable`, §4) on both paths, before a job exists. A failed roots
 > query used to read as *no roots*, which admits every folder (fixed 2026-11-18).
 
@@ -784,8 +790,8 @@ many copies it would replace.
   none as replaceable.
 - **What overwrite may replace — the non-destructive fence.** Only a copy **Lodestash itself put
   into the project**: the file an earlier import's ack recorded, at its recorded `dest_path`. It must
-  resolve, through its real parent folder, to a regular file inside the project (the same fence
-  batch undo deletes through — not a link, not a folder), and it must not be inside any library's
+  resolve, through its real parent folder, to a regular file inside the project (the same fences
+  batch undo deletes through, V2-S1 — not a link, not a folder), and it must not be inside any library's
   source root or the Unity Asset Store cache, whatever the record says: a library registered over a
   project's own `Assets/` folder makes its files originals, and an original is never replaced. Roots
   that cannot be read make nothing replaceable. The queue tells the plugin exactly which files it
@@ -850,7 +856,8 @@ dup-guard applies at that write. This is exercised end-to-end headless by a simu
 
 **An acked `dest_path` must be a plain project-relative path** (`Assets/Wildlife/Beaver.fbx`):
 no root (`/x`, `\x`, `\\server\x`), no drive or stream (`C:x`), no `.`/`..` or empty component.
-Batch undo joins that path onto the project root and deletes what it finds
+Batch undo joins that path onto the project root and deletes what it finds — unless it resolves
+inside a library source root or the Asset Store cache, which it keeps (§2 `undo_import`)
 ([`DATA-MODEL.md`](DATA-MODEL.md) §9), so an ack carrying any other shape is refused whole
 (`422 invalid`, the message naming the path — §4) — before the queue entry is taken, so the
 plugin can ack again — and `Catalog::record_imports` refuses it a second time at the write.

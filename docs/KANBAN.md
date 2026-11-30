@@ -790,6 +790,16 @@ tracking; these cards track phases).
   (`ChoicePanel`) and run log (`RunLog`) built to the drawing, contract states
   `staging+conflict` and `staging+running` measured by both gates. ENGINE-API §5.3–§5.4 and §6,
   DATA-MODEL §9, MCP-AND-ENGINES §2 and UI-SPEC §16.2 say so. Open: the plan's *Not done*
+- [x] **V2-S1** Batch undo never deletes an original; an early refusal reads the body first
+  *(2026-11-30, [plan](superpowers/plans/2026-11-30-v2-undo-fence.md); on its branch, not
+  merged)*: `undo_import` and `undo_export` hold to the fence overwrite does — a recorded file that
+  resolves inside a library source root or the Asset Store cache (`sandbox::inside_any`) is kept,
+  with its `.meta` and its record, and counted in `UndoneBatch.kept`; unreadable roots refuse the
+  undo whole. The app reads a request body (≤ 2 MiB) before the gate or the caller check answers
+  (`read_body_first`), which ends the macOS `app_unavailable`-for-`tool_disabled` failure of
+  `an_agent_cannot_switch_a_tool_over_either_transport` — proven on Windows by
+  `tests/early_refusal.rs`, on macOS only by CI. ENGINE-API §2 and §5.4–§5.6, DATA-MODEL §9 and
+  §9.1, UI-SPEC §16.1 say so. Open: the plan's *Not done*
 
 ## ✅ Done — v2, on `main`
 

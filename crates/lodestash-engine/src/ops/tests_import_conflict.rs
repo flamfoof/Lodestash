@@ -473,3 +473,138 @@ fn the_choice_defaults_to_skip() {
     assert_eq!(ask.existing, ExistingChoice::Overwrite);
     assert!(serde_json::from_value::<ImportStagedArgs>(json!({ "existing": "replace" })).is_err());
 }
+
+// ── Batch undo's fence (V2-S1) ─────────────────────────────────────────────────────────────────
+// Undo deletes what an import copied, so it holds to the fence overwrite does: a recorded file
+// inside a library source root (or the Unity Asset Store cache) is an original, and stays.
+
+/// The world's `earlier` batch recorded `shared.png` inside `Assets/Shared`, a library root: undo
+/// leaves that file's bytes (and its `.meta`) exactly as they were, says so in `kept`, and keeps
+/// its record — the copy is still in the project — while Lodestash's own copy goes.
+#[test]
+fn batch_undo_never_deletes_a_file_inside_a_library_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = world(dir.path());
+    let original = w.project.join("Assets/Shared/shared.png");
+    let meta = w.project.join("Assets/Shared/shared.png.meta");
+    fs::write(&meta, "guid: 1").unwrap();
+    let before = fs::read(&original).unwrap();
+
+    let done = w.engine.undo_import(
+        &UI,
+        BatchArgs {
+            batch_id: "earlier".into(),
+        },
+    );
+
+    assert_eq!(
+        fs::read(&original).ok(),
+        Some(before),
+        "batch undo deleted or changed a library original inside the project"
+    );
+    let done = done.expect("the undo answers");
+    assert_eq!(done.kept, 1, "the original is reported kept: {done:?}");
+    assert_eq!(done.failed, 0, "{done:?}");
+    assert!(meta.exists(), "the original's Unity sidecar was deleted");
+    assert!(
+        !w.project.join("Assets/Lodestash/kept.png").exists(),
+        "Lodestash's own copy is still removed"
+    );
+    assert_eq!(
+        batch_files(&w, "earlier"),
+        vec!["Assets/Shared/shared.png"],
+        "only the kept file's record stays, so the run stays listed"
+    );
+    assert_eq!(serde_json::to_value(&done).unwrap()["kept"], 1);
+
+    // Asked again, the same: kept, never deleted.
+    let again = w
+        .engine
+        .undo_import(
+            &UI,
+            BatchArgs {
+                batch_id: "earlier".into(),
+            },
+        )
+        .expect("a second undo answers");
+    assert_eq!((again.kept, again.failed), (1, 0));
+    assert_eq!(read(&w, "Assets/Shared/shared.png"), OLD);
+}
+
+/// The Unity Asset Store cache is fenced like a library root: a recorded file that resolves inside
+/// it is kept.
+#[test]
+fn batch_undo_never_deletes_a_file_inside_the_asset_store_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = world(dir.path());
+    // The test's stand-in for the cache, over the folder Lodestash's own copies sit in.
+    w.engine
+        .set_unity_cache_roots(vec![w.project.join("Assets/Lodestash")]);
+
+    let done = w
+        .engine
+        .undo_import(
+            &UI,
+            BatchArgs {
+                batch_id: "earlier".into(),
+            },
+        )
+        .expect("the undo answers");
+    assert_eq!(done.kept, 2, "shared.png and kept.png: {done:?}");
+    assert_eq!(read(&w, "Assets/Lodestash/kept.png"), OLD);
+    assert_eq!(read(&w, "Assets/Shared/shared.png"), OLD);
+    assert_eq!(
+        batch_files(&w, "earlier"),
+        vec!["Assets/Lodestash/kept.png", "Assets/Shared/shared.png"],
+        "the gone copy's record went; the kept ones stayed"
+    );
+}
+
+/// A link inside the project to a library folder does not hide it: the recorded file is judged
+/// where it resolves, inside the library root, and kept.
+#[test]
+fn batch_undo_does_not_follow_a_link_into_a_library_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = world(dir.path());
+    // `Assets/Linked` is a directory link to `Assets/Shared`, the library root; the import was
+    // recorded through the link.
+    let link = w.project.join("Assets").join("Linked");
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(w.project.join("Assets").join("Shared"))
+            .output()
+            .expect("mklink runs");
+        assert!(made.status.success(), "junction: {made:?}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(w.project.join("Assets/Shared"), &link).expect("symlink");
+    {
+        let c = Catalog::open(&w.cfg.catalog).unwrap();
+        c.record_imports(
+            w.pid,
+            &[ImportSpec {
+                asset_id: w.fresh,
+                source_package_id: None,
+                dest_path: "Assets/Linked/shared.png".into(),
+                unity_guid: None,
+                with_deps: false,
+            }],
+            "linked",
+        )
+        .unwrap();
+    }
+    let done = w
+        .engine
+        .undo_import(
+            &UI,
+            BatchArgs {
+                batch_id: "linked".into(),
+            },
+        )
+        .expect("the undo answers");
+    assert_eq!(done.kept, 1, "{done:?}");
+    assert_eq!(read(&w, "Assets/Shared/shared.png"), OLD);
+}

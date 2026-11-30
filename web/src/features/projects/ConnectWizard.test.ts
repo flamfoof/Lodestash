@@ -51,6 +51,9 @@ describe("connect.ts — the wizard's words and rules", () => {
     expect([historyLabel(run(1, 1)), historyLabel(run(3, 1, ""))]).toEqual(["1 file → Assets/Imported", "3 files → MyRPG"]);
     expect(undoQuestion(run(3, 1)).message).toContain("The 3 files it copied into MyRPG (Assets/Imported) are removed from the project");
     expect(undoneLine({ changed: 2, refused: 1, failed: 0 }, "MyRPG")).toBe("↩ Removed 2 files from MyRPG · 1 left alone (gone already, or outside the run's folder)");
+    // V2-S1: an original inside a library root is kept, and the toast says so.
+    expect(undoneLine({ changed: 1, refused: 0, failed: 0, kept: 1 }, "MyRPG")).toBe("↩ Removed 1 file from MyRPG · 1 kept (an original in a library, never removed)");
+    expect(undoneLine({ changed: 0, refused: 0, failed: 0, kept: 2 }, "MyRPG")).toContain("· 2 kept (originals in a library, never removed)");
   });
 });
 

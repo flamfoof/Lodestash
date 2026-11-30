@@ -8,6 +8,7 @@
   import { formatBytes } from "../features/asset/present";
   import { Locator } from "../features/relink/locate.svelte";
   import { plural } from "../features/packages/packages";
+  import { keptPart } from "../features/projects/projects";
   import { settingsWrite } from "../features/settings/settings";
   import SettingsScreen from "../screens/SettingsScreen.svelte";
   import { ConfirmDialog } from "../ui";
@@ -242,8 +243,8 @@
   async function undo(kind: "import" | "export", batch: ImportBatch | ExportBatch) {
     const done = await run(`undo:${batch.batch_id}`, () => mutations.run(kind === "import" ? writes.undoImport : writes.undoExport, { batch_id: batch.batch_id }));
     if (!done) return;
-    const { changed, refused, failed } = done.data;
-    toasts.show(`Undone: ${plural(changed, "file")} removed${refused ? ` · ${refused} left alone (gone already, or outside the run's folder)` : ""}${failed ? ` · ${failed} could not be removed` : ""}`, { tone: failed ? "warning" : "gold" });
+    const { changed, refused, failed, kept } = done.data;
+    toasts.show(`Undone: ${plural(changed, "file")} removed${refused ? ` · ${refused} left alone (gone already, or outside the run's folder)` : ""}${keptPart(kept)}${failed ? ` · ${failed} could not be removed` : ""}`, { tone: failed ? "warning" : "gold" });
   }
 </script>
 

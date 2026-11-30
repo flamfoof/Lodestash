@@ -96,10 +96,18 @@ fn file_name_for(r: &AssetSummaryRow) -> String {
 
 impl Engine {
     /// Check the destination against the sandbox **now** — a bad path is an error, not a job that
-    /// fails later — refusing when the library roots cannot be read.
+    /// fails later — refusing when the library roots cannot be read. Judged where it **resolves**
+    /// too (V2-S1): an export overwrites a same-named file, so a folder reached through a link
+    /// into a library root, or inside the Unity Asset Store cache, is refused like one spelt there.
     fn checked_dest(&self, dest: &str) -> Result<PathBuf, ApiError> {
         let roots = self.with_reader(|cat| Ok(cat.source_roots()))?;
-        check_dest_against(dest, roots).map_err(sandbox_err)
+        let known = roots.as_ref().ok().cloned().unwrap_or_default();
+        let path = check_dest_against(dest, roots).map_err(sandbox_err)?;
+        let originals = crate::sandbox::originals(known, &self.unity_cache_roots());
+        if crate::sandbox::inside_any(&crate::sandbox::resolved(&path), &originals) {
+            return Err(sandbox_err(SandboxError::InsideLibrary));
+        }
+        Ok(path)
     }
 
     /// `export_asset`: an agent's export parks on the approval gate; the person's runs.

@@ -179,4 +179,9 @@ pub struct UndoneBatch {
     pub refused: usize,
     /// Files that should have gone and could not (in use, no permission).
     pub failed: usize,
+    /// Files left on disk because they are originals — inside a library source root or the Unity
+    /// Asset Store cache (the non-destructive invariant). Their records stay, so the run stays
+    /// listed. Absent from an answer older than it: read as 0.
+    #[serde(default)]
+    pub kept: usize,
 }

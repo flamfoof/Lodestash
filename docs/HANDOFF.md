@@ -137,14 +137,20 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   - two tests were Windows- or workstation-shaped: the export sandbox's `G:/…` paths (a Unix
     twin added) and the change feed's publication count (the bound is now "more than one", the
     line between a fixed window and a starving debounce).
-  - **Intermittent, advisory only:** macOS failed once (run 46383196166) on `lodestash-mcp`'s
-    `an_agent_cannot_switch_a_tool_over_either_transport` (`crates/lodestash-mcp/tests/allowed.rs`):
-    after the test's raw `Connection: close` PUT, the MCP server's next call to the app's
-    `/v1/export` dies in the HTTP client ("Error encountered in a header: Invalid argument") and
-    answers `app_unavailable` where `tool_disabled` was expected. It passed on the next runs
-    (all six legs green at `718c635`); not reproduced without a Mac. Event tests that read the
-    first `changed` event now wait out the app's own start-up change (`718c635`). The nightly leg's `fetch_update` deprecation is allowed at its two
-    call sites until the pin passes the rename.
+  - Event tests that read the first `changed` event now wait out the app's own start-up change
+    (`718c635`). The nightly leg's `fetch_update` deprecation is allowed at its two call sites
+    until the pin passes the rename.
+- **V2-S1, in review on its branch** ([plan](superpowers/plans/2026-11-30-v2-undo-fence.md)):
+  - **Fixed — batch undo could delete a library original.** V2-T1's finding: `undo_import`
+    deleted a recorded file even inside a library root registered over the project's `Assets/`.
+    Undo (import and export) now keeps any file that resolves inside a library root or the Asset
+    Store cache, with its record, and says so in `kept`.
+  - **Fixed — macOS's intermittent `app_unavailable`** in `an_agent_cannot_switch_a_tool_over_either_transport`:
+    the app refused a switched-off tool before reading the request body, so hyper closed the
+    connection with the body still arriving and the kernel reset it; on macOS ureq's per-read
+    `setsockopt` then failed (`EINVAL`) before it read the answer in its buffer. The app now reads
+    a body first (`read_body_first`). Proven on Windows by `crates/lodestash-api/tests/early_refusal.rs`;
+    only the macOS CI leg can show the flake is gone.
 - **P7, what is still open** — the V2-P7 card in [`KANBAN.md`](KANBAN.md) lists each with its
   pointer (the staging tray's conflict and running states are built on V2-T1's branch, in
   review — [plan](superpowers/plans/2026-11-30-v2-tray-conflict.md)): Stats' triangle-share

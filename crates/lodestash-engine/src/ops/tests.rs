@@ -564,6 +564,51 @@ fn the_persons_export_runs_without_the_gate_but_not_without_the_sandbox() {
     assert!(!lib.join("out").exists());
 }
 
+/// The export sandbox judges a destination where it **resolves** (V2-S1): an export overwrites a
+/// same-named file, so a folder reached through a link into a library root — or inside the Unity
+/// Asset Store cache — is refused, and the original there is untouched.
+#[test]
+fn an_export_through_a_link_into_the_library_or_into_the_cache_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, _, lib, mat, _) = export_fixture(dir.path());
+    let cache = dir.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    engine.set_unity_cache_roots(vec![cache.clone()]);
+    let link = dir.path().join("looks-elsewhere");
+    #[cfg(windows)]
+    {
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&lib)
+            .output()
+            .expect("mklink runs");
+        assert!(made.status.success(), "junction: {made:?}");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&lib, &link).unwrap();
+
+    for dest in [
+        link.clone(),
+        link.join("new-folder"),
+        cache.join("Publisher"),
+    ] {
+        let refused = engine
+            .export_asset(
+                &Caller::Ui,
+                ExportArgs {
+                    asset_ids: vec![mat],
+                    dest_path: dest.to_string_lossy().into(),
+                    with_dependencies: false,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(refused.code, "forbidden_destination", "{dest:?}");
+    }
+    assert_eq!(std::fs::read(lib.join("rock.mat")).unwrap(), b"x");
+    assert!(!cache.join("Publisher").exists());
+}
+
 /// **Export to folder** from the desktop skips the gate, never the sandbox; a pick that cannot be
 /// copied is counted and told apart; the originals survive.
 #[test]

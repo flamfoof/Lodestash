@@ -76,6 +76,61 @@ pub fn check_dest(dest: &str, source_roots: &[String]) -> Result<PathBuf, Sandbo
     Ok(path.to_path_buf())
 }
 
+/// `path` is in or under one of `roots` — the **originals fence** every engine write or delete
+/// inside a Unity project or an export folder holds to (the non-destructive invariant): an import's
+/// overwrite (`Engine::standing`), batch undo of an import, and undo of an export. `roots` are the
+/// library source roots and the Unity Asset Store cache.
+///
+/// A root that resolves is compared resolved (so a link or an `8.3` name cannot hide the file in
+/// it) — `path` must then be resolved too, at least through its parent; one that does not resolve
+/// is compared by its spelling, separators and case folded — a root that is not there may still be
+/// spelt over the file.
+pub(crate) fn inside_any(path: &Path, roots: &[PathBuf]) -> bool {
+    let spelt = |p: &Path| {
+        let s = normalize(p);
+        let s = s.strip_prefix("//?/").map(str::to_string).unwrap_or(s);
+        s.trim_end_matches('/').to_string()
+    };
+    let file = spelt(path);
+    roots.iter().any(|root| {
+        if let Ok(real) = root.canonicalize() {
+            if path.starts_with(&real) {
+                return true;
+            }
+        }
+        let root = spelt(root);
+        !root.is_empty() && (file == root || file.starts_with(&format!("{root}/")))
+    })
+}
+
+/// `path` as it resolves: its longest existing prefix canonicalised, the rest (not created yet)
+/// appended — so a destination an export will create under a link is judged where it will land.
+pub(crate) fn resolved(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(real) = at.canonicalize() {
+            return rest.iter().rev().fold(real, |p, part| p.join(part));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_os_string());
+                at = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+}
+
+/// The roots [`inside_any`] fences: every library source root, then the Asset Store cache's.
+pub(crate) fn originals(source_roots: Vec<String>, cache_roots: &[PathBuf]) -> Vec<PathBuf> {
+    source_roots
+        .into_iter()
+        .map(PathBuf::from)
+        .chain(cache_roots.iter().cloned())
+        .collect()
+}
+
 /// Lowercased, forward-slashed form for prefix comparison. Windows paths are case-insensitive and
 /// arrive with either separator, so `G:\Lib` and `g:/lib/sub` must compare as the same tree.
 fn normalize(p: &Path) -> String {

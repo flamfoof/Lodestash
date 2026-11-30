@@ -114,6 +114,9 @@ pub enum Op {
     /// recorded, and never anywhere near a library root.
     UndoExportBatch {
         batch_id: String,
+        /// The Unity Asset Store cache's roots: fenced like a library root (the catalog's are read
+        /// on the writer, at the moment of the delete).
+        cache_roots: Vec<PathBuf>,
     },
     /// Point a source at a new root (UI-SPEC §11.1). The drive came back under a different letter,
     /// the folder moved, the library was copied to a bigger disk.
@@ -384,6 +387,8 @@ pub enum Op {
     /// every catalog write (ADR-0002).
     UndoImportBatch {
         batch_id: String,
+        /// The Unity Asset Store cache's roots — see [`Op::UndoExportBatch`].
+        cache_roots: Vec<PathBuf>,
     },
 
     /// Undo one logged mutation (UI-SPEC §2 Ctrl/Cmd-Z, DESIGN-GUIDELINES §7 L5).
@@ -484,6 +489,9 @@ pub struct WriteResult {
     pub refused: usize,
     /// Files that were meant to go but could not (permissions, in use).
     pub failed: usize,
+    /// Files a batch undo left on disk, records and all, because they are originals: inside a
+    /// library source root or the Unity Asset Store cache (the non-destructive invariant).
+    pub kept: usize,
     /// Asset ids the appraise pass just promoted to `identified` — the Identify screen's
     /// session set (UI-SPEC §3). Empty for every non-appraise op.
     pub promoted: Vec<i64>,
@@ -1901,7 +1909,10 @@ fn run(
         // promised comes from `relink_preview`, which ran before the user committed.
         // Files first, record second. A record dropped before its files would leave copies on
         // disk that nothing can name again — the same ordering `undo_import_batch` uses.
-        Op::UndoExportBatch { batch_id } => undo_export_batch(catalog, &batch_id),
+        Op::UndoExportBatch {
+            batch_id,
+            cache_roots,
+        } => undo_export_batch(catalog, &batch_id, &cache_roots),
 
         Op::RelinkSource {
             source_id,
@@ -2643,7 +2654,10 @@ fn run(
             .map_err(|e| e.to_string()),
 
         // Batch undo runs on this thread's connection, like every other write.
-        Op::UndoImportBatch { batch_id } => undo_import_batch(catalog, &batch_id),
+        Op::UndoImportBatch {
+            batch_id,
+            cache_roots,
+        } => undo_import_batch(catalog, &batch_id, &cache_roots),
 
         Op::DeleteCategory { id } => catalog
             .delete_category(id)
@@ -2825,9 +2839,6 @@ fn run(
     done.map_err(Refusal::Failed)
 }
 
-/// Undo one import batch (UI-SPEC §16.1): delete the batch's copied files from the project,
-/// then its import_record rows — catalog assets are never touched. Runs on the writer thread,
-/// over the writer's connection.
 /// Delete what one export run wrote, then forget the run (FEATURES §7.1).
 ///
 /// Every delete here is a file **this app created**, in a folder the user pointed it at, named in
@@ -2838,13 +2849,20 @@ fn run(
 ///   path in it could otherwise walk out of the destination folder.
 /// - the resolved file must sit **directly inside** the recorded `dest_path`.
 /// - the destination must still pass the export sandbox — re-checked **now**, not trusted from
-///   export time, because a library source may have been added over that folder since.
+///   export time, because a library source may have been added over that folder since — and the
+///   file, **resolved**, must not lie inside a library root or the Unity Asset Store cache
+///   (`sandbox::inside_any`): a folder link must not carry the delete into one. Such a file is
+///   **kept**, its record too, so the run stays listed (V2-S1).
 /// - only files, never directories, and a missing file counts as already-undone rather than failed.
 ///
 /// The originals are never in scope: an export copies, so undo deletes copies. The library is not
 /// touched, and no asset row changes — the non-destructive invariant covers this the same way it
 /// covers everything else.
-fn undo_export_batch(catalog: &mut Catalog, batch_id: &str) -> Result<WriteResult, String> {
+fn undo_export_batch(
+    catalog: &mut Catalog,
+    batch_id: &str,
+    cache_roots: &[PathBuf],
+) -> Result<WriteResult, String> {
     let files = catalog
         .export_batch_files(batch_id)
         .map_err(|e| e.to_string())?;
@@ -2857,9 +2875,12 @@ fn undo_export_batch(catalog: &mut Catalog, batch_id: &str) -> Result<WriteResul
         format!("the library's source roots could not be read ({e}) — nothing was undone")
     })?;
 
+    let originals = crate::sandbox::originals(roots.clone(), cache_roots);
+
     let mut removed = 0usize;
     let mut refused = 0usize;
     let mut failed = 0usize;
+    let mut kept: Vec<(String, String)> = Vec::new();
     for (dest_path, file_name) in &files {
         let bare = Path::new(file_name);
         let named_once = bare.components().count() == 1
@@ -2875,13 +2896,38 @@ fn undo_export_batch(catalog: &mut Catalog, batch_id: &str) -> Result<WriteResul
         }
         // The sandbox as it stands *now*: a folder that was legal to export into may since have
         // been added as a library source, and deleting inside one is what the invariant forbids.
-        let Ok(dest) = crate::sandbox::check_dest(dest_path, &roots) else {
-            refused += 1;
-            continue;
+        let dest = match crate::sandbox::check_dest(dest_path, &roots) {
+            Ok(dest) => dest,
+            Err(crate::sandbox::SandboxError::InsideLibrary) => {
+                kept.push((dest_path.clone(), file_name.clone()));
+                continue;
+            }
+            Err(_) => {
+                refused += 1;
+                continue;
+            }
         };
         let abs = dest.join(bare);
         if !abs.starts_with(&dest) {
             refused += 1;
+            continue;
+        }
+        // Resolved, so a link cannot carry the delete into a library root or the cache.
+        let abs = match dest.canonicalize() {
+            Ok(real) => real.join(bare),
+            // The folder is gone, so the copy is: what undo wanted.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                removed += 1;
+                continue;
+            }
+            Err(_) => {
+                failed += 1;
+                continue;
+            }
+        };
+        if crate::sandbox::inside_any(&abs, &originals) {
+            tracing::info!(path = %abs.display(), "export undo kept a file inside a library root or the Asset Store cache");
+            kept.push((dest_path.clone(), file_name.clone()));
             continue;
         }
         match std::fs::metadata(&abs) {
@@ -2898,15 +2944,17 @@ fn undo_export_batch(catalog: &mut Catalog, batch_id: &str) -> Result<WriteResul
 
     // Forgotten only once the files are dealt with. A run left half-deleted keeps its record, so
     // the user can see it and try again rather than losing track of the copies still out there.
+    // A kept file keeps its record: it is still there, and the run stays listed.
     if failed == 0 {
         catalog
-            .forget_export_batch(batch_id)
+            .forget_export_batch(batch_id, &kept)
             .map_err(|e| e.to_string())?;
     }
     Ok(WriteResult {
         changed: removed,
         failed,
         refused,
+        kept: kept.len(),
         ..Default::default()
     })
 }
@@ -2957,18 +3005,36 @@ pub(crate) fn project_file(project_root: &Path, dest_path: &str) -> ProjectFile 
     }
 }
 
-fn undo_import_batch(catalog: &Catalog, batch_id: &str) -> Result<WriteResult, String> {
+/// Undo one import batch (UI-SPEC §16.1; ENGINE-API §2 `undo_import`): delete the files it copied
+/// into the project, then forget its records — catalog assets are never touched. Each file is
+/// fenced twice: to the project ([`project_file`]), and away from every original — a file that
+/// resolves inside a library source root (one registered over the project's own `Assets/`, say) or
+/// the Unity Asset Store cache is **kept**, with its `.meta` and its record, and counted in `kept`
+/// (V2-S1; the fence overwrite holds to in `Engine::standing`). Roots that cannot be read refuse
+/// the whole undo. Runs on the writer thread, over the writer's connection.
+fn undo_import_batch(
+    catalog: &Catalog,
+    batch_id: &str,
+    cache_roots: &[PathBuf],
+) -> Result<WriteResult, String> {
     // Through the writer's own connection: this used to open a raw one, without the catalog's
     // pragmas or busy timeout (review R5).
     let files = catalog
         .import_batch_files(batch_id)
         .map_err(|e| e.to_string())?;
+    // Read now, on the writer: a library added over the project since the import counts. With no
+    // roots the fence admits everything, so an unreadable list refuses the undo whole.
+    let roots = catalog.source_roots().map_err(|e| {
+        format!("the library's source roots could not be read ({e}) — nothing was undone")
+    })?;
+    let originals = crate::sandbox::originals(roots, cache_roots);
 
     // Delete the copied files first, while the paths are still known — the records go only
     // after the files, and only when none is left behind. A missing file counts as refused
     // (already gone), an error as failed.
     let mut failed = 0usize;
     let mut refused = 0usize;
+    let mut kept: Vec<(String, String)> = Vec::new();
     // Each project root resolved once. A root that does not resolve — the project moved, its
     // drive is unplugged — gives nothing to judge a path against: the undo is refused whole and
     // its records kept, rather than every file counted "already gone" and the batch forgotten.
@@ -2990,6 +3056,17 @@ fn undo_import_batch(catalog: &Catalog, batch_id: &str) -> Result<WriteResult, S
                 refused += 1;
             }
             ProjectFile::Gone => refused += 1,
+            // Already gone is nothing to keep: its record goes like any other.
+            ProjectFile::Delete(abs)
+                if std::fs::symlink_metadata(&abs)
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                refused += 1
+            }
+            ProjectFile::Delete(abs) if crate::sandbox::inside_any(&abs, &originals) => {
+                tracing::info!(path = %abs.display(), "import undo kept a file inside a library root or the Asset Store cache");
+                kept.push((project_path.clone(), dest_path.clone()));
+            }
             ProjectFile::Delete(abs) => match std::fs::remove_file(&abs) {
                 Ok(()) => {
                     // Unity's import sidecar, if it exists — leaving it would half-undo the import.
@@ -3005,10 +3082,11 @@ fn undo_import_batch(catalog: &Catalog, batch_id: &str) -> Result<WriteResult, S
     }
 
     // Forgotten only once the files are dealt with, like an export's: a batch left half-deleted
-    // keeps its records, so it stays listed and can be undone again.
+    // keeps its records, so it stays listed and can be undone again. A kept file keeps its record
+    // too: its copy is still in the project, which the dup-guard must go on seeing.
     let changed = if failed == 0 {
         catalog
-            .forget_import_batch(batch_id)
+            .forget_import_batch(batch_id, &kept)
             .map_err(|e| e.to_string())?
     } else {
         0
@@ -3017,6 +3095,7 @@ fn undo_import_batch(catalog: &Catalog, batch_id: &str) -> Result<WriteResult, S
         changed,
         failed,
         refused,
+        kept: kept.len(),
         ..Default::default()
     })
 }
@@ -3800,7 +3879,7 @@ mod tests {
         )
         .expect("record");
 
-        let r = undo_export_batch(&mut c, "batch-1").expect("undo");
+        let r = undo_export_batch(&mut c, "batch-1", &[]).expect("undo");
         assert_eq!(
             r.changed, 2,
             "the real copy and the already-missing one both count as undone"
@@ -3820,8 +3899,9 @@ mod tests {
             "a finished undo left its record behind"
         );
 
-        // A destination that has since become a library source is refused outright, even though the
-        // export into it was legal at the time. The sandbox protects the library, not the moment.
+        // A destination that has since become a library source is kept outright, even though the
+        // export into it was legal at the time. The sandbox protects the library, not the moment —
+        // and the record stays, since the file does (V2-S1).
         c.upsert_import_source("Lib", &lib.to_string_lossy(), "folder")
             .expect("src");
         std::fs::write(lib.join("inside.fbx"), b"library file").expect("w");
@@ -3832,16 +3912,76 @@ mod tests {
         )
         .expect("record");
 
-        let r = undo_export_batch(&mut c, "batch-2").expect("undo");
-        assert_eq!(r.refused, 1, "undo deleted inside a library source root");
-        assert_eq!(r.changed, 0);
+        let r = undo_export_batch(&mut c, "batch-2", &[]).expect("undo");
+        assert_eq!(r.kept, 1, "undo deleted inside a library source root");
+        assert_eq!((r.changed, r.refused, r.failed), (0, 0, 0));
         assert!(
             lib.join("inside.fbx").exists(),
             "the non-destructive invariant was broken by an undo"
         );
+        assert_eq!(
+            c.export_batch_files("batch-2").expect("history").len(),
+            1,
+            "a kept file lost its record"
+        );
 
         // An unknown batch is an error, not a silent no-op that reads as success.
-        assert!(undo_export_batch(&mut c, "no-such-batch").is_err());
+        assert!(undo_export_batch(&mut c, "no-such-batch", &[]).is_err());
+    }
+
+    /// The export undo's originals fence is judged where the file **resolves** (V2-S1): a
+    /// destination that is a link into a library root keeps its file, and so does one inside the
+    /// Unity Asset Store cache, which no catalog root names.
+    #[test]
+    fn undoing_an_export_keeps_files_that_resolve_inside_a_library_or_the_cache() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let lib = dir.path().join("lib");
+        let cache = dir.path().join("cache");
+        std::fs::create_dir_all(&lib).expect("mkdir lib");
+        std::fs::create_dir_all(&cache).expect("mkdir cache");
+        std::fs::write(lib.join("rock.fbx"), b"library file").expect("w");
+        std::fs::write(cache.join("tree.fbx"), b"store file").expect("w");
+        let link = dir.path().join("out-link");
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(&lib)
+                .output()
+                .expect("mklink runs");
+            assert!(made.status.success(), "junction: {made:?}");
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&lib, &link).expect("symlink");
+
+        let mut c = Catalog::open_in_memory().expect("open");
+        c.upsert_import_source("Lib", &lib.to_string_lossy(), "folder")
+            .expect("src");
+        c.record_exports(
+            "batch",
+            &link.to_string_lossy(),
+            &[(None, "rock.fbx".to_string())],
+        )
+        .expect("record");
+        c.record_exports(
+            "batch",
+            &cache.to_string_lossy(),
+            &[(None, "tree.fbx".to_string())],
+        )
+        .expect("record");
+
+        let r = undo_export_batch(&mut c, "batch", std::slice::from_ref(&cache)).expect("undo");
+        assert_eq!((r.kept, r.changed, r.failed), (2, 0, 0), "{:?}", r.kept);
+        assert_eq!(
+            std::fs::read(lib.join("rock.fbx")).expect("r"),
+            b"library file"
+        );
+        assert_eq!(
+            std::fs::read(cache.join("tree.fbx")).expect("r"),
+            b"store file"
+        );
+        assert_eq!(c.export_batch_files("batch").expect("history").len(), 2);
     }
 
     /// The export undo's "never inside a library root" fence needs the roots. When they cannot
@@ -3874,7 +4014,7 @@ mod tests {
         );
 
         assert!(
-            undo_export_batch(&mut c, "batch").is_err(),
+            undo_export_batch(&mut c, "batch", &[]).is_err(),
             "the undo ran without knowing the library roots"
         );
         assert!(
@@ -3966,7 +4106,7 @@ mod tests {
                 "Assets/../../outside.txt",
             ],
         );
-        let r = undo_import_batch(&c, "batch").expect("undo");
+        let r = undo_import_batch(&c, "batch", &[]).expect("undo");
         assert!(
             outside.exists(),
             "undo deleted a file outside the project ({rooted:?})"
@@ -4015,7 +4155,7 @@ mod tests {
         assert!(link.join("keep.txt").exists(), "the link resolves");
 
         let c = import_batch(dir.path(), &project, &["Assets/Linked/keep.txt"]);
-        let r = undo_import_batch(&c, "batch").expect("undo");
+        let r = undo_import_batch(&c, "batch", &[]).expect("undo");
         assert!(
             elsewhere.join("keep.txt").exists(),
             "undo followed a link out of the project and deleted there"
@@ -4039,7 +4179,7 @@ mod tests {
             &["Assets/Good.png", "Assets/Stuck.png"],
         );
 
-        let r = undo_import_batch(&c, "batch").expect("undo");
+        let r = undo_import_batch(&c, "batch", &[]).expect("undo");
         assert_eq!(r.failed, 1, "the stuck entry is reported as failed");
         assert!(!project.join("Assets").join("Good.png").exists());
         assert_eq!(r.changed, 0, "nothing is forgotten while a file is left");
@@ -4057,7 +4197,7 @@ mod tests {
             &dir.path().join("no-such-project"),
             &["Assets/Good.png"],
         );
-        assert!(undo_import_batch(&gone, "batch").is_err());
+        assert!(undo_import_batch(&gone, "batch", &[]).is_err());
         assert_eq!(gone.import_batch_files("batch").expect("records").len(), 1);
     }
 

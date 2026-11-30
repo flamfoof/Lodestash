@@ -35,8 +35,13 @@ export function undoQuestion(batch: ImportBatch): { title: string; message: stri
   };
 }
 
-/** What an undo did, as its toast says it — files left alone and files that would not go apart. */
-export function undoneLine(done: Pick<UndoneBatch, "changed" | "refused" | "failed">, project: string): string {
+/** What an undo did, as its toast says it — files left alone, originals kept and files that would not go apart. */
+export function undoneLine(done: Pick<UndoneBatch, "changed" | "refused" | "failed" | "kept">, project: string): string {
   const { changed, refused, failed } = done;
-  return `↩ Removed ${plural(changed, "file")} from ${project}${refused ? ` · ${refused} left alone (gone already, or outside the run's folder)` : ""}${failed ? ` · ${failed} could not be removed` : ""}`;
+  return `↩ Removed ${plural(changed, "file")} from ${project}${refused ? ` · ${refused} left alone (gone already, or outside the run's folder)` : ""}${keptPart(done.kept)}${failed ? ` · ${failed} could not be removed` : ""}`;
+}
+
+/** The originals an undo kept (inside a library or the Asset Store cache), as a toast's clause. */
+export function keptPart(kept: number | undefined): string {
+  return kept ? ` · ${kept} kept (${kept === 1 ? "an original" : "originals"} in a library, never removed)` : "";
 }

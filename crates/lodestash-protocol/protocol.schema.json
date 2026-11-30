@@ -16358,6 +16358,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "kept": {
+            "default": 0,
+            "description": "Files left on disk because they are originals — inside a library source root or the Unity\nAsset Store cache (the non-destructive invariant). Their records stay, so the run stays\nlisted. Absent from an answer older than it: read as 0.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
           "op_id": {
             "description": "Always `null`: undoing a run is not itself undoable.",
             "format": "int64",
@@ -16497,6 +16504,13 @@
           },
           "gen": {
             "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kept": {
+            "default": 0,
+            "description": "Files left on disk because they are originals — inside a library source root or the Unity\nAsset Store cache (the non-destructive invariant). Their records stay, so the run stays\nlisted. Absent from an answer older than it: read as 0.",
+            "format": "uint",
             "minimum": 0,
             "type": "integer"
           },

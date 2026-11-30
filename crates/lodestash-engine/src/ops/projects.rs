@@ -150,27 +150,6 @@ pub(crate) struct Standing {
     pub(crate) replaceable: Vec<(i64, String)>,
 }
 
-/// `path` is in or under one of `roots`. A root that resolves is compared resolved (so a link or
-/// an `8.3` name cannot hide the file in it); one that does not is compared by its spelling,
-/// separators and case folded — a root that is not there may still be spelt over the file.
-fn inside_any(path: &Path, roots: &[PathBuf]) -> bool {
-    let spelt = |p: &Path| {
-        let s = p.to_string_lossy().replace('\\', "/").to_lowercase();
-        let s = s.strip_prefix("//?/").map(str::to_string).unwrap_or(s);
-        s.trim_end_matches('/').to_string()
-    };
-    let file = spelt(path);
-    roots.iter().any(|root| {
-        if let Ok(real) = root.canonicalize() {
-            if path.starts_with(&real) {
-                return true;
-            }
-        }
-        let root = spelt(root);
-        !root.is_empty() && (file == root || file.starts_with(&format!("{root}/")))
-    })
-}
-
 /// Why an import could not even be queued.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ImportError {
@@ -393,13 +372,7 @@ impl Engine {
         }
         let root = project_path.and_then(|p| Path::new(&p).canonicalize().ok());
         let originals: Option<Vec<PathBuf>> = match roots {
-            Ok(roots) => Some(
-                roots
-                    .into_iter()
-                    .map(PathBuf::from)
-                    .chain(self.unity_cache_roots())
-                    .collect(),
-            ),
+            Ok(roots) => Some(crate::sandbox::originals(roots, &self.unity_cache_roots())),
             Err(e) => {
                 tracing::warn!(%e, "import: the source roots could not be read; nothing is overwritten");
                 None
@@ -430,7 +403,9 @@ impl Engine {
                     Ok(meta) => {
                         out.existing.push(id);
                         let safe = meta.file_type().is_file()
-                            && originals.as_ref().is_some_and(|o| !inside_any(&abs, o));
+                            && originals
+                                .as_ref()
+                                .is_some_and(|o| !crate::sandbox::inside_any(&abs, o));
                         if safe {
                             out.replaceable.push((id, dest.clone()));
                         } else {

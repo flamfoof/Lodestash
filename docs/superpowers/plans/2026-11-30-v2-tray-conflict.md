@@ -123,7 +123,8 @@ conflict body through the MCP tool and a raw REST body, for both operations, and
   the engine again, which decides on what is there then.
 - **A finding, not fixed:** batch undo (`undo_import_batch`) deletes a recorded file even when it
   lies inside a library root registered over a project's `Assets/` — overwrite now refuses that
-  case; undo does not. A ticket of its own.
+  case; undo does not. A ticket of its own. *(Fixed by V2-S1, [plan](2026-11-30-v2-undo-fence.md):
+  undo keeps such a file, with its record, and reports it in `kept`.)*
 
 ## Gates
 

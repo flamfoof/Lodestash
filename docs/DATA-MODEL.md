@@ -883,7 +883,11 @@ ALTER TABLE asset ADD COLUMN license_url TEXT;
   `Path::is_absolute`, which on Windows is false for `\Users\x` and `C:x`, while `Path::join`
   still discards the base for both.) A project root that does not resolve refuses the undo whole.
   The records are forgotten only when no file was left behind; a batch that could not finish
-  stays listed.
+  stays listed. **And it never deletes an original** (V2-S1): a recorded file that resolves inside
+  any library source root — one registered over the project's own `Assets/`, say — or the Unity
+  Asset Store cache is **kept**, its `.meta` and its record with it (the copy is still in the
+  project, which the dup-guard must go on seeing), and the answer counts it in `kept`. The roots
+  are read when the undo runs; when they cannot be read the undo is refused whole.
 **Delete is the one destructive exception, and it is recoverable**
 ([ADR-0027](decisions/ADR-0027-remove-and-delete.md), 2026-11-19): it moves the file to the OS
 recycle bin and never unlinks it; a file put back there is found by the next scan as the same
@@ -974,9 +978,11 @@ Undo is the one delete in the app that touches a location the *user* chose, so i
 than trusted: `file_name` must be a bare name, the file must sit directly inside the recorded
 `dest_path`, and that destination is re-checked against the export sandbox **at undo time** (a
 folder that was legal to export into may since have become a library source root). When the source
-roots cannot be read the undo is refused — with no roots the sandbox admits every folder. A missing
-file counts as already-undone; a run that could not finish keeps its record, so copies still on disk
-stay findable.
+roots cannot be read the undo is refused — with no roots the sandbox admits every folder. The file is
+also judged where it **resolves**: one a link carries inside a library root, or inside the Unity
+Asset Store cache, is kept like one spelt there (V2-S1). A kept file keeps its record, and the
+answer counts it in `kept`. A missing file counts as already-undone; a run that could not finish
+keeps its record, so copies still on disk stay findable.
 
 ---
 
