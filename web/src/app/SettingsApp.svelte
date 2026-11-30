@@ -11,6 +11,7 @@
   import { settingsWrite } from "../features/settings/settings";
   import SettingsScreen from "../screens/SettingsScreen.svelte";
   import { ConfirmDialog } from "../ui";
+  import RetargetFlow from "./RetargetFlow.svelte";
   import type { Services } from "./services.svelte";
 
   /**
@@ -25,7 +26,7 @@
    * only when the person presses Show or Copy, never cached, forgotten on Hide and on a regenerate —
    * and `regenerate_mcp_token`; ALLOWED ACTIONS: `list_agent_tools`, `set_agent_tool` (one switch
    * per write, so two flipped at once both land). Storage: `storage_usage`, `reclaim_workspace`,
-   * `clear_preview_cache`. The bridge: `bridge_status`. Requests: `list_jobs`' waiting rows,
+   * `clear_preview_cache`, and a cached pack's **Retarget…** — Packages' own flow (`RetargetFlow`). The bridge: `bridge_status`. Requests: `list_jobs`' waiting rows,
    * `approve_job` / `deny_job`. History: `recent_imports` / `recent_exports` and their undo.
    */
   let { services, jump = null }: { services: Services; /** A Settings card to bring into view (the command palette's jumps). */ jump?: { section: string; n: number } | null } = $props();
@@ -70,6 +71,9 @@
   const exports = useResource(cache, () => opResource(client, "recent_exports", {}, catalog));
 
   let busy = $state<string[]>([]);
+  let retargeting = $state<ReturnType<typeof RetargetFlow>>();
+  /** The cached packs with a retarget request out (their Retarget… waits). */
+  let retargetBusy = $state<number[]>([]);
   let sourceBusy = $state<number[]>([]);
   let tagger = $state<TaggerTest | null>(null);
   /** The MCP access token while the person has asked to see it; never in the resource cache. */
@@ -263,7 +267,7 @@
   imports={imports.data?.batches ?? []}
   exports={exports.data?.batches ?? []}
   {tagger}
-  {busy}
+  busy={[...busy, ...retargetBusy.map((id) => `retarget:${id}`)]}
   onaddsource={() => void addSource()}
   onwatch={(s, on) => void watch(s, on)}
   onexcludes={(s) => (openId = s?.id ?? null)}
@@ -289,6 +293,7 @@
   ontest={() => void test()}
   onreclaim={() => void reclaim()}
   onclearpreviews={() => void clearPreviews()}
+  onretarget={(pack) => void retargeting?.retarget(pack)}
   onapprove={(j) => void decide(j, true)}
   ondeny={(j) => void decide(j, false)}
   onundoimport={(b) => void undo("import", b)}
@@ -309,3 +314,5 @@
   onconfirm={() => void applyRelink()}
   oncancel={() => (relinking = null)}
 />
+
+<RetargetFlow bind:this={retargeting} bind:busy={retargetBusy} {services} />

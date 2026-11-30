@@ -32,7 +32,8 @@
    *
    * `drawn` gives the four cards designs 2 §16 drew the prototype's answers (contract states
    * `settings+cloud`, `+storage`, `+requests`): PREVIEW CACHE's 19 previews; EXTRACTED PACKS —
-   * WORKSPACE's 212 MB and the City Pack's two files (STORAGE's two cards, designs 4); Codex's waiting request; an import into MyRPG two hours ago and an
+   * WORKSPACE's 212 MB, the City Pack's two files and Nature Textures' three, its archive gone and
+   * offering Retarget… (STORAGE's two cards, designs 4 and 6); Codex's waiting request; an import into MyRPG two hours ago and an
    * export yesterday. `cloud="tested"` is CLOUD TAGGING switched on, a model on this machine's
    * Ollama saved and **Test** answered (`settings+cloud+tested`). `at` names an anchor scrolled into
    * view on mount, by `scrollIntoView` as the contract's step scrolls (`settings+storage`: PREVIEW
@@ -86,9 +87,23 @@
   const have = local !== "none";
   const models = { device: "cpu", models_dir: "C:/Users/you/AppData/Local/Lodestash/models", models: [{ id: "siglip", label: "SigLIP 2 — visual search + tagging", installed: have, size_mb: 412 }, { id: "clap", label: "CLAP — audio search + tagging", installed: have, size_mb: 412 }] };
   // svelte-ignore state_referenced_locally
-  const storage: StorageUsage = drawn
-    ? { kept_folders: 4, packs: [{ id: 3, name: "POLYGON - City Pack", files: 2, keep_cached: false, archive_present: true, package_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/Synty Studios/POLYGON - City Pack.unitypackage" }], preview_cache_bytes: 3_145_728, preview_cache_files: 19, reclaimable_bytes: 222_298_112, reclaimable_files: 41, reclaimable_folders: 3 }
-    : { kept_folders: 12, packs: [], preview_cache_bytes: 3_221_225_472, preview_cache_files: 1904, reclaimable_bytes: 0, reclaimable_files: 0, reclaimable_folders: 0 };
+  // Nature Textures' archive is gone, as in the prototype's sample (designs 6 §2): its row offers Retarget…
+  let storage = $state<StorageUsage>(
+    drawn
+      ? {
+          kept_folders: 4,
+          packs: [
+            { id: 3, name: "POLYGON - City Pack", files: 2, keep_cached: false, archive_present: true, package_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/Synty Studios/POLYGON - City Pack.unitypackage" },
+            { id: 5, name: "Nature Textures", files: 3, keep_cached: false, archive_present: false, package_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/Nature Studio/Nature Textures.unitypackage" },
+          ],
+          preview_cache_bytes: 3_145_728,
+          preview_cache_files: 19,
+          reclaimable_bytes: 222_298_112,
+          reclaimable_files: 41,
+          reclaimable_folders: 3,
+        }
+      : { kept_folders: 12, packs: [], preview_cache_bytes: 3_221_225_472, preview_cache_files: 1904, reclaimable_bytes: 0, reclaimable_files: 0, reclaimable_folders: 0 },
+  );
   const now = Math.floor(Date.now() / 1000);
   // svelte-ignore state_referenced_locally
   let requests = $state<JobRow[]>(drawn ? [{ job_id: "job-1", kind: "write_tags", label: "Write 12 tags to 4 assets", origin: "Codex", state: "awaiting_approval", cancellable: true, done: 0, total: 4 }] : []);
@@ -117,6 +132,7 @@
     missingActions={{ onlocate: () => (step = "locate"), onpath: (_row, path) => (step = path.endsWith(".png") ? "refused" : "verdict"), onrelink: () => (missingOpen = false), oncancel: () => (step = "open") }}
     settings={{ ...settings, agent_bytes_released: released }}
     {storage}
+    onretarget={(pack) => (storage = { ...storage, packs: storage.packs.map((p) => (p.id === pack.id ? { ...p, archive_present: true } : p)) })}
     {requests}
     {imports}
     {exports}

@@ -103,7 +103,8 @@ describe("Settings", () => {
   });
 
   it("STORAGE is two cards, each holding only its own controls (UI-SPEC §11.6)", () => {
-    const h = render({ storage: { kept_folders: 1, packs: [{ id: 7, name: "Old Pack", files: 4, keep_cached: true, archive_present: false, package_path: "D:/gone.unitypackage" }], preview_cache_bytes: 1024, preview_cache_files: 2, reclaimable_bytes: 2048, reclaimable_files: 1, reclaimable_folders: 1 } });
+    const onretarget = vi.fn();
+    const h = render({ onretarget, storage: { kept_folders: 1, packs: [{ id: 7, name: "Old Pack", files: 4, keep_cached: true, archive_present: false, package_path: "D:/gone.unitypackage" }], preview_cache_bytes: 1024, preview_cache_files: 2, reclaimable_bytes: 2048, reclaimable_files: 1, reclaimable_folders: 1 } });
     const cache = screen().querySelector<HTMLElement>('[data-settings="storage"]')!;
     const workspace = screen().querySelector<HTMLElement>('[data-settings="workspace"]')!;
     const heading = (card: HTMLElement) => card.querySelector("h3")!.textContent;
@@ -120,7 +121,13 @@ describe("Settings", () => {
     expect(workspace.textContent).not.toContain("Clear preview cache");
     expect(workspace.textContent).toContain("2 KB is not referenced by the catalog");
     expect(workspace.textContent).toContain("Old Pack");
-    expect(workspace.textContent).toContain("archive missing");
+    expect(workspace.textContent).toContain("archive missing — never reclaimed");
+    // Its archive gone, the pack's row offers Retarget… (designs 6 §2), handing the app that pack.
+    const retarget = workspace.querySelector<HTMLButtonElement>('button[aria-label="Retarget Old Pack"]')!;
+    expect(retarget.textContent?.trim()).toBe("Retarget…");
+    expect(cache.querySelector('button[aria-label^="Retarget"]')).toBeNull();
+    retarget.click();
+    expect(onretarget).toHaveBeenCalledWith(expect.objectContaining({ id: 7, name: "Old Pack" }));
     // The switches write what they wrote as one card: the card count stores nothing.
     workspace.querySelector<HTMLButtonElement>('[aria-labelledby="set-keep"]')!.click();
     cache.querySelector<HTMLButtonElement>('[aria-labelledby="set-purge"]')!.click();

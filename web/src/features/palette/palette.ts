@@ -53,7 +53,9 @@ export const SETTINGS_SECTIONS: readonly { id: string; label: string; keywords?:
   { id: "sizes", label: "File-size labels", keywords: "thresholds tiers" },
   { id: "mcp", label: "Model Context Protocol", keywords: "mcp agents token server http" },
   { id: "cloud", label: "Cloud tagging", keywords: "endpoint api key consent" },
-  { id: "storage", label: "Storage", keywords: "cache workspace reclaim previews" },
+  { id: "storage", label: "Storage", keywords: "preview cache previews cap purge clear" },
+  // EXTRACTED PACKS — WORKSPACE (UI-SPEC §11.6), the second storage card: a jump of its own.
+  { id: "workspace", label: "Extracted packs", keywords: "workspace reclaim storage extracted archive missing retarget keep cached" },
   { id: "bridge", label: "Engine bridge", keywords: "agents confirm before remove" },
   { id: "requests", label: "Agent requests", keywords: "approve deny jobs" },
   { id: "history", label: "Recent imports and exports", keywords: "undo history" },

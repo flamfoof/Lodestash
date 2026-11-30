@@ -109,4 +109,13 @@ describe("the command palette's model (UI-SPEC §0.6)", () => {
     expect(labels("search by", h)).toContain("Search by name and tags");
     expect(labels("search by")).toContain("Search by meaning (AI)");
   });
+
+  it("EXTRACTED PACKS — WORKSPACE has a jump of its own, found by its words; Storage still lands on PREVIEW CACHE", () => {
+    const h = host();
+    for (const typed of ["workspace", "reclaim", "extracted"]) expect(listFor(buildCommands(h), typed)[0]?.id, typed).toBe("settings:workspace");
+    listFor(buildCommands(h), "extracted")[0].run();
+    expect(h.settings).toHaveBeenCalledWith("workspace");
+    expect(listFor(buildCommands(h), "storage")[0]?.id).toBe("settings:storage");
+    expect(listFor(buildCommands(h), "storage").map((c) => c.label)).toContain("Settings › Extracted packs");
+  });
 });

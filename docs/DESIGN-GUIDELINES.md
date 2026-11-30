@@ -176,6 +176,13 @@ head of the breadcrumb, the folder keeps the whole width, and the toggle opens t
 folder's left edge (elevation 2) with focus in it; Escape, a press outside it, or choosing a folder
 folds it again. Built 2026-11-23 ([bug sweep 1](superpowers/plans/2026-11-23-v2-bug-sweep-1.md)).
 
+**The library toolbar** (ADR-0009 amendment, 2026-11-30) takes the window's two steps by the
+view's own width as well: a wide inspector column narrows the view at any window width —
+Compare's 700 px for four ([`UI-SPEC.md`](UI-SPEC.md) §13) leaves it 528 px at 1440 — and there
+its fixed controls alone are wider than the pane. Under a **720 px** view the hint hides; under
+**640 px** sort and grid size fold into `⋯`. Either rule, the window's or the view's, folds them.
+Drawn and built in [designs 6](superpowers/plans/2026-11-30-v2-designs-6.md) §3.
+
 **Top bar** (ADR-0009 amendment, 2026-11-17): its controls fold to their icon, label kept as
 accessible name and tooltip — the local-inference chip below a 1432 px window, the category tab
 labels below 1232 px, the wordmark's name and the search-mode labels below 1032 px. The search

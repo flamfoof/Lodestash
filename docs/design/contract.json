@@ -2,7 +2,7 @@
   "generatedBy": "scripts/design/extract-contract.mjs",
   "prototype": {
     "file": "Lodestash Prototype.dc.html",
-    "sha256": "f28a949f26d2e23c",
+    "sha256": "c54349fd346e2040",
     "runtime": "5de6a1b840537ef0"
   },
   "viewport": {
@@ -36594,7 +36594,7 @@
             "x": 231,
             "y": 412.5,
             "w": 760,
-            "h": 247
+            "h": 307
           },
           "style": {
             "fontFamily": "Inter",
@@ -36690,7 +36690,7 @@
             "x": 248,
             "y": 473,
             "w": 726,
-            "h": 171.5
+            "h": 231.5
           },
           "style": {
             "fontFamily": "Inter",
@@ -36849,6 +36849,38 @@
               11,
               11
             ],
+            "shadow": null,
+            "opacity": 1
+          }
+        },
+        "storage.retarget": {
+          "tag": "div",
+          "box": {
+            "x": 885.5,
+            "y": 667.5,
+            "w": 75.5,
+            "h": 22
+          },
+          "style": {
+            "fontFamily": "Inter",
+            "fontSize": 11,
+            "fontWeight": 400,
+            "lineHeight": 16,
+            "letterSpacing": "normal",
+            "textTransform": "none",
+            "color": "#a7b0c0",
+            "background": "transparent",
+            "backgroundImage": null,
+            "borderWidth": 1,
+            "borderColor": "#3a465c",
+            "radius": 4,
+            "padding": [
+              2,
+              10,
+              2,
+              10
+            ],
+            "gap": null,
             "shadow": null,
             "opacity": 1
           }

@@ -50,6 +50,17 @@ The owner call is narrowed to: **facet groups stay expanded on every screen, at 
 they fit.** They are never hidden by *screen*; below 1120px they are one click away for everyone,
 on every screen, in the rail's flyout.
 
+### Amendment 2026-11-30 — the library toolbar also folds by the view's width
+
+The table's 1400 px and 960 px steps read the **window**, but a wide inspector column narrows the
+view at any window width: Compare for four (UI-SPEC §13, 700 px) leaves the view 528 px at a
+1440 px window, where nothing folded and the toolbar's fixed controls spilled 89 px under the
+column (`main` held 617 px in 528). The toolbar now takes the same two steps by the view's own
+width too — container queries on the shell's `main`: under **720 px** of view the hint hides,
+under **640 px** sort and grid size fold into `⋯`. The window steps stay; either folds. Drawn in
+the prototype the same way ([designs 6](../superpowers/plans/2026-11-30-v2-designs-6.md) §3). The
+cost: two rules for one step, which a later control must honour both of.
+
 ## Consequences
 
 - Ordering principle, for whoever adds the next control: decoration first, then chrome that can be

@@ -7,7 +7,8 @@
    * result label, a keyboard hint, sort, ★ Favorites, ⚑ Filters, grid size and view.
    *
    * The responsive ladder (ADR-0009) applies here: below a 1400 px window the hint hides; below
-   * 960 px sort and grid size fold into one ⋯ menu. ★, ⚑ and the view toggle never fold.
+   * 960 px sort and grid size fold into one ⋯ menu. ★, ⚑ and the view toggle never fold. The
+   * same steps follow the view's own width too (under 720 / 640 px), whatever the window.
    * Layout only — and it changes nothing itself: every control reports the change (`onview`).
    */
   let {
@@ -162,7 +163,8 @@
   }
 
   /* The hint gives up its width as the count does — both wrap — when the pane is narrowed by a
-     wide inspector column (Compare, UI-SPEC §13), as the prototype draws it. */
+     wide inspector column (Compare for two, UI-SPEC §13), as the prototype draws it; narrower
+     still, it goes (below). */
   .hint {
     display: flex;
     min-width: 0;
@@ -179,6 +181,25 @@
   }
 
   @media (max-width: 959.98px) {
+    .fold {
+      display: none;
+    }
+
+    .more {
+      display: flex;
+    }
+  }
+
+  /* The same two steps by the view's own width (ADR-0009, amendment 2026-11-30): a wide inspector
+     column — Compare's 700 px for four (UI-SPEC §13) — narrows the view at any window width, and
+     there the fixed controls alone are wider than the pane. `main` is the shell's size container. */
+  @container main (width < 720px) {
+    .hint {
+      display: none;
+    }
+  }
+
+  @container main (width < 640px) {
     .fold {
       display: none;
     }

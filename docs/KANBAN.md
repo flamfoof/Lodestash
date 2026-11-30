@@ -823,6 +823,13 @@ tracking; these cards track phases).
   visually hidden label positioned against `main` gave it a scroll range), fixed by making
   Settings' column the containing block (`position: relative`), checked by the app gate, and the
   gallery's and app gate's column-only workarounds dropped
+- [ ] **V2-D6** Designs 6 — a jump to EXTRACTED PACKS, its Retarget…, and the toolbar under Compare
+  *(2026-11-30, [plan](superpowers/plans/2026-11-30-v2-designs-6.md); awaiting review)*: the
+  palette's *Settings › Extracted packs* (found by workspace / reclaim / extracted) in the app and
+  the prototype, in the app gate's jump check; a cached pack whose archive has gone offers
+  **Retarget…** on its EXTRACTED PACKS row — Packages' own flow (`RetargetFlow`), no new operation
+  — closing V2-D4's open item; the library toolbar folds by the view's width (ADR-0009 amendment),
+  so Compare for four no longer spills it 89 px under the column, checked in both gates
 - [ ] **V2-C6** Conform 6 — the last eight deferred states, built to their drawings *(2026-11-25,
   branch `v2/conform-6`, [plan](superpowers/plans/2026-11-25-v2-conform-6.md); awaiting merge)*:
   Pack stats at the drawn 620 px (`Dialog size="stats"`, `DialogHead icon`, `Stat size="sm"`,
