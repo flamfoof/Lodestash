@@ -176,16 +176,16 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   as an ack is. Until the Unity plugin exists, every import is Level 1. Left: the plan's *Not
   done* (no GUIDs at Level 1, so a copied material's texture references are Unity's to re-find;
   the plugin itself).
-- **Left by the merged slices**, worth a card each when picked up: a near duplicate group's
-  percentage and ~~Compare beyond the Library~~ (conform 1; built on Favorites and Identify, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md)); the match chip on AI results — no score on
+- **Left by the merged slices**, worth a card each when picked up: ~~a near duplicate group's
+  percentage~~ (built, [designs 12](superpowers/plans/2026-11-30-v2-designs-12.md) §1) and ~~Compare beyond the Library~~ (conform 1; built on Favorites and Identify, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md)); the match chip on AI results — no score on
   the wire ([designs 7](superpowers/plans/2026-11-30-v2-designs-7.md) *Not done*); ~~the palette's
   tags as `namespace:value`~~ (conform 2; built, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md)); a credential per
   agent destination (byte consent); a material's shader ball and an archive's model in the orbit
   viewport (orbit viewport); textured evidence views (MCP asset analysis); the AI result header
   and `✦ NN%` (V2-ST, ADR-0029); ~~a missing file's last-seen time~~ (closed: the owner's drawing states none, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md) §4) and
-  ~~Retarget… from Quick Look~~ (built, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md); unreachable files); a hand bulk relink of a sub-folder (onboarding
-  and relink); a test that drives the background wake, and the lock test off Windows (policy and
-  handoff).
+  ~~Retarget… from Quick Look~~ (built, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md); unreachable files); ~~a hand bulk relink of a sub-folder~~ (onboarding
+  and relink; built, [designs 12](superpowers/plans/2026-11-30-v2-designs-12.md) §2); ~~a test that drives the background wake~~ (at its seam, designs 12 §3), and ~~the lock test off Windows~~ (policy and
+  handoff; designs 12 §4 — runs on Linux under a display and a session bus, CI's advisory step).
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are
   not built (spec §10.4 *As built*).
 - **The owner's**: Codex registration and the ten-model pilot
