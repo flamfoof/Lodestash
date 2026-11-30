@@ -25,9 +25,9 @@
 ## 2. What exists
 
 All of it is on `main`: `rewrite/v2` was merged on 2026-11-23 after an independent merge-readiness
-review ("ready with conditions"); the tag `v1-final` marks the last v1 commit. Nothing is pushed
-until the owner asks — the first push to `origin/main` will be CI's first run. Work branches off
-`main` and merges back locally.
+review ("ready with conditions"); the tag `v1-final` marks the last v1 commit. Both were pushed
+to `origin` on 2026-11-30 at the owner's word; pushes still happen only when the owner asks. Work
+branches off `main` and merges back locally.
 
 - **Two deliverables.** `lodestash-desktop` — the app: a thin Tauri 2 window onto the engine's own
   loopback server, or the same with no window — and `lodestash-mcp`, the MCP server (stdio, or
