@@ -6,6 +6,29 @@
 
 import { clickCss, clickText, settle } from "./lib/prototype.mjs";
 
+/**
+ * Wait until the prototype has drawn its first screen — the onboarding panel with its visible
+ * **Open library →** — before a state's first step (designs 9 B3). The page's load says nothing
+ * about it: the runtime boots on DOMContentLoaded, compiles the logic class and renders without
+ * a request, so `networkidle` and the fonts can both be done while nothing is on screen yet. On a
+ * loaded CI runner that took longer than the settle after them, and `collections+refused`'s first
+ * click found no button (CI run 46402082227). Every state starts here, so every state waits.
+ */
+export async function booted(page, timeout = 30_000) {
+  await page.waitForFunction(
+    () => {
+      const own = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ").replace(/\s+/g, " ").trim();
+      const panel = document.querySelector('[data-screen-label="First-run onboarding"]');
+      return !!panel && [...panel.querySelectorAll("*")].some((e) => {
+        const r = e.getBoundingClientRect();
+        return own(e) === "Open library →" && r.width > 0 && r.height > 0;
+      });
+    },
+    null,
+    { timeout, polling: 100 },
+  );
+}
+
 const openLibrary = (page) => clickText(page, "Open library →");
 const nav = (label) => async (page) => {
   await openLibrary(page);
@@ -403,14 +426,33 @@ export const STATES = {
   },
   // A sound: its waveform over the transport.
   "unity+pack+sound": { screen: "Pack entry", steps: async (page) => { await openPack(page); await clickText(page, "amb_city_traffic_loop.wav"); } },
-  // A prefab: why it has no picture, and a dependency walk that stopped at its bounds with
-  // references that leave the pack.
+  // A file with no picture and nothing to read (the readme PDF): why the pane shows neither.
+  // (Until designs 9 this was the prefab; a prefab now shows its hierarchy.)
   "unity+pack+nopreview": {
+    screen: "Pack entry",
+    steps: async (page) => {
+      await openPack(page);
+      await clickText(page, "Documentation");
+      await clickText(page, "PolygonCity_Readme.pdf");
+    },
+  },
+  // A prefab (designs 9): its hierarchy read from the archive, and a dependency walk that stopped
+  // at its bounds with references that leave the pack.
+  "unity+pack+prefab": {
     screen: "Pack entry",
     steps: async (page) => {
       await openPack(page);
       await clickText(page, "Prefabs");
       await clickText(page, "SM_Bld_Skyscraper_01.prefab");
+    },
+  },
+  // A script (designs 9): its text, read only, monospaced, with its line numbers.
+  "unity+pack+script": {
+    screen: "Pack entry",
+    steps: async (page) => {
+      await openPack(page);
+      await clickText(page, "Scripts");
+      await clickText(page, "CameraOrbit.cs");
     },
   },
   // ⇢ Add to project on that prefab (designs 8 §4): the assets it uses are imported, and its own
@@ -632,6 +674,15 @@ export const STATES = {
     },
   },
 };
+
+// Every state starts from a fresh load: its steps run once the first screen is drawn (`booted`).
+for (const state of Object.values(STATES)) {
+  const steps = state.steps;
+  state.steps = async (page) => {
+    await booted(page);
+    await steps(page);
+  };
+}
 
 async function settingsAt(page, heading) {
   await nav("Settings")(page);

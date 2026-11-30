@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keymap } from "../app/keymap.svelte";
 import { resetOverlays, setAppRoot } from "../app/overlay";
 import { UNITY_ROWS } from "../fixtures/library";
+import { cityEntries, cityEntry, cityHierarchy, cityText, cityTree } from "../fixtures/packArchive";
 import UnityScreen from "./UnityScreen.svelte";
 
 let app: ReturnType<typeof mount> | null = null;
@@ -78,5 +79,44 @@ describe("Unity Assets", () => {
     const f = render({ packages: [], failure: "The catalog could not be read." });
     buttons().find((b) => b.textContent?.includes("Try again"))!.click();
     expect(f.onretry).toHaveBeenCalled();
+  });
+
+  /** The City Pack's browser with `shown` in the pane and what it says read as `read`. */
+  function browse(shown: string, read: { hierarchy?: unknown; text?: unknown }) {
+    const entry = cityEntry(shown);
+    render({
+      browsing: { pack: UNITY_ROWS[0], tree: cityTree, entries: cityEntries(101, null, 0), folder: null, offset: 0, error: null, busy: false, project: "MyRPG", initial: { shown: entry }, ...read },
+    });
+    return document.querySelector<HTMLElement>(`[data-entry-preview="${entry.guid}"]`)!;
+  }
+
+  it("a prefab's hierarchy and a script's text are listed in the stage's place; a refusal is a plain line on the stage (designs 9)", () => {
+    const prefab = cityEntry("SM_Bld_Skyscraper_01.prefab");
+    let pane = browse("SM_Bld_Skyscraper_01.prefab", { hierarchy: { guid: prefab.guid, data: cityHierarchy(101, prefab), error: null } });
+    const tree = pane.querySelector<HTMLElement>('[data-entry-listing="hierarchy"]')!;
+    expect(tree.querySelector('[data-anchor="pack.pane.listing.head"]')!.textContent).toBe("HIERARCHY · 12 OBJECTS");
+    const rows = [...tree.querySelectorAll(".row")].map((r) => r.textContent);
+    expect(rows.slice(0, 2)).toEqual(["SM_Bld_Skyscraper_01  MeshFilter · MeshRenderer · MeshCollider", "├ LOD0  MeshRenderer"]);
+    expect(rows).toContain("│ └ SM_Prop_Streetlight  prefab");
+    expect(rows.at(-1)).toBe("  └ Door_Trigger  BoxCollider · LODSwitcher");
+    expect(pane.querySelector('[data-anchor="pack.pane.stage"]')).toBeNull();
+
+    // The engine refuses a binary prefab: the stage says so, in its words, not an error page.
+    if (app) unmount(app);
+    const refusal = "This prefab is saved in Unity's binary form — only a text (YAML) prefab's hierarchy is read from the archive.";
+    pane = browse("SM_Bld_Skyscraper_01.prefab", { hierarchy: { guid: prefab.guid, data: null, error: refusal } });
+    expect(pane.querySelector("[data-entry-listing]")).toBeNull();
+    expect(pane.querySelector('[data-anchor="pack.pane.reason"]')!.textContent).toBe(refusal);
+
+    if (app) unmount(app);
+    const script = cityEntry("CameraOrbit.cs");
+    pane = browse("CameraOrbit.cs", { text: { guid: script.guid, data: { ...cityText(101, script), truncated: true }, error: null } });
+    const code = pane.querySelector<HTMLElement>('[data-entry-listing="text"]')!;
+    expect(code.querySelector('[data-anchor="pack.pane.listing.head"]')!.textContent).toBe("C# · 18 LINES");
+    expect(code.querySelector('[data-anchor="pack.pane.code.gutter"]')!.textContent!.split("\n")).toHaveLength(18);
+    expect(code.querySelector('[data-anchor="pack.pane.code.text"]')!.textContent).toContain("public class CameraOrbit : MonoBehaviour");
+    expect(code.textContent).toContain("Truncated at 256 KiB");
+    // Read only: nothing in it is a control.
+    expect(code.querySelectorAll("button, input, a, [contenteditable]")).toHaveLength(0);
   });
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CacheCandidate, DiscoveredPackage, PackageRow, PackDirNode, PackEntries, PackEntry, PackEntryDependencies, SourceRow, Waveform } from "../api/generated";
+  import type { CacheCandidate, DiscoveredPackage, PackageRow, PackDirNode, PackEntries, PackEntry, PackEntryDependencies, PackEntryHierarchy, PackEntryText, SourceRow, Waveform } from "../api/generated";
   import { plural } from "../features/packages/packages";
   import ImportPacks from "../features/unity/ImportPacks.svelte";
   import type { Playback } from "../state/playback";
@@ -77,6 +77,9 @@
       /** The shown entry's dependencies and, for a sound, its waveform — read by the app. */
       dependencies?: EntryRead<PackEntryDependencies> | null;
       wave?: EntryRead<Waveform> | null;
+      /** The shown prefab's hierarchy, or the shown script's or text file's text (designs 9). */
+      hierarchy?: EntryRead<PackEntryHierarchy> | null;
+      text?: EntryRead<PackEntryText> | null;
       /** An ⇢ Add to project is being asked for. */
       adding?: boolean;
       /** GUIDs an ⇢ Add to project in this pack could not carry: their rows say so. */
@@ -133,6 +136,8 @@
         project={browsing.project ?? null}
         dependencies={browsing.dependencies ?? null}
         wave={browsing.wave ?? null}
+        hierarchy={browsing.hierarchy ?? null}
+        text={browsing.text ?? null}
         adding={browsing.adding ?? false}
         notImportable={browsing.notImportable ?? []}
         playback={browsing.playback ?? null}

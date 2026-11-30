@@ -588,10 +588,14 @@ fn an_export_through_a_link_into_the_library_or_into_the_cache_is_refused() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(&lib, &link).unwrap();
 
-    for dest in [
-        link.clone(),
-        link.join("new-folder"),
-        cache.join("Publisher"),
+    // The refusal names the folder for what it is (designs 9 B1): the cache is not a library.
+    for (dest, named) in [
+        (link.clone(), "inside a library source root"),
+        (link.join("new-folder"), "inside a library source root"),
+        (
+            cache.join("Publisher"),
+            "inside the Unity Asset Store cache",
+        ),
     ] {
         let refused = engine
             .export_asset(
@@ -604,6 +608,11 @@ fn an_export_through_a_link_into_the_library_or_into_the_cache_is_refused() {
             )
             .unwrap_err();
         assert_eq!(refused.code, "forbidden_destination", "{dest:?}");
+        assert!(
+            refused.message.contains(named),
+            "{dest:?}: {}",
+            refused.message
+        );
     }
     assert_eq!(std::fs::read(lib.join("rock.mat")).unwrap(), b"x");
     assert!(!cache.join("Publisher").exists());

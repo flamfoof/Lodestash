@@ -152,8 +152,9 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
     a body first (`read_body_first`). Proven on Windows by `crates/lodestash-api/tests/early_refusal.rs`;
     only the macOS CI leg can show the flake is gone.
 - **P7, what is still open** — the V2-P7 card in [`KANBAN.md`](KANBAN.md) lists each with its
-  pointer: a prefab's hierarchy and a script's code inside a pack
-  ([Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md)'s *API gaps*); UI-SPEC §16.3
+  pointer: ~~a prefab's hierarchy and a script's code inside a pack~~ (built 2026-11-30:
+  [designs 9](superpowers/plans/2026-11-30-v2-designs-9.md), V2-D9 — `package_entry_hierarchy`,
+  `package_entry_text`, UI-only); UI-SPEC §16.3
   Level 1, the file-copy bridge (in progress, V2-B1). Built 2026-11-30: the staging tray's
   conflict and running states ([V2-T1](superpowers/plans/2026-11-30-v2-tray-conflict.md)); Stats'
   triangle-share insight and a heaviest asset's description, an entry's size before any

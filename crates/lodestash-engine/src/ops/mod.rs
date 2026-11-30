@@ -26,6 +26,7 @@ mod connect;
 mod discovery;
 mod drops;
 mod entries;
+mod entry_contents;
 mod evidence;
 mod export;
 mod files;
@@ -46,6 +47,8 @@ mod tests;
 mod tests_connect;
 #[cfg(test)]
 mod tests_entries;
+#[cfg(test)]
+mod tests_entry_contents;
 #[cfg(test)]
 mod tests_folders;
 #[cfg(test)]
@@ -1269,6 +1272,22 @@ impl Operations for Engine {
         input: PackEntryArgs,
     ) -> Result<FileAnswer, ApiError> {
         self.package_entry_audio(input)
+    }
+
+    fn package_entry_hierarchy(
+        &self,
+        _: &Caller,
+        input: PackEntryArgs,
+    ) -> Result<PackEntryHierarchy, ApiError> {
+        self.package_entry_hierarchy(input)
+    }
+
+    fn package_entry_text(
+        &self,
+        _: &Caller,
+        input: PackEntryArgs,
+    ) -> Result<PackEntryText, ApiError> {
+        self.package_entry_text(input)
     }
 
     fn package_entry_dependencies(

@@ -109,6 +109,8 @@ json_answers!(
     PackageDetails,
     PackEntries,
     PackEntryDependencies,
+    PackEntryHierarchy,
+    PackEntryText,
     ProjectRegistered,
     ProjectCandidates,
     ProjectFolder,
@@ -558,6 +560,13 @@ operations! {
          and only within fixed bounds.";
     package_entry_audio: GET "/v1/packages/{package_id}/entries/{guid}/audio" (PackEntryArgs) -> FileAnswer, Ui, Read,
         "A sound entry's own bytes, read out of a pack's archive before it is extracted, to be          played. The archive is only read, and only within fixed bounds.";
+    package_entry_hierarchy: GET "/v1/packages/{package_id}/entries/{guid}/hierarchy" (PackEntryArgs) -> PackEntryHierarchy, Ui, Read,
+        "A prefab entry's GameObject hierarchy — names, nesting, component types — read from its \
+         Unity YAML before it is extracted. The archive is only read, and only within fixed \
+         bounds; nothing is evaluated.";
+    package_entry_text: GET "/v1/packages/{package_id}/entries/{guid}/text" (PackEntryArgs) -> PackEntryText, Ui, Read,
+        "A script, shader or text entry's text, read before it is extracted, at most 256 KiB of \
+         it, to be read: nothing is compiled, run or evaluated. The archive is only read.";
     package_entry_dependencies: GET "/v1/packages/{package_id}/entries/{guid}/dependencies" (PackEntryArgs) -> PackEntryDependencies, Ui, Read,
         "The entries of the same pack one entry references, directly or through one another, \
          read off the archive's own Unity metadata within fixed bounds.";

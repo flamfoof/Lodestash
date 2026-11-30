@@ -898,6 +898,25 @@ input[type=range]{accent-color:#49C9E0}
                 </div>
                 <sc-if value="{{ pbHasShown }}" hint-placeholder-val="{{ false }}">
                   <div data-screen-label="Pack entry" style="width:300px;flex-shrink:0;border-left:1px solid #2C3547;overflow-y:auto;padding:14px;box-sizing:border-box;display:flex;flex-direction:column;gap:10px">
+                    <!-- What a prefab or a script says, read from the archive (designs 9): its hierarchy, or its text — read only, monospaced, capped -->
+                    <sc-if value="{{ pbIsListing }}" hint-placeholder-val="{{ false }}">
+                      <div style="height:300px;flex-shrink:0;border-radius:8px;border:1px solid #2C3547;background:#12161F;overflow:auto;padding:10px 13px;box-sizing:border-box">
+                        <div style="font-size:10px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:6px;white-space:nowrap">{{ pbListHead }}</div>
+                        <sc-if value="{{ pbIsTree }}" hint-placeholder-val="{{ false }}">
+                          <sc-for list="{{ pbTree }}" as="n" hint-placeholder-count="6">
+                            <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;line-height:1.75;white-space:pre"><span style="color:#3A465C">{{ n.lead }}</span><span style="color:#E6E9F0">{{ n.name }}</span><span style="color:#6E7689">{{ n.comps }}</span></div>
+                          </sc-for>
+                        </sc-if>
+                        <sc-if value="{{ pbIsCode }}" hint-placeholder-val="{{ false }}">
+                          <div style="display:flex;gap:12px;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;line-height:1.75">
+                            <div style="flex-shrink:0;text-align:right;white-space:pre;color:#3A465C">{{ pbGutter }}</div>
+                            <div style="white-space:pre;color:#A7B0C0">{{ pbCode }}</div>
+                          </div>
+                        </sc-if>
+                        <sc-if value="{{ pbHasMore }}" hint-placeholder-val="{{ false }}"><div style="font-size:11px;color:#6E7689;margin-top:6px">{{ pbMoreLine }}</div></sc-if>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ pbHasStage }}" hint-placeholder-val="{{ true }}">
                     <div style="position:relative;height:204px;flex-shrink:0;border-radius:8px;border:1px solid #2C3547;background:radial-gradient(120% 120% at 50% 20%,#1A2130,#0C1017);display:flex;align-items:center;justify-content:center;overflow:hidden">
                       <div style="position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);background-size:26px 26px"></div>
                       <sc-if value="{{ pbIsTexture }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-color:#20293A;background-image:linear-gradient(45deg,#39455c 25%,transparent 25%),linear-gradient(-45deg,#39455c 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#39455c 75%),linear-gradient(-45deg,transparent 75%,#39455c 75%);background-size:22px 22px;background-position:0 0,0 11px,11px -11px,-11px 0"></div></sc-if>
@@ -909,6 +928,7 @@ input[type=range]{accent-color:#49C9E0}
                       </sc-if>
                       <sc-if value="{{ pbIsReason }}" hint-placeholder-val="{{ false }}"><div style="position:relative;padding:0 22px;text-align:center;font-size:11px;color:#7E8AA0">{{ pbReason }}</div></sc-if>
                     </div>
+                    </sc-if>
                     <sc-if value="{{ pbIsWave }}" hint-placeholder-val="{{ false }}">
                       <div style="display:flex;align-items:center;gap:10px">
                         <div onClick="{{ pbTogglePlay }}" title="{{ pbPlayTip }}" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:99px;background:rgba(73,214,201,.14);border:1px solid #49D6C9;color:#7BF0E5;font-size:11px;flex-shrink:0" style-hover="box-shadow:0 0 12px rgba(73,214,201,.4)">{{ pbPlayGlyph }}</div>
@@ -3720,12 +3740,57 @@ class Component extends DCLogic {
   }
   pbTypeColor(t) { return { model: '#A98BFF', material: '#A98BFF', texture: '#6FB1FF', audio: '#49C9E0' }[t] || 'transparent'; }
   pbKind(t) { return { model: 'model', material: 'material', texture: 'texture', audio: 'sound' }[t] || 'not catalogued'; }
-  // Why an entry has no picture before extraction (the app's `noPreviewReason`).
+  // Why an entry has no picture before extraction (the app's `noPreviewReason`). A prefab and a
+  // text file have none to need: their hierarchy or their text is shown instead (designs 9).
   pbReason(e, extracted) {
-    if (e.type === 'prefab') return 'No preview before extraction — a prefab is assembled by Unity from other entries, so it has no picture of its own.';
-    if (e.type === 'script') return 'No preview — a script or shader is code; it has no picture.';
     if (extracted && e.type !== 'other') return 'No preview here — it is extracted: Browse in Library shows it.';
     return 'No preview before extraction for this kind of file — extract it to see it.';
+  }
+  // ── what a prefab or a text entry says, read from the archive (designs 9; the app's
+  // `package_entry_hierarchy` / `package_entry_text`) ──
+  // What a text entry is, by its extension (the app's `PackEntryText.language`); null: not text.
+  pbTextLang(name) {
+    return { cs: 'C#', js: 'JavaScript', shader: 'shader', hlsl: 'shader', cginc: 'shader', json: 'JSON', asmdef: 'JSON', txt: 'text', md: 'Markdown', xml: 'XML' }[name.split('.').pop().toLowerCase()] || null;
+  }
+  // A prefab's sample hierarchy: [depth, name, components (Transform left out), nested prefab?].
+  pbTreeOf(e) {
+    if (e.name === 'SM_Bld_Skyscraper_01.prefab') return [
+      [0, 'SM_Bld_Skyscraper_01', ['MeshFilter', 'MeshRenderer', 'MeshCollider']],
+      [1, 'LOD0', ['MeshRenderer']],
+      [1, 'LOD1', ['MeshRenderer']],
+      [1, 'LOD2', ['MeshRenderer']],
+      [1, 'Roof', []],
+      [2, 'Antenna', ['MeshRenderer']],
+      [2, 'Water_Tank', ['MeshRenderer', 'BoxCollider']],
+      [2, 'SM_Prop_Streetlight', [], true],
+      [1, 'Entrance', []],
+      [2, 'Door_L', ['MeshRenderer']],
+      [2, 'Door_R', ['MeshRenderer']],
+      [2, 'Door_Trigger', ['BoxCollider', 'LODSwitcher']]
+    ];
+    return [[0, e.name.replace(/\.prefab$/, ''), ['MeshFilter', 'MeshRenderer']], [1, 'LOD0', ['MeshRenderer']], [1, 'LOD1', ['MeshRenderer']]];
+  }
+  // Each node's lead (the app's `treeLeads`): `├ ` / `└ ` before a child, `│ ` / two spaces for
+  // each ancestor below the root that has, or has not, a later sibling.
+  pbLeads(depths) {
+    const last = depths.map((d, i) => { for (let j = i + 1; j < depths.length; j++) { if (depths[j] < d) return true; if (depths[j] === d) return false; } return true; });
+    const open = [];
+    return depths.map((d, i) => {
+      let lead = '';
+      for (let k = 1; k < d; k++) lead += open[k] ? '│ ' : '  ';
+      if (d > 0) lead += last[i] ? '└ ' : '├ ';
+      open[d] = !last[i];
+      return lead;
+    });
+  }
+  // A text entry's sample text.
+  pbTextOf(e) {
+    const texts = {
+      'CameraOrbit.cs': ['using UnityEngine;', '', 'namespace PolygonCity', '{', '    /// Orbits the camera around the city block.', '    public class CameraOrbit : MonoBehaviour', '    {', '        public Transform target;', '        public float distance = 24f;', '        public float speed = 12f;', '', '        void LateUpdate()', '        {', '            transform.RotateAround(target.position, Vector3.up, speed * Time.deltaTime);', '            transform.LookAt(target);', '        }', '    }', '}'],
+      'LODSwitcher.cs': ['using UnityEngine;', '', 'public class LODSwitcher : MonoBehaviour', '{', '    public LODGroup group;', '', '    void OnTriggerEnter(Collider other) => group.ForceLOD(0);', '    void OnTriggerExit(Collider other) => group.ForceLOD(-1);', '}'],
+      'package.json': ['{', '  "name": "com.syntystudios.polygoncity",', '  "version": "1.4.0",', '  "displayName": "POLYGON - City Pack"', '}']
+    };
+    return texts[e.name] || ['// ' + e.name];
   }
   pbExtract(lib, keys) {
     if (!keys.length) return;
@@ -3833,12 +3898,21 @@ class Component extends DCLogic {
     if (!e) return vals;
     const isEx = !!ex[e.key], proj = this.curProjName();
     const isPicture = e.type === 'model' || e.type === 'texture', isWave = e.type === 'audio';
+    const isTree = e.type === 'prefab', lang = isTree ? null : this.pbTextLang(e.name), isCode = !!lang;
+    const tree = isTree ? this.pbTreeOf(e) : [], leads = this.pbLeads(tree.map(t => t[0]));
+    const text = isCode ? this.pbTextOf(e) : [];
     const d = (e.third || '0:01').split(':'), max = isWave ? parseInt(d[0], 10) * 60 + parseInt(d[1], 10) : 0;
     const pos = Math.min(s.pbPos || 0, max);
     const dn = e.deps.n, clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
     return {
       ...vals, pbHasShown: true,
-      pbIsPicture: isPicture, pbIsTexture: e.type === 'texture', pbPicFit: e.type === 'texture' ? 'contain' : 'cover', pbIsWave: isWave, pbIsReason: !isPicture && !isWave,
+      pbIsPicture: isPicture, pbIsTexture: e.type === 'texture', pbPicFit: e.type === 'texture' ? 'contain' : 'cover', pbIsWave: isWave, pbIsReason: !isPicture && !isWave && !isTree && !isCode,
+      pbHasStage: !isTree && !isCode, pbIsListing: isTree || isCode, pbIsTree: isTree, pbIsCode: isCode,
+      pbListHead: isTree ? 'HIERARCHY · ' + tree.length + (tree.length === 1 ? ' OBJECT' : ' OBJECTS') : isCode ? lang.toUpperCase() + ' · ' + text.length + (text.length === 1 ? ' LINE' : ' LINES') : '',
+      pbTree: tree.map(([, name, comps, nested], i) => ({ lead: leads[i], name, comps: nested ? '  prefab' : comps.length ? '  ' + comps.join(' · ') : '' })),
+      pbGutter: text.map((_, i) => i + 1).join('\n'), pbCode: text.join('\n'),
+      // Past the caps (500 objects, 256 KiB) the listing ends in a line saying so; no sample is that large.
+      pbHasMore: false, pbMoreLine: isTree ? '+ N more objects — the list stops at 500' : 'Truncated at 256 KiB — the rest is in the archive.',
       pbPicCss: isPicture && this.thumbsHQ ? 'url(' + this.thumbsHQ[e.type === 'model' ? 9001 : 9002] + ')' : 'none',
       pbReason: this.pbReason(e, isEx),
       pbBars: Array.from({ length: 24 }, (_, i) => ({ h: (18 + Math.round(Math.abs(Math.sin(i * 0.9 + e.name.length)) * 82)) + '%', op: max && i / 24 < pos / max ? 1 : 0.65 })),

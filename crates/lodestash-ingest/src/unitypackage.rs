@@ -1057,9 +1057,25 @@ pub fn read_entry_payload(
     offset: u64,
     size: u64,
 ) -> Result<Vec<u8>, PayloadError> {
-    if size > PAYLOAD_PULL_MAX_BYTES {
+    read_entry_head(path, guid, offset, size, size)
+}
+
+/// The first `max` bytes of one entry's payload (all of it when it is no longer), verified
+/// against the archive's own tar header exactly as [`read_entry_payload`] verifies a whole one —
+/// the header must name `<guid>/asset` and declare `size`. What a capped reader takes (a text
+/// file's head, shown truncated): the rest of the payload is never inflated. The ceiling applies
+/// to what is read, and is checked before the file is opened.
+pub fn read_entry_head(
+    path: &Path,
+    guid: &str,
+    offset: u64,
+    size: u64,
+    max: u64,
+) -> Result<Vec<u8>, PayloadError> {
+    let want = size.min(max);
+    if want > PAYLOAD_PULL_MAX_BYTES {
         return Err(PayloadError::TooLarge {
-            size,
+            size: want,
             cap: PAYLOAD_PULL_MAX_BYTES,
         });
     }
@@ -1083,13 +1099,13 @@ pub fn read_entry_payload(
         ));
     }
     header_confirms(&block, guid, size).map_err(PayloadError::SourceChanged)?;
-    let mut buf = Vec::with_capacity((size as usize).min(PULL_CAP_HINT));
-    let n = (&mut gz).take(size).read_to_end(&mut buf).map_err(|e| {
+    let mut buf = Vec::with_capacity((want as usize).min(PULL_CAP_HINT));
+    let n = (&mut gz).take(want).read_to_end(&mut buf).map_err(|e| {
         PayloadError::SourceChanged(format!("the payload does not decompress: {e}"))
     })?;
-    if n as u64 != size {
+    if n as u64 != want {
         return Err(PayloadError::SourceChanged(format!(
-            "payload truncated: wanted {size} got {n} bytes"
+            "payload truncated: wanted {want} got {n} bytes"
         )));
     }
     Ok(buf)

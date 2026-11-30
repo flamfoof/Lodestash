@@ -308,6 +308,59 @@ pub struct PackEntryWaveformArgs {
     pub bars: Option<usize>,
 }
 
+/// `package_entry_hierarchy` — a prefab entry's GameObject hierarchy, read from its Unity YAML in
+/// the archive before it is extracted (UI-SPEC §4's pack browser). Depth-first, in the editor's
+/// child order; nothing is evaluated and no other prefab is opened.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackEntryHierarchy {
+    pub package_id: i64,
+    pub guid: String,
+    /// At most 500 nodes.
+    pub nodes: Vec<PrefabNode>,
+    /// Every node in the prefab, the ones past `nodes` included — the pane says "N more".
+    pub total: usize,
+}
+
+/// One GameObject of a prefab, or a prefab nested in it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PrefabNode {
+    /// 0 for a root.
+    pub depth: u32,
+    /// Its `m_Name` (cut to 120 characters); a nested prefab's, as its overrides name it, else its
+    /// source's file name where this pack holds the source, else empty.
+    pub name: String,
+    /// Its components in order, `Transform` left out: Unity's type name (`MeshRenderer`,
+    /// `BoxCollider`); a script by its file's name where this pack holds it (`RockSpawner`), else
+    /// `MonoBehaviour`. At most 12; empty on a nested prefab, whose own are in its source.
+    pub components: Vec<String>,
+    /// Components past the 12.
+    pub more_components: usize,
+    /// A nested prefab instance (its insides are in its source prefab, which is not read).
+    pub instance: bool,
+    /// A nested prefab's source, as a `PackEntry.guid` of this pack; `null` when the source is
+    /// not in this pack, or for a GameObject.
+    pub source_guid: Option<String>,
+}
+
+/// `package_entry_text` — a text entry's text (a script, a shader, `.txt`, `.json`…), read from
+/// the archive before it is extracted, for reading only: nothing is compiled, run or evaluated.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PackEntryText {
+    pub package_id: i64,
+    pub guid: String,
+    /// What the file is, in words (`C#`, `shader`, `JSON`, `text`…).
+    pub language: String,
+    /// The text, line breaks as `\n`: at most 256 KiB of the file, stopping at its last whole
+    /// line when cut.
+    pub text: String,
+    /// Lines in `text`.
+    pub lines: usize,
+    /// `text` is less than the file: it stops at the 256 KiB cap.
+    pub truncated: bool,
+    /// The whole entry's size, as the archive records it.
+    pub size_bytes: u64,
+}
+
 /// `package_entries` — one page of one folder of a pack's archive, or of all of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PackEntries {

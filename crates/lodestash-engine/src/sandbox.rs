@@ -16,6 +16,11 @@ pub enum SandboxError {
     /// Inside a library source root — exporting there would write into the user's own asset
     /// folders, which the non-destructive invariant forbids.
     InsideLibrary,
+    /// Inside the Unity Asset Store cache (V2-S1) — the same `forbidden_destination`, named for
+    /// what the folder is: the cache is not a library, and saying so sends the person to the
+    /// right place (designs 9 B1). Only the resolved check meets it; [`check_dest`] knows no
+    /// cache.
+    InsideAssetStoreCache,
     /// The source roots could not be read, so "inside a library source root" cannot be answered.
     /// Refused: [`check_dest`] with no roots admits every folder, the library's own included.
     RootsUnknown,
@@ -25,7 +30,9 @@ impl SandboxError {
     pub fn code(&self) -> &'static str {
         match self {
             SandboxError::Traversal => "path_traversal",
-            SandboxError::InsideLibrary => "forbidden_destination",
+            SandboxError::InsideLibrary | SandboxError::InsideAssetStoreCache => {
+                "forbidden_destination"
+            }
             SandboxError::RootsUnknown => lodestash_protocol::codes::UNAVAILABLE,
         }
     }
@@ -35,6 +42,9 @@ impl SandboxError {
             SandboxError::Traversal => "dest_path must be absolute and free of '..'.",
             SandboxError::InsideLibrary => {
                 "dest_path is inside a library source root; exports must go elsewhere."
+            }
+            SandboxError::InsideAssetStoreCache => {
+                "dest_path is inside the Unity Asset Store cache; exports must go elsewhere."
             }
             SandboxError::RootsUnknown => {
                 "the library's source roots could not be read, so the destination cannot be \

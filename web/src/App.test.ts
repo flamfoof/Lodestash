@@ -349,6 +349,9 @@ function respond(req: Sent): Reply | undefined {
     if (needs[1] === "g2") return { json: { package_id: 1, guid: "g2", entries: [ENTRIES[2], { guid: "g7", pathname: "Assets/Forest/Fern.mat", extracted: false, media_type: "material" }], outside: 1, complete: false }, gen };
     return { json: { package_id: 1, guid: needs[1], entries: [], outside: 0, complete: true }, gen };
   }
+  // A script's text from the archive (designs 9): g5 is RockSpawner.cs.
+  const read = /^\/v1\/packages\/\d+\/entries\/(\w+)\/text$/.exec(path);
+  if (read) return { json: { package_id: 1, guid: read[1], language: "C#", text: "public class RockSpawner {}\n", lines: 1, truncated: false, size_bytes: 2000 }, gen };
   const waves = /^\/v1\/packages\/\d+\/entries\/(\w+)\/waveform$/.exec(path);
   if (waves) {
     const bars = Number(new URL(req.url, "http://x").searchParams.get("bars") ?? 200);
@@ -1591,11 +1594,16 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     expect([...browser.querySelectorAll("[data-entry]")].map((e) => e.getAttribute("data-entry"))).toEqual(["g3", "g5"]);
     expect(pager().textContent).toContain("4–5 of 5");
     expect(step("Next").disabled).toBe(true);
-    // A script: no picture, and the reason why.
+    // A script: no picture — its text, read from the archive and listed read only (designs 9).
     name("RockSpawner.cs").click();
     flushSync();
     expect(preview()!.querySelector("img")).toBeNull();
-    expect(preview()!.textContent).toContain("a script or shader is code");
+    await flush();
+    expect(net.to("/v1/packages/1/entries/g5/text")).toHaveLength(1);
+    expect(net.to("/v1/packages/1/entries/g5/hierarchy")).toEqual([]);
+    const listing = preview()!.querySelector<HTMLElement>('[data-entry-listing="text"]')!;
+    expect(listing.querySelector('[data-anchor="pack.pane.listing.head"]')!.textContent).toBe("C# · 1 LINE");
+    expect(listing.querySelector('[data-anchor="pack.pane.code.text"]')!.textContent).toBe("public class RockSpawner {}");
     step("Prev").click();
     await flush();
     expect([...browser.querySelectorAll("[data-entry]")].map((e) => e.getAttribute("data-entry"))).toEqual(["g1", "g2", "g4"]);

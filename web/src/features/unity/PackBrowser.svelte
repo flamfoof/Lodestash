@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { PackageRow, PackDirNode, PackEntries, PackEntry, PackEntryDependencies, Waveform as WaveAnswer } from "../../api/generated";
+  import type { PackageRow, PackDirNode, PackEntries, PackEntry, PackEntryDependencies, PackEntryHierarchy, PackEntryText, Waveform as WaveAnswer } from "../../api/generated";
   import type { Playback } from "../../state/playback";
-  import { ArchiveHead, AudioTransport, Button, EmptyState, EntryRow, FileFacts, NoteBox, PathHeading, PreviewStage, RailHeading, Spinner, StripBar, Text, TreeRow, Waveform } from "../../ui";
+  import { ArchiveHead, AudioTransport, Button, EmptyState, EntryListing, EntryRow, FileFacts, NoteBox, PathHeading, PreviewStage, RailHeading, Spinner, StripBar, Text, TreeRow, Waveform } from "../../ui";
   import { formatBytes } from "../asset/present";
   import { visibleFolders } from "../packages/packages";
   import { entryKey } from "../../state/player.svelte";
-  import { audible, barLine as barLineOf, dependencyCount, drawnModel, entryClock, entryColorSpace, entryGroups, entryKind, entryPlace, entryThird, headFigures, kindOf, measuredFolder, noPreviewReason, pageLine, previewable, previousOffset, type EntryRead } from "./unity";
+  import { audible, barLine as barLineOf, dependencyCount, drawnModel, entryClock, entryColorSpace, entryGroups, entryKind, entryPlace, entryThird, hasHierarchy, headFigures, hierarchyListing, kindOf, listed, listingWait, measuredFolder, noPreviewReason, pageLine, previewable, previousOffset, readableText, textListing, type EntryRead } from "./unity";
 
   /**
    * The pack browser behind a Unity card's **Open →** (UI-SPEC §4 "The pack browser", "browse/preview
@@ -24,8 +24,10 @@
    * - the entry picked by its name: its picture before extraction where the engine draws one
    *   (`package_entry_preview`: image and texture entries, and an FBX / OBJ / GLB model drawn as a
    *   still), a sound's waveform (`package_entry_waveform`) over its transport — ▶ plays it out of
-   *   the archive (`package_entry_audio`), as an extracted sound plays — else a line saying why there is none
-   *   (a prefab, a script — `noPreviewReason`); a picture's import colour space in its line
+   *   the archive (`package_entry_audio`), as an extracted sound plays — a prefab's hierarchy
+   *   (`package_entry_hierarchy`) or a script's, shader's or text file's text (`package_entry_text`)
+   *   listed in the stage's place, read only (designs 9; a refusal is said on the stage in a plain
+   *   line) — else a line saying why there is none (`noPreviewReason`); a picture's import colour space in its line
    *   (`PackEntry.color_space`); **▶ Extract this file**;
    *   and **⇢ Add to project** with the count of what it needs from the archive
    *   (`package_entry_dependencies`) — disabled, saying why, while no project is active.
@@ -45,6 +47,8 @@
     project = null,
     dependencies = null,
     wave = null,
+    hierarchy = null,
+    text = null,
     adding = false,
     notImportable = [],
     playback = null,
@@ -80,6 +84,10 @@
     dependencies?: EntryRead<PackEntryDependencies> | null;
     /** The shown sound entry's waveform (`package_entry_waveform`). */
     wave?: EntryRead<WaveAnswer> | null;
+    /** The shown prefab entry's hierarchy (`package_entry_hierarchy`). */
+    hierarchy?: EntryRead<PackEntryHierarchy> | null;
+    /** The shown script, shader or text entry's text (`package_entry_text`). */
+    text?: EntryRead<PackEntryText> | null;
     /** An ⇢ Add to project is being asked for: the button waits. */
     adding?: boolean;
     /** GUIDs an ⇢ Add to project could not carry (`EntriesImported.not_importable_guids`): each
@@ -132,6 +140,13 @@
   // The reads for the shown entry — only when they are its own (an answer for the entry before is not drawn).
   const deps = $derived(current && dependencies?.guid === current.guid ? dependencies : null);
   const sound = $derived(current && audible(current) && wave?.guid === current.guid ? wave : null);
+  /** What the shown prefab or text file says, once read — its own read only. */
+  const said = $derived(
+    !current ? null : hasHierarchy(current) ? (hierarchy?.guid === current.guid ? hierarchy : null) : readableText(current) ? (text?.guid === current.guid ? text : null) : null,
+  );
+  const listing = $derived(
+    said?.data ? ("nodes" in said.data ? hierarchyListing(said.data as PackEntryHierarchy) : textListing(said.data as PackEntryText)) : null,
+  );
   const counted = $derived(deps?.data ? dependencyCount(deps.data) : null);
   /** The shown sound's own playback: someone else's sound playing is not its state. */
   const mine = $derived(current && playback?.id === entryKey(pack.id, current.guid) ? playback : null);
@@ -170,6 +185,8 @@
   function noPicture(entry: PackEntry): string {
     if (previewable(entry)) return previewFailed ? `The app could not draw this ${drawnModel(entry) ? "model" : "picture"} from the archive.` : "Drawing it from the archive…";
     if (audible(entry)) return sound?.error ? "The app could not draw this sound from the archive." : "Drawing its waveform from the archive…";
+    // A prefab or a text file: what it says is being read — or the engine's plain refusal.
+    if (listed(entry)) return listingWait(entry, said?.error ?? null);
     if (entry.extracted && entry.media_type) return "No preview here — it is extracted: Browse in Library shows it.";
     return noPreviewReason(entry) ?? "No preview before extraction for this kind of file — extract it to see it.";
   }
@@ -298,25 +315,38 @@
       {@const third = entryThird(current) || (sound?.data ? entryThird({ duration_ms: sound.data.duration_s * 1000 }) : "")}
       {@const drawn = picture && !previewFailed ? picture : null}
       <aside class="preview" aria-label="Preview of {place.name}" data-entry-preview={current.guid} data-anchor="pack.pane">
-        <PreviewStage
-          src={drawn}
-          fit={drawnModel(current) ? "cover" : "contain"}
-          reason={drawn || sound?.data ? null : noPicture(current)}
-          reasonAttrs={{ "data-anchor": "pack.pane.reason" }}
-          onerrorcapture={() => (previewFailed = true)}
-          data-entry-picture={drawn ? "" : undefined}
-          data-anchor="pack.pane.stage"
-        >
-          {#if sound?.data}
-            <Waveform
-              size="pane"
-              peaks={sound.data.peaks}
-              played={mine && length > 0 ? mine.position / length : undefined}
-              barAttrs={{ first: { "data-anchor": "pack.pane.wave.bar" } }}
-              data-entry-wave={sound.data.peaks.length}
-            />
-          {/if}
-        </PreviewStage>
+        {#if listing}
+          <EntryListing
+            head={listing.head}
+            rows={listing.rows}
+            code={listing.code}
+            more={listing.more}
+            anchors={{ head: "pack.pane.listing.head", row: "pack.pane.tree.row", lead: "pack.pane.tree.lead", name: "pack.pane.tree.name", parts: "pack.pane.tree.parts", gutter: "pack.pane.code.gutter", text: "pack.pane.code.text" }}
+            aria-label={listing.rows ? `Hierarchy of ${place.name}` : `Text of ${place.name}`}
+            data-entry-listing={listing.rows ? "hierarchy" : "text"}
+            data-anchor="pack.pane.listing"
+          />
+        {:else}
+          <PreviewStage
+            src={drawn}
+            fit={drawnModel(current) ? "cover" : "contain"}
+            reason={drawn || sound?.data ? null : noPicture(current)}
+            reasonAttrs={{ "data-anchor": "pack.pane.reason" }}
+            onerrorcapture={() => (previewFailed = true)}
+            data-entry-picture={drawn ? "" : undefined}
+            data-anchor="pack.pane.stage"
+          >
+            {#if sound?.data}
+              <Waveform
+                size="pane"
+                peaks={sound.data.peaks}
+                played={mine && length > 0 ? mine.position / length : undefined}
+                barAttrs={{ first: { "data-anchor": "pack.pane.wave.bar" } }}
+                data-entry-wave={sound.data.peaks.length}
+              />
+            {/if}
+          </PreviewStage>
+        {/if}
         {#if audible(current)}
           <AudioTransport
             size="pane"

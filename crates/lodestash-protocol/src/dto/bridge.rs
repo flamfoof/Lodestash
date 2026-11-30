@@ -172,7 +172,9 @@ pub struct BatchArgs {
 pub struct UndoneBatch {
     /// Always `null`: undoing a run is not itself undoable.
     pub op_id: Option<i64>,
-    /// Files removed.
+    /// Files this undo removed from the project or the export folder. An export's file that was
+    /// already gone counts here (gone is what undo wanted); an import's counts in `refused`.
+    /// Records are not counted: a run whose files are dealt with is forgotten whole.
     pub changed: usize,
     pub gen: u64,
     /// Files left alone: no longer there, or outside the folder the run recorded.

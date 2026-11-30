@@ -3035,6 +3035,10 @@ fn undo_import_batch(
     // (already gone), an error as failed.
     let mut failed = 0usize;
     let mut refused = 0usize;
+    // Files this undo deleted — what `UndoneBatch.changed` says (designs 9 B2): it used to be the
+    // records forgotten, which counts a file already gone twice and one deleted in a half-finished
+    // undo not at all.
+    let mut removed = 0usize;
     let mut kept: Vec<(String, String)> = Vec::new();
     // Each project root resolved once. A root that does not resolve — the project moved, its
     // drive is unplugged — gives nothing to judge a path against: the undo is refused whole and
@@ -3070,6 +3074,7 @@ fn undo_import_batch(
             }
             ProjectFile::Delete(abs) => match std::fs::remove_file(&abs) {
                 Ok(()) => {
+                    removed += 1;
                     // Unity's import sidecar, if it exists — leaving it would half-undo the import.
                     let _ = std::fs::remove_file(PathBuf::from(format!("{}.meta", abs.display())));
                 }
@@ -3085,15 +3090,13 @@ fn undo_import_batch(
     // Forgotten only once the files are dealt with, like an export's: a batch left half-deleted
     // keeps its records, so it stays listed and can be undone again. A kept file keeps its record
     // too: its copy is still in the project, which the dup-guard must go on seeing.
-    let changed = if failed == 0 {
+    if failed == 0 {
         catalog
             .forget_import_batch(batch_id, &kept)
-            .map_err(|e| e.to_string())?
-    } else {
-        0
-    };
+            .map_err(|e| e.to_string())?;
+    }
     Ok(WriteResult {
-        changed,
+        changed: removed,
         failed,
         refused,
         kept: kept.len(),
@@ -4128,7 +4131,10 @@ mod tests {
             c.import_batch_files("batch").expect("records").is_empty(),
             "a finished undo left its records behind"
         );
-        assert_eq!(r.changed, 4, "every record of the batch was forgotten");
+        assert_eq!(
+            r.changed, 1,
+            "changed counts the file deleted, not the records forgotten"
+        );
     }
 
     /// A link inside the project must not carry the delete out of it: the folder a recorded file
@@ -4185,7 +4191,10 @@ mod tests {
         let r = undo_import_batch(&c, "batch", &[]).expect("undo");
         assert_eq!(r.failed, 1, "the stuck entry is reported as failed");
         assert!(!project.join("Assets").join("Good.png").exists());
-        assert_eq!(r.changed, 0, "nothing is forgotten while a file is left");
+        assert_eq!(
+            r.changed, 1,
+            "the file it did delete is counted, though nothing is forgotten while one is left"
+        );
         assert_eq!(
             c.import_batch_files("batch").expect("records").len(),
             2,

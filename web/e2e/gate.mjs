@@ -165,6 +165,8 @@ const PAGES = [
   screen("unity-pack-image", "#unity-pack-image", "unity+pack+image"),
   screen("unity-pack-sound", "#unity-pack-sound", "unity+pack+sound"),
   screen("unity-pack-nopreview", "#unity-pack-nopreview", "unity+pack+nopreview"),
+  screen("unity-pack-prefab", "#unity-pack-prefab", "unity+pack+prefab"),
+  screen("unity-pack-script", "#unity-pack-script", "unity+pack+script"),
   screen("unity-pack-added", "#unity-pack-added", "unity+pack+added"),
   screen("unity-pack-synced", "#unity-pack-synced", "unity+pack+synced"),
   // The jobs dock over it (drawn 2026-11-25; plan 2026-11-25-v2-conform-5 §3).

@@ -1210,12 +1210,36 @@ const unityPackSound = {
   "pack.pane.time": { proto: inPackEntry("0:00 / 0:21", 1), compare: ["pos", "type", "color"] },
   "pack.pane.extract": { proto: inPackEntry("▶ Extract this file"), compare: ["pos", ...control] },
 };
-const PREFAB_WHY = "No preview before extraction — a prefab is assembled by Unity from other entries, so it has no picture of its own.";
+const OTHER_WHY = "No preview before extraction for this kind of file — extract it to see it.";
 const unityPackNoPreview = {
-  ...packPane("SM_Bld_Skyscraper_01.prefab", `${CITY}/Prefabs`, "not catalogued · 820 KB · in the archive only"),
-  "pack.pane.reason": { proto: inPackEntry(PREFAB_WHY, 1), compare: ["box", "pos", "type", "color", "space"] },
+  ...packPane("PolygonCity_Readme.pdf", `${CITY}/Documentation`, "not catalogued · 2.4 MB · in the archive only"),
+  "pack.pane.reason": { proto: inPackEntry(OTHER_WHY, 1), compare: ["box", "pos", "type", "color", "space"] },
+  "pack.pane.note": { proto: inPackEntry("Adds this file into — it needs nothing else from the archive.", 1), compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
+};
+// What a prefab or a script says, read from the archive (designs 9): the listing in place of the
+// stage — its box, its caption, then a hierarchy's rows (lead, name, components) or a text's
+// gutter and lines. The pane's other parts as `packPane` has them, without the stage.
+const listingPane = (name, folder, line, head) => {
+  const { "pack.pane.stage": _stage, ...pane } = packPane(name, folder, line);
+  return {
+    ...pane,
+    "pack.pane.listing": { proto: { css: `${PACK_ENTRY} > div:first-child` }, compare: ["box", "pos", "fill", "edge", "space"] },
+    "pack.pane.listing.head": { proto: inPackEntry(head), compare: ["pos", "type", "color"] },
+  };
+};
+const unityPackPrefab = {
+  ...listingPane("SM_Bld_Skyscraper_01.prefab", `${CITY}/Prefabs`, "not catalogued · 820 KB · in the archive only", "HIERARCHY · 12 OBJECTS"),
+  "pack.pane.tree.row": { proto: inPackEntry("SM_Bld_Skyscraper_01", 2), compare: ["box", "pos", "type"] },
+  "pack.pane.tree.name": { proto: inPackEntry("SM_Bld_Skyscraper_01"), compare: ["type", "color"] },
+  "pack.pane.tree.parts": { proto: inPackEntry("MeshFilter · MeshRenderer · MeshCollider"), compare: ["type", "color"] },
+  "pack.pane.tree.lead": { proto: inPackEntry("├"), compare: ["type", "color"] },
   "pack.pane.note": { proto: inPackEntry("at least 24 dependencies", 3), compare: ["box", "pos", "fill", "edge", "space"] },
   "pack.pane.note.caveat": { proto: inPackEntry("The app stopped reading the archive's references at its bounds — there may be more than it found.", 1), compare: ["pos", "type", "color"] },
+};
+const unityPackScript = {
+  ...listingPane("CameraOrbit.cs", `${CITY}/Scripts`, "not catalogued · 4 KB · in the archive only", "C# · 18 LINES"),
+  "pack.pane.code.gutter": { proto: { css: `${PACK_ENTRY} > div:first-child > div:nth-child(2) > div:first-child` }, compare: ["pos", "type", "color"] },
+  "pack.pane.code.text": { proto: { css: `${PACK_ENTRY} > div:first-child > div:nth-child(2) > div:nth-child(2)` }, compare: ["pos", "type", "color"] },
 };
 // An ⇢ Add to project that could not carry the shown prefab: its row's amber mark (designs 8 §4).
 const unityPackAdded = {
@@ -1682,6 +1706,8 @@ export const ANCHORS = {
   "unity+pack+image": unityPackImage,
   "unity+pack+sound": unityPackSound,
   "unity+pack+nopreview": unityPackNoPreview,
+  "unity+pack+prefab": unityPackPrefab,
+  "unity+pack+script": unityPackScript,
   "unity+pack+added": unityPackAdded,
   "unity+pack+synced": unityPackSynced,
   "onboarding+typed": onboardingTyped,
