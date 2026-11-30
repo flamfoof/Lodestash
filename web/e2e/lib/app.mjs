@@ -750,6 +750,8 @@ export async function runApp({ ROOT, WEB }) {
     // An agent's request a state left waiting is denied; an export a state ran is undone (its files
     // leave the gate's own folder) — a new profile has neither (settings+requests).
     for (const job of (await api("GET", "/v1/jobs")).active) if (job.state === "awaiting_approval") await api("POST", `/v1/jobs/${job.job_id}/deny`, {});
+    // An import staging+running left waiting for the editor is stopped: it leaves the queue unrecorded.
+    for (const job of (await api("GET", "/v1/jobs")).active) if (job.kind === "import") await api("POST", `/v1/jobs/${job.job_id}/cancel`, {});
     for (const b of (await api("GET", "/v1/history/exports")).batches) await api("POST", "/v1/history/exports/undo", { batch_id: b.batch_id });
     const kept = await api("GET", "/v1/settings");
     if ((kept.agent_destinations ?? []).length > 1) {
@@ -812,6 +814,24 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   // ---- (a) the contract on real data ----
+
+  /**
+   * Two models and a sound staged, as the prototype's tray has — the sound being the first card,
+   * which is where the contract's "staged" card button is measured.
+   */
+  async function stageThree() {
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "ambience_cave_loop"]) {
+      const before = feed.gen;
+      const cell = card(name);
+      await cell.scrollIntoViewIfNeeded();
+      await cell.hover();
+      await cell.locator("button", { hasText: "+ stage" }).click();
+      await feed.past(before);
+    }
+    await page.locator(q("staging")).waitFor();
+    await page.locator(q("library.grid")).evaluate((g) => g.closest(".body")?.scrollTo(0, 0));
+    await page.mouse.move(0, 0);
+  }
 
   const STATES = [
     { state: "library", reach: async () => {} },
@@ -878,22 +898,32 @@ export async function runApp({ ROOT, WEB }) {
     { state: "quicklook+sound", reach: () => quickLook("rock_pickup_01") },
     { state: "quicklook+image", reach: () => quickLook("bark_oak_albedo") },
     { state: "staging+empty", reach: async () => void (await page.locator(q("staging.tab")).click()) },
+    { state: "staging", reach: stageThree },
     {
-      state: "staging",
+      // The import run (UI-SPEC §16.2): the same three, then Import all. Beaver_LowPoly's copy is
+      // in MyRPG (the fixture's earlier import left it there), so the engine answers the dup-guard's
+      // question (`import_staged {existing: "ask"}`) and the tray asks.
+      state: "staging+conflict",
       reach: async () => {
-        // Two models and a sound, as the prototype's tray has — the sound being the first card,
-        // which is where the contract's "staged" card button is measured.
-        for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "ambience_cave_loop"]) {
-          const before = feed.gen;
-          const cell = card(name);
-          await cell.scrollIntoViewIfNeeded();
-          await cell.hover();
-          await cell.locator("button", { hasText: "+ stage" }).click();
-          await feed.past(before);
-        }
-        await page.locator(q("staging")).waitFor();
-        await page.locator(q("library.grid")).evaluate((g) => g.closest(".body")?.scrollTo(0, 0));
+        await stageThree();
+        await page.locator(q("staging.import")).click();
+        await page.locator(q("staging.conflict")).waitFor({ timeout: 4000 });
         await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // …answered Skip existing: a job, and the log's three lines — resolve, skipping 1, waiting for
+      // the editor. No plugin polls the gate's app, so the run waits there; `fresh` stops it.
+      state: "staging+running",
+      reach: async () => {
+        await stageThree();
+        await page.locator(q("staging.import")).click();
+        await page.locator(q("staging.skip")).click();
+        await page.locator(q("staging.log")).waitFor({ timeout: 4000 });
+        const lines = await page.locator(`${q("staging.log")} > div`).allTextContents();
+        if (lines.length !== 3 || !lines[1].startsWith("⟡ skipping 1 ")) throw new Error(`the run's log reads ${JSON.stringify(lines)}`);
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(300); // each line rises in over 200 ms
       },
     },
     // ---- the screens after the Library (plan P7 Screens A) ----
@@ -2812,6 +2842,32 @@ export async function runApp({ ROOT, WEB }) {
     await until("the tray is put away as its tab", ([tray, tab]) => !document.querySelector(tray) && !!document.querySelector(tab), [q("staging"), q("staging.tab")]);
     if ((await api("GET", "/v1/stage/tray")).assets.length) throw new Error("clear left picks in the engine's tray");
     return "3 staged, 1 unstaged from its card, the rest cleared";
+  });
+
+  await behaviour("staging: Import all asks about the copy already in MyRPG, Skip existing runs the rest, and the editor's ack takes what landed out of the tray", async () => {
+    await stageThree();
+    await page.locator(q("staging.import")).click();
+    await page.locator(q("staging.conflict")).waitFor({ timeout: 4000 });
+    const asked = await text(q("staging.conflict.text"));
+    if (!asked.startsWith("⚠ 1 of these already exists in MyRPG")) throw new Error(`the tray asks "${asked}"`);
+    await page.locator(q("staging.skip")).click();
+    await page.locator(q("staging.log")).waitFor({ timeout: 4000 });
+    // The Unity plugin's part, played here: MyRPG's queue holds the run, without the copy already there.
+    const project = (await api("GET", "/v1/projects")).projects.find((p) => p.is_active);
+    const [request, ...more] = await api("GET", `/v1/import-queue?project_id=${project.id}`);
+    if (!request || more.length) throw new Error(`the queue holds ${more.length + (request ? 1 : 0)} requests, not 1`);
+    const sent = request.assets.map((a) => a.name);
+    if (sent.includes("Beaver_LowPoly") || !sent.includes("Rock_Mossy_03") || !sent.includes("ambience_cave_loop")) throw new Error(`the editor was sent ${sent}`);
+    if (request.replace.length) throw new Error("Skip existing offered the editor a file to write over");
+    const imported = request.assets.map((a) => ({ asset_id: a.id, dest_path: `Assets/Imported/${a.name}.${a.format}` }));
+    await afterFeed(() => api("POST", `/v1/import-queue/${request.request_id}/ack`, { imported }));
+    await until("the tray is put away as its tab", ([tray, tab]) => !document.querySelector(tray) && !!document.querySelector(tab), [q("staging"), q("staging.tab")]);
+    const said = `✓ ${imported.length} files recorded → MyRPG / Assets/Imported/`;
+    await page.locator("[data-toasts]").getByText(said).waitFor({ timeout: 4000 });
+    // The fixture as it was: the run is undone (its records go; the gate wrote no file for them).
+    const [run] = (await api("GET", `/v1/history/imports?project_id=${project.id}&limit=1`)).batches;
+    await api("POST", "/v1/history/imports/undo", { batch_id: run.batch_id });
+    return `asked about Beaver_LowPoly, skipped it, ${imported.length} files acked; the tray emptied — "${said}"`;
   });
 
   await behaviour("view preferences are the engine's: sort, layout, the inspector's width and the page size survive a reload with browser storage emptied", async () => {

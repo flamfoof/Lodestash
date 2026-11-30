@@ -129,6 +129,34 @@ export const STATES = {
       await page.waitForTimeout(3400);
     },
   },
+  // The import run (UI-SPEC §16.2): the same three staged, then the tray's Export to → pressed.
+  // Beaver_LowPoly and rock_pickup_01 are in the project already, so the tray asks — the amber
+  // panel, Overwrite / Skip existing / ✕, in place of the button and its caption.
+  "staging+conflict": {
+    screen: "Staging tray",
+    steps: async (page) => {
+      await STATES.staging.steps(page);
+      await clickText(page, "Export to →");
+    },
+  },
+  // …answered Skip existing: the log, a line every 600 ms on the prototype's timers. The page's
+  // clock is stopped first and stepped until the third line (resolve, skipping 2, copying) is
+  // drawn — before the "done" line and the tray's clearing a second later: a fixed moment, not a
+  // race. The app's run waits at its third line too, for the editor (UI-SPEC §16.2).
+  "staging+running": {
+    screen: "Staging tray",
+    steps: async (page) => {
+      await STATES.staging.steps(page);
+      await clickText(page, "Export to →");
+      await page.clock.install();
+      await clickText(page, "Skip existing");
+      const lines = () =>
+        page.evaluate(() => document.querySelectorAll('[data-screen-label="Staging tray"] > div:nth-child(5) > div').length);
+      for (let i = 0; i < 40 && (await lines()) < 3; i++) await page.clock.runFor(50);
+      if ((await lines()) !== 3) throw new Error(`the running log shows ${await lines()} lines, not 3`);
+      await settle(page, 300);
+    },
+  },
   // Nothing staged: the tray is its tab, bottom right (drawn in every Library-family state, and
   // measured in `library`). Pressing the tab opens the empty tray; "hide" puts the tab back.
   "staging+empty": {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASSETS, stagedFileCount } from "../../fixtures/library";
-import { countLabel, dependencyLine, missingLine } from "./staging";
+import { conflictLine, countLabel, dependencyLine, missingLine, runLines } from "./staging";
 
 describe("staging lines", () => {
   it("counts the tray in assets", () => {
@@ -26,5 +26,30 @@ describe("staging lines", () => {
     expect(of(1, 2, 8)).toEqual({ files: 11, missing: 0 });
     // Sword_Iron_02 has one missing texture of three links.
     expect(of(3)).toEqual({ files: 3, missing: 1 });
+  });
+
+  it("the conflict's sentence counts what is already in the project, in the person's grammar", () => {
+    expect(conflictLine(2, 3, "MyRPG")).toBe("⚠ 2 of these already exist in MyRPG — importing again would replace those files.");
+    expect(conflictLine(1, 3, "MyRPG")).toBe("⚠ 1 of these already exists in MyRPG — importing again would replace that file.");
+    expect(conflictLine(3, 3, "MyRPG")).toBe("⚠ All 3 of these already exist in MyRPG — importing again would replace those files.");
+    expect(conflictLine(1, 1, "MyRPG")).toBe("⚠ This already exists in MyRPG — importing again would replace that file.");
+  });
+
+  it("the run's lines: resolve, the choice, missing links, waiting for the editor, and done once recorded", () => {
+    const base = { picks: 3, files: 11, skipped: 0, overwriting: 0, missing: 0, dest: "Assets/Imported/" };
+    expect(runLines(base)).toEqual(["⟡ resolving 3 picks + linked files → 11 files", "⟡ waiting for the editor → Assets/Imported/"]);
+    // Skipped picks are in the tray's file count, so it is not said.
+    expect(runLines({ ...base, picks: 1, skipped: 2, missing: 1 })).toEqual([
+      "⟡ resolving 1 pick + linked files",
+      "⟡ skipping 2 already in project",
+      "⚠ 1 missing link skipped — relink from inspector",
+      "⟡ waiting for the editor → Assets/Imported/",
+    ]);
+    expect(runLines({ ...base, overwriting: 2, recorded: 11 })).toEqual([
+      "⟡ resolving 3 picks + linked files → 11 files",
+      "⟡ overwriting 2 already in project",
+      "⟡ waiting for the editor → Assets/Imported/",
+      "✓ imported — 11 files recorded",
+    ]);
   });
 });

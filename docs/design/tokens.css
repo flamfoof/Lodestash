@@ -378,6 +378,7 @@
   --tile-size: 34px; /* a staged pick's tile, inside its hairline */
   --tray-w: 300px; /* the staging tray's content width */
   --field-prefix-max-w: 110px; /* "→ <project> /" before the tray's destination field */
+  --run-log-min-h: 48px; /* the tray's running log: room for its lines as they come (UI-SPEC §16.2) */
   --record-name-w: 180px; /* a table row's name column (the Trash) */
   --collection-thumb: 40px; /* a collection card's member tile, inside its hairline */
   --collection-min-w: 280px; /* a collection card's minimum width in its grid */

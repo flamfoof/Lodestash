@@ -309,6 +309,32 @@ const staging = {
   "card.stage.on": { proto: inLibrary("✓ staged", 1), compare: control },
 };
 
+// The import run (UI-SPEC §16.2). The tray's head, tiles, lines and destination are `staging`'s;
+// what replaces the button and its caption is measured, and the tray's box and place, which the
+// new rows move. Asked: the amber panel, its sentence and the three answers. Running: the log.
+const PANEL = `${TRAY} > div:nth-child(5)`;
+const stagingRun = {
+  "staging": staging["staging"],
+  "staging.title": staging["staging.title"],
+  "staging.count": staging["staging.count"],
+  "staging.tiles": staging["staging.tiles"],
+  "staging.deps": staging["staging.deps"],
+  "staging.dest": staging["staging.dest"],
+};
+const stagingConflict = {
+  ...stagingRun,
+  "staging.conflict": { proto: { css: PANEL }, compare: ["box", "pos", "fill", "edge", "space"] },
+  "staging.conflict.text": { proto: { css: `${PANEL} > div`, nth: 0 }, compare: ["box", "pos", "type", "color"] },
+  "staging.overwrite": { proto: inTray("Overwrite"), compare: ["pos", ...control] },
+  "staging.skip": { proto: inTray("Skip existing"), compare: ["pos", ...control] },
+  "staging.cancel": { proto: inTray("✕"), compare: ["pos", ...control] },
+};
+const stagingRunning = {
+  ...stagingRun,
+  "staging.log": { proto: { css: PANEL }, compare: ["box", "pos", "type", "color", "space"] },
+  "staging.log.line": { proto: { css: `${PANEL} > div`, nth: 0 }, compare: ["pos", "type", "color"] },
+};
+
 // The tray opened with nothing in it (its tab pressed): the head as ever, "hide" where "clear" is,
 // and DESIGN-GUIDELINES §7's line.
 const stagingEmpty = {
@@ -1598,6 +1624,8 @@ export const ANCHORS = {
   "quicklook+image": quicklookImage,
   staging,
   "staging+empty": stagingEmpty,
+  "staging+conflict": stagingConflict,
+  "staging+running": stagingRunning,
   trash,
   "trash+empty": trashEmpty,
   favorites,

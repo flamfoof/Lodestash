@@ -119,6 +119,9 @@ const PAGES = [
   screen("quicklook-unreachable", "#quicklook-unreachable", "quicklook+unreachable"),
   screen("staging", "#staging", "staging"),
   screen("staging-empty", "#staging-empty", "staging+empty"),
+  // The import run: the dup-guard's question and the log (UI-SPEC §16.2; plan 2026-11-30-v2-tray-conflict).
+  screen("staging-conflict", "#staging-conflict", "staging+conflict"),
+  screen("staging-running", "#staging-running", "staging+running"),
   // The screens after the Library (plan P7 Screens A), each the whole of its state.
   screen("trash", "#trash", "trash"),
   screen("trash-empty", "#trash-empty", "trash+empty"),

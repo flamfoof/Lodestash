@@ -183,6 +183,17 @@ function respond(req: Sent): Reply | undefined {
     else for (const id of (req.body as { asset_ids: number[] }).asset_ids) server.staged.add(id);
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
   }
+  // The tray's import (ENGINE-API §5.4): Beaver_LowPoly (1) is in the project already, so asking
+  // answers the conflict; skip starts the job, which runs until the test ends it.
+  if (path === "/v1/stage/import") {
+    const existing = (req.body as { existing?: string }).existing ?? "skip";
+    const there = [...server.staged].filter((id) => id === 1);
+    const fresh = [...server.staged].filter((id) => id !== 1);
+    if (existing === "ask" && there.length) return { json: { job_id: null, existing: there, new: fresh } };
+    server.jobs = { active: [{ job_id: "i1", kind: "import", label: "Import 1 asset(s) into project 1", origin: "user", state: "running", done: 0, total: 0, cancellable: true }], recent: [] };
+    return { status: 202, json: { job_id: "i1", kind: "import", state: "running", progress: 0, summary: "Import 1 asset(s) into project 1", ...(existing === "skip" ? { skipped_existing: there } : { overwriting: there }) } };
+  }
+  if (path === "/v1/jobs/i1") return { json: { job_id: "i1", kind: "import", state: "done", progress: 1, summary: "Import", result: { project_id: 1, recorded: 1, replaced: 0, already_imported: 0, batch_id: "imp-i1" } } };
   if (path === "/v1/stage/remove") {
     for (const id of (req.body as { asset_ids: number[] }).asset_ids) server.staged.delete(id);
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
@@ -555,6 +566,66 @@ describe("the app", () => {
     flushSync();
     expect(net.sent.filter((s) => s.method === "DELETE").map((s) => s.url)).toEqual(["/v1/stage"]);
     expect(document.querySelector('[data-anchor="staging"]')).toBeNull();
+  });
+
+  it("Import all asks first: the conflict, Skip existing, the run's log, and the end said once the editor reports it", async () => {
+    const flush = async () => {
+      for (let i = 0; i < 3; i++) {
+        await settle();
+        flushSync();
+      }
+    };
+    await ready();
+    const stage = (name: string) => [...cards().find((c) => c.textContent?.includes(name))!.querySelectorAll<HTMLButtonElement>("button")].find((b) => /stage/.test(b.textContent ?? ""))!;
+    for (const name of ["Beaver_LowPoly", "Rock_Mossy_03"]) {
+      stage(name).click();
+      await settle();
+      flushSync();
+    }
+    const trayButton = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[data-anchor="staging"] button')].find((b) => b.textContent?.includes(text));
+    trayButton("Import all")!.click();
+    await flush();
+    expect(document.querySelector('[data-anchor="staging.conflict"]')?.textContent).toContain("1 of these already exists in MyRPG");
+    expect(trayButton("Import all")).toBeUndefined();
+    trayButton("Skip existing")!.click();
+    await flush();
+    expect(net.to("/v1/stage/import").map((s) => s.body)).toEqual([{ existing: "ask" }, { existing: "skip" }]);
+    const log = () => document.querySelector('[data-anchor="staging.log"]');
+    expect([...log()!.children].map((l) => l.textContent)).toEqual([
+      "⟡ resolving 1 pick + linked files",
+      "⟡ skipping 1 already in project",
+      "⟡ waiting for the editor → Assets/Imported/",
+    ]);
+    // The editor reports it: the job ends, the log gives way, and the toast says what was recorded.
+    server.jobs = { active: [], recent: [{ job_id: "i1", kind: "import", label: "Import", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }] };
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 8, config_gen: 0, origins: ["user"] });
+    await flush();
+    await flush();
+    expect(log()).toBeNull();
+    expect(trayButton("Import all")).toBeTruthy();
+    expect(toasts()).toContain("✓ 1 file recorded → MyRPG / Assets/Imported/");
+  });
+
+  it("the conflict's ✕ drops the question and imports nothing", async () => {
+    const flush = async () => {
+      for (let i = 0; i < 3; i++) {
+        await settle();
+        flushSync();
+      }
+    };
+    await ready();
+    const stage = [...cards().find((c) => c.textContent?.includes("Beaver_LowPoly"))!.querySelectorAll<HTMLButtonElement>("button")].find((b) => /stage/.test(b.textContent ?? ""))!;
+    stage.click();
+    await settle();
+    flushSync();
+    const trayButton = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[data-anchor="staging"] button')].find((b) => b.textContent?.includes(text));
+    trayButton("Import all")!.click();
+    await flush();
+    expect(document.querySelector('[data-anchor="staging.conflict"]')?.textContent).toContain("This already exists in MyRPG");
+    trayButton("✕")!.click();
+    flushSync();
+    expect(document.querySelector('[data-anchor="staging.conflict"]')).toBeNull();
+    expect(net.to("/v1/stage/import").map((s) => s.body)).toEqual([{ existing: "ask" }]);
   });
 
   it("identify starts a job the tray shows, and Stop cancels that job", async () => {

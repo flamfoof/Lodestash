@@ -1918,8 +1918,24 @@ skipped. **Import all** is `import_staged` (an Import from a card or the inspect
 <project> — nothing copied" when the dup-guard finds every asset there, and the render-pipeline
 advisory (ENGINE-API §5.4) as a warning toast beside either. With nothing
 staged the tray is its tab, and the tab opens the empty state above (plan Task D.1; contract state
-`staging+empty`). Not built: the conflict and running states (they belong to the import run and
-need §5.4's dup-guard answer).
+`staging+empty`). *(The conflict and running states, built to the drawing 2026-11-30 — plan
+[tray conflict](superpowers/plans/2026-11-30-v2-tray-conflict.md); contract states
+`staging+conflict`, `staging+running`.)* **Import all** first asks the engine
+(`import_staged {existing: "ask"}`, ENGINE-API §5.4). With picks already in the project — a
+record whose copy is still on disk — the button and its caption give way to the amber panel,
+*"⚠ N of these already exist in <project> — importing again would replace those files."* (the
+drawing's verb is *exporting*; the tray's is Import), and **Overwrite / Skip existing / ✕**; focus
+goes to **Skip existing**, the answer that replaces nothing, and ✕ or `Esc` drops the question.
+**Overwrite** replaces only the copies Lodestash itself put into the project — never an original
+or the Asset Store cache; a copy it cannot show is one is left, as Skip would. Answered (or with
+nothing there), the import starts as a job and the tray shows its log: *resolving N picks + linked
+files* (with the file count when nothing was skipped), *overwriting* or *skipping N already in
+project*, the missing-links warning, then *waiting for the editor → Assets/<subfolder>/* — not the
+drawing's *copying*: the Unity plugin copies when it polls (§16.3 Level 1 is not built), so the
+run waits there until the editor reports it. When it does, what landed has left the tray (the
+engine takes it out with the records), the log gives way, and a toast says how many files were
+recorded; an import stopped from the jobs dock ends the log with a muted toast, nothing recorded.
+An import from a card or the inspector does not ask: it skips what is there, as before.
 
 ### 16.3 Bridge levels
 - **Level 1 — file-copy (no plugin)**: Lodestash copies files into the project; Unity imports on
