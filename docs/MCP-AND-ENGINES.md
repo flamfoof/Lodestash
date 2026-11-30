@@ -192,11 +192,11 @@ against the `claude-api` skill before implementing.
 | `list_packages` | filters (`publisher`, `category`), `cursor` | downloaded Asset Store packages (publisher, category, name, version, asset count) |
 | `unpack_package` | `package_id`(s) | job id — unpacks + ingests one or many Asset Store packages *(long-running)* |
 | `export_asset` | `id`(s), `dest_path`, `format?`, `with_dependencies?` | writes the selected asset(s) **+ their dependency closure** (a mesh plus its materials/textures) to an arbitrary **sandboxed** path, never the whole pack — **no editor required** *(side-effecting — confirm + sandbox path)* |
-| `import_to_project` | `id`(s), `dest_subfolder?`, `with_dependencies?`, `project_id?`, `existing?` | imports the asset(s) + dependency closure **into the open Unity project** (vs. `export_asset`'s arbitrary path). Enqueues onto the shared import queue the running plugin drains on Unity's main thread (§3). Returns a `job_id`; `409 project_not_registered` if no editor is listening *(side-effecting — confirm)* |
+| `import_to_project` | `id`(s), `dest_subfolder?`, `with_dependencies?`, `project_id?`, `existing?` | imports the asset(s) + dependency closure **into a registered Unity project** (vs. `export_asset`'s arbitrary path). With the project's plugin polling, enqueues onto the shared import queue it drains on Unity's main thread; with none, Lodestash copies the files into the project itself and Unity imports them on next editor focus (§3; the answer's `bridge` says which). Returns a `job_id`; `409 project_not_registered` if no project is registered *(side-effecting — confirm)* |
 | `register_project` | `project_path`, `unity_version`, `can_execute_main_thread` | registers the open editor so the model knows where "into Unity" means *(usually called by the plugin, exposed for completeness)* |
 | `list_projects` / `get_active_project` | — | registered editors + which is active |
 | `stage_asset` / `list_staged` | `id`(s), `project_id?` / `project_id?` | add to / read a **project's staging tray** (one `is_staging` collection per project, default: active — §2 agent loop) |
-| `import_staged` | `existing?` (`skip` · `overwrite` · `ask`, ENGINE-API §5.4) | import the whole staged shortlist into the open project via the import queue; what the editor reports imported leaves the tray |
+| `import_staged` | `existing?` (`skip` · `overwrite` · `ask`, ENGINE-API §5.4) | import the whole staged shortlist into the active project, as `import_to_project` does (copied in, or queued for a polling plugin); what lands in the project leaves the tray |
 | `get_job_status` | `job_id` | progress/result for long ops |
 | `cancel_job` | `job_id` | requests cancellation of a running job (idempotent; job flips to `cancelled`) |
 | `get_server_info` | — | app + schema + API version |
@@ -318,9 +318,19 @@ Step by step:
 4. The core persists an **`import_record`** (provenance) and flips the job to `done`; MCP
    `get_job_status` and the GUI both see completion identically.
 
-**If no editor is registered**, `import_to_project` returns `409 project_not_registered` with a clear
-"open the Lodestash panel in Unity" message — and the agent **falls back to `export_asset`** to a path.
-This is exactly how "do it from Claude" in [`USER-GUIDE.md`](USER-GUIDE.md) Step 6 works.
+**With no plugin polling — Level 1** *(2026-11-30, V2-B1,
+[ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md))*. A project connected by the
+wizard, or whose plugin has not polled its queue in the last minute (the plugin's heartbeat,
+[`ENGINE-API.md`](ENGINE-API.md) §5.1), is not sent to the queue: steps 3–4 are done by Lodestash
+itself — it copies the closure into `Assets/<subfolder>/` (fenced away from every library and the
+Asset Store cache, atomically, never over a file it did not put there) and writes the same
+`import_record`, and Unity imports the files on next editor focus (ENGINE-API §5.7). The answer's
+`bridge` (`copy` | `plugin`) tells the agent which happened; the approval gate is the same either
+way. Until the plugin exists, every import is Level 1.
+
+**If no project is registered**, `import_to_project` returns `409 project_not_registered` with a
+clear "open the Lodestash panel in Unity" message — and the agent **falls back to `export_asset`**
+to a path. This is exactly how "do it from Claude" in [`USER-GUIDE.md`](USER-GUIDE.md) Step 6 works.
 
 - **Reference patterns** (community, unofficial): CoplayDev/unity-mcp (C# UPM package + bridge over a
   local socket), IvanMurzak/unity-mcp, CoderGamester/mcp-unity. They confirm the "C# editor agent
@@ -403,7 +413,9 @@ version; plugins check on connect and degrade gracefully.
   they never drift.
 - **The Unity round-trip closes at the import queue** (§3): GUI and Claude (`import_to_project`) both
   land assets in the *open* editor; the plugin executes on the main thread and acks back an
-  `import_record` (provenance + dup-guard). Falls back to `export_asset` when no editor is registered.
+  `import_record` (provenance + dup-guard). With no plugin polling, Lodestash copies the files in
+  itself and records the same `import_record` (Level 1, §3). Falls back to `export_asset` when no
+  project is registered.
 
 **Top risks**: editors must be open/listening; main-thread import constraints; community Unity
 servers are unofficial; Epic's Unreal MCP is experimental and shifting (and Unreal support is a

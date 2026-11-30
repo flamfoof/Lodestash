@@ -20,11 +20,11 @@ describe("connect.ts — the wizard's words and rules", () => {
     expect(candidateBadge(BLENDER)).toEqual({ badge: "✕ not a project", meta: "no ProjectSettings found" });
   });
 
-  it("step 2 says what was read, and that what was not is reported later — and that imports wait for the plugin", () => {
+  it("step 2 says what was read, and that what was not is reported later — and that imports land on editor focus, no plugin", () => {
     expect(detailRows(SPACE)).toEqual([
       ["Editor", "Unity 6000.0.32f1 — ProjectVersion.txt"],
       ["Render pipeline", "URP"],
-      ["Bridge", "imports wait for the Lodestash Unity plugin"],
+      ["Bridge", "imports on editor focus — no plugin"],
     ]);
     expect(detailRows({ unity_version: null, pipeline: null }).slice(0, 2).map(([, v]) => v)).toEqual([REPORTED_LATER, REPORTED_LATER]);
   });

@@ -156,8 +156,16 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   review — [plan](superpowers/plans/2026-11-30-v2-tray-conflict.md)): Stats' triangle-share
   insight and a heaviest asset's description (`library_stats`); a prefab's hierarchy and a
   script's code inside a pack, and the other rows of
-  [Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md)'s *API gaps*; UI-SPEC §16.3
-  Level 1, the file-copy bridge.
+  [Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md)'s *API gaps*. (UI-SPEC §16.3
+  Level 1, the file-copy bridge, is built on V2-B1's branch, in review — below.)
+- **V2-B1, Level 1 — in review** ([plan](superpowers/plans/2026-11-30-v2-level1-bridge.md),
+  [ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md)): the engine now writes into a
+  Unity project. With no plugin polling the project (the queue poll is the heartbeat; 60 s), an
+  import is copied into `Assets/<subfolder>/` by the engine — fenced away from libraries and the
+  Asset Store cache, atomically, never over a file it did not put there, no `.meta` — and recorded
+  as an ack is. Until the Unity plugin exists, every import is Level 1. Left: the plan's *Not
+  done* (no GUIDs at Level 1, so a copied material's texture references are Unity's to re-find;
+  the plugin itself).
 - **Left by the merged slices**, worth a card each when picked up: a near duplicate group's
   percentage and Compare beyond the Library (conform 1); the match chip on AI results — no score on
   the wire ([designs 7](superpowers/plans/2026-11-30-v2-designs-7.md) *Not done*); the palette's

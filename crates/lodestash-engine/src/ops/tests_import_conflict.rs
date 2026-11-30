@@ -2,7 +2,8 @@
 //! states): `ask` answers which assets are already in the project and starts nothing, `skip`
 //! imports the rest, `overwrite` replaces only the copies Lodestash itself put into the project.
 //! Every engine, library and Unity project here is a temp dir; the "plugin" is the test, polling
-//! and acking as ENGINE-API §5.3 says.
+//! and acking as ENGINE-API §5.3 says — polling from the start, so every import here is Level 2
+//! (queued; ADR-0036). Level 1's own are `tests_level1.rs`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -108,6 +109,8 @@ fn world(root: &Path) -> World {
     assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
     // No Asset Store cache is looked for: this is not the owner's profile.
     engine.set_unity_cache_roots(Vec::new());
+    // The plugin's heartbeat: its first poll, before any import (Level 2).
+    assert!(engine.poll_import_queue(pid).unwrap().is_empty());
     World {
         engine,
         cfg,

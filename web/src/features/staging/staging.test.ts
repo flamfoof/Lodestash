@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASSETS, stagedFileCount } from "../../fixtures/library";
-import { conflictLine, countLabel, dependencyLine, missingLine, runLines } from "./staging";
+import { conflictLine, countLabel, dependencyLine, doneLine, importedLine, missingLine, runLines } from "./staging";
 
 describe("staging lines", () => {
   it("counts the tray in assets", () => {
@@ -35,21 +35,29 @@ describe("staging lines", () => {
     expect(conflictLine(1, 1, "MyRPG")).toBe("⚠ This already exists in MyRPG — importing again would replace that file.");
   });
 
-  it("the run's lines: resolve, the choice, missing links, waiting for the editor, and done once recorded", () => {
-    const base = { picks: 3, files: 11, skipped: 0, overwriting: 0, missing: 0, dest: "Assets/Imported/" };
-    expect(runLines(base)).toEqual(["⟡ resolving 3 picks + linked files → 11 files", "⟡ waiting for the editor → Assets/Imported/"]);
+  it("the run's lines: resolve, the choice, missing links, then copying — or, with a plugin polling, waiting for the editor", () => {
+    const base = { picks: 3, files: 11, skipped: 0, overwriting: 0, missing: 0, dest: "Assets/Imported/", bridge: "copy" as const };
+    expect(runLines(base)).toEqual(["⟡ resolving 3 picks + linked files → 11 files", "⟡ copying → Assets/Imported/"]);
     // Skipped picks are in the tray's file count, so it is not said.
     expect(runLines({ ...base, picks: 1, skipped: 2, missing: 1 })).toEqual([
       "⟡ resolving 1 pick + linked files",
       "⟡ skipping 2 already in project",
       "⚠ 1 missing link skipped — relink from inspector",
-      "⟡ waiting for the editor → Assets/Imported/",
+      "⟡ copying → Assets/Imported/",
     ]);
-    expect(runLines({ ...base, overwriting: 2, recorded: 11 })).toEqual([
+    expect(runLines({ ...base, overwriting: 2, bridge: "plugin" })).toEqual([
       "⟡ resolving 3 picks + linked files → 11 files",
       "⟡ overwriting 2 already in project",
       "⟡ waiting for the editor → Assets/Imported/",
-      "✓ imported — 11 files recorded",
     ]);
+  });
+
+  it("the done line and the toast: the drawing's for a copy, what was recorded for the plugin", () => {
+    expect(doneLine("copy", 4, "Unity 6")).toBe("✓ imported — Unity 6 imports on next editor focus");
+    expect(doneLine("plugin", 11, "Unity 6")).toBe("✓ imported — 11 files recorded");
+    expect(importedLine("copy", 4, 0, "MyRPG", "Assets/Imported/")).toBe("✓ 4 files → MyRPG / Assets/Imported/");
+    expect(importedLine("copy", 1, 2, "MyRPG", "Assets/Imported/")).toBe("✓ 1 file → MyRPG / Assets/Imported/ · 2 picks could not be read");
+    expect(importedLine("plugin", 3, 0, "MyRPG", "Assets/Imported/")).toBe("✓ 3 files recorded → MyRPG / Assets/Imported/");
+    expect(importedLine("copy", undefined, 0, "MyRPG", "Assets/Imported/")).toBe("✓ Imported → MyRPG / Assets/Imported/");
   });
 });

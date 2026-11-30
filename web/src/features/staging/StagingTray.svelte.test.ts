@@ -257,14 +257,14 @@ describe("StagingTray — the import run", () => {
   });
 
   it("runs: the log's lines in place of the actions, as a polite live region", () => {
-    const lines = runLines({ picks: 1, skipped: 2, overwriting: 0, missing: 0, files: 11, dest: "Assets/Imported/" });
+    const lines = runLines({ picks: 1, skipped: 2, overwriting: 0, missing: 0, files: 11, dest: "Assets/Imported/", bridge: "copy" });
     render({ staged: [1, 2, 8], run: { phase: "running", lines } });
     const log = tray()!.querySelector('[data-anchor="staging.log"]')!;
     expect(log.getAttribute("aria-live")).toBe("polite");
     expect([...log.children].map((l) => l.textContent)).toEqual([
       "⟡ resolving 1 pick + linked files",
       "⟡ skipping 2 already in project",
-      "⟡ waiting for the editor → Assets/Imported/",
+      "⟡ copying → Assets/Imported/",
     ]);
     expect(button("Import all")).toBeUndefined();
     expect(button("Overwrite")).toBeUndefined();

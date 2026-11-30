@@ -34,7 +34,9 @@
   Unreadable roots make nothing replaceable. Whatever is not replaceable is skipped and said in
   `skipped_existing`. The queue names the files the plugin may write over (`replace`, §5.3); the
   engine writes no file into a project itself — the plugin does — so the fence is what the engine
-  promises and hands on.
+  promises and hands on. *(Superseded by V2-B1,
+  [ADR-0036](../../decisions/ADR-0036-level-1-copies-into-the-project.md): with no plugin polling,
+  the engine copies the import in itself and writes over exactly these files.)*
 - **The closure** follows the same choice at enqueue (`enqueue_import`): a linked file already in
   the project is dropped by `skip`, replaced (where safe) by `overwrite`. Before, every closure
   member was re-sent to the plugin and only its duplicate record was caught.

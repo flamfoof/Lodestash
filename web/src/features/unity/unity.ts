@@ -291,7 +291,7 @@ const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
  */
 export function addedLine(name: string, project: string, r: EntriesImported): { line: string; tone: "success" | "warning" | "muted" } {
   const n = (v: number) => v.toLocaleString("en-US");
-  const head = r.queued > 0 ? `Added ${name} to ${project}: ${plural(r.queued, "asset")} queued for the Unity plugin` : `Nothing new for ${project} from ${name}`;
+  const head = r.queued > 0 ? `Added ${name} to ${project}: ${plural(r.queued, "asset")} importing` : `Nothing new for ${project} from ${name}`;
   const done = [r.already_imported ? `${n(r.already_imported)} already there` : null, r.extracted ? `${n(r.extracted)} extracted from the archive` : null].filter(Boolean);
   const shown = r.not_importable.slice(0, 3).map(baseName);
   const more = r.not_importable.length - shown.length;

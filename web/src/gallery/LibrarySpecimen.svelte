@@ -149,7 +149,7 @@
     /**
      * How far the tray's **Import all** has gone when the page loads (UI-SPEC §16.2): pressed, and
      * asking what to do with the picks already in the project (`conflict`), or answered **Skip
-     * existing** and waiting for the editor (`running`).
+     * existing** and copying (`running`).
      */
     importStep?: "conflict" | "running" | null;
     /** An overlay to open once the page is up, the way a person would. */
@@ -406,7 +406,7 @@
 
   // The tray's import run (UI-SPEC §16.2) as the engine would answer it (ENGINE-API §5.4): a pick
   // with a copy in the project is a conflict to ask about; skip leaves it, overwrite replaces it.
-  // No editor drains the queue here, so the run waits where the app's waits without the plugin.
+  // No plugin polls here, so the run copies (Level 1, UI-SPEC §16.3) and stays at its copying line.
   let trayRun = $state<TrayRun | null>(null);
   function importTray(existing: ExistingChoice) {
     const there = stagedAssets.filter((a) => a.imported_in.some((r) => r.project_id === project.id)).length;
@@ -421,7 +421,7 @@
       return;
     }
     const overwriting = existing === "overwrite" ? there : 0;
-    trayRun = { phase: "running", lines: runLines({ picks: stagedAssets.length - skipped, files: closure.files, skipped, overwriting, missing: closure.missing, dest: destPath(project) }) };
+    trayRun = { phase: "running", lines: runLines({ picks: stagedAssets.length - skipped, files: closure.files, skipped, overwriting, missing: closure.missing, dest: destPath(project), bridge: "copy" }) };
   }
   untrack(() => {
     if (importStep === null) return;

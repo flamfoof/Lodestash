@@ -193,9 +193,9 @@ function respond(req: Sent): Reply | undefined {
     const fresh = [...server.staged].filter((id) => id !== 1);
     if (existing === "ask" && there.length) return { json: { job_id: null, existing: there, new: fresh } };
     server.jobs = { active: [{ job_id: "i1", kind: "import", label: "Import 1 asset(s) into project 1", origin: "user", state: "running", done: 0, total: 0, cancellable: true }], recent: [] };
-    return { status: 202, json: { job_id: "i1", kind: "import", state: "running", progress: 0, summary: "Import 1 asset(s) into project 1", ...(existing === "skip" ? { skipped_existing: there } : { overwriting: there }) } };
+    return { status: 202, json: { job_id: "i1", kind: "import", state: "running", progress: 0, summary: "Import 1 asset(s) into project 1", bridge: "copy", ...(existing === "skip" ? { skipped_existing: there } : { overwriting: there }) } };
   }
-  if (path === "/v1/jobs/i1") return { json: { job_id: "i1", kind: "import", state: "done", progress: 1, summary: "Import", result: { project_id: 1, recorded: 1, replaced: 0, already_imported: 0, batch_id: "imp-i1" } } };
+  if (path === "/v1/jobs/i1") return { json: { job_id: "i1", kind: "import", state: "done", progress: 1, summary: "Import", result: { project_id: 1, recorded: 1, replaced: 0, already_imported: 0, batch_id: "imp-i1", bridge: "copy", unreachable: 0, left: 0 } } };
   if (path === "/v1/stage/remove") {
     for (const id of (req.body as { asset_ids: number[] }).asset_ids) server.staged.delete(id);
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
@@ -571,7 +571,7 @@ describe("the app", () => {
     expect(document.querySelector('[data-anchor="staging"]')).toBeNull();
   });
 
-  it("Import all asks first: the conflict, Skip existing, the run's log, and the end said once the editor reports it", async () => {
+  it("Import all asks first: the conflict, Skip existing, the run's log, and — once the copy is done — the done line, then the picks give way and the toast", async () => {
     const flush = async () => {
       for (let i = 0; i < 3; i++) {
         await settle();
@@ -597,16 +597,23 @@ describe("the app", () => {
     expect([...log()!.children].map((l) => l.textContent)).toEqual([
       "⟡ resolving 1 pick + linked files",
       "⟡ skipping 1 already in project",
-      "⟡ waiting for the editor → Assets/Imported/",
+      "⟡ copying → Assets/Imported/",
     ]);
-    // The editor reports it: the job ends, the log gives way, and the toast says what was recorded.
+    // The copy is done (Level 1): the engine took the pick that landed out of the tray, yet the
+    // run's picks stay up while the done line is read — the drawing's pace — then give way.
+    server.staged.delete(2);
     server.jobs = { active: [], recent: [{ job_id: "i1", kind: "import", label: "Import", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }] };
-    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 8, config_gen: 0, origins: ["user"] });
+    feed().emit("changed", { catalog_gen: ++server.gen, jobs_gen: 8, config_gen: 0, origins: ["user"] });
     await flush();
+    await flush();
+    expect(log()).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await flush();
+    expect([...log()!.children].map((l) => l.textContent).at(-1)).toBe("✓ imported — Unity imports on next editor focus");
+    await new Promise((resolve) => setTimeout(resolve, 1100));
     await flush();
     expect(log()).toBeNull();
-    expect(trayButton("Import all")).toBeTruthy();
-    expect(toasts()).toContain("✓ 1 file recorded → MyRPG / Assets/Imported/");
+    expect(toasts()).toContain("✓ 1 file → MyRPG / Assets/Imported/");
   });
 
   it("the conflict's ✕ drops the question and imports nothing", async () => {
@@ -1624,14 +1631,14 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     await flush();
     expect(net.to("/v1/jobs/a1")).toHaveLength(1);
     expect(toasts()).toContain(
-      "Added Fern_Cluster_01.fbx to MyRPG: 2 assets queued for the Unity plugin · 2 extracted from the archive — not importable: Fern.mat · 1 reference outside the pack not brought · its references were read only up to the app's bounds",
+      "Added Fern_Cluster_01.fbx to MyRPG: 2 assets importing · 2 extracted from the archive — not importable: Fern.mat · 1 reference outside the pack not brought · its references were read only up to the app's bounds",
     );
     // The import's own job (import_job_id) is followed too: when the plugin acks it, that is said.
     server.jobs = { active: [], recent: [{ job_id: "i9", kind: "import", label: "Import 2 assets into MyRPG", origin: "user", state: "done", done: 2, total: 2, cancellable: false, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }] };
     feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 12, config_gen: 0, origins: ["user"] });
     await flush();
     await flush();
-    expect(toasts()).toContain("MyRPG took what Fern_Cluster_01.fbx brought — the Unity plugin acknowledged the import");
+    expect(toasts()).toContain("MyRPG took what Fern_Cluster_01.fbx brought — the import is recorded");
   });
 
   it("a sound entry is drawn as its waveform from the archive, its length beside its size", async () => {

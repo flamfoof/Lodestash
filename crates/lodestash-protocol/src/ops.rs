@@ -349,20 +349,23 @@ operations! {
     list_projects: GET "/v1/projects" (NoInput) -> ProjectList, Agent, Read,
         "Registered Unity editors (path, version, pipeline) and which is active.";
     import_to_project: POST "/v1/import" (ImportRequest) -> ImportAnswer, Agent, Gated,
-        "Import assets — with their dependency closure — into the open Unity project. Returns a \
-         job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), \
-         or errors if no editor is registered. Assets already in the project follow `existing`: \
-         skip (default) leaves them and lists them, overwrite replaces only the copies Lodestash \
-         put there, ask starts nothing and answers which are there.";
+        "Import assets — with their dependency closure — into a registered Unity project. Returns \
+         a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), \
+         or errors if no project is registered. `bridge` says how it lands: copy — Lodestash \
+         copies the files into the project and Unity imports them on next editor focus; plugin — \
+         queued for the project's Lodestash Unity plugin, which is polling. Assets already in the \
+         project follow `existing`: skip (default) leaves them and lists them, overwrite replaces \
+         only the copies Lodestash put there, ask starts nothing and answers which are there.";
     stage_asset: POST "/v1/stage" (StageArgs) -> WriteAnswer, Agent, Write,
         "Add an asset to the active project's staging tray (per-project shortlist). Requires a \
          registered editor.";
     list_staged: GET "/v1/stage" (NoInput) -> Value, Agent, Read,
         "List the active project's staged assets (the shortlist before import).";
     import_staged: POST "/v1/stage/import" (ImportStagedArgs) -> ImportAnswer, Agent, Gated,
-        "Queue every staged asset for import into the active project. Parks on the human approval \
-         gate; returns a job id. Staged assets already in the project follow `existing`, as in \
-         import_to_project; what the editor reports imported leaves the tray.";
+        "Import every staged asset into the active project, as import_to_project does (copied in, \
+         or queued for a polling plugin — `bridge`). Parks on the human approval gate; returns a \
+         job id. Staged assets already in the project follow `existing`, as in import_to_project; \
+         what lands in the project leaves the tray.";
     get_job_status: GET "/v1/jobs/{job_id}" (JobArgs) -> JobStatus, Agent, Read,
         "State and progress of a job (awaiting_approval | queued | running | done | error | \
          cancelled).";
@@ -371,7 +374,9 @@ operations! {
 
     import_queue: GET "/v1/import-queue" (ImportQueueArgs) -> Value, Engine, Read,
         "The Unity plugin's poll: one project's approved imports, each with its assets' file \
-         URLs. A polled request is not handed out again until its lease lapses or it is acked.";
+         URLs. A polled request is not handed out again until its lease lapses or it is acked. \
+         The poll is the plugin's heartbeat: for a minute after one, imports into that project are \
+         queued for it rather than copied in by Lodestash.";
     import_queue_ack: POST "/v1/import-queue/{request_id}/ack" (AckRequest) -> Value, Engine, Write,
         "The Unity plugin reports what it imported for one polled request: the import records \
          are written with Unity's real paths and GUIDs, and the import job finishes.";

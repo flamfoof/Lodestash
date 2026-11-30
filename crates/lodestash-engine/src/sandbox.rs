@@ -78,7 +78,8 @@ pub fn check_dest(dest: &str, source_roots: &[String]) -> Result<PathBuf, Sandbo
 
 /// `path` is in or under one of `roots` — the **originals fence** every engine write or delete
 /// inside a Unity project or an export folder holds to (the non-destructive invariant): an import's
-/// overwrite (`Engine::standing`), batch undo of an import, and undo of an export. `roots` are the
+/// overwrite (`Engine::standing`), a Level 1 copy into a project (`ops/file_copy.rs`), batch undo
+/// of an import, and undo of an export. `roots` are the
 /// library source roots and the Unity Asset Store cache.
 ///
 /// A root that resolves is compared resolved (so a link or an `8.3` name cannot hide the file in

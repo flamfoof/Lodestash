@@ -566,6 +566,8 @@ fn add_to_project_extracts_the_closure_and_imports_it_through_the_queue() {
         "project_not_registered"
     );
     let project_id = register(&b.engine);
+    // The plugin is polling: the import goes to its queue (Level 2, ADR-0036).
+    assert!(b.engine.poll_import_queue(project_id).unwrap().is_empty());
     assert_eq!(add(&b, &['c'], true).unwrap_err().code, codes::NOT_FOUND);
     assert_eq!(add(&b, &[], true).unwrap_err().code, "invalid_argument");
 
@@ -654,6 +656,64 @@ fn add_to_project_extracts_the_closure_and_imports_it_through_the_queue() {
         std::fs::read(&b.archive).unwrap(),
         before,
         "the archive is only read"
+    );
+}
+
+/// ⇢ Add to project with no plugin polling (Level 1, ADR-0036): the closure extracted into the
+/// workspace is copied from there into the project and recorded; the archive is only read. A
+/// project inside the library's root (the barrel's library is the whole temp dir) is refused.
+#[test]
+fn add_to_project_without_a_plugin_copies_the_extracted_closure() {
+    let dir = tempfile::tempdir().unwrap();
+    let b = barrel(dir.path());
+    let elsewhere = tempfile::tempdir().unwrap();
+    let run = |project: &Path| {
+        std::fs::create_dir_all(project.join("Assets")).unwrap();
+        b.engine
+            .register_project(
+                &UI,
+                RegisterProjectArgs {
+                    project_path: project.to_string_lossy().into(),
+                    unity_version: None,
+                    pipeline: None,
+                    dest_subfolder: Some("Barrel".into()),
+                    color: None,
+                },
+            )
+            .expect("registered");
+        let added = ended(&b.engine, &add(&b, &[PREFAB], true).unwrap().job_id);
+        let added: EntriesImported = serde_json::from_value(added.result.unwrap()).unwrap();
+        ended(&b.engine, &added.import_job_id.expect("an import job"))
+    };
+    let inside = run(&dir.path().join("Game"));
+    assert_eq!(inside.state, "error", "{inside:?}");
+    assert!(inside.error.unwrap().contains("library"));
+    assert!(!dir.path().join("Game/Assets/Barrel").exists());
+
+    let job = run(elsewhere.path());
+    assert_eq!(job.state, "done", "{job:?}");
+    let result = job.result.unwrap();
+    assert_eq!(
+        (&result["recorded"], &result["bridge"]),
+        (&4.into(), &"copy".into())
+    );
+    let mut names: Vec<String> = std::fs::read_dir(elsewhere.path().join("Assets/Barrel"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "Barrel.fbx",
+            "Barrel.mat",
+            "Barrel_Trim.mat",
+            "T_Barrel.png"
+        ]
+    );
+    assert_eq!(
+        std::fs::read(elsewhere.path().join("Assets/Barrel/T_Barrel.png")).unwrap(),
+        png(8, 8)
     );
 }
 

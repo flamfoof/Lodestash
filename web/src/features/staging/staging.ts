@@ -2,6 +2,8 @@
 // counts themselves are the engine's (the tray's members, and the dependency closure an import
 // would copy), handed to the tray as props.
 
+import type { ImportBridge } from "../../api/generated";
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "3 assets" — the count beside the tray's title. */
@@ -60,15 +62,18 @@ export type RunFacts = {
   missing: number;
   /** Where in the project it lands: `Assets/<subfolder>/`. */
   dest: string;
-  /** Once the editor has reported it: the files recorded. */
-  recorded?: number;
+  /**
+   * How it lands (ENGINE-API §5.2 `bridge`, UI-SPEC §16.3): `copy` — the app copies the files
+   * itself (Level 1); `plugin` — the project's Unity plugin imports them when it polls (Level 2).
+   */
+  bridge: ImportBridge;
 };
 
 /**
  * The running state's lines (UI-SPEC §16.2): resolve → the overwrite or skip note → the
- * missing-links warning → waiting for the editor → done. "Waiting", not the prototype's
- * "copying": an import is copied by the Unity plugin when it polls (ENGINE-API §5.3), not by the
- * app, so the line says what is true until the editor reports it.
+ * missing-links warning → copying (the drawing's line: the app copies, Level 1) or, with the
+ * project's plugin polling (Level 2), waiting for the editor — which copies when it polls, so the
+ * line says what is true until it reports it. The done line follows ([`doneLine`]).
  */
 export function runLines(f: RunFacts): string[] {
   const total = f.files !== undefined && f.skipped === 0 ? ` → ${plural(f.files, "file")}` : "";
@@ -76,7 +81,24 @@ export function runLines(f: RunFacts): string[] {
   if (f.overwriting > 0) lines.push(`⟡ overwriting ${f.overwriting} already in project`);
   if (f.skipped > 0) lines.push(`⟡ skipping ${f.skipped} already in project`);
   if (f.missing > 0) lines.push(`⚠ ${plural(f.missing, "missing link")} skipped — relink from inspector`);
-  lines.push(`⟡ waiting for the editor → ${f.dest}`);
-  if (f.recorded !== undefined) lines.push(`✓ imported — ${plural(f.recorded, "file")} recorded`);
+  lines.push(f.bridge === "copy" ? `⟡ copying → ${f.dest}` : `⟡ waiting for the editor → ${f.dest}`);
   return lines;
+}
+
+/**
+ * The run's last line, once its job is done: the drawing's *"✓ imported — Unity 6 imports on next
+ * editor focus"* for a copy (`editor` names the project's editor), or what the plugin recorded.
+ */
+export function doneLine(bridge: ImportBridge, recorded: number, editor: string): string {
+  return bridge === "copy" ? `✓ imported — ${editor} imports on next editor focus` : `✓ imported — ${plural(recorded, "file")} recorded`;
+}
+
+/**
+ * The toast once the run is over: the drawing's *"✓ 4 files → MyRPG / Assets/Imported/"* for a
+ * copy — with the picks that could not be read said apart — or what the plugin recorded.
+ */
+export function importedLine(bridge: ImportBridge, recorded: number | undefined, unreachable: number, into: string, dest: string): string {
+  const files = recorded === undefined ? null : plural(recorded, "file");
+  const head = bridge === "copy" ? `✓ ${files ?? "Imported"} → ${into} / ${dest}` : `✓ ${files ? `${files} recorded` : "Imported"} → ${into} / ${dest}`;
+  return unreachable > 0 ? `${head} · ${plural(unreachable, "pick")} could not be read` : head;
 }

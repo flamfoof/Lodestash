@@ -849,9 +849,15 @@ ALTER TABLE asset ADD COLUMN license_url TEXT;
   upserts its row on panel open (`register_project`) and heartbeats `last_seen_at`; the import flow
   targets `is_active=1` when no `project_id` is given. Registration (deactivate the others, upsert,
   adopt or create the tray) is one transaction: a failure part-way leaves the previously active
-  project active.
+  project active. `last_seen_at` is the last registration — the wizard's too; whether a plugin is
+  *there* is its queue poll, kept in memory, not in this table ([`ENGINE-API.md`](ENGINE-API.md)
+  §5.1, [ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md)).
 - **`import_record`** is the **durable** outcome of an import (the import *queue* itself is transient,
-  job-engine backed — only this result persists). The `UNIQUE(asset_id, project_id)` key is the
+  job-engine backed — only this result persists). It is written from what **landed**: the plugin's
+  ack (Level 2), or the files the engine itself copied into the project when no plugin is polling
+  (Level 1, [`ENGINE-API.md`](ENGINE-API.md) §5.7) — the same rows, one batch per run, so the
+  dup-guard and batch undo cannot tell them apart. A Level 1 row's `unity_guid` is `NULL`: Unity
+  assigns the GUID when it imports the file on next editor focus, and only a plugin reports it. The `UNIQUE(asset_id, project_id)` key is the
   **dup-guard**: before enqueuing, the core checks it and, if the `dest_path` still resolves, surfaces
   "already imported — re-import?" instead of silently duplicating. An import that **overwrites**
   Lodestash's own copy, or re-imports one whose file is gone, updates the row in place (new path,

@@ -729,6 +729,8 @@ export async function runApp({ ROOT, WEB }) {
     // write landing after the reset below would bring that view back. Leaving kills the timer; the
     // pause lets a write already sent arrive before the reset.
     await page.evaluate(() => localStorage.clear()).catch(() => {});
+    // A state that stopped the page's clock (staging+running) lets it run again.
+    await page.clock.resume().catch(() => {});
     await page.goto("about:blank");
     await new Promise((r) => setTimeout(r, 600));
     await api("PUT", "/v1/ui-prefs", DEFAULT_PREFS);
@@ -754,8 +756,12 @@ export async function runApp({ ROOT, WEB }) {
     // An agent's request a state left waiting is denied; an export a state ran is undone (its files
     // leave the gate's own folder) — a new profile has neither (settings+requests).
     for (const job of (await api("GET", "/v1/jobs")).active) if (job.state === "awaiting_approval") await api("POST", `/v1/jobs/${job.job_id}/deny`, {});
-    // An import staging+running left waiting for the editor is stopped: it leaves the queue unrecorded.
+    // An import a state left running is stopped; one that copied into MyRPG (staging+running — no
+    // plugin polls the gate's app, so it is Level 1) is undone: its files leave the fixture's
+    // project and its records go, the fixture's own run kept.
     for (const job of (await api("GET", "/v1/jobs")).active) if (job.kind === "import") await api("POST", `/v1/jobs/${job.job_id}/cancel`, {});
+    for (const p of (await api("GET", "/v1/projects")).projects)
+      for (const b of (await api("GET", `/v1/history/imports?project_id=${p.id}&limit=50`)).batches) if (b.batch_id !== "fixture-imports") await api("POST", "/v1/history/imports/undo", { batch_id: b.batch_id });
     for (const b of (await api("GET", "/v1/history/exports")).batches) await api("POST", "/v1/history/exports/undo", { batch_id: b.batch_id });
     const kept = await api("GET", "/v1/settings");
     if ((kept.agent_destinations ?? []).length > 1) {
@@ -916,16 +922,20 @@ export async function runApp({ ROOT, WEB }) {
       },
     },
     {
-      // …answered Skip existing: a job, and the log's three lines — resolve, skipping 1, waiting for
-      // the editor. No plugin polls the gate's app, so the run waits there; `fresh` stops it.
+      // …answered Skip existing: a job, and the log's three lines — resolve, skipping 1, copying. No
+      // plugin polls the gate's app, so the app copies into the fixture's project itself (Level 1,
+      // UI-SPEC §16.3); the page's clock is stopped first, as the gallery stops the prototype's, so
+      // the log stays at its copying line while it is measured — the done line and the picks
+      // giving way wait on it. `fresh` undoes the copy.
       state: "staging+running",
       reach: async () => {
         await stageThree();
         await page.locator(q("staging.import")).click();
+        await page.clock.install();
         await page.locator(q("staging.skip")).click();
         await page.locator(q("staging.log")).waitFor({ timeout: 4000 });
         const lines = await page.locator(`${q("staging.log")} > div`).allTextContents();
-        if (lines.length !== 3 || !lines[1].startsWith("⟡ skipping 1 ")) throw new Error(`the run's log reads ${JSON.stringify(lines)}`);
+        if (lines.length !== 3 || !lines[1].startsWith("⟡ skipping 1 ") || !lines[2].startsWith("⟡ copying → ")) throw new Error(`the run's log reads ${JSON.stringify(lines)}`);
         await page.mouse.move(0, 0);
         await page.waitForTimeout(300); // each line rises in over 200 ms
       },
@@ -2896,7 +2906,10 @@ export async function runApp({ ROOT, WEB }) {
     return "3 staged, 1 unstaged from its card, the rest cleared";
   });
 
-  await behaviour("staging: Import all asks about the copy already in MyRPG, Skip existing runs the rest, and the editor's ack takes what landed out of the tray", async () => {
+  await behaviour("staging: Import all asks about the copy already in MyRPG, Skip existing copies the rest into the fixture's project (Level 1 — no plugin polls), and what landed leaves the tray", async () => {
+    const project = (await api("GET", "/v1/projects")).projects.find((p) => p.is_active);
+    const dir = `${project.project_path}/Assets/Imported`;
+    const before = fs.readdirSync(dir).sort();
     await stageThree();
     await page.locator(q("staging.import")).click();
     await page.locator(q("staging.conflict")).waitFor({ timeout: 4000 });
@@ -2904,22 +2917,24 @@ export async function runApp({ ROOT, WEB }) {
     if (!asked.startsWith("⚠ 1 of these already exists in MyRPG")) throw new Error(`the tray asks "${asked}"`);
     await page.locator(q("staging.skip")).click();
     await page.locator(q("staging.log")).waitFor({ timeout: 4000 });
-    // The Unity plugin's part, played here: MyRPG's queue holds the run, without the copy already there.
-    const project = (await api("GET", "/v1/projects")).projects.find((p) => p.is_active);
-    const [request, ...more] = await api("GET", `/v1/import-queue?project_id=${project.id}`);
-    if (!request || more.length) throw new Error(`the queue holds ${more.length + (request ? 1 : 0)} requests, not 1`);
-    const sent = request.assets.map((a) => a.name);
-    if (sent.includes("Beaver_LowPoly") || !sent.includes("Rock_Mossy_03") || !sent.includes("ambience_cave_loop")) throw new Error(`the editor was sent ${sent}`);
-    if (request.replace.length) throw new Error("Skip existing offered the editor a file to write over");
-    const imported = request.assets.map((a) => ({ asset_id: a.id, dest_path: `Assets/Imported/${a.name}.${a.format}` }));
-    await afterFeed(() => api("POST", `/v1/import-queue/${request.request_id}/ack`, { imported }));
+    await page.locator(`${q("staging.log")} > div`).filter({ hasText: /^⟡ copying → Assets\/Imported\/$/ }).waitFor({ timeout: 4000 });
+    // The done line, the drawing's, then the run gives way to the tab: what landed left the tray.
+    await page.locator(`${q("staging.log")} > div`).filter({ hasText: "✓ imported — Unity 6 imports on next editor focus" }).waitFor({ timeout: 4000 });
     await until("the tray is put away as its tab", ([tray, tab]) => !document.querySelector(tray) && !!document.querySelector(tab), [q("staging"), q("staging.tab")]);
-    const said = `✓ ${imported.length} files recorded → MyRPG / Assets/Imported/`;
+    const said = "✓ 2 files → MyRPG / Assets/Imported/";
     await page.locator("[data-toasts]").getByText(said).waitFor({ timeout: 4000 });
-    // The fixture as it was: the run is undone (its records go; the gate wrote no file for them).
+    // On disk: the two new picks beside the fixture's earlier copy, which Skip existing left as it was.
+    const after = fs.readdirSync(dir).sort();
+    const added = after.filter((f) => !before.includes(f));
+    if (added.length !== 2 || !["Rock_Mossy_03.", "ambience_cave_loop."].every((n) => added.some((f) => f.startsWith(n)))) throw new Error(`the copy added ${JSON.stringify(added)} to ${dir}`);
+    if (added.some((f) => f.endsWith(".meta") || f.endsWith(".lodestash-tmp"))) throw new Error(`the copy left ${JSON.stringify(added)}`);
+    if (fs.readFileSync(`${dir}/Beaver_LowPoly.fbx`, "utf8") !== "a copy an earlier import left in the project") throw new Error("Skip existing changed the copy already there");
+    // The fixture as it was: the run is undone — its files leave the project, its records go.
     const [run] = (await api("GET", `/v1/history/imports?project_id=${project.id}&limit=1`)).batches;
+    if (run.file_count !== 2) throw new Error(`the run recorded ${run.file_count} files`);
     await api("POST", "/v1/history/imports/undo", { batch_id: run.batch_id });
-    return `asked about Beaver_LowPoly, skipped it, ${imported.length} files acked; the tray emptied — "${said}"`;
+    if (fs.readdirSync(dir).sort().join() !== before.join()) throw new Error("undo left the copies in the project");
+    return `asked about Beaver_LowPoly, skipped it, copied ${added.join(" and ")} into MyRPG; the tray emptied — "${said}"; undone`;
   });
 
   await behaviour("view preferences are the engine's: sort, layout, the inspector's width and the page size survive a reload with browser storage emptied", async () => {

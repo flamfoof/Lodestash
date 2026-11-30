@@ -2246,6 +2246,14 @@
       "name": "import_to_project",
       "output": {
         "$defs": {
+          "ImportBridge": {
+            "description": "How an import lands in a project (UI-SPEC §16.3): `copy` is Level 1 — no plugin is polling,\nso Lodestash copies the files into `Assets/<subfolder>/` itself; `plugin` is Level 2 — the\nproject's plugin heartbeats (polls the queue) and imports them on Unity's main thread.",
+            "enum": [
+              "copy",
+              "plugin"
+            ],
+            "type": "string"
+          },
           "ImportConflict": {
             "description": "An import asked with `existing: \"ask\"` that found assets already in the project: nothing\nstarted. Ask again with `skip` or `overwrite`.",
             "properties": {
@@ -2318,6 +2326,11 @@
           "ImportStarted": {
             "description": "An import that started: its job (ENGINE-API §3 `Job`) — `awaiting_approval` for an agent,\n`running` and already in the plugin's queue for the person — with any advisories.",
             "properties": {
+              "bridge": {
+                "$ref": "#/$defs/ImportBridge",
+                "default": "plugin",
+                "description": "How it lands (UI-SPEC §16.3, ENGINE-API §5.2): `copy` — Lodestash copies the files into\nthe project itself, and Unity imports them on next editor focus; `plugin` — queued for the\nproject's Lodestash Unity plugin, which is polling. Decided when the import is set going:\nfor an agent's import, parked on approval, this is what it would be now — its job's\nresult says which it took."
+              },
               "detail": {
                 "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
               },
@@ -2435,7 +2448,7 @@
         "title": "ImportAnswer"
       },
       "path": "/v1/import",
-      "summary": "Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), or errors if no editor is registered. Assets already in the project follow `existing`: skip (default) leaves them and lists them, overwrite replaces only the copies Lodestash put there, ask starts nothing and answers which are there."
+      "summary": "Import assets — with their dependency closure — into a registered Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), or errors if no project is registered. `bridge` says how it lands: copy — Lodestash copies the files into the project and Unity imports them on next editor focus; plugin — queued for the project's Lodestash Unity plugin, which is polling. Assets already in the project follow `existing`: skip (default) leaves them and lists them, overwrite replaces only the copies Lodestash put there, ask starts nothing and answers which are there."
     },
     {
       "audience": "agent",
@@ -2544,6 +2557,14 @@
       "name": "import_staged",
       "output": {
         "$defs": {
+          "ImportBridge": {
+            "description": "How an import lands in a project (UI-SPEC §16.3): `copy` is Level 1 — no plugin is polling,\nso Lodestash copies the files into `Assets/<subfolder>/` itself; `plugin` is Level 2 — the\nproject's plugin heartbeats (polls the queue) and imports them on Unity's main thread.",
+            "enum": [
+              "copy",
+              "plugin"
+            ],
+            "type": "string"
+          },
           "ImportConflict": {
             "description": "An import asked with `existing: \"ask\"` that found assets already in the project: nothing\nstarted. Ask again with `skip` or `overwrite`.",
             "properties": {
@@ -2616,6 +2637,11 @@
           "ImportStarted": {
             "description": "An import that started: its job (ENGINE-API §3 `Job`) — `awaiting_approval` for an agent,\n`running` and already in the plugin's queue for the person — with any advisories.",
             "properties": {
+              "bridge": {
+                "$ref": "#/$defs/ImportBridge",
+                "default": "plugin",
+                "description": "How it lands (UI-SPEC §16.3, ENGINE-API §5.2): `copy` — Lodestash copies the files into\nthe project itself, and Unity imports them on next editor focus; `plugin` — queued for the\nproject's Lodestash Unity plugin, which is polling. Decided when the import is set going:\nfor an agent's import, parked on approval, this is what it would be now — its job's\nresult says which it took."
+              },
               "detail": {
                 "description": "What an approval shows beyond the summary (`write_tags`: the diff)."
               },
@@ -2733,7 +2759,7 @@
         "title": "ImportAnswer"
       },
       "path": "/v1/stage/import",
-      "summary": "Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id. Staged assets already in the project follow `existing`, as in import_to_project; what the editor reports imported leaves the tray."
+      "summary": "Import every staged asset into the active project, as import_to_project does (copied in, or queued for a polling plugin — `bridge`). Parks on the human approval gate; returns a job id. Staged assets already in the project follow `existing`, as in import_to_project; what lands in the project leaves the tray."
     },
     {
       "audience": "agent",
@@ -2904,7 +2930,7 @@
         "title": "AnyValue"
       },
       "path": "/v1/import-queue",
-      "summary": "The Unity plugin's poll: one project's approved imports, each with its assets' file URLs. A polled request is not handed out again until its lease lapses or it is acked."
+      "summary": "The Unity plugin's poll: one project's approved imports, each with its assets' file URLs. A polled request is not handed out again until its lease lapses or it is acked. The poll is the plugin's heartbeat: for a minute after one, imports into that project are queued for it rather than copied in by Lodestash."
     },
     {
       "audience": "engine",

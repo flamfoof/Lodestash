@@ -722,6 +722,8 @@ fn an_import_parks_queues_leases_and_dup_guards() {
         .unwrap();
     let pid = registered.project_id;
     assert!(registered.is_active);
+    // The plugin's heartbeat, before the import: it goes to the queue (Level 2, ADR-0036).
+    assert!(engine.poll_import_queue(pid).unwrap().is_empty());
 
     let parked = wire(engine.import_to_project(&AGENT, mk(None)).unwrap());
     assert_eq!(parked["state"], "awaiting_approval");
@@ -809,6 +811,8 @@ fn an_import_that_was_answered_is_in_the_queue_when_the_plugin_polls() {
         )
         .unwrap()
         .project_id;
+    // The plugin is polling (Level 2, ADR-0036): every import below is queued for it.
+    assert!(engine.poll_import_queue(pid).unwrap().is_empty());
     let request = || ImportRequest {
         asset_ids: vec![asset],
         project_id: Some(pid),

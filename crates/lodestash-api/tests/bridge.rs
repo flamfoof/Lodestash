@@ -441,6 +441,12 @@ async fn an_import_run_is_listed_and_undone() {
         )
         .await;
     let project_id = reg["project_id"].as_i64().unwrap();
+    // The plugin polls before the import — its heartbeat — so the import is queued for it
+    // (Level 2, ADR-0036) rather than copied by the app.
+    let (s, _) =
+        b.f.get(&format!("/v1/import-queue?project_id={project_id}"))
+            .await;
+    assert_eq!(s, StatusCode::OK);
     let oak = b.id("oak.png");
     assert_eq!(
         b.get("/v1/history/imports").await.1,

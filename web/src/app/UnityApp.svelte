@@ -31,8 +31,9 @@
 
   /**
    * What a finished ⇢ Add to project did (`EntriesImported`, its typed result), as a toast; and,
-   * when it handed assets to the import, that import's own end (`import_job_id`, done when the
-   * Unity plugin acks) — followed by the app too, so neither is lost by leaving the screen.
+   * when it handed assets to the import, that import's own end (`import_job_id`, done once its
+   * files are copied in, or the Unity plugin acks — UI-SPEC §16.3) — followed by the app too, so
+   * neither is lost by leaving the screen.
    */
   async function sayAdded(services: Services, job_id: string, name: string, project: string) {
     try {
@@ -44,7 +45,7 @@
       if (!imported) return;
       services.follows.follow(imported, (job) => {
         if (job.state === "error") services.toasts.show(`The import into ${project} failed: ${job.error ?? "the app did not say why"}`, { tone: "danger" });
-        else if (job.state === "done") services.toasts.show(`${project} took what ${name} brought — the Unity plugin acknowledged the import`, { tone: "success" });
+        else if (job.state === "done") services.toasts.show(`${project} took what ${name} brought — the import is recorded`, { tone: "success" });
       });
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;

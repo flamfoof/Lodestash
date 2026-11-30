@@ -26,7 +26,7 @@
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
   import StagingTray from "../features/staging/StagingTray.svelte";
-  import { runLines, type ConflictChoice, type RunFacts, type TrayRun } from "../features/staging/staging";
+  import { doneLine, importedLine, runLines, type ConflictChoice, type RunFacts, type TrayRun } from "../features/staging/staging";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import IdentifyScreen from "../screens/IdentifyScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
@@ -608,6 +608,13 @@
 
   /** The tray's import run (UI-SPEC §16.2): the conflict question, or the log of the job it started. */
   let trayRun = $state<TrayRun | null>(null);
+  /**
+   * What the tray held when its run started. The engine takes what landed out of the tray when it
+   * records it — at once, for a copy (Level 1) — but the drawing keeps the picks up until the run
+   * gives way, a second after its done line.
+   */
+  let runTray = $state<{ items: AssetSummary[]; files?: number; missing: number } | null>(null);
+  const running = $derived(trayRun?.phase === "running" ? runTray : null);
 
   /** The answer to the conflict panel: import again with it, or (✕) drop the question. */
   function chooseExisting(choice: ConflictChoice) {
@@ -615,7 +622,11 @@
     else void importTray(choice);
   }
 
+  /** Which run the tray is showing: a run's late steps act only while it is still the one up. */
+  let runToken = 0;
+
   async function importTray(existing: ExistingChoice) {
+    const token = ++runToken;
     const counts = tray.data;
     const done = await attempt(() => mutations.run(jobs.importStaged, { existing }));
     if (!done) {
@@ -643,34 +654,66 @@
       overwriting: answer.overwriting?.length ?? 0,
       missing: counts?.closure.missing ?? 0,
       dest: project ? destPath(project) : "Assets/",
+      bridge: answer.bridge ?? "plugin",
     };
-    trayRun = { phase: "running", lines: runLines(facts) };
+    const lines = runLines(facts);
+    runTray = { items: [...(counts?.assets ?? [])], files: counts?.closure.files, missing: counts?.closure.missing ?? 0 };
+    trayRun = { phase: "running", lines };
+    const shownAt = Date.now();
     const into = where();
-    services.follows.follow(answer.job_id, (job) => {
-      if (job.state === "done") void sayImported(job.job_id, facts, into);
-      else {
-        trayRun = null;
-        if (job.state === "error") toasts.show(`The import failed: ${job.error ?? "the app did not say why"}`, { tone: "danger" });
-        else toasts.show(`The import into ${into} was stopped — nothing was recorded`, { tone: "muted" });
-      }
-    });
+    const editor = project ? engineLabel(project.engine, project.engine_version) : "Unity";
+    services.follows.follow(answer.job_id, (job) => void endRun(job.job_id, job.state, job.error, { token, facts, lines, shownAt, into, editor }));
+  }
+
+  /** The drawing's pace (UI-SPEC §16.2): a line is up this long before the next replaces it… */
+  const RUN_STEP_MS = 600;
+  /** …and the done line this long before the run gives way to the tray's picks. */
+  const RUN_HOLD_MS = 1000;
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  /** The import job's result (ENGINE-API §5.3): `{ recorded, replaced, already_imported, batch_id, bridge, unreachable? }`. */
+  async function importResult(job_id: string): Promise<{ recorded?: number; unreachable?: number }> {
+    try {
+      const result = (await client.call("get_job_status", { job_id }, { signal: new AbortController().signal })).data.result as { recorded?: unknown; unreachable?: unknown } | null | undefined;
+      const count = (v: unknown) => (typeof v === "number" ? v : undefined);
+      return { recorded: count(result?.recorded), unreachable: count(result?.unreachable) };
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      return {};
+    }
   }
 
   /**
-   * The editor reported the import: the tray goes back to its picks (what landed has left it —
-   * the engine takes it out with the import's records) and the toast says what was recorded.
+   * The run's job ended. Done: the done line follows the copying (or waiting) line once that has
+   * been up a step, a second later the run gives way to the tray — what landed has left it, the
+   * engine took it out with the records — and the toast says what landed. Stopped or failed: the
+   * run gives way at once, saying what was recorded before it stopped (a copy records what it wrote).
    */
-  async function sayImported(job_id: string, facts: RunFacts, into: string) {
-    let recorded: number | undefined;
-    try {
-      // The import job's result: `{ recorded, replaced, already_imported, batch_id }` (ENGINE-API §5.3).
-      const result = (await client.call("get_job_status", { job_id }, { signal: new AbortController().signal })).data.result as { recorded?: number } | null | undefined;
-      recorded = typeof result?.recorded === "number" ? result.recorded : undefined;
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
+  async function endRun(job_id: string, state: string, error: string | null | undefined, run: { token: number; facts: RunFacts; lines: readonly string[]; shownAt: number; into: string; editor: string }) {
+    const result = await importResult(job_id);
+    const stillOurs = () => runToken === run.token && trayRun?.phase === "running";
+    const giveWay = () => {
+      trayRun = null;
+      runTray = null;
+    };
+    if (state !== "done") {
+      if (!stillOurs()) return;
+      giveWay();
+      const kept = result.recorded ? `${plural(result.recorded, "file")} copied before it stopped ${result.recorded === 1 ? "is" : "are"} recorded` : "nothing was recorded";
+      if (state === "error") toasts.show(`The import failed: ${error ?? "the app did not say why"}${result.recorded ? ` — ${kept}` : ""}`, { tone: "danger" });
+      else toasts.show(`The import into ${run.into} was stopped — ${kept}`, { tone: "muted" });
+      return;
     }
-    trayRun = null;
-    toasts.show(`✓ ${recorded === undefined ? "Imported" : `${plural(recorded, "file")} recorded`} → ${into} / ${facts.dest}`, { tone: "success" });
+    const wait = run.shownAt + RUN_STEP_MS - Date.now();
+    if (wait > 0) await pause(wait);
+    if (!stillOurs()) return;
+    const lines = [...run.lines, doneLine(run.facts.bridge, result.recorded ?? 0, run.editor)];
+    trayRun = { phase: "running", lines };
+    await pause(RUN_HOLD_MS);
+    if (!stillOurs()) return;
+    giveWay();
+    const unreachable = result.unreachable ?? 0;
+    toasts.show(importedLine(run.facts.bridge, result.recorded, unreachable, run.into, run.facts.dest), { tone: unreachable > 0 ? "warning" : "success" });
   }
 
   /**
@@ -1167,9 +1210,9 @@
 
 {#if family}
   <StagingTray
-    items={tray.data?.assets ?? ([] as AssetSummary[])}
-    fileCount={tray.data?.closure.files}
-    missing={tray.data?.closure.missing ?? 0}
+    items={running?.items ?? tray.data?.assets ?? ([] as AssetSummary[])}
+    fileCount={running ? running.files : tray.data?.closure.files}
+    missing={running?.missing ?? tray.data?.closure.missing ?? 0}
     {project}
     open={trayOpen}
     run={trayRun}

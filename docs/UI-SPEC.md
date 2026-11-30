@@ -1896,9 +1896,9 @@ Contents:
   to folder" is reserved for the arbitrary-path `export_asset` flow)*; caption *"picks + linked
   files only — never the whole pack."*
 - Secondary: **⤓ Export to folder…** (shipped 2026-08-22). The same picks, copied to a folder the
-  user chooses — no editor, no plugin, no registered project. It is level 1 of §16.3 made
-  reachable, and while the Unity plugin does not exist it is the **only** way a file leaves the
-  library, so it sits beside Import rather than behind a menu. Also offered on the Inspector and
+  user chooses — no editor, no plugin, no registered project. It needs nothing connected, so it
+  sits beside Import rather than behind a menu (until §16.3's Level 1 was built, 2026-11-30, it was
+  the **only** way a file left the library). Also offered on the Inspector and
   the card context menu, because a single pick should not have to be staged first.
   The native folder dialog **is** the confirmation: the approval gate in ENGINE-API §4 exists
   because an *agent* asked, and prompting the user to approve their own click would train them to
@@ -1951,11 +1951,17 @@ goes to **Skip existing**, the answer that replaces nothing, and ✕ or `Esc` dr
 or the Asset Store cache; a copy it cannot show is one is left, as Skip would. Answered (or with
 nothing there), the import starts as a job and the tray shows its log: *resolving N picks + linked
 files* (with the file count when nothing was skipped), *overwriting* or *skipping N already in
-project*, the missing-links warning, then *waiting for the editor → Assets/<subfolder>/* — not the
-drawing's *copying*: the Unity plugin copies when it polls (§16.3 Level 1 is not built), so the
-run waits there until the editor reports it. When it does, what landed has left the tray (the
-engine takes it out with the records), the log gives way, and a toast says how many files were
-recorded; an import stopped from the jobs dock ends the log with a muted toast, nothing recorded.
+project*, the missing-links warning, then the drawing's *copying → Assets/<subfolder>/* — the app
+copies the files itself (§16.3 Level 1; since 2026-11-30, V2-B1) — or, for a project whose Unity
+plugin is polling (Level 2, the answer's `bridge`), *waiting for the editor → Assets/<subfolder>/*
+until the plugin reports it. When the job is done, and the copying line has been up a step
+(600 ms, the drawing's pace), the drawing's done line follows — *✓ imported — Unity 6 imports on
+next editor focus* (the project's editor; for Level 2, *N files recorded*) — and a second later
+the log gives way, what landed has left the tray (the engine takes it out with the records; the
+run's picks stay drawn until then), and a toast says what landed, *✓ N files → <project> /
+Assets/<subfolder>/*, with any pick that could not be read said apart. An import stopped from the
+jobs dock ends the log with a muted toast saying what was recorded before it stopped (a copy
+records each file it finished).
 An import from a card or the inspector does not ask: it skips what is there, as before.
 
 ### 16.3 Bridge levels
@@ -1963,6 +1969,16 @@ An import from a card or the inspector does not ask: it skips what is there, as 
   next editor focus. Registration via the wizard (§17). `import_record` provenance still written.
 - **Level 2 — plugin bridge**: the Unity panel registers/heartbeats (`register_project`) and drains
   the import queue on the main thread with GUID capture (ENGINE-API §5.3). Same UI; richer results.
+
+*(Level 1 built 2026-11-30 — card V2-B1, [plan](superpowers/plans/2026-11-30-v2-level1-bridge.md),
+[ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md).)* **Which level** is the
+plugin's heartbeat: a project whose plugin polled its queue in the last minute is Level 2; any
+other — a wizard-connected project, a plugin gone quiet — is Level 1 (ENGINE-API §5.1). Decided
+once per import, as it is set going; the answer's `bridge` says which, and the tray's log and the
+done line follow it (§16.2). Level 1 copies into `Assets/<subfolder>/` fenced away from every
+library and the Asset Store cache, never over a file it did not put there (a same-named file of
+the person's gets `Name 1.ext`), atomically, and writes no `.meta` — Unity makes them on import
+(ENGINE-API §5.7). Its records have no GUID; batch undo (§16.1) removes its files like any run's.
 
 ---
 
@@ -1990,8 +2006,9 @@ found nothing says that — **⌕ Browse elsewhere…** (`pick_folder`) is the w
 browsed folder is read with `inspect_project_folder`: one that is not a Unity project is said in a
 toast and step 1 stays. Step 2 shows what the folder's files say — Editor from `ProjectVersion.txt`,
 Render pipeline from `Packages/manifest.json` (a hint; the plugin's report wins) — and "reported
-when the editor connects" for what they do not; Bridge reads "imports wait for the Lodestash Unity
-plugin" (Level 1 of §16.3 is not built; DEVIATIONS). The destination field must name a folder under
+when the editor connects" for what they do not; Bridge reads the drawing's "imports on editor focus
+— no plugin" (a project just connected has no plugin polling: its imports are Level 1 copies,
+§16.3; until 2026-11-30 it read "imports wait for the Lodestash Unity plugin"). The destination field must name a folder under
 `Assets/` (refused under the field otherwise). **Connect project →** is one
 `register_project {project_path, unity_version, pipeline, dest_subfolder, color}` (it makes the
 project active and gives it its tray; a refused destination or colour leaves no project) — the dot

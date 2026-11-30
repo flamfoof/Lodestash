@@ -59,7 +59,9 @@ destination, a cache destination) and the existing export test's library case. `
 | `recycle::Folder` | a test's stand-in bin | Tests only |
 
 The engine writes no file into a Unity project itself — the plugin does (ENGINE-API §5.3) — so
-batch undo is the only engine delete inside a project.
+batch undo is the only engine delete inside a project. *(Since V2-B1,
+[ADR-0036](../../decisions/ADR-0036-level-1-copies-into-the-project.md), the engine also writes
+into a project — a Level 1 copy, under this fence — and still deletes there only by batch undo.)*
 
 ## §2 The macOS failure: an early refusal closed the connection with the body unread
 

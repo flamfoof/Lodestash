@@ -251,7 +251,7 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 | `list_packages` | `GET /v1/packages` | every pack, unfiltered and unpaged |
 | `unpack_package` | `POST /v1/packages/unpack` | *long-running* → returns `job_id` |
 | `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path`. Typed (`ExportJob`): the export's job — §3 `Job` — whose `result`, once `done`, is `{written, missing, in_pack, unreachable, dest_path, dependencies_included, requested_dependencies, dependencies_added}`. The two skip reasons are apart because their fixes differ: `in_pack` wants the pack extracted, `unreachable` wants the drive back; `missing` is their sum |
-| `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5). Typed (`ImportAnswer`), one of three bodies: **started** — the job (§3 `Job`: `job_id`, `kind`, `state`, `summary`, `progress`, `result`, `error`, `detail`) plus `pipeline_mismatch` when there is something to advise, `skipped_existing` / `overwriting` when assets were already in the project (§5.4; each absent when empty); **a choice to make** — `{job_id: null, existing: [ids], new: [ids]}` when asked with `existing: "ask"` and some are there; or **nothing to do** — `{job_id: null, imported_existing: [ids]}` (plus `pipeline_mismatch`) when every asset asked for is already in the project and none is replaced. Input `existing?`: `skip` (default) · `overwrite` · `ask` (§5.4). `import_staged` takes the same `existing?` and answers the same type |
+| `import_to_project` | `POST /v1/import` | *side-effecting*; into a **registered project** (§5). Typed (`ImportAnswer`), one of three bodies: **started** — the job (§3 `Job`: `job_id`, `kind`, `state`, `summary`, `progress`, `result`, `error`, `detail`) plus `bridge` (`copy` — the engine copies it in, Level 1, §5.7; `plugin` — queued for a polling plugin, Level 2, §5.3), `pipeline_mismatch` when there is something to advise, `skipped_existing` / `overwriting` when assets were already in the project (§5.4; each absent when empty); **a choice to make** — `{job_id: null, existing: [ids], new: [ids]}` when asked with `existing: "ask"` and some are there; or **nothing to do** — `{job_id: null, imported_existing: [ids]}` (plus `pipeline_mismatch`) when every asset asked for is already in the project and none is replaced. Input `existing?`: `skip` (default) · `overwrite` · `ask` (§5.4). `import_staged` takes the same `existing?` and answers the same type |
 | `register_project` | `POST /v1/projects/register` | the plugin announces the open editor, or the Connect wizard connects a folder (§5.1) → typed `{project_id, is_active}`. Optional `dest_subfolder` and `color` are set in the same transaction (as `update_project`: absent leaves, `""` clears; a bad one is `invalid_argument` and nothing is registered) |
 | `list_projects` | `GET /v1/projects` | typed: `{projects: [{id, name, project_path, unity_version, pipeline, is_active, last_seen_at, color, dest_subfolder, staged, imported}]}`, active first. `staged` is the live assets in that project's own staging tray; `imported` the live assets that have an import record for it |
 | `stage_asset` / `list_staged` / `import_staged` | `POST` / `GET /v1/stage`, `POST /v1/stage/import` | the shortlist (§6); `stage_asset` answers `{op_id: null, changed, gen}`; removing from it is the UI's (`unstage_assets`, `clear_stage`) |
@@ -683,8 +683,12 @@ are unchanged — the §3 shape plus §8.1's additions — and keep their own fi
 ## 5. Project registration & import-into-the-open-project (the Unity heart)
 
 This is the mechanism that lets **both** the GUI **and** Claude (via MCP `import_to_project`) land an
-asset in the **open** editor. The plugin owns Unity's main thread; the core owns the catalog. They
-meet at a **shared import queue**.
+asset in a Unity project. It lands one of two ways (UI-SPEC §16.3,
+[ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md)): with the project's plugin
+polling, the plugin — which owns Unity's main thread — and the core — which owns the catalog — meet
+at a **shared import queue** (Level 2, §5.3); with no plugin polling, the core **copies the files
+into the project itself** and Unity imports them on next editor focus (Level 1, §5.7). Either way
+the same `import_record` is written.
 
 ### 5.1 Registration
 On panel open, the plugin announces itself:
@@ -702,6 +706,15 @@ The core records/updates a `project` row (see [`DATA-MODEL.md`](DATA-MODEL.md) �
 `inspect_project_folder` read, until the plugin reports its own). `GET /v1/projects` lists registered editors and which is active. Registration is
 **heartbeated** (`last_seen_at`); an editor that stops polling is considered closed.
 
+**The plugin's heartbeat is its queue poll** *(2026-11-30, V2-B1,
+[ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md))*. Registration cannot say a
+plugin is there — the wizard registers too, and both stamp `last_seen_at` — so the engine keeps, in
+memory, when each project's plugin last polled `GET /v1/import-queue` (§5.3). A project polled
+within the last **60 s** has a live plugin: its imports are queued for it (Level 2). Any other
+registered project — wizard-connected, or a plugin gone quiet — has its imports copied in by the
+engine (Level 1, §5.7). Not persisted: after a restart every project is Level 1 until its plugin
+polls. `last_seen_at` stays the time of the last registration.
+
 ### 5.2 Enqueue an import
 The GUI, a plugin "Import" click, or MCP `import_to_project` all call:
 
@@ -713,8 +726,15 @@ POST /v1/import
 ```
 
 The core resolves the **dependency closure** (mesh + materials + textures — same resolver as
-`export`), stages the bytes into a temp area, and appends an **import request** to that project's
-queue. **`with_dependencies` defaults to `true` when omitted, on both planes** — an import brings
+`export`), applies the dup-guard choice (§5.4), and then — decided once, as the import is set
+going (at once for the person, at approval for an agent) — appends an **import request** to that
+project's queue when its plugin is polling (§5.1, §5.3), or **copies the files into the project**
+itself when it is not (§5.7). The answer's **`bridge`** says which (`plugin` | `copy`; for an
+agent's parked import, which it would be now — the job's result says which it took). A queued
+import stays queued if the plugin then goes quiet (Stop ends it; importing again copies); a copy
+already running is never handed to a plugin that appears during it. The folder is the request's
+`dest_subfolder`, else the project's own (§5.1), else `Lodestash`; a `dest_subfolder` that is not
+a plain relative path is refused `422 invalid` before anything starts. **`with_dependencies` defaults to `true` when omitted, on both planes** — an import brings
 what the asset needs unless told not to; send `false` to import the named assets alone. (The REST
 body alone used to read an absent field as `false`, so the same import differed between REST and
 the MCP tool — fixed 2026-11-17,
@@ -755,7 +775,8 @@ POST /v1/import-queue/req_3a…/ack
 ```
 
 On ack the core writes an **`import_record`** per asset (provenance + dup-guard, §5.4) and flips the
-`import` job to `done`, its result `{project_id, recorded, replaced, already_imported, batch_id}`.
+`import` job to `done`, its result `{project_id, recorded, replaced, already_imported, batch_id, bridge}`
+(`bridge: "plugin"`).
 MCP `get_job_status` / GUI both observe completion the same way.
 
 > **Transient vs durable.** The import **queue** is in-memory (job-engine backed); only the
@@ -795,7 +816,8 @@ many copies it would replace.
   source root or the Unity Asset Store cache, whatever the record says: a library registered over a
   project's own `Assets/` folder makes its files originals, and an original is never replaced. Roots
   that cannot be read make nothing replaceable. The queue tells the plugin exactly which files it
-  may write over (`replace`, §5.3); any other file already in the project it must not replace.
+  may write over (`replace`, §5.3); any other file already in the project it must not replace. A
+  Level 1 copy (§5.7) writes over exactly those files too, checked again as it writes.
 - **The choice covers the closure.** A linked material or texture already in the project follows
   the same choice as the pick that links it: left by `skip`, replaced (where safe) by `overwrite`.
 - **On ack** a replaced copy's record **takes the new path, GUID, time and batch** — still one row
@@ -807,7 +829,9 @@ many copies it would replace.
   writes nothing, and leaves the tray as it was.
 - **Stopping it.** `cancel_job` on an import the editor has not polled yet takes it out of the queue
   and ends it `cancelled` — nothing copied, nothing recorded. One already handed out stays: the
-  editor may be copying it, and its ack says what landed.
+  editor may be copying it, and its ack says what landed. A Level 1 copy (§5.7) stops between two
+  files: the one being written is finished, nothing after it starts, what was written is recorded
+  (so it can be undone) and the job ends `cancelled` with that result.
 
 It also compares the asset's `package.pipeline` (Built-in/URP/HDRP, harvested at ingest — see
 [`DATA-MODEL.md`](DATA-MODEL.md) §12) against the target project's pipeline (reported by the plugin at
@@ -837,8 +861,9 @@ planes render it from one builder (`ImportKickoff::to_json`) rather than two han
 which is how §2's 1:1 rule survives a change like this.)*
 
 ### 5.5 Constraints
-- Editor must be **open and polling**; imports run on Unity's **main thread**; large binaries travel
-  by `file_url` (path/stream), never inline.
+- Level 2: the editor must be **open and polling**; imports run on Unity's **main thread**; large
+  binaries travel by `file_url` (path/stream), never inline. Level 1 (§5.7) needs neither: Unity
+  imports the copied files on next editor focus.
 - **Dependency resolution is within a package** — cross-package GUID references are flagged for the
   user (GUIDs are reassigned per import). Same rule as
   [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §3.
@@ -870,7 +895,43 @@ Still interim until the real **UPM plugin** lands:
   `is_active`, so no separate call; only `list_projects` exists, and §2 names only it.
 - **Staging (§6) is built** (ADR-0010) and the **`pipeline_mismatch` advisory (§5.4) shipped
   2026-08-28**, alongside the `already_imported` dup-guard. Only a real editor doing
-  `AssetDatabase.ImportAsset` remains unbuilt — every step it talks to exists and is tested.
+  `AssetDatabase.ImportAsset` remains unbuilt — every step it talks to exists and is tested. Until
+  it does, no project has a polling plugin, so every import is a Level 1 copy (§5.7).
+
+### 5.7 Level 1 — the engine copies the import into the project *(2026-11-30, V2-B1)*
+
+UI-SPEC §16.3's Level 1, [ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md),
+[plan](superpowers/plans/2026-11-30-v2-level1-bridge.md). With no plugin polling the project (§5.1),
+the import job copies the closure into `Assets/<subfolder>/` itself, on a worker, one unit of
+progress per file, and records what it wrote **exactly as an ack does** — one `import_record`
+batch (`imp-<job id>`), the tray's landed picks out of the tray in the same write — so the dup-guard,
+Overwrite / Skip existing (§5.4), the tray and batch undo (§2 `undo_import`) work on it unchanged.
+
+- **The bytes** are read where the file route reads them (§8.2) — what a plugin fetching `file_url`
+  would get: the asset's file, or its extracted copy in the workspace (as `export_asset` resolves
+  it); an asset still inside a `.unitypackage` is pulled out of the archive (one verified, capped
+  payload; never an unpack, never a catalog write). Agent byte consent does not apply — the bytes
+  go into the person's project, not to the caller, and an agent's import was approved. A pick
+  whose bytes cannot be read (a missing file, an archive gone or changed) is skipped and counted in
+  `unreachable`.
+- **The fence** (the non-destructive invariant; the one batch undo and overwrite hold to). The
+  destination folder is made one level at a time, each level judged where it **resolves** before
+  anything is made in it: inside the project root, and outside every library source root and the
+  Unity Asset Store cache. A link out of the project, or into a library or the cache, refuses the
+  run with nothing written — as does a project that itself sits inside a library root, and source
+  roots that cannot be read.
+- **Never replacing what is there.** A new file takes the first free name in the folder —
+  `Rock.png`, `Rock 1.png`, … (Unity's own way) — free meaning no file, link or `.meta` of that
+  name. An `overwrite` writes only over the copies §5.4 admits, re-checked (a regular file inside
+  the project, outside the originals); one that no longer passes is left and counted in `left`.
+- **Atomic.** Each file is written to a temp file beside it (a dot-name, which Unity skips; opened
+  `create_new`, so never through a link), synced, then moved into place; a failure removes it.
+- **No `.meta`.** Unity generates one for each new file when it imports it; an overwritten copy
+  keeps its own `.meta`, and with it its GUID. `unity_guid` is recorded `null` — GUID capture is
+  Level 2's.
+- **The result:** `{project_id, recorded, replaced, already_imported, batch_id, bridge: "copy",
+  unreachable, left}`. Stop is §5.4's; a write that fails ends the job `error`, what was written
+  before it still recorded.
 
 ---
 
@@ -918,8 +979,9 @@ Unity panel instantly, and vice-versa.
 - **One contract, three callers.** GUI, MCP, and the Unity plugin all reduce to these `/v1/`
   operations over `lodestash-core` — the parity table (§2) is the guarantee they don't drift.
 - **The Unity round-trip closes here:** `register` → `/v1/import` → `import-queue` (plugin, main
-  thread) → `ack` → `import_record`. MCP's `import_to_project` is just an AI-side entry into this same
-  flow ([`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §3).
+  thread) → `ack` → `import_record` — or, with no plugin polling, `register` → `/v1/import` → the
+  engine's own fenced copy → `import_record` (§5.7). MCP's `import_to_project` is just an AI-side
+  entry into this same flow ([`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §3).
 - **Provenance, dup-guard, staging, and license** are first-class in the payloads, so the deterministic
   plane carries the asset-management state the GUI and AI both rely on.
 

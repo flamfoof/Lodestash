@@ -391,6 +391,23 @@ fn an_import_brings_its_dependencies_by_default_on_both_planes() {
     let wall = json!([app.asset]);
 
     let job = |parked: &Value| parked["job_id"].as_str().expect("a parked job").to_string();
+    // No plugin polls yet: both planes say the import would be copied in by the app (Level 1,
+    // ADR-0036) — one builder, the same body. These two are denied.
+    let mcp_copy = body(&mcp.call("import_to_project", json!({ "asset_ids": wall }))).clone();
+    let rest_copy = rest_import(&app, json!({ "asset_ids": wall }));
+    assert_eq!(
+        (&mcp_copy["bridge"], &rest_copy["bridge"]),
+        (&json!("copy"), &json!("copy")),
+        "{mcp_copy} / {rest_copy}"
+    );
+    app.state.0.deny_job(&job(&mcp_copy));
+    app.state.0.deny_job(&job(&rest_copy));
+    // The plugin's heartbeat: from here they are queued for it, and both planes say so.
+    assert!(app
+        .state
+        .poll_import_queue(project)
+        .expect("the queue")
+        .is_empty());
     let mcp_default = job(body(
         &mcp.call("import_to_project", json!({ "asset_ids": wall })),
     ));
@@ -452,6 +469,12 @@ fn the_import_choice_answers_the_same_on_both_planes() {
         .state
         .register_project("C:/dev/Game", None, None)
         .expect("an editor is registered");
+    // The plugin is polling (Level 2, ADR-0036).
+    assert!(app
+        .state
+        .poll_import_queue(project)
+        .expect("the queue")
+        .is_empty());
     let wall = json!([app.asset]);
     let first = body(&mcp.call(
         "import_to_project",

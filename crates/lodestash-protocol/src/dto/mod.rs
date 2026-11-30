@@ -71,10 +71,10 @@ pub use mapping::{
 };
 pub use packages::{ExportArgs, ExportJob, ExportResult, UnpackArgs};
 pub use projects::{
-    AckAsset, AckRequest, ExistingChoice, ImportAnswer, ImportConflict, ImportQueueArgs,
-    ImportRequest, ImportSkipped, ImportStagedArgs, ImportStarted, PipelineAdvisory,
-    ProjectCandidates, ProjectFolder, ProjectFolderArgs, ProjectInfo, ProjectList,
-    ProjectRegistered, RegisterProjectArgs, StageArgs,
+    AckAsset, AckRequest, ExistingChoice, ImportAnswer, ImportBridge, ImportConflict,
+    ImportQueueArgs, ImportRequest, ImportSkipped, ImportStagedArgs, ImportStarted,
+    PipelineAdvisory, ProjectCandidates, ProjectFolder, ProjectFolderArgs, ProjectInfo,
+    ProjectList, ProjectRegistered, RegisterProjectArgs, StageArgs,
 };
 pub use settings::{
     AgentDestination, AgentSettings, AgentTool, AgentToolEffect, AgentTools, AppearanceSettings,

@@ -94,7 +94,7 @@ const LIBRARY: Record<string, LibraryProps> = {
   // `staging`: two models and a sound staged — the tray
   "#staging": { staged: [1, 2, 8] },
   // `staging+conflict`, `staging+running` (UI-SPEC §16.2): the same picks, Import all pressed —
-  // Beaver_LowPoly and rock_pickup_01 are in MyRPG already; then Skip existing, waiting for the editor
+  // Beaver_LowPoly and rock_pickup_01 are in MyRPG already; then Skip existing, copying
   "#staging-conflict": { staged: [1, 2, 8], importStep: "conflict" },
   "#staging-running": { staged: [1, 2, 8], importStep: "running" },
   // `staging+empty`: nothing staged, and the tray's tab pressed — the empty tray

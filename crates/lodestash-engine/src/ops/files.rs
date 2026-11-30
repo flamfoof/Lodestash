@@ -281,22 +281,43 @@ impl Engine {
         }
         let entry = self.with_reader(|cat| cat.in_pack_entry(id).map_err(core_err))?;
         let Some(entry) = entry else {
-            return Err(ApiError::new(
-                "not_local",
-                "the asset's file is not on this machine — its drive may be disconnected",
-            ));
+            return Err(not_local());
         };
+        let engine = self.clone();
+        self.heavy(move || engine.pull_in_pack(&entry))
+    }
+
+    /// Where an import reads an asset's bytes (UI-SPEC §16.3 Level 1, `file_copy.rs`): the file
+    /// route's resolver — the bytes a plugin fetching `file_url` would be given — without the
+    /// agent byte gate (the bytes go into the person's project, not to the caller; an agent's
+    /// import was approved) and off the request path, so without the heavy-work slots. On disk
+    /// where it is (its file, or its extracted copy in the workspace, as export resolves it), else
+    /// its one payload pulled out of the pack — verified against the archive and capped, never an
+    /// unpack and never a catalog write. Anything else is `not_local`.
+    pub(crate) fn import_source(
+        &self,
+        row: &lodestash_core::catalog::AssetSummaryRow,
+    ) -> Result<PathBuf, ApiError> {
+        if let Some(path) = source_path(&self.config().workspace_dir, row).filter(|p| p.is_file()) {
+            return Ok(path);
+        }
+        let entry = self.with_reader(|cat| cat.in_pack_entry(row.id).map_err(core_err))?;
+        self.pull_in_pack(&entry.ok_or_else(not_local)?)
+    }
+
+    /// One in-pack payload as a readable file: the test's resolver when one is set, else the
+    /// engine's verified pull.
+    fn pull_in_pack(&self, entry: &InPackEntry) -> Result<PathBuf, ApiError> {
         let custom = self
             .agents()
             .payload
             .read()
             .unwrap_or_else(|p| p.into_inner())
             .clone();
-        let cache = self.config().cache_dir.clone();
-        self.heavy(move || match custom {
-            Some(pull) => pull(&entry),
-            None => pull_payload(&cache, &entry),
-        })
+        match custom {
+            Some(pull) => pull(entry),
+            None => pull_payload(&self.config().cache_dir, entry),
+        }
     }
 
     /// Run archive work under the §8.2 bounds: at most [`HEAVY_SLOTS`] at once — a request

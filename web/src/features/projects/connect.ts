@@ -66,15 +66,15 @@ export function noCandidatesLine(searched: boolean): string {
 /**
  * Step 2's detail rows. The editor and pipeline are what the folder's own files say
  * (`ProjectVersion.txt`, the render-pipeline package in `Packages/manifest.json` — a hint: the
- * editor's own report wins); what nothing could read says so. The bridge row says what really
- * happens to an import today: it waits for the Unity plugin (UI-SPEC §16.3's Level 1, a plain file
- * copy, is not built).
+ * editor's own report wins); what nothing could read says so. The bridge row is the drawing's: a
+ * project just connected has no plugin polling, so its imports are copied in by the app and Unity
+ * imports them on next editor focus (UI-SPEC §16.3 Level 1, ADR-0036).
  */
 export function detailRows(c: Pick<ProjectCandidate, "unity_version" | "pipeline">): [string, string][] {
   return [
     ["Editor", c.unity_version ? `Unity ${c.unity_version} — ProjectVersion.txt` : REPORTED_LATER],
     ["Render pipeline", pipelineLabel(c.pipeline) ?? REPORTED_LATER],
-    ["Bridge", "imports wait for the Lodestash Unity plugin"],
+    ["Bridge", "imports on editor focus — no plugin"],
   ];
 }
 

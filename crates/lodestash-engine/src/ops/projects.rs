@@ -1,16 +1,20 @@
 //! Unity projects, the import queue and staging (ENGINE-API §5, §6).
 //!
-//! An import is a request for the **open** editor: it parks on the approval gate (for an agent),
-//! is then queued for the Unity plugin, which polls it under a lease and acks what it imported —
-//! and only the ack writes the durable `import_record`, with the path and GUID Unity really
-//! assigned. The queue is in memory, like the job registry: a crash loses the queue, never the
-//! catalog (§5 "Transient vs durable").
+//! An import parks on the approval gate (for an agent), then lands one of two ways (UI-SPEC
+//! §16.3, ADR-0036). A project whose Unity plugin is polling (its heartbeat, [`PLUGIN_LIVE`]) has
+//! it **queued** for the plugin, which polls it under a lease and acks what it imported — the ack
+//! writes the durable `import_record`, with the path and GUID Unity really assigned. Any other
+//! project has it **copied** by Lodestash itself (`file_copy.rs`, Level 1), which records what it
+//! wrote the same way. The queue is in memory, like the job registry: a crash loses the queue,
+//! never the catalog (§5 "Transient vs durable").
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lodestash_core::catalog::{AssetSummaryRow, ImportSpec, PipelineAdvisory};
-use lodestash_protocol::dto::{AckAsset, ExistingChoice, ImportRequest, RegisterProjectArgs};
+use lodestash_protocol::dto::{
+    AckAsset, ExistingChoice, ImportBridge, ImportRequest, RegisterProjectArgs,
+};
 use lodestash_protocol::{codes, ApiError, Caller};
 use serde_json::{json, Value};
 
@@ -23,19 +27,26 @@ use crate::Engine;
 /// a domain reload, short enough that a crashed plugin's work is redelivered in the same session.
 const IMPORT_LEASE: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// One approved import waiting for the plugin (ENGINE-API §5.3).
+/// How recently a project's plugin must have polled its queue for an import to be handed to it
+/// (ENGINE-API §5.1 heartbeat; ADR-0036): a long-poll answers within ~25 s, so a plugin that is
+/// running has polled well inside a minute. Older than this, or never, the import is copied.
+pub(crate) const PLUGIN_LIVE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// One approved import: waiting for the plugin (ENGINE-API §5.3), or — never queued — what a
+/// Level 1 copy writes (`file_copy.rs`).
 pub(crate) struct QueueEntry {
     request_id: String,
-    job_id: String,
-    project_id: i64,
+    pub(super) job_id: String,
+    pub(super) project_id: i64,
     /// The resolved dependency closure — what the plugin will actually import.
-    asset_ids: Vec<i64>,
+    pub(super) asset_ids: Vec<i64>,
     with_deps: bool,
-    dest_subfolder: Option<String>,
+    /// The request's, else the project's own (`dest_subfolder`, UI-SPEC §16.2).
+    pub(super) dest_subfolder: Option<String>,
     /// The copies already in the project this request may write over (ENGINE-API §5.4
     /// `overwrite`), as `(asset_id, dest_path)`: each Lodestash's own recorded file, inside the
     /// project and outside every library root and the Asset Store cache.
-    replace: Vec<(i64, String)>,
+    pub(super) replace: Vec<(i64, String)>,
     /// Assets whose existing record the ack replaces rather than keeps: `replace`'s, and those
     /// whose recorded copy was gone from the project.
     rerecord: Vec<i64>,
@@ -71,6 +82,8 @@ pub enum ImportKickoff {
         skipped_existing: Vec<i64>,
         /// Asked for, already in the project, to be replaced.
         overwriting: Vec<i64>,
+        /// How it lands: copied by Lodestash, or queued for the plugin (UI-SPEC §16.3).
+        bridge: ImportBridge,
     },
     /// `existing: ask` and some asset is already in the project: nothing started.
     Conflict {
@@ -96,9 +109,11 @@ impl ImportKickoff {
                 pipeline_mismatch,
                 skipped_existing,
                 overwriting,
+                bridge,
             } => {
                 let mut body = job.to_wire();
                 if let Some(obj) = body.as_object_mut() {
+                    obj.insert("bridge".into(), json!(bridge.as_str()));
                     if !skipped_existing.is_empty() {
                         obj.insert("skipped_existing".into(), json!(skipped_existing));
                     }
@@ -155,6 +170,8 @@ pub(crate) struct Standing {
 pub enum ImportError {
     /// Nothing to import (`400 invalid_request`).
     Empty,
+    /// `dest_subfolder` is not a plain relative folder under `Assets/` (`422 invalid`).
+    BadFolder(String),
     /// No `project_id` and no editor registered (`409 project_not_registered`): the caller falls
     /// back to `export_asset` to a folder.
     NoProject,
@@ -166,6 +183,10 @@ impl ImportError {
     pub(crate) fn into_api(self, empty: &str) -> ApiError {
         match self {
             ImportError::Empty => refusal("invalid_request", empty, ""),
+            ImportError::BadFolder(dest) => ApiError::new(
+                codes::INVALID,
+                format!("dest_subfolder {dest:?} is not a plain relative folder under Assets/"),
+            ),
             ImportError::NoProject => refusal(
                 "project_not_registered",
                 "No Unity project is registered.",
@@ -250,6 +271,13 @@ impl Engine {
     ) -> Result<ImportKickoff, ImportError> {
         if req.asset_ids.is_empty() {
             return Err(ImportError::Empty);
+        }
+        // The folder an import lands in is joined onto the project (Level 1 writes there, Level 2
+        // hands it to the plugin): only a plain relative path, said before anything starts.
+        if let Some(dest) = req.dest_subfolder.as_deref().filter(|d| !d.is_empty()) {
+            if !lodestash_core::types::is_plain_relative_path(dest) {
+                return Err(ImportError::BadFolder(dest.to_string()));
+            }
         }
         let (project_id, pipeline_mismatch) = self
             .with_reader(|cat| {
@@ -336,6 +364,9 @@ impl Engine {
             pipeline_mismatch,
             skipped_existing,
             overwriting,
+            // The person's import was set going inside `gate`, a moment ago; an agent's is
+            // decided again when it is approved.
+            bridge: self.bridge_for(project_id),
         })
     }
 
@@ -450,9 +481,25 @@ impl Engine {
         .map_err(|e| e.into_api("The staging tray is empty."))
     }
 
-    /// The approved import is **enqueued** for the plugin, not recorded: the dependency closure is
-    /// resolved (the same resolver as export) and the job stays `running` until the plugin acks.
-    /// With no editor connected it simply stays in flight — pending, not failed.
+    /// How an import into `project_id` lands now (UI-SPEC §16.3, ADR-0036): `plugin` while the
+    /// project's plugin has polled its queue within [`PLUGIN_LIVE`], `copy` otherwise.
+    pub(crate) fn bridge_for(&self, project_id: i64) -> ImportBridge {
+        let live = lock(&self.agents().plugin_seen)
+            .get(&project_id)
+            .is_some_and(|seen| seen.elapsed() < PLUGIN_LIVE);
+        if live {
+            ImportBridge::Plugin
+        } else {
+            ImportBridge::Copy
+        }
+    }
+
+    /// The approved import is set going: the dependency closure is resolved (the same resolver as
+    /// export), the §5.4 choice applied, and then — decided here, once — it is **enqueued** for a
+    /// plugin that is polling (the job stays `running` until the plugin acks), or **copied** into
+    /// the project by Lodestash on a worker (Level 1, `file_copy.rs`). A queued import stays
+    /// queued if the plugin then goes quiet; a copy already running is never handed to a plugin
+    /// that appears during it — the copy is not in the queue.
     ///
     /// The §5.4 choice applies to the whole closure, not only the picks: a linked material already
     /// in the project is left alone by `skip` and replaced by `overwrite` (where that is safe),
@@ -467,6 +514,17 @@ impl Engine {
         if !job.start() {
             return;
         }
+        let project = match self.with_reader(|cat| {
+            Ok(cat
+                .list_projects()
+                .map_err(core_err)?
+                .into_iter()
+                .find(|p| p.id == project_id))
+        }) {
+            Ok(Some(p)) => p,
+            Ok(None) => return job.fail(format!("project {project_id} is not registered")),
+            Err(e) => return job.fail(e.message),
+        };
         let ids = if req.with_dependencies {
             match self.with_reader(|cat| cat.dependency_closure(&req.asset_ids).map_err(core_err)) {
                 Ok(ids) => ids,
@@ -498,6 +556,7 @@ impl Engine {
             .into_iter()
             .filter(|id| standing.new.contains(id) || replace.iter().any(|(r, _)| r == id))
             .collect();
+        let bridge = self.bridge_for(project_id);
         if queued.is_empty() {
             // Everything arrived in the project between the answer and now.
             return job.finish(json!({
@@ -506,6 +565,7 @@ impl Engine {
                 "replaced": 0,
                 "already_imported": standing.existing.len(),
                 "batch_id": null,
+                "bridge": bridge.as_str(),
             }));
         }
         let kept: Vec<i64> = standing
@@ -516,19 +576,31 @@ impl Engine {
             .collect();
         let mut rerecord = standing.gone;
         rerecord.extend(replace.iter().map(|(id, _)| *id));
-        lock(&self.agents().import_queue).push(QueueEntry {
+        let entry = QueueEntry {
             request_id: format!("req_{}", uuid::Uuid::new_v4().simple()),
             job_id: job.id.clone(),
             project_id,
             asset_ids: queued,
             with_deps: req.with_dependencies,
-            dest_subfolder: req.dest_subfolder,
+            // Both bridges land in the same folder: the request's, else the project's own.
+            dest_subfolder: req
+                .dest_subfolder
+                .filter(|d| !d.is_empty())
+                .or(project.dest_subfolder),
             replace,
             rerecord,
             unstage,
             kept,
             leased_until: None,
-        });
+        };
+        match bridge {
+            ImportBridge::Plugin => lock(&self.agents().import_queue).push(entry),
+            ImportBridge::Copy => {
+                let engine = self.clone();
+                let path = project.project_path;
+                std::thread::spawn(move || engine.copy_into_project(job, entry, path));
+            }
+        }
     }
 
     /// A stopped import (`cancel_job`) that the editor has not taken yet leaves the queue and ends
@@ -553,6 +625,9 @@ impl Engine {
     /// ponytail: answers at once with whatever is pending; the spec's ~25 s long-poll is an
     /// optimisation, not a correctness requirement.
     pub fn poll_import_queue(&self, project_id: i64) -> Result<Vec<ImportQueuePayload>, ApiError> {
+        // The plugin's heartbeat (ENGINE-API §5.1): from now on, for [`PLUGIN_LIVE`], imports
+        // into this project go to its queue rather than being copied (ADR-0036).
+        lock(&self.agents().plugin_seen).insert(project_id, std::time::Instant::now());
         #[allow(clippy::type_complexity)]
         let pending: Vec<(String, String, Option<String>, Vec<i64>, Vec<(i64, String)>)> = {
             let mut q = lock(&self.agents().import_queue);
@@ -639,6 +714,28 @@ impl Engine {
             }
             q.remove(pos)
         };
+        let job = self.jobs().get(&entry.job_id);
+        let origin = job
+            .as_ref()
+            .map_or(crate::changes::Origin::Agent, |j| j.origin);
+        let result = self.record_landed(&entry, &imported, origin, ImportBridge::Plugin)?;
+        if let Some(job) = job {
+            job.finish(result);
+        }
+        Ok(())
+    }
+
+    /// Write what landed in the project — the plugin's ack, or a Level 1 copy's files — as the
+    /// durable `import_record`s of one batch (`imp-<job id>`), taking the tray's picks that are now
+    /// in the project out of it in the same write (ENGINE-API §5.3–§5.4). Answers the import
+    /// job's result: `{project_id, recorded, replaced, already_imported, batch_id, bridge}`.
+    pub(super) fn record_landed(
+        &self,
+        entry: &QueueEntry,
+        imported: &[AckAsset],
+        origin: crate::changes::Origin,
+        bridge: ImportBridge,
+    ) -> Result<Value, ApiError> {
         let ids: Vec<i64> = imported.iter().map(|a| a.asset_id).collect();
         let rows = self.with_reader(|cat| cat.asset_summaries(&ids).map_err(core_err))?;
         let specs: Vec<ImportSpec> = imported
@@ -664,10 +761,6 @@ impl Engine {
             .filter(|id| entry.rerecord.contains(id))
             .collect();
         let replaced = replace.len();
-        let job = self.jobs().get(&entry.job_id);
-        let origin = job
-            .as_ref()
-            .map_or(crate::changes::Origin::Agent, |j| j.origin);
         let recorded = self
             .writer()
             .run_as(
@@ -689,15 +782,13 @@ impl Engine {
             )
             .map_err(|e| super::write_err(e, ("job_failed", "The import could not be recorded.")))?
             .changed;
-        if let Some(job) = job {
-            job.finish(json!({
-                "project_id": entry.project_id,
-                "recorded": recorded,
-                "replaced": replaced,
-                "already_imported": requested.saturating_sub(recorded),
-                "batch_id": batch_id,
-            }));
-        }
-        Ok(())
+        Ok(json!({
+            "project_id": entry.project_id,
+            "recorded": recorded,
+            "replaced": replaced,
+            "already_imported": requested.saturating_sub(recorded),
+            "batch_id": batch_id,
+            "bridge": bridge.as_str(),
+        }))
     }
 }

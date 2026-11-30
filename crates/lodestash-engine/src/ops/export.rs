@@ -85,7 +85,7 @@ pub(crate) fn copy_files(
 }
 
 /// The exported copy's name: the asset's, with the primary file's extension when it lacks one.
-fn file_name_for(r: &AssetSummaryRow) -> String {
+pub(super) fn file_name_for(r: &AssetSummaryRow) -> String {
     match &r.format {
         Some(ext) if !r.name.to_lowercase().ends_with(&format!(".{ext}")) => {
             format!("{}.{ext}", r.name)

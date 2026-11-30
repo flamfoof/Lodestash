@@ -119,12 +119,12 @@ describe("the Unity Assets view model", () => {
 
   it("⇢ Add to project's result: what was queued and already there, then — as a warning — what the import cannot carry", () => {
     const r = { project_id: 1, entries: 4, extracted: 3, queued: 3, already_imported: 1, import_job_id: "i9", not_importable: [], outside: 0, complete: true };
-    expect(addedLine("Crate.prefab", "MyRPG", r)).toEqual({ line: "Added Crate.prefab to MyRPG: 3 assets queued for the Unity plugin · 1 already there · 3 extracted from the archive", tone: "success" });
+    expect(addedLine("Crate.prefab", "MyRPG", r)).toEqual({ line: "Added Crate.prefab to MyRPG: 3 assets importing · 1 already there · 3 extracted from the archive", tone: "success" });
     expect(addedLine("Crate.prefab", "MyRPG", { ...r, queued: 0, extracted: 0, already_imported: 4, import_job_id: null })).toEqual({ line: "Nothing new for MyRPG from Crate.prefab · 4 already there", tone: "muted" });
     const said = addedLine("Crate.prefab", "MyRPG", { ...r, not_importable: ["Assets/Props/Crate.prefab", "Assets/Props/Crate.cs", "Assets/A.controller", "Assets/B.anim"], outside: 2, complete: false });
     expect(said.tone).toBe("warning");
     expect(said.line).toBe(
-      "Added Crate.prefab to MyRPG: 3 assets queued for the Unity plugin · 1 already there · 3 extracted from the archive — not importable: Crate.prefab, Crate.cs, A.controller and 1 more · 2 references outside the pack not brought · its references were read only up to the app's bounds",
+      "Added Crate.prefab to MyRPG: 3 assets importing · 1 already there · 3 extracted from the archive — not importable: Crate.prefab, Crate.cs, A.controller and 1 more · 2 references outside the pack not brought · its references were read only up to the app's bounds",
     );
   });
 

@@ -260,6 +260,12 @@ async fn the_plugin_transport_works_over_http_exactly_as_specified() {
         StatusCode::UNAUTHORIZED,
         "the queue is readable without a token"
     );
+    // The plugin's first poll is its heartbeat: from here the import is queued for it (Level 2,
+    // ADR-0036), not copied by the app.
+    let (s, first) = f
+        .get(&format!("/v1/import-queue?project_id={project_id}"))
+        .await;
+    assert_eq!((s, first), (StatusCode::OK, json!([])));
 
     let job = match f
         .engine
@@ -352,6 +358,9 @@ async fn an_ack_with_a_path_outside_the_project_is_422_with_the_envelope() {
         )
         .await;
     let project_id = body["project_id"].as_i64().unwrap();
+    // The plugin is polling (Level 2, ADR-0036).
+    f.get(&format!("/v1/import-queue?project_id={project_id}"))
+        .await;
     let (s, parked) = f
         .post(
             "/v1/import",

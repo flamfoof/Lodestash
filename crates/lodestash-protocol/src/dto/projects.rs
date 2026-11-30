@@ -164,6 +164,34 @@ pub struct ImportStarted {
     /// (`overwrite`). Absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overwriting: Vec<i64>,
+    /// How it lands (UI-SPEC §16.3, ENGINE-API §5.2): `copy` — Lodestash copies the files into
+    /// the project itself, and Unity imports them on next editor focus; `plugin` — queued for the
+    /// project's Lodestash Unity plugin, which is polling. Decided when the import is set going:
+    /// for an agent's import, parked on approval, this is what it would be now — its job's
+    /// result says which it took.
+    #[serde(default)]
+    pub bridge: ImportBridge,
+}
+
+/// How an import lands in a project (UI-SPEC §16.3): `copy` is Level 1 — no plugin is polling,
+/// so Lodestash copies the files into `Assets/<subfolder>/` itself; `plugin` is Level 2 — the
+/// project's plugin heartbeats (polls the queue) and imports them on Unity's main thread.
+// No doc comments on the variants: they would make the schema a `oneOf` of constants.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportBridge {
+    Copy,
+    #[default]
+    Plugin,
+}
+
+impl ImportBridge {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ImportBridge::Copy => "copy",
+            ImportBridge::Plugin => "plugin",
+        }
+    }
 }
 
 /// An import asked with `existing: "ask"` that found assets already in the project: nothing

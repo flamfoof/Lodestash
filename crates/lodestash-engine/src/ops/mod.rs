@@ -28,6 +28,7 @@ mod drops;
 mod entries;
 mod evidence;
 mod export;
+mod file_copy;
 mod files;
 mod frame;
 mod gate;
@@ -50,6 +51,8 @@ mod tests_entries;
 mod tests_folders;
 #[cfg(test)]
 mod tests_import_conflict;
+#[cfg(test)]
+mod tests_level1;
 #[cfg(test)]
 mod tests_pack_import;
 #[cfg(test)]
@@ -90,6 +93,9 @@ pub(crate) struct Agents {
     gate: Mutex<std::collections::HashMap<String, gate::Parked>>,
     /// Approved imports waiting for a Unity plugin to drain and ack (ENGINE-API §5.3).
     import_queue: Mutex<Vec<projects::QueueEntry>>,
+    /// When each project's Unity plugin last polled its queue — the plugin's heartbeat, which
+    /// decides how an import lands (UI-SPEC §16.3; ADR-0036). In memory, like the queue.
+    plugin_seen: Mutex<std::collections::HashMap<i64, std::time::Instant>>,
     /// Archive pulls in flight, bounded by [`HEAVY_SLOTS`].
     heavy_in_flight: Arc<AtomicUsize>,
     /// How long a caller waits for one heavy job; a test shortens it.
@@ -161,6 +167,7 @@ impl Agents {
             library_reader: Mutex::new(None),
             gate: Mutex::default(),
             import_queue: Mutex::default(),
+            plugin_seen: Mutex::default(),
             heavy_in_flight: Arc::default(),
             heavy_deadline: Mutex::new(HEAVY_DEADLINE),
             preview: RwLock::new(None),
