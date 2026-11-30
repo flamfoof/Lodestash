@@ -32,7 +32,7 @@ use tauri::{AppHandle, Manager};
 use crate::boot::{self, Profile};
 use crate::headless::{IDLE_EXIT, IDLE_POLL};
 use crate::landing::{Gate, Notice};
-use crate::window::{self, on_second_launch, Wake, MAIN};
+use crate::window::{self, on_second_launch, Launch, Wake, MAIN};
 
 /// How often the wake thread looks for the engine and the server it is waiting on.
 const WAKE_POLL: Duration = Duration::from_millis(100);
@@ -107,15 +107,13 @@ pub fn run() -> i32 {
 
     let wake_with = (held.clone(), gate.clone(), profile.clone());
     let app = window::builder(true, profile.own, move |app, launch| {
-        let has_window = app.get_webview_window(MAIN).is_some();
-        match on_second_launch(launch, has_window) {
-            Wake::Ignore => tracing::info!("another headless launch of this profile: ignored"),
-            Wake::Focus => window::focus(app),
-            Wake::Open => {
-                let (held, gate, profile) = wake_with.clone();
-                wake(app, held, gate, profile);
-            }
-        }
+        let (held, gate, profile) = wake_with.clone();
+        let desktop = Desktop {
+            app: app.clone(),
+            gate,
+            profile,
+        };
+        second_launch(&desktop, launch, &held);
     });
 
     let boot_held = held.clone();
@@ -198,36 +196,122 @@ fn start(app: &AppHandle, held: &Held) {
     }
 }
 
-/// A normal launch reached this instance: open the window, and once the server is up sign the
-/// window in with a code minted here. The window is built off the event loop's thread, which the
-/// plugin's message is handled on.
-fn wake(app: &AppHandle, held: Arc<Held>, gate: Arc<Gate>, profile: Profile) {
-    if !held.wake() {
-        // A window is already on its way.
-        return window::focus(app);
+/// What the wake does to the desktop: the seam between the wake's sequence ([`second_launch`],
+/// [`present`]) and Tauri, so the sequence is driven by a test with no window, no lock and no
+/// profile of the person's. [`Desktop`] is the app's; the tests' records what is asked of it.
+pub(crate) trait Shell: Clone + Send + 'static {
+    /// The window once opened.
+    type Window: Send + 'static;
+    /// Is the one window open?
+    fn has_window(&self) -> bool;
+    /// Bring the open window to the person.
+    fn focus(&self);
+    /// The app is about to have a window (on the thread the second launch was heard on).
+    fn becoming_windowed(&self) {}
+    /// Open the window on the "starting" notice.
+    fn open(&self) -> Result<Self::Window, String>;
+    /// Show a notice in the window.
+    fn show(&self, window: &Self::Window, notice: &Notice);
+    /// Give the engine this desktop's actions, the window the dialogs' parent.
+    fn attach(&self, window: &Self::Window, engine: &Engine);
+    /// Sign the window in: a one-time code minted by `state`, in this process, for it alone.
+    fn sign_in(&self, window: &Self::Window, state: &lodestash_api::ServerState, port: u16);
+}
+
+/// The app's own [`Shell`]: its Tauri handle, the window's navigation gate and the profile.
+#[derive(Clone)]
+struct Desktop {
+    app: AppHandle,
+    gate: Arc<Gate>,
+    profile: Profile,
+}
+
+impl Shell for Desktop {
+    type Window = tauri::WebviewWindow;
+
+    fn has_window(&self) -> bool {
+        self.app.get_webview_window(MAIN).is_some()
     }
-    tracing::info!("a normal launch: opening the window");
-    #[cfg(target_os = "macos")]
-    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
-    let app = app.clone();
-    let spawned = std::thread::Builder::new()
-        .name("lodestash-wake".into())
-        .spawn(move || {
-            let window = match window::open(&app, &profile, gate.clone()) {
-                Ok(window) => window,
-                Err(e) => return tracing::error!(%e, "the window could not be opened"),
-            };
-            window::focus(&app);
-            present(&window, &held, &gate, &profile);
-        });
-    if let Err(e) = spawned {
-        tracing::error!(%e, "no thread to open the window on");
+
+    fn focus(&self) {
+        window::focus(&self.app)
+    }
+
+    fn becoming_windowed(&self) {
+        #[cfg(target_os = "macos")]
+        let _ = self
+            .app
+            .set_activation_policy(tauri::ActivationPolicy::Regular);
+    }
+
+    fn open(&self) -> Result<Self::Window, String> {
+        window::open(&self.app, &self.profile, self.gate.clone()).map_err(|e| e.to_string())
+    }
+
+    fn show(&self, window: &Self::Window, notice: &Notice) {
+        window::go(window, notice.url())
+    }
+
+    fn attach(&self, window: &Self::Window, engine: &Engine) {
+        boot::attach_desktop(engine, Some(window.clone()), &self.profile);
+    }
+
+    fn sign_in(&self, window: &Self::Window, state: &lodestash_api::ServerState, port: u16) {
+        window::sign_in(window, &self.gate, state, port)
     }
 }
 
-/// Bring the just-opened window to what the engine is doing, then to the UI.
-fn present(window: &tauri::WebviewWindow, held: &Held, gate: &Gate, profile: &Profile) {
-    let show = |notice: &Notice| window::go(window, notice.url());
+/// A second launch of this profile reached the instance through the OS's single-instance channel:
+/// a headless one is ignored, the person's focuses the window or — the wake — opens it. On open,
+/// the window is built on a thread of its own (the plugin's message is handled on the event
+/// loop's), whose handle comes back; the wake happens once ([`Held::wake`]).
+pub(crate) fn second_launch<S: Shell>(
+    shell: &S,
+    launch: Launch,
+    held: &Arc<Held>,
+) -> (Wake, Option<std::thread::JoinHandle<()>>) {
+    let wake = on_second_launch(launch, shell.has_window());
+    let opening = match wake {
+        Wake::Ignore => {
+            tracing::info!("another headless launch of this profile: ignored");
+            None
+        }
+        Wake::Focus => {
+            shell.focus();
+            None
+        }
+        Wake::Open if !held.wake() => {
+            // A window is already on its way.
+            shell.focus();
+            None
+        }
+        Wake::Open => {
+            tracing::info!("a normal launch: opening the window");
+            shell.becoming_windowed();
+            let (shell, held) = (shell.clone(), held.clone());
+            let spawned = std::thread::Builder::new()
+                .name("lodestash-wake".into())
+                .spawn(move || {
+                    let window = match shell.open() {
+                        Ok(window) => window,
+                        Err(e) => return tracing::error!(%e, "the window could not be opened"),
+                    };
+                    shell.focus();
+                    present(&shell, &window, &held);
+                });
+            spawned
+                .map_err(|e| tracing::error!(%e, "no thread to open the window on"))
+                .ok()
+        }
+    };
+    (wake, opening)
+}
+
+/// Bring the just-opened window to what the engine is doing, then to the UI: it waits for the
+/// boot thread's engine and server, shows a failure as the window mode does, and otherwise hands
+/// the window the desktop and signs it in.
+fn present<S: Shell>(shell: &S, window: &S::Window, held: &Held) {
+    let show = |notice: &Notice| shell.show(window, notice);
     let engine = loop {
         if let Some(engine) = held.engine() {
             break engine;
@@ -250,8 +334,8 @@ fn present(window: &tauri::WebviewWindow, held: &Held, gate: &Gate, profile: &Pr
         )),
         Ok((state, port)) => {
             // The dialogs belong to the window now, and what is dropped on it reaches the engine.
-            boot::attach_desktop(&engine, Some(window.clone()), profile);
-            window::sign_in(window, gate, &state, port);
+            shell.attach(window, &engine);
+            shell.sign_in(window, &state, port);
         }
     }
 }
@@ -327,5 +411,212 @@ mod tests {
         assert!(!held.wake(), "a second only focuses it");
         assert!(held.is_woken());
         assert!(!held.idle_exit_due(Some(IDLE_EXIT * 10)));
+    }
+
+    /// The [`Shell`] a test drives the wake through: no window, no lock, no profile — it writes
+    /// down what it is asked, in order.
+    #[derive(Clone, Default)]
+    struct Recorder {
+        asked: Arc<Mutex<Vec<String>>>,
+        window_open: Arc<AtomicBool>,
+    }
+
+    impl Recorder {
+        fn asked(&self) -> Vec<String> {
+            self.asked.lock().unwrap().clone()
+        }
+
+        fn note(&self, what: String) {
+            self.asked.lock().unwrap().push(what);
+        }
+    }
+
+    impl Shell for Recorder {
+        type Window = &'static str;
+
+        fn has_window(&self) -> bool {
+            self.window_open.load(Ordering::SeqCst)
+        }
+
+        fn focus(&self) {
+            self.note("focus".into());
+        }
+
+        fn becoming_windowed(&self) {
+            self.note("windowed".into());
+        }
+
+        fn open(&self) -> Result<Self::Window, String> {
+            self.window_open.store(true, Ordering::SeqCst);
+            self.note("open".into());
+            Ok("main")
+        }
+
+        fn show(&self, window: &Self::Window, notice: &Notice) {
+            let code = notice.code.as_deref().unwrap_or("-");
+            self.note(format!("show {window} {} {code}", notice.state));
+        }
+
+        fn attach(&self, window: &Self::Window, engine: &Engine) {
+            assert_eq!(
+                engine.status(),
+                EngineStatus::Ready,
+                "attached to a ready engine"
+            );
+            self.note(format!("attach {window}"));
+        }
+
+        fn sign_in(&self, window: &Self::Window, state: &lodestash_api::ServerState, port: u16) {
+            // What `window::sign_in` hands the window: a code the serving state minted.
+            let code = state.mint_ui_code();
+            assert!(!code.is_empty());
+            self.note(format!("sign_in {window} {port}"));
+        }
+    }
+
+    /// An engine on a temp dir, nothing of the person's: no model, no watcher.
+    fn engine_in(dir: &std::path::Path) -> Engine {
+        let cfg = lodestash_engine::EngineConfig::under(dir);
+        cfg.open_config()
+            .update(|c| {
+                c.auto_identify = false;
+                c.watch_sources = false;
+            })
+            .unwrap();
+        Engine::start_with(cfg, lodestash_engine::appraise::Models::fixed(None, None))
+    }
+
+    /// The opening thread ends within the start-up bound (it waits on the engine at most that).
+    fn finished(opening: std::thread::JoinHandle<()>) {
+        let until = std::time::Instant::now() + lodestash_engine::START_UP_BOUND;
+        while !opening.is_finished() {
+            assert!(
+                std::time::Instant::now() < until,
+                "the wake did not finish within {:?}",
+                lodestash_engine::START_UP_BOUND
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        opening.join().expect("the wake thread panicked");
+    }
+
+    /// ADR-0034's wake, end to end at its seam: a headless second launch changes nothing; the
+    /// person's opens one window — before the boot thread has an engine, so it waits for it and for
+    /// the server — hands it the desktop and signs it in with a code the serving state minted, and
+    /// stops the idle exit; the person's next launch only focuses that window.
+    #[test]
+    fn a_normal_launch_wakes_the_background_instance_into_one_signed_in_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let shell = Recorder::default();
+        let held = Arc::new(Held::default());
+        let headless = ["lodestash-desktop".to_string(), "--background".into()];
+        let person = ["lodestash-desktop".to_string()];
+
+        let (wake, opening) = second_launch(&shell, Launch::of(&headless), &held);
+        assert_eq!((wake, opening.is_none()), (Wake::Ignore, true));
+        assert!(
+            shell.asked().is_empty() && !held.is_woken(),
+            "{:?}",
+            shell.asked()
+        );
+        assert!(
+            held.idle_exit_due(Some(IDLE_EXIT)),
+            "still the agent's instance"
+        );
+
+        // The person's launch arrives while the boot thread is still starting the engine.
+        let (wake, opening) = second_launch(&shell, Launch::of(&person), &held);
+        assert_eq!(wake, Wake::Open);
+        let opening = opening.expect("a thread opens the window");
+        assert!(held.is_woken());
+        assert!(
+            !held.idle_exit_due(Some(IDLE_EXIT * 10)),
+            "the person's app now"
+        );
+
+        // What the boot thread does (`start`): the engine, then the server.
+        let engine = engine_in(dir.path());
+        *held.engine.lock().unwrap() = Some(engine.clone());
+        assert_eq!(
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
+            EngineStatus::Ready
+        );
+        let state = Arc::new(lodestash_api::ServerState::new(engine.clone()));
+        *held.served.lock().unwrap() = Some(Ok((state, 4242)));
+        finished(opening);
+
+        let asked = shell.asked();
+        let tail: Vec<&str> = asked
+            .iter()
+            .map(String::as_str)
+            .filter(|a| !a.starts_with("show"))
+            .collect();
+        assert_eq!(
+            tail,
+            [
+                "windowed",
+                "open",
+                "focus",
+                "attach main",
+                "sign_in main 4242"
+            ],
+            "{asked:?}"
+        );
+        assert!(
+            !asked.iter().any(|a| a.contains("failed")),
+            "no failure shown: {asked:?}"
+        );
+
+        // A second launch by the person: the window is there, so it is brought forward — never a
+        // second window; a headless one still changes nothing.
+        let (wake, opening) = second_launch(&shell, Launch::of(&person), &held);
+        assert_eq!((wake, opening.is_none()), (Wake::Focus, true));
+        let (wake, _) = second_launch(&shell, Launch::of(&headless), &held);
+        assert_eq!(wake, Wake::Ignore);
+        let after = shell.asked();
+        assert_eq!(&after[asked.len()..], ["focus"]);
+        assert_eq!(after.iter().filter(|a| *a == "open").count(), 1);
+    }
+
+    /// Two launches before the window exists open it once: the second only asks for focus.
+    #[test]
+    fn a_wake_already_opening_the_window_is_not_repeated() {
+        let shell = Recorder::default();
+        let held = Arc::new(Held::default());
+        assert!(held.wake(), "a wake already under way");
+        let (wake, opening) = second_launch(&shell, Launch::Person, &held);
+        assert_eq!((wake, opening.is_none()), (Wake::Open, true));
+        assert_eq!(shell.asked(), ["focus"]);
+    }
+
+    /// A server that could not start is said in the woken window, as the window mode says it, and
+    /// nothing is signed in.
+    #[test]
+    fn a_woken_window_whose_server_could_not_start_says_so_and_signs_nothing_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let shell = Recorder::default();
+        let held = Arc::new(Held::default());
+        let engine = engine_in(dir.path());
+        assert_eq!(
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
+            EngineStatus::Ready
+        );
+        *held.engine.lock().unwrap() = Some(engine.clone());
+        *held.served.lock().unwrap() = Some(Err("the port is taken".into()));
+
+        let (_, opening) = second_launch(&shell, Launch::Person, &held);
+        finished(opening.expect("a thread opens the window"));
+        let asked = shell.asked();
+        assert_eq!(
+            asked.last().map(String::as_str),
+            Some("show main failed api_unavailable"),
+            "{asked:?}"
+        );
+        assert!(
+            !asked
+                .iter()
+                .any(|a| a.starts_with("attach") || a.starts_with("sign_in")),
+            "{asked:?}"
+        );
     }
 }
