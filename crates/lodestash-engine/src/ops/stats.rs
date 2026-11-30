@@ -110,10 +110,16 @@ impl Engine {
     ) -> Result<DuplicateGroups, ApiError> {
         let mut groups = Vec::with_capacity(found.len());
         for (i, (g, dismissed)) in found.into_iter().enumerate() {
-            let what = if near {
-                "perceptual hash within 6 bits"
+            // A near group says how alike its members are (UI-SPEC §5), as the drawing reads it.
+            let similarity = if near {
+                crate::read_sql::near_similarity(&g)
             } else {
-                "byte-identical"
+                None
+            };
+            let what = match (near, similarity) {
+                (false, _) => "byte-identical".to_string(),
+                (true, Some(pct)) => format!("perceptual hash · {pct}% similar"),
+                (true, None) => "perceptual hash".to_string(),
             };
             let packs = if g.cross_pack {
                 "different packs"
@@ -123,6 +129,7 @@ impl Engine {
             groups.push(DuplicateGroup {
                 kind: if near { "near" } else { "exact" }.into(),
                 reason: format!("{what} · {packs}"),
+                similarity,
                 size_bytes: g.size_bytes,
                 keeper_id: g.keeper,
                 cross_pack: g.cross_pack,

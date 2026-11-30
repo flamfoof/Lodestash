@@ -74,6 +74,19 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
+      # On Linux the single-instance lock is a D-Bus name, and `--background` takes it only where a
+      # window could open: the runner has neither a display nor a session bus, so the step above
+      # skips the lock test (saying so). Run it again under both; `REQUIRE_LOCK_TEST` makes a skip a
+      # failure. Advisory until it has been green here (it was written on Windows, ADR-0034).
+      - name: Lock test under a display and a session bus (Linux, advisory)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        env:
+          REQUIRE_LOCK_TEST: "1"
+        run: |
+          sudo apt-get install -y xvfb dbus
+          xvfb-run -a dbus-run-session -- cargo test -p lodestash-desktop --test serve a_background_instance_holds_its_lock
+
       # The app gate: the real app (`--serve`, no window) on a fixture catalog in a temp dir, driven
       # in headless Edge. Windows only — it reuses the debug binaries built above. Advisory for
       # now: its per-check time budgets were set on a workstation and have never run on a shared

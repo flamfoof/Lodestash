@@ -1412,6 +1412,23 @@ const settingsMissingRefused = {
   "missing.verdict": { proto: inMissing("✕ That file's content is not ui_frame_gold's — a different file is a different asset (identity follows content). A rescan lists it as an asset of its own.", 1), compare: ["pos", "type", "color"] },
   "missing.cancel": { proto: inMissing("Close", 1), compare: ["pos", ...control] },
 };
+// A folder of missing files (designs 12 §2): its well before its first file, with Locate folder…,
+// then the verdict on all of them and Relink N files. The panel's frame and the first file are
+// `missingFrame`'s, measured again under the folder well.
+const missingFolderFrame = {
+  ...missingFrame,
+  "missing.folder": { proto: { css: `${MISSING} [data-mf-folder]` }, compare: ["pos", "fill", "edge", "space"] },
+  "missing.folder.name": { proto: inMissing("Frames/", 1), compare: ["pos", "type", "color"] },
+  "missing.folder.line": { proto: inMissing("FantasyUIKit/Frames · 3 missing files", 1), compare: ["type", "color"] },
+  "missing.folder.locate": { proto: inMissing("Locate folder…"), compare: ["pos", ...control] },
+};
+const settingsMissingFolder = { ...missingFolderFrame };
+const settingsMissingFolderVerdict = {
+  ...missingFolderFrame,
+  "missing.folder.verdict": { proto: inMissing("◆ 2 of 3 missing files under FantasyUIKit/Frames are in FantasyUIKit/Frames_v2 with the bytes they were catalogued with — each keeps its tags, favourite, collections and history. 1 would stay missing: a different file. Nothing on disk moves.", 1), compare: ["pos", "type", "color"] },
+  "missing.folder.relink": { proto: inMissing("Relink 2 files", 1), compare: ["pos", ...control] },
+  "missing.folder.cancel": { proto: inMissing("Cancel", 1), compare: ["pos", ...control] },
+};
 
 // The Connect wizard's step 2 with a destination outside Assets/: the field's red edge, the
 // reason under it, Connect dimmed. The panel and the rest are `connect+confirm`'s.
@@ -1794,6 +1811,8 @@ export const ANCHORS = {
   "settings+missing+locate": settingsMissingLocate,
   "settings+missing+verdict": settingsMissingVerdict,
   "settings+missing+refused": settingsMissingRefused,
+  "settings+missing+folder": settingsMissingFolder,
+  "settings+missing+folder+verdict": settingsMissingFolderVerdict,
   "connect+refused": connectRefused,
   "library+folders+narrow": foldersNarrow,
   "library+folders+narrow+open": foldersNarrowOpen,

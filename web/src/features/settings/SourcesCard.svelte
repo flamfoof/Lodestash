@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AssetRelinkVerdict, MissingFileRow, SourceExcludeRow, SourceRow } from "../../api/generated";
+  import type { AssetRelinkVerdict, FolderRelinkVerdict, MissingFileRow, SourceExcludeRow, SourceRow } from "../../api/generated";
   import MissingFiles from "./MissingFiles.svelte";
   import { Button, Icon, Input, PillButton, SectionCard, SettingRow, Spinner, Switch, Text } from "../../ui";
   import { excludesChip, sourceDot, sourceMeta } from "./settings";
@@ -61,6 +61,12 @@
       typingFor: number | null;
       /** A verdict still being worked out (a large file being read). */
       waiting?: { asset_id: number; path: string; message: string } | null;
+      /** Locate folder…'s flow (a folder of missing files, designs 12 §2). */
+      folder?: {
+        judged: { from: string; verdict: FolderRelinkVerdict } | null;
+        typingFor: string | null;
+        waiting: { from: string; path: string; message: string } | null;
+      } | null;
       busy: boolean;
     } | null;
     /** Open (or, with null, close) a source's missing files. */
@@ -70,6 +76,10 @@
       onpath?: (row: MissingFileRow, path: string) => void;
       onrelink?: (row: MissingFileRow, verdict: AssetRelinkVerdict) => void;
       oncancel?: () => void;
+      onlocatefolder?: (from: string) => void;
+      onfolderpath?: (from: string, path: string) => void;
+      onrelinkfolder?: (from: string) => void;
+      onfoldercancel?: () => void;
     };
   } = $props();
 
@@ -178,7 +188,7 @@
             {/if}
             <!-- The missing files' panel is the row's own width, under whatever else is open. -->
             {#if lost && missing}
-              <MissingFiles rows={missing.rows} total={missing.total} judged={missing.judged} typingFor={missing.typingFor} waiting={missing.waiting ?? null} busy={missing.busy || waiting} {...missingActions} />
+              <MissingFiles rows={missing.rows} total={missing.total} judged={missing.judged} typingFor={missing.typingFor} waiting={missing.waiting ?? null} folder={missing.folder ?? null} busy={missing.busy || waiting} {...missingActions} />
             {/if}
           {/snippet}
         </SettingRow>

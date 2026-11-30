@@ -62,6 +62,8 @@ let lost: {
   unreachable?: Map<number, { why: string; path: string; library: string; since: number | null }>;
   /** Library 1's folder cannot be reached (its `state`). */
   away?: boolean;
+  /** What `relink_folder_preview` answers per path typed (designs 12 §2). */
+  folders?: Record<string, Record<string, unknown>>;
 } = { files: [], verdicts: {} };
 /** The drop waiting on the window, as `dropped_paths` answers it (UI-SPEC §0.6); null: none. */
 let dropped: { id: number; items: { path: string; verdict: string; library: string | null }[]; more: number } | null = null;
@@ -155,6 +157,12 @@ function respond(req: Sent): Reply | undefined {
     return { json: { op_id: null, changed: 3, gen: ++server.gen } };
   }
   if (path === "/v1/sources/1/missing") return { json: { source_id: 1, total: lost.files.length, files: lost.files }, gen };
+  if (path === "/v1/sources/1/relink-folder-preview") return { json: lost.folders?.[new URL(req.url, "http://x").searchParams.get("path") ?? ""], gen };
+  if (path === "/v1/sources/1/relink-folder") {
+    const v = lost.folders?.[(req.body as { path: string }).path];
+    lost.files = lost.files.filter((f) => f.name.includes("bronze"));
+    return { json: { op_id: null, changed: (v?.matched as number) ?? 0, gen: ++server.gen } };
+  }
   if (/^\/v1\/assets\/\d+\/relink-preview$/.test(path)) return { json: lost.verdicts[new URL(req.url, "http://x").searchParams.get("path") ?? ""], gen };
   if (/^\/v1\/assets\/\d+\/relink$/.test(path)) {
     lost.files = [];
@@ -2296,6 +2304,58 @@ describe("Settings → missing files (UI-SPEC §11.1)", () => {
     await flush();
     expect(net.to("/v1/assets/2/relink").map((s) => s.body)).toEqual([{ path: "D:\\Libraries\\Moved\\Rock_Mossy_03.fbx" }]);
     expect(toasts().some((t) => t?.includes("relinked to Moved/Rock_Mossy_03.fbx"))).toBe(true);
+  });
+
+  it("a folder of missing files has Locate folder…: the verdict on all of them first, then Relink N files in one step", async () => {
+    const frame = (id: number, name: string) => ({ asset_id: id, name: `${name}.png`, rel_path: `Frames/${name}.png`, media_type: "image", size_bytes: 10 });
+    lost = {
+      files: [frame(2, "gold"), { asset_id: 9, name: "lone.png", rel_path: "lone.png", media_type: "image", size_bytes: 1 }, frame(3, "silver"), frame(4, "bronze")],
+      verdicts: {},
+      folders: {
+        "D:\\Elsewhere": { verdict: "outside", ok: false, message: "That folder is outside Synty's folder.", rel_path: null, total: 3, matched: 0, absorbs: 0, left: [] },
+        "D:\\Libraries\\Frames_v2": { verdict: "matched", ok: true, message: "2 of 3 missing files under Frames are in Frames_v2 with the bytes they were catalogued with.", rel_path: "Frames_v2", total: 3, matched: 2, absorbs: 0, left: [{ why: "different", count: 1 }] },
+      },
+    };
+    server.picked = { status: 503, json: { error: { code: "unavailable", message: "this app has no desktop" } } };
+    await ready();
+    [...document.querySelectorAll<HTMLElement>("nav button, nav a, [role='navigation'] button")].find((b) => b.textContent?.trim().startsWith("Settings"))!.click();
+    await flush();
+    screen().querySelector<HTMLButtonElement>('button[aria-label="Missing files of Synty"]')!.click();
+    await flush();
+    const panel = screen().querySelector<HTMLElement>("[data-missing-files]")!;
+    // The folder's files together under its well; the lone file at the library's own folder has none.
+    const wells = [...panel.querySelectorAll<HTMLElement>("li")].map((li) => li.getAttribute("data-missing-folder") ?? li.getAttribute("data-missing"));
+    expect(wells).toEqual(["Frames", "2", "3", "4", "9"]);
+    const well = panel.querySelector<HTMLElement>('[data-missing-folder="Frames"]')!;
+    expect(well.textContent).toContain("Frames · 3 missing files");
+    byText(well, "Locate folder…").click();
+    await flush();
+    expect(net.to("/v1/system/pick-folder")).toHaveLength(1);
+    const check = (path: string) => {
+      const field = well.querySelector<HTMLInputElement>("[data-missing-folder-path]")!;
+      field.value = path;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      flushSync();
+      byText(well, "Check").click();
+    };
+    check("D:\\Elsewhere");
+    await flush();
+    expect(well.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("outside");
+    expect([...well.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Relink"))).toBe(false);
+    byText(well, "Close").click();
+    await flush();
+    byText(well, "Locate folder…").click();
+    await flush();
+    check("D:\\Libraries\\Frames_v2");
+    await flush();
+    expect(well.querySelector("[data-verdict]")?.getAttribute("data-verdict")).toBe("matched");
+    expect(well.textContent).toContain("◆ 2 of 3 missing files under Frames");
+    expect(net.to("/v1/sources/1/relink-folder-preview").map((s) => new URL(s.url, "http://x").searchParams.get("from"))).toEqual(["Frames", "Frames"]);
+    expect(net.to("/v1/sources/1/relink-folder")).toEqual([]);
+    byText(well, "Relink 2 files").click();
+    await flush();
+    expect(net.to("/v1/sources/1/relink-folder").map((s) => s.body)).toEqual([{ from: "Frames", path: "D:\\Libraries\\Frames_v2" }]);
+    expect(toasts().some((t) => t?.includes("2 files relinked to Frames_v2"))).toBe(true);
   });
 
   it("the library relink takes a typed folder where the app has no folder dialog — its count first, then Relink", async () => {

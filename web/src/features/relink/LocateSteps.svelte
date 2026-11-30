@@ -1,5 +1,4 @@
-<script lang="ts">
-  import type { AssetRelinkVerdict } from "../../api/generated";
+<script lang="ts" generics="V extends { verdict: string; ok: boolean; message: string }">
   import { Button, Input, Text } from "../../ui";
 
   /**
@@ -11,7 +10,9 @@
    * anything is written — and **Relink** only on the same bytes, **Close** alone otherwise. A
    * verdict still being worked out (a large file being read) says so with **Check again**.
    * `locate.svelte.ts` runs the flow; this draws it, and holds only the typed path.
-   * `anchored` marks the parts the contract measures.
+   * `anchored` marks the parts the contract measures. A folder's **Locate folder…** draws the
+   * same steps in its own words (`relinkLabel`, `placeholder`, `note`) under its own anchors
+   * (`anchor`: `missing.folder`; contract states `settings+missing+folder`, `+verdict`).
    */
   let {
     name,
@@ -20,6 +21,11 @@
     waiting = null,
     busy = false,
     anchored = false,
+    anchor = "missing",
+    relinkLabel = `Relink ${name}`,
+    placeholder = "the file, or the folder it is in now…",
+    note = "The file dialog is not available here — type the path of the file, or of the folder it is in.",
+    folder = false,
     onpath,
     onretry,
     onrelink,
@@ -29,20 +35,27 @@
     name: string;
     /** The app has no file dialog: the path is typed here. */
     typing?: boolean;
-    verdict?: AssetRelinkVerdict | null;
+    verdict?: V | null;
     /** Why the verdict is not here yet (the engine is still reading the file). */
     waiting?: string | null;
     busy?: boolean;
     anchored?: boolean;
+    /** The anchors' stem: `missing` (a file) or `missing.folder`. */
+    anchor?: string;
+    relinkLabel?: string;
+    placeholder?: string;
+    note?: string;
+    /** A folder's path is typed: the field is `data-missing-folder-path`. */
+    folder?: boolean;
     onpath?: (path: string) => void;
     /** **Check again** on a verdict still being worked out. */
     onretry?: () => void;
-    onrelink?: (verdict: AssetRelinkVerdict) => void;
+    onrelink?: (verdict: V) => void;
     oncancel?: () => void;
   } = $props();
 
   let draft = $state("");
-  const a = (name: string) => (anchored ? name : undefined);
+  const a = (part: string) => (anchored ? `${anchor}.${part}` : undefined);
 
   function submit() {
     const path = draft.trim();
@@ -57,13 +70,13 @@
 
 {#if verdict}
   <div data-verdict={verdict.verdict}>
-    <Text variant={verdict.ok ? "explain" : "explain-warning"} data-anchor={a("missing.verdict")}>{verdict.ok ? "◆ " : "✕ "}{verdict.message}</Text>
+    <Text variant={verdict.ok ? "explain" : "explain-warning"} data-anchor={a("verdict")}>{verdict.ok ? "◆ " : "✕ "}{verdict.message}</Text>
   </div>
   <div class="answers">
     {#if verdict.ok}
-      <Button size="line" variant="quiet-gold" disabled={busy} onclick={() => onrelink?.(verdict)} data-anchor={a("missing.relink")}>Relink {name}</Button>
+      <Button size="line" variant="quiet-gold" disabled={busy} onclick={() => onrelink?.(verdict)} data-anchor={a("relink")}>{relinkLabel}</Button>
     {/if}
-    <Button size="line" disabled={busy} onclick={() => oncancel?.()} data-anchor={a("missing.cancel")}>{verdict.ok ? "Cancel" : "Close"}</Button>
+    <Button size="line" disabled={busy} onclick={() => oncancel?.()} data-anchor={a("cancel")}>{verdict.ok ? "Cancel" : "Close"}</Button>
   </div>
 {:else if waiting}
   <div class="answers" data-verdict="waiting">
@@ -72,10 +85,10 @@
   </div>
 {:else if typing}
   <div class="typed" use:focusField>
-    <Input label="Where {name} is now" hideLabel size="path" mono fill placeholder="the file, or the folder it is in now…" bind:value={draft} onkeydown={(e) => e.key === "Enter" && submit()} data-missing-path="" data-anchor={a("missing.path")} />
-    <Button size="field" disabled={busy || draft.trim() === ""} onclick={submit} data-anchor={a("missing.check")}>Check</Button>
+    <Input label="Where {name} is now" hideLabel size="path" mono fill {placeholder} bind:value={draft} onkeydown={(e) => e.key === "Enter" && submit()} data-missing-path={folder ? undefined : ""} data-missing-folder-path={folder ? "" : undefined} data-anchor={a("path")} />
+    <Button size="field" disabled={busy || draft.trim() === ""} onclick={submit} data-anchor={a("check")}>Check</Button>
   </div>
-  <Text variant="explain" data-anchor={a("missing.path.note")}>The file dialog is not available here — type the path of the file, or of the folder it is in.</Text>
+  <Text variant="explain" data-anchor={a("path.note")}>{note}</Text>
 {/if}
 
 <style>

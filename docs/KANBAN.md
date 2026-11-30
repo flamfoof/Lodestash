@@ -793,6 +793,17 @@ tracking; these cards track phases).
   archive is opened, parsed by `mesh::load_untrusted_slotted`; its slots painted from the graph,
   same-pack textures pulled the same way; orbited in Quick Look and in the pack browser's pane for
   an entry with an asset. No new dependency. Open: the plan's *Not done*
+- [x] **V2-D12** Designs 12 — the last four items the merged slices left (HANDOFF §5) *(2026-11-30,
+  [plan](superpowers/plans/2026-11-30-v2-designs-12.md))*: **a near group's percentage** as drawn —
+  `DuplicateGroup.similarity`, the least alike member against the keeper by the perceptual-hash
+  bits the group is found by, rounded down (`read_sql::near_similarity`; IDENTIFICATION-AND-SEARCH
+  §8); **a folder of missing files relinked by hand**, drawn first (`settings+missing+folder`,
+  `+verdict`) — Settings' **Locate folder…**, the verdict on every missing file under it before
+  **Relink N files** in one step (`relink_folder_preview`, `relink_folder`, Ui-only;
+  `Catalog::relink_assets` in one transaction); **the background wake driven at its seam**
+  (`background::Shell`, `second_launch`); **the lock test on every platform** (Linux under a
+  display and a session bus; CI's advisory `xvfb-run dbus-run-session` step). Open: the plan's
+  *Not done*
 - [x] **V2-D10** Designs 10 — four items the merged slices left (HANDOFF §5) *(2026-11-30,
   [plan](superpowers/plans/2026-11-30-v2-designs-10.md))*: **Compare on Favorites and Identify**,
   drawn first (their cards' pick box and the Library's bulk bar — Identify's without ⟡ Stage all,
@@ -1040,8 +1051,9 @@ Merged into `main` from 2026-11-23 (the v2 merge, `c91cdd1`) to 2026-11-29; `mai
   it into its window, signed in by a code it mints itself (`background.rs`, `on_second_launch`,
   `Profile::from_with`), [ADR-0034](decisions/ADR-0034-a-normal-launch-wakes-the-background-instance.md);
   the launched app's environment cleared to an allow-list (`launch::inherited`); Approve's
-  clickjacking guard (`focusGuard`). *Not done:* a test that drives the wake itself (it opens a
-  window), Linux/macOS runs of the lock test
+  clickjacking guard (`focusGuard`). *Not done:* ~~a test that drives the wake itself (it opens a
+  window), Linux/macOS runs of the lock test~~ — both since V2-D12 (the wake at its seam; the lock
+  test on every platform, Linux under a display and a session bus)
 - [x] **V2-MCP** MCP asset analysis on v2 — the v1 branch `mcp-asset-analysis`'s six commits
   re-implemented on the operation catalog *(2026-11-23, branch `v2/mcp-analysis-port`,
   [plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md) — per-commit verdicts, *As built*;

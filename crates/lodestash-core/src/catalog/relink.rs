@@ -193,61 +193,105 @@ impl Catalog {
             .conn
             .transaction()
             .map_err(|e| CoreError::Catalog(format!("relink begin: {e}")))?;
-        let verdict = judge(&tx, asset_id, place)?;
-        if !verdict.writes() {
-            return Ok(verdict);
+        let verdict = relink_in(&tx, asset_id, place)?;
+        if verdict.writes() {
+            tx.commit()
+                .map_err(|e| CoreError::Catalog(format!("relink commit: {e}")))?;
         }
-        let now = unix_now();
-        if let RelinkJudgement::Absorbs { asset_id: dup, .. } = &verdict {
-            // A resident vector snapshot is keyed by its model's generation (as in a take-over).
-            tx.execute(
-                "UPDATE embedding_generation SET generation = generation + 1, updated_at = ?2
-                  WHERE model_id IN (SELECT model_id FROM asset_embedding WHERE asset_id = ?1)",
-                params![dup, now],
-            )
-            .map_err(|e| CoreError::Catalog(format!("relink generation: {e}")))?;
-            tx.execute("DELETE FROM asset WHERE id = ?1", params![dup])
-                .map_err(|e| CoreError::Catalog(format!("relink duplicate delete: {e}")))?;
-        }
-        let file_id: i64 = tx
-            .query_row(
-                "SELECT primary_file_id FROM asset WHERE id = ?1",
-                params![asset_id],
-                |r| r.get(0),
-            )
-            .map_err(|e| CoreError::Catalog(format!("relink file: {e}")))?;
-        let file_name = place.rel_path.rsplit('/').next().unwrap_or(&place.rel_path);
-        tx.execute(
-            "UPDATE asset_file SET rel_path = ?2, ext = ?3, size_bytes = ?4, mtime = ?5, missing = 0
-              WHERE id = ?1",
-            params![
-                file_id,
-                place.rel_path,
-                file_name
-                    .rsplit_once('.')
-                    .map(|(_, ext)| ext.to_lowercase()),
-                place.size_bytes,
-                place.mtime,
-            ],
-        )
-        .map_err(|e| CoreError::Catalog(format!("relink file update: {e}")))?;
-        // The name is the file's, as a scan's move makes it; the FTS trigger re-indexes on it.
-        tx.execute(
-            "UPDATE asset SET name = ?2, updated_at = ?3 WHERE id = ?1",
-            params![asset_id, file_name, now],
-        )
-        .map_err(|e| CoreError::Catalog(format!("relink asset update: {e}")))?;
-        set_name_key(&tx, asset_id, file_id, &place.rel_path)?;
-        // A stage that failed because the file could not be reached may try again.
-        tx.execute(
-            "DELETE FROM asset_stage_failure WHERE kind = 'unreachable' AND asset_id = ?1",
-            params![asset_id],
-        )
-        .map_err(|e| CoreError::Catalog(format!("relink failures: {e}")))?;
-        tx.commit()
-            .map_err(|e| CoreError::Catalog(format!("relink commit: {e}")))?;
         Ok(verdict)
     }
+
+    /// A library's missing files under one folder (`folder`, relative to its root, `/`-separated;
+    /// `""` is the root), at any depth, by path — every one of them: what a folder relink judges.
+    pub fn missing_files_under(&self, source_id: i64, folder: &str) -> Result<Vec<MissingFile>> {
+        let prefix = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
+        let (_, all) = self.missing_files(source_id, i64::MAX as usize)?;
+        Ok(all
+            .into_iter()
+            .filter(|m| m.rel_path.starts_with(&prefix))
+            .collect())
+    }
+
+    /// Point each asset at its place — a folder relink (UI-SPEC §11.1 "Missing files"): **one
+    /// transaction**, each judged again inside it exactly as [`Self::relink_asset`] judges one, and
+    /// only those whose judgement [`RelinkJudgement::writes`] are written; the rest stay as they
+    /// are. Nothing is written when none may be. The judgements, in `places`' order.
+    pub fn relink_assets(&mut self, places: &[(i64, RelinkPlace)]) -> Result<Vec<RelinkJudgement>> {
+        let tx = self
+            .conn
+            .transaction()
+            .map_err(|e| CoreError::Catalog(format!("relink begin: {e}")))?;
+        let mut judged = Vec::with_capacity(places.len());
+        for (asset_id, place) in places {
+            judged.push(relink_in(&tx, *asset_id, place)?);
+        }
+        if judged.iter().any(RelinkJudgement::writes) {
+            tx.commit()
+                .map_err(|e| CoreError::Catalog(format!("relink commit: {e}")))?;
+        }
+        Ok(judged)
+    }
+}
+
+/// Judge `asset_id` against `place` on `tx` and, when the judgement writes, write it there. The
+/// caller commits.
+fn relink_in(tx: &Connection, asset_id: i64, place: &RelinkPlace) -> Result<RelinkJudgement> {
+    let verdict = judge(tx, asset_id, place)?;
+    if !verdict.writes() {
+        return Ok(verdict);
+    }
+    let now = unix_now();
+    if let RelinkJudgement::Absorbs { asset_id: dup, .. } = &verdict {
+        // A resident vector snapshot is keyed by its model's generation (as in a take-over).
+        tx.execute(
+            "UPDATE embedding_generation SET generation = generation + 1, updated_at = ?2
+                  WHERE model_id IN (SELECT model_id FROM asset_embedding WHERE asset_id = ?1)",
+            params![dup, now],
+        )
+        .map_err(|e| CoreError::Catalog(format!("relink generation: {e}")))?;
+        tx.execute("DELETE FROM asset WHERE id = ?1", params![dup])
+            .map_err(|e| CoreError::Catalog(format!("relink duplicate delete: {e}")))?;
+    }
+    let file_id: i64 = tx
+        .query_row(
+            "SELECT primary_file_id FROM asset WHERE id = ?1",
+            params![asset_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| CoreError::Catalog(format!("relink file: {e}")))?;
+    let file_name = place.rel_path.rsplit('/').next().unwrap_or(&place.rel_path);
+    tx.execute(
+        "UPDATE asset_file SET rel_path = ?2, ext = ?3, size_bytes = ?4, mtime = ?5, missing = 0
+              WHERE id = ?1",
+        params![
+            file_id,
+            place.rel_path,
+            file_name
+                .rsplit_once('.')
+                .map(|(_, ext)| ext.to_lowercase()),
+            place.size_bytes,
+            place.mtime,
+        ],
+    )
+    .map_err(|e| CoreError::Catalog(format!("relink file update: {e}")))?;
+    // The name is the file's, as a scan's move makes it; the FTS trigger re-indexes on it.
+    tx.execute(
+        "UPDATE asset SET name = ?2, updated_at = ?3 WHERE id = ?1",
+        params![asset_id, file_name, now],
+    )
+    .map_err(|e| CoreError::Catalog(format!("relink asset update: {e}")))?;
+    set_name_key(tx, asset_id, file_id, &place.rel_path)?;
+    // A stage that failed because the file could not be reached may try again.
+    tx.execute(
+        "DELETE FROM asset_stage_failure WHERE kind = 'unreachable' AND asset_id = ?1",
+        params![asset_id],
+    )
+    .map_err(|e| CoreError::Catalog(format!("relink failures: {e}")))?;
+    Ok(verdict)
 }
 
 /// The judgement, on `conn` (the writer's transaction, or a read).

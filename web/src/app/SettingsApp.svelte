@@ -6,6 +6,7 @@
   import { useResource } from "../data/query.svelte";
   import { opResource } from "../data/resources";
   import { formatBytes } from "../features/asset/present";
+  import { FolderLocator } from "../features/relink/folder.svelte";
   import { Locator } from "../features/relink/locate.svelte";
   import { plural } from "../features/packages/packages";
   import { keptPart } from "../features/projects/projects";
@@ -20,7 +21,9 @@
    * folder dialog; a job), `set_source_watch`, the exclusions, `rescan_source` (a job), and a
    * relink — `pick_folder` (or, where the app has none, the folder typed under the library), then
    * `relink_preview`'s count shown before `relink_source` moves anything; one missing file's
-   * **Locate…** (`features/relink/locate.svelte.ts`, shared with Quick Look). Models: `models_status`, `download_model` (a job; refused by a profile with no models
+   * **Locate…** (`features/relink/locate.svelte.ts`, shared with Quick Look), and a folder's
+   * **Locate folder…** — `relink_folder_preview`'s verdict before `relink_folder` relinks its files
+   * in one step (`features/relink/folder.svelte.ts`). Models: `models_status`, `download_model` (a job; refused by a profile with no models
    * folder, and the refusal is what is said), `remove_models`. Settings: `get_settings` /
    * `update_settings`, `api_presets`, `test_tagger`. MCP: `mcp_server_status` (re-read on the feed's
    * config generation, which the server's own state changes move too), `reveal_mcp_token` — asked
@@ -44,6 +47,7 @@
     rescan: opMutation(client, "rescan_source", ["jobs", "catalog"]),
     relink: opMutation(client, "relink_source", catalog),
     relinkAsset: opMutation(client, "relink_asset", catalog),
+    relinkFolder: opMutation(client, "relink_folder", catalog),
     download: opMutation(client, "download_model", ["jobs", "config"]),
     removeModels: opMutation(client, "remove_models", config),
     settings: opMutation(client, "update_settings", config),
@@ -88,10 +92,13 @@
   const missingRows = useResource(cache, () => (missingId === null ? null : opResource(client, "missing_files", { source_id: missingId, limit: 50 }, catalog)));
   /** Locate… — the file dialog or a typed path, the verdict, then Relink. */
   const locator = new Locator({ client, mutations, relink: writes.relinkAsset, toasts, report: (e) => services.report(e) });
+  /** Locate folder… — a folder of missing files: the folder dialog or a typed path, the verdict, then Relink N files. */
+  const folders = new FolderLocator({ client, mutations, relink: writes.relinkFolder, toasts, report: (e) => services.report(e) });
 
   function openMissing(source: SourceRow | null) {
     missingId = source?.id ?? null;
     locator.reset();
+    folders.reset();
   }
 
   /** The library whose new folder is typed: the app has no folder dialog (503). */
@@ -280,13 +287,23 @@
   onrelinkpath={(s, path) => void relinkTo(s, path)}
   missing={missingId === null
     ? null
-    : { id: missingId, rows: missingRows.data?.files ?? null, total: missingRows.data?.total ?? 0, judged: locator.judged, typingFor: locator.typingFor, waiting: locator.waiting, busy: locator.busy }}
+    : { id: missingId, rows: missingRows.data?.files ?? null, total: missingRows.data?.total ?? 0, judged: locator.judged, typingFor: locator.typingFor, waiting: locator.waiting, folder: { judged: folders.judged, typingFor: folders.typingFor, waiting: folders.waiting }, busy: locator.busy || folders.busy }}
   onmissing={openMissing}
   missingActions={{
-    onlocate: (row) => void locator.locate(row),
+    onlocate: (row) => {
+      folders.reset();
+      void locator.locate(row);
+    },
     onpath: (row, path) => void locator.judge(row, path),
     onrelink: (row, verdict) => void locator.relink(row, verdict),
     oncancel: () => (locator.judged = null),
+    onlocatefolder: (from) => {
+      locator.reset();
+      if (missingId !== null) void folders.locate({ source_id: missingId, from });
+    },
+    onfolderpath: (from, path) => missingId !== null && void folders.judge({ source_id: missingId, from }, path),
+    onrelinkfolder: (from) => missingId !== null && void folders.relink({ source_id: missingId, from }),
+    onfoldercancel: () => folders.reset(),
   }}
   ondownload={(m) => void download(m)}
   onremovemodels={() => void run("models", () => mutations.run(writes.removeModels, {})).then((d) => d && toasts.show("Removed the local models", { tone: "muted" }))}

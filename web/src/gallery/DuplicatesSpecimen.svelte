@@ -24,7 +24,7 @@
   type Group = Omit<DuplicateGroup, "assets"> & { assets: AssetSummary[] };
 
   let open = $state.raw<Group[]>(
-    DUPLICATE_GROUPS.map((g) => ({ kind: g.kind, key: g.key, reason: g.reason, keeper_id: g.members[0], cross_pack: true, size_bytes: asset(g.members[0]).size_bytes, dismissed: false, assets: g.members.map(asset) })),
+    DUPLICATE_GROUPS.map((g) => ({ kind: g.kind, key: g.key, reason: g.reason, similarity: g.similarity, keeper_id: g.members[0], cross_pack: true, size_bytes: asset(g.members[0]).size_bytes, dismissed: false, assets: g.members.map(asset) })),
   );
   let rows = $state.raw<QueueEntry<Group>[]>([]);
   let active = $state<string | null>(null);

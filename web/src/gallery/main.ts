@@ -202,6 +202,9 @@ function page() {
   // …and `settings+storage` (designs 4): scrolled, as the contract's step is, to PREVIEW CACHE's head
   if (location.hash === "#settings-storage") return mount(SettingsSpecimen, { target: target!, props: { drawn: true, at: "storage.cache.heading" } });
   if (location.hash === "#settings-cloud-tested") return mount(SettingsSpecimen, { target: target!, props: { drawn: true, cloud: "tested" } });
+  // `settings+missing+folder` and `+verdict` (designs 12 §2): a folder of missing files
+  const moved = /^#settings-missing-folder(?:-(verdict))?$/.exec(location.hash);
+  if (moved) return mount(SettingsSpecimen, { target: target!, props: { moved: (moved[1] ?? "open") as "open" | "verdict" } });
   const lost = /^#settings-missing(?:-(locate|verdict|refused))?$/.exec(location.hash);
   if (lost) return mount(SettingsSpecimen, { target: target!, props: { lost: (lost[1] ?? "open") as "open" | "locate" | "verdict" | "refused" } });
   // contract states `connect` and `connect+confirm`: the wizard's two steps; and step 1 with no candidates

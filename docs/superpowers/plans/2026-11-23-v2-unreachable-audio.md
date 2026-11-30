@@ -124,4 +124,5 @@ and `cargo fmt --all --check` clean; `protocol-schema --check` and `gen-api-type
   an in-pack asset whose archive is gone is `archive_missing` and Quick Look offers Retarget…; one
   of an unavailable library still says so first — once the library is back, an archive that lived
   elsewhere and is still missing reads as `archive_missing`.)*
-- From before: a hand bulk relink of one moved sub-folder; a relink is not undoable.
+- From before: ~~a hand bulk relink of one moved sub-folder~~ (built 2026-11-30,
+  [designs 12](2026-11-30-v2-designs-12.md) §2); a relink is not undoable.
