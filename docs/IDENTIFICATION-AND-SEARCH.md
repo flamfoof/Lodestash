@@ -261,3 +261,30 @@ The filterable surface the parser (and `search_assets`) target — keep it small
 Tags give exactness, embeddings give plain-language recall, the query parser fuses the two cheaply, and
 MCP lets an agent do all of it with vision in the loop — local-first, with the cloud as an opt-in
 quality lever.
+
+---
+
+## 8. Near-duplicate similarity (the Duplicates queue)
+
+The Duplicates queue ([`UI-SPEC.md`](UI-SPEC.md) §5) groups **near-identical** pictures by their
+64-bit perceptual hash (§1's near-dup row; [`DATA-MODEL.md`](DATA-MODEL.md) §5): two assets whose
+hashes differ in at most 6 bits (`read_sql::NEAR_HAMMING`) are linked, and a group is a connected
+set of links. Embeddings play no part in it — they rank *Find similar* and AI search (§5B), which
+answer another question ("like this"), not "the same picture in other bytes".
+
+A near group's percentage — the row's `near-identical · 96%` and the reason's
+`perceptual hash · 96% similar` — is defined on that same measure, so it says why the group exists:
+
+- **One pair:** `100 × (64 − d) / 64`, `d` the differing bits of the two hashes, **rounded down**
+  (2 bits is 96.875 → **96 %**; the same hash in other bytes is 100 %). Within the 6 bits that link
+  two members it is never under 90 %.
+- **A group:** each member listed is measured **against the keeper** — the pane always compares one
+  member with the keeper — and the group shows the **least alike** of them. The figure is a floor:
+  every member shown is at least that close to the keeper. A member linked through another can be
+  more than 6 bits from the keeper, and then reads under 90 %, which is true.
+- **As listed:** a member kept apart from the keeper (*Keep both* on it) leaves the group and the
+  figure; an exact group has none (`DuplicateGroup.similarity` is `null`).
+
+`duplicate_groups` answers it as `DuplicateGroup.similarity` (whole percent) beside the `reason`
+line that spells it out (`read_sql::near_similarity`). Decided in
+[designs 12](superpowers/plans/2026-11-30-v2-designs-12.md) §1.

@@ -23,6 +23,7 @@ const group = (assets: AssetSummary[], key: string, over: Record<string, unknown
   kind: "near",
   key,
   reason: "perceptual hash · 96% similar · different packs",
+  similarity: 96,
   keeper_id: assets[0].id,
   cross_pack: true,
   size_bytes: assets[0].size_bytes,
@@ -31,7 +32,7 @@ const group = (assets: AssetSummary[], key: string, over: Record<string, unknown
   ...over,
 });
 const pair = group([keeper, dupe], "p1");
-const three = group([grass, ...copies], "p3", { kind: "exact", reason: "byte-identical · 3 packs" });
+const three = group([grass, ...copies], "p3", { kind: "exact", reason: "byte-identical · 3 packs", similarity: null });
 
 function render(props: Record<string, unknown> = {}) {
   const handlers = { onactive: vi.fn(), onside: vi.fn(), onkeep: vi.fn(), onmerge: vi.fn(), ontrash: vi.fn(), onretry: vi.fn() };
@@ -51,11 +52,21 @@ describe("DuplicatesScreen", () => {
     expect(screen().querySelector("h1")?.textContent).toBe("Duplicate Review");
     expect(screen().querySelector('[role="progressbar"]')?.getAttribute("aria-label")).toBe("0 / 2 groups reviewed");
     expect(options().map((o) => [o.textContent?.replace(/\s+/g, " ").trim(), o.getAttribute("aria-selected"), o.tabIndex])).toEqual([
-      ["Rock_Mossy_03 near-identical ×2", "true", 0],
+      ["Rock_Mossy_03 near-identical · 96% ×2", "true", 0],
       ["grass_tile_02 byte-identical ×3", "false", -1],
     ]);
     expect(screen().querySelector("[data-review]")?.getAttribute("data-review")).toBe(groupId(pair));
     expect(screen().textContent).toContain("Possible duplicate");
+  });
+
+  it("says how alike a near group is as the engine measured it — and no figure where it gave none", () => {
+    render();
+    expect(screen().querySelector('[data-anchor="duplicates.group.reason"]')?.textContent).toContain("perceptual hash · 96% similar");
+    unmount(app!);
+    const unmeasured = group([keeper, dupe], "p2", { similarity: null, reason: "perceptual hash · different packs" });
+    const rows = mergeQueue([], [unmeasured]);
+    render({ rows, active: rows[0].id });
+    expect(options()[0].textContent?.replace(/\s+/g, " ").trim()).toBe("Rock_Mossy_03 near-identical ×2");
   });
 
   it("puts the keeper, marked in words, against one member, over a table gold where they differ", () => {

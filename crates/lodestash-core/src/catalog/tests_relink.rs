@@ -126,6 +126,74 @@ fn the_person_answers_what_the_scan_could_not_and_the_identity_is_kept() {
     assert!(id_at(&c, src, "rock.png").is_some(), "nothing else moved");
 }
 
+/// A folder relink (`missing_files_under`, `relink_assets`): every missing file under the folder,
+/// at any depth and nothing beside it; each judged in one transaction, only the same bytes
+/// written, the rest left missing as they were — and nothing at all when none may be written.
+#[test]
+fn a_folder_relink_writes_the_same_bytes_in_one_step_and_leaves_the_rest() {
+    let (mut c, src) = library(
+        &[
+            rec("Rocks/a.png", "ha"),
+            rec("Rocks/deep/b.png", "hb"),
+            rec("Rocks/c.png", "hc"),
+            rec("Rocksalt/d.png", "hd"),
+            rec("e.png", "he"),
+        ],
+        &[],
+    );
+    let under: Vec<String> = c
+        .missing_files_under(src, "Rocks")
+        .expect("under")
+        .into_iter()
+        .map(|m| m.rel_path)
+        .collect();
+    assert_eq!(
+        under,
+        ["Rocks/a.png", "Rocks/c.png", "Rocks/deep/b.png"],
+        "the folder at any depth; a sibling sharing its name's start is not under it"
+    );
+    assert_eq!(c.missing_files_under(src, "").expect("root").len(), 5);
+    let id = |rel: &str| id_at(&c, src, rel).expect("row");
+    let (a, b, cc) = (id("Rocks/a.png"), id("Rocks/deep/b.png"), id("Rocks/c.png"));
+    c.set_favorite(&[a], true).expect("star");
+
+    let judged = c
+        .relink_assets(&[
+            (a, place("Stone/a.png", "ha")),
+            (b, place("Stone/deep/b.png", "hb")),
+            (cc, place("Stone/c.png", "other bytes")),
+        ])
+        .expect("relink");
+    assert_eq!(
+        judged,
+        [
+            RelinkJudgement::Same,
+            RelinkJudgement::Same,
+            RelinkJudgement::Different
+        ]
+    );
+    assert_eq!(id_at(&c, src, "Stone/a.png"), Some(a), "the same asset");
+    assert!(
+        c.favorite_ids().expect("stars").contains(&a),
+        "its star kept"
+    );
+    assert_eq!(id_at(&c, src, "Stone/deep/b.png"), Some(b));
+    let left: Vec<String> = c
+        .missing_files_under(src, "")
+        .expect("left")
+        .into_iter()
+        .map(|m| m.rel_path)
+        .collect();
+    assert_eq!(left, ["Rocks/c.png", "Rocksalt/d.png", "e.png"]);
+
+    // None may be written: nothing is.
+    let judged = c
+        .relink_assets(&[(cc, place("Stone/c.png", "still other"))])
+        .expect("relink");
+    assert_eq!(judged, [RelinkJudgement::Different]);
+    assert_eq!(id_at(&c, src, "Rocks/c.png"), Some(cc));
+}
+
 #[test]
 fn a_free_path_with_the_same_bytes_is_the_same_asset() {
     let (mut c, src) = library(&[rec("a.png", "h")], &[]);

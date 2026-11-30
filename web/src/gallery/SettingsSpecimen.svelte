@@ -29,6 +29,9 @@
    * `lost` opens the Humble source's missing files (contract states `settings+missing`, `+locate`,
    * `+verdict`, `+refused`): ui_frame_gold as a scan lost it; Locate… pressed where there is no file
    * dialog; the engine's verdict on the folder it moved to (the same bytes), and on another file.
+   * `moved` is the same with FantasyUIKit/Frames moved (contract states `settings+missing+folder`,
+   * `+verdict`; designs 12 §2): ui_frame_silver and ui_frame_bronze lost with it, the folder's well
+   * with **Locate folder…**, and the engine's verdict on Frames_v2 — two of three the same bytes.
    *
    * `drawn` gives the four cards designs 2 §16 drew the prototype's answers (contract states
    * `settings+cloud`, `+storage`, `+requests`): PREVIEW CACHE's 19 previews; EXTRACTED PACKS —
@@ -44,26 +47,45 @@
     bytes,
     local,
     lost,
+    moved,
     drawn = false,
     cloud,
     at,
-  }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes" | "two"; local?: "installed" | "ask" | "none"; lost?: "open" | "locate" | "verdict" | "refused"; drawn?: boolean; cloud?: "tested"; at?: string } = $props();
+  }: { mcp?: boolean; bytes?: "review" | "remote" | "nobytes" | "two"; local?: "installed" | "ask" | "none"; lost?: "open" | "locate" | "verdict" | "refused"; moved?: "open" | "verdict"; drawn?: boolean; cloud?: "tested"; at?: string } = $props();
 
   const shell: ShellData = { ...shellData(), route: "settings" };
+  // svelte-ignore state_referenced_locally
   let sources = $state<SourceRow[]>([
     { id: 1, name: "Unity Asset Store cache", kind: "asset_store_cache", state: "available", root_path: "C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x", asset_count: 3, watch_enabled: true, excludes: 1 },
     { id: 2, name: "Asset library folder", kind: "folder", state: "available", root_path: "G:/GameDev/AssetLibrary", asset_count: 4, watch_enabled: true },
-    { id: 3, name: "Humble Bundle downloads", kind: "folder", state: "paused", root_path: "D:/Downloads/HumbleBundle", asset_count: 6, watch_enabled: false, missing: 1 },
+    { id: 3, name: "Humble Bundle downloads", kind: "folder", state: "paused", root_path: "D:/Downloads/HumbleBundle", asset_count: 6, watch_enabled: false, missing: moved ? 3 : 1 },
   ]);
   const GOLD = { asset_id: 15, name: "ui_frame_gold", rel_path: "FantasyUIKit/Frames/ui_frame_gold.png", media_type: "image" };
   const SAME = { ok: true, verdict: "same", message: "Same bytes as ui_frame_gold was catalogued with — it will point at FantasyUIKit/Frames_v2/ui_frame_gold.png, keeping its tags, favourite, collections and history. Nothing on disk moves." };
   const OTHER = { ok: false, verdict: "different", message: "That file's content is not ui_frame_gold's — a different file is a different asset (identity follows content). A rescan lists it as an asset of its own." };
+  const FRAMES = [
+    GOLD,
+    { asset_id: 201, name: "ui_frame_silver", rel_path: "FantasyUIKit/Frames/ui_frame_silver.png", media_type: "image" },
+    { asset_id: 202, name: "ui_frame_bronze", rel_path: "FantasyUIKit/Frames/ui_frame_bronze.png", media_type: "image" },
+  ];
+  const FOLDER_SAME = {
+    ok: true,
+    verdict: "matched",
+    message: "2 of 3 missing files under FantasyUIKit/Frames are in FantasyUIKit/Frames_v2 with the bytes they were catalogued with — each keeps its tags, favourite, collections and history. 1 would stay missing: a different file. Nothing on disk moves.",
+    rel_path: "FantasyUIKit/Frames_v2",
+    total: 3,
+    matched: 2,
+    absorbs: 0,
+    left: [{ why: "different", count: 1 }],
+  };
   // svelte-ignore state_referenced_locally
-  let missingOpen = $state(lost !== undefined);
+  let folderStep = $state<"open" | "locate" | "verdict">(moved ?? "open");
+  // svelte-ignore state_referenced_locally
+  let missingOpen = $state(lost !== undefined || moved !== undefined);
   // svelte-ignore state_referenced_locally
   let step = $state<"open" | "locate" | "verdict" | "refused">(lost ?? "open");
   const missing = $derived(
-    missingOpen ? { id: 3, rows: [GOLD], total: 1, judged: step === "verdict" ? { asset_id: 15, verdict: SAME } : step === "refused" ? { asset_id: 15, verdict: OTHER } : null, typingFor: step === "locate" ? 15 : null, busy: false } : null,
+    missingOpen ? { id: 3, rows: moved ? FRAMES : [GOLD], total: moved ? 3 : 1, folder: moved ? { judged: folderStep === "verdict" ? { from: "FantasyUIKit/Frames", verdict: FOLDER_SAME } : null, typingFor: folderStep === "locate" ? "FantasyUIKit/Frames" : null, waiting: null } : null, judged: step === "verdict" ? { asset_id: 15, verdict: SAME } : step === "refused" ? { asset_id: 15, verdict: OTHER } : null, typingFor: step === "locate" ? 15 : null, busy: false } : null,
   );
   // svelte-ignore state_referenced_locally
   const CARRIED: AgentDestination = { id: "carried-over", name: "", remote: false, visual_bytes: true, audio_bytes: true, carried_over: true };
@@ -129,7 +151,7 @@
     {models}
     {missing}
     onmissing={(source) => ((missingOpen = source !== null), (step = "open"))}
-    missingActions={{ onlocate: () => (step = "locate"), onpath: (_row, path) => (step = path.endsWith(".png") ? "refused" : "verdict"), onrelink: () => (missingOpen = false), oncancel: () => (step = "open") }}
+    missingActions={{ onlocate: () => (step = "locate"), onpath: (_row, path) => (step = path.endsWith(".png") ? "refused" : "verdict"), onrelink: () => (missingOpen = false), oncancel: () => (step = "open"), onlocatefolder: () => (folderStep = "locate"), onfolderpath: () => (folderStep = "verdict"), onrelinkfolder: () => (missingOpen = false), onfoldercancel: () => (folderStep = "open") }}
     settings={{ ...settings, agent_bytes_released: released }}
     {storage}
     onretarget={(pack) => (storage = { ...storage, packs: storage.packs.map((p) => (p.id === pack.id ? { ...p, archive_present: true } : p)) })}

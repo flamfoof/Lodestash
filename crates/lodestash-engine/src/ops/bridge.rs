@@ -101,8 +101,10 @@ impl ManifestReads {
     }
 }
 
-/// How many finished relink hashes are kept.
-const RELINK_HASHES_KEPT: usize = 32;
+/// How many finished relink hashes are kept — enough for a folder relink's files (one path, two
+/// numbers and a hash each), so a folder whose reading overran the deadline is answered from here
+/// on the retry.
+const RELINK_HASHES_KEPT: usize = 4096;
 
 /// Reads one file's BLAKE3 instead of the crawler's — a test's.
 pub(crate) type RelinkHashFn = dyn Fn(&std::path::Path) -> std::io::Result<String> + Send + Sync;
@@ -133,6 +135,40 @@ impl RelinkHashes {
 
 fn stamp_of(path: &std::path::Path, meta: &std::fs::Metadata) -> FileStamp {
     (path.to_path_buf(), meta.len(), meta.modified().ok())
+}
+
+/// A path inside a library's folder as the catalog writes it: relative, `/`-separated.
+fn rel_of(inside: &std::path::Path) -> String {
+    inside
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// What a folder relink would leave missing, said in a few words: one reason alone needs no
+/// count (`a different file`, `not in that folder`); several are counted (`1 a different file,
+/// 2 not in that folder`).
+fn left_line(left: &[(&str, usize)]) -> String {
+    let said = |why: &str, n: usize| match (why, n) {
+        ("different", 1) => "a different file",
+        ("different", _) => "different files",
+        ("not_found", _) => "not in that folder",
+        ("held", 1) => "its place held by an asset with data of its own",
+        ("held", _) => "their places held by assets with data of their own",
+        ("unverified", _) => "never read (rescan the library instead)",
+        ("not_missing", 1) => "back where the catalog has it (a rescan clears the mark)",
+        ("not_missing", _) => "back where the catalog has them (a rescan clears the mark)",
+        _ => "leading out of the library",
+    };
+    match left {
+        [(why, n)] => said(why, *n).to_string(),
+        _ => left
+            .iter()
+            .map(|&(why, n)| format!("{n} {}", said(why, n)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
 }
 
 /// The parent folder of an in-project path (`Assets/Wildlife/Beaver.fbx` → `Assets/Wildlife`).
@@ -537,27 +573,332 @@ impl Engine {
         meta: &std::fs::Metadata,
         shown: &std::path::Path,
     ) -> Result<String, ApiError> {
+        let mut one = self.relink_hashes(vec![(
+            real.to_path_buf(),
+            meta.clone(),
+            shown.to_path_buf(),
+        )])?;
+        Ok(one.remove(0))
+    }
+
+    /// [`Self::relink_hash`] for many files at once — a folder relink's: those not cached are read
+    /// in **one** heavy job, each published to the cache as it is read, so a folder that overruns
+    /// the deadline is finished by the job and a retry answers from the cache. `(real, metadata,
+    /// shown)` per file; the hashes come back in that order.
+    fn relink_hashes(
+        &self,
+        files: Vec<(PathBuf, std::fs::Metadata, PathBuf)>,
+    ) -> Result<Vec<String>, ApiError> {
         let hashes = &self.agents().relink_hashes;
-        let key = stamp_of(real, meta);
-        if let Some(hash) = hashes.get(&key) {
-            return Ok(hash);
+        let keys: Vec<FileStamp> = files.iter().map(|(r, m, _)| stamp_of(r, m)).collect();
+        let cached: Vec<Option<String>> = keys.iter().map(|k| hashes.get(k)).collect();
+        let todo: Vec<(FileStamp, String)> = keys
+            .iter()
+            .zip(&files)
+            .zip(&cached)
+            .filter(|(_, c)| c.is_none())
+            .map(|((k, f), _)| (k.clone(), f.2.display().to_string()))
+            .collect();
+        let mut fresh: std::collections::HashMap<FileStamp, String> = if todo.is_empty() {
+            Default::default()
+        } else {
+            let hash = super::lock(&hashes.hash).clone();
+            let done = hashes.done.clone();
+            self.heavy(move || {
+                let mut read = std::collections::HashMap::new();
+                for (key, shown) in todo {
+                    let bytes = match &hash {
+                        Some(hash) => hash(&key.0),
+                        None => lodestash_ingest::crawler::hash_file(&key.0),
+                    };
+                    let h =
+                        bytes.map_err(|e| unprocessable(format!("{shown} cannot be read: {e}")))?;
+                    let mut done = super::lock(&done);
+                    done.retain(|(k, _)| k != &key);
+                    done.push((key.clone(), h.clone()));
+                    let over = done.len().saturating_sub(RELINK_HASHES_KEPT);
+                    done.drain(..over);
+                    drop(done);
+                    read.insert(key, h);
+                }
+                Ok(read)
+            })?
+        };
+        Ok(keys
+            .iter()
+            .zip(cached)
+            .map(|(k, c)| c.or_else(|| fresh.remove(k)).unwrap_or_default())
+            .collect())
+    }
+
+    /// `relink_folder_preview` — the verdict on a folder, before anything is written.
+    pub(crate) fn relink_folder_preview(
+        &self,
+        args: FolderRelinkArgs,
+    ) -> Result<FolderRelinkVerdict, ApiError> {
+        Ok(self.judge_folder(&args)?.0)
+    }
+
+    /// `relink_folder` — judged again, then written by the writer in one transaction, which
+    /// judges each file's catalog half once more. Nothing matched is `409` with the reason, and
+    /// writes nothing. `changed` is the number of assets relinked.
+    pub(crate) fn relink_folder(&self, args: FolderRelinkArgs) -> Result<WriteAnswer, ApiError> {
+        let (verdict, places) = self.judge_folder(&args)?;
+        if !verdict.ok || places.is_empty() {
+            return Err(ApiError::new(codes::CONFLICT, verdict.message));
         }
-        let hash = super::lock(&hashes.hash).clone();
-        let done = hashes.done.clone();
-        let shown = shown.display().to_string();
-        self.heavy(move || {
-            let read = match hash {
-                Some(hash) => hash(&key.0),
-                None => lodestash_ingest::crawler::hash_file(&key.0),
+        self.person(
+            Op::RelinkFolder { places },
+            (codes::CONFLICT, "The folder's files were not relinked."),
+        )
+    }
+
+    /// Judge a folder relink: the engine's half — the library is reachable, the folder is inside
+    /// it, each missing file under `from` is looked for at the same place under it and read — then
+    /// each file's catalog half ([`lodestash_core::catalog::Catalog::relink_judgement`]), exactly
+    /// as one file's relink is judged. The places to write come back for the files that match.
+    #[allow(clippy::type_complexity)]
+    fn judge_folder(
+        &self,
+        args: &FolderRelinkArgs,
+    ) -> Result<
+        (
+            FolderRelinkVerdict,
+            Vec<(i64, lodestash_core::catalog::RelinkPlace)>,
+        ),
+        ApiError,
+    > {
+        use lodestash_core::catalog::{RelinkJudgement, RelinkPlace};
+        let source = self
+            .source_infos()?
+            .into_iter()
+            .find(|s| s.id == args.source_id)
+            .ok_or_else(|| {
+                ApiError::new(
+                    codes::NOT_FOUND,
+                    format!("no library has id {}", args.source_id),
+                )
+            })?;
+        let from = args.from.trim().replace('\\', "/");
+        let from = from.trim_matches('/').to_string();
+        if from
+            .split('/')
+            .any(|part| part == ".." || part == "." || (part.is_empty() && !from.is_empty()))
+        {
+            return Err(unprocessable(format!(
+                "{:?} is not a folder of the library, relative to its folder",
+                args.from
+            )));
+        }
+        let chosen = Self::folder(&args.path)?;
+        let library = &source.name;
+        let shown_from = if from.is_empty() {
+            format!("{library}'s folder")
+        } else {
+            from.clone()
+        };
+        let verdict =
+            |verdict: &str, message: String, rel_path: Option<String>| FolderRelinkVerdict {
+                verdict: verdict.into(),
+                ok: false,
+                message,
+                rel_path,
+                total: 0,
+                matched: 0,
+                absorbs: 0,
+                left: Vec::new(),
             };
-            let hash = read.map_err(|e| unprocessable(format!("{shown} cannot be read: {e}")))?;
-            let mut done = super::lock(&done);
-            done.retain(|(k, _)| k != &key);
-            done.push((key, hash.clone()));
-            let over = done.len().saturating_sub(RELINK_HASHES_KEPT);
-            done.drain(..over);
-            Ok(hash)
-        })
+        let root = PathBuf::from(&source.root_path);
+        let real_root = match std::fs::canonicalize(&root) {
+            Ok(r) if source.state != "unavailable" && r.is_dir() => r,
+            _ => {
+                return Ok((
+                    verdict(
+                        "library_unavailable",
+                        format!("{library}'s folder cannot be reached — relink the library itself (Settings → Watched sources); every asset in it follows."),
+                        None,
+                    ),
+                    Vec::new(),
+                ))
+            }
+        };
+        let missing = self.with_reader(|cat| {
+            cat.missing_files_under(args.source_id, &from)
+                .map_err(core_err)
+        })?;
+        if missing.is_empty() {
+            return Ok((
+                verdict(
+                    "nothing_missing",
+                    format!(
+                        "No file of {library} under {shown_from} is missing — nothing to relink."
+                    ),
+                    None,
+                ),
+                Vec::new(),
+            ));
+        }
+        let real_folder = std::fs::canonicalize(&chosen)
+            .map_err(|e| unprocessable(format!("{} cannot be read: {e}", chosen.display())))?;
+        let Ok(inside) = real_folder.strip_prefix(&real_root) else {
+            let other = self
+                .source_infos()?
+                .into_iter()
+                .filter(|s| s.id != args.source_id)
+                .find(|s| {
+                    std::fs::canonicalize(&s.root_path).is_ok_and(|r| real_folder.starts_with(r))
+                });
+            let total = missing.len();
+            let (code, message) = match other {
+                Some(o) => ("other_library", format!("That folder is in another library ({}) — files are not moved between libraries; its files are listed there as assets of their own.", o.name)),
+                None => ("outside", format!("That folder is outside {library}'s folder — Lodestash only points at files inside a library. If the whole library moved, relink the library instead.")),
+            };
+            return Ok((
+                FolderRelinkVerdict {
+                    total,
+                    ..verdict(code, message, None)
+                },
+                Vec::new(),
+            ));
+        };
+        let rel_folder = rel_of(inside);
+
+        // Each missing file at the same place under the chosen folder.
+        let mut left: Vec<(&'static str, usize)> = Vec::new();
+        let mut leave = |why: &'static str| match left.iter_mut().find(|(w, _)| *w == why) {
+            Some((_, n)) => *n += 1,
+            None => left.push((why, 1)),
+        };
+        let mut found: Vec<(i64, String, std::fs::Metadata)> = Vec::new();
+        let mut files: Vec<(PathBuf, std::fs::Metadata, PathBuf)> = Vec::new();
+        for m in &missing {
+            if crate::paths::under(&root, &m.rel_path).is_file() {
+                leave("not_missing");
+                continue;
+            }
+            let rest = if from.is_empty() {
+                m.rel_path.as_str()
+            } else {
+                &m.rel_path[from.len() + 1..]
+            };
+            let candidate = crate::paths::under(&real_folder, rest);
+            let Ok(real) = std::fs::canonicalize(&candidate) else {
+                leave("not_found");
+                continue;
+            };
+            let Ok(meta) = std::fs::metadata(&real) else {
+                leave("not_found");
+                continue;
+            };
+            if !meta.is_file() {
+                leave("not_found");
+                continue;
+            }
+            let Ok(inside) = real.strip_prefix(&real_root) else {
+                leave("outside");
+                continue;
+            };
+            found.push((m.asset_id, rel_of(inside), meta.clone()));
+            files.push((real, meta, candidate));
+        }
+        let hashes = self.relink_hashes(files)?;
+        let places: Vec<(i64, RelinkPlace)> = found
+            .into_iter()
+            .zip(hashes)
+            .map(|((id, rel_path, meta), content_hash)| {
+                (
+                    id,
+                    RelinkPlace {
+                        rel_path,
+                        size_bytes: meta.len() as i64,
+                        mtime: meta
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(0),
+                        content_hash,
+                    },
+                )
+            })
+            .collect();
+        let judged = self.with_reader(|cat| {
+            places
+                .iter()
+                .map(|(id, place)| cat.relink_judgement(*id, place).map_err(core_err))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
+        let mut absorbs = 0;
+        let mut writes = Vec::new();
+        for ((id, place), j) in places.into_iter().zip(&judged) {
+            match j {
+                RelinkJudgement::Same => writes.push((id, place)),
+                RelinkJudgement::Absorbs { .. } => {
+                    absorbs += 1;
+                    writes.push((id, place));
+                }
+                RelinkJudgement::Different => leave("different"),
+                RelinkJudgement::Unverified => leave("unverified"),
+                RelinkJudgement::Held { .. } => leave("held"),
+            }
+        }
+        // Said in one order, whatever order the files came in: the content first, then the place.
+        const ORDER: [&str; 6] = [
+            "different",
+            "not_found",
+            "held",
+            "unverified",
+            "not_missing",
+            "outside",
+        ];
+        left.sort_by_key(|(why, _)| ORDER.iter().position(|o| o == why));
+        let (total, matched) = (missing.len(), writes.len());
+        let stay = left_line(&left);
+        let files_word = |n: usize| if n == 1 { "file" } else { "files" };
+        let message = if matched > 0 {
+            let copies = match absorbs {
+                0 => String::new(),
+                1 => " One place is listed as a copy with nothing of yours on it; its entry is removed.".into(),
+                n => format!(" {n} places are listed as copies with nothing of yours on them; their entries are removed."),
+            };
+            let rest = if stay.is_empty() {
+                String::new()
+            } else {
+                format!(" {} would stay missing: {stay}.", total - matched)
+            };
+            format!(
+                "{matched} of {total} missing {} under {shown_from} {} in {rel} with the bytes {} catalogued with — {} keeps its tags, favourite, collections and history.{rest}{copies} Nothing on disk moves.",
+                files_word(total),
+                if matched == 1 { "is" } else { "are" },
+                if matched == 1 { "it was" } else { "they were" },
+                if matched == 1 { "it" } else { "each" },
+                rel = if rel_folder.is_empty() { format!("{library}'s folder") } else { rel_folder.clone() },
+            )
+        } else {
+            format!(
+                "None of the {total} missing {} under {shown_from} is in that folder with the bytes it was catalogued with: {stay}. A different file is a different asset — nothing would be relinked.",
+                files_word(total)
+            )
+        };
+        Ok((
+            FolderRelinkVerdict {
+                verdict: if matched > 0 { "matched" } else { "none" }.into(),
+                ok: matched > 0,
+                message,
+                rel_path: Some(rel_folder),
+                total,
+                matched,
+                absorbs,
+                left: left
+                    .into_iter()
+                    .map(|(why, count)| RelinkLeft {
+                        why: why.into(),
+                        count,
+                    })
+                    .collect(),
+            },
+            writes,
+        ))
     }
 
     #[cfg(test)]

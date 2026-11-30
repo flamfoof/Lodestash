@@ -91,6 +91,58 @@ pub struct AssetRelinkVerdict {
     pub other_name: Option<String>,
 }
 
+/// A folder a library's missing files were in, and where it is now — `relink_folder_preview`,
+/// `relink_folder` (UI-SPEC §11.1 "Missing files": a sub-folder moved by hand).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FolderRelinkArgs {
+    pub source_id: i64,
+    /// The folder the files were in, relative to the library's folder and `/`-separated, as
+    /// `missing_files` lists their paths (`FantasyUIKit/Frames`). Every missing file under it, at
+    /// any depth, is judged; `""` is the library's folder itself.
+    pub from: String,
+    /// Where that folder is now: an absolute path to a folder inside the same library. Each file
+    /// is looked for at the same place under it (`from/deep/a.png` → `<path>/deep/a.png`).
+    pub path: String,
+}
+
+/// Missing files a folder relink would leave missing, for one reason.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RelinkLeft {
+    /// not_found (no file at its place in the folder) | different (other bytes) | held (its place
+    /// is an asset with data of its own) | unverified (never read) | not_missing (its file is
+    /// back where the catalog has it — a rescan clears the mark) | outside (its place leads out of
+    /// the library).
+    pub why: String,
+    pub count: usize,
+}
+
+/// What relinking every missing file under a folder would do, judged before anything is written
+/// — each file as `relink_asset_preview` judges one: only the bytes it was catalogued with are
+/// the same asset (ADR-0025).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct FolderRelinkVerdict {
+    /// matched — `relink_folder` writes; or why it would write nothing: none (no file matched) |
+    /// nothing_missing | outside | other_library | library_unavailable.
+    pub verdict: String,
+    /// `relink_folder` would write (`matched`: at least one file).
+    pub ok: bool,
+    /// One sentence for the person: how many would be relinked and how many would stay missing,
+    /// or why none would and what to do instead.
+    pub message: String,
+    /// The folder judged, relative to the library's folder; `null` when it is not inside it.
+    pub rel_path: Option<String>,
+    /// Missing files under `from`.
+    pub total: usize,
+    /// Of them, those the folder holds with the bytes they were catalogued with — what
+    /// `relink_folder` points at it, each keeping its identity.
+    pub matched: usize,
+    /// Of `matched`, those whose place an untouched duplicate holds; its entry is removed, as a
+    /// single relink's take-over removes it.
+    pub absorbs: usize,
+    /// The rest, by reason — they stay missing, untouched.
+    pub left: Vec<RelinkLeft>,
+}
+
 /// An archive to judge a retarget against — `retarget_preview`, `retarget_package`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct RetargetArgs {

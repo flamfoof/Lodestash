@@ -549,9 +549,10 @@ ENGINE-API `relink_asset`): pointing a missing row at a file of its own library 
 was catalogued with moves it there — the same `repoint` a scan's match makes — and a path held by
 an untouched duplicate is taken over as in step 6. Other bytes, another library, or a holder that
 carries user data are refused; the rule above is not relaxed, only answered where it declined to
-guess.
+guess. A folder moved by hand is the same answer for each missing file under it (`relink_folder`):
+each judged alone, the matching ones written in one transaction, the rest left missing.
 
-**A relink is not undoable — the one-file `relink_asset` nor the library's `relink_source`** —
+**A relink is not undoable — the one-file `relink_asset`, a folder's `relink_folder` nor the library's `relink_source`** —
 and that is the design, not a gap (bug sweep 1, item 3). A relink records a fact the catalog
 has checked — the asset's own bytes are at that path, or the library's files under that folder —
 as a scan's repoint does, and a scan is not an operation and logs nothing (the table below).

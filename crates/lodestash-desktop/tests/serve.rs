@@ -340,10 +340,25 @@ fn the_mcp_server_launches_the_real_app_in_the_background() {
 /// `--background` of the same profile reaches it through the OS's single-instance channel, is
 /// ignored there and exits at once without publishing; the first serves on, its handshake its
 /// own. (A *normal* second launch would open the first one's window, so it is not run here: that
-/// decision is `window::on_second_launch`'s, unit-tested.)
-#[cfg(windows)]
+/// decision is `window::on_second_launch`'s, unit-tested; the wake it leads to is driven at its
+/// seam by `background`'s `a_normal_launch_wakes_the_background_instance_into_one_signed_in_window`.)
+///
+/// Every platform's channel: a window message on Windows, a socket under `/tmp` on macOS, a D-Bus
+/// name on Linux. Linux needs what the lock is made of there — a display (`holds_the_instance`
+/// keeps the plain headless `--background`, with no lock, without one) and a session bus (the
+/// plugin takes its name on it) — and a session without them skips the test, saying why
+/// ([`lock_unavailable_here`]); CI's Linux leg runs it again under `xvfb-run dbus-run-session`
+/// with `REQUIRE_LOCK_TEST=1`, which turns that skip into a failure.
 #[test]
 fn a_background_instance_holds_its_lock_and_a_second_background_launch_leaves_it_alone() {
+    if let Some(why) = lock_unavailable_here(|name| std::env::var_os(name)) {
+        assert!(
+            std::env::var_os("REQUIRE_LOCK_TEST").is_none(),
+            "REQUIRE_LOCK_TEST is set, but {why}"
+        );
+        eprintln!("skipped: {why}");
+        return;
+    }
     let sandbox = Sandbox::new();
     let instance = format!(
         "test-{}-{}",
@@ -427,4 +442,59 @@ fn a_background_instance_holds_its_lock_and_a_second_background_launch_leaves_it
         log.contains("another headless launch of this profile: ignored"),
         "the first instance heard the second through the lock:\n{log}"
     );
+}
+
+/// Why this session cannot hold the single-instance lock under `--background`, if it cannot. Only
+/// Linux can lack it: there the lock is a D-Bus name on the session bus
+/// (`DBUS_SESSION_BUS_ADDRESS`, or the bus under `XDG_RUNTIME_DIR` where zbus looks without it),
+/// and `--background` takes it only where a window could open (`DISPLAY` or `WAYLAND_DISPLAY`).
+fn lock_unavailable_here(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let set = |name: &str| var(name).is_some_and(|v| !v.is_empty());
+    if !set("DISPLAY") && !set("WAYLAND_DISPLAY") {
+        return Some(
+            "no display (DISPLAY, WAYLAND_DISPLAY): --background keeps the headless mode, with no \
+             lock, where no window could open"
+                .into(),
+        );
+    }
+    let bus = set("DBUS_SESSION_BUS_ADDRESS")
+        || var("XDG_RUNTIME_DIR").is_some_and(|dir| Path::new(&dir).join("bus").exists());
+    if !bus {
+        return Some(
+            "no session bus (DBUS_SESSION_BUS_ADDRESS): the single-instance lock is a D-Bus name \
+             on Linux"
+                .into(),
+        );
+    }
+    None
+}
+
+/// The skip is Linux's alone and names what is missing; elsewhere the lock is always there.
+#[test]
+fn the_lock_test_skips_only_where_linux_lacks_a_display_or_a_session_bus() {
+    fn vars(
+        list: &'static [(&'static str, &'static str)],
+    ) -> impl Fn(&str) -> Option<std::ffi::OsString> {
+        move |name| {
+            list.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| std::ffi::OsString::from(v))
+        }
+    }
+    let none = lock_unavailable_here(vars(&[]));
+    let no_bus = lock_unavailable_here(vars(&[("DISPLAY", ":99")]));
+    let both = lock_unavailable_here(vars(&[
+        ("WAYLAND_DISPLAY", "wayland-0"),
+        ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus"),
+    ]));
+    if cfg!(target_os = "linux") {
+        assert!(none.is_some_and(|why| why.contains("no display")));
+        assert!(no_bus.is_some_and(|why| why.contains("no session bus")));
+        assert_eq!(both, None);
+    } else {
+        assert_eq!((none, no_bus, both), (None, None, None));
+    }
 }

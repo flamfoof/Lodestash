@@ -201,6 +201,8 @@ const PAGES = [
   screen("settings-missing-locate", "#settings-missing-locate", "settings+missing+locate"),
   screen("settings-missing-verdict", "#settings-missing-verdict", "settings+missing+verdict"),
   screen("settings-missing-refused", "#settings-missing-refused", "settings+missing+refused"),
+  screen("settings-missing-folder", "#settings-missing-folder", "settings+missing+folder"),
+  screen("settings-missing-folder-verdict", "#settings-missing-folder-verdict", "settings+missing+folder+verdict"),
   // Settings as built: CLOUD TAGGING, STORAGE's rows, AGENT REQUESTS, RECENT IMPORTS AND EXPORTS
   // (designs 2 §16; plan 2026-11-25-v2-conform-6 §2).
   screen("settings-cloud", "#settings-cloud", "settings+cloud"),

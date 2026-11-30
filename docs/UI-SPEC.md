@@ -1000,8 +1000,10 @@ with Undo; **Merge tags** writes the member's tags the keeper lacks. What the se
 the queue's memory: a row decided here stays with its outcome until the screen is left; one that
 leaves the engine's list with no decision made here (another window) goes. The pane's Library row is
 each side's `asset_detail`. As built beyond the drawing: the queue lists byte-identical groups first,
-then near ones, each by the bytes a removal would free; a near row says `near-identical` without a
-percentage (the engine answers a group, not its distance); `‹ k of N ›` counts the members listed
+then near ones, each by the bytes a removal would free; a near row says `near-identical · N%` and its
+reason `perceptual hash · N% similar`, as drawn — the least alike member against the keeper, by the
+hash bits the group was found by (`DuplicateGroup.similarity`, IDENTIFICATION-AND-SEARCH §8; built
+2026-11-30, [designs 12](superpowers/plans/2026-11-30-v2-designs-12.md) §1); `‹ k of N ›` counts the members listed
 now, so a member kept is no longer among them; a decided row under the cursor says the group is
 reviewed and points at the open ones.
 
@@ -1321,16 +1323,34 @@ keeping its id, tags, favourite, collections, import records and history. A path
 duplicate holds is taken over (its entry removed, as a scan's take-over does); anything else is
 refused with its reason — other bytes ("a different file is a different asset"), another library,
 outside every library, a path held by an asset with data of its own, an asset never read, one in
-the Trash or a pack, a library that is itself unreachable (relink the library above). A folder
-moved as a whole is the library relink above, or a Rescan when it moved inside the library.
-Non-destructive: no file is moved, renamed or written. Neither relink offers **Undo** — each
+the Trash or a pack, a library that is itself unreachable (relink the library above). A library
+moved as a whole is the library relink above; a sub-folder moved inside it is followed by a Rescan
+when its files' bytes single out where they went — and, by hand, by the folder's own relink:
+**A folder of missing files** (designs 12 §2). The panel lists a folder's missing files together,
+the folders in the order their first file is listed; a folder holding two or more of them (never
+the library's own folder) gets a well of its own before its first file — `Frames/`, its path and
+`N missing files` — with **Locate folder…**: the folder dialog (`pick_folder`) or, where the app
+has none, a field for the folder's path (**Check**). The engine's **verdict on every missing file
+under that folder, at any depth, is shown before anything is written**, in the field's place
+(`relink_folder_preview`): each looked for at the same place under the chosen folder and judged as
+one file's Locate… judges it — *"2 of 3 missing files under FantasyUIKit/Frames are in
+FantasyUIKit/Frames_v2 with the bytes they were catalogued with — each keeps its tags, favourite,
+collections and history. 1 would stay missing: a different file. Nothing on disk moves."* Only when
+one or more match is **Relink N files** offered (`relink_folder`, judged again as it writes): those
+are relinked **in one step**, each the same asset; the rest stay missing, untouched, each still
+with its own Locate…. None matching is amber with **Close** alone.
+Non-destructive: no file is moved, renamed or written. No relink offers **Undo** — each
 records where the files are, which an undo could only make false again (DATA-MODEL §6.1 "A relink
 is not undoable"); a wrong one is answered by relinking again.
 *(Drawn in the prototype 2026-11-25 — plan [designs 2](superpowers/plans/2026-11-25-v2-designs-2.md)
 §7; states `settings+missing`, `settings+missing+locate`, `settings+missing+verdict`,
 `settings+missing+refused`. The drawing settles: the chip sits before the exclusions chip; the
 verdict takes the path field's place in the file's well; a refusal is amber with **Close** alone —
-no Relink is drawn where the bytes differ.)*
+no Relink is drawn where the bytes differ.)* *(The folder's well drawn 2026-11-30 — plan
+[designs 12](superpowers/plans/2026-11-30-v2-designs-12.md) §2; states `settings+missing+folder`,
+`settings+missing+folder+verdict`: the folder's well is a file's well — the red ✕, `Frames/` in
+bold, its path and count dim and mono, **Locate folder…** at its end — before its first file, 6 px
+above it.)*
 
 *(Shipped interim: watching is real but **library-wide**, not per source — a **SOURCES ▸ Watch
 sources for changes** checkbox (`AppConfig.watch_sources`, default on) drives one `notify` watcher

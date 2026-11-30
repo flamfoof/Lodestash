@@ -129,8 +129,14 @@ building, passed alone and on the next full run — untouched code); `scripts:te
   do on the owner's screen. Its pieces are tested (the decision, the shared sign-in path the window
   mode's ignored `tests/window.rs` drives, the lock on a sandbox identifier); the owner can check it
   by hand: start `lodestash-mcp` with no app running, make a call, then open Lodestash normally.
-- The lock test runs on **Windows only**: the plugin uses D-Bus on Linux and the CI legs have no
-  session bus or display; macOS was never built (HANDOFF §4).
+  *Since 2026-11-30 the wake's sequence is driven at its seam ([designs 12](2026-11-30-v2-designs-12.md)
+  §3: `background::Shell`, `second_launch`, three tests); the OS channel delivering it and the real
+  window remain the hand check above.*
+- ~~The lock test runs on **Windows only**: the plugin uses D-Bus on Linux and the CI legs have no
+  session bus or display; macOS was never built (HANDOFF §4).~~ *Runs on every platform since
+  2026-11-30 ([designs 12](2026-11-30-v2-designs-12.md) §4): a Linux session without a display or a
+  session bus skips it, saying why; CI's Linux leg runs it under `xvfb-run dbus-run-session`
+  (advisory).*
 - **A `--serve` of the person's own profile** takes no lock, so a normal launch beside it still
   meets `catalog_locked` (the notice says why).
 - **Closing the woken window** ends the process, as any window does; it does not fall back to

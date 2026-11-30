@@ -123,9 +123,11 @@
 
 ## Not done
 
-- **A folder moved inside a library is not bulk-relinked by hand.** The spec has the library's
+- ~~**A folder moved inside a library is not bulk-relinked by hand.** The spec has the library's
   relink (a moved root, built) and a scan follows a moved sub-folder by content; a person-chosen
-  bulk relink of one sub-folder is not specified and not built.
+  bulk relink of one sub-folder is not specified and not built.~~ *Specified and built 2026-11-30,
+  [designs 12](2026-11-30-v2-designs-12.md) §2* (`relink_folder_preview`, `relink_folder`;
+  Settings' **Locate folder…**).
 - ~~**The Library does not show missing files.**~~ *Built 2026-11-23* by
   [unreachable files and pack audio](2026-11-23-v2-unreachable-audio.md): a missing file is listed,
   drawn as the `file unavailable` plate, and Quick Look's "This file isn't reachable" panel offers

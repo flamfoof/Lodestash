@@ -36,8 +36,9 @@ pub use analysis::{
 };
 pub use bridge::{
     AssetRelinkArgs, AssetRelinkVerdict, BatchArgs, BatchesArgs, BridgeStatus, ExportBatch,
-    ExportBatches, ImportBatch, ImportBatches, ImportBatchesArgs, MatchCount, MissingFileRow,
-    MissingFiles, MissingFilesArgs, RelinkArgs, RetargetArgs, UndoneBatch,
+    ExportBatches, FolderRelinkArgs, FolderRelinkVerdict, ImportBatch, ImportBatches,
+    ImportBatchesArgs, MatchCount, MissingFileRow, MissingFiles, MissingFilesArgs, RelinkArgs,
+    RelinkLeft, RetargetArgs, UndoneBatch,
 };
 pub use collections::{
     CollectionArgs, CollectionCard, CollectionCreated, CollectionList, CollectionThumb,

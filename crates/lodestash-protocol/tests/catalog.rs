@@ -144,6 +144,8 @@ fn the_catalog_is_the_agent_surface_the_plugin_routes_and_the_uis_own() {
             "regenerate_mcp_token",
             "relink_asset",
             "relink_asset_preview",
+            "relink_folder",
+            "relink_folder_preview",
             "relink_preview",
             "relink_source",
             "remove_models",

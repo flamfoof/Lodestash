@@ -382,11 +382,11 @@ export const COPIES: AssetDetail[] = (
 ).map(build);
 
 /** The prototype's four duplicate groups (`dupGroups`): members keeper first, as the engine answers them. */
-export const DUPLICATE_GROUPS: { kind: "exact" | "near"; key: string; reason: string; members: number[] }[] = [
-  { kind: "near", key: "g1", reason: "perceptual hash · 96% similar · different packs", members: [2, 19] },
-  { kind: "exact", key: "g2", reason: "BLAKE3 · byte-identical · 2 libraries", members: [3, 101] },
-  { kind: "near", key: "g3", reason: "perceptual hash · 94% similar · 3 packs", members: [17, 102, 103] },
-  { kind: "exact", key: "g4", reason: "BLAKE3 · byte-identical · 2 libraries", members: [8, 104] },
+export const DUPLICATE_GROUPS: { kind: "exact" | "near"; key: string; reason: string; similarity: number | null; members: number[] }[] = [
+  { kind: "near", key: "g1", reason: "perceptual hash · 96% similar · different packs", similarity: 96, members: [2, 19] },
+  { kind: "exact", key: "g2", reason: "BLAKE3 · byte-identical · 2 libraries", similarity: null, members: [3, 101] },
+  { kind: "near", key: "g3", reason: "perceptual hash · 94% similar · 3 packs", similarity: 94, members: [17, 102, 103] },
+  { kind: "exact", key: "g4", reason: "BLAKE3 · byte-identical · 2 libraries", similarity: null, members: [8, 104] },
 ];
 
 /**
