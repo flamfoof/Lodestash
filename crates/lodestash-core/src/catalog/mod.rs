@@ -553,6 +553,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (40, MIGRATION_40_ENTRY_COLOR_SPACE),
     (41, MIGRATION_41_NAME_KEY),
     (42, MIGRATION_42_TAG_REVIEWS),
+    (43, MIGRATION_43_ENTRY_MEASURES),
 ];
 
 /// The data steps written in Rust, by version: each runs after its version's SQL, inside the same
@@ -565,7 +566,7 @@ type DataStep = fn(&Connection) -> Result<()>;
 
 /// The schema version this build writes and reads: the last migration's number. A reader refuses
 /// any other ([`Catalog::open_reader`]); a test pins it to the migration list.
-pub const SCHEMA_VERSION: u32 = 42;
+pub const SCHEMA_VERSION: u32 = 43;
 
 /// Columns a catalog at or past a version must have, as `(version, table, column, definition)`,
 /// the definition exactly as that version's step declares it. `user_version` alone cannot prove a
@@ -598,6 +599,9 @@ const EXPECTED_COLUMNS: &[(u32, &str, &str, &str)] = &[
     // A re-added key is NULL everywhere, which is what a catalog that never ran M41 is — the
     // idle lane backfills it, and the reads take the Rust path until it has.
     (41, "asset", "name_key", "TEXT"),
+    (43, "package_entry", "width_px", "INTEGER"),
+    (43, "package_entry", "height_px", "INTEGER"),
+    (43, "package_entry", "duration_ms", "INTEGER"),
 ];
 
 /// Tables a catalog at or past a version must have, as `(version, table, that version's step)` —
@@ -2997,6 +3001,20 @@ ALTER TABLE asset ADD COLUMN name_key TEXT;
 CREATE INDEX idx_asset_name_key ON asset(name_key);
 ";
 
+/// M43 — a pack entry's picture size and sound length, read off its own payload (v2 designs 8;
+/// DATA-MODEL §7, §13).
+///
+/// `package_entry.width_px` / `height_px` / `duration_ms` are what the entry's payload header says
+/// as the manifest read streams past it (`lodestash_ingest::entry_measure`): the pack browser's
+/// third column for an entry no appraisal has measured. `NULL` is not measured — a format that
+/// does not say up front, or a pack recorded before this build, which the idle lane re-reads
+/// ([`ENTRY_META_VERSION`] 2). Columns only: no row changes.
+const MIGRATION_43_ENTRY_MEASURES: &str = "
+ALTER TABLE package_entry ADD COLUMN width_px    INTEGER;
+ALTER TABLE package_entry ADD COLUMN height_px   INTEGER;
+ALTER TABLE package_entry ADD COLUMN duration_ms INTEGER;
+";
+
 /// M42 — an agent's tag review decisions, kept (v2 MCP analysis port; DATA-MODEL §4, ENGINE-API
 /// §8.5).
 ///
@@ -3039,10 +3057,11 @@ ALTER TABLE package_entry ADD COLUMN color_space TEXT CHECK (color_space IN ('sr
 ALTER TABLE package ADD COLUMN entry_meta_version INTEGER NOT NULL DEFAULT 0;
 ";
 
-/// The reading of a pack's `asset.meta`s this build records with its entries
-/// (`package.entry_meta_version`). `1`: each picture entry's import colour space (M40). A pack
-/// behind it is read again by the idle lane ([`Catalog::packages_behind_entry_meta`]).
-pub const ENTRY_META_VERSION: i64 = 1;
+/// The reading of a pack's archive this build records with its entries
+/// (`package.entry_meta_version`). `1`: each picture entry's import colour space, off its
+/// `asset.meta` (M40). `2`: each picture's size and sound's length, off its payload's header
+/// (M43). A pack behind it is read again by the idle lane ([`Catalog::packages_behind_entry_meta`]).
+pub const ENTRY_META_VERSION: i64 = 2;
 
 /// M39 — two more measured facets (v2 P8; DATA-MODEL §14): a model's bones and a picture's
 /// colour space.
@@ -3489,6 +3508,28 @@ pub struct PackageEntryRecord {
     /// The import colour space its `asset.meta` in the archive states for a picture — `srgb` |
     /// `linear`; `None` unknown, or not a picture (M40, DATA-MODEL §14).
     pub color_space: Option<String>,
+    /// What its payload's header says of its size on screen (M43).
+    pub measure: EntryMeasure,
+}
+
+/// What a pack entry's own payload says, read with the manifest (M43, DATA-MODEL §7): a picture's
+/// width and height, a sound's length. `None` where the format does not say it up front, or it is
+/// neither.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EntryMeasure {
+    pub width_px: Option<i64>,
+    pub height_px: Option<i64>,
+    pub duration_ms: Option<i64>,
+}
+
+/// One entry as a re-read of its pack's archive says it (the idle lane's catch-up,
+/// [`Catalog::set_entry_meta`]): where its payload is, its colour space and its measure.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EntryMetaRead {
+    pub guid: String,
+    pub tar_offset: Option<i64>,
+    pub color_space: Option<String>,
+    pub measure: EntryMeasure,
 }
 
 /// One recorded entry of a pack, with the catalog's live asset for it — the in-screen pack
@@ -3505,7 +3546,8 @@ pub struct PackageEntryRow {
     pub extracted: bool,
     /// That asset's `media_type.code`; `None` with no asset.
     pub media_type: Option<String>,
-    /// That asset's recorded pixel size and length, once appraisal measured them.
+    /// Its pixel size and length: its asset's, once appraisal measured them, else what its
+    /// payload's header said (M43).
     pub width_px: Option<i64>,
     pub height_px: Option<i64>,
     pub duration_ms: Option<i64>,
@@ -3561,6 +3603,7 @@ impl Catalog {
             .prepare(&format!(
                 "WITH e AS (
                     SELECT pe.guid, pe.pathname, pe.size_bytes, pe.color_space,
+                           pe.width_px, pe.height_px, pe.duration_ms,
                            COALESCE(
                              (SELECT af.asset_id FROM asset_file af
                                 JOIN asset a ON a.id = af.asset_id
@@ -3577,7 +3620,9 @@ impl Catalog {
                  SELECT e.guid, e.pathname, e.size_bytes, e.asset_id,
                         EXISTS(SELECT 1 FROM asset_file af
                                 WHERE af.asset_id = e.asset_id AND af.workspace_rel IS NOT NULL),
-                        mt.code, a.width_px, a.height_px, a.duration_ms,
+                        mt.code, COALESCE(a.width_px, e.width_px),
+                        COALESCE(a.height_px, e.height_px),
+                        COALESCE(a.duration_ms, e.duration_ms),
                         COALESCE(e.color_space, a.color_space)
                    FROM e
                    LEFT JOIN asset a       ON a.id = e.asset_id
@@ -3748,20 +3793,26 @@ impl Catalog {
             for e in batch {
                 tx.execute(
                     "INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes,
-                                                color_space)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                                                color_space, width_px, height_px, duration_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                      ON CONFLICT(package_id, guid) DO UPDATE SET
                         pathname = excluded.pathname,
                         tar_offset = excluded.tar_offset,
                         size_bytes = excluded.size_bytes,
-                        color_space = excluded.color_space",
+                        color_space = excluded.color_space,
+                        width_px = excluded.width_px,
+                        height_px = excluded.height_px,
+                        duration_ms = excluded.duration_ms",
                     params![
                         package_id,
                         e.guid,
                         e.pathname,
                         e.tar_offset,
                         e.size_bytes,
-                        e.color_space
+                        e.color_space,
+                        e.measure.width_px,
+                        e.measure.height_px,
+                        e.measure.duration_ms
                     ],
                 )
                 .map_err(|e2| CoreError::Catalog(format!("pkg entry upsert: {e2}")))?;
@@ -3769,7 +3820,7 @@ impl Catalog {
             tx.commit()
                 .map_err(|e| CoreError::Catalog(format!("pkg entries commit: {e}")))?;
         }
-        // These entries are this build's reading of the archive's `.meta`s: nothing to catch up.
+        // These entries are this build's reading of the archive: nothing to catch up.
         self.stamp_entry_meta(package_id)
     }
 
@@ -3808,28 +3859,33 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("entry meta queue row: {e}")))
     }
 
-    /// Store what a re-read of a pack's archive said of each entry's colour space, then stamp the
-    /// pack ([`Self::stamp_entry_meta`]). Each `(guid, tar_offset, color_space)` lands only on the
-    /// entry recorded at that same offset: an archive replaced between the read and this write
-    /// does not paint its values onto locators it no longer matches — those wait for the next
-    /// Sync. Returns how many entries were written.
-    pub fn set_entry_color_spaces(
-        &mut self,
-        package_id: i64,
-        read: &[(String, Option<i64>, Option<String>)],
-    ) -> Result<usize> {
+    /// Store what a re-read of a pack's archive said of each entry — its colour space and its
+    /// measure — then stamp the pack ([`Self::stamp_entry_meta`]). Each entry lands only on the
+    /// one recorded at that same offset: an archive replaced between the read and this write does
+    /// not paint its values onto locators it no longer matches — those wait for the next Sync.
+    /// Returns how many entries were written.
+    pub fn set_entry_meta(&mut self, package_id: i64, read: &[EntryMetaRead]) -> Result<usize> {
         let mut changed = 0;
         for batch in read.chunks(PKG_WRITE_CHUNK) {
             let tx = self
                 .conn
                 .transaction()
                 .map_err(|e| CoreError::Catalog(format!("entry colour begin: {e}")))?;
-            for (guid, offset, space) in batch {
+            for e in batch {
                 changed += tx
                     .execute(
-                        "UPDATE package_entry SET color_space = ?4
+                        "UPDATE package_entry
+                            SET color_space = ?4, width_px = ?5, height_px = ?6, duration_ms = ?7
                           WHERE package_id = ?1 AND guid = ?2 AND tar_offset IS ?3",
-                        params![package_id, guid, offset, space],
+                        params![
+                            package_id,
+                            e.guid,
+                            e.tar_offset,
+                            e.color_space,
+                            e.measure.width_px,
+                            e.measure.height_px,
+                            e.measure.duration_ms
+                        ],
                     )
                     .map_err(|e| CoreError::Catalog(format!("entry colour: {e}")))?;
             }
@@ -3874,7 +3930,8 @@ impl Catalog {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT guid, pathname, tar_offset, size_bytes, color_space
+                "SELECT guid, pathname, tar_offset, size_bytes, color_space, width_px, height_px,
+                        duration_ms
                  FROM package_entry WHERE package_id = ?1 ORDER BY pathname, guid",
             )
             .map_err(|e| CoreError::Catalog(format!("pkg entry prep: {e}")))?;
@@ -3886,6 +3943,11 @@ impl Catalog {
                     tar_offset: r.get(2)?,
                     size_bytes: r.get(3)?,
                     color_space: r.get(4)?,
+                    measure: EntryMeasure {
+                        width_px: r.get(5)?,
+                        height_px: r.get(6)?,
+                        duration_ms: r.get(7)?,
+                    },
                 })
             })
             .map_err(|e| CoreError::Catalog(format!("pkg entry query: {e}")))?;
@@ -3902,7 +3964,8 @@ impl Catalog {
     ) -> Result<Option<PackageEntryRecord>> {
         self.conn
             .query_row(
-                "SELECT guid, pathname, tar_offset, size_bytes, color_space
+                "SELECT guid, pathname, tar_offset, size_bytes, color_space, width_px, height_px,
+                        duration_ms
                    FROM package_entry WHERE package_id = ?1 AND guid = ?2",
                 params![package_id, guid],
                 |r| {
@@ -3912,6 +3975,11 @@ impl Catalog {
                         tar_offset: r.get(2)?,
                         size_bytes: r.get(3)?,
                         color_space: r.get(4)?,
+                        measure: EntryMeasure {
+                            width_px: r.get(5)?,
+                            height_px: r.get(6)?,
+                            duration_ms: r.get(7)?,
+                        },
                     })
                 },
             )
@@ -7700,7 +7768,8 @@ pub use library_ui::check_project_prefs;
 pub use library_ui::ImportRecordRow;
 pub use listing::{
     name_key, FolderCount, FolderLevel, FolderRoot, FolderScope, LibraryRowFacts, LibraryTally,
-    ListingFilter, ListingKey, ListingSort, PackTally, TextMatch, TypeTally, BROWSE_PATH,
+    ListingFilter, ListingKey, ListingSort, PackTally, TextMatch, TypeTallies, TypeTally,
+    BROWSE_PATH,
 };
 pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
 pub use moves::{Reconciled, SUPERSEDED_DIR};

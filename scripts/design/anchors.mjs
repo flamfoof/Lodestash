@@ -1217,6 +1217,10 @@ const unityPackNoPreview = {
   "pack.pane.note": { proto: inPackEntry("at least 24 dependencies", 3), compare: ["box", "pos", "fill", "edge", "space"] },
   "pack.pane.note.caveat": { proto: inPackEntry("The app stopped reading the archive's references at its bounds — there may be more than it found.", 1), compare: ["pos", "type", "color"] },
 };
+// An ⇢ Add to project that could not carry the shown prefab: its row's amber mark (designs 8 §4).
+const unityPackAdded = {
+  "pack.entry.skipped": { proto: inPackEntries("not importable"), compare: ["box", "pos", "type", "color"] },
+};
 const unityPackSynced = {
   "toast": { proto: { text: "↻ Synced POLYGON - City Pack: 1,318 entries · nothing new", up: 1 }, compare: ["type", "color", "fill", "edge", "space"] },
 };
@@ -1678,6 +1682,7 @@ export const ANCHORS = {
   "unity+pack+image": unityPackImage,
   "unity+pack+sound": unityPackSound,
   "unity+pack+nopreview": unityPackNoPreview,
+  "unity+pack+added": unityPackAdded,
   "unity+pack+synced": unityPackSynced,
   "onboarding+typed": onboardingTyped,
   "onboarding+scan": onboardingScan,

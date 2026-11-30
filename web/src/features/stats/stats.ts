@@ -3,12 +3,15 @@
 // the engine's answer go through the same function, so the specimen cannot say something the app
 // would not.
 
-import type { LibraryStats, PackStat } from "../../api/generated";
+import type { LibraryStats, PackStat, TriangleLeader } from "../../api/generated";
 import type { IconName, Tier, TypeTone } from "../../ui";
 import type { AssetSummary, SizeThresholds } from "../asset/model";
 import { formatBytes, sizeTier, statLine } from "../asset/present";
 
-export type Stats = Omit<LibraryStats, "heaviest"> & { heaviest: AssetSummary[] };
+export type Stats = Omit<LibraryStats, "heaviest" | "most_triangles"> & {
+  heaviest: AssetSummary[];
+  most_triangles?: (Omit<TriangleLeader, "asset"> & { asset: AssetSummary }) | null;
+};
 
 export interface Tile {
   value: string;
@@ -45,9 +48,9 @@ export interface HeavyRow {
 }
 
 export interface Insight {
-  key: "unidentified" | "duplicates" | "pack" | "traits";
+  key: "unidentified" | "duplicates" | "triangles" | "pack" | "traits";
   icon: IconName;
-  tone: "warning" | "gold" | "arcane";
+  tone: "warning" | "gold" | "arcane" | "model";
   text: string;
   action: string;
 }
@@ -100,6 +103,13 @@ function packRows(packs: readonly PackStat[]): PackRow[] {
   return packs.map((p) => ({ name: p.name, packageId: p.package_id ?? null, count: plural(p.count, "asset"), size: formatBytes(p.bytes), share: most > 0 ? p.bytes / most : 0 }));
 }
 
+/** A heaviest asset's mono line, as the prototype writes it: `library · pack — description`. */
+function heavyLine(library: string | undefined, pack: string | undefined, description: string | null | undefined): string {
+  const where = [library, pack].filter(Boolean).join(" · ");
+  if (!description) return where;
+  return where ? `${where} — ${description}` : description;
+}
+
 export interface OverviewContext {
   /** Library names by id, for a heaviest asset's line. */
   libraries: Readonly<Record<number, string>>;
@@ -124,6 +134,9 @@ export function overview(stats: Stats, ctx: OverviewContext): Overview {
     insights.push({ key: "unidentified", icon: "status-unidentified", tone: "warning", text: `${plural(stats.unidentified, "asset is", "assets are")} Unidentified — they carry no tags, no stats confidence, and AI search can’t see them.`, action: "Identify →" });
   if (stats.duplicate_groups > 0)
     insights.push({ key: "duplicates", icon: "nav-duplicates", tone: "warning", text: `${plural(stats.duplicate_groups, "duplicate group")} flagged — reviewing keeps the index lean.`, action: "Review →" });
+  const leader = stats.most_triangles;
+  if (leader && stats.triangles_total > 0)
+    insights.push({ key: "triangles", icon: "type-model", tone: "model", text: `${leader.asset.name} alone is ${leader.percent}% of all triangles in the library.`, action: "View →" });
   const heaviestPack = stats.by_pack[0];
   if (heaviestPack && stats.bytes_total > 0)
     insights.push({ key: "pack", icon: "nav-packages", tone: "gold", text: `${heaviestPack.name} is your heaviest pack at ${formatBytes(heaviestPack.bytes)} — ${Math.round((heaviestPack.bytes / stats.bytes_total) * 100)}% of the hoard.`, action: "Browse →" });
@@ -134,11 +147,11 @@ export function overview(stats: Stats, ctx: OverviewContext): Overview {
     tiles,
     types: typeRows(stats),
     packs,
-    heaviest: stats.heaviest.map((asset) => ({
+    heaviest: stats.heaviest.map((asset, i) => ({
       asset,
       tier: sizeTier(asset.size_bytes, ctx.thresholds),
       size: formatBytes(asset.size_bytes),
-      desc: [ctx.libraries[asset.source_id], asset.package?.name].filter(Boolean).join(" · "),
+      desc: heavyLine(ctx.libraries[asset.source_id], asset.package?.name, stats.heaviest_descriptions?.[i]),
       stats: statLine(asset),
     })),
     insights,

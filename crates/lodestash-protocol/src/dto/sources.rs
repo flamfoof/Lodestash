@@ -209,15 +209,17 @@ pub struct PackEntry {
     /// `package.json`). Optional in the schema; always sent.
     #[serde(default)]
     pub media_type: Option<String>,
-    /// An image's width and height in pixels, as its asset records them once appraised; `null`
-    /// when not known (no asset, not appraised yet, not a picture). Nothing is read from the
-    /// archive for it. Optional in the schema; always sent.
+    /// An image's width and height in pixels: as its asset records them once appraised, else as
+    /// its payload's header in the archive says — read when the manifest is (M43: PNG, JPEG,
+    /// GIF, BMP, WebP, TIFF, PSD, DDS, TGA); `null` when not known (another format, not a
+    /// picture). Optional in the schema; always sent.
     #[serde(default)]
     pub width_px: Option<i64>,
     #[serde(default)]
     pub height_px: Option<i64>,
-    /// A sound's length in milliseconds, as its asset records it once appraised; `null` when not
-    /// known. Optional in the schema; always sent.
+    /// A sound's length in milliseconds: as its asset records it once appraised, else as its
+    /// payload says when the manifest is read (M43: WAV, FLAC, Ogg Vorbis and Opus); `null` when
+    /// not known. Optional in the schema; always sent.
     #[serde(default)]
     pub duration_ms: Option<i64>,
     /// How Unity samples a picture entry — `srgb` | `linear` — as its own `asset.meta` in the
@@ -285,6 +287,10 @@ pub struct EntriesImported {
     /// Entries the import cannot carry — nothing Lodestash catalogues (a prefab, a script, an
     /// animator), by pathname (by GUID when the manifest named none).
     pub not_importable: Vec<String>,
+    /// The same entries by `PackEntry.guid`, in `not_importable`'s order — what the pack browser
+    /// marks its rows by. Optional in the schema; always sent.
+    #[serde(default)]
+    pub not_importable_guids: Vec<String>,
     /// As `PackEntryDependencies.outside`, over every entry asked for.
     pub outside: usize,
     /// As `PackEntryDependencies.complete`.

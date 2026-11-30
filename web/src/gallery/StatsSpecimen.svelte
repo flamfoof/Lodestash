@@ -4,7 +4,7 @@
   import type { AssetSummary } from "../features/asset/model";
   import { userStatus } from "../features/asset/present";
   import { overview, type Stats } from "../features/stats/stats";
-  import { ASSETS, LIBRARIES, SIZE_THRESHOLDS, TRAITS, shellData } from "../fixtures/library";
+  import { ASSETS, DESCRIPTIONS, LIBRARIES, SIZE_THRESHOLDS, TRAITS, shellData } from "../fixtures/library";
   import type { TagGraph } from "../api/generated";
   import StatsScreen from "../screens/StatsScreen.svelte";
   import { Toast } from "../ui";
@@ -19,10 +19,16 @@
   const sum = (list: readonly AssetSummary[], of: (a: AssetSummary) => number) => list.reduce((n, a) => n + of(a), 0);
   const packs = [...new Map(assets.flatMap((a) => (a.package ? [[a.package.id, a.package] as const] : []))).values()];
 
+  const heaviest = [...assets].sort((a, b) => b.size_bytes - a.size_bytes).slice(0, 5);
+  const triangles = sum(assets, (a) => a.stats.tris ?? 0);
+  // The model with the most triangles (the lower id on a tie), as `library_stats` picks it.
+  const leader = assets
+    .filter((a) => a.media_type === "model_3d" && (a.stats.tris ?? 0) > 0)
+    .reduce<AssetSummary | null>((best, a) => (best === null || (a.stats.tris ?? 0) > (best.stats.tris ?? 0) ? a : best), null);
   const stats: Stats = {
     total_assets: assets.length,
     bytes_total: sum(assets, (a) => a.size_bytes),
-    triangles_total: sum(assets, (a) => a.stats.tris ?? 0),
+    triangles_total: triangles,
     duration_ms_total: sum(assets, (a) => (a.stats.duration_s ?? 0) * 1000),
     identified: assets.filter((a) => userStatus(a.status) !== "unidentified").length,
     unidentified: assets.filter((a) => userStatus(a.status) === "unidentified").length,
@@ -40,7 +46,9 @@
         return { name: p.name, package_id: p.id, count: of.length, bytes: sum(of, (a) => a.size_bytes) };
       })
       .sort((a, b) => b.bytes - a.bytes),
-    heaviest: [...assets].sort((a, b) => b.size_bytes - a.size_bytes).slice(0, 5),
+    heaviest,
+    heaviest_descriptions: heaviest.map((a) => DESCRIPTIONS[a.name] ?? null),
+    most_triangles: leader && { asset: leader, triangles: leader.stats.tris ?? 0, percent: Math.round(((leader.stats.tris ?? 0) / triangles) * 100) },
   };
 
   const view = overview(stats, {

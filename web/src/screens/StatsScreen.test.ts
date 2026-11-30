@@ -102,6 +102,23 @@ describe("what the overview says of library_stats (stats.ts)", () => {
     expect(overview(STATS, { ...CTX, teaching: null }).insights.map((i) => i.key)).toEqual(["unidentified", "duplicates", "pack"]);
     expect(overview({ ...STATS, unidentified: 1 }, CTX).insights[0].text).toMatch(/^1 asset is Unidentified/);
   });
+
+  it("the model with the most triangles is an insight of its own, in the model colour, after duplicates (most_triangles)", () => {
+    const lead = overview({ ...STATS, most_triangles: { asset: asset("SM_Asset_0117"), triangles: 5102, percent: 28 } }, CTX);
+    expect(lead.insights.map((i) => i.key)).toEqual(["unidentified", "duplicates", "triangles", "pack", "traits"]);
+    const insight = lead.insights[2];
+    expect([insight.text, insight.action, insight.tone, insight.icon]).toEqual(["SM_Asset_0117 alone is 28% of all triangles in the library.", "View →", "model", "type-model"]);
+    // No model with a triangle count, or an older answer without the field: nothing claimed.
+    expect(overview({ ...STATS, most_triangles: null }, CTX).insights.map((i) => i.key)).not.toContain("triangles");
+  });
+
+  it("a heaviest asset's line ends with its description, as the prototype writes it (heaviest_descriptions)", () => {
+    const described = overview({ ...STATS, heaviest_descriptions: ["building house tavern city structure", null] }, CTX);
+    expect(described.heaviest.map((h) => h.desc)).toEqual(["Asset Store · POLYGON City — building house tavern city structure", "Human3 · Medieval Props"]);
+    // An asset from no library or pack the screen knows says its description alone.
+    const alone = overview({ ...STATS, heaviest_descriptions: ["a crate"] }, { ...CTX, libraries: {} });
+    expect(alone.heaviest[0].desc).toBe("POLYGON City — a crate");
+  });
 });
 
 describe("StatsScreen", () => {

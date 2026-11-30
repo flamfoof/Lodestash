@@ -726,7 +726,8 @@ impl Engine {
             queued: asset_ids.len().saturating_sub(already),
             already_imported: already,
             import_job_id,
-            not_importable: not_importable.into_iter().map(|g| named(g)).collect(),
+            not_importable: not_importable.iter().map(|g| named(g)).collect(),
+            not_importable_guids: not_importable.into_iter().cloned().collect(),
             outside,
             complete,
         })

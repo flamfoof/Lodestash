@@ -46,6 +46,7 @@
     dependencies = null,
     wave = null,
     adding = false,
+    notImportable = [],
     playback = null,
     initial,
     onplay,
@@ -81,6 +82,9 @@
     wave?: EntryRead<WaveAnswer> | null;
     /** An ⇢ Add to project is being asked for: the button waits. */
     adding?: boolean;
+    /** GUIDs an ⇢ Add to project could not carry (`EntriesImported.not_importable_guids`): each
+     * row says so. */
+    notImportable?: readonly string[];
     /** What is playing — `entryKey`'d for a pack entry; only the shown sound's state is drawn. */
     playback?: Playback | null;
     /** What is ticked and shown as it opens (a specimen's starting point; the app opens with neither). */
@@ -120,6 +124,8 @@
   /** The rows the contract gate measures: the folder shown, and the largest folder that is not. */
   const measured = $derived(measuredFolder(folders, folder));
   const firstExtracted = $derived(entries?.entries.find((e) => e.extracted)?.guid ?? null);
+  const skipped = $derived(new Set(notImportable));
+  const firstSkipped = $derived(entries?.entries.find((e) => skipped.has(e.guid))?.guid ?? null);
   // The entry shown, as the latest read of the page has it (a sync or an extraction changes it).
   const current = $derived(shownEntry ? (entries?.entries.find((e) => e.guid === shownEntry!.guid) ?? shownEntry) : null);
   const picture = $derived(current && previewable(current) ? (previewOf?.(current) ?? null) : null);
@@ -259,6 +265,7 @@
                 ticked={ticked.has(item.entry.guid)}
                 {shown}
                 extracted={item.entry.extracted}
+                notImportable={skipped.has(item.entry.guid)}
                 size={item.size}
                 third={item.third}
                 ontick={(on) => tick(item.entry.guid, on)}
@@ -266,6 +273,7 @@
                 attrs={{
                   ...(first ? { tick: "pack.entry.tick", type: "pack.entry.type", name: "pack.entry.name", size: "pack.entry.size", third: "pack.entry.third" } : {}),
                   ...(firstExtracted === item.entry.guid ? { extracted: "pack.entry.extracted" } : {}),
+                  ...(firstSkipped === item.entry.guid ? { skipped: "pack.entry.skipped" } : {}),
                 }}
                 data-entry={item.entry.guid}
                 data-media={item.entry.media_type ?? ""}

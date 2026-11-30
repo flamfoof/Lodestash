@@ -134,6 +134,8 @@ function localTagger() {
 // ---- why real data differs from the prototype's ----
 
 const WHY = {
+  noDescription:
+    "the fixture catalog's heaviest assets carry no description (asset.description is NULL), so each line is library · pack, not the drawing's library · pack — description, and HEAVIEST ASSETS takes half the row where the prototype's long lines make it 16 px wider than INSIGHTS",
   order:
     "query_assets' default order is by name (plan P3 Task 3.6), the prototype's is the order its data was written in: the first card is ambience_cave_loop — a sound, identified, not imported, three traits — where the prototype's is Beaver_LowPoly",
   tagOrder: "the engine answers an asset's tags by source, then name (ai before manual); the prototype lists them in the order its data was written in",
@@ -340,6 +342,17 @@ const REAL_DATA = {
   // AGENT REQUESTS (designs 2 §16): the request is a real agent's export_asset into the gate's own folder.
   "settings+requests": {
     "requests.row": { ignore: ["h"], why: "the waiting request is the export an agent asked for, and its label names where the files would go — a folder in the gate's temp directory — so it wraps to a second line where the prototype's \"Write 12 tags to 4 assets\" takes one" },
+  },
+  // Stats' HEAVIEST ASSETS and INSIGHTS share a row by `fr`, which gives way to content: the
+  // drawing's long `library · pack — description` lines widen its first column by 16 px. The app
+  // draws a description where the asset has one (designs 8 §2), but the fixture catalog's assets
+  // have none, so its lines are `library · pack` and the two columns are equal.
+  stats: {
+    "stats.heaviest": { ignore: ["w"], why: WHY.noDescription },
+    "stats.heavy": { ignore: ["w"], why: WHY.noDescription },
+    "stats.insights": { ignore: ["w", "x"], why: WHY.noDescription },
+    "stats.insight": { ignore: ["x"], why: WHY.noDescription },
+    "stats.insight.mark": { ignore: ["x"], why: WHY.noDescription },
   },
   // Pack stats (designs 2 §17): Forest Pack's folders, as the fixture lays them out.
   packstats: {
@@ -3422,6 +3435,22 @@ export async function runApp({ ROOT, WEB }) {
     if (packs.join() !== wire.by_pack.map((p) => p.name).join()) throw new Error(`packs drawn ${packs}; the engine answered ${wire.by_pack.map((p) => p.name)}`);
     const heavy = await page.locator(`${q("stats.heaviest")} button .title`).allTextContents();
     if (heavy.join() !== wire.heaviest.map((a) => a.name).join()) throw new Error(`heaviest drawn ${heavy}`);
+    // Each heaviest line ends with its description when it has one (heaviest_descriptions).
+    const lines = await page.locator(`${q("stats.heaviest")} button .detail`).allTextContents();
+    const described = (wire.heaviest_descriptions ?? []).map((d, i) => (d ? lines[i]?.endsWith(` — ${d}`) || lines[i] === d : !lines[i]?.includes(" — ")));
+    if (described.includes(false)) throw new Error(`the heaviest lines ${JSON.stringify(lines)} do not end with ${JSON.stringify(wire.heaviest_descriptions)}`);
+    // The model with the most triangles (most_triangles): its insight, and View → is the Library on it.
+    const lead = wire.most_triangles;
+    if (!lead) throw new Error("the fixture's models have triangles, but library_stats named no model with the most");
+    const said = `${lead.asset.name} alone is ${lead.percent}% of all triangles in the library.`;
+    const insight = page.locator(q("stats.insights")).locator(".note").filter({ hasText: said });
+    if ((await insight.count()) !== 1) throw new Error(`no insight says "${said}"`);
+    await insight.getByRole("button", { name: "View →" }).focus();
+    await page.keyboard.press("Enter");
+    await page.locator('[data-screen="library"]').waitFor({ timeout: 4000 });
+    await page.locator(q("inspector.name")).filter({ hasText: lead.asset.name }).waitFor({ timeout: 4000 });
+    await goTo("Stats");
+    await page.locator(q("stats.insight")).waitFor({ timeout: 4000 });
     // A pack's line, with the keyboard: its Pack stats (UI-SPEC §15) — and the modal's Browse → is
     // the way to the Library on that pack.
     await page.locator(`${q("stats.packs")} button`).first().focus();
@@ -3441,7 +3470,7 @@ export async function runApp({ ROOT, WEB }) {
     await goTo("Stats");
     await page.locator(q("stats.insights")).getByRole("button", { name: "Identify →" }).click();
     await page.locator('[data-screen="identify"]').waitFor({ timeout: 4000 });
-    return `${want[0]} assets · ${want[2]} tris · ${want[4]} identified · ${packs.length} packs · pack → Library, ${heavy[0]} → inspector, insight → Identify`;
+    return `${want[0]} assets · ${want[2]} tris · ${want[4]} identified · ${packs.length} packs · "${said}" → ${lead.asset.name} in the inspector · pack → Library, ${heavy[0]} → inspector, insight → Identify`;
   });
 
   await behaviour("library: a card's pack name, and a list row's, open that pack's Pack stats (UI-SPEC §15) — Packages with the modal up", async () => {

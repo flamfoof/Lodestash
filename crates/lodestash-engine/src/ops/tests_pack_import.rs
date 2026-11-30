@@ -164,6 +164,7 @@ fn barrel(root: &Path) -> Barrel {
             pathname: e.pathname,
             tar_offset: e.asset_offset.map(|o| o as i64),
             color_space: None,
+            measure: Default::default(),
         })
         .collect();
     let mut package_id = 0;
@@ -581,6 +582,11 @@ fn add_to_project_extracts_the_closure_and_imports_it_through_the_queue() {
         ["Assets/Barrel/Barrel.prefab"],
         "a prefab is not an asset the import carries"
     );
+    assert_eq!(
+        done.not_importable_guids,
+        [g(PREFAB)],
+        "the same entries by GUID, in the same order — what the pack browser marks its rows by"
+    );
     assert_eq!((done.outside, done.complete), (2, true));
     let import_job = done.import_job_id.expect("an import job");
 
@@ -690,6 +696,7 @@ fn an_entry_says_its_assets_recorded_size_and_length() {
             tar_offset: None,
             size_bytes: Some(10),
             color_space: None,
+            measure: Default::default(),
         };
         c.record_package_entries(
             package_id,
@@ -901,6 +908,7 @@ fn manifest(archive: &Path) -> Vec<PackageEntryRecord> {
             tar_offset: e.asset_offset.map(|o| o as i64),
             size_bytes: e.asset_size.map(|s| s as i64),
             color_space: e.meta.color_space.map(|c| c.code().to_string()),
+            measure: e.measure,
         })
         .collect()
 }

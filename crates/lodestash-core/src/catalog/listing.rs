@@ -323,6 +323,18 @@ pub struct TypeTally {
     pub duration_ms: i64,
 }
 
+/// [`Catalog::library_type_tallies`]' answer: the Stats overview's per-type figures, read in one
+/// scan of the live library.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TypeTallies {
+    pub tallies: Vec<TypeTally>,
+    /// Distinct pack names the rows came out of.
+    pub packs: usize,
+    /// `(asset id, triangles)` of the live model with the most triangles — the lower id on a tie;
+    /// `None` when no live model has a positive count.
+    pub most_triangles: Option<(i64, i64)>,
+}
+
 fn placeholders(n: usize) -> String {
     vec!["?"; n].join(",")
 }
@@ -1072,11 +1084,13 @@ impl Catalog {
     }
 
     /// The live library's rows grouped by media type and stored status — the Stats overview's
-    /// totals and per-type rows — and how many distinct pack names they came out of. One scan,
-    /// grouped here rather than by `GROUP BY` (as [`Self::library_tallies`]).
-    pub fn library_type_tallies(&self) -> Result<(Vec<TypeTally>, usize)> {
+    /// totals and per-type rows — how many distinct pack names they came out of, and the model
+    /// with the most triangles. One scan, grouped here rather than by `GROUP BY` (as
+    /// [`Self::library_tallies`]).
+    pub fn library_type_tallies(&self) -> Result<TypeTallies> {
         let sql = format!(
-            "SELECT a.media_type_id, a.status, af.size_bytes, a.tri_count, a.duration_ms, p.name
+            "SELECT a.media_type_id, a.status, af.size_bytes, a.tri_count, a.duration_ms, p.name,
+                    a.id
                FROM {ROWS}
               WHERE {IN_LIBRARY} AND a.deleted_at IS NULL"
         );
@@ -1090,6 +1104,11 @@ impl Catalog {
         type Acc = (usize, i64, i64, i64);
         let mut groups: HashMap<i64, Vec<(String, Acc)>> = HashMap::new();
         let mut packs: HashSet<String> = HashSet::new();
+        let model = codes
+            .iter()
+            .find(|(_, code)| code.as_str() == crate::types::MediaType::Model3d.code())
+            .map(|(id, _)| *id);
+        let mut most: Option<(i64, i64)> = None;
         let positive = |v: Option<i64>| v.unwrap_or(0).max(0);
         while let Some(r) = rows.next().map_err(failed)? {
             let media: i64 = r.get(0).map_err(failed)?;
@@ -1097,6 +1116,16 @@ impl Catalog {
             let bytes = positive(r.get(2).map_err(failed)?);
             let tris = positive(r.get(3).map_err(failed)?);
             let duration = positive(r.get(4).map_err(failed)?);
+            if tris > 0 && Some(media) == model {
+                let id: i64 = r.get(6).map_err(failed)?;
+                let better = match most {
+                    None => true,
+                    Some((best, n)) => tris > n || (tris == n && id < best),
+                };
+                if better {
+                    most = Some((id, tris));
+                }
+            }
             if let Some(name) = r
                 .get_ref(5)
                 .map_err(failed)?
@@ -1132,7 +1161,11 @@ impl Catalog {
                 });
             }
         }
-        Ok((out, packs.len()))
+        Ok(TypeTallies {
+            tallies: out,
+            packs: packs.len(),
+            most_triangles: most,
+        })
     }
 
     /// The `n` largest live library rows, largest first, ties to the lower id. A missing size

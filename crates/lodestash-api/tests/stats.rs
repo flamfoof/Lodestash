@@ -223,6 +223,58 @@ async fn stats_totals_are_the_live_library() {
     assert_eq!(stats["heaviest"][0]["name"], "e.png");
 }
 
+/// The model with the most triangles and its share of them (the insight "<model> alone is N% of
+/// all triangles"), ties to the lower id; each heaviest asset's description beside it, trimmed and
+/// cut to 160 characters; a removed model leaves the lead to the next.
+#[tokio::test]
+async fn the_model_with_the_most_triangles_and_the_heaviest_descriptions_are_answered() {
+    let s = St::new().await;
+    let (_, stats) = s.get("/v1/library/stats").await;
+    assert_eq!(stats["most_triangles"], Value::Null, "no model, no lead");
+    assert_eq!(
+        stats["heaviest_descriptions"],
+        json!([null, null, null, null, null])
+    );
+
+    let long = "x".repeat(200);
+    s.sql(&format!(
+        "UPDATE asset SET media_type_id = (SELECT id FROM media_type WHERE code = 'model_3d'),
+                          tri_count = 300 WHERE name IN ('e.png', 'g.png');
+         UPDATE asset SET media_type_id = (SELECT id FROM media_type WHERE code = 'model_3d'),
+                          tri_count = 100 WHERE name = 'h.png';
+         UPDATE asset SET description = '  a cut gem  ' WHERE name = 'e.png';
+         UPDATE asset SET description = '{long}' WHERE name = 'd.png';
+         UPDATE asset SET description = '   ' WHERE name = 'i.png';"
+    ));
+    let (st, stats) = s.get("/v1/library/stats").await;
+    assert_eq!(st, StatusCode::OK, "{stats}");
+    assert_eq!(stats["triangles_total"], 700);
+    let lead = &stats["most_triangles"];
+    assert_eq!(
+        lead["asset"]["name"], "e.png",
+        "a tie goes to the lower id: {lead}"
+    );
+    assert_eq!(lead["asset"]["id"], s.id("e.png"));
+    assert_eq!(
+        (lead["triangles"].as_i64(), lead["percent"].as_i64()),
+        (Some(300), Some(43))
+    );
+    // heaviest: d, e, i, h, g — one description each, in that order.
+    assert_eq!(
+        stats["heaviest_descriptions"],
+        json!(["x".repeat(160), "a cut gem", null, null, null])
+    );
+
+    s.post("/v1/assets/trash", json!({ "asset_ids": [s.id("e.png")] }))
+        .await;
+    let (_, stats) = s.get("/v1/library/stats").await;
+    assert_eq!(stats["most_triangles"]["asset"]["name"], "g.png");
+    assert_eq!(
+        stats["most_triangles"]["percent"], 75,
+        "300 of the 400 left"
+    );
+}
+
 /// The graph's tags and counts are the vocabulary's; tags on one asset are linked; dependency
 /// edges are the catalog's; untagged assets are counted, not drawn.
 #[tokio::test]

@@ -7,6 +7,7 @@ pub mod crawler;
 pub mod decimate;
 pub mod deps;
 pub mod detect;
+pub mod entry_measure;
 pub mod material;
 pub mod melspec;
 pub mod mesh;

@@ -140,7 +140,7 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   - Event tests that read the first `changed` event now wait out the app's own start-up change
     (`718c635`). The nightly leg's `fetch_update` deprecation is allowed at its two call sites
     until the pin passes the rename.
-- **V2-S1, in review on its branch** ([plan](superpowers/plans/2026-11-30-v2-undo-fence.md)):
+- **V2-S1, merged** ([plan](superpowers/plans/2026-11-30-v2-undo-fence.md)):
   - **Fixed — batch undo could delete a library original.** V2-T1's finding: `undo_import`
     deleted a recorded file even inside a library root registered over the project's `Assets/`.
     Undo (import and export) now keeps any file that resolves inside a library root or the Asset
@@ -152,12 +152,13 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
     a body first (`read_body_first`). Proven on Windows by `crates/lodestash-api/tests/early_refusal.rs`;
     only the macOS CI leg can show the flake is gone.
 - **P7, what is still open** — the V2-P7 card in [`KANBAN.md`](KANBAN.md) lists each with its
-  pointer (the staging tray's conflict and running states are built on V2-T1's branch, in
-  review — [plan](superpowers/plans/2026-11-30-v2-tray-conflict.md)): Stats' triangle-share
-  insight and a heaviest asset's description (`library_stats`); a prefab's hierarchy and a
-  script's code inside a pack, and the other rows of
-  [Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md)'s *API gaps*; UI-SPEC §16.3
-  Level 1, the file-copy bridge.
+  pointer: a prefab's hierarchy and a script's code inside a pack
+  ([Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md)'s *API gaps*); UI-SPEC §16.3
+  Level 1, the file-copy bridge (in progress, V2-B1). Built 2026-11-30: the staging tray's
+  conflict and running states ([V2-T1](superpowers/plans/2026-11-30-v2-tray-conflict.md)); Stats'
+  triangle-share insight and a heaviest asset's description, an entry's size before any
+  appraisal, `not_importable` by GUID ([designs 8](superpowers/plans/2026-11-30-v2-designs-8.md),
+  V2-D8).
 - **Left by the merged slices**, worth a card each when picked up: a near duplicate group's
   percentage and Compare beyond the Library (conform 1); the match chip on AI results — no score on
   the wire ([designs 7](superpowers/plans/2026-11-30-v2-designs-7.md) *Not done*); the palette's
@@ -201,7 +202,7 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   (the owner's steps — agents never touch the real profile): close Lodestash; copy the catalog
   folder (`%APPDATA%/Lodestash`: the catalog with its `-wal`/`-shm`) and `config.json` somewhere
   outside the app's backup rotation; keep the current v1 release exe aside; build with
-  `bun run release`; make the first launch the window, so the one-way upgrade (v31 → v42, its
+  `bun run release`; make the first launch the window, so the one-way upgrade (v31 → v43, its
   `.v31.bak` kept permanently — DATA-MODEL §13) happens in view. Any MCP host registered as
   `lodestash-desktop --mcp` must be re-registered as `lodestash-mcp`.
 - **A normal launch takes over a `--background` instance** — the review's option (c): on the

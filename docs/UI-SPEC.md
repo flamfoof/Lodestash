@@ -858,7 +858,8 @@ that one entry. Leaving the screen before a ↻ Sync ends does not lose its toas
 the screen, follows the job. *(2026-11-22, plan [P7 Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md),
 on [P7 API gaps 4](superpowers/plans/2026-11-22-v2-p7-api-gaps-4.md).)* Each listed entry ends with
 its size and a third column — a sound's length or a picture's size (`2:41`, `2048²`), as its asset
-records them (`PackEntry.duration_ms`, `width_px`, `height_px`; empty where nothing has measured
+records them, else as its payload's header in the archive said when the pack was read (M43, designs
+8 §3 — so a never-extracted entry has one too) (`PackEntry.duration_ms`, `width_px`, `height_px`; empty where nothing has measured
 it). A sound entry is previewed as its waveform before extraction (`package_entry_waveform`) over
 the transport — **▶** plays it out of the archive (`package_entry_audio`, the entry's own bytes,
 read within the waveform's bounds and served with `Range`) on the app's one player, as an
@@ -870,7 +871,10 @@ and a warning for references that leave the pack) — is `import_package_entries
 project: a job that extracts what is not in the workspace yet and hands the assets to the ordinary
 import; the app follows it, and once it is done a toast says what was queued for the Unity plugin,
 what the project already had, what was extracted, and — as a warning — what the import cannot carry
-(`not_importable`, by name: a prefab, a script, an animator — the assets it uses are imported); the
+(`not_importable`, by name: a prefab, a script, an animator — the assets it uses are imported), and
+each such entry's row in the list says **not importable** in amber after its name — by its GUID
+(`not_importable_guids`), for the rest of the visit *(designs 8 §4; contract state
+`unity+pack+added`)*; the
 import's own job (`import_job_id`) is followed to its end too. While no project is active the
 button is disabled and the reason is written under it. *(2026-11-23, plan
 [P7 pack previews](superpowers/plans/2026-11-23-v2-p7-pack-previews.md).)* A model entry (FBX, OBJ,
@@ -1044,10 +1048,16 @@ group `media_type`; a group with nothing in it has no row), DISK WEIGHT BY PACK,
 and INSIGHTS. A pack's line opens the **Library on that pack** (the Pack stats modal, §15, is not
 rebuilt yet); a heaviest asset opens the Library searched to its name, with it selected; an
 insight goes where it says. Insights drawn: the backlog, duplicate groups, the heaviest pack's
-share, the traits teaching the identifier. **Not drawn:** "heaviest model's share of total tris"
-(`library_stats` does not answer which model has the most triangles) and a heaviest asset's
-description (its summary carries none). The header's **▦ Overview · ◉ Tag Graph** toggle arrived
-with §8.2 (plan P7 Screens E).
+share, the traits teaching the identifier. The header's **▦ Overview · ◉ Tag Graph** toggle arrived
+with §8.2 (plan P7 Screens E). *(2026-11-30, plan
+[designs 8](superpowers/plans/2026-11-30-v2-designs-8.md) §1–§2.)* The model with the most
+triangles is an insight of its own, after the duplicate groups as the prototype orders them —
+"<model> alone is N% of all triangles in the library.", its ⬡ mark and **View →** in the model
+colour; View → opens the Library on it, selected, as a heaviest asset does (`library_stats`'
+`most_triangles`: the model, its triangles and its share, found in the scan that sums the
+per-type figures; absent when no model has a triangle count). A heaviest asset's line is
+`library · pack — description` when the asset has a description (`heaviest_descriptions`, its
+first 160 characters; the line ellipsizes), `library · pack` when it has none.
 
 ### 8.2 Tag Graph
 Full-bleed force-directed canvas of the identified library: **gold tag nodes** (radius ∝ usage,

@@ -762,6 +762,11 @@ export interface EntriesImported {
    * animator), by pathname (by GUID when the manifest named none).
    */
   not_importable: string[];
+  /**
+   * The same entries by `PackEntry.guid`, in `not_importable`'s order — what the pack browser
+   * marks its rows by. Optional in the schema; always sent.
+   */
+  not_importable_guids?: string[];
   /** As `PackEntryDependencies.outside`, over every entry asked for. */
   outside: number;
   project_id: number;
@@ -1409,9 +1414,21 @@ export interface LibraryStats {
   duration_ms_total: number;
   /** The five largest assets, largest first. */
   heaviest: AssetSummary[];
+  /**
+   * Each of `heaviest`'s descriptions (DATA-MODEL §2 `asset.description`), one per entry and
+   * in its order — the line under its name (UI-SPEC §8.1); `null` where it has none. At most
+   * its first 160 characters: the line shows fewer. Optional in the schema; always sent.
+   */
+  heaviest_descriptions?: (string | null)[];
   identified: number;
   libraries: number;
   models: number;
+  /**
+   * The live model with the most triangles and its share of `triangles_total` — the insight
+   * "<model> alone is N% of all triangles in the library" (UI-SPEC §8.1). `null` when no live
+   * model has a triangle count. Optional in the schema; always sent.
+   */
+  most_triangles?: TriangleLeader | null;
   /** Distinct packs the live assets came out of. */
   packs: number;
   total_assets: number;
@@ -1660,8 +1677,9 @@ export interface PackEntry {
    */
   color_space?: string | null;
   /**
-   * A sound's length in milliseconds, as its asset records it once appraised; `null` when not
-   * known. Optional in the schema; always sent.
+   * A sound's length in milliseconds: as its asset records it once appraised, else as its
+   * payload says when the manifest is read (M43: WAV, FLAC, Ogg Vorbis and Opus); `null` when
+   * not known. Optional in the schema; always sent.
    */
   duration_ms?: number | null;
   /** Its bytes are in the workspace (extracted at some point). */
@@ -1681,9 +1699,10 @@ export interface PackEntry {
   /** The payload's size in the archive; `null` when the manifest did not say. */
   size_bytes?: number | null;
   /**
-   * An image's width and height in pixels, as its asset records them once appraised; `null`
-   * when not known (no asset, not appraised yet, not a picture). Nothing is read from the
-   * archive for it. Optional in the schema; always sent.
+   * An image's width and height in pixels: as its asset records them once appraised, else as
+   * its payload's header in the archive says — read when the manifest is (M43: PNG, JPEG,
+   * GIF, BMP, WebP, TIFF, PSD, DDS, TGA); `null` when not known (another format, not a
+   * picture). Optional in the schema; always sent.
    */
   width_px?: number | null;
 }
@@ -2735,6 +2754,16 @@ export interface Traits {
    */
   tags?: TraitDef[];
   traits: TraitDef[];
+}
+
+/** `LibraryStats.most_triangles`. */
+export interface TriangleLeader {
+  /** The model: the most triangles, the lower id on a tie. */
+  asset: AssetSummary;
+  /** `triangles` of `LibraryStats.triangles_total`, in whole percent, rounded half up (0–100). */
+  percent: number;
+  /** Its triangle count. */
+  triangles: number;
 }
 
 /** One media type's share of the library. */
