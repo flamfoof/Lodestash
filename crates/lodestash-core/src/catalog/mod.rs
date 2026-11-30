@@ -6237,6 +6237,40 @@ impl Catalog {
             .map_err(|e| CoreError::Catalog(format!("in_pack_entry: {e}")))
     }
 
+    /// The archive entry a pack member came from, **extracted or not** — what a Level 1 import
+    /// reads the member's `asset.meta` from, so its GUID travels with the copy (ADR-0040). The
+    /// entry is the file's own locator, else the pack's entry under the asset's GUID (an
+    /// extracted member's file may carry no locator). `None` for anything not from a pack, or an
+    /// entry with nothing to seek to.
+    pub fn pack_entry_locator(&self, asset_id: i64) -> Result<Option<InPackEntry>> {
+        self.conn
+            .query_row(
+                "SELECT p.package_path, pe.guid, pe.tar_offset, pe.size_bytes, af.ext
+                   FROM asset a
+                   JOIN asset_file af    ON af.id = a.primary_file_id
+                   JOIN package_entry pe ON pe.id = COALESCE(
+                          af.package_entry_id,
+                          (SELECT e.id FROM package_entry e
+                            WHERE e.package_id = a.package_id AND e.guid = a.unity_guid))
+                   JOIN package p        ON p.id = pe.package_id
+                  WHERE a.id = ?1 AND a.deleted_at IS NULL
+                    AND pe.tar_offset IS NOT NULL
+                    AND pe.size_bytes IS NOT NULL",
+                params![asset_id],
+                |r| {
+                    Ok(InPackEntry {
+                        package_path: r.get(0)?,
+                        guid: r.get(1)?,
+                        offset: r.get(2)?,
+                        size: r.get(3)?,
+                        ext: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| CoreError::Catalog(format!("pack_entry_locator: {e}")))
+    }
+
     /// Where an **in-pack** asset lives inside its archive: `(pathname, package_path)` —
     /// the `Assets/…` path the pack declared for it, and the `.unitypackage` holding it
     /// (UI-SPEC §13.9).

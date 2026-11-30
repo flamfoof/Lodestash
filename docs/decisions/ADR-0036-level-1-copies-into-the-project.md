@@ -1,7 +1,9 @@
 # ADR-0036 — Level 1: with no plugin polling, the engine copies an import into the project
 
 - **Status:** accepted (owner away; the recommended option, 2026-11-30), card **V2-B1** —
-  [plan](../superpowers/plans/2026-11-30-v2-level1-bridge.md)
+  [plan](../superpowers/plans/2026-11-30-v2-level1-bridge.md). **Point 4's "No `.meta` is
+  written" is superseded by [ADR-0040](ADR-0040-level-1-carries-each-files-meta.md)** (card R2):
+  each new file now brings its own `.meta` when its GUID is free in the project.
 - **Supersedes:** the rule "the engine writes no file into a Unity project itself — the plugin
   does" ([tray conflict plan](../superpowers/plans/2026-11-30-v2-tray-conflict.md) §1,
   [undo fence plan](../superpowers/plans/2026-11-30-v2-undo-fence.md) §1)
@@ -43,7 +45,9 @@ plugin both call `register_project`, and both stamp `last_seen_at`.
 4. **What it wrote is recorded exactly as an ack is** — one `import_record` batch, `unity_guid`
    `null` (Unity assigns it on import; GUID capture is Level 2's) — so the dup-guard, Overwrite /
    Skip existing, the tray clearing and batch undo apply unchanged. **No `.meta` is written**:
-   Unity generates one per new file, and an overwritten copy keeps its own.
+   Unity generates one per new file, and an overwritten copy keeps its own. *(Superseded by
+   [ADR-0040](ADR-0040-level-1-carries-each-files-meta.md): a new file brings its own `.meta`
+   unless its GUID is already in the project; the carried GUID is the record's `unity_guid`.)*
 5. **The answer says which.** `ImportStarted.bridge` (`copy` | `plugin`) on both planes, and the
    import job's result carries `bridge` too.
 
@@ -57,6 +61,8 @@ plugin both call `register_project`, and both stamp `last_seen_at`.
 - Materials keep their texture references only by name, not GUID: Unity mints fresh GUIDs for the
   copied files (already ENGINE-API §5.5's "GUIDs are reassigned per import"). Writing the pack's
   own `.meta` files would preserve them but risks GUID collisions in the project; not done.
+  *(Superseded by [ADR-0040](ADR-0040-level-1-carries-each-files-meta.md), which carries them
+  and checks each GUID against the project first.)*
 - A project whose plugin polls only every few minutes flips to Level 1 between polls; the window
   is a constant (`PLUGIN_LIVE`), to revisit when the plugin exists.
 - Tested: `crates/lodestash-engine/src/ops/tests_level1.rs`,

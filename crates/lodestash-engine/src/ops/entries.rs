@@ -42,7 +42,13 @@ const DEP_MAX_READS: usize = 512;
 /// prefab, its materials, their textures is two).
 const DEP_MAX_ROUNDS: usize = 8;
 /// How many payload bytes one walk reads as text, in all.
-const DEP_MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
+pub(super) const DEP_MAX_TEXT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// A file of one of Unity's own YAML formats (a material, a prefab, an animator…) by its name —
+/// the payloads whose GUID references a walk, or a Level 1 import's reference count, reads.
+pub(super) fn is_unity_yaml(name: &str) -> bool {
+    reads_of(Some(name)) == Reads::Payload
+}
 
 /// Unity's own YAML formats — the payloads whose references a walk reads.
 const YAML_EXTENSIONS: &[&str] = &[

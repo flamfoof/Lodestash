@@ -16,10 +16,14 @@ M0–M6 are the path to v1; **Extra Wins** are opt-in bonuses scheduled *after* 
 | **M2** | **Unity Ingestion** | P2 | Import real libraries: `.unitypackage`, **Asset Store download cache** (multi-root, browse, batch unpack), broader formats, dedup, non-content filtering. *Exit:* browse + selectively unpack the owned downloaded library. | INGESTION, DATA-MODEL |
 | **M3** | **Search & Identification** | P3 | Local embeddings + hybrid search; **Search by Tags** and **Search with AI** (NL→filters). *Exit:* keyword + tag + natural-language search on a 10k+ library. | IDENTIFICATION-AND-SEARCH, DATA-MODEL |
 | **M4** | **Auto-Tagging & Mapping** | P4 | Local/API faceted identification; mapping library; confidence + accept/reject. *Exit:* auto-tag a library and map onto a clean taxonomy. | AI-PIPELINE, IDENTIFICATION-AND-SEARCH |
-| **M5** | **Unity Retrieval (v1)** | P5 | Loopback API + MCP server + Unity plugin: selective import (asset + deps) into the open project, from the GUI **and** from Claude. *Exit:* the v1 "Definition of done" in ROADMAP. | MCP-AND-ENGINES, ENGINE-API |
+| **M5** | **Unity Retrieval (v1)** | P5 | Loopback API + MCP server + Level 1 import (Lodestash copies the asset + deps into the open project, each file's GUID kept — ADR-0036, ADR-0040), from the GUI **and** from Claude; the Unity plugin (Level 2) is 1.1 (ADR-0039). *Exit:* the v1 "Definition of done" in ROADMAP. | MCP-AND-ENGINES, ENGINE-API |
 | **M6** | **More Engines & Polish** | P6 | Godot + Unreal (best-effort), packaging/installer, auto-update, first-run setup. | INGESTION, MCP-AND-ENGINES, TECH-STACK |
 
-> **v1 ships at M5** (Unity end-to-end, local-first) — *per [`KANBAN-SVELTE.md`](KANBAN-SVELTE.md) the desktop shell covers M0–M4's app surface (B-series port) and M5's server half (loopback REST + MCP, with the 10 doc'd agent ops live on both planes); the Unity plugin (editor) half and the staging-commit/batch-undo round-trip are the open engine-project work.* M6 broadens engines and hardens distribution.
+> **1.0 ships at M5 with Level 1, and the Unity plugin follows in 1.1**
+> ([ADR-0039](decisions/ADR-0039-release-1-0-scope.md), 2026-11-30, superseding "v1 ships at M5"
+> with the plugin): Lodestash copies an import into the project itself, each file with its own
+> `.meta` so its GUID survives ([ADR-0040](decisions/ADR-0040-level-1-carries-each-files-meta.md)).
+> *History —* **v1 ships at M5** (Unity end-to-end, local-first) — *per [`KANBAN-SVELTE.md`](KANBAN-SVELTE.md) the desktop shell covers M0–M4's app surface (B-series port) and M5's server half (loopback REST + MCP, with the 10 doc'd agent ops live on both planes); the Unity plugin (editor) half and the staging-commit/batch-undo round-trip are the open engine-project work.* M6 broadens engines and hardens distribution.
 >
 > **M1.5 (Browser QoL)** is a cross-cutting UX lane, not a gate — pull its cards (the `[QoL]` tag in
 > [`KANBAN.md`](KANBAN.md)) alongside M1–M3 as the library grows; the genuinely-new interactions are

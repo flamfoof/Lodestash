@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASSETS, stagedFileCount } from "../../fixtures/library";
-import { conflictLine, countLabel, dependencyLine, doneLine, importedLine, missingLine, runLines } from "./staging";
+import { conflictLine, countLabel, dependencyLine, doneLine, importedLine, missedAny, missingLine, NO_MISSES, runLines } from "./staging";
 
 describe("staging lines", () => {
   it("counts the tray in assets", () => {
@@ -55,9 +55,19 @@ describe("staging lines", () => {
   it("the done line and the toast: the drawing's for a copy, what was recorded for the plugin", () => {
     expect(doneLine("copy", 4, "Unity 6")).toBe("✓ imported — Unity 6 imports on next editor focus");
     expect(doneLine("plugin", 11, "Unity 6")).toBe("✓ imported — 11 files recorded");
-    expect(importedLine("copy", 4, 0, "MyRPG", "Assets/Imported/")).toBe("✓ 4 files → MyRPG / Assets/Imported/");
-    expect(importedLine("copy", 1, 2, "MyRPG", "Assets/Imported/")).toBe("✓ 1 file → MyRPG / Assets/Imported/ · 2 picks could not be read");
-    expect(importedLine("plugin", 3, 0, "MyRPG", "Assets/Imported/")).toBe("✓ 3 files recorded → MyRPG / Assets/Imported/");
-    expect(importedLine("copy", undefined, 0, "MyRPG", "Assets/Imported/")).toBe("✓ Imported → MyRPG / Assets/Imported/");
+    expect(importedLine("copy", 4, NO_MISSES, "MyRPG", "Assets/Imported/")).toBe("✓ 4 files → MyRPG / Assets/Imported/");
+    expect(importedLine("copy", 1, { ...NO_MISSES, unreachable: 2 }, "MyRPG", "Assets/Imported/")).toBe("✓ 1 file → MyRPG / Assets/Imported/ · 2 picks could not be read");
+    expect(importedLine("plugin", 3, NO_MISSES, "MyRPG", "Assets/Imported/")).toBe("✓ 3 files recorded → MyRPG / Assets/Imported/");
+    expect(importedLine("copy", undefined, NO_MISSES, "MyRPG", "Assets/Imported/")).toBe("✓ Imported → MyRPG / Assets/Imported/");
+    expect(missedAny(NO_MISSES)).toBe(false);
+  });
+
+  it("the toast says what the copy left as it was and the references it could not keep (S5, ADR-0040)", () => {
+    expect(importedLine("copy", 3, { unreachable: 0, left: 1, unkept: 0 }, "MyRPG", "Assets/Imported/")).toBe("✓ 3 files → MyRPG / Assets/Imported/ · 1 copy left as it was");
+    expect(importedLine("copy", 3, { unreachable: 0, left: 0, unkept: 1 }, "MyRPG", "Assets/Imported/")).toBe("✓ 3 files → MyRPG / Assets/Imported/ · 1 reference could not be kept — re-point in Unity");
+    expect(importedLine("copy", 2, { unreachable: 1, left: 2, unkept: 3 }, "MyRPG", "Assets/Imported/")).toBe(
+      "✓ 2 files → MyRPG / Assets/Imported/ · 1 pick could not be read · 2 copies left as they were · 3 references could not be kept — re-point in Unity",
+    );
+    expect(missedAny({ unreachable: 0, left: 0, unkept: 1 })).toBe(true);
   });
 });

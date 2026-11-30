@@ -1275,14 +1275,46 @@ fn member_name(block: &[u8; 512]) -> (String, Option<u64>) {
 /// gzip inflate up to the last probe — the price of any read of a `.unitypackage`, which has no
 /// random access (INGESTION §2).
 pub fn read_entry_texts(path: &Path, probes: &[TextProbe]) -> Result<Vec<EntryText>, PayloadError> {
+    read_texts(path, probes, SMALL_ENTRY_CAP, &|_, _| true)
+}
+
+/// Largest `asset.meta` [`read_entry_metas`] reads whole. A model's or a sprite sheet's import
+/// settings run to tens of kilobytes; a meta this large is not one worth carrying.
+pub const META_CARRY_CAP: u64 = 4 * 1024 * 1024;
+
+/// The whole `asset.meta` of chosen entries, as [`read_entry_texts`] reads them (one forward pass,
+/// each entry verified against its own tar header) but up to [`META_CARRY_CAP`] — what a Level 1
+/// import carries into a Unity project beside each file, so its GUID travels with it (ADR-0040).
+/// `on_progress(compressed_read, compressed_total)` returning `false` stops the pass, which then
+/// answers an error (the caller knows it stopped it).
+pub fn read_entry_metas(
+    path: &Path,
+    probes: &[TextProbe],
+    on_progress: &(dyn Fn(u64, u64) -> bool + Sync),
+) -> Result<Vec<EntryText>, PayloadError> {
+    read_texts(path, probes, META_CARRY_CAP, on_progress)
+}
+
+fn read_texts(
+    path: &Path,
+    probes: &[TextProbe],
+    meta_cap: u64,
+    on_progress: &(dyn Fn(u64, u64) -> bool + Sync),
+) -> Result<Vec<EntryText>, PayloadError> {
     let mut probes: Vec<&TextProbe> = probes.iter().collect();
     probes.sort_by_key(|p| p.offset);
     let file = File::open(path).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => PayloadError::ArchiveMissing(e.to_string()),
         _ => PayloadError::Io(e),
     })?;
+    let total = file.metadata().map_err(PayloadError::Io)?.len();
     let mut stream = Forward {
-        gz: GzDecoder::new(file),
+        gz: GzDecoder::new(ProgressReader {
+            inner: file,
+            read: 0,
+            total,
+            on_progress,
+        }),
         pos: 0,
         held: None,
     };
@@ -1340,7 +1372,7 @@ pub fn read_entry_texts(path: &Path, probes: &[TextProbe]) -> Result<Vec<EntryTe
                 }
                 let Some(size) = size else { break };
                 if name == meta_name {
-                    read.meta = stream.data(size, true, SMALL_ENTRY_CAP)?;
+                    read.meta = stream.data(size, true, meta_cap)?;
                     break;
                 }
                 if size > LOOKAHEAD_SKIP_CAP {
@@ -1745,6 +1777,33 @@ mod write_package_tests {
             ]
         );
         assert_eq!(std::fs::read(&path).unwrap(), before, "only read");
+    }
+
+    /// A `.meta` to carry is read whole up to [`META_CARRY_CAP`] — a sprite sheet's runs past the
+    /// manifest's 64 KiB — and a stopped pass answers an error, not a partial list.
+    #[test]
+    fn entry_metas_are_read_whole_up_to_the_carry_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Sheets.unitypackage");
+        let a = "a".repeat(32);
+        let sprites = "  - name: s\n".repeat(10_000);
+        let sheet = format!("fileFormatVersion: 2\nguid: {a}\nTextureImporter:\n{sprites}");
+        assert!(sheet.len() as u64 > SMALL_ENTRY_CAP);
+        write_package_with_meta(
+            &path,
+            &[(&a, "Assets/Sheet.png", b"png", Some(sheet.as_str()))],
+        )
+        .unwrap();
+        let m = read_manifest(&path).unwrap();
+        let p = probe(&m, &a, false, true);
+        assert_eq!(
+            read_entry_texts(&path, std::slice::from_ref(&p)).unwrap()[0].meta,
+            None,
+            "the walk's cap"
+        );
+        let metas = read_entry_metas(&path, std::slice::from_ref(&p), &|_, _| true).unwrap();
+        assert_eq!(metas[0].meta.as_deref(), Some(sheet.as_str()));
+        assert!(read_entry_metas(&path, &[p], &|_, _| false).is_err());
     }
 
     /// A locator the archive no longer confirms is a changed source, as for a payload pull.

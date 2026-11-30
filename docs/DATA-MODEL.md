@@ -888,8 +888,10 @@ ALTER TABLE asset ADD COLUMN license_url TEXT;
   job-engine backed — only this result persists). It is written from what **landed**: the plugin's
   ack (Level 2), or the files the engine itself copied into the project when no plugin is polling
   (Level 1, [`ENGINE-API.md`](ENGINE-API.md) §5.7) — the same rows, one batch per run, so the
-  dup-guard and batch undo cannot tell them apart. A Level 1 row's `unity_guid` is `NULL`: Unity
-  assigns the GUID when it imports the file on next editor focus, and only a plugin reports it. The `UNIQUE(asset_id, project_id)` key is the
+  dup-guard and batch undo cannot tell them apart. A Level 1 row's `unity_guid` is the GUID of the
+  `.meta` the copy carried into the project ([ADR-0040](decisions/ADR-0040-level-1-carries-each-files-meta.md)),
+  or an overwritten copy's existing `.meta` GUID; `NULL` when the file went in without one (Unity
+  assigns it on next editor focus; only a plugin reports that one). The `UNIQUE(asset_id, project_id)` key is the
   **dup-guard**: before enqueuing, the core checks it and, if the `dest_path` still resolves, surfaces
   "already imported — re-import?" instead of silently duplicating. An import that **overwrites**
   Lodestash's own copy, or re-imports one whose file is gone, updates the row in place (new path,

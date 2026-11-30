@@ -59,6 +59,8 @@ mod tests_import_conflict;
 #[cfg(test)]
 mod tests_level1;
 #[cfg(test)]
+mod tests_level1_guids;
+#[cfg(test)]
 mod tests_pack_import;
 #[cfg(test)]
 mod tests_pack_previews;
@@ -66,6 +68,7 @@ mod tests_pack_previews;
 mod tests_unreachable;
 #[cfg(test)]
 mod tests_viewer;
+mod unity_meta;
 
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, RwLock};

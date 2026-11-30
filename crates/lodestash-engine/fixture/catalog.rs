@@ -1098,6 +1098,14 @@ fn guid(name: &str) -> String {
     blake3::hash(format!("fixture-guid-{name}").as_bytes()).to_hex()[..32].to_string()
 }
 
+/// [`LONE_SOUND`]'s `asset.meta` in its pack's archive, as Unity exports an audio clip's.
+pub fn lone_sound_meta() -> String {
+    format!(
+        "fileFormatVersion: 2\nguid: {}\nAudioImporter:\n  serializedVersion: 7\n  loadInBackground: 0\n",
+        guid(LONE_SOUND)
+    )
+}
+
 /// The version pack `i` states about itself: `1.<i>.0`.
 fn pack_version(i: usize) -> String {
     format!("1.{i}.0")
@@ -1361,14 +1369,22 @@ pub fn build_all(
         );
         let manifest_path = format!("Assets/{name}/package.json");
         let manifest_guid = guid(&format!("{name}-package.json"));
-        let mut files: Vec<(&str, &str, &[u8])> = archived[i]
+        // The lone sound carries the `asset.meta` Unity exports with every entry, so a Level 1
+        // import of it brings its GUID along (ADR-0040; the app gate's import run checks it).
+        // The others carry none — a sound's meta is read by nothing else, so no measured state
+        // changes.
+        let lone_meta = lone_sound_meta();
+        let mut files: Vec<(&str, &str, &[u8], Option<&str>)> = archived[i]
             .iter()
-            .map(|(g, p, b)| (g.as_str(), p.as_str(), b.as_slice()))
+            .map(|(g, p, b)| {
+                let meta = (*g == guid(LONE_SOUND)).then_some(lone_meta.as_str());
+                (g.as_str(), p.as_str(), b.as_slice(), meta)
+            })
             .collect();
-        files.push((&manifest_guid, &manifest_path, manifest.as_bytes()));
+        files.push((&manifest_guid, &manifest_path, manifest.as_bytes(), None));
         io(
             &archive,
-            lodestash_ingest::unitypackage::write_package(&archive, &files),
+            lodestash_ingest::unitypackage::write_package_with_meta(&archive, &files),
         )?;
         let entries: Vec<PackageEntryRecord> = io(
             &archive,

@@ -17,10 +17,17 @@
 //!   `create_new`, so never through a link), synced, then renamed into place: a Stop between
 //!   files, or a failure, leaves no half-written file.
 //!
-//! No `.meta` is written: Unity generates one for each new file on import (GUIDs are reassigned
-//! per import, ENGINE-API §5.5), and an overwritten copy keeps the `.meta` it has.
+//! **Each new file brings its own `.meta`** ([ADR-0040], `unity_meta.rs`) — from beside its
+//! source, or its pack's `asset.meta` — so its GUID, and the references to it inside what was
+//! copied with it, survive. Only when that GUID is in neither the project (one scan per run) nor
+//! this run already: otherwise no `.meta` is written, Unity mints a fresh GUID, and the run counts
+//! it in `guids_reassigned`. The `.meta` is written after its file, under the same fence — into
+//! the fenced folder, at a name `free_name` already checked, through `write_atomically` — and its
+//! GUID is the record's `unity_guid`, so batch undo removes it with the file. An overwritten copy
+//! keeps the `.meta` it has.
 //!
 //! [ADR-0036]: ../../../../docs/decisions/ADR-0036-level-1-copies-into-the-project.md
+//! [ADR-0040]: ../../../../docs/decisions/ADR-0040-level-1-carries-each-files-meta.md
 
 use std::collections::HashSet;
 use std::fs;
@@ -32,8 +39,10 @@ use lodestash_protocol::dto::{AckAsset, ImportBridge};
 use serde_json::json;
 
 use super::core_err;
+use super::entries::is_unity_yaml;
 use super::export::file_name_for;
 use super::projects::QueueEntry;
+use super::unity_meta::{guid_at, scan_project, unanswered, Copied, ProjectGuids};
 use crate::jobs::{Job, JobState};
 use crate::writer::{project_file, ProjectFile};
 use crate::Engine;
@@ -53,6 +62,13 @@ struct Landed {
     unreachable: usize,
     /// Copies an overwrite was to replace that no longer passed the fence: left as they are.
     left: usize,
+    /// New files whose own `.meta` was written beside them: their GUIDs kept.
+    guids_kept: usize,
+    /// New files that had a `.meta` but were written without it — its GUID already in the
+    /// project or in this run, or the `.meta` could not be written: Unity gives them new GUIDs.
+    guids_reassigned: usize,
+    /// GUIDs the copied files reference that nothing in the project answers to after the copy.
+    outside: usize,
     /// A write failed: the run stopped there.
     error: Option<String>,
 }
@@ -79,6 +95,9 @@ impl Engine {
             };
         result["unreachable"] = json!(landed.unreachable);
         result["left"] = json!(landed.left);
+        result["guids_kept"] = json!(landed.guids_kept);
+        result["guids_reassigned"] = json!(landed.guids_reassigned);
+        result["outside"] = json!(landed.outside);
         if let Some(why) = landed.error {
             job.set_result(result);
             return job.fail(why);
@@ -128,6 +147,24 @@ impl Engine {
         job.set_total(entry.asset_ids.len() as u64);
         let mut landed = Landed::default();
         let mut taken: HashSet<String> = HashSet::new();
+
+        // Each file's own `.meta`, and the GUIDs already in the project — read once, before the
+        // first write; skipped when nothing could carry or name a GUID (ADR-0040).
+        let cancelled = || job.is_cancelled();
+        let metas = self.own_metas(&rows, &cancelled);
+        let in_project =
+            if metas.is_empty() && !rows.iter().any(|r| is_unity_yaml(&file_name_for(r))) {
+                ProjectGuids {
+                    complete: true,
+                    ..Default::default()
+                }
+            } else {
+                scan_project(&root, &cancelled)
+            };
+        // GUIDs this run's `.meta` files gave their copies.
+        let mut carried: HashSet<String> = HashSet::new();
+        let mut copied: Vec<Copied> = Vec::new();
+
         for &id in &entry.asset_ids {
             if job.is_cancelled() {
                 break;
@@ -163,24 +200,66 @@ impl Engine {
                         landed.error = Some(format!("no free name for {} in {folder}", row.name));
                         break;
                     };
+                    // Its `.meta`'s name is this run's too: `free_name` checked it is free.
+                    taken.insert(format!("{name}.meta").to_lowercase());
                     (dir.join(&name), format!("{folder}/{name}"), false)
                 }
             };
-            if let Err(e) = write_atomically(&src, &target, replacing) {
+            let written = fs::File::open(&src)
+                .and_then(|mut from| write_atomically(&mut from, &target, replacing));
+            if let Err(e) = written {
                 landed.error = Some(format!(
                     "{dest_path} could not be written ({e}); {} file(s) copied before it are recorded",
                     landed.written.len()
                 ));
                 break;
             }
+            let meta_path = PathBuf::from(format!("{}.meta", target.display()));
+            let own = metas.get(&id);
+            let unity_guid = if replacing {
+                // An overwritten copy keeps the `.meta` it has, and with it its GUID.
+                guid_at(&meta_path)
+            } else if let Some(own) = own {
+                let free = in_project.complete
+                    && !in_project.guids.contains(&own.guid)
+                    && !carried.contains(&own.guid);
+                let kept = free
+                    && match write_atomically(&mut own.bytes.as_slice(), &meta_path, false) {
+                        Ok(()) => true,
+                        Err(e) => {
+                            tracing::warn!(asset_id = id, %e, "import copy: the file's .meta could not be written; Unity gives it a new GUID");
+                            false
+                        }
+                    };
+                if kept {
+                    carried.insert(own.guid.clone());
+                    landed.guids_kept += 1;
+                    Some(own.guid.clone())
+                } else {
+                    landed.guids_reassigned += 1;
+                    None
+                }
+            } else {
+                // No `.meta` to carry: Unity assigns the GUID when it imports the file.
+                None
+            };
+            // Its `.meta` naming itself is no reference, carried or not.
+            copied.push(Copied {
+                src: src.clone(),
+                name: dest_path.rsplit('/').next().unwrap_or_default().to_string(),
+                guid: unity_guid.clone().or_else(|| own.map(|m| m.guid.clone())),
+                meta: own.filter(|_| !replacing).map(|m| m.bytes.clone()),
+            });
             landed.written.push(AckAsset {
                 asset_id: id,
                 dest_path,
-                // Unity assigns it when it imports the file; Level 2 captures it (UI-SPEC §16.3).
-                unity_guid: None,
+                unity_guid,
             });
             job.advance();
         }
+        let mut answers = in_project.guids;
+        answers.extend(carried);
+        landed.outside = unanswered(&copied, &answers);
         Ok(landed)
     }
 }
@@ -311,12 +390,12 @@ fn free_name(dir: &Path, name: &str, taken: &mut HashSet<String>) -> Option<Stri
         })
 }
 
-/// Copy `src` to `target` through a temp file beside it: written whole and synced, then moved
-/// into place. A new file never replaces one that appeared meanwhile (a hard link, which refuses
-/// an existing name, or a rename after a last look where links are not supported); `replacing`
-/// renames over the checked copy, which replaces the entry itself and never follows a link. On any
-/// failure the temp file is removed.
-fn write_atomically(src: &Path, target: &Path, replacing: bool) -> io::Result<()> {
+/// Write what `from` reads (a source file, or a `.meta`'s bytes) to `target` through a temp file
+/// beside it: written whole and synced, then moved into place. A new file never replaces one that
+/// appeared meanwhile (a hard link, which refuses an existing name, or a rename after a last look
+/// where links are not supported); `replacing` renames over the checked copy, which replaces the
+/// entry itself and never follows a link. On any failure the temp file is removed.
+fn write_atomically(from: &mut dyn io::Read, target: &Path, replacing: bool) -> io::Result<()> {
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "no file name"));
     };
@@ -327,12 +406,11 @@ fn write_atomically(src: &Path, target: &Path, replacing: bool) -> io::Result<()
         uuid::Uuid::new_v4().simple()
     ));
     let written = (|| {
-        let mut from = fs::File::open(src)?;
         let mut to = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&tmp)?;
-        io::copy(&mut from, &mut to)?;
+        io::copy(from, &mut to)?;
         to.sync_all()?;
         drop(to);
         if replacing {
@@ -395,16 +473,15 @@ mod tests {
     #[test]
     fn an_atomic_write_never_replaces_a_file_that_is_there_unless_told() {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("src.bin");
-        fs::write(&src, "new").unwrap();
+        let src = b"new".as_slice();
         let target = dir.path().join("t.bin");
         fs::write(&target, "theirs").unwrap();
-        assert!(write_atomically(&src, &target, false).is_err());
+        assert!(write_atomically(&mut { src }, &target, false).is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), "theirs");
-        write_atomically(&src, &target, true).unwrap();
+        write_atomically(&mut { src }, &target, true).unwrap();
         assert_eq!(fs::read_to_string(&target).unwrap(), "new");
         let fresh = dir.path().join("fresh.bin");
-        write_atomically(&src, &fresh, false).unwrap();
+        write_atomically(&mut { src }, &fresh, false).unwrap();
         assert_eq!(fs::read_to_string(&fresh).unwrap(), "new");
         let left: Vec<_> = fs::read_dir(dir.path())
             .unwrap()

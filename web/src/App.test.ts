@@ -203,7 +203,7 @@ function respond(req: Sent): Reply | undefined {
     server.jobs = { active: [{ job_id: "i1", kind: "import", label: "Import 1 asset(s) into project 1", origin: "user", state: "running", done: 0, total: 0, cancellable: true }], recent: [] };
     return { status: 202, json: { job_id: "i1", kind: "import", state: "running", progress: 0, summary: "Import 1 asset(s) into project 1", bridge: "copy", ...(existing === "skip" ? { skipped_existing: there } : { overwriting: there }) } };
   }
-  if (path === "/v1/jobs/i1") return { json: { job_id: "i1", kind: "import", state: "done", progress: 1, summary: "Import", result: { project_id: 1, recorded: 1, replaced: 0, already_imported: 0, batch_id: "imp-i1", bridge: "copy", unreachable: 0, left: 0 } } };
+  if (path === "/v1/jobs/i1") return { json: { job_id: "i1", kind: "import", state: "done", progress: 1, summary: "Import", result: { project_id: 1, recorded: 1, replaced: 0, already_imported: 0, batch_id: "imp-i1", bridge: "copy", unreachable: 0, left: 0, guids_kept: 1, guids_reassigned: 0, outside: 0 } } };
   if (path === "/v1/stage/remove") {
     for (const id of (req.body as { asset_ids: number[] }).asset_ids) server.staged.delete(id);
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
