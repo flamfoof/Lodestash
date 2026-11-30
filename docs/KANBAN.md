@@ -743,6 +743,29 @@ translation. The port removes the translation; the egui build stayed buildable a
   was written. Worth an ingest-side audit (are they re-derivable from the pack manifest, or
   should they be reaped?) — not a frontend concern.
 
+## ▶ Release 1.0 ([review](reviews/2026-11-30-release-readiness.md), [ADR-0039](decisions/ADR-0039-release-1-0-scope.md))
+
+Scope decided 2026-11-30 (ADR-0039): Windows x64, MIT, 1.0.0, GitHub Releases, unsigned until a
+certificate exists, Level 1 ships and the plugin is 1.1. Batches are the review's §8; each batch's
+agent ticks its own card, and no two batches in a wave share a file.
+
+- [ ] **R1** Batch 1 — installer and identity: a per-user NSIS installer from `bun run release`
+  (M2), one version 1.0.0 and the bundle's metadata (M3), `LICENSE` and third-party notices (M4),
+  uninstall and what it leaves (M5), the icon set (S3), an optional sign command from the
+  environment (S1's wiring)
+- [ ] **R2** Batch 2 — Unity import correctness: a Level 1 import keeps the references inside what
+  it copies (M6), the tray's result names what it could not carry (S5), ROADMAP and MILESTONES say
+  1.0 ships Level 1 (M7)
+- [ ] **R3** Batch 3 — diagnostics and About: a log file and a panic record (M8), About and Help
+  (M9), the release-notes link (S10)
+- [ ] **R4** Batch 4 — first run and media: the ONNX Runtime usable after its in-app download
+  without a restart (M10's fix), HDR and EXR previews (S4)
+- [ ] **R5** Batch 5 — scale and data safety: the 100k rehearsal (M12), snapshot churn bounded (S9),
+  daily catalog backups and an integrity check (S2)
+- [ ] **R6** Batch 6 — words: the user guide and README's install section (M11), the changelog (S6)
+- [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
+  (S8), then publishing
+
 ## In Progress
 
 ### v2 rewrite (branch `rewrite/v2`, 2026-11-16; merged into `main` 2026-11-23, pushed 2026-11-30)

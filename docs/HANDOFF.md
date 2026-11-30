@@ -210,6 +210,15 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
 | MCP HTTP: a credential store on Linux/macOS | MCP settings plan, *Open questions* |
 | ALLOWED ACTIONS: a bulk switch ("all read-only", "none") | MCP allowed-actions plan, *Open questions* |
 
+**All four decided 2026-11-30, with the 1.0 release scope** — the owner said to take the
+recommended option while away ([ADR-0039](decisions/ADR-0039-release-1-0-scope.md) §7; the
+[release-readiness review](reviews/2026-11-30-release-readiness.md) §5): one CPU model set for 1.0;
+no browser-origin allow-list for MCP over HTTP; claim MCP 2026-07-28 once `rmcp` validates its
+headers; no non-Windows credential store in 1.0 (Windows-only release); ALLOWED ACTIONS'
+read-only preset later. The release itself: Windows x64, MIT, 1.0.0, GitHub Releases, unsigned
+until a certificate exists, Level 1 ships and the Unity plugin is 1.1. The release work is the
+**Release 1.0** lane in [`KANBAN.md`](KANBAN.md). Publishing stays the owner's act.
+
 **Decided by the owner (2026-11-23):**
 
 - **Byte consent is per modality and per destination**, `/v1` only growing: a new install
