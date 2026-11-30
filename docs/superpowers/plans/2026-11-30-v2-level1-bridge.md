@@ -159,7 +159,10 @@ undoes the run; `fresh` undoes any run a state left.
 - **The app gate's page clock stays faked after `staging+running`**: Playwright cannot uninstall a
   clock, so `fresh` resumes it and later states run on a fake clock flowing at real speed. One run
   in five failed a later reload (`delete: for a pack member…`, *the Library's first card did not
-  appear*); the next run passed. Not proven to be the clock; worth a look if it recurs.
+  appear*); the next run passed. Not proven to be the clock; worth a look if it recurs. *(V2-Q1,
+  [plan](2026-11-30-v2-flakes.md) §2: `fresh()`'s `resume()` had installed the clock at the first
+  state; `staging+running` now has a browser context of its own and `fresh()` no longer touches
+  the clock.)*
 
 ## Gates
 
