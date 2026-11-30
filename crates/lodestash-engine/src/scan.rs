@@ -142,6 +142,7 @@ pub fn resolve_pending_package(source_idx: usize, file: &CrawledFile) -> Option<
             tar_offset: e.asset_offset.map(|o| o as i64),
             size_bytes: e.asset_size.map(|s| s as i64),
             color_space: e.meta.color_space.map(|c| c.code().to_string()),
+            measure: e.measure,
         })
         .collect();
     Some(PendingPackage {
@@ -287,6 +288,7 @@ mod tests {
             tar_offset: Some(0),
             size_bytes: Some(1),
             color_space: None,
+            measure: Default::default(),
         }
     }
 

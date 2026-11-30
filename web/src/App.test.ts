@@ -295,7 +295,13 @@ function respond(req: Sent): Reply | undefined {
   if (path === "/v1/sources") return { json: { sources: [] }, gen };
   if (path === "/v1/packages/overview") return { json: { packages: server.packs }, gen };
   if (path === "/v1/library/stats")
-    return { json: { total_assets: 19, bytes_total: 0, triangles_total: 0, duration_ms_total: 0, identified: 14, unidentified: 5, libraries: 4, packs: 8, models: 9, duplicate_groups: 1, by_type: [], by_pack: [], heaviest: [] }, gen };
+    return {
+      json: {
+        total_assets: 19, bytes_total: 0, triangles_total: 18_115, duration_ms_total: 0, identified: 14, unidentified: 5, libraries: 4, packs: 8, models: 9, duplicate_groups: 1, by_type: [], by_pack: [], heaviest: [],
+        heaviest_descriptions: [], most_triangles: { asset: ASSETS.find((a) => a.name === "SM_Asset_0117"), triangles: 5102, percent: 28 },
+      },
+      gen,
+    };
   if (path === "/v1/library/tag-graph")
     return {
       json: {
@@ -349,7 +355,7 @@ function respond(req: Sent): Reply | undefined {
         state: "done",
         progress: 1,
         summary: "Add 1 entry to MyRPG",
-        result: { project_id: 1, entries: 3, extracted: 2, queued: 2, already_imported: 0, import_job_id: "i9", not_importable: ["Assets/Forest/Fern.mat"], outside: 1, complete: false },
+        result: { project_id: 1, entries: 3, extracted: 2, queued: 2, already_imported: 0, import_job_id: "i9", not_importable: ["Assets/Forest/Rocks/RockSpawner.cs"], not_importable_guids: ["g5"], outside: 1, complete: false },
       },
     };
   if (/^\/v1\/packages\/\d+\/extract$/.test(path)) return { status: 202, json: { job_id: "e1", kind: "unpack", state: "queued", progress: 0, summary: "Extract 1 entry" } };
@@ -1136,6 +1142,26 @@ describe("the search box — the Tags / AI toggle with escalation (ADR-0029)", (
   });
 });
 
+describe("Stats' insights (UI-SPEC §8.1)", () => {
+  it("the model with the most triangles is said with its share, and View → opens the Library on it, selected", async () => {
+    await ready();
+    [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent?.includes("Stats"))!.click();
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+    const note = [...document.querySelectorAll<HTMLElement>('[data-screen="stats"] .note')].find((n) => n.textContent?.includes("alone is"))!;
+    expect(note.textContent).toContain("SM_Asset_0117 alone is 28% of all triangles in the library.");
+    [...note.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "View →")!.click();
+    for (let i = 0; i < 3; i++) {
+      await settle();
+      flushSync();
+    }
+    expect(document.querySelector('[data-screen="library"]')).not.toBeNull();
+    expect(decodeURIComponent(net.to("/v1/library/assets").at(-1)!.url)).toContain("SM_Asset_0117");
+  });
+});
+
 describe("Stats' Tag Graph (UI-SPEC §8.2)", () => {
   it("◉ Tag Graph reads tag_graph only once shown; a tag walked to and pressed opens the Library filtered to it", async () => {
     await ready();
@@ -1553,7 +1579,7 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     await flush();
     expect(net.to("/v1/jobs/a1")).toHaveLength(1);
     expect(toasts()).toContain(
-      "Added Fern_Cluster_01.fbx to MyRPG: 2 assets queued for the Unity plugin · 2 extracted from the archive — not importable: Fern.mat · 1 reference outside the pack not brought · its references were read only up to the app's bounds",
+      "Added Fern_Cluster_01.fbx to MyRPG: 2 assets queued for the Unity plugin · 2 extracted from the archive — not importable: RockSpawner.cs · 1 reference outside the pack not brought · its references were read only up to the app's bounds",
     );
     // The import's own job (import_job_id) is followed too: when the plugin acks it, that is said.
     server.jobs = { active: [], recent: [{ job_id: "i9", kind: "import", label: "Import 2 assets into MyRPG", origin: "user", state: "done", done: 2, total: 2, cancellable: false, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }] };
@@ -1561,6 +1587,31 @@ describe("Unity Assets (UI-SPEC §0.2, §19)", () => {
     await flush();
     await flush();
     expect(toasts()).toContain("MyRPG took what Fern_Cluster_01.fbx brought — the Unity plugin acknowledged the import");
+  });
+
+  it("an entry ⇢ Add to project could not carry is marked not importable on its row, by GUID (not_importable_guids)", async () => {
+    server.packs = server.packs.map((p) => (p.id === 1 ? { ...p, pinned: true } : p));
+    wire = { projects: [{ id: 1, name: "MyRPG", project_path: "D:/Unity/MyRPG", is_active: true, color: null, dest_subfolder: "Imported" }], batches: [], candidates: [] };
+    await ready();
+    nav("Unity Assets").click();
+    flushSync();
+    await flush();
+    document.querySelector<HTMLButtonElement>('button[aria-label="Open Forest Pack"]')!.click();
+    await flush();
+    const browser = document.querySelector<HTMLElement>('[data-pack-browser="1"]')!;
+    const marked = () => [...browser.querySelectorAll<HTMLElement>("[data-entry]")].filter((r) => r.textContent?.includes("not importable")).map((r) => r.dataset.entry);
+    expect(marked()).toEqual([]);
+    [...browser.querySelectorAll<HTMLButtonElement>("[data-entry] button")].find((b) => b.textContent === "Fern_Cluster_01.fbx")!.click();
+    await flush();
+    browser.querySelector<HTMLButtonElement>("[data-entry-add]")!.click();
+    await flush();
+    server.jobs = { active: [], recent: [{ job_id: "a1", kind: "add_to_project", label: "Add 1 entry to MyRPG", origin: "user", state: "done", done: 1, total: 1, cancellable: false, finished_at: Date.now() / 1000, finished_at_ms: Date.now() }] };
+    feed().emit("changed", { catalog_gen: server.gen, jobs_gen: 11, config_gen: 0, origins: ["user"] });
+    await flush();
+    await flush();
+    // The script the closure reached is marked — by its GUID, not by matching names — and only it.
+    expect(marked()).toEqual(["g5"]);
+    expect(browser.querySelector('[data-entry="g5"] [data-anchor="pack.entry.skipped"]')?.getAttribute("title")).toContain("brought the assets it uses");
   });
 
   it("a sound entry is drawn as its waveform from the archive, its length beside its size", async () => {

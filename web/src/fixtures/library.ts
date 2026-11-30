@@ -314,6 +314,34 @@ function build(row: Row): AssetDetail {
 export const ASSETS: AssetDetail[] = ROWS.map(build);
 
 /**
+ * Each asset's description (DATA-MODEL §2 `asset.description`) — the prototype's `desc`, by name.
+ * Stats' heaviest assets carry it (`LibraryStats.heaviest_descriptions`).
+ */
+export const DESCRIPTIONS: Readonly<Record<string, string>> = {
+  Beaver_LowPoly: "beaver rodent animal forest wood dam creature",
+  Rock_Mossy_03: "rock stone boulder moss environment ground",
+  Sword_Iron_02: "sword blade weapon iron melee medieval",
+  Cart_Wooden: "cart wagon wooden vehicle prop medieval",
+  SM_Asset_0117: "building house tavern city structure",
+  mesh_export_final2: "well fantasy stone prop water",
+  Fern_Cluster_01: "fern plant foliage green forest",
+  rock_pickup_01: "rock pickup stone collect item sfx",
+  footstep_grass_03: "footstep walk grass step movement",
+  ambience_cave_loop: "ambience cave loop atmosphere drip echo",
+  audio_23_final: "ui confirm click chime interface",
+  sword_swing_02: "sword swing whoosh melee attack weapon",
+  bark_oak_albedo: "bark tree oak texture wood tileable",
+  cliff_rock_normal: "cliff rock normal map stone",
+  ui_frame_gold: "ui frame border gold fantasy menu",
+  tex_0042: "road asphalt street texture urban",
+  grass_tile_02: "grass ground tile green terrain",
+  untitled_scan_08: "barrel wood container prop storage",
+  Rock_Mossy_L: "rock stone boulder moss large",
+  thunder_distant_02: "thunder storm distant rumble weather ambience",
+  SM_Gate_A: "gate fence entrance city metal",
+};
+
+/**
  * The packs as `package_overview` answers them, summed from the assets above — publisher being the
  * library's name, as the prototype's Packages screen groups them. Every archive is present and
  * extracted, and nothing is pinned or kept: the prototype's fresh page.

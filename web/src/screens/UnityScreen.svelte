@@ -79,6 +79,8 @@
       wave?: EntryRead<Waveform> | null;
       /** An ⇢ Add to project is being asked for. */
       adding?: boolean;
+      /** GUIDs an ⇢ Add to project in this pack could not carry: their rows say so. */
+      notImportable?: readonly string[];
       /** What is playing (a shown sound entry's ▶ plays it out of the archive). */
       playback?: Playback | null;
       /** A specimen's starting point: what is ticked and shown as the browser opens. */
@@ -132,6 +134,7 @@
         dependencies={browsing.dependencies ?? null}
         wave={browsing.wave ?? null}
         adding={browsing.adding ?? false}
+        notImportable={browsing.notImportable ?? []}
         playback={browsing.playback ?? null}
         initial={browsing.initial}
         onplay={(entry) => onplayentry?.(entry)}

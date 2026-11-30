@@ -17,7 +17,8 @@
    * in one of the six drawn states (plan 2026-11-25-v2-designs-2 §1): `open` as it opens; `model`
    * with two entries ticked and SM_Prop_Streetlight.fbx shown; `image` narrowed to Textures with an
    * extracted texture shown; `sound` and `nopreview` (a prefab) on an entry each; `synced` with
-   * ↻ Sync's toast up.
+   * ↻ Sync's toast up; `added` the prefab after ⇢ Add to project — its row not importable
+   * (designs 8 §4).
    */
   let {
     empty = false,
@@ -25,7 +26,7 @@
     jobs = null,
   }: {
     empty?: boolean;
-    pack?: "open" | "model" | "image" | "sound" | "nopreview" | "synced" | null;
+    pack?: "open" | "model" | "image" | "sound" | "nopreview" | "added" | "synced" | null;
     /**
      * The jobs dock over the browser (designs 2 §13): two entries ticked and ▶ Extract selected
      * pressed — the job one of its two entries in (`running`), ended (`done`), stopped half-way.
@@ -50,6 +51,7 @@
     image: { folder: "Assets/PolygonCity/Textures", shown: "PolygonCity_Texture_01.png" },
     sound: { shown: "amb_city_traffic_loop.wav" },
     nopreview: { folder: "Assets/PolygonCity/Prefabs", shown: "SM_Bld_Skyscraper_01.prefab" },
+    added: { folder: "Assets/PolygonCity/Prefabs", shown: "SM_Bld_Skyscraper_01.prefab" },
   };
   // svelte-ignore state_referenced_locally
   const start = pack ? START[pack] : null;
@@ -64,6 +66,9 @@
   let folder = $state<string | null>(start?.folder ?? null);
   let offset = $state(0);
   let shown = $state<PackEntry | null>(initial?.shown ?? null);
+  /** What ⇢ Add to project could not carry, as the engine's `not_importable_guids` would say it. */
+  // svelte-ignore state_referenced_locally
+  let notImportable = $state<string[]>(pack === "added" ? [cityEntry("SM_Bld_Skyscraper_01.prefab").guid] : []);
   const say = (message: string) => (said = { message, tone: "gold" });
 </script>
 
@@ -90,6 +95,7 @@
           project: "MyRPG",
           dependencies: shown ? { guid: shown.guid, data: cityDependencies(open.id, shown), error: null } : null,
           wave: shown?.media_type === "audio" ? { guid: shown.guid, data: cityWave(shown), error: null } : null,
+          notImportable,
           initial,
         }
       : null}
@@ -100,7 +106,10 @@
     }}
     onpage={(o) => (offset = o)}
     onshowentry={(entry) => (shown = entry)}
-    onaddtoproject={(_pack, entry) => say(`Add to project · ${entry.pathname?.split("/").pop()}`)}
+    onaddtoproject={(_pack, entry) => {
+      say(`Add to project · ${entry.pathname?.split("/").pop()}`);
+      if (!entry.media_type) notImportable = [...notImportable, entry.guid];
+    }}
     onopen={(p) => {
       open = p;
       folder = null;

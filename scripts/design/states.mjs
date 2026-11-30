@@ -385,6 +385,17 @@ export const STATES = {
       await clickText(page, "SM_Bld_Skyscraper_01.prefab");
     },
   },
+  // ⇢ Add to project on that prefab (designs 8 §4): the assets it uses are imported, and its own
+  // row says it is not importable.
+  "unity+pack+added": {
+    screen: "Pack browser",
+    steps: async (page) => {
+      await openPack(page);
+      await clickText(page, "Prefabs");
+      await clickText(page, "SM_Bld_Skyscraper_01.prefab");
+      await clickText(page, "⇢ Add to project");
+    },
+  },
   // ↻ Sync's toast, measured while it is up (3.2 s).
   "unity+pack+synced": { screen: "Pack browser", steps: async (page) => { await openPack(page); await clickText(page, "↻ Sync"); } },
 

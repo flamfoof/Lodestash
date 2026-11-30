@@ -79,7 +79,8 @@ pub(crate) fn entry_drawn(pathname: &str) -> Result<Drawn, String> {
 }
 
 /// One recorded entry as the pack browser lists it: its media type is its asset's, else what a
-/// scan would make of its name; its size and length are its asset's, once appraised.
+/// scan would make of its name; its pixel size and length are its asset's once appraised, else what
+/// its payload's header said when the manifest was read (M43).
 pub(crate) fn pack_entry(r: lodestash_core::catalog::PackageEntryRow) -> PackEntry {
     let media_type = r.media_type.or_else(|| {
         r.pathname.as_deref().and_then(|p| {
@@ -192,6 +193,7 @@ fn discover(
                         tar_offset: e.asset_offset.map(|o| o as i64),
                         size_bytes: e.asset_size.map(|s| s as i64),
                         color_space: e.meta.color_space.map(|c| c.code().to_string()),
+                        measure: e.measure,
                     })
                     .collect()
             })
@@ -405,6 +407,7 @@ impl Engine {
                         tar_offset: e.asset_offset.map(|o| o as i64),
                         size_bytes: e.asset_size.map(|s| s as i64),
                         color_space: e.meta.color_space.map(|c| c.code().to_string()),
+                        measure: e.measure,
                     })
                     .collect(),
                 Ok(_) => {

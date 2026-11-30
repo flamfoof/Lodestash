@@ -92,7 +92,7 @@ pub use sources::{
 pub use sources::{AnswerDropArgs, DropAnswer, DropState, DropVerdict, DroppedItem, DroppedSet};
 pub use stats::{
     DependencyEdge, DuplicateGroup, DuplicateGroupArgs, DuplicateGroups, DuplicatesArgs,
-    GraphAsset, LibraryStats, PackStat, TagGraph, TagLink, TagNode, TypeStat,
+    GraphAsset, LibraryStats, PackStat, TagGraph, TagLink, TagNode, TriangleLeader, TypeStat,
 };
 pub use system::{
     ApiPreset, ApiPresets, CacheCleared, DownloadModelArgs, ModelRow, ModelsStatus, Reclaimed,

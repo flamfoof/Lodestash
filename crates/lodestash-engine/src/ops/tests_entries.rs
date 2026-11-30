@@ -42,6 +42,7 @@ fn entry(guid: &str, path: Option<&str>) -> PackageEntryRecord {
         tar_offset: None,
         size_bytes: Some(10),
         color_space: None,
+        measure: Default::default(),
     }
 }
 
@@ -301,6 +302,7 @@ fn cliffs(root: &Path) -> (Engine, i64, std::path::PathBuf, Vec<PackageEntryReco
                 tar_offset: e.asset_offset.map(|o| o as i64),
                 size_bytes: e.asset_size.map(|s| s as i64),
                 color_space: e.meta.color_space.map(|c| c.code().to_string()),
+                measure: e.measure,
             })
             .collect();
     for e in &mut entries {

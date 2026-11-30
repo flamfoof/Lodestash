@@ -53,6 +53,7 @@ fn library() -> (Catalog, i64, i64) {
                 tar_offset: Some(512),
                 size_bytes: Some(64),
                 color_space: None,
+                measure: Default::default(),
             },
             PackageEntryRecord {
                 guid: "g2".into(),
@@ -60,6 +61,7 @@ fn library() -> (Catalog, i64, i64) {
                 tar_offset: Some(1024),
                 size_bytes: Some(64),
                 color_space: None,
+                measure: Default::default(),
             },
         ],
     )

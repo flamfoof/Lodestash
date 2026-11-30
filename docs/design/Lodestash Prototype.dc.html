@@ -882,6 +882,7 @@ input[type=range]{accent-color:#49C9E0}
                         <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ e.name }}</span>
                         <span style="flex:1"></span>
                         <sc-if value="{{ e.extracted }}" hint-placeholder-val="{{ false }}"><span style="font-size:10px;color:#5BD897;white-space:nowrap">✓ extracted</span></sc-if>
+                        <sc-if value="{{ e.skipped }}" hint-placeholder-val="{{ false }}"><span title="⇢ Add to project brought the assets it uses, not it: Unity builds it from them" style="font-size:10px;color:#F2B84B;white-space:nowrap">not importable</span></sc-if>
                         <span style="width:64px;flex-shrink:0;text-align:right;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;white-space:nowrap">{{ e.size }}</span>
                         <span style="width:56px;flex-shrink:0;text-align:right;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689;white-space:nowrap">{{ e.third }}</span>
                       </div>
@@ -2823,8 +2824,9 @@ class Component extends DCLogic {
     ],
     unityLibOpen: null, unityPinned: [],
     // The pack browser: the folder the list is narrowed to, the page's offset, the ticks, the entry shown,
-    // and what is in the workspace already (two files of the City Pack were pulled before).
-    pbFolder: null, pbOffset: 0, pbTicks: {}, pbCollapsed: {}, pbShown: null, pbPlaying: false, pbPos: 0,
+    // and what is in the workspace already (two files of the City Pack were pulled before); pbSkipped:
+    // what an ⇢ Add to project could not carry (a prefab, a script), marked on its row for the visit.
+    pbFolder: null, pbOffset: 0, pbTicks: {}, pbCollapsed: {}, pbShown: null, pbPlaying: false, pbPos: 0, pbSkipped: {},
     pbExtracted: { 'Assets/PolygonCity/Models/SM_Bld_Skyscraper_01.fbx': true, 'Assets/PolygonCity/Textures/PolygonCity_Texture_01.png': true },
     aiThinking: false, aiResults: null,
     selId: null, trayOpen: false, cmpOpen: false,
@@ -3805,7 +3807,7 @@ class Component extends DCLogic {
       if (!g || g.folder !== e.folder) groups.push(g = { folder: e.folder, items: [] });
       const cur = s.pbShown === e.key, on = !!ticks[e.key];
       g.items.push({
-        name: e.name, size: e.size, third: e.third, extracted: !!ex[e.key], typeColor: this.pbTypeColor(e.type),
+        name: e.name, size: e.size, third: e.third, extracted: !!ex[e.key], skipped: !!(s.pbSkipped || {})[e.key], typeColor: this.pbTypeColor(e.type),
         fg: cur ? '#E6E9F0' : '#A7B0C0', bg: cur ? '#232C3D' : 'transparent', blc: cur ? '#5BD897' : 'transparent',
         tick: on ? '✓' : '', tickBg: on ? '#5BD897' : 'transparent', tickBd: on ? '#5BD897' : '#3A465C',
         onTick: ev => { ev.stopPropagation(); this.setState(x => { const t = { ...x.pbTicks }; if (t[e.key]) delete t[e.key]; else t[e.key] = true; return { pbTicks: t }; }); },
@@ -3848,8 +3850,12 @@ class Component extends DCLogic {
       pbLine: [this.pbKind(e.type), e.size, e.third || null, e.type === 'texture' ? 'sRGB' : null, isEx ? 'extracted' : 'in the archive only'].filter(Boolean).join(' · '),
       pbCanExtract: !isEx, pbExtractOne: () => this.pbExtract(lib, [e.key]),
       pbAdd: () => {
-        if (!isEx) this.setState(x => ({ pbExtracted: { ...x.pbExtracted, [e.key]: true } }));
-        this.toast('⇢ Added ' + e.name + ' to ' + proj + ': ' + (dn + 1) + (dn ? ' assets' : ' asset') + ' queued for the Unity plugin', '#5BD897');
+        // What Lodestash catalogues is extracted and imported; a prefab or a script is not itself
+        // importable — the assets it uses are — and its row says so.
+        const carried = this.pbKind(e.type) !== 'not catalogued', n2 = dn + (carried ? 1 : 0);
+        if (carried && !isEx) this.setState(x => ({ pbExtracted: { ...x.pbExtracted, [e.key]: true } }));
+        if (!carried) this.setState(x => ({ pbSkipped: { ...x.pbSkipped, [e.key]: true } }));
+        this.toast('⇢ Added ' + e.name + ' to ' + proj + ': ' + n2 + (n2 === 1 ? ' asset' : ' assets') + ' queued for the Unity plugin' + (carried ? '' : ' · not importable: ' + e.name), carried ? '#5BD897' : '#F2B84B');
       },
       pbProj: proj, pbDepsSome: dn > 0, pbDepsNone: dn === 0,
       pbDepsCount: (e.deps.complete ? '' : 'at least ') + dn + (dn === 1 ? ' dependency' : ' dependencies'),

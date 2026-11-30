@@ -90,6 +90,7 @@ fn manifest(path: &Path) -> Vec<PackageEntryRecord> {
             tar_offset: e.asset_offset.map(|o| o as i64),
             size_bytes: e.asset_size.map(|s| s as i64),
             color_space: e.meta.color_space.map(|c| c.code().to_string()),
+            measure: e.measure,
         })
         .collect()
 }
@@ -345,10 +346,10 @@ fn a_picture_entrys_color_space_is_its_archived_meta_and_its_assets_too() {
     );
 }
 
-/// A pack read before M40 catches up in the idle lane: its archive is re-read once, off the
-/// writer, and its entries' colour spaces land; a pack with no picture entry is stamped without
-/// a read (its archive need not even be there); one whose archive is gone stays behind. The
-/// archives are only read.
+/// A pack read before M40 (or M43) catches up in the idle lane: its archive is re-read once, off
+/// the writer, and its entries' colour spaces and measures land; a pack with no picture or sound
+/// entry is stamped without a read (its archive need not even be there); one whose archive is gone
+/// stays behind. The archives are only read.
 #[test]
 fn a_pack_read_before_m40_learns_its_entries_color_spaces_in_the_idle_lane() {
     let dir = tempfile::tempdir().unwrap();
@@ -379,12 +380,13 @@ fn a_pack_read_before_m40_learns_its_entries_color_spaces_in_the_idle_lane() {
         tar_offset: Some(512),
         size_bytes: Some(10),
         color_space: None,
+        measure: Default::default(),
     };
     let catalog: PathBuf = EngineConfig::under(&dir.path().join("profile")).catalog;
     let mut ids = (0, 0, 0);
     let (engine, _) = engine_over(dir.path(), |c| {
         ids.0 = record(c, dir.path(), "Tiles", &tiles_entries);
-        ids.1 = record(c, dir.path(), "Sounds", &[entry('e', "Assets/S/Hit.wav")]);
+        ids.1 = record(c, dir.path(), "Scripts", &[entry('e', "Assets/S/Hit.cs")]);
         ids.2 = record(c, dir.path(), "Gone", &[entry('f', "Assets/G/T.png")]);
         // As a build before M40 left them: no colour space, behind on the `.meta` reading.
         let raw = rusqlite::Connection::open(&catalog).unwrap();
@@ -418,10 +420,21 @@ fn a_pack_read_before_m40_learns_its_entries_color_spaces_in_the_idle_lane() {
     assert_eq!(space('a').as_deref(), Some("srgb"));
     assert_eq!(space('b').as_deref(), Some("linear"));
     assert_eq!(space('c'), None, "a sound has none");
+    // M43: each picture's size, off its payload's header, lands with it.
+    let measured = |c: char| {
+        let e = &entries(&engine, ids.0)[&g(c)];
+        (e.width_px, e.height_px, e.duration_ms)
+    };
+    assert_eq!(measured('a'), (Some(4), Some(4), None));
+    assert_eq!(
+        measured('c'),
+        (None, None, None),
+        "a WAV with no chunks says no length"
+    );
     assert_eq!(
         behind(),
         vec![ids.2],
-        "Tiles read, Sounds stamped without a read; Gone's archive is not there"
+        "Tiles read, Scripts stamped without a read; Gone's archive is not there"
     );
     engine.writer().run(Op::IdleTurn).expect("an idle turn");
     assert_eq!(behind(), vec![ids.2], "Gone is not retried this session");

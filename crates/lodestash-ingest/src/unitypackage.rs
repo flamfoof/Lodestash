@@ -84,6 +84,9 @@ pub struct PackageEntry {
     /// surgical re-extraction (gzip is sequential, so extraction skip-scans to this offset).
     pub asset_offset: Option<u64>,
     pub has_preview: bool,
+    /// What the payload's own header says of its size on screen — a picture's pixels, a sound's
+    /// length — read as the payload streams past ([`crate::entry_measure`], M43).
+    pub measure: lodestash_core::catalog::EntryMeasure,
 }
 
 /// Pack-level metadata harvested from a `.unitypackage` (DATA-MODEL §7, INGESTION §2): the icon
@@ -557,6 +560,9 @@ fn read_manifest_capped(
     let mut archive = tar::Archive::new(gz);
 
     let mut by_guid: BTreeMap<String, PackageEntry> = BTreeMap::new();
+    // Each payload's first 18 bytes, for a TGA (no magic number): measured once its pathname —
+    // often later in the archive — says it is one.
+    let mut tga_heads: BTreeMap<String, crate::entry_measure::TgaHead> = BTreeMap::new();
 
     for_each_member(&mut archive, |member, entry| {
         let Some((guid, part)) = guid_and_member(member) else {
@@ -595,12 +601,35 @@ fn read_manifest_capped(
                 // `read_entry_payload` checks against the header (a PAX override is refused).
                 rec.asset_size = Some(entry.size());
                 rec.asset_offset = Some(entry.raw_file_position());
+                // Its header, as it streams past: bounded by this build, nothing kept but the
+                // measure (and a TGA's header).
+                let (measure, tga) = crate::entry_measure::measure_payload(entry)?;
+                rec.measure = measure;
+                if let Some(head) = tga {
+                    tga_heads.insert(guid.clone(), head);
+                }
             }
             "preview.png" => rec.has_preview = true,
             _ => {}
         }
         Ok(Walk::On)
     })?;
+
+    for (guid, head) in tga_heads {
+        let Some(rec) = by_guid.get_mut(&guid) else {
+            continue;
+        };
+        let tga = rec
+            .pathname
+            .as_deref()
+            .is_some_and(|p| p.to_ascii_lowercase().ends_with(".tga"));
+        if tga && rec.measure == Default::default() {
+            if let Some((w, h)) = crate::entry_measure::tga_size(&head) {
+                rec.measure.width_px = Some(w);
+                rec.measure.height_px = Some(h);
+            }
+        }
+    }
 
     Ok(by_guid.into_values().collect())
 }
@@ -1423,6 +1452,166 @@ pub fn write_package_with_meta(
 mod write_package_tests {
     use super::*;
 
+    /// What measuring adds to a manifest read (M43, designs 8): the same archive walked by
+    /// [`read_manifest`] and by a bare tar walk that reads no payload — the inflate both must do.
+    /// A measurement, not a check:
+    ///
+    /// ```text
+    /// cargo test -p lodestash-ingest --release --lib -- --ignored --nocapture measuring_costs
+    /// ```
+    #[test]
+    #[ignore]
+    fn measuring_costs_little_beside_the_inflate() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Big.unitypackage");
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut noise = |n: usize| -> Vec<u8> {
+            (0..n)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    (seed & 0x3F) as u8 // half-compressible, as textures and sounds are
+                })
+                .collect()
+        };
+        let mut png = Vec::new();
+        image::RgbImage::new(512, 512)
+            .write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let mut ogg = b"OggS\0\x02".to_vec();
+        ogg.extend_from_slice(&0u64.to_le_bytes());
+        ogg.extend_from_slice(&[0; 12]);
+        ogg.extend_from_slice(&[1, 30]);
+        ogg.extend_from_slice(b"\x01vorbis\0\0\0\0\x02\x44\xac\0\0");
+        ogg.resize(ogg.len() + 16, 0);
+        let mut payloads: Vec<(String, String, Vec<u8>)> = Vec::new();
+        for i in 0..3000 {
+            let (path, mut bytes) = match i % 4 {
+                0 => (format!("Assets/T/t{i}.png"), png.clone()),
+                1 => (format!("Assets/S/s{i}.wav"), b"RIFF\0\0\0\0WAVE".to_vec()),
+                2 => (format!("Assets/S/o{i}.ogg"), ogg.clone()),
+                _ => (
+                    format!("Assets/M/m{i}.fbx"),
+                    b"Kaydara FBX Binary  \0".to_vec(),
+                ),
+            };
+            bytes.extend(noise(200 * 1024));
+            payloads.push((format!("{i:032x}"), path, bytes));
+        }
+        let files: Vec<(&str, &str, &[u8])> = payloads
+            .iter()
+            .map(|(g, p, b)| (g.as_str(), p.as_str(), b.as_slice()))
+            .collect();
+        write_package(&path, &files).unwrap();
+        let bare = || {
+            let gz = GzDecoder::new(File::open(&path).unwrap());
+            let mut archive = tar::Archive::new(gz);
+            let mut n = 0;
+            for e in archive.entries().unwrap() {
+                e.unwrap();
+                n += 1;
+            }
+            n
+        };
+        let best = |f: &dyn Fn() -> usize| {
+            (0..3)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    std::hint::black_box(f());
+                    t.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+        let walked = best(&bare);
+        let read = best(&|| read_manifest(&path).unwrap().len());
+        let mb = std::fs::metadata(&path).unwrap().len() as f64 / 1e6;
+        println!(
+            "| {} entries, {mb:.0} MB compressed | bare walk {walked:.2?} | read_manifest with measures {read:.2?} |",
+            payloads.len()
+        );
+    }
+
+    /// The manifest read measures each picture and sound off its payload's header as it streams
+    /// past (M43) — a TGA, which has no magic number, once its pathname (written after the
+    /// payload, as Unity writes it) says what it is — and measures nothing else.
+    #[test]
+    fn the_manifest_says_each_pictures_size_and_sounds_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Measured.unitypackage");
+        let mut png = Vec::new();
+        image::RgbImage::new(96, 48)
+            .write_to(&mut io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let mut tga = vec![0u8; 18];
+        tga[2] = 2;
+        tga[12..14].copy_from_slice(&40u16.to_le_bytes());
+        tga[14..16].copy_from_slice(&30u16.to_le_bytes());
+        tga[16] = 24;
+        tga.resize(18 + 40 * 30 * 3, 0);
+        // A WAV: 8 kHz mono 16-bit, 4,000 samples — half a second.
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend_from_slice(&8000u32.to_le_bytes());
+        wav.extend_from_slice(&16000u32.to_le_bytes());
+        wav.extend_from_slice(b"\x02\0\x10\0data");
+        wav.extend_from_slice(&8000u32.to_le_bytes());
+        wav.resize(wav.len() + 8000, 0);
+        write_package(
+            &path,
+            &[
+                (
+                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "Assets/T/Moss.png",
+                    &png,
+                ),
+                (
+                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "Assets/T/Bark.TGA",
+                    &tga,
+                ),
+                (
+                    "cccccccccccccccccccccccccccccccc",
+                    "Assets/S/Drip.wav",
+                    &wav,
+                ),
+                // The same bytes as the TGA, under another name: not measured as one.
+                (
+                    "dddddddddddddddddddddddddddddddd",
+                    "Assets/Data/blob.bytes",
+                    &tga,
+                ),
+                (
+                    "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                    "Assets/M/Crate.fbx",
+                    b"; FBX 7.4.0",
+                ),
+            ],
+        )
+        .unwrap();
+        let measured: Vec<(Option<i64>, Option<i64>, Option<i64>)> = read_manifest(&path)
+            .unwrap()
+            .iter()
+            .map(|e| {
+                (
+                    e.measure.width_px,
+                    e.measure.height_px,
+                    e.measure.duration_ms,
+                )
+            })
+            .collect();
+        assert_eq!(
+            measured,
+            [
+                (Some(96), Some(48), None),
+                (Some(40), Some(30), None),
+                (None, None, Some(500)),
+                (None, None, None),
+                (None, None, None),
+            ]
+        );
+    }
+
     /// What [`write_package`] writes reads back as a manifest with its payloads at their offsets,
     /// and it never writes over a file that is there.
     #[test]
@@ -2103,6 +2292,7 @@ See our website."
             asset_size: None,
             asset_offset: None,
             has_preview: false,
+            measure: Default::default(),
         }
     }
 

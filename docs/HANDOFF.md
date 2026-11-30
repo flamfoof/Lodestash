@@ -146,11 +146,12 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
     first `changed` event now wait out the app's own start-up change (`718c635`). The nightly leg's `fetch_update` deprecation is allowed at its two
     call sites until the pin passes the rename.
 - **P7, what is still open** — the V2-P7 card in [`KANBAN.md`](KANBAN.md) lists each with its
-  pointer: the staging tray's conflict and running states (UI-SPEC §16.2); Stats' triangle-share
-  insight and a heaviest asset's description (`library_stats`); a prefab's hierarchy and a
-  script's code inside a pack, and the other rows of
-  [Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md)'s *API gaps*; UI-SPEC §16.3
-  Level 1, the file-copy bridge.
+  pointer: the staging tray's conflict and running states (UI-SPEC §16.2); a prefab's hierarchy
+  and a script's code inside a pack
+  ([Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md)'s *API gaps*); UI-SPEC §16.3
+  Level 1, the file-copy bridge. ~~Stats' triangle-share insight and a heaviest asset's
+  description; an entry's size before any appraisal; `not_importable` by GUID~~ — built
+  2026-11-30 ([designs 8](superpowers/plans/2026-11-30-v2-designs-8.md), V2-D8, in review).
 - **Left by the merged slices**, worth a card each when picked up: a near duplicate group's
   percentage and Compare beyond the Library (conform 1); the match chip on AI results — no score on
   the wire ([designs 7](superpowers/plans/2026-11-30-v2-designs-7.md) *Not done*); the palette's
@@ -194,7 +195,7 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   (the owner's steps — agents never touch the real profile): close Lodestash; copy the catalog
   folder (`%APPDATA%/Lodestash`: the catalog with its `-wal`/`-shm`) and `config.json` somewhere
   outside the app's backup rotation; keep the current v1 release exe aside; build with
-  `bun run release`; make the first launch the window, so the one-way upgrade (v31 → v42, its
+  `bun run release`; make the first launch the window, so the one-way upgrade (v31 → v43, its
   `.v31.bak` kept permanently — DATA-MODEL §13) happens in view. Any MCP host registered as
   `lodestash-desktop --mcp` must be re-registered as `lodestash-mcp`.
 - **A normal launch takes over a `--background` instance** — the review's option (c): on the

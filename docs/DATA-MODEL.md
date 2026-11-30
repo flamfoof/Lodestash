@@ -692,6 +692,37 @@ ALTER TABLE package ADD COLUMN entry_meta_version INTEGER NOT NULL DEFAULT 0;
   start. The version is the bookmark, so the catch-up resumes after a restart. Archives and
   `.meta`s are only read.
 
+### An entry's picture size and sound length (M43)
+
+The pack browser's third column — a picture's size, a sound's length (UI-SPEC §4) — was its
+asset's, once appraisal measured it, so an entry never extracted showed none. The manifest read
+already **inflates every payload** to reach the members behind it (gzip cannot seek); while a
+payload streams past, its header is looked at instead of skipped (`lodestash_ingest::entry_measure`),
+and what it says is **kept when the pack is read**:
+
+```sql
+ALTER TABLE package_entry ADD COLUMN width_px    INTEGER;
+ALTER TABLE package_entry ADD COLUMN height_px   INTEGER;
+ALTER TABLE package_entry ADD COLUMN duration_ms INTEGER;
+```
+
+- A picture's width and height: PNG, GIF, PSD and DDS by their fixed headers, JPEG, BMP, WebP and
+  TIFF by `image`'s header readers; a TGA — which has no magic number — by its 18-byte header once
+  its pathname says `.tga`. A sound's length: WAV from its `fmt ` and `data` chunks, FLAC from
+  `STREAMINFO`, Ogg Vorbis and Opus from the last page's granule position (the one payload read to
+  its end, keeping its last 64 KiB). A side outside 1–65,536 px or a length over a day is a
+  misread, not a value. `NULL`: another format (an MP3, a JPEG whose frame header is past the head),
+  or not a picture or a sound.
+- Bounded by this build: at most a payload's first 64 KiB are held (an Ogg stream's last 64 KiB
+  too), nothing is decoded, extracted or written. Measured cost: on a 3,000-entry archive of
+  600 MB of payloads, a manifest read with measures took 1.60 s where a bare tar walk that reads no
+  payload took 1.53 s (`measuring_costs_little_beside_the_inflate`, ignored; designs 8).
+- Served as `PackEntry.width_px` / `height_px` / `duration_ms` **after** the asset's own appraised
+  values (`COALESCE(asset, entry)`): appraisal reads the whole file and wins.
+- `ENTRY_META_VERSION` is `2`: a pack recorded before M43 is behind, and the background lane's
+  M40 catch-up re-reads it once, as above — now also a pack whose only catalogued entries are
+  sounds; a pack with neither a picture nor a sound entry is stamped without a read.
+
 ---
 
 ## 8. Asset lifecycle & "Identify" mode
@@ -1284,7 +1315,8 @@ transaction, in order, on open.
   before it became M38, so a catalog that reached v39 under that build has neither M38 nor this
   build's M39. After migrating, `open` checks the columns a version promises (`EXPECTED_COLUMNS`
   in `catalog/mod.rs` — M39's `bone_count` and `color_space`, M40's `package_entry.color_space`
-  and `package.entry_meta_version`, M41's `asset.name_key`) with `pragma_table_info` and adds any
+  and `package.entry_meta_version`, M41's `asset.name_key`, M43's `package_entry.width_px`,
+  `height_px` and `duration_ms`) with `pragma_table_info` and adds any
   that are missing exactly as the step declares them (M41's with its index), under the write lock.
   Only nullable or defaulted columns are listed, so the repair changes no row's data and takes no
   backup; the rows it leaves behind are still behind `METRICS_VERSION` (re-measured as M39
@@ -1313,6 +1345,7 @@ Shipped so far:
 | **M40** | A pack entry's import colour space ([pack previews plan](superpowers/plans/2026-11-23-v2-p7-pack-previews.md); §7 "An entry's colour space", §14): `package_entry.color_space` (TEXT, `CHECK` `srgb` \| `linear`) — what the entry's `asset.meta` in the archive says, kept when the manifest is read — and `package.entry_meta_version` (INTEGER, default `0`). **Columns only; no row changes.** Every pack recorded before is `0`, and the background lane re-reads its archive once (one at a time, off the writer; a pack with no picture entry is stamped without a read). Backed up before migrating |
 | **M41** | The Library's name key, stored ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md), step 8): `asset.name_key` (TEXT) — the primary file's stem (the whole path when it has none) lowercased by Unicode's rules (`catalog::name_key`; SQLite's `lower()` folds ASCII only, so the key is computed in Rust) — and `idx_asset_name_key`. Written by every writer of a primary file's path: `record_crawl`'s insert, the in-pack mint, and `moves.rs`'s repoint and supersede (`set_name_key`). **A column and an index; no row changes.** Every asset existing before is `NULL`, and the writer backfills 5,000 keys per quiet second (`Catalog::backfill_name_keys`, resumable: `NULL` is the bookmark; it moves no generation, since no answer changes); until no library row is left without a key (`name_keys_complete`, answered by the same index) the Library's reads order in Rust as before. Backed up before migrating |
 | **M42** | An agent's tag review decisions, kept ([MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md); ENGINE-API §8.5): `tag_review(id, op_id, asset_id → asset ON DELETE CASCADE, namespace, value, source, action CHECK accept\|reject, reason, reviewer, reviewed_revision, created_at)` and `idx_tag_review_asset(asset_id, id)`. One row per decision of a committed `review_tags` review, written in the review's own transaction with its `tag_batch` history row and its `tag_request` receipt. `source` is the reviewed association's producer, `reviewer` the reviewing host's (`ai:<agent_producer_id>`) — the association's provenance is never rewritten. `reviewed_revision` is the asset's annotation revision **after** the review, so a read says whether the decision still describes the asset (`get_asset`'s `tag_reviews[].matches_current_revision`). `op_id` is not a foreign key: the history tail is pruned and the decision outlives it; a review that was undone is not read back (and is again once redone). Not a suppression rule: nothing stops identification proposing a rejected term again. **A new table; no row changes.** Listed in `EXPECTED_TABLES`, so a catalog at v42 without it is refused by a reader and repaired by a writing open. Backed up before migrating |
+| **M43** | A pack entry's picture size and sound length ([designs 8](superpowers/plans/2026-11-30-v2-designs-8.md) §3; §7 "An entry's picture size and sound length"): `package_entry.width_px`, `height_px`, `duration_ms` (INTEGER) — what the entry's payload header says, read as the manifest read streams past it. **Columns only; no row changes.** `ENTRY_META_VERSION` becomes `2`, so every pack recorded before is behind and the background lane re-reads its archive once (M40's catch-up, which now also reads a pack of sounds). Listed in `EXPECTED_COLUMNS`. Backed up before migrating |
 | **M38** | `exact_tag` patterns carry their namespace (v2 P7 API gaps 3; §4; ENGINE-API §2 `add_rule`). An `exact_tag` rule is compared with `tag.norm_name` (`free:rock`), and the Mapping tab used to store the bare value (`rock`), which never matched. **Data step only, in Rust** (`m38_exact_tag_namespaces`, inside the step's transaction): every `exact_tag` pattern is rewritten by the same function `Catalog::add_rule` uses, so the two cannot disagree — normalised as a tag is (`normalize_tag`: Unicode lower case, `_`/`.` as spaces, any run of whitespace as one space); a namespaced pattern has both halves normalised (`Material:Metal_Plate` → `material:metal plate`), and a bare one is given the namespace of the tag stored under that value — the most used when several namespaces carry it, then by name — or `free` when none does. A pattern that normalises to nothing is left as it was; no other column and no assignment changes (the next Apply uses the new form). The step was SQL until review-fixes-1 (ASCII-only `lower()`, tabs kept, namespaced patterns skipped); it had run on test catalogs only, so it was corrected in place rather than followed by a corrective step. Backed up before migrating |
 | **M37** | "Nothing to draw" is not a failure (v2 P8; §8.1): `asset_stage_failure.kind` gains `nothing_to_draw`. SQLite cannot widen a `CHECK`, so the table is rebuilt — same columns, key and index. **Data step:** the preview and visual-embed rows a model with no mesh produced — `failed` "the model has no geometry to draw", or `unreadable` "the model could not be loaded: no triangle meshes in file" — become `nothing_to_draw`; the metrics row for that load error is dropped (the asset is measured again: no triangles). Every other row is kept as it was. Backed up before migrating |
 | **M36** | Duplicate groups the person kept (v2 P8 Task 8; §5 "Keep both"): `duplicate_dismissal(kind, member_key, dismissed_at)`, primary key `(kind, member_key)` — `member_key` is the group's asset ids, sorted. A new table; no row changes. Backed up before migrating |

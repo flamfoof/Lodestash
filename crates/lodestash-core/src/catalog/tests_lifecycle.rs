@@ -499,6 +499,7 @@ fn populated(dir: &Path) -> (Catalog, i64, i64) {
             tar_offset: Some(512 * (i as i64 + 1)),
             size_bytes: Some(10),
             color_space: None,
+            measure: Default::default(),
         })
         .collect();
     c.record_package_entries(pkg, &entries).expect("entries");
@@ -954,12 +955,22 @@ fn m40_adds_an_entrys_color_space_and_queues_packs_read_before_it() {
 
     // The re-read: the albedo at its recorded offset; the normal map read at an offset the
     // catalog does not record (the archive changed since) is not painted.
+    let read = |guid: &str, offset: i64, space: &str, side: i64| EntryMetaRead {
+        guid: guid.into(),
+        tar_offset: Some(offset),
+        color_space: Some(space.into()),
+        measure: EntryMeasure {
+            width_px: Some(side),
+            height_px: Some(side / 2),
+            duration_ms: None,
+        },
+    };
     let n = c
-        .set_entry_color_spaces(
+        .set_entry_meta(
             1,
             &[
-                (albedo.clone(), Some(1536), Some("srgb".into())),
-                (normal.clone(), Some(9999), Some("linear".into())),
+                read(&albedo, 1536, "srgb", 512),
+                read(&normal, 9999, "linear", 1024),
             ],
         )
         .expect("stored");
@@ -984,6 +995,25 @@ fn m40_adds_an_entrys_color_space_and_queues_packs_read_before_it() {
     );
     let (rows, _) = c.package_entry_rows(1, None, 0, 10).expect("rows");
     assert_eq!(rows[0].color_space.as_deref(), Some("srgb"));
+    // M43: the re-read's measure lands with it — the listing's size for an entry no appraisal
+    // measured; the entry read at another offset keeps none.
+    assert_eq!(
+        (rows[0].width_px, rows[0].height_px),
+        (Some(512), Some(256))
+    );
+    assert_eq!((rows[1].width_px, rows[1].height_px), (None, None));
+    // Once appraisal measures the asset, its own size is the one listed.
+    c.conn
+        .execute(
+            "UPDATE asset SET width_px = 500, height_px = 250 WHERE id = ?1",
+            [id],
+        )
+        .expect("measured");
+    let (rows, _) = c.package_entry_rows(1, None, 0, 10).expect("rows");
+    assert_eq!(
+        (rows[0].width_px, rows[0].height_px),
+        (Some(500), Some(250))
+    );
 
     // A fresh record carries its values and stamps the pack.
     c.conn
@@ -997,6 +1027,7 @@ fn m40_adds_an_entrys_color_space_and_queues_packs_read_before_it() {
             tar_offset: Some(3072),
             size_bytes: Some(70),
             color_space: Some("linear".into()),
+            measure: Default::default(),
         }],
     )
     .expect("recorded");
@@ -1118,15 +1149,15 @@ fn a_current_catalog_without_m40s_and_m41s_columns_is_repaired_on_open() {
              VALUES ('u', (SELECT id FROM import_source LIMIT 1), 'P', 'C:/p.unitypackage');
              INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes)
              VALUES ((SELECT id FROM package), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Assets/T.png', 512, 9);
-             PRAGMA user_version = 42;",
+             PRAGMA user_version = 43;",
         )
-        .expect("v42 without M40, M41 or M42");
+        .expect("v43 without M40, M41, M42 or M43");
     }
     let err = Catalog::open_reader(&db)
         .err()
         .expect("a reader must refuse a catalog missing columns");
     assert!(
-        matches!(err, CoreError::SchemaIncomplete { version: 42, .. }),
+        matches!(err, CoreError::SchemaIncomplete { version: 43, .. }),
         "{err}"
     );
     assert!(
@@ -1216,6 +1247,41 @@ fn m42_adds_tag_reviews_after_a_backup_and_keeps_every_row() {
     assert_eq!(reviews, 0);
 }
 
+/// M43 adds a pack entry's measure columns and changes no row: a catalog at M42 is backed up
+/// first, keeps its entries (unmeasured), and its packs read as behind on their entries' reading,
+/// so the idle lane measures them.
+#[test]
+fn m43_adds_entry_measures_after_a_backup_and_keeps_every_row() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    file_catalog_at(&db, 42);
+    {
+        let conn = Connection::open(&db).expect("raw");
+        conn.execute_batch(
+            "INSERT INTO package (uuid, source_id, name, package_path, entry_meta_version)
+             VALUES ('u', (SELECT id FROM import_source LIMIT 1), 'P', 'C:/p.unitypackage', 1);
+             INSERT INTO package_entry (package_id, guid, pathname, tar_offset, size_bytes)
+             VALUES ((SELECT id FROM package), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Assets/T.png', 512, 9);",
+        )
+        .expect("a pack read by M40's build");
+    }
+    let c = Catalog::open(&db).expect("migrates");
+    assert_eq!(c.schema_version().expect("version"), SCHEMA_VERSION);
+    assert_eq!(backups(&db), vec![42], "backed up before the step");
+    let entries = c.list_package_entries(1).expect("entries");
+    assert_eq!(entries.len(), 1, "every entry is kept");
+    assert_eq!(
+        entries[0].measure,
+        EntryMeasure::default(),
+        "not measured yet"
+    );
+    assert_eq!(
+        c.packages_behind_entry_meta(10).expect("queue").len(),
+        1,
+        "a pack read before M43 is behind, so the idle lane measures it"
+    );
+}
+
 /// A catalog whose version says it ran M42 without its table is refused by a reader, naming it,
 /// and repaired by the writing open — which creates the table, takes no backup and changes
 /// nothing else.
@@ -1226,13 +1292,13 @@ fn a_current_catalog_without_m42s_table_is_repaired_on_open() {
     file_catalog_at(&db, 41);
     Connection::open(&db)
         .expect("raw")
-        .execute_batch("PRAGMA user_version = 42;")
-        .expect("v42 without M42");
+        .execute_batch("PRAGMA user_version = 43;")
+        .expect("v43 without M42 or M43");
     let err = Catalog::open_reader(&db)
         .err()
         .expect("a reader must refuse a catalog missing a table");
     assert!(
-        matches!(err, CoreError::SchemaIncomplete { version: 42, .. }),
+        matches!(err, CoreError::SchemaIncomplete { version: 43, .. }),
         "{err}"
     );
     assert!(

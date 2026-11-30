@@ -572,8 +572,8 @@ pub(crate) enum WriterMsg {
         producers: crate::appraise::TagProducers,
         done: Vec<crate::appraise::ComputedTags>,
     },
-    /// The idle lane re-read a pack's archive for its entries' `asset.meta`s (M40's catch-up):
-    /// each entry's `(guid, tar_offset, color_space)`, or why the archive could not be read.
+    /// The idle lane re-read a pack's archive for its entries' `asset.meta`s and payload heads
+    /// (M40's and M43's catch-up): each entry as it says it, or why the archive could not be read.
     EntryMetaRead {
         package_id: i64,
         read: Result<Vec<identify::EntryMeta>, String>,
@@ -2496,6 +2496,7 @@ fn run(
                                                     .meta
                                                     .color_space
                                                     .map(|c| c.code().to_string()),
+                                                measure: e.measure,
                                             })
                                             .collect::<Vec<_>>()
                                     });
@@ -3584,6 +3585,7 @@ mod tests {
             tar_offset: Some(0),
             size_bytes: Some(16),
             color_space: None,
+            measure: Default::default(),
         };
         c.record_package_entries(
             by_entries,
@@ -3652,6 +3654,7 @@ mod tests {
             tar_offset: Some(0),
             size_bytes: Some(16),
             color_space: None,
+            measure: Default::default(),
         };
 
         // A store-cache pack (it has a publisher) shipping a URP variant and a Built-in one.

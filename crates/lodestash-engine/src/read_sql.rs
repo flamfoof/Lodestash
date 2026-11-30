@@ -1151,16 +1151,19 @@ pub struct Overview {
     /// The five largest live assets, largest first, ties to the lower id.
     pub heaviest: Vec<i64>,
     pub duplicate_groups: usize,
+    /// `(asset id, triangles)` of the live model with the most triangles, ties to the lower id.
+    pub most_triangles: Option<(i64, i64)>,
 }
 
 /// [`Overview`], from grouped counts.
 pub fn overview(cat: &CatalogReader) -> Result<Overview, CoreError> {
     use std::collections::BTreeMap;
-    let (tallies, packs) = cat.library_type_tallies()?;
+    let tallies = cat.library_type_tallies()?;
     let mut o = Overview {
         total_assets: 0,
         sources: cat.source_infos()?.len(),
-        packs,
+        packs: tallies.packs,
+        most_triangles: tallies.most_triangles,
         bytes_total: 0,
         triangles_total: 0,
         models: 0,
@@ -1171,7 +1174,7 @@ pub fn overview(cat: &CatalogReader) -> Result<Overview, CoreError> {
     };
     let mut by_type: BTreeMap<u8, TypeStat> = BTreeMap::new();
     let mut unknown_codes: Vec<String> = Vec::new();
-    for t in tallies {
+    for t in tallies.tallies {
         let media = MediaType::from_code(&t.media_type);
         let status = AssetStatus::from_code(&t.status).unwrap_or(AssetStatus::Discovered);
         o.total_assets += t.count;

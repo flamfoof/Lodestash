@@ -277,6 +277,7 @@ pub fn build(catalog: &Path, n: usize, seed: u64) -> Synth {
                 tar_offset: Some(rng.below(1 << 30) as i64),
                 size_bytes: Some(rng.below(10_000_000) as i64),
                 color_space: None,
+                measure: Default::default(),
             });
             classified.insert(
                 guid,

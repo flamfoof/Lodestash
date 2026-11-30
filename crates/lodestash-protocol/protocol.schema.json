@@ -10286,6 +10286,31 @@
             ],
             "type": "object"
           },
+          "TriangleLeader": {
+            "description": "`LibraryStats.most_triangles`.",
+            "properties": {
+              "asset": {
+                "$ref": "#/$defs/AssetSummary",
+                "description": "The model: the most triangles, the lower id on a tie."
+              },
+              "percent": {
+                "description": "`triangles` of `LibraryStats.triangles_total`, in whole percent, rounded half up (0–100).",
+                "format": "int64",
+                "type": "integer"
+              },
+              "triangles": {
+                "description": "Its triangle count.",
+                "format": "int64",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "asset",
+              "triangles",
+              "percent"
+            ],
+            "type": "object"
+          },
           "TypeStat": {
             "description": "One media type's share of the library.",
             "properties": {
@@ -10390,6 +10415,17 @@
             },
             "type": "array"
           },
+          "heaviest_descriptions": {
+            "default": [],
+            "description": "Each of `heaviest`'s descriptions (DATA-MODEL §2 `asset.description`), one per entry and\nin its order — the line under its name (UI-SPEC §8.1); `null` where it has none. At most\nits first 160 characters: the line shows fewer. Optional in the schema; always sent.",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
           "identified": {
             "format": "uint",
             "minimum": 0,
@@ -10404,6 +10440,18 @@
             "format": "uint",
             "minimum": 0,
             "type": "integer"
+          },
+          "most_triangles": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TriangleLeader"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The live model with the most triangles and its share of `triangles_total` — the insight\n\"<model> alone is N% of all triangles in the library\" (UI-SPEC §8.1). `null` when no live\nmodel has a triangle count. Optional in the schema; always sent."
           },
           "packs": {
             "description": "Distinct packs the live assets came out of.",
@@ -12175,7 +12223,7 @@
               },
               "duration_ms": {
                 "default": null,
-                "description": "A sound's length in milliseconds, as its asset records it once appraised; `null` when not\nknown. Optional in the schema; always sent.",
+                "description": "A sound's length in milliseconds: as its asset records it once appraised, else as its\npayload says when the manifest is read (M43: WAV, FLAC, Ogg Vorbis and Opus); `null` when\nnot known. Optional in the schema; always sent.",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -12223,7 +12271,7 @@
               },
               "width_px": {
                 "default": null,
-                "description": "An image's width and height in pixels, as its asset records them once appraised; `null`\nwhen not known (no asset, not appraised yet, not a picture). Nothing is read from the\narchive for it. Optional in the schema; always sent.",
+                "description": "An image's width and height in pixels: as its asset records them once appraised, else as\nits payload's header in the archive says — read when the manifest is (M43: PNG, JPEG,\nGIF, BMP, WebP, TIFF, PSD, DDS, TGA); `null` when not known (another format, not a\npicture). Optional in the schema; always sent.",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -12497,7 +12545,7 @@
               },
               "duration_ms": {
                 "default": null,
-                "description": "A sound's length in milliseconds, as its asset records it once appraised; `null` when not\nknown. Optional in the schema; always sent.",
+                "description": "A sound's length in milliseconds: as its asset records it once appraised, else as its\npayload says when the manifest is read (M43: WAV, FLAC, Ogg Vorbis and Opus); `null` when\nnot known. Optional in the schema; always sent.",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -12545,7 +12593,7 @@
               },
               "width_px": {
                 "default": null,
-                "description": "An image's width and height in pixels, as its asset records them once appraised; `null`\nwhen not known (no asset, not appraised yet, not a picture). Nothing is read from the\narchive for it. Optional in the schema; always sent.",
+                "description": "An image's width and height in pixels: as its asset records them once appraised, else as\nits payload's header in the archive says — read when the manifest is (M43: PNG, JPEG,\nGIF, BMP, WebP, TIFF, PSD, DDS, TGA); `null` when not known (another format, not a\npicture). Optional in the schema; always sent.",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -12736,6 +12784,14 @@
           },
           "not_importable": {
             "description": "Entries the import cannot carry — nothing Lodestash catalogues (a prefab, a script, an\nanimator), by pathname (by GUID when the manifest named none).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "not_importable_guids": {
+            "default": [],
+            "description": "The same entries by `PackEntry.guid`, in `not_importable`'s order — what the pack browser\nmarks its rows by. Optional in the schema; always sent.",
             "items": {
               "type": "string"
             },

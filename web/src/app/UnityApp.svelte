@@ -34,10 +34,11 @@
    * when it handed assets to the import, that import's own end (`import_job_id`, done when the
    * Unity plugin acks) — followed by the app too, so neither is lost by leaving the screen.
    */
-  async function sayAdded(services: Services, job_id: string, name: string, project: string) {
+  async function sayAdded(services: Services, job_id: string, name: string, project: string, skipped: (guids: readonly string[]) => void) {
     try {
       const result = await jobResult(services.client, "import_package_entries", job_id, new AbortController().signal);
       if (!result) return;
+      skipped(result.not_importable_guids ?? []);
       const said = addedLine(name, project, result);
       services.toasts.show(said.line, { tone: said.tone });
       const imported = result.import_job_id;
@@ -250,6 +251,16 @@
    * extracted where it is not yet and handed to the import of the active project. A job the tray
    * follows; its result is said by the app's follow (`sayAdded`), even after this screen is left.
    */
+  /**
+   * Entries an ⇢ Add to project could not carry, by pack — their rows in the browser say so for the
+   * rest of this visit (`EntriesImported.not_importable_guids`; designs 8 §4).
+   */
+  let notImportable = $state<Record<number, readonly string[]>>({});
+  function markNotImportable(packId: number, guids: readonly string[]) {
+    if (guids.length === 0) return;
+    notImportable = { ...notImportable, [packId]: [...new Set([...(notImportable[packId] ?? []), ...guids])] };
+  }
+
   async function addToProject(pack: PackageRow, entry: PackEntry) {
     const project = activeProject;
     if (!project) return; // the button is disabled, saying why
@@ -262,7 +273,7 @@
       follows.follow(done.data.job_id, (job) => {
         if (job.state === "error") toasts.show(`Adding ${name} to ${project.name} failed: ${job.error ?? "the app did not say why"}`, { tone: "danger" });
         else if (job.state === "cancelled") toasts.show(`Adding ${name} to ${project.name} was stopped`, { tone: "muted" });
-        else if (job.state === "done") void sayAdded(services, job.job_id, name, project.name);
+        else if (job.state === "done") void sayAdded(services, job.job_id, name, project.name, (guids) => markNotImportable(pack.id, guids));
       });
     } finally {
       adding = false;
@@ -307,6 +318,7 @@
         dependencies: shown ? { guid: shown.guid, data: deps.data ?? null, error: deps.data === undefined ? (deps.error?.message ?? null) : null } : null,
         wave: shown ? { guid: shown.guid, data: wave.data ?? null, error: wave.data === undefined ? (wave.error?.message ?? null) : null } : null,
         adding,
+        notImportable: notImportable[browsingPack.id] ?? [],
         playback: player?.current ?? null,
       }
     : null}

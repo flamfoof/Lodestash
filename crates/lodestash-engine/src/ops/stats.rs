@@ -14,6 +14,26 @@ use crate::Engine;
 /// How many packs the overview's "disk weight by pack" lists.
 const HEAVIEST_PACKS: usize = 12;
 
+/// How much of a heaviest asset's description `library_stats` sends: its line shows fewer.
+const HEAVY_DESCRIPTION_CHARS: usize = 160;
+
+/// `part` of `whole` in whole percent, rounded half up; 0 when `whole` is not positive.
+fn percent_of(part: i64, whole: i64) -> i64 {
+    if whole <= 0 {
+        return 0;
+    }
+    // Integer half-up rounding: no float, and no overflow for any count that fits a catalog.
+    ((i128::from(part.max(0)) * 200 + i128::from(whole)) / (2 * i128::from(whole))) as i64
+}
+
+/// A description as a heaviest asset's line carries it: trimmed, at most
+/// [`HEAVY_DESCRIPTION_CHARS`] characters, `None` when nothing is left.
+fn heavy_description(text: Option<String>) -> Option<String> {
+    let text = text?;
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.chars().take(HEAVY_DESCRIPTION_CHARS).collect())
+}
+
 /// The Tag Graph's asset nodes: at most this many, and at most this many tags each — enough to
 /// draw (the canvas draws 160 tags), small enough that the answer stays bounded on any library.
 const TAG_GRAPH_ASSETS: usize = 400;
@@ -210,7 +230,9 @@ impl Engine {
         self.with_library_reader(|cat| {
             cat.consistent(|cat| {
                 let o = crate::read_sql::overview(cat).map_err(core_err)?;
-                let facts = super::library::Facts::of_catalog(cat, &o.heaviest, &workspace)?;
+                let mut ids = o.heaviest.clone();
+                ids.extend(o.most_triangles.map(|(id, _)| id));
+                let facts = super::library::Facts::of_catalog(cat, &ids, &workspace)?;
                 self.stats_with(cat, o, &facts)
             })
             .map_err(core_err)?
@@ -223,6 +245,35 @@ impl Engine {
         s: crate::read_sql::Overview,
         facts: &super::library::Facts,
     ) -> Result<LibraryStats, ApiError> {
+        let heaviest_descriptions = s
+            .heaviest
+            .iter()
+            .map(|&id| Ok(heavy_description(cat.asset_description(id)?)))
+            .collect::<Result<Vec<_>, lodestash_core::error::CoreError>>()
+            .map_err(core_err)?;
+        // The heaviest assets and the model with the most triangles, drawn together — the model
+        // is often one of the heaviest too, and is drawn once.
+        let mut ids = s.heaviest.clone();
+        if let Some((id, _)) = s.most_triangles.filter(|(id, _)| !ids.contains(id)) {
+            ids.push(id);
+        }
+        let mut drawn: std::collections::HashMap<i64, AssetSummary> = self
+            .ui_summaries(facts, cat, &ids)?
+            .into_iter()
+            .map(|a| (a.id, a))
+            .collect();
+        let most_triangles = s.most_triangles.and_then(|(id, triangles)| {
+            drawn.get(&id).cloned().map(|asset| TriangleLeader {
+                asset,
+                triangles,
+                percent: percent_of(triangles, s.triangles_total),
+            })
+        });
+        let heaviest = s
+            .heaviest
+            .iter()
+            .filter_map(|id| drawn.remove(id))
+            .collect();
         Ok(LibraryStats {
             total_assets: s.total_assets,
             libraries: s.sources,
@@ -257,8 +308,10 @@ impl Engine {
                     bytes,
                 })
                 .collect(),
-            heaviest: self.ui_summaries(facts, cat, &s.heaviest)?,
+            heaviest,
             duplicate_groups: s.duplicate_groups,
+            heaviest_descriptions,
+            most_triangles,
         })
     }
 

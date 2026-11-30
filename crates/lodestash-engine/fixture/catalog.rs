@@ -683,6 +683,7 @@ fn add_sealed_pack(cat: &mut Catalog, source: i64, lib_dir: &Path) -> Result<i64
         tar_offset: e.asset_offset.map(|o| o as i64),
         size_bytes: e.asset_size.map(|s| s as i64),
         color_space: e.meta.color_space.map(|c| c.code().to_string()),
+        measure: e.measure,
     })
     .collect();
     core("sealed entries", cat.record_package_entries(id, &entries))?;
@@ -1310,6 +1311,7 @@ pub fn build_all(
             tar_offset: e.asset_offset.map(|o| o as i64),
             size_bytes: e.asset_size.map(|s| s as i64),
             color_space: e.meta.color_space.map(|c| c.code().to_string()),
+            measure: e.measure,
         })
         .collect();
         core("entries", cat.record_package_entries(packs[i], &entries))?;

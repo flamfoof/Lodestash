@@ -152,12 +152,12 @@ pub(super) struct IdleLane {
     tick: u32,
 }
 
-/// One entry as an archive re-read says it: `(guid, tar_offset, color_space)`.
-pub(crate) type EntryMeta = (String, Option<i64>, Option<String>);
+/// One entry as an archive re-read says it.
+pub(crate) type EntryMeta = lodestash_core::catalog::EntryMetaRead;
 
-/// How many packs behind on their entries' `.meta`s one idle turn looks at. A pack without a
-/// picture entry is stamped on the spot (nothing in its `.meta`s is kept); the first with one
-/// is re-read, off the writer — one archive in flight at a time.
+/// How many packs behind on their entries' reading one idle turn looks at. A pack without a
+/// picture or sound entry is stamped on the spot (nothing in it is kept); the first with one is
+/// re-read, off the writer — one archive in flight at a time.
 const ENTRY_META_SCAN: usize = 64;
 
 impl IdleLane {
@@ -226,13 +226,15 @@ impl IdleLane {
         self.catch_up_entry_meta(catalog, ctx);
     }
 
-    /// M40's catch-up: a pack whose entries were recorded before this build kept each picture
-    /// entry's `.meta` colour space is re-read — **one archive at a time, off the writer**, the
-    /// same bounded manifest read a Sync makes (64 KiB per `.meta`, the entry-count bound), its
-    /// cancel the engine's stop. Never during an extraction (one inflate at a time is enough), and
-    /// never blocking: this turn only lists, stamps and spawns. A pack with no picture entry has
-    /// nothing to learn and is stamped without a read; one whose archive is not there is left for
-    /// a later start. Incremental and resumable: `package.entry_meta_version` is the bookmark.
+    /// M40's and M43's catch-up: a pack whose entries were recorded before this build kept each
+    /// picture entry's `.meta` colour space and each picture's size and sound's length off its
+    /// payload's header is re-read — **one archive at a time, off the writer**, the same bounded
+    /// manifest read a Sync makes (64 KiB per `.meta` and per payload head, the entry-count
+    /// bound), its cancel the engine's stop. Never during an extraction (one inflate at a time is
+    /// enough), and never blocking: this turn only lists, stamps and spawns. A pack with no
+    /// picture or sound entry has nothing to learn and is stamped without a read; one whose
+    /// archive is not there is left for a later start. Incremental and resumable:
+    /// `package.entry_meta_version` is the bookmark.
     fn catch_up_entry_meta(&mut self, catalog: &mut Catalog, ctx: &WriterCtx) {
         // One read in flight at a time, and none during an extraction; stamping costs nothing.
         let mut reading = self.entry_meta.load(Ordering::Relaxed) || ctx.jobs.has_active_extract();
@@ -250,7 +252,12 @@ impl IdleLane {
                 .any(|p| {
                     matches!(
                         lodestash_ingest::detect::by_extension(std::path::Path::new(p)),
-                        Some(MediaType::Image | MediaType::Texture | MediaType::Sprite)
+                        Some(
+                            MediaType::Image
+                                | MediaType::Texture
+                                | MediaType::Sprite
+                                | MediaType::Audio
+                        )
                     )
                 });
             if !pictures {
@@ -281,12 +288,11 @@ impl IdleLane {
                         .map(|entries| {
                             entries
                                 .into_iter()
-                                .map(|e| {
-                                    (
-                                        e.guid,
-                                        e.asset_offset.map(|o| o as i64),
-                                        e.meta.color_space.map(|c| c.code().to_string()),
-                                    )
+                                .map(|e| EntryMeta {
+                                    guid: e.guid,
+                                    tar_offset: e.asset_offset.map(|o| o as i64),
+                                    color_space: e.meta.color_space.map(|c| c.code().to_string()),
+                                    measure: e.measure,
                                 })
                                 .collect()
                         })
@@ -309,11 +315,17 @@ impl IdleLane {
     ) {
         self.entry_meta.store(false, Ordering::Relaxed);
         match read {
-            Ok(entries) => match catalog.set_entry_color_spaces(package_id, &entries) {
+            Ok(entries) => match catalog.set_entry_meta(package_id, &entries) {
                 Ok(n) => {
-                    tracing::info!(package_id, entries = n, "pack entries' colour spaces read")
+                    tracing::info!(
+                        package_id,
+                        entries = n,
+                        "pack entries' colour spaces and measures read"
+                    )
                 }
-                Err(e) => tracing::warn!(package_id, %e, "pack entries' colour spaces not stored"),
+                Err(e) => {
+                    tracing::warn!(package_id, %e, "pack entries' colour spaces and measures not stored")
+                }
             },
             Err(why) => {
                 tracing::warn!(package_id, %why, "a pack's archive could not be re-read for its .meta files");

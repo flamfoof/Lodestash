@@ -6,8 +6,9 @@
    * One entry of an archive in the pack browser's list (UI-SPEC §4; contract states `unity+pack…`):
    * a 28 px row — a 16 px tick (the Unity green when ticked), the type's diamond (an 8 px gap where
    * the entry has no type Lodestash catalogues), the name, `✓ extracted` in green where its bytes
-   * are in the workspace already, then two right-aligned mono columns (its size; a sound's length or
-   * a picture's dimensions).
+   * are in the workspace already, `not importable` in amber where an ⇢ Add to project could not
+   * carry it (a prefab, a script — the assets it uses were imported), then two right-aligned mono
+   * columns (its size; a sound's length or a picture's dimensions).
    *
    * The tick is a native checkbox and the name a toggle button (`aria-pressed`: its preview is
    * shown) — a press anywhere else on the row is the name's. The row shown takes the rail's
@@ -20,6 +21,7 @@
     shown = false,
     kind = null,
     extracted = false,
+    notImportable = false,
     size = "",
     third = "",
     ontick,
@@ -33,11 +35,13 @@
     shown?: boolean;
     kind?: { tone: TypeTone; label: string } | null;
     extracted?: boolean;
+    /** The last ⇢ Add to project could not carry it (`EntriesImported.not_importable_guids`). */
+    notImportable?: boolean;
     size?: string;
     third?: string;
     ontick?: (ticked: boolean) => void;
     onshow?: () => void;
-    attrs?: Partial<Record<"tick" | "type" | "name" | "extracted" | "size" | "third", string | undefined>>;
+    attrs?: Partial<Record<"tick" | "type" | "name" | "extracted" | "skipped" | "size" | "third", string | undefined>>;
   } = $props();
 </script>
 
@@ -62,6 +66,7 @@
   >
   <span class="fill"></span>
   {#if extracted}<span class="extracted" data-anchor={attrs.extracted}>✓ extracted</span>{/if}
+  {#if notImportable}<span class="skipped" title="⇢ Add to project brought the assets it uses, not it: Unity builds it from them" data-anchor={attrs.skipped}>not importable</span>{/if}
   <span class="figure size" data-anchor={attrs.size}>{size}</span>
   <span class="figure third" data-entry-third={third || undefined} data-anchor={attrs.third}>{third}</span>
 </div>
@@ -148,10 +153,15 @@
     flex: 1;
   }
 
-  .extracted {
+  .extracted,
+  .skipped {
     font-size: var(--fs-10);
     color: var(--ls-success);
     white-space: nowrap;
+  }
+
+  .skipped {
+    color: var(--ls-warning);
   }
 
   .figure {

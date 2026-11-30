@@ -35,7 +35,7 @@
     lead?: Snippet;
     /** `note`: its mark. */
     icon?: IconName;
-    tone?: "warning" | "gold" | "arcane";
+    tone?: "warning" | "gold" | "arcane" | "model";
     /** `note`: where it leads. */
     action?: { label: string; onclick: () => void };
     /** `pick`: the line was pressed. */
@@ -135,6 +135,9 @@
 
   .arcane {
     --accent: var(--ls-arcane);
+  }
+  .model {
+    --accent: var(--ls-type-model);
   }
 
   .mark {
