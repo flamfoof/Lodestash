@@ -31,6 +31,7 @@
     onclear,
     compare = null,
     oncompare,
+    stageable = true,
   }: {
     /** The pick set, in the page's order. With none the bar is not rendered. */
     targets: readonly AssetSummary[];
@@ -41,6 +42,8 @@
     /** How many Compare would show, when it is offered (three or four picks, not open yet). */
     compare?: number | null;
     oncompare?: () => void;
+    /** Offer ⟡ Stage all (Identify does not: identification comes first, UI-SPEC §3). */
+    stageable?: boolean;
   } = $props();
 
   let tag = $state("");
@@ -81,9 +84,11 @@
     </span>
     <Button variant="quiet-gold" size="bar" title="Add this tag to the selection{skipNote}" onclick={() => run("tag-add", { tag })} data-anchor="bulk.add">+ Add tag</Button>
     <Button size="bar" title="Remove this tag from the selection{skipNote}" onclick={() => run("tag-remove", { tag })} data-anchor="bulk.remove">− Remove tag</Button>
-    <Button variant="quiet-gold" size="bar" icon="action-stage" iconBox="8" onclick={() => run("stage")} data-anchor="bulk.stage">
-      {staged ? "Unstage all" : "Stage all"}
-    </Button>
+    {#if stageable}
+      <Button variant="quiet-gold" size="bar" icon="action-stage" iconBox="8" onclick={() => run("stage")} data-anchor="bulk.stage">
+        {staged ? "Unstage all" : "Stage all"}
+      </Button>
+    {/if}
     {#if compare}
       <Button size="bar" title="Side by side in the inspector's column" onclick={() => oncompare?.()} data-bulk-compare>⇔ Compare {compare}</Button>
     {/if}

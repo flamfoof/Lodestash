@@ -90,7 +90,10 @@ const plural = (ctx: ActionContext, singular: string) => (ctx.targets.length > 1
 export function unreachableLine(a: AssetSummary): string | undefined {
   const u = a.unreachable;
   if (!u) return undefined;
-  return u.why === "missing" ? "File unavailable — a scan could not find it; Quick Look can locate it" : `File unavailable — ${u.library}'s folder cannot be reached`;
+  if (u.why === "missing") return "File unavailable — a scan could not find it; Quick Look can locate it";
+  // Still inside its pack, and the pack's .unitypackage is gone (UI-SPEC §14): Quick Look offers Retarget….
+  if (u.why === "archive_missing") return `File unavailable — ${a.package?.name ?? "its pack"}'s archive is not where it was; Quick Look can retarget it`;
+  return `File unavailable — ${u.library}'s folder cannot be reached`;
 }
 // The file is needed: one target's reason, or — over several — only when none of them can be reached.
 const reachable = (ctx: ActionContext, what: string) =>

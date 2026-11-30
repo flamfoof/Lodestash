@@ -61,14 +61,38 @@ export const SETTINGS_SECTIONS: readonly { id: string; label: string; keywords?:
   { id: "history", label: "Recent imports and exports", keywords: "undo history" },
 ];
 
+/** A tag as the palette lists it: stored in `namespace`, carried by `count` live assets. */
+export interface PaletteTag {
+  namespace: string;
+  value: string;
+  count: number;
+}
+
+/**
+ * The palette's tags from the vocabulary (`list_traits`: its traits and its other tags, each with
+ * its namespace and how many live assets carry it): those in use, most used first, then by
+ * `namespace:value` (UI-SPEC §0.6 — a tag is shown and matched as stored, so `color:` lists that
+ * namespace's values).
+ */
+export function paletteTags(vocabulary: { traits: readonly { namespace: string; name: string; count: number }[]; tags?: readonly { namespace: string; name: string; count: number }[] } | null | undefined): PaletteTag[] {
+  if (!vocabulary) return [];
+  return [...vocabulary.traits, ...(vocabulary.tags ?? [])]
+    .filter((t) => t.count > 0)
+    .map((t) => ({ namespace: t.namespace, value: t.name, count: t.count }))
+    .sort((a, b) => b.count - a.count || tagLabel(a).localeCompare(tagLabel(b)));
+}
+
+/** How a tag reads in the palette, and what it is matched by: `namespace:value`. */
+export const tagLabel = (tag: Pick<PaletteTag, "namespace" | "value">): string => `${tag.namespace}:${tag.value}`;
+
 /** What the app hands the palette: the state it reads and the things it can be asked to do. */
 export interface PaletteHost {
   route: NavId;
   /** What an action acts on: the pick set, or with none, the lead. Empty: nothing selected. */
   targets: readonly AssetSummary[];
   project: ProjectRef | null;
-  /** The tag facet: every tag in use, most used first. */
-  tags: readonly { name: string; count: number }[];
+  /** Every tag in use as it is stored — `namespace:value` — most used first (`paletteTags`). */
+  tags: readonly PaletteTag[];
   layout: Layout;
   favoritesOnly: boolean;
   mode: SearchMode;
@@ -79,7 +103,8 @@ export interface PaletteHost {
   view(patch: { layout?: Layout; favoritesOnly?: boolean }): void;
   searchMode(mode: SearchMode): void;
   clearFilters(): void;
-  filterTag(name: string): void;
+  /** The Library on a tag value (the tag facet filters by value, in any namespace). */
+  filterTag(value: string): void;
   intent(intent: AssetIntent): void;
   settings(section: string): void;
   addSource(): void;
@@ -166,7 +191,7 @@ export function buildCommands(host: PaletteHost): PaletteCommand[] {
     { id: "app:redo", group: "app", label: "Redo", shortcut: mod("Shift+Z"), run: () => host.redo() },
   );
   for (const t of host.tags)
-    out.push({ id: `tag:${t.name}`, group: "tags", label: t.name, hint: `${t.count} ${t.count === 1 ? "asset" : "assets"}`, icon: "tag-add", onlyWhenTyped: true, run: () => host.filterTag(t.name) });
+    out.push({ id: `tag:${tagLabel(t)}`, group: "tags", label: tagLabel(t), hint: `${t.count} ${t.count === 1 ? "asset" : "assets"}`, icon: "tag-add", onlyWhenTyped: true, run: () => host.filterTag(t.value) });
   return out;
 }
 
@@ -196,6 +221,10 @@ export function score(command: Pick<PaletteCommand, "label" | "keywords">, query
 /** Per group, the most a listing shows. */
 const LIMIT: Partial<Record<PaletteGroup, number>> = { tags: 6, settings: 9 };
 const DEFAULT_LIMIT = 8;
+/** Tags listed when the query names a namespace (`color:`, `color:re`): its values, in a scroll. */
+const NAMESPACE_LIMIT = 24;
+/** The query names a namespace: a word before a colon, nothing but the value after it. */
+const namesNamespace = (query: string): boolean => /^[a-z0-9_-]+:S*$/i.test(query.trim());
 
 /**
  * What the palette lists for `query`: grouped in `GROUPS` order, best match first within a group,
@@ -211,7 +240,7 @@ export function listFor(commands: readonly PaletteCommand[], query: string): Pal
   const out: PaletteCommand[] = [];
   for (const g of GROUPS) {
     const rows = scored.filter((x) => x.c.group === g.id).sort((a, b) => a.s - b.s || a.i - b.i);
-    const limit = typed ? (LIMIT[g.id] ?? DEFAULT_LIMIT) : g.id === "go" || g.id === "selection" ? Infinity : (LIMIT[g.id] ?? DEFAULT_LIMIT);
+    const limit = typed ? (g.id === "tags" && namesNamespace(query) ? NAMESPACE_LIMIT : (LIMIT[g.id] ?? DEFAULT_LIMIT)) : g.id === "go" || g.id === "selection" ? Infinity : (LIMIT[g.id] ?? DEFAULT_LIMIT);
     out.push(...rows.slice(0, limit).map((x) => x.c));
   }
   return out;

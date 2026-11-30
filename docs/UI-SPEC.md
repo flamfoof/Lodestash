@@ -340,8 +340,13 @@ each.)*
   pauses (120 ms) and never while the palette is closed. Chosen, an asset is **shown, not opened**:
   the Library, every other constraint cleared, searched to its name, the asset the lead — so the
   inspector, Quick Look and the asset keys are one key away.
-- **Tags** — the tag facet (`library_counts.tags`), listed only when typed for; chosen, the Library
-  on that tag, as a Tag Graph tag opens it.
+- **Tags** — listed only when typed for; chosen, the Library on that tag, as a Tag Graph tag opens
+  it. *(Built to the drawing 2026-11-30 — plan [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md) §2.)* A tag is shown and
+  matched **as stored, `namespace:value`** (`subject:rock`, `free:loot`): the vocabulary the Traits
+  screen reads (`list_traits` — its traits and its other tags, each with its namespace), those in
+  use, most used first. So typing `color:` lists that namespace's values — up to 24 while the text
+  names a namespace, six otherwise. The Library filters by the tag's value (the tag facet's rule,
+  in any namespace).
 - **Selection** — the asset actions on the pick set, or with none the lead (the keys' rule, §0.4):
   each is `actions.ts`'s label, shortcut and intent, carried out by the screen's owner exactly as
   the context menu's. With nothing typed only what can run is listed; typed for, an action that
@@ -1290,9 +1295,11 @@ than opening a second copy of the panel — one place commits the change.
 the Library like an unavailable library's assets** (since plan
 [unreachable files and pack audio](superpowers/plans/2026-11-23-v2-unreachable-audio.md); before it, Settings only): the card's
 `file unavailable` plate, the inert actions, and Quick Look's panel with **Locate…**, which runs
-the same flow as Settings' row. The summary says so (`AssetSummary.unreachable`: `missing`, or
-`library_unavailable` for an unavailable library's file or archive; a pack's extracted copy in the
-workspace is reachable either way) from what the catalog knows — never a look at the disk per
+the same flow as Settings' row. The summary says so (`AssetSummary.unreachable`: `missing`,
+`library_unavailable` for an unavailable library's file or archive, or — since 2026-11-30 —
+`archive_missing` for an asset still inside a pack whose `.unitypackage` is gone, which Quick Look
+answers with **Retarget…**, §14; a pack's extracted copy in the workspace is reachable either way)
+from what the catalog knows, and one look per pack's archive — never a look at the disk per
 asset. Exact and near duplicates and a rescan's skip list keep to files that were found. A scan follows a moved file by itself when its bytes single out where it went; what
 it leaves missing is what it could not decide (byte-identical files moved together, a new place
 that became an asset of its own, a move nobody scanned). The source's line says how many
@@ -1668,6 +1675,14 @@ pick left Compare gives way to the inspector. **SIMILAR IN YOUR HOARD** is `simi
 Find similar screen (an Unidentified asset's opens it on *Not encoded yet*). With an embedding and no
 neighbour the section is not drawn.
 
+*(Drawn and built 2026-11-30 — plan [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md) §1; contract states `favorites+compare`,
+`identify+compare`.)* **Compare beyond the Library.** Favorites and Identify pick cards as the
+Library does — each card's pick box, Ctrl/Shift-click — under the Library's bulk bar, drawn under
+the screen's head (Identify's without **⟡ Stage all**: identification comes first, §3), and open the
+same pane in the inspector's column: two picks open it, **⇔ Compare 3 / 4** asks for more, **Keep**
+is the same `trash` intent. Leaving a screen leaves its picks behind (another screen lists other
+assets).
+
 Selected, one asset — top→bottom:
 
 1. **Preview** (160px): thumbnail (Unidentified: 30% + grayscale + big `?`); sounds show a static
@@ -1792,6 +1807,20 @@ recorded, so none is said), the declared path, and **Locate…** (a missing file
 relink below §11.1 "Missing files") or **Relink library…** (an unavailable library: Settings →
 WATCHED SOURCES), with **Copy path**. While a typed path has focus the arrows stay with it.
 
+*(Drawn and built 2026-11-30 — plan [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md) §3; contract state `quicklook+archive`.)*
+**An asset whose pack's archive is gone** — still inside its pack, never extracted, its
+`.unitypackage` not on disk (`AssetSummary.unreachable.why` `archive_missing`) — gets the same
+panel: *"<library> · <pack> — its pack's archive is not where it was."*, the archive in the well
+under **ARCHIVE**, and **Retarget…** alone across it, then *"Retarget… points the pack at where its
+.unitypackage is now; its assets and tags stay as they are."* Retarget… is §15's flow, unchanged
+(`RetargetFlow`: the file dialog, the GUID count, the write only on yes); once the pack points at an
+archive that is there, the panel and the card's plate go. One file is not located out of a pack:
+the pack moves as a whole. An extracted copy in the workspace keeps its assets reachable.
+
+**No last-seen time for a missing file** (closed 2026-11-30, plan [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md) §4): the
+owner's drawing states none — *"…not found where the library last saw it."* ([PROVENANCE](design/PROVENANCE.md)
+2026-11-25, correction 2) — and a scan records no time it last saw one file; that stands.
+
 *(v2 web UI, 2026-11-23 — plan [orbit viewport](superpowers/plans/2026-11-23-v2-orbit-viewport.md).)*
 **The orbit viewport** is built: an identified model (the prototype draws no viewport for an
 Unidentified one, which keeps its `?` picture) is drawn live in the left pane from the engine's
@@ -1839,7 +1868,8 @@ never begin a gigabyte of disk writes. Backed by `package.keep_cached`, delibera
 which already means Add to Library ([`DATA-MODEL.md`](DATA-MODEL.md) §13 M23).
 
 **Retarget…** appears on a pack whose `.unitypackage` no longer resolves (on the Packages row,
-where a missing archive is visible in the list). It counts how many of the pack's recorded entries
+where a missing archive is visible in the list; in Settings' EXTRACTED PACKS; and, since 2026-11-30,
+in Quick Look on an asset the pack holds, §14). It counts how many of the pack's recorded entries
 a candidate archive still accounts for **by GUID** and offers the swap — the same shape as the
 source relink in §11.1, and for the same reason the count is *evidence, not a verdict*: a publisher
 updating a pack legitimately reshuffles GUIDs, so a poor match is shown and the user decides. Only

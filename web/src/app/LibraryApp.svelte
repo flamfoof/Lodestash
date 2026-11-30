@@ -19,7 +19,7 @@
   import Inspector from "../features/inspector/Inspector.svelte";
   import Compare, { compareWidth } from "../features/library/Compare.svelte";
   import CommandPalette from "../features/palette/CommandPalette.svelte";
-  import { assetCommand, buildCommands } from "../features/palette/palette";
+  import { assetCommand, buildCommands, paletteTags } from "../features/palette/palette";
   import { engineMeshes } from "../features/viewer3d/source";
   import { folderFacets } from "../features/library/folders";
   import { useFolders } from "./folders.svelte";
@@ -28,6 +28,7 @@
   import StagingTray from "../features/staging/StagingTray.svelte";
   import { doneLine, importedLine, runLines, type ConflictChoice, type RunFacts, type TrayRun } from "../features/staging/staging";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
+  import RetargetFlow from "./RetargetFlow.svelte";
   import IdentifyScreen from "../screens/IdentifyScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
   import { Player } from "../state/player.svelte";
@@ -85,11 +86,18 @@
   /**
    * Quick Look's way back for an asset whose file cannot be reached (UI-SPEC §11.1): **Locate…**
    * (the one-file relink, Settings' own flow), **Relink library…** (to Settings → WATCHED
-   * SOURCES, the one place a library relink is committed) and **Copy path**.
+   * SOURCES, the one place a library relink is committed), **Retarget…** for an asset whose pack's
+   * archive is gone (Packages' own `RetargetFlow`, UI-SPEC §14–§15) and **Copy path**.
    */
+  let retargeting = $state<ReturnType<typeof RetargetFlow>>();
+  let retargetBusy = $state<number[]>([]);
   const unreachable = {
     locator: new Locator({ client, mutations, relink: opMutation(client, "relink_asset", ["catalog"]), toasts, report: (e) => services.report(e) }),
     onrelinklibrary: () => toSettings("sources"),
+    onretarget: (pack: { id: number; name: string }) => void retargeting?.retarget(pack),
+    get retargeting() {
+      return retargetBusy;
+    },
     oncopypath: (path: string) => void copy(path, "the path"),
   };
 
@@ -268,11 +276,14 @@
   /** SIMILAR IN YOUR HOARD (UI-SPEC §13 item 8): the lead's three nearest, by its own embedding. */
   const nearest = useResource(cache, () => (selection.lead === null ? null : reads.nearest(selection.lead)));
 
-  // ---- Compare (UI-SPEC §13): two picks open it; three or four when the bulk bar is asked ----
+  // ---- Compare (UI-SPEC §13): two picks open it; three or four when the bulk bar is asked — on
+  // every Library-family screen (Library, Favorites, Identify), each over its own page ----
   /** ⇔ Compare N was pressed for the picks there are now. */
   let compareAsked = $state(false);
   // In the order they were picked: the columns stay where they were put.
-  const picked = $derived(route === "library" ? [...selection.picks].flatMap((id) => assets.filter((a) => a.id === id)) : []);
+  const picked = $derived(family ? [...selection.picks].flatMap((id) => assets.filter((a) => a.id === id)) : []);
+  /** ⇔ Compare N in the bulk bar: three or four picked, not open yet. */
+  const compareOffer = $derived(picked.length >= 3 && picked.length <= 4 && !compareAsked ? picked.length : null);
   const comparing = $derived(picked.length === 2 || (picked.length >= 3 && picked.length <= 4 && compareAsked));
   $effect(() => {
     // Asked for these three or four: fewer or more, and the next three ask again.
@@ -839,7 +850,8 @@
       route,
       targets: paletteTargets,
       project,
-      tags: tagCounts,
+      // As stored, `namespace:value` (UI-SPEC §0.6): the vocabulary the Traits screen reads, in use.
+      tags: paletteTags(traitLibrary.data),
       layout: view.layout,
       favoritesOnly: view.favoritesOnly,
       mode: search.mode,
@@ -858,10 +870,10 @@
         clearFilters();
         if (route !== "library") navigate("library");
       },
-      filterTag: (name) => {
+      filterTag: (value) => {
         // As a Tag Graph tag does: the Library on that tag, every other constraint cleared.
         clearFilters();
-        filters = { ...NO_FILTERS, traits: [name] };
+        filters = { ...NO_FILTERS, traits: [value] };
         if (route !== "library") navigate("library");
       },
       intent: (intent) => void carryOut(intent),
@@ -1084,6 +1096,8 @@
         findByName(tag);
         navigate("library");
       }}
+      {compareOffer}
+      oncompare={() => (compareAsked = true)}
     />
   {:else if route === "identify"}
     <IdentifyScreen
@@ -1121,6 +1135,8 @@
       retrying={identify.retrying}
       onbrowse={() => navigate("library")}
       onpack={showPackStats}
+      {compareOffer}
+      oncompare={() => (compareAsked = true)}
     />
   {:else if finding && similarTo}
     {@const source = similarTo}
@@ -1202,7 +1218,7 @@
       ondismissnudge={() => (nudgeDismissed = true)}
       onpack={showPackStats}
       onsearchtag={findByName}
-      compareOffer={route === "library" && picked.length >= 3 && picked.length <= 4 && !compareAsked ? picked.length : null}
+      {compareOffer}
       oncompare={() => (compareAsked = true)}
     />
   {/if}
@@ -1225,6 +1241,7 @@
 
 <ProjectMenu bind:this={projectMenu} {services} bind:open={switcher.open} bind:wizard={connectWizard} anchor={switcher.chip} />
 <DeleteFlow bind:this={deletion} {services} />
+<RetargetFlow bind:this={retargeting} bind:busy={retargetBusy} {services} />
 <TagEditFlow bind:this={tagEditor} {services} live={[...assets, ...(tray.data?.assets ?? [])]} />
 <CollectFlow bind:this={collector} {services} live={[...assets, ...(tray.data?.assets ?? [])]} />
 <DropFlow {services} />

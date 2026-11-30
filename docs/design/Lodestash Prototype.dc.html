@@ -570,6 +570,20 @@ input[type=range]{accent-color:#49C9E0}
               </div>
               <div style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:24px;color:#E7B765;white-space:nowrap">{{ favCount }}<span style="font-size:12px;color:#6E7689"> starred</span></div>
             </div>
+            <!-- The Library's bulk bar, while cards are picked (UI-SPEC §13: Compare holds two to four here too — two open it, ⇔ Compare 3 / 4 asks) -->
+            <sc-if value="{{ hasMulti }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 16px;border-bottom:1px solid rgba(231,183,101,.35);background:rgba(231,183,101,.06);font-size:12px;flex-shrink:0">
+                <span style="color:#FFD98A;font-weight:600;white-space:nowrap">{{ multiLabel }}</span>
+                <input value="{{ bulkTag }}" onChange="{{ setBulkTag }}" placeholder="tag name…" style="width:130px;background:#161B26;border:1px solid #3A465C;border-radius:4px;padding:3px 9px;color:#E6E9F0;font-size:12px;outline:none">
+                <div onClick="{{ bulkAdd }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">+ Add tag</div>
+                <div onClick="{{ bulkRemove }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">− Remove tag</div>
+                <div onClick="{{ bulkStage }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">⟡ Stage all</div>
+                <sc-if value="{{ cmpOffer }}" hint-placeholder-val="{{ false }}"><div onClick="{{ cmpOpenIt }}" title="Side by side in the inspector's column" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ cmpOfferLabel }}</div></sc-if>
+                <div onClick="{{ bulkEditTags }}" title="Every tag on the picks, and on how many" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">✎ Edit tags…</div>
+                <div onClick="{{ bulkAddToColl }}" title="Add the picks to a collection" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⟡ Collection…</div>
+                <div onClick="{{ clearMulti }}" style="margin-left:auto;cursor:pointer;color:#6E7689;white-space:nowrap" style-hover="color:#E6E9F0">✕ Clear</div>
+              </div>
+            </sc-if>
             <div style="flex:1;overflow-y:auto;padding:16px">
               <sc-if value="{{ favEmpty }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:90px 20px">
@@ -602,6 +616,7 @@ input[type=range]{accent-color:#49C9E0}
                       </sc-if>
                       <div onClick="{{ a.onFav }}" title="Favorite" style="position:absolute;top:8px;right:34px;width:20px;height:20px;border-radius:4px;background:rgba(14,17,23,.75);display:flex;align-items:center;justify-content:center;color:{{ a.favColor }};font-size:12px;z-index:2;cursor:pointer" style-hover="color:#FFD98A">{{ a.favGlyph }}</div>
                       <div style="position:absolute;top:8px;right:8px;width:20px;height:20px;border-radius:4px;background:rgba(14,17,23,.75);display:flex;align-items:center;justify-content:center;color:{{ a.statusColor }};font-size:11px">{{ a.gem }}</div>
+                      <div onClick="{{ a.onPick }}" title="Select for bulk actions" style="position:absolute;top:8px;left:8px;width:18px;height:18px;border-radius:4px;background:rgba(14,17,23,.8);border:1px solid {{ a.pickBd }};color:{{ a.pickFg }};display:flex;align-items:center;justify-content:center;font-size:11px;z-index:2;cursor:pointer" style-hover="border-color:#E7B765">{{ a.pickGlyph }}</div>
                       <div style="position:absolute;bottom:8px;right:8px;display:flex;gap:5px">
                         <div onClick="{{ a.onQl }}" title="Full-size preview" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid #3A465C;color:#A7B0C0;font-size:11px" style-hover="border-color:#49D6C9;color:#7BF0E5">⤢</div>
                         <div onClick="{{ a.onStage }}" title="{{ a.stageTip }}" style="padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid {{ a.stageBd }};color:{{ a.stageFg }};font-size:11px;text-decoration:{{ a.stageDeco }}" style-hover="border-color:#E7B765;color:#FFD98A">{{ a.stageLabel }}</div>
@@ -682,6 +697,19 @@ input[type=range]{accent-color:#49C9E0}
                 </div>
               </div>
             </sc-if>
+            <!-- The Library's bulk bar while cards are picked, without ⟡ Stage all (identification first, UI-SPEC §3); Compare as in the Library (§13) -->
+            <sc-if value="{{ hasMulti }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 16px;border-bottom:1px solid rgba(231,183,101,.35);background:rgba(231,183,101,.06);font-size:12px;flex-shrink:0">
+                <span style="color:#FFD98A;font-weight:600;white-space:nowrap">{{ multiLabel }}</span>
+                <input value="{{ bulkTag }}" onChange="{{ setBulkTag }}" placeholder="tag name…" style="width:130px;background:#161B26;border:1px solid #3A465C;border-radius:4px;padding:3px 9px;color:#E6E9F0;font-size:12px;outline:none">
+                <div onClick="{{ bulkAdd }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">+ Add tag</div>
+                <div onClick="{{ bulkRemove }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">− Remove tag</div>
+                <sc-if value="{{ cmpOffer }}" hint-placeholder-val="{{ false }}"><div onClick="{{ cmpOpenIt }}" title="Side by side in the inspector's column" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ cmpOfferLabel }}</div></sc-if>
+                <div onClick="{{ bulkEditTags }}" title="Every tag on the picks, and on how many" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">✎ Edit tags…</div>
+                <div onClick="{{ bulkAddToColl }}" title="Add the picks to a collection" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⟡ Collection…</div>
+                <div onClick="{{ clearMulti }}" style="margin-left:auto;cursor:pointer;color:#6E7689;white-space:nowrap" style-hover="color:#E6E9F0">✕ Clear</div>
+              </div>
+            </sc-if>
             <div style="flex:1;overflow-y:auto;padding:16px">
               <sc-if value="{{ identifyEmpty }}" hint-placeholder-val="{{ false }}">
                 <div style="display:flex;flex-direction:column;align-items:center;gap:12px;padding:90px 20px">
@@ -713,6 +741,7 @@ input[type=range]{accent-color:#49C9E0}
   </div>
 </sc-if>
                       <div style="position:absolute;top:8px;right:8px;width:20px;height:20px;border-radius:4px;background:rgba(14,17,23,.75);display:flex;align-items:center;justify-content:center;color:{{ a.statusColor }};font-size:11px">{{ a.gem }}</div>
+                      <div onClick="{{ a.onPick }}" title="Select for bulk actions" style="position:absolute;top:8px;left:8px;width:18px;height:18px;border-radius:4px;background:rgba(14,17,23,.8);border:1px solid {{ a.pickBd }};color:{{ a.pickFg }};display:flex;align-items:center;justify-content:center;font-size:11px;z-index:2;cursor:pointer" style-hover="border-color:#E7B765">{{ a.pickGlyph }}</div>
                       <div onClick="{{ a.onQl }}" title="Full-size preview" style="position:absolute;bottom:8px;right:8px;padding:2px 8px;border-radius:4px;background:rgba(14,17,23,.78);border:1px solid #3A465C;color:#A7B0C0;font-size:11px" style-hover="border-color:#49D6C9;color:#7BF0E5">⤢</div>
                     </div>
                     <div style="padding:8px 12px 12px">
@@ -2301,17 +2330,23 @@ input[type=range]{accent-color:#49C9E0}
                   <div style="display:flex;align-items:center;gap:8px"><span style="color:#F2666E;font-size:16px">✕</span><span style="font-family:Cinzel,Georgia,serif;font-size:15px;font-weight:700;letter-spacing:.5px">This file isn't reachable</span></div>
                   <div style="font-size:12px;color:#A7B0C0">{{ qlMissingWhy }}</div>
                   <div>
-                    <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">DECLARED PATH</div>
+                    <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:4px">{{ qlPathLabel }}</div>
                     <div style="display:flex;align-items:flex-start;gap:8px;background:#0E1117;border:1px solid #2C3547;border-radius:6px;padding:7px 11px">
                       <span style="flex:1;min-width:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#E6E9F0;word-break:break-all">{{ qlMissingPath }}</span>
                       <div onClick="{{ qlCopyPath }}" style="cursor:pointer;font-size:10px;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 9px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⧉ Copy path</div>
                     </div>
                   </div>
+                  <sc-if value="{{ qlLocateShown }}" hint-placeholder-val="{{ true }}">
                   <div style="display:flex;gap:8px">
                     <div onClick="{{ qlLocate }}" style="cursor:pointer;flex:1;text-align:center;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:8px 0;border-radius:6px;font-size:12px" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">⌕ Locate…</div>
                     <div onClick="{{ qlRelinkLib }}" style="cursor:pointer;flex:1;text-align:center;color:#E7B765;border:1px solid rgba(231,183,101,.45);padding:8px 0;border-radius:6px;font-size:12px;font-weight:600" style-hover="border-color:#E7B765;box-shadow:0 0 10px rgba(231,183,101,.25)">Relink library…</div>
                   </div>
-                  <div style="font-size:10px;color:#6E7689">Locate… relinks this one file when its bytes match; Relink library… when the whole folder moved.</div>
+                  </sc-if>
+                  <!-- Its pack's archive gone: Retarget… alone, the panel's width — the pack's own flow (UI-SPEC §15) -->
+                  <sc-if value="{{ qlRetargetShown }}" hint-placeholder-val="{{ false }}">
+                    <div onClick="{{ qlRetarget }}" style="cursor:pointer;text-align:center;background:linear-gradient(180deg,#E7B765,#D9A54E);color:#171207;font-weight:600;padding:8px 0;border-radius:6px;font-size:12px" style-hover="box-shadow:0 0 14px rgba(231,183,101,.5)">Retarget…</div>
+                  </sc-if>
+                  <div style="font-size:10px;color:#6E7689">{{ qlMissingNote }}</div>
                 </div>
               </div>
             </sc-if>
@@ -3150,6 +3185,8 @@ class Component extends DCLogic {
     // The engine's config notices: nothing in the window can make a settings file unreadable, so the contract
     // steps them in by this event (detail: 'recovered' | 'unreadable') — the engine is what reaches them in the app
     window.addEventListener('ls-config', e => this.setState({ cfgNotice: e.detail }));
+    // A pack's .unitypackage taken away (the window event `ls-archive`, the pack's name): what the engine finds when a never-extracted pack's archive is gone
+    window.addEventListener('ls-archive', e => this.setState(x => ({ packArchives: { ...x.packArchives, [e.detail]: 'missing' } })));
   }
 
   componentWillUnmount() {
@@ -4179,7 +4216,11 @@ class Component extends DCLogic {
       }
     };
   }
-  // Retarget… — one reach wherever a pack's archive is missing: its line in Packages and its row in EXTRACTED PACKS (UI-SPEC §11.6, §15).
+  // An in-pack asset whose pack's .unitypackage is gone and was never extracted: nothing on this machine holds its bytes.
+  // Nature Textures' archive is gone too, but its extracted copy still serves its files (EXTRACTED PACKS), so its assets are reachable.
+  archiveGone(a) { return !!a && !a.missing && (this.state.packArchives[a.pack] || '') === 'missing' && a.pack !== 'Nature Textures'; }
+  archivePath(pk) { return 'C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/' + pk + '.unitypackage'; }
+  // Retarget… — one reach wherever a pack's archive is missing: its line in Packages, its row in EXTRACTED PACKS, and Quick Look on an asset it held (UI-SPEC §11.6, §14, §15).
   retargetPack(pk) {
     this.setState(x => ({ packArchives: { ...x.packArchives, [pk]: 'ok' } }));
     this.toast('✓ ' + pk + ' points at its archive again — nothing was re-indexed', '#5BD897');
@@ -4617,11 +4658,11 @@ class Component extends DCLogic {
       onStage: e => { e.stopPropagation(); this.stageAsset(a.id); },
       onQl: e => { e.stopPropagation(); this.setState({ selId: a.id }); this.openQl(a.id); },
       // unreachable: the plate over the artwork; the actions that need the bytes inert, with the reason
-      missing: !!a.missing,
-      missingTip: a.missing ? 'File unavailable — not where the library last saw it. ⤢ to locate it.' : '',
-      ...(a.missing ? { hasThumb: false, stageBd: '#2C3547', stageFg: '#6E7689', onStage: e => { e.stopPropagation(); this.toast('Can\u2019t stage ' + a.name + ' — its file isn\u2019t reachable. ⤢ shows where it was.', '#F2B84B'); } } : {}),
-      stageDeco: a.missing ? 'line-through' : 'none',
-      stageTip: a.missing ? 'The file isn\u2019t reachable — ⤢ to locate it' : ''
+      missing: !!a.missing || this.archiveGone(a),
+      missingTip: a.missing ? 'File unavailable — not where the library last saw it. ⤢ to locate it.' : this.archiveGone(a) ? 'File unavailable — its pack\u2019s archive is not where it was. ⤢ to retarget it.' : '',
+      ...(a.missing || this.archiveGone(a) ? { hasThumb: false, isSound: false, stageBd: '#2C3547', stageFg: '#6E7689', onStage: e => { e.stopPropagation(); this.toast('Can\u2019t stage ' + a.name + ' — its file isn\u2019t reachable. ⤢ shows where it was.', '#F2B84B'); } } : {}),
+      stageDeco: a.missing || this.archiveGone(a) ? 'line-through' : 'none',
+      stageTip: a.missing ? 'The file isn\u2019t reachable — ⤢ to locate it' : this.archiveGone(a) ? 'The file isn\u2019t reachable — ⤢ to retarget its pack' : ''
     };
   }
 
@@ -4834,7 +4875,9 @@ class Component extends DCLogic {
     const s = this.state;
     const picks = (s.multi || []).map(id => s.assets.find(a => a.id === id)).filter(Boolean);
     const n = picks.length;
-    const show = s.screen === 'library' && (n === 2 || (n >= 3 && n <= 4 && !!s.cmpOpen));
+    // The Library family — Library, Favorites, Identify — each picks cards and opens the same pane (UI-SPEC §13)
+    const family = ['library', 'favorites', 'identify'].includes(s.screen);
+    const show = family && (n === 2 || (n >= 3 && n <= 4 && !!s.cmpOpen));
     const typeColor = t => ({ model: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' })[t] || '#8A93A6';
     const statusLabel = st => ({ unid: 'Unidentified', id: 'Identified', conf: 'Confirmed' })[st] || '';
     let rows = [], diffs = 0;
@@ -4857,7 +4900,7 @@ class Component extends DCLogic {
     const keepAs = i => n === 2 ? ['Keep left', 'Keep right'][i] : 'Keep this';
     return {
       cmpShow: show,
-      cmpOffer: s.screen === 'library' && n >= 3 && n <= 4 && !s.cmpOpen,
+      cmpOffer: family && n >= 3 && n <= 4 && !s.cmpOpen,
       cmpOfferLabel: '⇔ Compare ' + n,
       cmpOpenIt: () => this.setState({ cmpOpen: true }),
       cmpW: (460 + Math.max(0, n - 2) * 120) + 'px',
@@ -5519,6 +5562,9 @@ class Component extends DCLogic {
     // quick look
     const ql = s.assets.find(a => a.id === s.qlId) || null;
     const qlUnid = ql ? ql.status === 'unid' : false;
+    // Unreachable: its own file missing, or its pack's archive gone with nothing extracted
+    const qlGone = this.archiveGone(ql);
+    const qlAway = !!ql && (!!ql.missing || qlGone);
     const qlThumb = ql ? ((this.thumbsHQ && this.thumbsHQ[ql.id]) || (this.thumbs && this.thumbs[ql.id]) || '') : '';
     const qlStaged = ql ? stagedCur.includes(ql.id) : false;
     let qlWave = [];
@@ -5576,7 +5622,8 @@ class Component extends DCLogic {
       bl: s.screen === k ? '#E7B765' : 'transparent',
       hasBadge: (badgeVals[k] || 0) > 0,
       badge: String(badgeVals[k] || 0),
-      onClick: () => { if (k === 'library') this.setState({ screen: 'library', lib: 'all', cat: 'all', statusF: 'all', packF: 'all', collF: 'all', query: '', aiResults: null, fTags: [], fSizes: [], fTris: [] }); else this.setState({ screen: k }); }
+      // Another screen lists other assets: the picks stay behind (multi, cmpOpen)
+      onClick: () => { const away = s.screen !== k ? { multi: [], cmpOpen: false } : {}; if (k === 'library') this.setState({ ...away, screen: 'library', lib: 'all', cat: 'all', statusF: 'all', packF: 'all', collF: 'all', query: '', aiResults: null, fTags: [], fSizes: [], fTris: [] }); else this.setState({ ...away, screen: k }); }
     }));
 
     const catDefs = [['all', '◆ All'], ['model', '⬡ Models'], ['material', '◇ Materials'], ['sound', '♪ Sounds'], ['image', '▦ Images']];
@@ -6357,30 +6404,36 @@ class Component extends DCLogic {
       qlGem: ql ? { unid: '?', id: '✓', conf: '◆' }[ql.status] : '',
       qlRows: ql ? ql.rows.map(r => ({ k: r[0], v: r[1] })) : [],
       qlChips: ql && !qlUnid ? ql.tags.map(t => this.chipOf(t)) : [],
-      qlHasThumb: !!ql && ql.type !== 'sound' && !!qlThumb && !ql.missing,
+      qlHasThumb: !!ql && ql.type !== 'sound' && !!qlThumb && !qlAway,
       qlThumb,
       qlThumbCss: qlThumb ? "url('" + qlThumb + "')" : 'none',
       qlThumbOpacity: qlUnid ? '.3' : '1',
       qlThumbFilter: qlUnid ? 'grayscale(.8)' : 'none',
       qlIsUnid: qlUnid,
-      qlMissing: !!(ql && ql.missing),
+      qlMissing: qlAway,
       // the actions that need the bytes: inert, never hidden — the reason as the tooltip, struck through
-      qlInertOp: ql && ql.missing ? '.35' : '1',
-      qlInertDeco: ql && ql.missing ? 'line-through' : 'none',
-      qlInertTip: ql && ql.missing ? 'The file isn\u2019t reachable — Locate… it first' : '',
-      qlMissingWhy: ql && ql.missing ? ql.lib + ' · ' + ql.pack + ' — not found where the library last saw it.' : '',
-      qlMissingPath: ql && ql.missing ? ql.missing.path : '',
+      qlInertOp: qlAway ? '.35' : '1',
+      qlInertDeco: qlAway ? 'line-through' : 'none',
+      qlInertTip: qlGone ? 'The file isn\u2019t reachable — Retarget… its pack first' : qlAway ? 'The file isn\u2019t reachable — Locate… it first' : '',
+      // An in-pack asset whose pack's archive is gone (never extracted): the archive is what is missing, and Retarget… is the way back (UI-SPEC §14, §15)
+      qlMissingWhy: qlGone ? ql.lib + ' · ' + ql.pack + ' — its pack\u2019s archive is not where it was.' : qlAway ? ql.lib + ' · ' + ql.pack + ' — not found where the library last saw it.' : '',
+      qlMissingPath: qlGone ? this.archivePath(ql.pack) : qlAway ? ql.missing.path : '',
+      qlPathLabel: qlGone ? 'ARCHIVE' : 'DECLARED PATH',
+      qlLocateShown: qlAway && !qlGone,
+      qlRetargetShown: qlGone,
+      qlMissingNote: qlGone ? 'Retarget… points the pack at where its .unitypackage is now; its assets and tags stay as they are.' : 'Locate… relinks this one file when its bytes match; Relink library… when the whole folder moved.',
+      qlRetarget: () => ql && this.retargetPack(ql.pack),
       qlCopyPath: () => this.toast('⧉ Path copied', '#49D6C9'),
       qlLocate: () => this.toast('⌕ Locate… — pick the file; it is relinked only if its bytes match', '#49D6C9'),
       qlRelinkLib: () => this.toast('Relink library… — point Humble at its new folder', '#49D6C9'),
-      qlIsModel: !!ql && ql.type === 'model' && !qlUnid,
-      qlIsSound: !!ql && ql.type === 'sound',
+      qlIsModel: !!ql && ql.type === 'model' && !qlUnid && !qlAway,
+      qlIsSound: !!ql && ql.type === 'sound' && !qlAway,
       qlIsKnown: !!ql && !qlUnid,
       qlWave,
-      qlStage: () => ql && !ql.missing && this.stageAsset(ql.id),
+      qlStage: () => ql && !qlAway && this.stageAsset(ql.id),
       qlStageLabel: qlStaged ? '✓ Staged' : '⟡ Stage',
       qlImport: () => {
-        if (!ql || ql.missing) return;
+        if (!ql || qlAway) return;
         if (this.isImported(ql)) { this.toast('Already in ' + proj.name + ' → ' + proj.dest + ' — skipped duplicate', '#F2B84B'); return; }
         this.markImported([ql.id]);
         this.toast('✓ Imported ' + ql.name + ' + linked files → ' + proj.name + '/' + proj.dest, '#5BD897');

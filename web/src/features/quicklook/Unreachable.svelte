@@ -17,6 +17,11 @@
    * folder moved. An **unavailable library** is offered Relink library… alone: every file of it is
    * away, and one file cannot be relinked into a folder that is not there. Relink library… goes to
    * Settings → WATCHED SOURCES, the one place that commits a library relink. Nothing on disk moves.
+   *
+   * An asset still inside its pack whose **pack's archive is gone** (`archive_missing`; contract
+   * state `quicklook+archive`) is offered **Retarget…** alone, across the panel — the pack's own
+   * flow (`onretarget`: Packages' `RetargetFlow`, UI-SPEC §15) — with the archive in the well
+   * under ARCHIVE. One file cannot be located out of a pack: the pack moves as a whole.
    */
   let {
     name,
@@ -25,6 +30,8 @@
     unreachable,
     locator = null,
     onrelinklibrary,
+    onretarget,
+    retargeting = false,
     oncopy,
   }: {
     /** The asset's name. */
@@ -36,17 +43,24 @@
     /** The one-file relink's flow; null leaves ⌕ Locate… inert, saying so. */
     locator?: Locator | null;
     onrelinklibrary?: () => void;
+    /** Its pack's **Retarget…** (an archive gone); absent leaves it inert, saying so. */
+    onretarget?: () => void;
+    /** A retarget of its pack is under way: the button waits. */
+    retargeting?: boolean;
     oncopy?: (path: string) => void;
   } = $props();
 
   const missing = $derived(unreachable.why === "missing");
+  const archive = $derived(unreachable.why === "archive_missing");
   const where = $derived(pack ? `${unreachable.library} · ${pack}` : unreachable.library);
   // A scan does not record when it last saw a file, so a missing one states no time; a library's
   // folder does (`since`).
   const why = $derived(
     missing
       ? `${where} — not found where the library last saw it.`
-      : `${where} — the library's folder cannot be reached${unreachable.since != null ? `, last there ${ago(unreachable.since)}` : ""}.`,
+      : archive
+        ? `${where} — its pack’s archive is not where it was.`
+        : `${where} — the library's folder cannot be reached${unreachable.since != null ? `, last there ${ago(unreachable.since)}` : ""}.`,
   );
   const target = $derived({ asset_id: assetId, name });
   const still = $derived(locator?.waiting?.asset_id === assetId ? locator.waiting : null);
@@ -63,11 +77,23 @@
   titleAttrs={{ "data-anchor": "quicklook.unreachable.title" }}
 >
   <Text variant="lead">{why}</Text>
-  <PathWell label="DECLARED PATH" path={unreachable.path} pathAttrs={{ "data-unreachable-path": "", "data-anchor": "quicklook.unreachable.path" }}>
+  <PathWell label={archive ? "ARCHIVE" : "DECLARED PATH"} path={unreachable.path} labelAttrs={{ "data-anchor": "quicklook.unreachable.label" }} pathAttrs={{ "data-unreachable-path": "", "data-anchor": "quicklook.unreachable.path" }}>
     {#snippet action()}<Button size="sm" onclick={() => oncopy?.(unreachable.path)}>⧉ Copy path</Button>{/snippet}
   </PathWell>
   <div class="actions">
-    {#if missing}
+    {#if archive}
+      <span class="half">
+        <Button
+          size="block-md"
+          variant="primary"
+          disabled={retargeting}
+          unavailable={onretarget ? undefined : "Retargeting a pack is not available here"}
+          onclick={() => onretarget?.()}
+          data-retarget-pack=""
+          data-anchor="quicklook.retarget">Retarget…</Button
+        >
+      </span>
+    {:else if missing}
       <span class="half">
         <Button
           size="block-md"
@@ -79,12 +105,14 @@
         >
       </span>
     {/if}
+    {#if !archive}
     <span class="half">
       <Button size="block-md" variant={missing ? "outline-gold" : "primary"} onclick={() => onrelinklibrary?.()} data-anchor={missing ? "quicklook.relink" : undefined}>Relink library…</Button>
     </span>
+    {/if}
   </div>
-  <Text variant="note">
-    {#if missing}Locate… relinks this one file when its bytes match; Relink library… when the whole folder moved.{:else}Relink library… points the library at where its folder is now; nothing on disk moves.{/if}
+  <Text variant="note" data-anchor={archive ? "quicklook.unreachable.note" : undefined}>
+    {#if archive}Retarget… points the pack at where its .unitypackage is now; its assets and tags stay as they are.{:else if missing}Locate… relinks this one file when its bytes match; Relink library… when the whole folder moved.{:else}Relink library… points the library at where its folder is now; nothing on disk moves.{/if}
   </Text>
   {#if missing && locator && stepping}
     <div class="steps">

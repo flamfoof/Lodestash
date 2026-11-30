@@ -67,7 +67,7 @@ let lost: {
 let dropped: { id: number; items: { path: string; verdict: string; library: string | null }[]; more: number } | null = null;
 
 /** Tags, collections and neighbours the tests below change (`tag_assets`, `collection_add`, `similar_assets`). */
-let shelf: { tags: Map<number, { namespace: string; value: string; source: string; confidence?: number | null }[]>; collections: { id: number; name: string }[]; members: Map<number, Set<number>>; similar: { assets: number[]; embedded: boolean }; traits?: typeof TRAITS } = { tags: new Map(), collections: [{ id: 1, name: "Dungeon tileset picks" }], members: new Map(), similar: { assets: [], embedded: false } };
+let shelf: { tags: Map<number, { namespace: string; value: string; source: string; confidence?: number | null }[]>; collections: { id: number; name: string }[]; members: Map<number, Set<number>>; similar: { assets: number[]; embedded: boolean }; traits?: typeof TRAITS; vocabTags?: typeof TRAITS } = { tags: new Map(), collections: [{ id: 1, name: "Dungeon tileset picks" }], members: new Map(), similar: { assets: [], embedded: false } };
 const row = (a: (typeof ASSETS)[number]) => ({
   ...a,
   tags: shelf.tags.get(a.id) ?? a.tags,
@@ -162,7 +162,7 @@ function respond(req: Sent): Reply | undefined {
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
   }
   if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true, preview_cache_cap_gb: 2, auto_purge_preview_cache: false, cache_extracted: false }, gen };
-  if (path === "/v1/traits") return { json: { traits: shelf.traits ?? TRAITS }, gen };
+  if (path === "/v1/traits") return { json: { traits: shelf.traits ?? TRAITS, tags: shelf.vocabTags ?? [] }, gen };
   // The engine's one list of the namespaces a person may write (`get_vocabulary`).
   if (path === "/v1/vocabulary")
     return {
@@ -383,7 +383,11 @@ function respond(req: Sent): Reply | undefined {
   }
   if (path === "/v1/system/pick-file") return typeof server.pickedFile === "object" && server.pickedFile !== null ? server.pickedFile : { json: { path: server.pickedFile } };
   if (/^\/v1\/packages\/\d+\/retarget-preview$/.test(path)) return { json: { matched: 40, total: 42 }, gen };
-  if (/^\/v1\/packages\/\d+\/retarget$/.test(path)) return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  if (/^\/v1\/packages\/\d+\/retarget$/.test(path)) {
+    // The pack points at its archive again: its assets are reachable once more.
+    for (const [id, u] of [...(lost.unreachable ?? [])]) if (u.why === "archive_missing") lost.unreachable!.delete(id);
+    return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  }
   if (path === "/v1/storage" && server.storage) return { json: server.storage, gen };
   if (path === "/v1/packages/unpack") return { status: 202, json: { job_id: "u1", kind: "unpack", state: "queued", progress: 0, summary: "Extract a pack" } };
   // Projects (UI-SPEC §16.1, §17): the switcher's rows, a registration, a project's prefs, its history.
@@ -2034,11 +2038,14 @@ describe("the command palette (UI-SPEC §0.6)", () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
 
-  it("a tag typed for filters the Library by it; a Settings section is a jump to its card", async () => {
+  it("a tag is listed as stored — namespace:value — and chosen filters the Library by its value; a Settings section is a jump to its card", async () => {
+    shelf.vocabTags = [{ id: 9, name: "rock", namespace: "subject", scope: "any", usage: "", color: null, icon: null, count: 3, teach: false }];
     await ready();
     await ctrlK();
-    await type("rock");
-    palette()!.querySelector<HTMLElement>('[data-command="tag:rock"]')!.click();
+    await type("subject:");
+    const tag = palette()!.querySelector<HTMLElement>('[data-command="tag:subject:rock"]')!;
+    expect(tag.textContent).toContain("subject:rock");
+    tag.click();
     await flush();
     expect(palette()).toBeNull();
     expect(net.to("/v1/library/assets").some((s) => new URL(s.url, "http://x").searchParams.getAll("tags").includes("rock"))).toBe(true);
@@ -2362,5 +2369,87 @@ describe("an unreachable file in the Library and Quick Look (UI-SPEC §11.1)", (
     await flush();
     expect(document.querySelector('[data-screen="settings"]')).not.toBeNull();
     expect(net.sent.filter((s) => s.method !== "GET")).toEqual([]);
+  });
+
+  it("an asset whose pack's archive is gone names the archive and offers Retarget… alone — the pack's own flow, the count first, the write on yes", async () => {
+    lost = { files: [], verdicts: {}, unreachable: new Map([[1, { why: "archive_missing", path: "C:\\Cache\\Forest Pack.unitypackage", library: "Synty", since: null }]]) };
+    await ready();
+    const beaver = card("Beaver_LowPoly");
+    expect(beaver.querySelector<HTMLElement>('[data-unreachable="archive_missing"]')!.title).toBe("File unavailable — Forest Pack's archive is not where it was; Quick Look can retarget it");
+    beaver.querySelector<HTMLButtonElement>('button[aria-label="Quick Look"]')!.click();
+    await flush();
+    const panel = dialog()!.querySelector<HTMLElement>('[data-unreachable-panel="archive_missing"]')!;
+    expect(panel.textContent).toContain("Synty · Forest Pack — its pack’s archive is not where it was.");
+    expect(panel.querySelector('[data-anchor="quicklook.unreachable.label"]')?.textContent).toBe("ARCHIVE");
+    expect(panel.querySelector("[data-unreachable-path]")?.textContent).toBe("C:\\Cache\\Forest Pack.unitypackage");
+    // One way back: the pack moves as a whole — no Locate…, no Relink library….
+    expect([byText(panel, "⌕ Locate"), byText(panel, "Relink library…")]).toEqual([undefined, undefined]);
+    server.pickedFile = "D:/Moved/Forest Pack.unitypackage";
+    byText(panel, "Retarget…")!.click();
+    await flush();
+    expect(net.to("/v1/system/pick-file").map((s) => s.body)).toEqual([{ title: "Where is Forest Pack now?", extensions: ["unitypackage"] }]);
+    const question = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].find((d) => d.textContent?.includes("Point the pack at this archive?"));
+    expect(question()!.textContent).toContain("◆ 40 of 42 entries matched by GUID");
+    expect(net.to("/v1/packages/1/retarget")).toEqual([]);
+    byText(question()!, "Retarget")!.click();
+    await flush();
+    expect(net.to("/v1/packages/1/retarget").map((s) => s.body)).toEqual([{ path: "D:/Moved/Forest Pack.unitypackage" }]);
+    // Reachable again: the panel and the plate are gone.
+    expect(dialog()?.querySelector("[data-unreachable-panel]") ?? null).toBeNull();
+    expect(card("Beaver_LowPoly").querySelector("[data-unreachable]")).toBeNull();
+  });
+});
+
+describe("Compare beyond the Library (UI-SPEC §13; designs 10 §1)", () => {
+  async function flush() {
+    for (let i = 0; i < 5; i++) {
+      await settle();
+      flushSync();
+    }
+  }
+  const nav = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Main"] button')].find((b) => b.textContent?.includes(label))!;
+  const pick = (screen: string, name: string) =>
+    [...document.querySelectorAll<HTMLElement>('[data-screen="' + screen + '"] [role="gridcell"]')]
+      .find((c) => c.querySelector(".open")?.textContent === name)!
+      .querySelector<HTMLElement>(".open")!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+  const compared = () => [...document.querySelectorAll<HTMLElement>('[data-anchor="compare"] [data-pick]')].map((p) => Number(p.dataset.pick));
+  const bulk = () => document.querySelector<HTMLElement>('[data-anchor="bulk"]');
+
+  it("two picks on Favorites open Compare in the inspector's column, as in the Library; leaving the screen leaves the picks", async () => {
+    await ready();
+    nav("Favorites").click();
+    flushSync();
+    await flush();
+    pick("favorites", "Beaver_LowPoly");
+    pick("favorites", "Rock_Mossy_03");
+    await flush();
+    expect(compared()).toEqual([1, 2]);
+    expect(document.querySelector('[data-anchor="compare.count"]')?.textContent).toMatch(/^2 picked · \d+ rows? differs?$/);
+    nav("Identify").click();
+    flushSync();
+    await flush();
+    expect(compared()).toEqual([]);
+  });
+
+  it("on Identify, three picks are offered as ⇔ Compare 3 beside no ⟡ Stage all, open when asked, and Keep this asks before the others go to the Trash", async () => {
+    await ready();
+    nav("Identify").click();
+    flushSync();
+    await flush();
+    const backlog = [...document.querySelectorAll<HTMLElement>('[data-screen="identify"] [role="gridcell"] .open')].map((o) => o.textContent!);
+    for (const name of backlog.slice(0, 3)) pick("identify", name);
+    await flush();
+    expect(compared()).toEqual([]);
+    expect(bulk()!.querySelector('[data-anchor="bulk.stage"]')).toBeNull();
+    bulk()!.querySelector<HTMLButtonElement>("[data-bulk-compare]")!.click();
+    await flush();
+    const ids = backlog.slice(0, 3).map((n) => ASSETS.find((a) => a.name === n)!.id);
+    expect(compared()).toEqual(ids);
+    const keeps = [...document.querySelectorAll<HTMLButtonElement>('[data-anchor="compare"] button')].filter((b) => b.textContent?.trim() === "Keep this");
+    expect(keeps).toHaveLength(3);
+    keeps[0].click();
+    await flush();
+    expect(net.to("/v1/assets/trash")).toEqual([]); // asked first
   });
 });

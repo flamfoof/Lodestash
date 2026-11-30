@@ -180,7 +180,15 @@
      * What Quick Look offers an asset whose file cannot be reached (UI-SPEC §11.1): the one-file
      * relink's flow (**Locate…**), **Relink library…** and **Copy path**. Null offers Copy path alone.
      */
-    unreachable?: { locator: Locator | null; onrelinklibrary?: () => void; oncopypath?: (path: string) => void } | null;
+    unreachable?: {
+      locator: Locator | null;
+      onrelinklibrary?: () => void;
+      /** An asset whose pack's archive is gone: the pack's Retarget… (UI-SPEC §14, §15). */
+      onretarget?: (pack: { id: number; name: string }) => void;
+      /** The packs a retarget is under way for. */
+      retargeting?: readonly number[];
+      oncopypath?: (path: string) => void;
+    } | null;
     /**
      * Where the result is paged: the page asked for (from 1), how many there are, and the page
      * size. `busy`: that page has not answered yet, and what is drawn is the answer before it —
@@ -421,7 +429,7 @@
   />
   <ActiveFilterBar filters={active} shown={count} shownAtLeast={countAtLeast} {total} onremove={removeFilter} onclear={() => onclearfilters?.()} />
   {/if}
-  <BulkBar targets={picked} {project} onintent={dispatch} onclear={() => selection.picks.clear()} compare={compareOffer} {oncompare} />
+  <BulkBar targets={picked} {project} {stageable} onintent={dispatch} onclear={() => selection.picks.clear()} compare={compareOffer} {oncompare} />
   {#if inFolders && folders}
     {@const here = folders.here}
     <!-- What the folder holds is shown unless its folders say it all: no asset of its own, and nothing still on its way. -->
@@ -573,6 +581,8 @@
   {meshes}
   locator={unreachable?.locator ?? null}
   onrelinklibrary={unreachable?.onrelinklibrary}
+  onretarget={unreachable?.onretarget}
+  retargeting={unreachable?.retargeting ?? []}
   oncopypath={unreachable?.oncopypath}
   onintent={dispatch} onstep={stepQuickLook} {onseek} onclose={() => onquicklook?.(null)} />
 

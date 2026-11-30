@@ -44,6 +44,10 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#library-compare": { picks: [2, 19] },
   // `library+compare+4`: four picked, and the bulk bar's ⇔ Compare 4 pressed
   "#library-compare-4": { picks: [1, 2, 19, 8], compare: true },
+  // `favorites+compare`, `identify+compare` (designs 10 §1): the same pane on Favorites — Beaver_LowPoly
+  // and Rock_Mossy_03 of the three starred — and on Identify, three of the backlog and ⇔ Compare 3
+  "#favorites-compare": { screen: "favorites", favorites: [1, 2, 3], picks: [1, 2] },
+  "#identify-compare": { screen: "identify", picks: [5, 6, 16], compare: true },
   // `library+folders`, `library+folders+pack`: the third stop — the Asset Store library (its packs
   // as tiles), then its RPG SFX pack (the pack's assets as cards)
   "#library-folders": { layout: "folders", folder: { libraryId: 3, path: "" } },
@@ -76,6 +80,8 @@ const LIBRARY: Record<string, LibraryProps> = {
   // `quicklook+unreachable`: its Quick Look — the panel over the hatched stage
   "#library-missing": { library: "4" },
   "#quicklook-unreachable": { quickLook: 15 },
+  // `quicklook+archive` (designs 10 §3): RPG SFX's archive gone — rock_pickup_01's Quick Look, Retarget…
+  "#quicklook-archive": { archiveGone: "RPG SFX", quickLook: 8 },
   // `library+list`: the view toggle's second stop
   "#library-list": { layout: "list" },
   // `library+list+picks` (designs 3 §1): the first row picked by its box — the bulk bar, every row's box

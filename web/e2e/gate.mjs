@@ -84,6 +84,9 @@ const PAGES = [
   // Compare in the inspector's column (drawn 2026-11-23; plan 2026-11-23-v2-conform-1 §2).
   screen("compare", "#library-compare", "library+compare"),
   screen("compare-4", "#library-compare-4", "library+compare+4"),
+  // Compare beyond the Library (plan 2026-11-30-v2-designs-10 §1): Favorites, Identify.
+  screen("favorites-compare", "#favorites-compare", "favorites+compare"),
+  screen("identify-compare", "#identify-compare", "identify+compare"),
   screen("list", "#library-list", "library+list"),
   // …with a row picked by its box (drawn 2026-11-26; plan 2026-11-26-v2-designs-3 §1).
   screen("list-picks", "#library-list-picks", "library+list+picks"),
@@ -119,6 +122,7 @@ const PAGES = [
   screen("library-ai-nomodel", "#library-ai-nomodel", "library+ai+nomodel"),
   screen("library-missing", "#library-missing", "library+missing"),
   screen("quicklook-unreachable", "#quicklook-unreachable", "quicklook+unreachable"),
+  screen("quicklook-archive", "#quicklook-archive", "quicklook+archive"),
   screen("staging", "#staging", "staging"),
   screen("staging-empty", "#staging-empty", "staging+empty"),
   // The import run: the dup-guard's question and the log (UI-SPEC §16.2; plan 2026-11-30-v2-tray-conflict).

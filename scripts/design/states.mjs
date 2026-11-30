@@ -36,6 +36,8 @@ const nav = (label) => async (page) => {
 };
 
 const LIBRARY = '[data-screen-label="Library"]';
+const FAVORITES = '[data-screen-label="Favorites"]';
+const IDENTIFY = '[data-screen-label="Identify mode"]';
 /** A card's ⤢, by the card's place in the prototype's order (0 Beaver_LowPoly … 18 Rock_Mossy_L). */
 const quickLook = (index) => async (page) => {
   await openLibrary(page);
@@ -201,7 +203,29 @@ export const STATES = {
     },
   },
   "favorites+empty": { screen: "Favorites", steps: nav("Favorites") },
+  // Compare beyond the Library (designs 10 §1; UI-SPEC §13): the three starred as `favorites` does,
+  // then two of them picked on Favorites — Beaver_LowPoly and Rock_Mossy_03 — open it, 460 px.
+  "favorites+compare": {
+    screen: "Compare",
+    steps: async (page) => {
+      await openLibrary(page);
+      for (const i of [0, 1, 2]) await clickCss(page, `${LIBRARY} [title="Favorite"]`, i);
+      await clickText(page, "Favorites");
+      await page.waitForTimeout(3400);
+      for (const i of [0, 1]) await clickCss(page, `${FAVORITES} [title="Select for bulk actions"]`, i);
+    },
+  },
   identify: { screen: "Identify mode", steps: nav("Identify") },
+  // …and on Identify: three of the backlog picked — SM_Asset_0117, mesh_export_final2 and
+  // tex_0042 — the bulk bar (no ⟡ Stage all there) offers ⇔ Compare 3, and the column is 580 px.
+  "identify+compare": {
+    screen: "Compare",
+    steps: async (page) => {
+      await nav("Identify")(page);
+      for (const i of [0, 1, 3]) await clickCss(page, `${IDENTIFY} [title="Select for bulk actions"]`, i);
+      await clickText(page, "⇔ Compare 3");
+    },
+  },
   collections: { screen: "Collections", steps: nav("Collections") },
   packages: { screen: "Packages", steps: nav("Packages") },
   unity: { screen: "Unity Assets", steps: nav("Unity Assets") },
@@ -379,6 +403,18 @@ export const STATES = {
   // Humble library, where ui_frame_gold's card carries the plate; its Quick Look's panel.
   "library+missing": { screen: "Library", steps: async (page) => { await openLibrary(page); await clickText(page, "Humble"); } },
   "quicklook+unreachable": { screen: "Unreachable file", steps: quickLook(14) },
+  // A pack's archive gone (designs 10 §3; UI-SPEC §14): RPG SFX — indexed in place, never extracted
+  // — loses its .unitypackage (the window event `ls-archive`), so rock_pickup_01's Quick Look says
+  // so, its ARCHIVE in the well, with Retarget… alone.
+  "quicklook+archive": {
+    screen: "Unreachable file",
+    steps: async (page) => {
+      await openLibrary(page);
+      await page.evaluate((pack) => window.dispatchEvent(new CustomEvent("ls-archive", { detail: pack })), "RPG SFX");
+      await settle(page, 300);
+      await clickCss(page, `${LIBRARY} [title="Full-size preview"]`, 7);
+    },
+  },
   // The Folders view (UI-SPEC §2 "Folders view"): the view toggle's third stop, then the tree's
   // Asset Store (its packs as tiles; "Asset Store" is first the sidebar's facet, then the tree's
   // row); then its RPG SFX (the pack's assets as cards).

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ASSETS } from "../../fixtures/library";
 import { asSummary } from "../asset/model";
-import { assetCommand, buildCommands, listFor, NOTHING_SELECTED, score, type PaletteHost } from "./palette";
+import { assetCommand, buildCommands, listFor, NOTHING_SELECTED, paletteTags, score, type PaletteHost } from "./palette";
 
 function host(over: Partial<PaletteHost> = {}): PaletteHost {
   return {
@@ -9,8 +9,8 @@ function host(over: Partial<PaletteHost> = {}): PaletteHost {
     targets: [],
     project: null,
     tags: [
-      { name: "rock", count: 3 },
-      { name: "moss", count: 1 },
+      { namespace: "subject", value: "rock", count: 3 },
+      { namespace: "material", value: "moss", count: 1 },
     ],
     layout: "grid",
     favoritesOnly: false,
@@ -54,13 +54,35 @@ describe("the command palette's model (UI-SPEC §0.6)", () => {
     expect(labels("dup")).toEqual(["Duplicates"]);
   });
 
-  it("lists tags when typed for, and a tag chosen filters the Library by it", () => {
+  it("lists tags as stored — namespace:value — when typed for, and a tag chosen filters the Library by its value", () => {
     const h = host();
     const shown = listFor(buildCommands(h), "ro");
-    const tag = shown.find((c) => c.id === "tag:rock")!;
+    const tag = shown.find((c) => c.id === "tag:subject:rock")!;
+    expect(tag.label).toBe("subject:rock");
     expect(tag.hint).toBe("3 assets");
     tag.run();
     expect(h.filterTag).toHaveBeenCalledWith("rock");
+  });
+
+  it("typing a namespace and its colon lists that namespace's values, past the usual six", () => {
+    const colors = ["red", "green", "blue", "amber", "teal", "violet", "black", "white"].map((value, i) => ({ namespace: "color", value, count: 20 - i }));
+    const h = host({ tags: [...colors, { namespace: "subject", value: "red-panda", count: 30 }, { namespace: "material", value: "color-grade", count: 25 }] });
+    const tags = (q: string) => listFor(buildCommands(h), q).filter((c) => c.group === "tags").map((c) => c.label);
+    expect(tags("color:")).toEqual(colors.map((c) => `color:${c.value}`));
+    expect(tags("color:re")).toEqual(["color:red"]);
+    // A value alone still finds it in any namespace, at most six.
+    expect(tags("red")).toEqual(["color:red", "subject:red-panda"]);
+    expect(tags("color")).toHaveLength(6);
+  });
+
+  it("takes the palette's tags from the vocabulary: in use, most used first, each in its namespace", () => {
+    const def = (namespace: string, name: string, count: number) => ({ namespace, name, count });
+    expect(paletteTags({ traits: [def("subject", "rock", 3), def("style", "unused", 0)], tags: [def("color", "red", 5), def("free", "rock", 3)] })).toEqual([
+      { namespace: "color", value: "red", count: 5 },
+      { namespace: "free", value: "rock", count: 3 },
+      { namespace: "subject", value: "rock", count: 3 },
+    ]);
+    expect(paletteTags(undefined)).toEqual([]);
   });
 
   it("offers the selection's actions through actions.ts — the intent it runs is that module's", () => {

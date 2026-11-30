@@ -4,13 +4,20 @@
   /**
    * A path stated in full, under its label (the unreachable panel's DECLARED PATH): mono, in a
    * recessed well, broken anywhere so it is never cut — with its one action (`action`: Copy path)
-   * at the well's end. `pathAttrs` reaches the path (the contract gate marks it).
+   * at the well's end. `pathAttrs` and `labelAttrs` reach the path and the label (the contract
+   * gate marks them).
    */
-  let { label, path, pathAttrs = {}, action }: { label: string; path: string; pathAttrs?: Record<`data-${string}`, string | undefined>; action?: Snippet } = $props();
+  let {
+    label,
+    path,
+    pathAttrs = {},
+    labelAttrs = {},
+    action,
+  }: { label: string; path: string; pathAttrs?: Record<`data-${string}`, string | undefined>; labelAttrs?: Record<`data-${string}`, string | undefined>; action?: Snippet } = $props();
 </script>
 
 <div>
-  <div class="label">{label}</div>
+  <div class="label" {...labelAttrs}>{label}</div>
   <div class="well">
     <span class="path" {...pathAttrs}>{path}</span>
     {@render action?.()}

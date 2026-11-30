@@ -41,6 +41,8 @@
     meshes = null,
     locator = null,
     onrelinklibrary,
+    onretarget,
+    retargeting = [],
     oncopypath,
     onintent,
     onstep,
@@ -61,6 +63,10 @@
     locator?: Locator | null;
     /** An unreachable library's **Relink library…** — Settings → WATCHED SOURCES. */
     onrelinklibrary?: () => void;
+    /** An asset whose pack's archive is gone: its pack's **Retarget…** (UI-SPEC §15's flow). */
+    onretarget?: (pack: { id: number; name: string }) => void;
+    /** The packs a retarget is under way for. */
+    retargeting?: readonly number[];
     /** An unreachable asset's **Copy path**: the path the catalog has. */
     oncopypath?: (path: string) => void;
     onintent?: (intent: AssetIntent) => void;
@@ -144,7 +150,18 @@
   {#if asset}
     <Thumb size="quicklook" src={sound || unreachable || (orbitable && view.state === "ready") ? null : asset.preview_url} unknown={unidentified && !unreachable} data-anchor="quicklook.preview" data-media={asset.media_type}>
       {#if unreachable}
-        <Unreachable name={asset.name} assetId={asset.id} pack={asset.package?.name ?? null} {unreachable} {locator} {onrelinklibrary} oncopy={(path) => oncopypath?.(path)} />
+        {@const held = asset.package}
+        <Unreachable
+          name={asset.name}
+          assetId={asset.id}
+          pack={held?.name ?? null}
+          {unreachable}
+          {locator}
+          {onrelinklibrary}
+          onretarget={held && onretarget ? () => onretarget({ id: held.id, name: held.name }) : undefined}
+          retargeting={!!held && retargeting.includes(held.id)}
+          oncopy={(path) => oncopypath?.(path)}
+        />
       {:else if sound}
         <div class="sound">
           <Waveform

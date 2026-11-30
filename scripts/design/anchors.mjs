@@ -601,6 +601,34 @@ const compare4 = {
   ...compareFrame("4 picked · 12 rows differ"),
   "compare.keep": { proto: inCompare("Keep this", 1), compare: ["pos", ...control] },
 };
+// Compare beyond the Library (designs 10 §1): the same pane on Favorites (two picked — Beaver_LowPoly
+// and Rock_Mossy_03, 460 px) and on Identify (three, ⇔ Compare 3 — 580 px), each under its screen's
+// bulk bar, with the pick boxes on.
+const favoritesCompare = {
+  ...compareFrame("2 picked · 6 rows differ"),
+  "library.grid": favorites["library.grid"],
+  "bulk": { proto: inFavorites("2 selected", 2), compare: ["box", "pos", "fill", "space"] },
+  "bulk.count": { proto: inFavorites("2 selected", 1), compare: ["pos", "type", "color"] },
+  "card.pick.on": { proto: { css: `${FAVORITES} [title="Select for bulk actions"]` }, compare: ["box", "pos", "fill", "edge"] },
+  "compare.thumb": { proto: { ...inCompare("Beaver_LowPoly", 3), child: 0 }, compare: ["box", "pos", "fill", "edge"] },
+  "compare.name": { proto: inCompare("Beaver_LowPoly"), compare: ["pos", "type", "color"] },
+  "compare.pack": { proto: inCompare("Synty · Forest Pack"), compare: ["type", "color"] },
+  "compare.table": { proto: inCompare("Format", 3), compare: ["box", "pos", "fill", "edge"] },
+  "compare.differ": { proto: inCompare("1,248"), compare: ["pos", "type", "color"] },
+  "compare.same": { proto: { ...inCompare("Format", 2), child: 1 }, compare: ["type", "color"] },
+  "compare.keep": { proto: inCompare("Keep left", 1), compare: ["pos", ...control] },
+};
+const identifyCompare = {
+  ...compareFrame("3 picked · 9 rows differ"),
+  "library.grid": identify["library.grid"],
+  "bulk": { proto: inIdentify("3 selected", 2), compare: ["box", "pos", "fill", "space"] },
+  "bulk.count": { proto: inIdentify("3 selected", 1), compare: ["pos", "type", "color"] },
+  "card.pick.on": { proto: { css: `${IDENTIFY} [title="Select for bulk actions"]` }, compare: ["box", "pos", "fill", "edge"] },
+  "compare.name": { proto: inCompare("SM_Asset_0117"), compare: ["pos", "type", "color"] },
+  "compare.table": { proto: inCompare("Format", 3), compare: ["box", "pos", "fill", "edge"] },
+  "compare.keep": { proto: inCompare("Keep this", 1), compare: ["pos", ...control] },
+  "compare.keep.line": { proto: inCompare("Keep removes the other 2 from the library — to the Trash, catalog-only. Files stay on disk."), compare: ["type", "color"] },
+};
 
 // ---- the last screens (plan P7 Screens B) ----
 
@@ -1090,6 +1118,17 @@ const quicklookUnreachable = {
   "quicklook.unreachable.path": { proto: inUnreachable("D:/Downloads/HumbleBundle/FantasyUIKit/Frames/ui_frame_gold.png"), compare: ["type", "color"] },
   "quicklook.locate": { proto: inUnreachable("⌕ Locate…"), compare: control },
   "quicklook.relink": { proto: inUnreachable("Relink library…"), compare: control },
+};
+// A pack's archive gone (designs 10 §3): rock_pickup_01 of RPG SFX, never extracted — the same panel
+// with the archive in the well under ARCHIVE, and Retarget… alone across it.
+const quicklookArchive = {
+  "quicklook.unreachable": quicklookUnreachable["quicklook.unreachable"],
+  "quicklook.unreachable.panel": quicklookUnreachable["quicklook.unreachable.panel"],
+  "quicklook.unreachable.title": quicklookUnreachable["quicklook.unreachable.title"],
+  "quicklook.unreachable.label": { proto: inUnreachable("ARCHIVE"), compare: ["type", "color"] },
+  "quicklook.unreachable.path": { proto: inUnreachable("C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/RPG SFX.unitypackage"), compare: ["type", "color"] },
+  "quicklook.retarget": { proto: inUnreachable("Retarget…"), compare: ["pos", ...control] },
+  "quicklook.unreachable.note": { proto: inUnreachable("Retarget… points the pack at where its .unitypackage is now; its assets and tags stay as they are."), compare: ["type", "color"] },
 };
 
 // The Folders view (UI-SPEC §2 "Folders view"): the 244 px tree beside the body, the breadcrumb
@@ -1655,6 +1694,8 @@ export const ANCHORS = {
   "library+picks": picks,
   "library+compare": compare,
   "library+compare+4": compare4,
+  "favorites+compare": favoritesCompare,
+  "identify+compare": identifyCompare,
   "library+list": list,
   quicklook,
   "quicklook+sound": quicklookSound,
@@ -1699,6 +1740,7 @@ export const ANCHORS = {
   "similar+list": similarList,
   "library+missing": libraryMissing,
   "quicklook+unreachable": quicklookUnreachable,
+  "quicklook+archive": quicklookArchive,
   "library+folders": libraryFolders,
   "library+folders+pack": libraryFoldersPack,
   "unity+pack": unityPack,

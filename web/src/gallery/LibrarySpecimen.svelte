@@ -87,7 +87,13 @@
     favoritesOnly = false,
     pack: startPack = null,
     config = null,
+    archiveGone = null,
   }: {
+    /**
+     * A pack whose .unitypackage is gone (designs 10 §3; the prototype's `ls-archive`): its
+     * assets, never extracted, are unreachable — `archive_missing`, the archive the path.
+     */
+    archiveGone?: string | null;
     /** What the engine reports about its config (designs 3 §7): a file set aside at start, or settings unreadable now. */
     config?: "recovered" | "unreadable" | null;
     /** The type tab, the status facet, ★ Favorites and a pack's Browse → in effect when the page loads (designs 3 §5). */
@@ -176,7 +182,13 @@
   const appraise = (a: AssetDetail): AssetDetail => ({ ...a, status: "identified", tags: (APPRAISED[a.name] ?? []).map(([t, c]) => ({ namespace: "free", value: t, confidence: c / 100, source: "ai" })) });
   let assets = $state<AssetDetail[]>(
     untrack(() =>
-      ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id), favorite: favorites.includes(a.id) })).map((a) =>
+      ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id), favorite: favorites.includes(a.id) }))
+        .map((a) =>
+          archiveGone !== null && a.package?.name === archiveGone && !a.unreachable
+            ? { ...a, preview_url: null, unreachable: { why: "archive_missing", path: `C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/${archiveGone}.unitypackage`, library: a.library.name, since: null } }
+            : a,
+        )
+        .map((a) =>
         run === "paused" && a.name === "SM_Asset_0117"
           ? appraise(a)
           : failed && a.name === "untitled_scan_08"
@@ -216,7 +228,12 @@
     toasts: { show: (text: string) => say(text), error: (e: ApiError) => say(e.message) },
     report: (e: ApiError) => say(e.message),
   });
-  const unreachable = { locator, onrelinklibrary: () => say("Relink library… opens Settings → WATCHED SOURCES in the app"), oncopypath: (path: string) => say(`Copied ${path}`) };
+  const unreachable = {
+    locator,
+    onrelinklibrary: () => say("Relink library… opens Settings → WATCHED SOURCES in the app"),
+    onretarget: (pack: { id: number; name: string }) => say(`Retarget… asks where ${pack.name}'s archive is now, in the app`),
+    oncopypath: (path: string) => say(`Copied ${path}`),
+  };
   /** Favorites asks one fixed question: what is starred. The Library's filters are not its. */
   const starred = $derived(assets.filter((a) => a.favorite));
   /** Identify's set: what is still Unidentified, and where it is (the engine's `identify_progress`). */
@@ -259,7 +276,9 @@
 
   // Compare (UI-SPEC §13): two picks open it; three or four once ⇔ Compare N is pressed.
   let compareAsked = $state(untrack(() => startCompare));
-  const picked = $derived(shell.route === "library" ? [...selection.picks].flatMap((id) => assets.filter((a) => a.id === id)) : []);
+  // On every Library-family screen (designs 10 §1): the Library, Favorites and Identify.
+  const picked = $derived(shell.route === "library" || shell.route === "favorites" || shell.route === "identify" ? [...selection.picks].flatMap((id) => assets.filter((a) => a.id === id)) : []);
+  const compareOffer = $derived(picked.length >= 3 && picked.length <= 4 && !compareAsked ? picked.length : null);
   const comparing = $derived(picked.length === 2 || (picked.length >= 3 && picked.length <= 4 && compareAsked));
   $effect(() => {
     if (picked.length < 3 || picked.length > 4) compareAsked = false;
@@ -551,6 +570,8 @@
         shell.query = tag;
         shell.route = "library";
       }}
+      {compareOffer}
+      oncompare={() => (compareAsked = true)}
     />
   {:else if shell.route === "identify"}
     <IdentifyScreen
@@ -575,6 +596,8 @@
       onappraise={(library) => say(`✦ Appraising ${library.name}`)}
       onbrowse={() => (shell.route = "library")}
       onpack={(pack) => say(`Pack stats · ${pack.name}`)}
+      {compareOffer}
+      oncompare={() => (compareAsked = true)}
     />
   {:else if ranked && rankedSource}
     <SimilarScreen
@@ -643,7 +666,7 @@
     ondismissnudge={() => (nudgeDismissed = true)}
     onpack={(pack) => say(`Pack stats · ${pack.name}`)}
     onsearchtag={(tag) => (shell.query = tag)}
-    compareOffer={picked.length >= 3 && picked.length <= 4 && !compareAsked ? picked.length : null}
+    {compareOffer}
     oncompare={() => (compareAsked = true)}
     folders={view.layout === "folders" ? folders : null}
     onfolder={goTo}

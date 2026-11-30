@@ -3668,7 +3668,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when nothing is known to be in the way — it is\nthe catalog's knowledge (a scan's missing mark, the library's checked state) and, for an\nasset inside a pack, one look per answer at whether the pack's archive is on disk; never a\nlook at the disk per asset."
               },
               "uuid": {
                 "type": "string"
@@ -3803,7 +3803,7 @@
                 ]
               },
               "why": {
-                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library) | archive_missing (it is still inside its pack, never extracted, and the\npack's `.unitypackage` is not on disk — `retarget_package` points the pack at where it is\nnow; `AssetSummary.package` names the pack).",
                 "type": "string"
               }
             },
@@ -4606,7 +4606,7 @@
                 ]
               },
               "why": {
-                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library) | archive_missing (it is still inside its pack, never extracted, and the\npack's `.unitypackage` is not on disk — `retarget_package` points the pack at where it is\nnow; `AssetSummary.package` names the pack).",
                 "type": "string"
               }
             },
@@ -4778,7 +4778,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+            "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when nothing is known to be in the way — it is\nthe catalog's knowledge (a scan's missing mark, the library's checked state) and, for an\nasset inside a pack, one look per answer at whether the pack's archive is on disk; never a\nlook at the disk per asset."
           },
           "uuid": {
             "type": "string"
@@ -5018,7 +5018,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when nothing is known to be in the way — it is\nthe catalog's knowledge (a scan's missing mark, the library's checked state) and, for an\nasset inside a pack, one look per answer at whether the pack's archive is on disk; never a\nlook at the disk per asset."
               },
               "uuid": {
                 "type": "string"
@@ -5153,7 +5153,7 @@
                 ]
               },
               "why": {
-                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library) | archive_missing (it is still inside its pack, never extracted, and the\npack's `.unitypackage` is not on disk — `retarget_package` points the pack at where it is\nnow; `AssetSummary.package` names the pack).",
                 "type": "string"
               }
             },
@@ -5384,7 +5384,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when nothing is known to be in the way — it is\nthe catalog's knowledge (a scan's missing mark, the library's checked state) and, for an\nasset inside a pack, one look per answer at whether the pack's archive is on disk; never a\nlook at the disk per asset."
               },
               "uuid": {
                 "type": "string"
@@ -5588,7 +5588,7 @@
                 ]
               },
               "why": {
-                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library) | archive_missing (it is still inside its pack, never extracted, and the\npack's `.unitypackage` is not on disk — `retarget_package` points the pack at where it is\nnow; `AssetSummary.package` names the pack).",
                 "type": "string"
               }
             },
@@ -9749,7 +9749,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when nothing is known to be in the way — it is\nthe catalog's knowledge (a scan's missing mark, the library's checked state) and, for an\nasset inside a pack, one look per answer at whether the pack's archive is on disk; never a\nlook at the disk per asset."
               },
               "uuid": {
                 "type": "string"
@@ -9937,7 +9937,7 @@
                 ]
               },
               "why": {
-                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library) | archive_missing (it is still inside its pack, never extracted, and the\npack's `.unitypackage` is not on disk — `retarget_package` points the pack at where it is\nnow; `AssetSummary.package` names the pack).",
                 "type": "string"
               }
             },
@@ -10314,7 +10314,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when nothing is known to be in the way — it is\nthe catalog's knowledge (a scan's missing mark, the library's checked state) and, for an\nasset inside a pack, one look per answer at whether the pack's archive is on disk; never a\nlook at the disk per asset."
               },
               "uuid": {
                 "type": "string"
@@ -10538,7 +10538,7 @@
                 ]
               },
               "why": {
-                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library) | archive_missing (it is still inside its pack, never extracted, and the\npack's `.unitypackage` is not on disk — `retarget_package` points the pack at where it is\nnow; `AssetSummary.package` names the pack).",
                 "type": "string"
               }
             },
@@ -11963,7 +11963,7 @@
                     "type": "null"
                   }
                 ],
-                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when the catalog knows of nothing in the way —\nit is the catalog's knowledge (a scan's missing mark, the library's checked state), not a\nlook at the disk per asset."
+                "description": "Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick\nLook says why, with what can be done. Absent when nothing is known to be in the way — it is\nthe catalog's knowledge (a scan's missing mark, the library's checked state) and, for an\nasset inside a pack, one look per answer at whether the pack's archive is on disk; never a\nlook at the disk per asset."
               },
               "uuid": {
                 "type": "string"
@@ -12116,7 +12116,7 @@
                 ]
               },
               "why": {
-                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library).",
+                "description": "missing (a scan could not find the file — `relink_asset` points it at where it is now) |\nlibrary_unavailable (its library's folder cannot be reached — `relink_source` moves the\nwhole library) | archive_missing (it is still inside its pack, never extracted, and the\npack's `.unitypackage` is not on disk — `retarget_package` points the pack at where it is\nnow; `AssetSummary.package` names the pack).",
                 "type": "string"
               }
             },

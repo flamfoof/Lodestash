@@ -168,6 +168,8 @@ const WHY = {
     "the engine names the file it set aside by its full path in the gate's temp profile — far longer than the prototype's config.json.corrupt-<ts> — so the notice's line wraps to a second: the band is taller, its ✕ (centred) lower, and the toolbar under it starts that much lower",
   failedBand:
     "the fixture records a failed stage (SM_Asset_0117's Visual search), which the prototype's Identify has not yet: its amber band sits in the head, under the title row (12 px and its 33.5 px)",
+  failedBandNarrow:
+    "the fixture records a failed stage (SM_Asset_0117's Visual search), which the prototype's Identify has not yet: its amber band sits in the head, and beside Compare's 580 px column its line wraps to a second — the head is 63 px taller, so everything under it starts that much lower",
   archives:
     "every .unitypackage the fixture lists is on disk — the sealed Stone Cliffs is the line that offers Extract — so no line says *archive missing* or offers Retarget…; the gate cannot take a pack's archive away without unseating the pack-browser states that read Stone Cliffs' (the gallery measures both, on the prototype's Nature Textures)",
   sealed: "Stone Cliffs is the fixture's sealed pack — its archive is on disk and nothing of it is extracted or catalogued — so it has no asset to take a kind from and no entry reads ✓ extracted; the City Pack is 1,240 models with two entries extracted",
@@ -376,6 +378,11 @@ const REAL_DATA = {
     "screen.head": { ignore: ["h"], why: WHY.failedBand },
     // WHERE THE BACKLOG IS and the cards follow the head (designs 3 §2).
     ...Object.fromEntries(["identify.where", "identify.where.heading", "identify.where.line", "identify.where.bar", "identify.where.appraise", "library.grid", "card"].map((name) => [name, { ignore: ["y"], why: `${WHY.failedBand} — so everything under the head starts that much lower` }])),
+  },
+  // Compare on Identify (designs 10 §1): the head carries the fixture's failed band, so all under it starts lower.
+  "identify+compare": {
+    ...Object.fromEntries(["library.grid", "bulk", "bulk.count"].map((name) => [name, { ignore: ["y"], why: WHY.failedBandNarrow }])),
+    "card.pick.on": { absent: true, why: "the fixture lists the backlog in its own order — audio_23_final first, not one of the three picked — so the first card's box is the unpicked one; the prototype's first card is SM_Asset_0117" },
   },
   "identify+failed": {
     "identify.failed": { ignore: ["y"], why: WHY.noPass },
@@ -1059,6 +1066,35 @@ export async function runApp({ ROOT, WEB }) {
         await page.locator("[data-identify-where]").waitFor({ timeout: 4000 });
       },
     },
+    // ---- Compare beyond the Library (plan 2026-11-30-v2-designs-10 §1): the Library's pane on
+    // Favorites and on Identify, picked as the prototype picks them. ----
+    {
+      state: "favorites+compare",
+      reach: async () => {
+        for (const name of ["Beaver_LowPoly", "Rock_Mossy_03", "Sword_Iron_02"]) await star(name);
+        await goTo("Favorites");
+        await page.locator('[data-screen="favorites"] [role="gridcell"]').nth(2).waitFor({ timeout: 4000 });
+        for (const name of ["Beaver_LowPoly", "Rock_Mossy_03"]) await pick(card(name));
+        await page.locator(q("compare.keep")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      state: "identify+compare",
+      reach: async () => {
+        await goTo("Identify");
+        await page.locator('[data-screen="identify"] [role="gridcell"]').nth(4).waitFor({ timeout: 4000 });
+        // The prototype's three, by name: two models and a picture (the fixture lists the backlog in
+        // its own order, a sound first).
+        for (const name of ["SM_Asset_0117", "mesh_export_final2", "tex_0042"]) await pick(card(name));
+        await page.locator("[data-bulk-compare]").click();
+        await page.locator(q("compare.keep")).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    // (quicklook+archive — a pack's archive gone, Retarget… in Quick Look, designs 10 §3 — is the
+    // gallery's alone: every archive the fixture lists is on disk (WHY.archives). Vitest's App test
+    // and the engine's tests_unreachable drive it.)
     // ---- a failed stage (designs 2 §15; plan 2026-11-25-v2-conform-5 §5): the fixture records one —
     // SM_Asset_0117's Visual search — so Identify's band, that asset's inspector and ⚑'s chip are
     // reached as they are. `identify+paused` is the gallery's: a pass over the fixture's five ends in

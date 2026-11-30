@@ -212,8 +212,9 @@ export interface AssetDetail {
   trashed: boolean;
   /**
    * Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick
-   * Look says why, with what can be done. Absent when the catalog knows of nothing in the way —
-   * it is the catalog's knowledge (a scan's missing mark, the library's checked state), not a
+   * Look says why, with what can be done. Absent when nothing is known to be in the way — it is
+   * the catalog's knowledge (a scan's missing mark, the library's checked state) and, for an
+   * asset inside a pack, one look per answer at whether the pack's archive is on disk; never a
    * look at the disk per asset.
    */
   unreachable?: Unreachable | null;
@@ -394,8 +395,9 @@ export interface AssetSummary {
   trashed: boolean;
   /**
    * Its file cannot be reached now (UI-SPEC §11.1): a card draws `file unavailable` and Quick
-   * Look says why, with what can be done. Absent when the catalog knows of nothing in the way —
-   * it is the catalog's knowledge (a scan's missing mark, the library's checked state), not a
+   * Look says why, with what can be done. Absent when nothing is known to be in the way — it is
+   * the catalog's knowledge (a scan's missing mark, the library's checked state) and, for an
+   * asset inside a pack, one look per answer at whether the pack's archive is on disk; never a
    * look at the disk per asset.
    */
   unreachable?: Unreachable | null;
@@ -2963,7 +2965,9 @@ export interface Unreachable {
   /**
    * missing (a scan could not find the file — `relink_asset` points it at where it is now) |
    * library_unavailable (its library's folder cannot be reached — `relink_source` moves the
-   * whole library).
+   * whole library) | archive_missing (it is still inside its pack, never extracted, and the
+   * pack's `.unitypackage` is not on disk — `retarget_package` points the pack at where it is
+   * now; `AssetSummary.package` names the pack).
    */
   why: string;
 }

@@ -589,12 +589,17 @@ appraisal stage failed on the asset — the stages, in stage order — so a card
 detail read; `nothing_to_draw` is not listed (DATA-MODEL §8.1). `unreachable` is present only when
 the catalog knows the asset's file cannot be reached (UI-SPEC §11.1) — `{why, path, library,
 since}`: `why` is `missing` (a loose file a scan flagged missing — such a row **is listed** since
-2026-11-23, and `relink_asset` answers it) or `library_unavailable` (its library's folder is away;
-a pack's extracted copy in the workspace is reachable either way), `path` where the catalog has the
-file (or the archive of an in-pack asset), `library` its library's name, `since` the library's
-`last_seen_at` for `library_unavailable` (`null` otherwise). It is the catalog's knowledge — the
-missing mark, the library's checked state — never a look at the disk per asset; such an asset's
-`preview_url` is `null`. The UI's `AssetDetail` adds `description`, `license: {name, url}`,
+2026-11-23, and `relink_asset` answers it), `library_unavailable` (its library's folder is away;
+a pack's extracted copy in the workspace is reachable either way) or `archive_missing` (since
+2026-11-30, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md) §3: it is still inside its
+pack, never extracted, and the pack's `.unitypackage` is not on disk — `retarget_package` answers
+it, and `package` names the pack), `path` where the catalog has the file (or the archive of an
+in-pack asset), `library` its library's name, `since` the library's `last_seen_at` for
+`library_unavailable` (`null` otherwise — a scan records no time it last saw one file). It is the
+catalog's knowledge — the missing mark, the library's checked state — plus, for an in-pack asset,
+one look per answer at whether each pack's archive is on disk (as `package_overview`'s
+`archive_present` looks); never a look at the disk per asset. Such an asset's `preview_url` is
+`null`. The UI's `AssetDetail` adds `description`, `license: {name, url}`,
 `dependencies`, `library: {id, name}`, `links: [{id, kind, source, state, same_pack, asset_id,
 name, declared_path, outbound}]`, `collection_ids`, `abs_path`, and — only when a stage has failed
 for it — `stage_failures: [{stage, kind, reason, attempts, failed_at}]` (DATA-MODEL §8.1; absent

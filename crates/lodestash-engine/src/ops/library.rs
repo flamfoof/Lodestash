@@ -173,14 +173,25 @@ struct Drawn {
 }
 
 /// Why `row`'s file cannot be reached, from what the catalog knows — a scan's missing mark, the
-/// library's checked state (UI-SPEC §11.1) — never a look at the disk per asset. A pack's
-/// extracted copy is in the workspace, so its library being away does not reach it.
-pub(super) fn unreachable_of(row: &crate::read_sql::Row) -> Option<Unreachable> {
+/// library's checked state (UI-SPEC §11.1) — and, for an asset still inside its pack, whether the
+/// pack's archive is on disk (`archive_present`, asked once per archive by the caller, never per
+/// asset; UI-SPEC §14). A pack's extracted copy is in the workspace, so neither its library being
+/// away nor its archive being gone reaches it.
+pub(super) fn unreachable_of(
+    row: &crate::read_sql::Row,
+    archive_present: &mut dyn FnMut(&str) -> bool,
+) -> Option<Unreachable> {
     let f = &row.facts;
     let why = if f.package.is_none() && f.missing {
         "missing"
     } else if f.source_state == "unavailable" && f.workspace_rel.is_none() {
         "library_unavailable"
+    } else if f.workspace_rel.is_none()
+        && f.locator
+            .as_ref()
+            .is_some_and(|(archive, _, _)| !archive_present(archive))
+    {
+        "archive_missing"
     } else {
         return None;
     };
@@ -220,12 +231,22 @@ impl Facts {
         workspace: &Path,
     ) -> Result<Facts, ApiError> {
         let rows = crate::read_sql::rows(cat, ids, Some(workspace)).map_err(core_err)?;
+        // One look at the disk per archive in the answer, however many of its assets are drawn.
+        let mut archives: HashMap<String, bool> = HashMap::new();
+        let mut archive_present = |archive: &str| -> bool {
+            if let Some(&here) = archives.get(archive) {
+                return here;
+            }
+            let here = Path::new(archive).is_file();
+            archives.insert(archive.to_string(), here);
+            here
+        };
         Ok(Facts {
             rows: rows
                 .into_iter()
                 .map(|(id, r)| {
                     let in_pack = r.in_pack();
-                    let unreachable = unreachable_of(&r);
+                    let unreachable = unreachable_of(&r, &mut archive_present);
                     (
                         id,
                         Drawn {

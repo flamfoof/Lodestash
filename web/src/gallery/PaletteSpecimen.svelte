@@ -1,10 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { asSummary } from "../features/asset/model";
-  import { traitCounts } from "../features/filters/filters";
   import CommandPalette from "../features/palette/CommandPalette.svelte";
-  import { assetCommand, buildCommands } from "../features/palette/palette";
-  import { ASSETS, PROJECT } from "../fixtures/library";
+  import { assetCommand, buildCommands, type PaletteTag } from "../features/palette/palette";
+  import { ASSETS, PROJECT, tagNamespace } from "../fixtures/library";
   import LibrarySpecimen from "./LibrarySpecimen.svelte";
 
   /*
@@ -20,12 +19,16 @@
   let open = $state(false);
   let text = $state("");
   const summaries = ASSETS.map(asSummary);
+  // The sample's tags as stored (`subject:rock`), with how many of the 19 carry each — the vocabulary the app reads.
+  const tags: PaletteTag[] = [...new Set(summaries.flatMap((a) => a.tags.map((t) => t.value)))]
+    .map((value) => ({ namespace: tagNamespace(value), value, count: summaries.filter((a) => a.tags.some((t) => t.value === value)).length }))
+    .sort((a, b) => b.count - a.count);
   const noop = () => {};
   const commands = buildCommands({
     route: "library",
     targets: [],
     project: PROJECT,
-    tags: traitCounts(summaries),
+    tags,
     layout: "grid",
     favoritesOnly: false,
     mode: "tags",

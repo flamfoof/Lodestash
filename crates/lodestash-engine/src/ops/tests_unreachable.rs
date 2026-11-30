@@ -132,6 +132,96 @@ fn a_missing_file_and_an_unavailable_librarys_assets_are_listed_and_say_why() {
     );
 }
 
+/// An asset still inside its pack, never extracted, whose pack's `.unitypackage` is gone says so
+/// (`archive_missing`, designs 10 §3): the archive is the path, its library is named, and no
+/// picture is drawn. The same pack's extracted asset is in the workspace and stays reachable, and a
+/// pack whose archive is there says nothing. The archive is looked at, never written.
+#[test]
+fn an_in_pack_asset_whose_archive_is_gone_says_so_and_names_the_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = EngineConfig::under(&dir.path().join("profile"));
+    cfg.open_config()
+        .update(|c| {
+            c.auto_identify = false;
+            c.watch_sources = false;
+        })
+        .expect("seed the config");
+    let cache = dir.path().join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    let here = cache.join("Here.unitypackage");
+    std::fs::write(&here, b"stands in for an archive").unwrap();
+    let gone = cache.join("Gone.unitypackage");
+    Catalog::open(&cfg.catalog)
+        .expect("catalog")
+        .seed_media_types()
+        .expect("media types");
+    let sql = format!(
+        "INSERT INTO import_source (id, uuid, name, root_path, kind)
+             VALUES (1, 'src-1', 'Asset Store', '{root}', 'folder');
+         INSERT INTO package (id, uuid, source_id, package_path, name) VALUES
+             (10, 'p-here', 1, '{here}', 'Here'),
+             (11, 'p-gone', 1, '{gone}', 'Gone');
+         INSERT INTO package_entry (id, package_id, guid, pathname, tar_offset, size_bytes) VALUES
+             (100, 10, 'g1', 'Assets/Kept.png', 4096, 16),
+             (101, 11, 'g2', 'Assets/Lost.png', 4096, 16),
+             (102, 11, 'g3', 'Assets/Lifted.png', 8192, 16);
+         INSERT INTO asset (id, uuid, source_id, media_type_id, package_id, name, created_at, updated_at) VALUES
+             (1, 'a1', 1, (SELECT id FROM media_type WHERE code = 'image'), 10, 'Kept', 0, 0),
+             (2, 'a2', 1, (SELECT id FROM media_type WHERE code = 'image'), 11, 'Lost', 0, 0),
+             (3, 'a3', 1, (SELECT id FROM media_type WHERE code = 'image'), 11, 'Lifted', 0, 0);
+         INSERT INTO asset_file (id, asset_id, rel_path, ext, size_bytes, mtime, package_entry_id, workspace_rel) VALUES
+             (1, 1, 'Kept.png', 'png', 16, 0, 100, NULL),
+             (2, 2, 'Lost.png', 'png', 16, 0, 101, NULL),
+             (3, 3, 'Lifted.png', 'png', 16, 0, 102, 'Gone/Assets/Lifted.png');
+         UPDATE asset SET primary_file_id = id;",
+        root = cache.to_string_lossy().replace('\'', "''"),
+        here = here.to_string_lossy().replace('\'', "''"),
+        gone = gone.to_string_lossy().replace('\'', "''"),
+    );
+    rusqlite::Connection::open(&cfg.catalog)
+        .unwrap()
+        .execute_batch(&sql)
+        .expect("fixture");
+    Catalog::open(&cfg.catalog)
+        .unwrap()
+        .refresh_source_health()
+        .unwrap();
+    let before = std::fs::read(&here).unwrap();
+    let engine = Engine::start_with(cfg, Models::fixed(None, None));
+    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+
+    let assets = page(&engine);
+    assert_eq!(assets.len(), 3, "every one is listed");
+    let lost = named(&assets, "Lost");
+    let u = lost.unreachable.as_ref().expect("an archive gone says so");
+    assert_eq!(
+        (u.why.as_str(), u.library.as_str(), u.since),
+        ("archive_missing", "Asset Store", None)
+    );
+    assert_eq!(
+        Path::new(&u.path),
+        gone.as_path(),
+        "the archive is the path"
+    );
+    assert_eq!(
+        lost.package.as_ref().map(|p| p.id),
+        Some(11),
+        "the pack to retarget"
+    );
+    assert_eq!(lost.preview_url, None, "nothing to draw: the plate");
+
+    assert!(
+        named(&assets, "Kept").unreachable.is_none(),
+        "its archive is there"
+    );
+    assert!(
+        named(&assets, "Lifted").unreachable.is_none(),
+        "an extracted copy is read from the workspace"
+    );
+    assert_eq!(std::fs::read(&here).unwrap(), before, "only looked at");
+    assert!(!gone.exists());
+}
+
 /// `relink_asset_preview`'s file hash is heavy work (ENGINE-API §8.2): past the deadline the
 /// request answers `deadline_exceeded` while the hash runs on — other requests answer meanwhile —
 /// with both slots taken a preview is `busy` at once, and the finished hash is kept by the file's
