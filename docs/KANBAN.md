@@ -768,6 +768,18 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-D14** Designs 14 — designs 13's and 11's *Not done* *(2026-11-30,
+  [plan](superpowers/plans/2026-11-30-v2-designs-14.md))*: **sort inert while an AI ranking is
+  shown** (UI-SPEC §2 item 2), drawn first (`library+ai+results` measures `library.sort`) and built
+  — `Select`'s `unavailable` (struck, 35 %, in the tab order, the reason its tooltip), the ⋯ menu's
+  sort rows likewise, and the AI result asked in ranked order (`SORT_UNDER_AI`); **§5B's "or
+  nothing"** ([ADR-0038](decisions/ADR-0038-an-ai-search-can-find-nothing-close.md)) — a floor on
+  each space's raw cosine (`QuerySpace`, `SIGLIP_NEAR_FLOOR` 0.07 from `zeroshot.rs`'s
+  measurement, none for CLAP), one mapping for `query_assets` and `semantic_search`
+  (`floored_spaces`), nothing close answering *"Nothing close in your hoard"*; **a sealed pack's
+  model orbited** — `package_entry_mesh` (`Ui`, REST only), bounded as `asset_mesh`'s in-pack path,
+  untextured (`entrySource`), measured on the fixture's Stone Cliffs by the app gate. Open: the
+  plan's *Not done*
 - [x] **V2-D13** Designs 13 — AI results carry a match, and the AI result header (HANDOFF §5; V2-ST,
   ADR-0029) *(2026-11-30, [plan](superpowers/plans/2026-11-30-v2-designs-13.md))*: the match
   defined first, in IDENTIFICATION-AND-SEARCH §5B and

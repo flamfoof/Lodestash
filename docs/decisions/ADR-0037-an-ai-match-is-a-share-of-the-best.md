@@ -8,6 +8,8 @@
   [`UI-SPEC.md`](../UI-SPEC.md) §0.1 item 3 and §2 items 2 and 5
 - **Relates to:** [ADR-0029](ADR-0029-the-tags-ai-toggle-stays-with-escalation.md) (it left the
   AI result header and the `✦ NN%` chip unbuilt for want of a score)
+- **Amended by:** [ADR-0038](ADR-0038-an-ai-search-can-find-nothing-close.md) (2026-11-30) — a
+  search with nothing close is empty, so its best no longer reads 100 % (the first consequence below)
 
 ## Context
 
@@ -61,7 +63,8 @@ result: `match = fused / best`, from 0 to 1, the best result exactly 1
 - The best result always reads 100 %, even when nothing in the library is close: the number ranks
   results against each other and does not certify any of them. A calibrated floor ("nothing close")
   would need the per-space evidence the fusion drops — §5B still promises *"or nothing"*, which is
-  not built.
+  not built. *(Built since: [ADR-0038](ADR-0038-an-ai-search-can-find-nothing-close.md) holds each
+  space to a floor on the raw cosine before the fusion, so nothing close is an empty result.)*
 - RRF's constant (k = 60) makes the share fall slowly with one retriever answering: the 2nd reads
   98 %, the 10th 87 %, the 50th 56 %, the 100th 38 %. A result two retrievers agree on stands well
   above one only one found — which is what the share is good for.

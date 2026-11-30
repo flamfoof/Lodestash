@@ -7525,10 +7525,8 @@ impl Catalog {
 
 /// One vector space an AI search asks (IDENTIFICATION-AND-SEARCH §5B): the model whose embeddings
 /// it ranks, the query embedded by that model, and the least cosine a neighbour must reach to
-/// count as **close** ([ADR-0038]). `None` is no floor — every neighbour ranks — for a space
-/// whose readings have not been measured; this crate knows no model, so the caller says it.
-///
-/// [ADR-0038]: ../../../docs/decisions/ADR-0038-an-ai-search-can-find-nothing-close.md
+/// count as **close** (ADR-0038). `None` is no floor — every neighbour ranks — for a space whose
+/// readings have not been measured; this crate knows no model, so the caller says it.
 #[derive(Debug, Clone, Copy)]
 pub struct QuerySpace<'a> {
     pub model_id: &'a str,
@@ -7552,7 +7550,7 @@ impl QuerySpace<'_> {
     pub fn close(&self, neighbours: Vec<(i64, f32)>) -> Vec<i64> {
         neighbours
             .into_iter()
-            .filter(|&(_, cosine)| self.floor.is_none_or(|floor| cosine >= floor))
+            .filter(|&(_, cosine)| self.floor.map_or(true, |floor| cosine >= floor))
             .map(|(id, _)| id)
             .collect()
     }

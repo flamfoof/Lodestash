@@ -190,6 +190,20 @@ Two stages, so the embedding does the semantic lift while constraints stay cheap
    fused with **RRF**, optional cross-encoder rerank. Returns ranked matches — *or nothing*, when you
    genuinely own nothing close.
 
+   **Nothing close** ([ADR-0038](decisions/ADR-0038-an-ai-search-can-find-nothing-close.md)): each
+   space is searched with a **floor** on the raw cosine, and a neighbour under it is not close and
+   does not rank — so a space whose best neighbour is under its floor says nothing, and a search
+   neither full text nor any space answers is empty. SigLIP's floor is **0.07**
+   (`appraise::SIGLIP_NEAR_FLOOR`): under every correct label the one SigLIP measurement on file
+   read (0.113, 0.097, 0.079 — `lodestash_ai::zeroshot`) and over its unrelated tail (0.052–0.063);
+   its wrong labels reach 0.079 too, so the floor drops what reads as unrelated and certifies nothing.
+   CLAP has none — its cosines are unmeasured — so sounds still rank as before. Full text is a
+   retriever like the others: words a name or tag holds are found, close or not. The floor is on
+   each neighbour, not on the best alone, so the Library's filters (applied after the ranking) and
+   the agents' scope give the same answer; one mapping (`appraise::floored_spaces`) serves the
+   grid's `query_assets` and `semantic_search`. The Library then shows *"Nothing close in your
+   hoard"* (UI-SPEC §2 item 6); an agent gets an empty `results`.
+
    *As built:* the query is embedded into every installed text space — SigLIP's and CLAP's — by one
    function (`appraise::query_spaces`) that the grid and both agent planes call. Until v1 plan S11 both
    surfaces embedded it in SigLIP's space only, so audio could be found by name and never by
@@ -215,7 +229,8 @@ Two stages, so the embedding does the semantic lift while constraints stay cheap
    (`lodestash_core::fusion::relative_match`). "The same result" is every row `query_assets` keeps
    under its filters, on whichever page the best falls, and the scoped answer of `semantic_search`.
    The order is by fused score, so the match never rises down it. It is **relative**: it ranks
-   results against each other and certifies none — the best of a poor result reads 100% too — and
+   results against each other and certifies none — the best of a poor result reads 100% too (one
+   with nothing close is empty instead, above) — and
    it is said so (*"NN% of the best match"*; Find similar's chip is a cosine, *"NN% match"*). Only
    an AI ranking carries it: a Tags search, AI mode answered by name for want of a model, and an
    asset only its name matched have none. SigLIP's own calibrated reading, `σ(t·cos + b)`, was

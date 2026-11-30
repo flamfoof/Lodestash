@@ -138,7 +138,9 @@ Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The f
      the pulsing `✦ sieving…` in the box while it is on its way. Text typed but not yet asked shows
      *"Press Enter to ask AI"* with the same `✦ Ask AI for »query«` action, not a stale ranking. An
      empty box is the unfiltered grid. Unidentified assets are never returned (DATA-MODEL §8); an
-     empty result is §2.6's *"Nothing close in your hoard"*.
+     empty result is §2.6's *"Nothing close in your hoard"* — which is now what a search with
+     nothing close answers, rather than its least far asset at 100 % (IDENTIFICATION-AND-SEARCH
+     §5B, [ADR-0038](decisions/ADR-0038-an-ai-search-can-find-nothing-close.md)).
    - **No model.** When `models_status` lists no search model (SigLIP for pictures and models,
      CLAP for sounds), or the models without the ONNX Runtime they run on, AI mode asks the engine
      nothing and the Library says *"AI search needs a model"*, why, and **Open Settings** — never
@@ -506,7 +508,11 @@ The browse-everything grid. Composition top→bottom:
    name A–Z · largest first · smallest first · tri count, direction being part of the choice.
    The longer list of DESIGN-GUIDELINES §7 — type, date modified, date added, status — and a
    separate asc/desc caret are a later addition; sort is disabled while AI-ranked results are
-   shown); **⚑ Filters** button; **grid-density
+   shown — *drawn and built 2026-11-30, [designs 14](superpowers/plans/2026-11-30-v2-designs-14.md)
+   §1, contract state `library+ai+results`*: the select stays, **inert** — struck through at 35 %,
+   in the tab order, the reason its tooltip (*"AI results stay in ranked order — switch to Tags to
+   sort"*), and the ⋯ menu's sort rows likewise; the AI result is asked in its ranked order, and
+   the kept sort applies again to the next Tags result); **⚑ Filters** button; **grid-density
    segmented** (▪ Compact ▦ Cozy ▣ Large — card min-widths **150 / 205 / 288px**); **view
    toggle** ⊞ grid / ☰ list / 📁 folders — three stops in the Tauri shell (the egui build still
    offers only Grid / Folders), DESIGN-GUIDELINES §7 "Browse views". The **active-filter bar**
@@ -900,7 +906,10 @@ read out of the archive by the engine, verified and bounded, nothing extracted),
 left *"drag to orbit · scroll zooms · double-click fits"* (*"still · loading the 3D view"* before;
 *"still · no 3D view: …"* when it cannot be drawn, the still staying); drag orbits, right- or
 Shift-drag pans, the wheel zooms, a double-click fits. An entry no asset stands for yet (a sealed
-pack's, until it is extracted) keeps its still, uncaptioned. *(Designs 9, 2026-11-30 — plan
+pack's, until it is extracted) is orbited the same way from its own mesh (`package_entry_mesh`,
+the same pull and bounds), **untextured** — its slots keep their flat colour, as its still does —
+*(built 2026-11-30, [designs 14](superpowers/plans/2026-11-30-v2-designs-14.md) §3; the drawing
+is designs 11's, and the app gate measures it on the fixture's sealed Stone Cliffs)*. *(Designs 9, 2026-11-30 — plan
 [designs 9](superpowers/plans/2026-11-30-v2-designs-9.md); contract states `unity+pack+prefab`,
 `unity+pack+script`.)* **A prefab's hierarchy and a script's text are listed in the stage's
 place**, read from the archive before extraction: a 300 px box on the pane fill inside a hairline,
