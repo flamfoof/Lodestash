@@ -307,8 +307,7 @@ pub fn ranks_for(cat: &CatalogReader, needle: &str, q: &LibraryQuery) -> Option<
     if needle.is_empty() {
         None
     } else if q.ai {
-        ai_ranks(cat, needle, &q.spaces)
-            .or_else(|| search_ranks(cat, needle).map(Ranking::by_name))
+        ai_ranks(cat, needle, &q.spaces).or_else(|| search_ranks(cat, needle).map(Ranking::by_name))
     } else {
         search_ranks(cat, needle).map(Ranking::by_name)
     }
@@ -633,7 +632,9 @@ pub fn query_in_rust(
         .filter_map(|k| {
             let search_key = name_key(&k.rel_path);
             let hit = needle.is_empty()
-                || ranks.as_ref().is_some_and(|m| m.at.contains_key(&k.asset_id))
+                || ranks
+                    .as_ref()
+                    .is_some_and(|m| m.at.contains_key(&k.asset_id))
                 || search_key.contains(&needle);
             hit.then(|| {
                 (

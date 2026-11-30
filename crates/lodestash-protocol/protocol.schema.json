@@ -154,7 +154,7 @@
         "title": "AnyValue"
       },
       "path": "/v1/search?mode=ai",
-      "summary": "Find assets by description (\"mossy stone wall\", \"metallic clang\"). Ranks by meaning, not filename. Errors if no embedding model is loaded."
+      "summary": "Find assets by description (\"mossy stone wall\", \"metallic clang\"). Ranks by meaning, not filename. Each result's `match` is its share of the first result's score (1 for the first): relative to this answer, not a probability. Errors if no embedding model is loaded."
     },
     {
       "audience": "agent",

@@ -58,6 +58,8 @@ its tests are `search.test.ts` and the search-box cases in `App.test.ts`; the ap
   badges (`query_assets` answers no score), the sort select disabled while AI ranks (UI-SPEC §2
   item 2), and remembering the last mode across sessions (FEATURES §0.2) — *the last built
   2026-11-30 ([designs 7](../superpowers/plans/2026-11-30-v2-designs-7.md): `UiPrefs.search_mode`,
-  kept by the engine as the other view preferences are).* The engine still falls back to names for `mode=ai` with no model; the app no
+  kept by the engine as the other view preferences are); the header's label and the `✦ NN%`
+  badges built 2026-11-30 too ([designs 13](../superpowers/plans/2026-11-30-v2-designs-13.md):
+  the badge is a share of the best result's fused score, [ADR-0037](ADR-0037-an-ai-match-is-a-share-of-the-best.md)).* The engine still falls back to names for `mode=ai` with no model; the app no
   longer asks it to.
 - Which page of a result was shown is not kept per mode: switching back opens page 1.

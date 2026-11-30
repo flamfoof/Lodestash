@@ -56,8 +56,15 @@ fn engine(root: &Path) -> Engine {
         let id = |name: &str| rows.iter().find(|r| r.name == name).unwrap().id;
         let mut embed = |name: &str, degrees: f32| {
             let t = degrees.to_radians();
-            c.upsert_embedding(id(name), SPACE, "visual", None, Some(src), &[t.cos(), t.sin()])
-                .unwrap();
+            c.upsert_embedding(
+                id(name),
+                SPACE,
+                "visual",
+                None,
+                Some(src),
+                &[t.cos(), t.sin()],
+            )
+            .unwrap();
         };
         embed("rocky.fbx", 0.0);
         for i in 0..PLATES {
@@ -217,7 +224,9 @@ fn the_agents_semantic_search_carries_the_same_match() {
     assert_eq!(results.len(), 5, "{found}");
     assert_eq!(results[0]["name"], "rocky.fbx");
     for (n, r) in results.iter().enumerate() {
-        let m = r["match"].as_f64().unwrap_or_else(|| panic!("no match: {r}"));
+        let m = r["match"]
+            .as_f64()
+            .unwrap_or_else(|| panic!("no match: {r}"));
         assert!((m - share(n + 1)).abs() < 1e-6, "rank {}: {r}", n + 1);
     }
     // The text search ranks by name: no match there.

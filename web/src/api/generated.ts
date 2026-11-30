@@ -3289,7 +3289,7 @@ export interface Operations {
   get_server_info: { input: NoInput; output: unknown };
   /** Search the asset catalog by text; returns asset summaries. */
   search_assets: { input: SearchArgs; output: unknown };
-  /** Find assets by description ("mossy stone wall", "metallic clang"). Ranks by meaning, not filename. Errors if no embedding model is loaded. */
+  /** Find assets by description ("mossy stone wall", "metallic clang"). Ranks by meaning, not filename. Each result's `match` is its share of the first result's score (1 for the first): relative to this answer, not a probability. Errors if no embedding model is loaded. */
   semantic_search: { input: SearchArgs; output: unknown };
   /** The libraries in this catalog (id, name, kind, asset_count), paged by cursor. Use an id as source_id for list_assets and the search tools. */
   list_libraries: { input: ListLibrariesArgs; output: unknown };
