@@ -3819,6 +3819,13 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "folders": {
+                "default": 0,
+                "description": "How many folders directly under it hold a matching asset — the tile's `N folders`.\n(Optional in the schema so a shape built before it existed still fits; always sent.)",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
               "has_children": {
                 "description": "A folder under it holds a matching asset (the tree draws a chevron).",
                 "type": "boolean"
@@ -7966,6 +7973,14 @@
             ],
             "type": "string"
           },
+          "UiSearchMode": {
+            "description": "The search box's mode (ADR-0029): **Tags** filters by substring, **AI** searches by meaning.\nKept so the box opens in the mode last used (FEATURES §0.2).",
+            "enum": [
+              "tags",
+              "ai"
+            ],
+            "type": "string"
+          },
           "UiSort": {
             "description": "The Library's sort — `query_assets`' `sort` keys.",
             "enum": [
@@ -8007,6 +8022,11 @@
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
+          },
+          "search_mode": {
+            "$ref": "#/$defs/UiSearchMode",
+            "default": "tags",
+            "description": "The search box's mode, last used. (Optional in the schema, like `page_size`; always sent.)"
           },
           "sort": {
             "$ref": "#/$defs/UiSort"
@@ -8065,6 +8085,14 @@
               "grid",
               "list",
               "folders"
+            ],
+            "type": "string"
+          },
+          "UiSearchMode": {
+            "description": "The search box's mode (ADR-0029): **Tags** filters by substring, **AI** searches by meaning.\nKept so the box opens in the mode last used (FEATURES §0.2).",
+            "enum": [
+              "tags",
+              "ai"
             ],
             "type": "string"
           },
@@ -8133,6 +8161,17 @@
               "null"
             ]
           },
+          "search_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/UiSearchMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The search box's mode."
+          },
           "sort": {
             "anyOf": [
               {
@@ -8189,6 +8228,14 @@
             ],
             "type": "string"
           },
+          "UiSearchMode": {
+            "description": "The search box's mode (ADR-0029): **Tags** filters by substring, **AI** searches by meaning.\nKept so the box opens in the mode last used (FEATURES §0.2).",
+            "enum": [
+              "tags",
+              "ai"
+            ],
+            "type": "string"
+          },
           "UiSort": {
             "description": "The Library's sort — `query_assets`' `sort` keys.",
             "enum": [
@@ -8230,6 +8277,11 @@
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
+          },
+          "search_mode": {
+            "$ref": "#/$defs/UiSearchMode",
+            "default": "tags",
+            "description": "The search box's mode, last used. (Optional in the schema, like `page_size`; always sent.)"
           },
           "sort": {
             "$ref": "#/$defs/UiSort"

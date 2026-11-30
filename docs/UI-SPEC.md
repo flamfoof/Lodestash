@@ -123,7 +123,10 @@ Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The f
    Switching modes keeps each mode's result: Tags → AI → Tags shows the substring result again,
    and AI shows its result again for the same query without searching twice. A query edited since
    the AI search drops that result. Choosing a tag chip, ⌕ find tagged or an asset from Stats /
-   Packages searches by name and sets Tags.
+   Packages searches by name and sets Tags. **The mode is remembered** (FEATURES §0.2): the box
+   opens in the mode last used, however it was set — the toggle, an escalation, a search by name —
+   kept by the engine with the other view preferences (`UiPrefs.search_mode`, §19). Only the mode:
+   the text and what AI was asked belong to the visit. *(Built 2026-11-30, [designs 7](superpowers/plans/2026-11-30-v2-designs-7.md).)*
 3. **Search box** (grows to 400px, `--search-max-w`) — gold border + focus glow in Tags, the
    **arcane** border and glow in AI.
    - **Tags** — typing runs the live substring filter over name + pack + tags
@@ -140,8 +143,11 @@ Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The f
      CLAP for sounds), or the models without the ONNX Runtime they run on, AI mode asks the engine
      nothing and the Library says *"AI search needs a model"*, why, and **Open Settings** — never
      *"Nothing matches"* (the engine would otherwise rank by name under the AI label).
-   - *Not built yet:* AI results as a ranked list with per-card `✦ NN%` badges and the header's
-     `✦ N ranked matches` (§2 item 2) — `query_assets` answers no score.
+   - *Not built yet:* AI results' `✦ NN%` match chip (on a card, and on a list row as Find
+     similar's carry it, §2 item 5) and the header's `✦ N ranked matches` (§2 item 2) —
+     `query_assets` answers no score, and AI's order is a fusion of ranks (full-text and each
+     model's nearest), which has no percentage to show until one is defined
+     (IDENTIFICATION-AND-SEARCH §5B; [designs 7](superpowers/plans/2026-11-30-v2-designs-7.md) *Not done*).
 4. **Type tab row** — see §0.3. *(⚖ Resolution: the prototype squeezed 4 category chips inline; the
    real enum has 7 types + All, so the type filter is its own row under the top bar.)*
 5. **Health meter** (min-width 180px, right-aligned group) — label `Identified n / total` (mono) over
@@ -263,6 +269,8 @@ Library with that filter.
 
 Keys never fire while an input/textarea has focus — **except `Ctrl/Cmd-K`**, since the search
 box is where people press it. `Space` is also left to a focused button or link, which it activates.
+*`/` is bound since 2026-11-30 ([designs 7](superpowers/plans/2026-11-30-v2-designs-7.md)):* a global binding, so an open dialog, menu or
+popover stops it like `Space`; it focuses the box with its text selected, and the `/` is not typed.
 
 *(v2 web UI, 2026-11-18 — plan
 [P7 Library](superpowers/plans/2026-11-17-v2-p7-library.md).)* `Space`, `F` and `Delete` are
@@ -615,7 +623,8 @@ The browse-everything grid. Composition top→bottom:
    that asset's embedding neighbours**, nearest first (`similar_assets`: cosine in the asset's
    own embedding space over the live library, itself left out, at most 50) under a head —
    *Similar to name*, the count as a figure over `SIMILAR`, **← Library** — in place of the toolbar
-   and the filter bar, each card carrying its `✦ N%` match chip (`scores`): a
+   and the filter bar, each card carrying its `✦ N%` match chip (`scores`) — in the ☰ list, each
+   row, before its status (drawn and built 2026-11-30, [designs 7](superpowers/plans/2026-11-30-v2-designs-7.md), state `similar+list`): a
    ranking has no sort, page or filter of its own, and the Library's filters wait behind it
    (← Library, the sidebar, the search box or a facet leaves it). The cards, selection, inspector,
    Quick Look and menu are the Library's. Nothing listed says why, three ways apart: the asset has
@@ -698,7 +707,10 @@ decision 2026-11-19: the stop arrives with the view; built 2026-11-23,
   chosen folds it again.
 - **The folder** (right): a breadcrumb (`All libraries / <library> / <folder> / …`, each ancestor a
   link, the level shown bold, *Backspace goes up a level* at its end), the folder's own folders as
-  tiles (the name over `N assets` — the matches at or under it), then its own assets as cards — the
+  tiles (the name over `N folders · M assets` — the folders directly under it that hold a match,
+  then the matches at or under it; a folder with none under it reads `M assets` alone; a library's
+  tile at the top counts its top-level folders — `library_folders`' `folders`, since 2026-11-30,
+  [designs 7](superpowers/plans/2026-11-30-v2-designs-7.md)), then its own assets as cards — the
   grid's cards, selection, inspector, Quick Look and pager (`query_assets` `folder`). At the top the
   tiles are the libraries and no asset is listed: every asset is in one. A folder with folders but
   no assets of its own shows its tiles alone; an empty one, the Library's empty state.
@@ -2058,7 +2070,7 @@ default — where §2 says 50; the engine's stored value is what the pager shows
 | Favorites | `query_assets` with `favorites`, `set_favorite` |
 | Duplicates | `duplicate_groups` (`exact` \| `near`); *Remove duplicate* is `trash_assets`, *Merge tags* is `tag_assets` per tag onto the keeper |
 | Stats overview / Tag Graph | `library_stats` / `tag_graph` |
-| View preferences (inspector width, layout, grid size, sort, page size) | `get_ui_prefs`, `update_ui_prefs` |
+| View preferences (inspector width, layout, grid size, sort, page size, the Folders view's place, the search mode) | `get_ui_prefs`, `update_ui_prefs` |
 | A link that leaves the app (licence, docs) | `open_external` |
 
 ---

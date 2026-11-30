@@ -211,6 +211,8 @@ pub struct WebPrefs {
     /// The Folders view's place: a library id (none: the top) and a folder path in it.
     pub folder_library: Option<i64>,
     pub folder_path: String,
+    /// "tags" | "ai" — the search box's mode, last used (ADR-0029).
+    pub search_mode: String,
 }
 
 impl Default for WebPrefs {
@@ -224,6 +226,7 @@ impl Default for WebPrefs {
             page_size: lodestash_protocol::dto::PAGE_SIZE_DEFAULT,
             folder_library: None,
             folder_path: String::new(),
+            search_mode: "tags".into(),
         }
     }
 }

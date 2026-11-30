@@ -566,6 +566,7 @@ impl Engine {
                                 direct: r.direct,
                                 recursive: r.recursive,
                                 has_children: r.has_children,
+                                folders: r.folders,
                             })
                             .collect();
                         (0, recursive, folders)
@@ -586,6 +587,7 @@ impl Engine {
                                 direct: c.direct,
                                 recursive: c.recursive,
                                 has_children: c.has_children,
+                                folders: c.folders,
                             })
                             .collect();
                         (level.direct, level.recursive, folders)

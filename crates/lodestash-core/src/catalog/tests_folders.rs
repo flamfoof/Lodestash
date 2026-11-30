@@ -331,3 +331,53 @@ fn a_level_at_100k_assets_costs_its_subtree() {
         cat.listing_count(&leaf, Some(10_000)).unwrap()
     });
 }
+
+#[test]
+fn a_folder_counts_each_folder_directly_under_it_once() {
+    let (cat, lib, other) = library();
+    let folders = |parent: &str| -> Vec<(String, usize)> {
+        cat.library_folder_level(&in_lib(lib), parent)
+            .unwrap()
+            .folders
+            .into_iter()
+            .map(|c| (c.name, c.folders))
+            .collect()
+    };
+    // Props holds Small (once, whatever it holds); Props2 and audio hold none; a pack holds its
+    // `Assets`; a non-ASCII folder's own folder is cut at the right character.
+    assert_eq!(
+        folders(""),
+        vec![
+            (s("audio"), 0),
+            (s("Pack"), 1),
+            (s("Props"), 1),
+            (s("Props2"), 0),
+            (s("Ünï"), 1),
+        ]
+    );
+    assert_eq!(folders("Pack"), vec![(s("Assets"), 1)]);
+    assert_eq!(folders("Ünï"), vec![(s("cödé"), 0)]);
+    let roots: Vec<(i64, usize)> = cat
+        .library_folder_roots(&ListingFilter::default())
+        .unwrap()
+        .into_iter()
+        .map(|r| (r.source_id, r.folders))
+        .collect();
+    assert_eq!(
+        roots,
+        vec![(lib, 5), (other, 0)],
+        "a library's own folders, its top's files not among them"
+    );
+    // Under a facet: only the folders that still hold a match.
+    let models = ListingFilter {
+        media_types: vec!["model_3d".into()],
+        ..in_lib(lib)
+    };
+    let level = cat.library_folder_level(&models, "").unwrap();
+    let counted: Vec<(String, usize)> = level
+        .folders
+        .into_iter()
+        .map(|c| (c.name, c.folders))
+        .collect();
+    assert_eq!(counted, vec![(s("Pack"), 1), (s("Props"), 1)]);
+}

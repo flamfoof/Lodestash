@@ -921,6 +921,11 @@ export interface FileOutcome {
 export interface FolderNode {
   /** Matching assets directly in it. */
   direct: number;
+  /**
+   * How many folders directly under it hold a matching asset — the tile's `N folders`.
+   * (Optional in the schema so a shape built before it existed still fits; always sent.)
+   */
+  folders?: number;
   /** A folder under it holds a matching asset (the tree draws a chevron). */
   has_children: boolean;
   library_id: number;
@@ -2721,6 +2726,8 @@ export interface UiPrefs {
    * existed still fits; always sent.)
    */
   page_size?: number;
+  /** The search box's mode, last used. (Optional in the schema, like `page_size`; always sent.) */
+  search_mode?: UiSearchMode;
   sort: UiSort;
 }
 
@@ -2737,8 +2744,16 @@ export interface UiPrefsPatch {
   layout?: UiLayout | null;
   /** Assets per page; stored within 1–500 whatever is sent. */
   page_size?: number | null;
+  /** The search box's mode. */
+  search_mode?: UiSearchMode | null;
   sort?: UiSort | null;
 }
+
+/**
+ * The search box's mode (ADR-0029): **Tags** filters by substring, **AI** searches by meaning.
+ * Kept so the box opens in the mode last used (FEATURES §0.2).
+ */
+export type UiSearchMode = "tags" | "ai";
 
 /** The Library's sort — `query_assets`' `sort` keys. */
 export type UiSort = "default" | "name" | "size_desc" | "size_asc" | "tris";

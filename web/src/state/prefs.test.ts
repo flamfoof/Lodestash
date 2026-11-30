@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UiPrefs, UiPrefsPatch } from "../api/generated";
 import { DEFAULT_VIEW } from "../features/library/view";
 import { TOP } from "../features/library/folders";
-import { clampPerPage, folderOf, folderPatch, patchOf, viewOf } from "./prefs";
+import { clampPerPage, folderOf, folderPatch, patchOf, searchModeOf, viewOf } from "./prefs";
 import { PREFS_WRITE_DELAY_MS, ViewPrefs } from "./prefs.svelte";
 
 beforeEach(() => vi.useFakeTimers());
@@ -177,6 +177,28 @@ describe("the view preferences, kept by the engine", () => {
     await vi.advanceTimersByTimeAsync(PREFS_WRITE_DELAY_MS);
     expect(e.saves.map((s) => s.patch)).toEqual([{ folder: { library_id: 2, path: "Props/Small" } }]);
   });
+
+  it("the search mode is the engine's: adopted once read, written when it changes, and a choice made before the read stands", async () => {
+    const e = engine({ ...STORED, search_mode: "ai" });
+    const prefs = new ViewPrefs(e.transport);
+    expect(prefs.searchMode).toBe("tags");
+    const reading = prefs.hydrate();
+    await e.answerLoad();
+    await reading;
+    expect(prefs.searchMode).toBe("ai");
+    prefs.setSearchMode("ai"); // no change: nothing to write
+    prefs.setSearchMode("tags");
+    await vi.advanceTimersByTimeAsync(PREFS_WRITE_DELAY_MS);
+    expect(e.saves.map((s) => s.patch)).toEqual([{ search_mode: "tags" }]);
+
+    const early = engine({ ...STORED, search_mode: "tags" });
+    const chosen = new ViewPrefs(early.transport);
+    const later = chosen.hydrate();
+    chosen.setSearchMode("ai");
+    await early.answerLoad();
+    await later;
+    expect(chosen.searchMode).toBe("ai");
+  });
 });
 
 describe("the pure parts", () => {
@@ -195,6 +217,10 @@ describe("the pure parts", () => {
     expect(folderOf({ ...STORED, folder: { library_id: null, path: "Props" } })).toEqual(TOP);
     expect(folderOf(STORED)).toEqual(TOP);
     expect(folderPatch({ libraryId: 4, path: "Props" })).toEqual({ folder: { library_id: 4, path: "Props" } });
+  });
+
+  it("a search mode this build does not know, or none, is Tags", () => {
+    expect([searchModeOf(STORED), searchModeOf({ ...STORED, search_mode: "ai" }), searchModeOf({ ...STORED, search_mode: "meaning" } as unknown as UiPrefs)]).toEqual(["tags", "ai", "tags"]);
   });
 
   it("assets-per-page is clamped to what the engine pages by", () => {

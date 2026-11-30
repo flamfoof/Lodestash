@@ -717,7 +717,7 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   /** The preferences a new profile starts with — what `fresh` puts back. */
-  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300, page_size: 100, folder: { library_id: null, path: "" } };
+  const DEFAULT_PREFS = { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300, page_size: 100, folder: { library_id: null, path: "" }, search_mode: "tags" };
 
   /**
    * The Library as a person finds it on opening the app: no filter, nothing selected, nothing
@@ -1399,6 +1399,19 @@ export async function runApp({ ROOT, WEB }) {
         await card("Beaver_LowPoly").locator(".open").click();
         await page.locator('section[aria-label="Similar in your hoard"]').getByRole("button", { name: "⌕ Find similar →" }).click();
         await page.locator(`[data-screen="similar"] ${q("card.match")}`).waitFor({ timeout: 4000 });
+        await page.mouse.move(0, 0);
+      },
+    },
+    {
+      // The same ranking in the ☰ list (designs 7 §3): the toggle is the Library's, so the list
+      // is chosen first; Find similar keeps it.
+      state: "similar+list",
+      reach: async () => {
+        await page.getByRole("button", { name: "List view" }).click();
+        await page.locator(q("list")).waitFor({ timeout: 4000 });
+        await card("Beaver_LowPoly").locator(".open").click();
+        await page.locator('section[aria-label="Similar in your hoard"]').getByRole("button", { name: "⌕ Find similar →" }).click();
+        await page.locator(`[data-screen="similar"] ${q("row.match")}`).waitFor({ timeout: 4000 });
         await page.mouse.move(0, 0);
       },
     },
@@ -2702,11 +2715,26 @@ export async function runApp({ ROOT, WEB }) {
       await page.locator(q("topbar.mode")).getByRole("button", { name: /AI/ }).click();
       await page.locator('[data-search="ai-unavailable"]').getByRole("button", { name: "Open Settings" }).click();
       await page.locator('[data-screen="settings"]').waitFor({ timeout: 4000 });
+      // The mode is the engine's to keep (FEATURES §0.2): written after a pause, and a reload with
+      // browser storage emptied opens the box in AI.
+      for (let i = 0; i < 30 && (await api("GET", "/v1/ui-prefs")).search_mode !== "ai"; i++) await page.waitForTimeout(100);
+      const kept = (await api("GET", "/v1/ui-prefs")).search_mode;
+      if (kept !== "ai") throw new Error(`the engine kept the search mode as ${kept}, not ai`);
+      await page.evaluate(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+      });
+      await page.goto(`${origin}/`, { waitUntil: "load" });
+      await until("the box opens in AI", (on) => /AI/.test(document.querySelector(on)?.textContent ?? ""), q("topbar.mode.on"));
+      // `/` (UI-SPEC §0.4): from the page, focus goes to the box and the key is not typed into it.
+      await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+      await page.keyboard.press("/");
+      await until("/ puts focus in the search box", (sel) => document.activeElement === document.querySelector(sel) && document.activeElement.value === "", `${q("topbar.search")} input`);
       if (aiAsks.length) throw new Error(`the engine was asked an AI search with no model to run it: ${aiAsks.join(", ")}`);
     } finally {
       page.off("request", watch);
     }
-    return "Tags: nothing matches → ✦ Ask AI first; Enter → AI, \"No search model is installed\"; Tags lists Rock_Mossy_03 again; Open Settings; no mode=ai request";
+    return "Tags: nothing matches → ✦ Ask AI first; Enter → AI, \"No search model is installed\"; Tags lists Rock_Mossy_03 again; Open Settings; no mode=ai request; the engine keeps AI and a reload opens in it; / focuses the box";
   });
 
   await behaviour("paging: at 8 per page the 19 assets are three pages, each asset once, and Prev returns", async () => {
@@ -2940,7 +2968,13 @@ export async function runApp({ ROOT, WEB }) {
     // All libraries: the libraries as tiles, and no asset listed — every asset is in one.
     await page.locator("[data-folder-crumbs]").getByRole("button", { name: "All libraries" }).click();
     await until("the libraries are tiles", (n) => document.querySelectorAll("[data-folder-tile]").length === n && document.querySelectorAll('[data-screen="library"] [role="gridcell"]').length === 0, top.folders.length);
-    return `${top.folders.length} libraries; ${lib.name} → ${pack.name} → ${leaf.name} by keyboard lists ${want.length} assets; Backspace, a reload and All libraries land where they say`;
+    // Each tile says what it holds as the engine counts it: its folders (when it has any), then its assets.
+    const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+    const wantMeta = top.folders.map((f) => (f.folders > 0 ? `${plural(f.folders, "folder")} · ` : "") + plural(f.recursive, "asset"));
+    const metas = await page.locator("[data-folder-tile] .meta").allTextContents();
+    if (metas.join() !== wantMeta.join()) throw new Error(`the library tiles say ${metas}; library_folders answers ${wantMeta}`);
+    if (!top.folders.some((f) => f.folders > 0)) throw new Error("no library of the fixture holds a folder: the tiles' folder count is not exercised");
+    return `${top.folders.length} libraries (tiles: ${metas.join("; ")}); ${lib.name} → ${pack.name} → ${leaf.name} by keyboard lists ${want.length} assets; Backspace, a reload and All libraries land where they say`;
   });
 
   await behaviour("folders, narrow: under 900 px of its own width the tree folds behind ▤ Folders (DESIGN-GUIDELINES §4 ladder) — opened, it lies over the folder; Escape folds it, focus back on the toggle; wide again, the tree is back", async () => {

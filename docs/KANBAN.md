@@ -768,8 +768,15 @@ tracking; these cards track phases).
 
 ## In Review
 
-*Nothing in review: every card that was here is on `main` (checked 2026-11-30) and is listed under
-Done, below.*
+- [x] **V2-D7** Designs 7 — four small Library gaps *(2026-11-30,
+  [plan](superpowers/plans/2026-11-30-v2-designs-7.md); on its branch, not merged)*: `/` focuses
+  the search box (a global keymap binding — never from a text field, never behind an overlay);
+  the search mode is remembered (`UiPrefs.search_mode`, `get_ui_prefs` / `update_ui_prefs`,
+  `ViewPrefs.setSearchMode`); a ranked list row carries Find similar's match chip (`ItemRow`
+  `match`, drawn first — contract state `similar+list`); a folder tile reads `N folders · M
+  assets` (`FolderNode.folders`, counted in `library_folder_level`'s own scan). Closes V2-C3's
+  *a tile's sub-folder count* and *the match chip on list rows*, and V2-ST's *remembering the last
+  mode*. Not done: the match chip on AI results — `query_assets` answers no score (plan *Not done*)
 
 ## ✅ Done — v2, on `main`
 

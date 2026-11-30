@@ -1032,6 +1032,13 @@ const similar = {
   "library.grid": { proto: { text: "Cart_Wooden", within: LIBRARY, up: 5 }, compare: ["pos", "space"] },
   "card.match": { proto: { text: "✦", within: LIBRARY }, compare: ["type", "color", "fill", "edge", "space"] },
 };
+// The ranking in the ☰ list (designs 7 §3): a row's match chip, before its status — the first
+// row's, Cart_Wooden's. The row itself still sits where the list draws it.
+const similarList = {
+  ...similarFrame,
+  "row": { proto: inLibrary("Cart_Wooden", 2), compare: ["box", "pos", "fill", "space"] },
+  "row.match": { proto: { text: "✦", within: LIBRARY }, compare: ["type", "color", "fill", "edge", "space"] },
+};
 const similarUnencoded = {
   ...similarFrame,
   "similar.empty.title": { proto: { text: "Not encoded yet", within: LIBRARY }, compare: ["type", "color"] },
@@ -1633,6 +1640,7 @@ export const ANCHORS = {
   "collect+refused": collectRefused,
   similar,
   "similar+unencoded": similarUnencoded,
+  "similar+list": similarList,
   "library+missing": libraryMissing,
   "quicklook+unreachable": quicklookUnreachable,
   "library+folders": libraryFolders,
