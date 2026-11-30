@@ -310,12 +310,15 @@ impl Engine {
         work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
     ) -> Result<T, ApiError> {
         let slots = self.agents().heavy_in_flight.clone();
-        if slots
+        // `fetch_update` is renamed `try_update` after the pinned 1.96.0; allowed until the pin moves
+        // past the rename (the nightly CI leg flags it).
+        #[allow(deprecated)]
+        let claimed = slots
             .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
                 (n < HEAVY_SLOTS).then_some(n + 1)
             })
-            .is_err()
-        {
+            .is_ok();
+        if !claimed {
             return Err(ApiError::new(
                 codes::BUSY,
                 format!(

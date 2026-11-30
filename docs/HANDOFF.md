@@ -137,6 +137,13 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   - two tests were Windows- or workstation-shaped: the export sandbox's `G:/…` paths (a Unix
     twin added) and the change feed's publication count (the bound is now "more than one", the
     line between a fixed window and a starving debounce).
+  - **Still red, advisory only:** macOS fails `lodestash-mcp`'s
+    `an_agent_cannot_switch_a_tool_over_either_transport` (`crates/lodestash-mcp/tests/allowed.rs`):
+    after the test's raw `Connection: close` PUT, the MCP server's next call to the app's
+    `/v1/export` dies in the HTTP client ("Error encountered in a header: Invalid argument") and
+    answers `app_unavailable` where `tool_disabled` was expected. Windows and Ubuntu pass; not
+    reproduced without a Mac. The nightly leg's `fetch_update` deprecation is allowed at its two
+    call sites until the pin passes the rename.
 - **P7, what is still open** — the V2-P7 card in [`KANBAN.md`](KANBAN.md) lists each with its
   pointer: the staging tray's conflict and running states (UI-SPEC §16.2); Stats' triangle-share
   insight and a heaviest asset's description (`library_stats`); a prefab's hierarchy and a

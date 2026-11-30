@@ -161,6 +161,9 @@ impl Job {
     /// Move the job to `state`. A job that has finished stays finished: a worker that reports
     /// late cannot bring a cancelled or failed job back.
     pub fn set_state(&self, state: JobState) {
+        // `fetch_update` is renamed `try_update` after the pinned 1.96.0; allowed until the pin moves
+        // past the rename (the nightly CI leg flags it).
+        #[allow(deprecated)]
         let moved = self
             .state
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |now| {
