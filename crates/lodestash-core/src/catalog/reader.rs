@@ -76,6 +76,7 @@ reads! {
     fn in_pack_entry(&self, asset_id: i64) -> Result<Option<InPackEntry>>;
     fn in_pack_locator(&self, asset_id: i64) -> Result<Option<(String, i64, i64, String)>>;
     fn material_albedo_texture(&self, material_id: i64) -> Result<Option<i64>>;
+    fn material_maps(&self, material_id: i64) -> Result<Vec<MaterialMapRow>>;
     fn model_slot_texture_paths(
         &self,
         asset_id: i64,

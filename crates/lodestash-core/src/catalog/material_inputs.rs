@@ -29,6 +29,21 @@ pub struct MaterialSlot {
     pub albedo_texture_id: Option<i64>,
 }
 
+/// One texture binding a material declares ([`Catalog::material_maps`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaterialMapRow {
+    /// The material property it fills (`_BaseMap`, `_BumpMap`…); `None` for an edge harvested
+    /// before M29 or matched by name.
+    pub property: Option<String>,
+    /// The edge's state: `resolved` | `library` | `missing` | `ignored`.
+    pub state: String,
+    /// The live texture it resolves to, if any.
+    pub texture_id: Option<i64>,
+    pub texture_name: Option<String>,
+    /// What the material declared — a GUID for a Unity material.
+    pub declared: Option<String>,
+}
+
 /// What a preview of one model paints with, slot by slot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelMaterialInputs {
@@ -217,6 +232,37 @@ impl Catalog {
     /// late-binding pass.
     pub fn material_albedo_texture(&self, material_id: i64) -> Result<Option<i64>> {
         Ok(best_albedo(self.texture_candidates(material_id)?))
+    }
+
+    /// Every texture binding a **material** declares (its `uses_texture` edges, in declaration
+    /// order), whether or not it resolves: what Quick Look's shader ball names beside the one map it
+    /// wears ([`Self::material_albedo_texture`]). A binding to a texture the catalog does not hold
+    /// is still listed (`state` `missing`, the GUID it declared), so a missing map is named, not
+    /// silently dropped.
+    pub fn material_maps(&self, material_id: i64) -> Result<Vec<MaterialMapRow>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT x.role, x.state, t.id, t.name, x.declared_path
+                   FROM asset_relationship x
+                   LEFT JOIN asset t ON t.id = x.to_asset_id AND t.deleted_at IS NULL
+                  WHERE x.from_asset_id = ?1 AND x.kind = 'uses_texture'
+                  ORDER BY x.id",
+            )
+            .map_err(|e| CoreError::Catalog(format!("material maps prep: {e}")))?;
+        let rows = stmt
+            .query_map(params![material_id], |r| {
+                Ok(MaterialMapRow {
+                    property: r.get(0)?,
+                    state: r.get(1)?,
+                    texture_id: r.get(2)?,
+                    texture_name: r.get(3)?,
+                    declared: r.get(4)?,
+                })
+            })
+            .map_err(|e| CoreError::Catalog(format!("material maps query: {e}")))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| CoreError::Catalog(format!("material maps row: {e}")))
     }
 
     /// The catalogued material `model_id` resolves for `material_guid` — only over a resolved

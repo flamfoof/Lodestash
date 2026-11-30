@@ -3203,7 +3203,7 @@
         "type": "object"
       },
       "path": "/v1/assets/{id}/mesh",
-      "summary": "A model's geometry as LSM1 for the viewer, split by material slot (a material's is its shader ball)."
+      "summary": "A model's geometry as LSM1 for the viewer, split by material slot (a material's is its shader ball, slot 0). A model still inside its pack is read from its one payload, verified and bounded; the archive is only read."
     },
     {
       "audience": "engine",
@@ -3255,7 +3255,7 @@
         "type": "object"
       },
       "path": "/v1/assets/{id}/slottex/{slot}",
-      "summary": "The texture one material slot of a model is painted with, as a PNG."
+      "summary": "The texture one material slot of a model is painted with, as a PNG (a material's slot 0: its albedo). A texture still inside its pack is pulled, verified and bounded."
     },
     {
       "audience": "ui",
@@ -4811,6 +4811,94 @@
       },
       "path": "/v1/assets/{id}/detail",
       "summary": "Everything the inspector shows for one asset: links, collections, licence, library."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`.",
+        "properties": {
+          "id": {
+            "description": "The asset's catalog id.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "AssetArgs",
+        "type": "object"
+      },
+      "method": "GET",
+      "name": "asset_material_maps",
+      "output": {
+        "$defs": {
+          "MaterialMap": {
+            "description": "One texture binding of a material.",
+            "properties": {
+              "albedo": {
+                "description": "The one map the shader ball wears — the albedo the grid's ball is painted with\n(`asset_slot_texture` slot 0). The viewer draws no other map.",
+                "type": "boolean"
+              },
+              "property": {
+                "description": "The material property it fills (`_BaseMap`, `_BumpMap`, `_MetallicGlossMap`…); `null`\nfor a binding recorded without one.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state": {
+                "description": "The link's state: resolved | library | missing | ignored (as `AssetLink.state`).",
+                "type": "string"
+              },
+              "texture": {
+                "description": "The texture's name when it resolves, else what the material declared (a GUID).",
+                "type": "string"
+              },
+              "texture_id": {
+                "description": "The texture's asset when it resolves to one.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "texture",
+              "state",
+              "albedo"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`asset_material_maps` — every texture binding one material declares, for Quick Look's shader\nball: which map the ball wears, and the others by name — a binding the catalog cannot resolve\nis listed too, so a missing map is named rather than dropped.",
+        "properties": {
+          "asset_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maps": {
+            "description": "In the order the material declares them.",
+            "items": {
+              "$ref": "#/$defs/MaterialMap"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset_id",
+          "maps"
+        ],
+        "title": "MaterialMaps",
+        "type": "object"
+      },
+      "path": "/v1/assets/{id}/maps",
+      "summary": "Every texture map one material declares — its property, the texture it resolves to or that it resolves to none — and which one its shader ball wears. The catalog only."
     },
     {
       "audience": "ui",

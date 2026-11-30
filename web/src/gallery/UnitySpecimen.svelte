@@ -4,6 +4,7 @@
   import Shell from "../app/Shell.svelte";
   import type { ShellData } from "../app/shell";
   import { LIBRARIES, UNITY_ROWS, shellData } from "../fixtures/library";
+  import { FIXTURE_MESHES } from "../fixtures/mesh";
   import { cityDependencies, cityEntries, cityEntry, cityHierarchy, cityPreview, cityText, cityTree, cityWave } from "../fixtures/packArchive";
   import { hasHierarchy, readableText } from "../features/unity/unity";
   import UnityScreen from "../screens/UnityScreen.svelte";
@@ -106,6 +107,7 @@
         }
       : null}
     previewOf={cityPreview}
+    meshes={FIXTURE_MESHES}
     onfolder={(f) => {
       folder = f;
       offset = 0;

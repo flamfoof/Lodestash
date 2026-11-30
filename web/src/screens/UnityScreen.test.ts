@@ -4,6 +4,10 @@ import { keymap } from "../app/keymap.svelte";
 import { resetOverlays, setAppRoot } from "../app/overlay";
 import { UNITY_ROWS } from "../fixtures/library";
 import { cityEntries, cityEntry, cityHierarchy, cityText, cityTree } from "../fixtures/packArchive";
+import type { PackEntry } from "../api/generated";
+import type { MeshSource } from "../features/viewer3d/source";
+import { fakeGl, manualClock, type FakeGl } from "../features/viewer3d/test/fakeGl";
+import { encodeLsm1, fixtureFigure } from "../fixtures/mesh";
 import UnityScreen from "./UnityScreen.svelte";
 
 let app: ReturnType<typeof mount> | null = null;
@@ -118,5 +122,77 @@ describe("Unity Assets", () => {
     expect(code.textContent).toContain("Truncated at 256 KiB");
     // Read only: nothing in it is a control.
     expect(code.querySelectorAll("button, input, a, [contenteditable]")).toHaveLength(0);
+  });
+
+  describe("a model still in the archive is orbitable (designs 11)", () => {
+    let contexts: FakeGl[];
+    beforeEach(() => {
+      contexts = [];
+      const clock = manualClock();
+      vi.stubGlobal("requestAnimationFrame", clock.request);
+      vi.stubGlobal("cancelAnimationFrame", clock.cancel);
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((type: string) => {
+        if (type !== "webgl2") return null;
+        const fake = fakeGl();
+        contexts.push(fake);
+        return fake.gl;
+      }) as unknown as HTMLCanvasElement["getContext"]);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    function show(entry: PackEntry, meshes: MeshSource | null) {
+      const page = cityEntries(101, null, 0);
+      const entries = { ...page, entries: page.entries.map((e) => (e.guid === entry.guid ? entry : e)) };
+      render({
+        browsing: { pack: UNITY_ROWS[0], tree: cityTree, entries, folder: null, offset: 0, error: null, busy: false, project: "MyRPG", initial: { shown: entry } },
+        previewOf: () => "data:image/png;base64,AA==",
+        meshes,
+      });
+      return document.querySelector<HTMLElement>(`[data-entry-preview="${entry.guid}"]`)!;
+    }
+    const asked: number[] = [];
+    const meshes: MeshSource = {
+      mesh: async (id) => {
+        asked.push(id);
+        return encodeLsm1(fixtureFigure());
+      },
+      slotTexture: async () => {
+        throw new Error("unpainted");
+      },
+    };
+
+    it("its asset's mesh is drawn over the still, by the asset — never extracted — and the caption says how to move it", async () => {
+      asked.length = 0;
+      const model = cityEntry("SM_Prop_Streetlight.fbx");
+      expect(model.asset_id).not.toBeNull();
+      const pane = show(model, meshes);
+      const caption = () => pane.querySelector('[data-anchor="pack.pane.caption"]')!.textContent;
+      expect(caption()).toBe("still · loading the 3D view");
+      await vi.waitFor(() => {
+        flushSync();
+        expect(pane.querySelector("[data-viewer]")?.getAttribute("data-viewer")).toBe("ready");
+      });
+      expect(asked).toEqual([model.asset_id]);
+      expect(caption()).toBe("drag to orbit · scroll zooms · double-click fits");
+      expect(pane.querySelector('[data-anchor="pack.pane.stage"] img')).toBeNull();
+      expect(contexts).toHaveLength(1);
+    });
+
+    it("an entry the catalog holds no asset for, or no mesh source, keeps its still: no viewport, no caption", () => {
+      asked.length = 0;
+      const bare = { ...cityEntry("SM_Prop_Streetlight.fbx"), asset_id: null };
+      let pane = show(bare, meshes);
+      expect(pane.querySelector('[data-anchor="pack.pane.caption"]')).toBeNull();
+      expect(pane.querySelector("[data-viewer]")).toBeNull();
+      if (app) unmount(app);
+      app = null;
+      pane = show(cityEntry("SM_Prop_Streetlight.fbx"), null);
+      expect(pane.querySelector('[data-anchor="pack.pane.caption"]')).toBeNull();
+      expect(pane.querySelector('[data-anchor="pack.pane.stage"] img')).not.toBeNull();
+      expect(asked).toEqual([]);
+    });
   });
 });

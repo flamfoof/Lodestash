@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use lodestash_core::catalog::{CatalogReader, InPackEntry};
-use lodestash_protocol::dto::FileAnswer;
+use lodestash_protocol::dto::{FileAnswer, MaterialMap, MaterialMaps};
 use lodestash_protocol::{codes, ApiError, Caller};
 
 use super::{core_err, discovery::source_path, refusal};
@@ -17,6 +17,37 @@ use crate::Engine;
 /// and how long a caller waits for one.
 pub const HEAVY_SLOTS: usize = 2;
 pub const HEAVY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The largest model the viewer pulls out of a pack and parses (64 MiB as the archive declares it)
+/// — the pack browser's own bound on a model entry (`package_entry_preview`, `mesh::load_untrusted`).
+pub const VIEW_MODEL_MAX_BYTES: u64 = super::packages::ENTRY_MODEL_MAX_BYTES;
+/// The largest texture the viewer pulls out of a pack to paint a slot (32 MiB as the archive
+/// declares it) — the pack browser's bound on a picture entry.
+pub const VIEW_TEXTURE_MAX_BYTES: u64 = super::packages::ENTRY_PREVIEW_MAX_BYTES;
+
+/// Where a texture the viewer paints with is.
+enum ViewedTexture {
+    OnDisk(PathBuf),
+    InPack(InPackEntry),
+    /// Neither: its file is gone and no pack holds it.
+    Unreachable,
+}
+
+/// Where texture `tex`'s bytes are: its file (or its extracted copy) on disk, else its payload in
+/// its pack.
+fn viewed_texture(cat: &CatalogReader, tex: i64, ws: &Path) -> Result<ViewedTexture, ApiError> {
+    let on_disk = crate::read_sql::row(cat, tex, Some(ws))
+        .map_err(core_err)?
+        .and_then(|r| r.path)
+        .filter(|p| p.is_file());
+    if let Some(p) = on_disk {
+        return Ok(ViewedTexture::OnDisk(p));
+    }
+    Ok(match cat.in_pack_entry(tex).map_err(core_err)? {
+        Some(entry) => ViewedTexture::InPack(entry),
+        None => ViewedTexture::Unreachable,
+    })
+}
 
 /// Everything a preview renderer needs for one asset, resolved from the catalog so the renderer
 /// needs no database access of its own.
@@ -441,16 +472,25 @@ impl Engine {
     }
 
     /// `asset_mesh`: a model's geometry as `LSM1`, cached on the model's stamp; a material's is
-    /// the shader ball. An in-pack model is parsed from its one pulled payload, never an unpack.
+    /// the shader ball, wearing slot 0 (its albedo, `asset_slot_texture`).
+    ///
+    /// A model **still inside its pack** is served from its one payload, pulled by the verified
+    /// surgical pull [`Self::resolve_file`] uses ([`Self::pull_in_pack`]) — never an unpack, never
+    /// a write to the workspace or the catalog — under the heavy-work slots and deadline, and only
+    /// up to [`VIEW_MODEL_MAX_BYTES`] as the archive declares it (refused, `too_large`, before the
+    /// archive is opened). Its bytes are parsed as the pack browser parses an entry's
+    /// (`mesh::load_untrusted_slotted`: memory and triangle bounds, no other file followed).
     pub(crate) fn mesh_answer(&self, caller: &Caller, id: i64) -> Result<FileAnswer, ApiError> {
         self.agent_bytes_for(caller, id)?;
-        let found = self.byte_row(caller, id, |cat, row, ws| {
-            crate::read_sql::thumb_job(cat, row, Some(ws)).map_err(core_err)
+        let found = self.byte_row(caller, id, |cat, row, _| {
+            if row.path.as_ref().is_some_and(|p| p.is_file()) {
+                return Ok(None);
+            }
+            cat.in_pack_entry(id).map_err(core_err)
         })?;
-        let Some((row, job)) = found else {
+        let Some((row, entry)) = found else {
             return Err(no_such_asset());
         };
-        let (path, job) = (row.path.clone(), Some(job));
         let cache = self.config().cache_dir.clone();
         const LSM: &str = "application/octet-stream";
         if row.media_type() == Some(lodestash_core::types::MediaType::Material) {
@@ -458,22 +498,28 @@ impl Engine {
                 .map(|p| file_answer(p, LSM))
                 .map_err(media_err);
         }
-        let local = match path.filter(|p| p.is_file()) {
-            Some(p) => Some(p),
-            None => job
-                .as_ref()
-                .filter(|j| j.in_pack.is_some())
-                .and_then(|j| media::in_pack_scratch(j, &cache)),
-        };
-        let Some(local) = local else {
-            return Err(not_local());
-        };
-        media::mesh_file(&local, &cache)
+        if let Some(local) = row.path.clone().filter(|p| p.is_file()) {
+            return media::mesh_file(&local, &cache)
+                .map(|p| file_answer(p, LSM))
+                .map_err(media_err);
+        }
+        let entry = entry.ok_or_else(not_local)?;
+        let ext = entry.ext.clone();
+        let pulled = self.pull_for_view(entry, VIEW_MODEL_MAX_BYTES, "model")?;
+        media::untrusted_mesh_file(&pulled, &ext, &cache)
             .map(|p| file_answer(p, LSM))
             .map_err(media_err)
     }
 
-    /// `asset_slot_texture`: the PNG one material slot of a model is painted with.
+    /// `asset_slot_texture`: the PNG one material slot of a model is painted with — for a
+    /// material, slot 0 is its albedo, the one map its shader ball wears.
+    ///
+    /// A model on disk is painted as its thumbnail is (its own declared or embedded texture, else
+    /// the graph's). A model still inside its pack is painted from the graph alone — the archive's
+    /// model names no file this machine follows — and so is a material: the texture the graph
+    /// resolved for the slot, read where it is on disk, else pulled out of its own pack as the
+    /// model is (verified, under the heavy-work slots, up to [`VIEW_TEXTURE_MAX_BYTES`]) and
+    /// decoded within the archive preview's bounds. A slot the graph does not paint is `not_found`.
     pub(crate) fn slot_texture_answer(
         &self,
         caller: &Caller,
@@ -481,21 +527,117 @@ impl Engine {
         slot: u32,
     ) -> Result<FileAnswer, ApiError> {
         self.agent_bytes_for(caller, id)?;
-        let found = self.byte_row(caller, id, |cat, _, ws| {
-            Ok(cat
-                .model_slot_texture_paths(id, Some(ws))
-                .unwrap_or_default())
+        let found = self.byte_row(caller, id, |cat, row, ws| {
+            let on_disk = row.path.as_ref().is_some_and(|p| p.is_file());
+            let material = row.media_type() == Some(lodestash_core::types::MediaType::Material);
+            // The model's own file paints first; only the graph's texture is needed otherwise.
+            let slots = if on_disk && !material {
+                cat.model_slot_texture_paths(id, Some(ws))
+                    .unwrap_or_default()
+            } else {
+                Default::default()
+            };
+            let texture = if material {
+                (slot == 0)
+                    .then(|| cat.material_albedo_texture(id).ok().flatten())
+                    .flatten()
+            } else if on_disk {
+                None
+            } else {
+                cat.model_material_inputs(id)
+                    .ok()
+                    .and_then(|i| i.slots.into_iter().find(|s| s.slot == slot))
+                    .and_then(|s| s.albedo_texture_id)
+            };
+            let texture = match texture {
+                Some(tex) => Some(viewed_texture(cat, tex, ws)?),
+                None => None,
+            };
+            Ok((slots, texture))
         })?;
-        let Some((row, slots)) = found else {
+        let Some((row, (slots, texture))) = found else {
             return Err(no_such_asset());
         };
         let cache = self.config().cache_dir.clone();
-        let Some(path) = row.path.filter(|p| p.is_file()) else {
-            return Err(not_local());
+        let material = row.media_type() == Some(lodestash_core::types::MediaType::Material);
+        if !material {
+            if let Some(path) = row.path.clone().filter(|p| p.is_file()) {
+                return media::slot_texture_file(&path, slot, &slots, &cache)
+                    .map(|p| file_answer(p, "image/png"))
+                    .map_err(media_err);
+            }
+        }
+        let unpainted = || {
+            refusal(
+                codes::NOT_FOUND,
+                "Nothing to show for this asset.",
+                "the slot is unpainted",
+            )
         };
-        media::slot_texture_file(&path, slot, &slots, &cache)
+        let (path, untrusted) = match texture.ok_or_else(unpainted)? {
+            ViewedTexture::OnDisk(path) => (path, false),
+            ViewedTexture::InPack(entry) => (
+                self.pull_for_view(entry, VIEW_TEXTURE_MAX_BYTES, "texture")?,
+                true,
+            ),
+            ViewedTexture::Unreachable => return Err(not_local()),
+        };
+        media::viewer_texture_png(&path, untrusted, &cache)
             .map(|p| file_answer(p, "image/png"))
             .map_err(media_err)
+    }
+
+    /// One in-pack payload pulled for the viewer: refused before the archive is opened when the
+    /// size the archive declares is past `cap` (`too_large`), else the verified pull under the
+    /// heavy-work slots and deadline.
+    fn pull_for_view(&self, entry: InPackEntry, cap: u64, what: &str) -> Result<PathBuf, ApiError> {
+        let size = u64::try_from(entry.size).unwrap_or(u64::MAX);
+        if size > cap {
+            return Err(ApiError::new(
+                codes::TOO_LARGE,
+                format!(
+                    "the {what} is {} MiB inside its pack — the viewer reads one up to {} MiB out of an archive",
+                    size.div_ceil(1024 * 1024),
+                    cap / (1024 * 1024)
+                ),
+            ));
+        }
+        let engine = self.clone();
+        self.heavy(move || engine.pull_in_pack(&entry))
+    }
+
+    /// `asset_material_maps`: every texture binding a material declares — the property, what it
+    /// resolves to (or that it does not) — and which one its shader ball wears (`albedo`). A read
+    /// of the catalog alone; no file is opened.
+    pub(crate) fn material_maps_answer(&self, id: i64) -> Result<MaterialMaps, ApiError> {
+        let found = self.library_row(id, |cat, row, _| {
+            if row.media_type() != Some(lodestash_core::types::MediaType::Material) {
+                return Ok(None);
+            }
+            let albedo = cat.material_albedo_texture(id).map_err(core_err)?;
+            let maps = cat.material_maps(id).map_err(core_err)?;
+            Ok(Some((albedo, maps)))
+        })?;
+        let Some((_, Some((albedo, maps)))) = found else {
+            return Err(refusal(
+                codes::NOT_FOUND,
+                "No such material.",
+                "Only a material declares texture maps.",
+            ));
+        };
+        Ok(MaterialMaps {
+            asset_id: id,
+            maps: maps
+                .into_iter()
+                .map(|m| MaterialMap {
+                    property: m.property,
+                    albedo: m.texture_id.is_some() && m.texture_id == albedo,
+                    texture: m.texture_name.or(m.declared).unwrap_or_default(),
+                    texture_id: m.texture_id,
+                    state: m.state,
+                })
+                .collect(),
+        })
     }
 
     #[cfg(test)]

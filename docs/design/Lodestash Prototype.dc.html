@@ -950,6 +950,8 @@ input[type=range]{accent-color:#49C9E0}
                       <div style="position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);background-size:26px 26px"></div>
                       <sc-if value="{{ pbIsTexture }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;background-color:#20293A;background-image:linear-gradient(45deg,#39455c 25%,transparent 25%),linear-gradient(-45deg,#39455c 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#39455c 75%),linear-gradient(-45deg,transparent 75%,#39455c 75%);background-size:22px 22px;background-position:0 0,0 11px,11px -11px,-11px 0"></div></sc-if>
                       <sc-if value="{{ pbIsPicture }}" hint-placeholder-val="{{ true }}"><div style="position:absolute;inset:0;background-image:{{ pbPicCss }};background-size:{{ pbPicFit }};background-repeat:no-repeat;background-position:center;image-rendering:pixelated"></div></sc-if>
+                      <!-- A model still in the archive is orbitable (designs 11): read out of the pack for the live view; the still stands for it here -->
+                      <sc-if value="{{ pbIsModel }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;bottom:10px;left:12px;font-size:10px;color:#6E7689;background:rgba(14,17,23,.7);border-radius:4px;padding:2px 8px">drag to orbit · scroll zooms · double-click fits</div></sc-if>
                       <sc-if value="{{ pbIsWave }}" hint-placeholder-val="{{ false }}">
                         <div style="position:relative;display:flex;align-items:center;gap:4px;height:120px">
                           <sc-for list="{{ pbBars }}" as="b" hint-placeholder-count="24"><div style="width:5px;height:{{ b.h }};border-radius:99px;background:#49C9E0;opacity:{{ b.op }}"></div></sc-for>
@@ -2351,6 +2353,13 @@ input[type=range]{accent-color:#49C9E0}
               </div>
             </sc-if>
             <sc-if value="{{ qlIsModel }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;bottom:10px;left:12px;font-size:10px;color:#6E7689;background:rgba(14,17,23,.7);border-radius:4px;padding:2px 8px">low-res pre-render · orbit viewport in app</div></sc-if>
+            <!-- A material on its shader ball (designs 11): the maps it declares, top left, one caption each — the one the ball wears by its texture, another "not drawn", one the catalog cannot resolve "not found"; bottom left, the live view's caption -->
+            <sc-if value="{{ qlIsBall }}" hint-placeholder-val="{{ false }}">
+              <div data-screen-label="Material maps" style="position:absolute;top:10px;left:12px;display:flex;flex-direction:column;align-items:flex-start;gap:4px">
+                <sc-for list="{{ qlMaps }}" as="m" hint-placeholder-count="3"><div style="font-size:10px;color:#6E7689;background:rgba(14,17,23,.7);border-radius:4px;padding:2px 8px">{{ m.line }}</div></sc-for>
+              </div>
+              <div style="position:absolute;bottom:10px;left:12px;font-size:10px;color:#6E7689;background:rgba(14,17,23,.7);border-radius:4px;padding:2px 8px">drag to orbit · right-drag pans · scroll zooms · F fits</div>
+            </sc-if>
             <sc-if value="{{ qlIsSound }}" hint-placeholder-val="{{ false }}">
               <div style="position:relative;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:0 26px;box-sizing:border-box">
                 <div style="display:flex;align-items:flex-end;gap:3px;height:130px;width:100%;justify-content:center">
@@ -3031,7 +3040,27 @@ class Component extends DCLogic {
       let seed = (a.id * 2654435761) >>> 0;
       const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
       const h = a.hue ?? 210, sat = a.sat ?? 40;
-      if (a.type === 'image') {
+      if (a.type === 'material') {
+        // ── the shader ball: a lit sphere wearing the material's colour ──
+        const bg = x.createLinearGradient(0, 0, 0, H);
+        bg.addColorStop(0, '#121722'); bg.addColorStop(1, '#222B3E');
+        x.fillStyle = bg; x.fillRect(0, 0, W, H);
+        const cx = W / 2, cy = H / 2, R = 30;
+        x.fillStyle = 'rgba(0,0,0,.5)';
+        x.beginPath(); x.ellipse(cx, cy + R + 4, R * 0.8, 4, 0, 0, 7); x.fill();
+        const g = x.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
+        g.addColorStop(0, 'hsl(' + h + ',' + sat + '%,62%)');
+        g.addColorStop(0.55, 'hsl(' + h + ',' + sat + '%,36%)');
+        g.addColorStop(1, 'hsl(' + h + ',' + sat + '%,12%)');
+        x.fillStyle = g;
+        x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.fill();
+        // the albedo's grain
+        for (let k = 0; k < 220; k++) {
+          const ang = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * R * 0.95;
+          x.fillStyle = 'rgba(0,0,0,' + (0.08 + rnd() * 0.12) + ')';
+          x.fillRect(Math.floor(cx + Math.cos(ang) * rr), Math.floor(cy + Math.sin(ang) * rr), 1, 1);
+        }
+      } else if (a.type === 'image') {
         x.fillStyle = 'hsl(' + h + ',' + Math.round(sat * 0.4) + '%,11%)';
         x.fillRect(0, 0, W, H);
         for (let i = 0; i < 12; i++) for (let j = 0; j < 10; j++) {
@@ -3187,6 +3216,8 @@ class Component extends DCLogic {
     window.addEventListener('ls-config', e => this.setState({ cfgNotice: e.detail }));
     // A pack's .unitypackage taken away (the window event `ls-archive`, the pack's name): what the engine finds when a never-extracted pack's archive is gone
     window.addEventListener('ls-archive', e => this.setState(x => ({ packArchives: { ...x.packArchives, [e.detail]: 'missing' } })));
+    // A material in the Library (the window event `ls-material`): the sample holds none, so the shader ball's state steps one in and no other state moves
+    window.addEventListener('ls-material', () => this.addMaterial());
   }
 
   componentWillUnmount() {
@@ -3538,6 +3569,13 @@ class Component extends DCLogic {
       }
       this.identifyOne(next.id);
     }, 750);
+  }
+
+  // ── a material (designs 11): Forest Pack's mossy rock material — its _BaseMap worn by the ball, its normal map named, its occlusion map not found ──
+  addMaterial() {
+    if (this.state.assets.some(a => a.id === 22)) return;
+    const mat = { id: 22, type: 'material', name: 'Rock_Mossy_Mat', pack: 'Forest Pack', lib: 'Synty', status: 'id', hue: 95, sat: 30, statsShort: '3 KB', rows: [['Format', 'MAT'], ['Size', '3 KB']], tags: [{ t: 'rock', p: 'ai', c: 92 }, { t: 'moss', p: 'ai', c: 86 }], desc: 'rock moss material', maps: [['_BaseMap', 'T_Rock_Moss_Albedo', 'albedo'], ['_BumpMap', 'cliff_rock_normal', 'other'], ['_OcclusionMap', '', 'missing']], imported: false, license: 'Synty EULA' };
+    this.setState(s => ({ assets: [...s.assets, mat] }), () => this.genThumbs());
   }
 
   // ── watched folder: new files appear on their own ──
@@ -3945,6 +3983,8 @@ class Component extends DCLogic {
       ...vals, pbHasShown: true,
       pbIsPicture: isPicture, pbIsTexture: e.type === 'texture', pbPicFit: e.type === 'texture' ? 'contain' : 'cover', pbIsWave: isWave, pbIsReason: !isPicture && !isWave && !isTree && !isCode,
       pbHasStage: !isTree && !isCode, pbIsListing: isTree || isCode, pbIsTree: isTree, pbIsCode: isCode,
+      // A model entry is orbitable before extraction (designs 11): its one payload read out of the archive
+      pbIsModel: e.type === 'model',
       pbListHead: isTree ? 'HIERARCHY · ' + tree.length + (tree.length === 1 ? ' OBJECT' : ' OBJECTS') : isCode ? lang.toUpperCase() + ' · ' + text.length + (text.length === 1 ? ' LINE' : ' LINES') : '',
       pbTree: tree.map(([, name, comps, nested], i) => ({ lead: leads[i], name, comps: nested ? '  prefab' : comps.length ? '  ' + comps.join(' · ') : '' })),
       pbGutter: text.map((_, i) => i + 1).join('\n'), pbCode: text.join('\n'),
@@ -4586,7 +4626,7 @@ class Component extends DCLogic {
   }
 
   mapCard(a, scoreById, idx) {
-    const tc = { model: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' }[a.type];
+    const tc = { model: '#A98BFF', material: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' }[a.type];
     const sc = { unid: '#8A93A6', id: '#5BD897', conf: '#E7B765' }[a.status];
     const gem = { unid: '?', id: '✓', conf: '◆' }[a.status];
     const unid = a.status === 'unid';
@@ -6397,8 +6437,8 @@ class Component extends DCLogic {
       qlEat: e => e.stopPropagation(),
       qlName: ql ? ql.name : '',
       qlNameColor: qlUnid ? '#8A93A6' : '#E6E9F0',
-      qlTypeColor: ql ? { model: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' }[ql.type] : '#8A93A6',
-      qlTypeLabel: ql ? { model: 'Model — low-res pre-render', sound: 'Sound', image: 'Image — full preview' }[ql.type] : '',
+      qlTypeColor: ql ? { model: '#A98BFF', material: '#A98BFF', sound: '#49C9E0', image: '#6FB1FF' }[ql.type] : '#8A93A6',
+      qlTypeLabel: ql ? { model: 'Model — low-res pre-render', material: 'Material — 3D view', sound: 'Sound', image: 'Image — full preview' }[ql.type] : '',
       qlStatusColor: ql ? { unid: '#8A93A6', id: '#5BD897', conf: '#E7B765' }[ql.status] : '#8A93A6',
       qlStatusLabel: ql ? { unid: 'Unidentified', id: 'Identified', conf: 'Confirmed' }[ql.status] : '',
       qlGem: ql ? { unid: '?', id: '✓', conf: '◆' }[ql.status] : '',
@@ -6427,6 +6467,9 @@ class Component extends DCLogic {
       qlLocate: () => this.toast('⌕ Locate… — pick the file; it is relinked only if its bytes match', '#49D6C9'),
       qlRelinkLib: () => this.toast('Relink library… — point Humble at its new folder', '#49D6C9'),
       qlIsModel: !!ql && ql.type === 'model' && !qlUnid && !qlAway,
+      // A material on its shader ball (designs 11): its albedo worn, every other map named
+      qlIsBall: !!ql && ql.type === 'material' && !qlUnid && !qlAway,
+      qlMaps: ql && ql.maps ? ql.maps.map(([prop, tex, how]) => ({ line: how === 'missing' ? prop + ' — not found' : prop + ' · ' + tex + (how === 'albedo' ? '' : ' — not drawn') })) : [],
       qlIsSound: !!ql && ql.type === 'sound' && !qlAway,
       qlIsKnown: !!ql && !qlUnid,
       qlWave,

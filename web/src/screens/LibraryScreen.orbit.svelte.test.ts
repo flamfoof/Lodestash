@@ -13,8 +13,8 @@ import type { MeshSource } from "../features/viewer3d/source";
 import { NO_WEBGL } from "../features/viewer3d/why";
 import { fakeGl, manualClock, type FakeGl } from "../features/viewer3d/test/fakeGl";
 import { DEFAULT_VIEW } from "../features/library/view";
-import { ASSETS, PROJECT, SIZE_THRESHOLDS, TRAITS } from "../fixtures/library";
-import { encodeLsm1, fixtureFigure } from "../fixtures/mesh";
+import { ASSETS, MATERIAL, MATERIAL_ID, MATERIAL_MAPS, PROJECT, SIZE_THRESHOLDS, TRAITS } from "../fixtures/library";
+import { encodeLsm1, fixtureBall, fixtureFigure } from "../fixtures/mesh";
 import { Selection } from "../state/selection.svelte";
 import LibraryScreen from "./LibraryScreen.svelte";
 
@@ -74,10 +74,10 @@ function source(answer: (id: number) => Promise<ArrayBuffer> = async () => encod
   return { meshes, asked, slotsAsked };
 }
 
-function render(meshes: MeshSource | null) {
+function render(meshes: MeshSource | null, assets: readonly AssetSummary[] = ASSETS) {
   const selection = new Selection();
   const props = $state({
-    assets: ASSETS as AssetSummary[],
+    assets: assets as AssetSummary[],
     view: DEFAULT_VIEW,
     selection,
     project: PROJECT,
@@ -270,5 +270,66 @@ describe("Quick Look — the orbit viewport", () => {
     expect(contexts.reduce((n, c) => n + c.liveCount(), 0)).toBe(0);
     expect(contexts.every((c) => c.lost())).toBe(true);
     expect(clock.pending).toBe(0);
+  });
+});
+
+describe("Quick Look — a material on its shader ball (designs 11)", () => {
+  /** The ball for the material, its maps; what was asked is seen. */
+  function ball(maps: MeshSource["maps"] = async () => MATERIAL_MAPS) {
+    const asked: number[] = [];
+    const meshes: MeshSource = {
+      mesh: async (id) => {
+        asked.push(id);
+        return encodeLsm1([fixtureBall()], [0]);
+      },
+      slotTexture: async () => new Blob([new Uint8Array([1])], { type: "image/png" }),
+      maps,
+    };
+    return { meshes, asked };
+  }
+  const maps = () => [...dialog()!.querySelectorAll('[data-anchor="quicklook.maps"] [role="listitem"]')].map((r) => r.textContent!.trim());
+
+  it("an identified material is drawn live on its ball; its maps are named — the worn one, one not drawn, one not found", async () => {
+    const { meshes, asked } = ball();
+    const props = render(meshes, [...ASSETS, MATERIAL]);
+    props.quickLook = MATERIAL_ID;
+    flushSync();
+    expect(caption()).toBe("shader-ball picture · loading the 3D view");
+    await settle("ready");
+    expect(asked).toEqual([MATERIAL_ID]);
+    expect(caption()).toBe("drag to orbit · right-drag pans · scroll zooms · F fits");
+    expect(statusType()).toContain("Material — 3D view");
+    await vi.waitFor(() => {
+      flushSync();
+      expect(maps()).toEqual(["_BaseMap · T_Rock_Moss_Albedo", "_BumpMap · cliff_rock_normal — not drawn", "_OcclusionMap — not found"]);
+    });
+    expect(dialog()!.querySelector('[data-anchor="quicklook.map.missing"]')!.textContent).toBe("_OcclusionMap — not found");
+    expect(dialog()!.querySelector('[data-anchor="quicklook.map"]')!.textContent).toBe("_BaseMap · T_Rock_Moss_Albedo");
+  });
+
+  it("a material whose maps cannot be read is still drawn; none are named", async () => {
+    const { meshes } = ball(async () => {
+      throw new ApiError("not_found", "No such material.", 404, "envelope");
+    });
+    const props = render(meshes, [...ASSETS, MATERIAL]);
+    props.quickLook = MATERIAL_ID;
+    flushSync();
+    await settle("ready");
+    expect(maps()).toEqual([]);
+  });
+
+  it("without WebGL2 the ball's picture stays and says why; the maps are named all the same", async () => {
+    webgl = false;
+    const { meshes, asked } = ball();
+    const props = render(meshes, [...ASSETS, MATERIAL]);
+    props.quickLook = MATERIAL_ID;
+    flushSync();
+    await settle("failed");
+    expect(caption()).toBe(`shader-ball picture · no 3D view: ${NO_WEBGL}`);
+    expect(asked).toEqual([]);
+    await vi.waitFor(() => {
+      flushSync();
+      expect(maps()[0]).toBe("_BaseMap · T_Rock_Moss_Albedo");
+    });
   });
 });

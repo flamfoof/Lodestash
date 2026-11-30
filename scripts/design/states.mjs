@@ -142,6 +142,18 @@ export const STATES = {
   quicklook: { screen: "Quick Look", steps: quickLook(0) },
   "quicklook+sound": { screen: "Quick Look", steps: quickLook(7) },
   "quicklook+image": { screen: "Quick Look", steps: quickLook(12) },
+  // A material on its shader ball (designs 11; UI-SPEC §14): the sample's Library holds no material,
+  // so the window event `ls-material` adds Forest Pack's Rock_Mossy_Mat (no other state moves); its
+  // ⤢ — the twentieth card — opens Quick Look: the ball, its maps top left, the live caption.
+  "quicklook+material": {
+    screen: "Material maps",
+    steps: async (page) => {
+      await openLibrary(page);
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent("ls-material")));
+      await settle(page, 300);
+      await clickCss(page, `${LIBRARY} [title="Full-size preview"]`, 19);
+    },
+  },
   // Two models and a sound staged. Each "+ stage" raises a 3.2 s toast: wait them out, so what
   // is measured does not depend on timing.
   staging: {

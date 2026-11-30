@@ -19,7 +19,7 @@
 //   - Unidentified assets carry no tags. The tags the prototype applies when one is identified
 //     are in PENDING_TAGS, for the Identify screen's specimen.
 
-import type { LibraryFolders, PackageDetails, PackageRow } from "../api/generated";
+import type { LibraryFolders, MaterialMaps, PackageDetails, PackageRow } from "../api/generated";
 import type { ShellData } from "../app/shell";
 import type {
   AssetDetail,
@@ -312,6 +312,27 @@ function build(row: Row): AssetDetail {
 
 /** The 19 assets, in the prototype's order. A detail is a summary, so the grid takes these too. */
 export const ASSETS: AssetDetail[] = ROWS.map(build);
+
+/**
+ * The prototype's material (designs 11; its `ls-material`): Forest Pack's Rock_Mossy_Mat, which the
+ * 19 do not include — a specimen adds it to show the shader ball. Its maps are `MATERIAL_MAPS`.
+ */
+export const MATERIAL_ID = 22;
+export const MATERIAL: AssetDetail = build({
+  id: MATERIAL_ID, media: "material", name: "Rock_Mossy_Mat", pack: "forest", status: "identified", format: "mat", size: kb(3),
+  stats: {}, hue: [95, 30],
+  tags: [ai("rock", 92), ai("moss", 86)],
+});
+
+/** Rock_Mossy_Mat's maps (`asset_material_maps`): its albedo worn, its normal map named, its occlusion map not found. */
+export const MATERIAL_MAPS: MaterialMaps = {
+  asset_id: MATERIAL_ID,
+  maps: [
+    { property: "_BaseMap", texture: "T_Rock_Moss_Albedo", texture_id: 2001, state: "resolved", albedo: true },
+    { property: "_BumpMap", texture: "cliff_rock_normal", texture_id: 14, state: "library", albedo: false },
+    { property: "_OcclusionMap", texture: "8f3c2a9d0b1e4c7fa6d5e2b1c0a9f8e7", texture_id: null, state: "missing", albedo: false },
+  ],
+};
 
 /**
  * Each asset's description (DATA-MODEL §2 `asset.description`) — the prototype's `desc`, by name.

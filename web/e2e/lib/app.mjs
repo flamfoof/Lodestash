@@ -406,6 +406,7 @@ const REAL_DATA = {
     "pack.folder": { ignore: ["y", "padding"], why: WHY.packFolders },
     "pack.entry.type": { ignore: ["w", "h", "background", "radius"], why: WHY.packFirst },
     "pack.pane.note": { ignore: ["h"], why: WHY.packDeps },
+    "pack.pane.caption": { absent: true, why: `${WHY.sealed}: its model entry is no asset, and only an asset's mesh is orbited (designs 11) — the still stands, uncaptioned` },
   },
   "unity+pack+sound": {
     "pack.pane.wave.bar": { ignore: ["h"], why: WHY.wave },
@@ -925,6 +926,8 @@ export async function runApp({ ROOT, WEB }) {
     { state: "quicklook", reach: () => quickLook("Beaver_LowPoly") },
     { state: "quicklook+sound", reach: () => quickLook("rock_pickup_01") },
     { state: "quicklook+image", reach: () => quickLook("bark_oak_albedo") },
+    // (quicklook+material — a material on its shader ball, designs 11 — is the gallery's alone: the
+    // fixture catalogues no material. Vitest's orbit test and the engine's tests_viewer drive it.)
     { state: "staging+empty", reach: async () => void (await page.locator(q("staging.tab")).click()) },
     { state: "staging", reach: stageThree },
     {

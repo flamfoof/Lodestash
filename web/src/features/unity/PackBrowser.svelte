@@ -5,7 +5,8 @@
   import { formatBytes } from "../asset/present";
   import { visibleFolders } from "../packages/packages";
   import { entryKey } from "../../state/player.svelte";
-  import { audible, barLine as barLineOf, dependencyCount, drawnModel, entryClock, entryColorSpace, entryGroups, entryKind, entryPlace, entryThird, hasHierarchy, headFigures, hierarchyListing, kindOf, listed, listingWait, measuredFolder, noPreviewReason, pageLine, previewable, previousOffset, readableText, textListing, type EntryRead } from "./unity";
+  import type { MeshSource, ViewerStatus } from "../viewer3d/source";
+  import { audible, barLine as barLineOf, dependencyCount, drawnModel, entryClock, entryColorSpace, entryGroups, entryKind, entryPlace, entryThird, hasHierarchy, headFigures, hierarchyListing, kindOf, listed, listingWait, measuredFolder, noPreviewReason, orbitableEntry, orbitCaption, pageLine, previewable, previousOffset, readableText, textListing, type EntryRead } from "./unity";
 
   /**
    * The pack browser behind a Unity card's **Open →** (UI-SPEC §4 "The pack browser", "browse/preview
@@ -23,7 +24,8 @@
    *   and pages;
    * - the entry picked by its name: its picture before extraction where the engine draws one
    *   (`package_entry_preview`: image and texture entries, and an FBX / OBJ / GLB model drawn as a
-   *   still), a sound's waveform (`package_entry_waveform`) over its transport — ▶ plays it out of
+   *   still — and orbited live over it where the catalog holds the model as an asset, its one payload
+   *   read out of the archive by the engine, never extracted: designs 11), a sound's waveform (`package_entry_waveform`) over its transport — ▶ plays it out of
    *   the archive (`package_entry_audio`), as an extracted sound plays — a prefab's hierarchy
    *   (`package_entry_hierarchy`) or a script's, shader's or text file's text (`package_entry_text`)
    *   listed in the stage's place, read only (designs 9; a refusal is said on the stage in a plain
@@ -44,6 +46,7 @@
     error = null,
     busy = false,
     previewOf,
+    meshes = null,
     project = null,
     dependencies = null,
     wave = null,
@@ -78,6 +81,12 @@
     busy?: boolean;
     /** Where an entry's picture is before extraction; null when the engine draws none for it. */
     previewOf?: (entry: PackEntry) => string | null;
+    /**
+     * Where a model entry's mesh is read to orbit it before extraction (designs 11): its asset's
+     * `asset_mesh` / `asset_slot_texture`, pulled out of the archive by the engine. Null draws the
+     * still alone.
+     */
+    meshes?: MeshSource | null;
     /** The active Unity project's name — where ⇢ Add to project imports; null while none is active. */
     project?: string | null;
     /** What the shown entry needs from the archive (`package_entry_dependencies`). */
@@ -153,6 +162,29 @@
   /** The shown sound's length in seconds: its waveform's, else what appraisal measured. */
   const length = $derived(sound?.data?.duration_s ?? (current?.duration_ms != null ? current.duration_ms / 1000 : 0));
   const noProject = "No Unity project is active — connect one from the project chip in the top bar to add files to it.";
+
+  /**
+   * A model entry the catalog holds, orbited in the stage's place before extraction (designs 11):
+   * the still shows while its mesh is read out of the archive and stays, captioned with why, when
+   * it cannot be. The viewport is Quick Look's own chunk, fetched the first time one is shown.
+   */
+  const orbitable = $derived(!!current && !!meshes && orbitableEntry(current));
+  let Viewer3D = $state.raw<typeof import("../viewer3d/Viewer3D.svelte").default | null>(null);
+  let fetching = false;
+  let unloadable = $state(false);
+  $effect(() => {
+    if (!orbitable || Viewer3D || fetching) return;
+    fetching = true;
+    import("../viewer3d/Viewer3D.svelte").then(
+      (m) => (Viewer3D = m.default),
+      () => (unloadable = true),
+    );
+  });
+  /** What the viewport last reported, and for which entry — a report about the last one is stale. */
+  let reported = $state<{ guid: string; status: ViewerStatus } | null>(null);
+  const view: ViewerStatus = $derived(
+    unloadable ? { state: "failed", why: "the 3D view could not be loaded" } : reported && reported.guid === current?.guid ? reported.status : { state: "loading" },
+  );
 
   function tick(guid: string, on: boolean) {
     const next = new Set(ticked);
@@ -313,7 +345,7 @@
       {@const place = entryPlace(current)}
       {@const mark = entryKind(current)}
       {@const third = entryThird(current) || (sound?.data ? entryThird({ duration_ms: sound.data.duration_s * 1000 }) : "")}
-      {@const drawn = picture && !previewFailed ? picture : null}
+      {@const drawn = picture && !previewFailed && !(orbitable && view.state === "ready") ? picture : null}
       <aside class="preview" aria-label="Preview of {place.name}" data-entry-preview={current.guid} data-anchor="pack.pane">
         {#if listing}
           <EntryListing
@@ -330,7 +362,7 @@
           <PreviewStage
             src={drawn}
             fit={drawnModel(current) ? "cover" : "contain"}
-            reason={drawn || sound?.data ? null : noPicture(current)}
+            reason={drawn || sound?.data || (orbitable && view.state === "ready") ? null : noPicture(current)}
             reasonAttrs={{ "data-anchor": "pack.pane.reason" }}
             onerrorcapture={() => (previewFailed = true)}
             data-entry-picture={drawn ? "" : undefined}
@@ -344,6 +376,13 @@
                 barAttrs={{ first: { "data-anchor": "pack.pane.wave.bar" } }}
                 data-entry-wave={sound.data.peaks.length}
               />
+            {/if}
+            {#if orbitable && meshes && current.asset_id != null}
+              {@const guid = current.guid}
+              {#if Viewer3D}
+                <Viewer3D assetId={current.asset_id} source={meshes} label={place.name} onstatus={(status) => (reported = { guid, status })} data-entry-orbit={guid} />
+              {/if}
+              <span class="caption"><Text variant="caption" data-anchor="pack.pane.caption">{orbitCaption(view)}</Text></span>
             {/if}
           </PreviewStage>
         {/if}
@@ -456,6 +495,15 @@
     padding: var(--space-14);
     overflow-y: auto;
     border-left: 1px solid var(--ls-border);
+  }
+
+  /* An orbitable model's caption, bottom left over the stage (as Quick Look's). */
+  .caption {
+    position: absolute;
+    pointer-events: none;
+    left: var(--space-12);
+    bottom: var(--space-10);
+    display: flex;
   }
 
   /* ▶ Extract this file keeps its own width in the pane's column. */

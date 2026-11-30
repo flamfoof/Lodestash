@@ -92,6 +92,20 @@ const DRAWN_MODELS = new Set(["fbx", "obj", "glb"]);
 export const drawnModel = (entry: Pick<PackEntry, "media_type" | "pathname">): boolean => entry.media_type === "model_3d" && DRAWN_MODELS.has(extOf(entry));
 
 /**
+ * A model entry the pane can orbit (designs 11): one `package_entry_preview` draws, that the catalog
+ * holds as an asset — its mesh is the asset's (`asset_mesh`), read out of the archive by the
+ * engine's verified pull, never extracted.
+ */
+export const orbitableEntry = (entry: Pick<PackEntry, "media_type" | "pathname" | "asset_id">): boolean => drawnModel(entry) && entry.asset_id != null;
+
+/** The orbitable entry's caption, by what its viewport reports (null: not orbitable). */
+export function orbitCaption(view: { state: "loading" } | { state: "ready" } | { state: "failed"; why: string }): string {
+  if (view.state === "ready") return "drag to orbit · scroll zooms · double-click fits";
+  if (view.state === "failed") return `still · no 3D view: ${view.why}`;
+  return "still · loading the 3D view";
+}
+
+/**
  * What `package_entry_preview` draws before extraction: an image or texture entry (not a PSD), and
  * a model in a format it reads from the archive. Everything else says why it has no preview.
  */

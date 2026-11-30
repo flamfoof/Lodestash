@@ -108,7 +108,9 @@
         if (signal.aborted) return;
         r.load(meshes);
         slots = r.slots();
-        report({ state: "ready", triangles: triangleCount(meshes), slots: slots.length, painted: 0 });
+        // Settled at once only with no slot to paint; where nothing can decode a picture, never —
+        // what was not tried is not said to have failed.
+        report({ state: "ready", triangles: triangleCount(meshes), slots: slots.length, painted: 0, settled: slots.length === 0 });
       } catch (e) {
         if (signal.aborted) return;
         r.load([]); // the last model must not stand in for this one
@@ -135,6 +137,7 @@
           }
         }),
       );
+      if (!signal.aborted && status.state === "ready") report({ ...status, settled: true });
     })();
 
     return () => stop.abort();

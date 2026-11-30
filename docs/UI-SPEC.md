@@ -887,8 +887,15 @@ button is disabled and the reason is written under it. *(2026-11-23, plan
 GLB) is drawn from the archive before extraction too — the same `package_entry_preview`, a still
 rendered as an extracted model's thumbnail is; a prefab, a script or shader, or a model in another
 format says why it has no picture; a picture's line carries its import colour space ("sRGB" /
-"linear") from its `asset.meta` in the archive (`PackEntry.color_space`). Not built: an orbitable
-model inside the archive. *(Designs 9, 2026-11-30 — plan
+"linear") from its `asset.meta` in the archive (`PackEntry.color_space`). **A model entry the
+catalog holds as an asset is orbitable before extraction** *(drawn and built 2026-11-30, plan
+[designs 11](superpowers/plans/2026-11-30-v2-designs-11.md); contract state `unity+pack+model`)*:
+Quick Look's orbit viewport over its still, its mesh the asset's (`asset_mesh` — its one payload
+read out of the archive by the engine, verified and bounded, nothing extracted), captioned bottom
+left *"drag to orbit · scroll zooms · double-click fits"* (*"still · loading the 3D view"* before;
+*"still · no 3D view: …"* when it cannot be drawn, the still staying); drag orbits, right- or
+Shift-drag pans, the wheel zooms, a double-click fits. An entry no asset stands for yet (a sealed
+pack's, until it is extracted) keeps its still, uncaptioned. *(Designs 9, 2026-11-30 — plan
 [designs 9](superpowers/plans/2026-11-30-v2-designs-9.md); contract states `unity+pack+prefab`,
 `unity+pack+script`.)* **A prefab's hierarchy and a script's text are listed in the stage's
 place**, read from the archive before extraction: a 300 px box on the pane fill inside a hairline,
@@ -1842,9 +1849,26 @@ on-screen quality does not apply to it.
   line's suffix reads *Model — 3D view* while the model is live.
 - **Cost:** drawn on demand — a frame per change, nothing while still; one GPU context per open
   Quick Look, reused while stepping between models and given back when it closes; the viewer is
-  its own chunk, loaded the first time a model is looked at. Materials keep their shader-ball
-  picture (the viewport would draw the ball untextured: no operation names a material's albedo).
-  `DEVIATIONS.md` records the caption.
+  its own chunk, loaded the first time a model is looked at. `DEVIATIONS.md` records the caption.
+- **A model still inside its pack** — never extracted — is orbited the same way: the engine reads
+  its one payload out of the archive (`asset_mesh`, ENGINE-API §2 and §8.2 — verified, bounded,
+  never an unpack) and paints each slot from the graph, a texture in a pack pulled the same way.
+  Past the bounds, or with the archive gone, the pre-render stays and the caption says why (*"it is
+  too large to read out of its pack"*, *"its pack's archive is not where it was"*).
+
+*(Drawn and built 2026-11-30 — plan [designs 11](superpowers/plans/2026-11-30-v2-designs-11.md); contract state `quicklook+material`.)*
+**A material on its shader ball.** An identified material is drawn live in the same viewport on a
+lit sphere — the grid ball's own tessellation — wearing its albedo (`asset_slot_texture` slot 0: the
+texture its grid ball wears, resolved through the material's `.mat` texture bindings). Every map it
+declares is named over the ball, top left, one caption each in the caption's own style
+(`asset_material_maps`): the worn one as *"_BaseMap · T_Rock_Moss_Albedo"*, any other as *"_BumpMap ·
+cliff_rock_normal — not drawn"* (the viewer is one Lambert program with one texture, TECH-STACK
+§5.3), one the catalog cannot resolve as *"_OcclusionMap — not found"*, a muted one *"— ignored"*;
+past six, *"+ N more maps"*. An albedo whose bytes could not be read once the ball settled says
+*"— could not be read"* and the ball keeps its flat colour: never a broken render. The caption is
+the model's (*"drag to orbit · right-drag pans · scroll zooms · F fits"*; before, *"shader-ball
+picture · loading the 3D view"* / *"… · no 3D view: …"*), and the status suffix *Material — 3D
+view* while it is live.
 
 ---
 

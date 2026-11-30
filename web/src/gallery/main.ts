@@ -97,6 +97,8 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#quicklook": { quickLook: 1 },
   "#quicklook-sound": { quickLook: 8 },
   "#quicklook-image": { quickLook: 13 },
+  // `quicklook+material` (designs 11): Rock_Mossy_Mat (the prototype's `ls-material`) on its shader ball, its maps named
+  "#quicklook-material": { material: true, quickLook: 22 },
   // `staging`: two models and a sound staged — the tray
   "#staging": { staged: [1, 2, 8] },
   // `staging+conflict`, `staging+running` (UI-SPEC §16.2): the same picks, Import all pressed —

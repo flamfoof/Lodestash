@@ -55,6 +55,7 @@ json_answers!(
     LibraryFolders,
     LibraryCounts,
     AssetDetail,
+    MaterialMaps,
     StagingTray,
     Waveform,
     WriteAnswer,
@@ -394,9 +395,11 @@ operations! {
          first request and cached; a model's traced vector preview (SVG).";
     asset_mesh: GET "/v1/assets/{id}/mesh" (AssetArgs) -> FileAnswer, Engine, Read,
         "A model's geometry as LSM1 for the viewer, split by material slot (a material's is its \
-         shader ball).";
+         shader ball, slot 0). A model still inside its pack is read from its one payload, \
+         verified and bounded; the archive is only read.";
     asset_slot_texture: GET "/v1/assets/{id}/slottex/{slot}" (SlotArgs) -> FileAnswer, Engine, Read,
-        "The texture one material slot of a model is painted with, as a PNG.";
+        "The texture one material slot of a model is painted with, as a PNG (a material's slot \
+         0: its albedo). A texture still inside its pack is pulled, verified and bounded.";
 
     dismiss_config_recovered: POST "/v1/status/dismiss-config-recovered" (NoInput) -> StatusReport, Ui, Write,
         "The person has seen that their unreadable config was set aside and the app started on \
@@ -412,6 +415,9 @@ operations! {
         "The status, library and type facets and the nav badges.";
     asset_detail: GET "/v1/assets/{id}/detail" (AssetArgs) -> AssetDetail, Ui, Read,
         "Everything the inspector shows for one asset: links, collections, licence, library.";
+    asset_material_maps: GET "/v1/assets/{id}/maps" (AssetArgs) -> MaterialMaps, Ui, Read,
+        "Every texture map one material declares — its property, the texture it resolves to or \
+         that it resolves to none — and which one its shader ball wears. The catalog only.";
     similar_assets: GET "/v1/library/similar/{id}" (SimilarAssetsArgs) -> SimilarAssets, Ui, Read,
         "Find similar: the live assets nearest one asset in its own embedding space, nearest \
          first, as the grid draws them — and whether the asset has an embedding at all.";

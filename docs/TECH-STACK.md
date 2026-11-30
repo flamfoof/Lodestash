@@ -146,6 +146,13 @@ release.
 > vertices, at most `MESH_DECIMATE_ABOVE` triangles); shading is two-sided rather than culled, and
 > the canvas is transparent over the stage's own colour. The v1 viewer (deleted with the old
 > `crates/lodestash-desktop/ui/` in v2 plan P5) is the behaviour it was rebuilt from.
+>
+> **2026-11-30 ([designs 11](superpowers/plans/2026-11-30-v2-designs-11.md)), still no dependency:**
+> a material is drawn on the shader ball (`asset_mesh` answers the ball wearing slot 0, its
+> albedo — the same single texture the grid ball wears; other maps are named, not drawn), and a
+> model still inside its pack is orbited from its one payload, parsed by `mesh::load_untrusted_slotted`
+> (the pack browser's bounded, no-other-file read, split by slot) — the same viewer, the same
+> program, both in Quick Look and in the pack browser's entry pane.
 
 One Lambert program, an orbit camera and one optional albedo texture. **three.js was evaluated and
 rejected** — it would have added ~150 KB gzipped and another runtime package, to supply a scene

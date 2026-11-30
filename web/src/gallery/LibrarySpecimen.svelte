@@ -18,7 +18,7 @@
   import type { ExistingChoice } from "../api/generated";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
   import { crumbsOf, levelFolders, lineage, parentOf, placeKey, ROOT_KEY, TOP, treeRows, type FolderPlace } from "../features/library/folders";
-  import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, folderLevels, nearestTo, shellData, similarTo, stagedFileCount, wavePeaks } from "../fixtures/library";
+  import { ASSETS, COLLECTIONS, LIBRARIES, MATERIAL, PROJECT, SIZE_THRESHOLDS, TRAITS, folderLevels, nearestTo, shellData, similarTo, stagedFileCount, wavePeaks } from "../fixtures/library";
   import { ApiError } from "../api/client";
   import { Locator } from "../features/relink/locate.svelte";
   import { aiUnavailable, searchView } from "../features/library/search";
@@ -88,12 +88,15 @@
     pack: startPack = null,
     config = null,
     archiveGone = null,
+    material = false,
   }: {
     /**
      * A pack whose .unitypackage is gone (designs 10 §3; the prototype's `ls-archive`): its
      * assets, never extracted, are unreachable — `archive_missing`, the archive the path.
      */
     archiveGone?: string | null;
+    /** The prototype's material (designs 11, its `ls-material`): Rock_Mossy_Mat added to the 19. */
+    material?: boolean;
     /** What the engine reports about its config (designs 3 §7): a file set aside at start, or settings unreadable now. */
     config?: "recovered" | "unreadable" | null;
     /** The type tab, the status facet, ★ Favorites and a pack's Browse → in effect when the page loads (designs 3 §5). */
@@ -182,7 +185,7 @@
   const appraise = (a: AssetDetail): AssetDetail => ({ ...a, status: "identified", tags: (APPRAISED[a.name] ?? []).map(([t, c]) => ({ namespace: "free", value: t, confidence: c / 100, source: "ai" })) });
   let assets = $state<AssetDetail[]>(
     untrack(() =>
-      ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id), favorite: favorites.includes(a.id) }))
+      [...ASSETS, ...(material ? [MATERIAL] : [])].map((a) => ({ ...a, staged: staged.includes(a.id), favorite: favorites.includes(a.id) }))
         .map((a) =>
           archiveGone !== null && a.package?.name === archiveGone && !a.unreachable
             ? { ...a, preview_url: null, unreachable: { why: "archive_missing", path: `C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/${archiveGone}.unitypackage`, library: a.library.name, since: null } }

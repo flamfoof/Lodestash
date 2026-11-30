@@ -286,6 +286,19 @@ const quicklookSound = {
   "quicklook.time": { proto: inQuickLook("0:00.0 / 0:01.2", 1), compare: ["box", "pos", "type", "color"] },
 };
 const quicklookImage = peek("bark_oak_albedo", "Image — full preview", "albedo");
+// A material on its shader ball (designs 11): Rock_Mossy_Mat, stepped into the sample by
+// `ls-material` — the ball, its maps top left (one caption each), the live view's caption.
+const quicklookMaterial = {
+  ...peek("Rock_Mossy_Mat", "Material — 3D view", "rock"),
+  "quicklook.status": { proto: inQuickLook("Identified", 2), compare: ["box", "pos", "type", "color", "space"] },
+  "quicklook.import": { proto: inQuickLook("↧ Import", 1), compare: ["pos", ...control] },
+  // Its text is the live view's once drawn (loading, or why there is none, before): no box.
+  "quicklook.caption": { proto: inQuickLook("drag to orbit · right-drag pans · scroll zooms · F fits"), compare: ["pos", "type", "color", "fill", "edge", "space"] },
+  "quicklook.maps": { proto: { css: '[data-screen-label="Material maps"]' }, compare: ["box", "pos", "space"] },
+  // A map's line is bound text (a span of its own): its caption is one hop up.
+  "quicklook.map": { proto: inQuickLook("_BaseMap · T_Rock_Moss_Albedo", 1), compare: ["pos", ...control] },
+  "quicklook.map.missing": { proto: inQuickLook("_OcclusionMap — not found", 1), compare: ["type", "color", "fill", "space"] },
+};
 
 // The staging tray, bottom right, with two models and a sound in it. A sound has no picture: its
 // tile holds the type mark instead.
@@ -1233,6 +1246,8 @@ const unityPackModel = {
   "pack.pane.extract": { proto: inPackEntry("▶ Extract this file"), compare: ["pos", ...control] },
   "pack.pane.note": { proto: inPackEntry("3 dependencies", 3), compare: ["box", "pos", "type", "color", "fill", "edge", "space"] },
   "pack.pane.note.count": { proto: inPackEntry("3 dependencies", 1), compare: ["type", "color"] },
+  // Orbitable before extraction (designs 11): the live view's caption over the stage.
+  "pack.pane.caption": { proto: inPackEntry("drag to orbit · scroll zooms · double-click fits"), compare: ["pos", "type", "color", "fill", "edge", "space"] },
 };
 const unityPackImage = {
   ...packFrame("1,318 ENTRIES IN THE ARCHIVE · 1 OF THE 95 LISTED SURGICALLY EXTRACTED", "▶ Extract selected (0)", "Textures"),
@@ -1700,6 +1715,7 @@ export const ANCHORS = {
   quicklook,
   "quicklook+sound": quicklookSound,
   "quicklook+image": quicklookImage,
+  "quicklook+material": quicklookMaterial,
   staging,
   "staging+empty": stagingEmpty,
   "staging+conflict": stagingConflict,

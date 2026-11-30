@@ -8,6 +8,7 @@
   import { opResource } from "../data/resources";
   import { plural } from "../features/packages/packages";
   import { addedLine, audible, cacheSources, entryPlace, ENTRY_PAGE, hasHierarchy, readableText, syncLine } from "../features/unity/unity";
+  import { engineMeshes } from "../features/viewer3d/source";
   import UnityScreen from "../screens/UnityScreen.svelte";
   import { entryKey, type Player } from "../state/player.svelte";
   import type { Services } from "./services.svelte";
@@ -83,6 +84,8 @@
 
   // svelte-ignore state_referenced_locally
   const { client, cache, mutations, toasts, follows } = services;
+  /** Where an orbitable model entry is read from (designs 11): the engine's byte routes, by its asset. */
+  const meshes = engineMeshes(client);
   const catalog = ["catalog"] as const;
   const writes = {
     discover: opMutation(client, "discover_packages", ["jobs"]),
@@ -334,6 +337,7 @@
       }
     : null}
   previewOf={(entry) => (browsingPack ? media.entryPreview(browsingPack.id, entry.guid) : null)}
+  {meshes}
   onshowentry={(entry) => show(entry)}
   onplayentry={(entry) => browsingPack && player?.toggle(entryKey(browsingPack.id, entry.guid), media.entryAudio(browsingPack.id, entry.guid))}
   onseekentry={(entry, seconds) => browsingPack && player?.seek(entryKey(browsingPack.id, entry.guid), media.entryAudio(browsingPack.id, entry.guid), seconds)}

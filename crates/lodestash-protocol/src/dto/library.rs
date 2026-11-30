@@ -224,6 +224,33 @@ pub struct AssetDetail {
     pub stage_failures: Vec<super::StageFailureInfo>,
 }
 
+/// `asset_material_maps` — every texture binding one material declares, for Quick Look's shader
+/// ball: which map the ball wears, and the others by name — a binding the catalog cannot resolve
+/// is listed too, so a missing map is named rather than dropped.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MaterialMaps {
+    pub asset_id: i64,
+    /// In the order the material declares them.
+    pub maps: Vec<MaterialMap>,
+}
+
+/// One texture binding of a material.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MaterialMap {
+    /// The material property it fills (`_BaseMap`, `_BumpMap`, `_MetallicGlossMap`…); `null`
+    /// for a binding recorded without one.
+    pub property: Option<String>,
+    /// The texture's name when it resolves, else what the material declared (a GUID).
+    pub texture: String,
+    /// The texture's asset when it resolves to one.
+    pub texture_id: Option<i64>,
+    /// The link's state: resolved | library | missing | ignored (as `AssetLink.state`).
+    pub state: String,
+    /// The one map the shader ball wears — the albedo the grid's ball is painted with
+    /// (`asset_slot_texture` slot 0). The viewer draws no other map.
+    pub albedo: bool,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Reads
 

@@ -10,6 +10,9 @@ import { tint } from "./library";
 const ROOT = "Assets/PolygonCity";
 type Kind = "audio" | "other" | "material" | "model" | "prefab" | "script" | "texture";
 type Named = [name: string, size: string, third?: string];
+/** Where the City Pack's model entries' asset ids start (each is this plus its place in the archive). */
+export const CITY_MODEL_IDS = 90_000;
+
 const FOLDERS: [name: string, count: number, ext: string, kind: Kind, prefix: string, named: Named[]][] = [
   ["Audio", 3, "wav", "audio", "sfx_city", [["amb_city_traffic_loop.wav", "1.9 MB", "0:21"], ["sfx_car_horn_01.wav", "96 KB", "0:01"], ["sfx_door_metal.wav", "142 KB", "0:02"]]],
   ["Documentation", 2, "pdf", "other", "doc", [["package.json", "1 KB"], ["PolygonCity_Readme.pdf", "2.4 MB"]]],
@@ -77,6 +80,9 @@ function build() {
         width_px: px,
         height_px: px,
         color_space: k === "texture" ? "srgb" : null,
+        // The City Pack is indexed in place: a model entry is an asset of the catalog's, still in
+        // the archive — its mesh is the asset's (designs 11: orbitable before extraction).
+        asset_id: k === "model" ? CITY_MODEL_IDS + entries.length : null,
       });
     }
   }

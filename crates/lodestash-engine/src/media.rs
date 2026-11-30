@@ -276,9 +276,13 @@ pub fn thumb_file(
 
 /// The material shader ball as `LSM1` — the same object the grid thumbnail renders, generated, so
 /// it needs no file at all: an in-pack material previews without pulling anything out of its pack.
+/// One mesh wearing slot 0, so the viewer asks `asset_slot_texture` for slot 0 — the material's
+/// albedo ([`viewer_texture_png`]).
 pub fn material_sphere() -> Vec<u8> {
     let ball = lodestash_ingest::material::uv_sphere(SPHERE_SEGMENTS, SPHERE_RINGS, 1.0);
-    lodestash_ingest::mesh::encode_meshes(std::slice::from_ref(&ball))
+    let mut bytes = lodestash_ingest::mesh::encode_meshes(std::slice::from_ref(&ball));
+    bytes.extend_from_slice(&lodestash_ingest::mesh::encode_slots(&[0]));
+    bytes
 }
 
 /// Write `bytes` to `cache/<dir>/<name>` unless it is there, and answer the path. The name is a
@@ -306,7 +310,7 @@ pub fn material_sphere_file(cache: &Path) -> Result<PathBuf, MediaError> {
     cached(
         cache,
         "mesh",
-        &format!("sphere-{SPHERE_SEGMENTS}x{SPHERE_RINGS}.lsm"),
+        &format!("sphere-{SPHERE_SEGMENTS}x{SPHERE_RINGS}-s0.lsm"),
         || Ok(material_sphere()),
     )
 }
@@ -403,6 +407,84 @@ pub fn model_mesh(path: &Path) -> Result<Vec<u8>, MediaError> {
             return Err(MediaError::Unsupported("mesh could not be parsed"));
         }
     };
+    Ok(encode_viewer_meshes(meshes))
+}
+
+/// A model **still inside its pack** as `LSM1`, from its pulled bytes: `mesh::load_untrusted_slotted`
+/// — the pack browser's bounds, no other file read, split by material slot — then the wire's own
+/// triangle ceiling, as [`model_mesh`] has it. Nothing is painted from the archive's model itself;
+/// each slot's texture is the catalog's ([`viewer_texture_png`]).
+pub fn untrusted_model_mesh(bytes: &[u8], ext: &str) -> Result<Vec<u8>, MediaError> {
+    let meshes = match lodestash_ingest::mesh::load_untrusted_slotted(bytes, ext) {
+        Ok(m) if !m.is_empty() => m,
+        Ok(_) => return Err(MediaError::Empty("mesh has no geometry")),
+        Err(e) if lodestash_ingest::mesh::is_no_meshes(&e) => {
+            return Err(MediaError::Empty("mesh has no geometry"))
+        }
+        Err(e) if lodestash_ingest::mesh::is_too_many_tris(&e) => {
+            return Err(MediaError::Unsupported(
+                "the model is past the triangle bound on a model read from an archive",
+            ))
+        }
+        Err(e) => {
+            tracing::debug!(%e, "in-pack mesh load failed");
+            return Err(MediaError::Unsupported("mesh could not be parsed"));
+        }
+    };
+    Ok(encode_viewer_meshes(
+        meshes.into_iter().map(|(s, m)| (Some(s), m)).collect(),
+    ))
+}
+
+/// [`untrusted_model_mesh`] as a file in the cache, keyed on the pulled payload's path (a verified
+/// pull's name carries its archive's identity), size and time.
+pub fn untrusted_mesh_file(path: &Path, ext: &str, cache: &Path) -> Result<PathBuf, MediaError> {
+    let meta = std::fs::metadata(path).map_err(|_| MediaError::NotFound("file missing"))?;
+    let key = lodestash_ingest::thumb::meta_key(path, meta.len(), 0);
+    cached(cache, "mesh", &format!("u-{key}.lsm"), || {
+        let bytes = std::fs::read(path).map_err(|_| MediaError::NotLocal("pulled payload"))?;
+        untrusted_model_mesh(&bytes, ext)
+    })
+}
+
+/// One texture as the PNG the viewer paints a slot with — the same decode and orientation
+/// [`slot_texture_png`] serves for a model's own (`mesh::albedo_png`). A texture on disk is read as
+/// one ([`lodestash_ingest::mesh::albedo_from_file`]); one pulled out of a pack (`untrusted`) within
+/// the archive preview's bounds ([`lodestash_ingest::mesh::albedo_from_untrusted_bytes`]). Cached
+/// beside the slot textures on the file's path, size and time.
+pub fn viewer_texture_png(
+    path: &Path,
+    untrusted: bool,
+    cache: &Path,
+) -> Result<PathBuf, MediaError> {
+    let meta = std::fs::metadata(path).map_err(|_| MediaError::NotFound("file missing"))?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64);
+    let key = lodestash_ingest::thumb::meta_key(path, meta.len(), mtime);
+    cached(cache, "slottex", &format!("t-{key}.png"), || {
+        let tex = if untrusted {
+            let bytes = std::fs::read(path).map_err(|_| MediaError::NotLocal("pulled payload"))?;
+            let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+            lodestash_ingest::mesh::albedo_from_untrusted_bytes(&bytes, ext.as_deref()).map_err(
+                |e| {
+                    tracing::debug!(%e, ?path, "in-pack texture decode failed");
+                    MediaError::Unsupported("the texture could not be decoded")
+                },
+            )?
+        } else {
+            lodestash_ingest::mesh::albedo_from_file(path)
+                .ok_or(MediaError::Unsupported("the texture could not be decoded"))?
+        };
+        lodestash_ingest::mesh::albedo_png(&tex).ok_or(MediaError::Io("slottex: encode"))
+    })
+}
+
+/// Meshes as the viewer's `LSM1`: whole up to [`MESH_DECIMATE_ABOVE`] triangles, the slot trailer
+/// when every mesh knows its slot.
+fn encode_viewer_meshes(meshes: Vec<(Option<u32>, lodestash_ingest::mesh::MeshData)>) -> Vec<u8> {
     let slots: Vec<u32> = meshes.iter().filter_map(|(s, _)| *s).collect();
     let slots = (slots.len() == meshes.len()).then_some(slots);
     let meshes: Vec<lodestash_ingest::mesh::MeshData> =
@@ -424,7 +506,7 @@ pub fn model_mesh(path: &Path) -> Result<Vec<u8>, MediaError> {
     if let Some(slots) = slots {
         bytes.extend_from_slice(&lodestash_ingest::mesh::encode_slots(&slots));
     }
-    Ok(bytes)
+    bytes
 }
 
 /// The texture one material slot of a model is painted with, as a PNG (v1 plan S08).

@@ -7771,7 +7771,9 @@ pub use listing::{
     ListingFilter, ListingKey, ListingSort, PackTally, TextMatch, TypeTallies, TypeTally,
     BROWSE_PATH,
 };
-pub use material_inputs::{albedo_rank, MaterialInputSource, MaterialSlot, ModelMaterialInputs};
+pub use material_inputs::{
+    albedo_rank, MaterialInputSource, MaterialMapRow, MaterialSlot, ModelMaterialInputs,
+};
 pub use moves::{Reconciled, SUPERSEDED_DIR};
 pub use prefab::{PrefabBindingRow, PrefabFileScan, LEGACY_PREFAB_SCOPE};
 pub use reader::{CatalogReader, CatalogWriter};

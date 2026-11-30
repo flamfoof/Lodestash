@@ -6,6 +6,8 @@
   import type { AssetSummary, ProjectRef, TraitDef } from "../asset/model";
   import { chipOf, formatClock, importedState, peekLabel, statRows, typeTone, userStatus } from "../asset/present";
   import type { Locator } from "../relink/locate.svelte";
+  import type { MaterialMaps } from "../../api/generated";
+  import { mapLines } from "../viewer3d/maps";
   import type { MeshSource, ViewerStatus } from "../viewer3d/source";
   import Unreachable from "./Unreachable.svelte";
 
@@ -15,7 +17,8 @@
    * focus are the dialog's; what is here is what it shows and which keys it adds.
    *
    * **Left**, what is being looked at, by type: a picture whole (never cropped, always at full
-   * detail); an identified model in the orbit viewport (`features/viewer3d`), its pre-render showing
+   * detail); an identified model — or a material on its shader ball, wearing its albedo, every map
+   * it declares named over it (`asset_material_maps`) — in the orbit viewport (`features/viewer3d`), its pre-render showing
    * while the mesh loads and staying, with the reason in its caption, when there is no 3D view; a
    * sound's waveform over the transport; an asset whose file cannot be reached (UI-SPEC §11.1), the
    * honest panel instead (`Unreachable`: why, the declared path, Locate… / Relink library… / Copy
@@ -87,8 +90,10 @@
   /** This asset's playback: someone else's sound playing is not this one's state. */
   const mine = $derived(asset && playback?.id === asset.id ? playback : null);
   const duration = $derived(asset?.stats.duration_s ?? 0);
-  /** An identified model with somewhere to read it from: shown in the orbit viewport. */
-  const orbitable = $derived(asset?.media_type === "model_3d" && !unidentified && meshes !== null && !unreachable);
+  /** A material: shown on its shader ball, wearing its albedo, its maps named (designs 11). */
+  const material = $derived(asset?.media_type === "material");
+  /** An identified model or material with somewhere to read it from: shown in the orbit viewport. */
+  const orbitable = $derived((asset?.media_type === "model_3d" || material) && !unidentified && meshes !== null && !unreachable);
   /** What the viewport last reported, and for which asset — a report about the last one is stale. */
   let reported = $state<{ id: number; status: ViewerStatus } | null>(null);
   /** The viewport's chunk failed to load (the app was replaced under the window, say). */
@@ -112,11 +117,36 @@
   });
   let viewer = $state<{ fit(): boolean }>();
   const caption = $derived.by(() => {
-    if (!orbitable) return "low-res pre-render";
+    const still = material ? "shader-ball picture" : "low-res pre-render";
+    if (!orbitable) return still;
     if (view.state === "ready") return "drag to orbit · right-drag pans · scroll zooms · F fits";
-    if (view.state === "failed") return `low-res pre-render · no 3D view: ${view.why}`;
-    return "low-res pre-render · loading the 3D view";
+    if (view.state === "failed") return `${still} · no 3D view: ${view.why}`;
+    return `${still} · loading the 3D view`;
   });
+
+  /** The shown material's maps (`asset_material_maps`), and for which asset — another's are stale. */
+  let maps = $state.raw<{ id: number; maps: MaterialMaps } | null>(null);
+  $effect(() => {
+    const id = asset?.id;
+    const read = meshes?.maps;
+    if (id == null || !material || unidentified || unreachable || !read) return;
+    const stop = new AbortController();
+    read(id, stop.signal).then(
+      (answer) => {
+        if (!stop.signal.aborted) maps = { id, maps: answer };
+      },
+      () => {
+        /* no maps named: the ball is drawn all the same */
+      },
+    );
+    return () => stop.abort();
+  });
+  const mapRows = $derived.by(() => {
+    if (!asset || !material || maps?.id !== asset.id) return [];
+    const painted = view.state === "ready" && view.settled ? view.painted > 0 : null;
+    return mapLines(maps.maps.maps, painted);
+  });
+  const firstMissing = $derived(mapRows.findIndex((r) => r.missing));
 
   function run(id: AssetActionId) {
     const intent = intentFor(id, ctx);
@@ -182,9 +212,18 @@
             data-anchor="quicklook.transport"
           />
         </div>
-      {:else if asset.media_type === "model_3d" && !unidentified}
+      {:else if (asset.media_type === "model_3d" || material) && !unidentified}
         {#if orbitable && meshes && Viewer3D}
           <Viewer3D bind:this={viewer} assetId={asset.id} source={meshes} label={asset.name} onstatus={(status) => (reported = { id: asset.id, status })} />
+        {/if}
+        {#if mapRows.length}
+          <div class="maps" role="list" aria-label="Texture maps of {asset.name}" data-anchor="quicklook.maps">
+            {#each mapRows as row, i (i)}
+              <span role="listitem"
+                ><Text variant="caption" data-map-missing={row.missing ? "" : undefined} data-anchor={i === 0 ? "quicklook.map" : i === firstMissing ? "quicklook.map.missing" : undefined}>{row.line}</Text></span
+              >
+            {/each}
+          </div>
         {/if}
         <span class="caption"><Text variant="caption" data-anchor="quicklook.caption">{caption}</Text></span>
       {/if}
@@ -288,6 +327,18 @@
     left: var(--space-12);
     bottom: var(--space-10);
     display: flex;
+  }
+
+  /* A material's maps, one caption each, top left over the ball. */
+  .maps {
+    position: absolute;
+    pointer-events: none;
+    top: var(--space-10);
+    left: var(--space-12);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-4);
   }
 
   .body {

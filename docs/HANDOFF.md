@@ -177,8 +177,8 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   percentage and ~~Compare beyond the Library~~ (conform 1; built on Favorites and Identify, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md)); the match chip on AI results — no score on
   the wire ([designs 7](superpowers/plans/2026-11-30-v2-designs-7.md) *Not done*); ~~the palette's
   tags as `namespace:value`~~ (conform 2; built, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md)); a credential per
-  agent destination (byte consent); a material's shader ball and an archive's model in the orbit
-  viewport (orbit viewport); textured evidence views (MCP asset analysis); the AI result header
+  agent destination (byte consent); ~~a material's shader ball and an archive's model in the orbit
+  viewport~~ (orbit viewport; built, [designs 11](superpowers/plans/2026-11-30-v2-designs-11.md) — a sealed pack's entry with no asset keeps its still); textured evidence views (MCP asset analysis); the AI result header
   and `✦ NN%` (V2-ST, ADR-0029); ~~a missing file's last-seen time~~ (closed: the owner's drawing states none, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md) §4) and
   ~~Retarget… from Quick Look~~ (built, [designs 10](superpowers/plans/2026-11-30-v2-designs-10.md); unreachable files); a hand bulk relink of a sub-folder (onboarding
   and relink); a test that drives the background wake, and the lock test off Windows (policy and

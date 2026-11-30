@@ -105,6 +105,8 @@ const PAGES = [
   screen("quicklook", "#quicklook", "quicklook"),
   screen("quicklook-sound", "#quicklook-sound", "quicklook+sound"),
   screen("quicklook-image", "#quicklook-image", "quicklook+image"),
+  // A material on its shader ball (designs 11).
+  screen("quicklook-material", "#quicklook-material", "quicklook+material"),
   // Find similar and an unreachable file (drawn 2026-11-23; plan 2026-11-25-v2-conform-3 §4–§5).
   screen("similar", "#similar", "similar"),
   screen("similar-unencoded", "#similar-unencoded", "similar+unencoded"),

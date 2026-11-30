@@ -94,8 +94,12 @@ move the status line's box.
 
 **Left open.**
 
-- A material's shader ball in the viewport — needs the material's albedo on the wire.
-- An in-archive model entry in the pack browser (FEATURES, "Preview a file") — needs a mesh
-  route for a `.unitypackage` entry; today the pane draws `package_entry_preview`'s still.
+- ~~A material's shader ball in the viewport — needs the material's albedo on the wire.~~ Built
+  2026-11-30, [designs 11](2026-11-30-v2-designs-11.md) §1 (`asset_slot_texture` slot 0,
+  `asset_material_maps`).
+- ~~An in-archive model entry in the pack browser (FEATURES, "Preview a file") — needs a mesh
+  route for a `.unitypackage` entry; today the pane draws `package_entry_preview`'s still.~~ Built
+  2026-11-30 for an entry the catalog holds as an asset, [designs 11](2026-11-30-v2-designs-11.md)
+  §2 (`asset_mesh` through the verified pull); a sealed pack's entry, no asset yet, keeps its still.
 - An animation-only clip on a proxy model (HANDOFF §6, owner direction for later).
 - WebGL context restore: a lost context falls back to the pre-render until Quick Look is reopened.

@@ -62,6 +62,8 @@ mod tests_pack_import;
 mod tests_pack_previews;
 #[cfg(test)]
 mod tests_unreachable;
+#[cfg(test)]
+mod tests_viewer;
 
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, RwLock};
@@ -917,6 +919,10 @@ impl Operations for Engine {
 
     fn asset_detail(&self, _: &Caller, input: AssetArgs) -> Result<AssetDetail, ApiError> {
         self.ui_detail(input.id)
+    }
+
+    fn asset_material_maps(&self, _: &Caller, input: AssetArgs) -> Result<MaterialMaps, ApiError> {
+        self.material_maps_answer(input.id)
     }
 
     fn similar_assets(

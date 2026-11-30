@@ -74,6 +74,7 @@ export function formatClock(seconds: number): string {
  */
 export function peekLabel(media: MediaType, live = false): string {
   if (media === "model_3d") return live ? "Model — 3D view" : "Model — low-res pre-render";
+  if (media === "material") return live ? "Material — 3D view" : TYPE.material.label;
   if (isPicture(media)) return `${TYPE[media].label} — full preview`;
   return TYPE[media].label;
 }

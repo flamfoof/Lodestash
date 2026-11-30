@@ -7,6 +7,7 @@
 
 import type { Lsm1Mesh } from "../features/viewer3d/lsm1";
 import type { MeshSource } from "../features/viewer3d/source";
+import { MATERIAL_ID, MATERIAL_MAPS } from "./library";
 
 export type MeshInput = Pick<Lsm1Mesh, "positions" | "indices"> & Partial<Pick<Lsm1Mesh, "name" | "normals" | "uvs" | "baseColor">>;
 
@@ -140,10 +141,55 @@ function facets(build: (emit: (a: P, b: P, c: P) => void) => void): { positions:
   return { positions: Float32Array.from(pos), normals: Float32Array.from(nor), indices: Uint32Array.from({ length: pos.length / 3 }, (_, i) => i) };
 }
 
-/** Every model is the fixture figure; no slot is painted. */
+/** A smooth ball — the material's shader ball, as `material::uv_sphere` makes it — wearing slot 0. */
+export function fixtureBall(seg = 24, rings = 16): MeshInput {
+  const pos: number[] = [];
+  const uv: number[] = [];
+  for (let r = 0; r <= rings; r++) {
+    for (let s = 0; s <= seg; s++) {
+      const t = (r / rings) * Math.PI;
+      const p = (s / seg) * Math.PI * 2;
+      pos.push(Math.sin(t) * Math.cos(p), Math.cos(t), Math.sin(t) * Math.sin(p));
+      uv.push(s / seg, 1 - r / rings);
+    }
+  }
+  const idx: number[] = [];
+  for (let r = 0; r < rings; r++) {
+    for (let s = 0; s < seg; s++) {
+      const a = r * (seg + 1) + s;
+      const b = a + seg + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  const positions = Float32Array.from(pos);
+  return { name: "material_sphere", positions, normals: Float32Array.from(pos), uvs: Float32Array.from(uv), indices: Uint32Array.from(idx), baseColor: [200, 200, 200, 255] };
+}
+
+/** An 8×8 swatch in the material's green, as a PNG — what the engine paints the ball's slot 0 with. */
+async function swatch(): Promise<Blob> {
+  if (typeof OffscreenCanvas === "undefined") throw new Error("no canvas to paint the fixture's swatch");
+  const c = new OffscreenCanvas(8, 8);
+  const x = c.getContext("2d");
+  if (!x) throw new Error("no 2D context for the fixture's swatch");
+  x.fillStyle = "#5f7a3c";
+  x.fillRect(0, 0, 8, 8);
+  x.fillStyle = "#4a6230";
+  for (let i = 0; i < 8; i += 2) x.fillRect(i, (i * 3) % 8, 1, 1);
+  return c.convertToBlob({ type: "image/png" });
+}
+
+/**
+ * Every model is the fixture figure, no slot painted; the material (`MATERIAL_ID`) is the ball,
+ * its slot 0 the swatch, and its maps `MATERIAL_MAPS`.
+ */
 export const FIXTURE_MESHES: MeshSource = {
-  mesh: async () => encodeLsm1(fixtureFigure()),
-  slotTexture: async () => {
-    throw new Error("the fixture paints no slot");
+  mesh: async (id) => (id === MATERIAL_ID ? encodeLsm1([fixtureBall()], [0]) : encodeLsm1(fixtureFigure())),
+  slotTexture: async (id) => {
+    if (id !== MATERIAL_ID) throw new Error("the fixture paints no slot");
+    return swatch();
+  },
+  maps: async (id) => {
+    if (id !== MATERIAL_ID) throw new Error("only the fixture's material has maps");
+    return MATERIAL_MAPS;
   },
 };

@@ -768,6 +768,18 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-D11** Designs 11 — the orbit viewport's two gaps (HANDOFF §5; the orbit viewport plan's
+  *Left open*) *(2026-11-30, [plan](superpowers/plans/2026-11-30-v2-designs-11.md))*: **a material
+  on its shader ball**, drawn first (`quicklook+material`, the prototype's `ls-material`) — Quick
+  Look orbits the ball `asset_mesh` already answered, now wearing slot 0, which `asset_slot_texture`
+  paints with the material's albedo (`material_albedo_texture`, on disk or pulled from its pack),
+  and names every map over it from the new `Ui` read `asset_material_maps` (`Catalog::material_maps`
+  off the `.mat` bindings: worn, *not drawn*, *not found*); **a model still inside its pack**,
+  drawn first (`unity+pack+model`'s caption) — `asset_mesh` pulls its one payload by
+  `pull_in_pack` under the heavy-work slots, bounded at 64 MiB (textures 32 MiB) before the
+  archive is opened, parsed by `mesh::load_untrusted_slotted`; its slots painted from the graph,
+  same-pack textures pulled the same way; orbited in Quick Look and in the pack browser's pane for
+  an entry with an asset. No new dependency. Open: the plan's *Not done*
 - [x] **V2-D10** Designs 10 — four items the merged slices left (HANDOFF §5) *(2026-11-30,
   [plan](superpowers/plans/2026-11-30-v2-designs-10.md))*: **Compare on Favorites and Identify**,
   drawn first (their cards' pick box and the Library's bulk bar — Identify's without ⟡ Stage all,

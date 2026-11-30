@@ -1530,6 +1530,37 @@ export interface MatchCount {
   total: number;
 }
 
+/** One texture binding of a material. */
+export interface MaterialMap {
+  /**
+   * The one map the shader ball wears — the albedo the grid's ball is painted with
+   * (`asset_slot_texture` slot 0). The viewer draws no other map.
+   */
+  albedo: boolean;
+  /**
+   * The material property it fills (`_BaseMap`, `_BumpMap`, `_MetallicGlossMap`…); `null`
+   * for a binding recorded without one.
+   */
+  property?: string | null;
+  /** The link's state: resolved | library | missing | ignored (as `AssetLink.state`). */
+  state: string;
+  /** The texture's name when it resolves, else what the material declared (a GUID). */
+  texture: string;
+  /** The texture's asset when it resolves to one. */
+  texture_id?: number | null;
+}
+
+/**
+ * `asset_material_maps` — every texture binding one material declares, for Quick Look's shader
+ * ball: which map the ball wears, and the others by name — a binding the catalog cannot resolve
+ * is listed too, so a missing map is named rather than dropped.
+ */
+export interface MaterialMaps {
+  asset_id: number;
+  /** In the order the material declares them. */
+  maps: MaterialMap[];
+}
+
 /** An automatic restart of the MCP server (`McpServerStatus::restart`). */
 export interface McpRestart {
   /** Which try this is, from 1. */
@@ -3237,9 +3268,9 @@ export interface Operations {
   asset_file: { input: AssetArgs; output: Blob };
   /** The grid thumbnail: a PNG for an image, texture, sprite, material or sound, generated on first request and cached; a model's traced vector preview (SVG). */
   asset_thumb: { input: AssetArgs; output: Blob };
-  /** A model's geometry as LSM1 for the viewer, split by material slot (a material's is its shader ball). */
+  /** A model's geometry as LSM1 for the viewer, split by material slot (a material's is its shader ball, slot 0). A model still inside its pack is read from its one payload, verified and bounded; the archive is only read. */
   asset_mesh: { input: AssetArgs; output: Blob };
-  /** The texture one material slot of a model is painted with, as a PNG. */
+  /** The texture one material slot of a model is painted with, as a PNG (a material's slot 0: its albedo). A texture still inside its pack is pulled, verified and bounded. */
   asset_slot_texture: { input: SlotArgs; output: Blob };
   /** The person has seen that their unreadable config was set aside and the app started on defaults; stop reporting it. Answers the engine's status. */
   dismiss_config_recovered: { input: NoInput; output: StatusReport };
@@ -3251,6 +3282,8 @@ export interface Operations {
   library_counts: { input: NoInput; output: LibraryCounts };
   /** Everything the inspector shows for one asset: links, collections, licence, library. */
   asset_detail: { input: AssetArgs; output: AssetDetail };
+  /** Every texture map one material declares — its property, the texture it resolves to or that it resolves to none — and which one its shader ball wears. The catalog only. */
+  asset_material_maps: { input: AssetArgs; output: MaterialMaps };
   /** Find similar: the live assets nearest one asset in its own embedding space, nearest first, as the grid draws them — and whether the asset has an embedding at all. */
   similar_assets: { input: SimilarAssetsArgs; output: SimilarAssets };
   /** The active project's staging tray in staged order, and what importing it would copy. */
@@ -3554,6 +3587,7 @@ export const OPERATIONS = {
   library_folders: { method: "GET", path: "/v1/library/folders", audience: "ui", effect: "read", bytes: false },
   library_counts: { method: "GET", path: "/v1/library/counts", audience: "ui", effect: "read", bytes: false },
   asset_detail: { method: "GET", path: "/v1/assets/{id}/detail", audience: "ui", effect: "read", bytes: false },
+  asset_material_maps: { method: "GET", path: "/v1/assets/{id}/maps", audience: "ui", effect: "read", bytes: false },
   similar_assets: { method: "GET", path: "/v1/library/similar/{id}", audience: "ui", effect: "read", bytes: false },
   staging_tray: { method: "GET", path: "/v1/stage/tray", audience: "ui", effect: "read", bytes: false },
   asset_waveform: { method: "GET", path: "/v1/assets/{id}/waveform", audience: "ui", effect: "read", bytes: false },

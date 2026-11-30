@@ -5,6 +5,7 @@
   import type { Playback } from "../state/playback";
   import PackBrowser from "../features/unity/PackBrowser.svelte";
   import { stateLine, unityCards, type EntryRead } from "../features/unity/unity";
+  import type { MeshSource } from "../features/viewer3d/source";
   import { Button, EmptyState, ScreenHead, SectionCard, SettingRow, SourceCard, Spinner, Text } from "../ui";
 
   /**
@@ -40,6 +41,7 @@
     onfolder,
     onpage,
     previewOf,
+    meshes = null,
     onshowentry,
     onaddtoproject,
     onplayentry,
@@ -106,6 +108,8 @@
     onpage?: (offset: number) => void;
     /** Where an entry's picture is before extraction (`package_entry_preview`); null where there is none. */
     previewOf?: (entry: PackEntry) => string | null;
+    /** Where an orbitable model entry is read from (designs 11); null draws its still alone. */
+    meshes?: MeshSource | null;
     /** The browser's preview pane shows this entry now (null: closed). */
     onshowentry?: (entry: PackEntry | null) => void;
     /** The browser's **⇢ Add to project**: that entry, with what it needs from the archive. */
@@ -131,6 +135,7 @@
         folder={browsing.folder}
         offset={browsing.offset}
         {previewOf}
+        {meshes}
         error={browsing.error}
         busy={browsing.busy}
         project={browsing.project ?? null}

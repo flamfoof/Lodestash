@@ -648,7 +648,40 @@ pub fn load_untrusted(bytes: &[u8], ext: &str) -> Result<Vec<MeshData>, String> 
         ext,
         UNTRUSTED_MODEL_MAX_BYTES,
         UNTRUSTED_MODEL_MAX_TRIS,
+        false,
     )
+    .map(|meshes| meshes.into_iter().map(|(_, m)| m).collect())
+}
+
+/// [`load_untrusted`] for the **viewer** (the orbit viewport on a model still inside its pack): the
+/// same bounds and the same "no other file" read, but each mesh split by material part and tagged
+/// with its slot, as [`load_textured`] splits a file on disk — so the viewer can paint each slot
+/// with the texture the catalog resolved for it. Nothing is painted here: a texture an archive's
+/// model names by path is not followed, and its embedded media are skipped.
+pub fn load_untrusted_slotted(bytes: &[u8], ext: &str) -> Result<Vec<(u32, MeshData)>, String> {
+    load_untrusted_within(
+        bytes,
+        ext,
+        UNTRUSTED_MODEL_MAX_BYTES,
+        UNTRUSTED_MODEL_MAX_TRIS,
+        true,
+    )
+}
+
+/// A texture **from bytes nobody vouches for** (one pulled out of a pack) decoded as an albedo the
+/// way [`albedo_from_file`] decodes one on disk — within the archive preview's bounds
+/// ([`crate::raster::decode_bytes_bounded`] with [`crate::thumb::ENTRY_PREVIEW_MAX_SIDE`] and
+/// [`crate::thumb::ENTRY_PREVIEW_MAX_ALLOC`], checked before the pixels are allocated), then at
+/// most [`TEX_MAX_DIM`] a side.
+pub fn albedo_from_untrusted_bytes(bytes: &[u8], ext: Option<&str>) -> Result<AlbedoTex, String> {
+    crate::raster::decode_bytes_bounded(
+        bytes,
+        ext,
+        crate::thumb::ENTRY_PREVIEW_MAX_SIDE,
+        crate::thumb::ENTRY_PREVIEW_MAX_ALLOC,
+    )
+    .map(albedo_from_image)
+    .map_err(|e| e.to_string())
 }
 
 /// [`load_untrusted`] with its byte and triangle bounds as arguments, so a test reaches them
@@ -658,7 +691,8 @@ fn load_untrusted_within(
     ext: &str,
     max_bytes: u64,
     max_tris: usize,
-) -> Result<Vec<MeshData>, String> {
+    split: bool,
+) -> Result<Vec<(u32, MeshData)>, String> {
     if bytes.len() as u64 > max_bytes {
         return Err(format!(
             "{} bytes is past the {max_bytes}-byte bound on a model read from an archive",
@@ -667,14 +701,13 @@ fn load_untrusted_within(
     }
     let ext = ext.to_ascii_lowercase();
     let parse = || match ext.as_str() {
-        "fbx" | "obj" => untrusted_ufbx(bytes, &ext, max_tris),
+        "fbx" | "obj" => untrusted_ufbx(bytes, &ext, max_tris, split),
         "glb" => {
             let name = PathBuf::from("entry.glb");
             let mut raw = three_d_asset::io::RawAssets::new();
             raw.insert(&name, bytes.to_vec());
             let (meshes, _) = gltf_from_raw(&mut raw, &name, false)?;
-            let meshes: Vec<MeshData> = meshes.into_iter().map(|(_, m)| m).collect();
-            let tris: usize = meshes.iter().map(|m| m.indices.len() / 3).sum();
+            let tris: usize = meshes.iter().map(|(_, m)| m.indices.len() / 3).sum();
             if tris > max_tris {
                 return Err(too_many_tris(tris, max_tris));
             }
@@ -698,7 +731,12 @@ pub fn is_too_many_tris(err: &str) -> bool {
 }
 
 /// [`load_untrusted`]'s FBX / OBJ half: `ufbx` from memory, limited, and nothing else opened.
-fn untrusted_ufbx(bytes: &[u8], ext: &str, max_tris: usize) -> Result<Vec<MeshData>, String> {
+fn untrusted_ufbx(
+    bytes: &[u8],
+    ext: &str,
+    max_tris: usize,
+    split: bool,
+) -> Result<Vec<(u32, MeshData)>, String> {
     let limited = || ufbx::AllocatorOpts {
         memory_limit: UNTRUSTED_MODEL_MAX_ALLOC,
         ..Default::default()
@@ -733,20 +771,42 @@ fn untrusted_ufbx(bytes: &[u8], ext: &str, max_tris: usize) -> Result<Vec<MeshDa
         if mesh.faces.is_empty() {
             continue;
         }
-        let Some((positions, normals, uvs)) = corners(node, mesh, mesh.faces.iter().copied())
-        else {
-            continue;
+        // Split by material part for the viewer (as `load_textured` does); one mesh painted with
+        // its first material for a thumbnail, as it always was.
+        let parts: Vec<(u32, Vec<ufbx::Face>)> = if split && !mesh.material_parts.is_empty() {
+            mesh.material_parts
+                .iter()
+                .map(|part| {
+                    let faces = part
+                        .face_indices
+                        .iter()
+                        .map(|&i| mesh.faces[i as usize])
+                        .collect();
+                    (part.index, faces)
+                })
+                .collect()
+        } else {
+            vec![(0, mesh.faces.iter().copied().collect())]
         };
-        let indices = (0..positions.len() as u32).collect();
-        out.push(MeshData {
-            name: node.element.name.to_string(),
-            positions,
-            normals,
-            uvs,
-            indices,
-            base_color: material_base_color(node.materials.first().map(|m| &**m)),
-            albedo: None,
-        });
+        for (slot, faces) in parts {
+            let Some((positions, normals, uvs)) = corners(node, mesh, faces.into_iter()) else {
+                continue;
+            };
+            let indices = (0..positions.len() as u32).collect();
+            let material = node.materials.get(slot as usize).map(|m| &**m);
+            out.push((
+                slot,
+                MeshData {
+                    name: node.element.name.to_string(),
+                    positions,
+                    normals,
+                    uvs,
+                    indices,
+                    base_color: material_base_color(material),
+                    albedo: None,
+                },
+            ));
+        }
     }
     if out.is_empty() {
         return Err(NO_MESHES.into());
@@ -1516,16 +1576,45 @@ Connections:  {
         }
 
         // The bounds, said so a caller can tell them apart.
-        let over = load_untrusted_within(obj, "obj", 8, 10)
+        let over = load_untrusted_within(obj, "obj", 8, 10, false)
             .err()
             .expect("refused");
         assert!(over.contains("-byte bound"), "{over}");
         for (bytes, ext) in [(obj.as_slice(), "obj"), (glb.as_slice(), "glb")] {
-            let e = load_untrusted_within(bytes, ext, 1 << 20, 0)
+            let e = load_untrusted_within(bytes, ext, 1 << 20, 0, false)
                 .err()
                 .expect("refused");
             assert!(is_too_many_tris(&e), "{ext}: {e}");
         }
+    }
+
+    #[test]
+    fn the_viewer_s_untrusted_read_splits_by_material_and_paints_nothing() {
+        // Two materials, one triangle each: two slots, as `load_textured` splits a file on disk.
+        let obj = b"v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nmtllib elsewhere.mtl\n\
+usemtl a\nf 1 2 3\nusemtl b\nf 1 3 4\n";
+        let slotted = load_untrusted_slotted(obj, "obj").expect("loads");
+        let mut slots: Vec<u32> = slotted.iter().map(|(s, _)| *s).collect();
+        slots.sort_unstable();
+        assert_eq!(slots, vec![0, 1]);
+        assert!(slotted.iter().all(|(_, m)| m.albedo.is_none()));
+        // The thumbnail's read is unchanged: one mesh.
+        assert_eq!(load_untrusted(obj, "obj").expect("loads").len(), 1);
+        // The same bounds.
+        let glb = triangle_glb(r#"{"byteLength":36,"uri":"Cargo.toml"}"#);
+        assert!(load_untrusted_slotted(&glb, "glb").is_err());
+    }
+
+    #[test]
+    fn an_untrusted_texture_is_decoded_within_bounds() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(4, 2, image::Rgba([255, 0, 0, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let tex = albedo_from_untrusted_bytes(png.get_ref(), Some("png")).expect("decodes");
+        assert_eq!((tex.width, tex.height), (4, 2));
+        assert!(albedo_png(&tex).is_some());
+        assert!(albedo_from_untrusted_bytes(b"not a picture", Some("png")).is_err());
     }
 }
 
