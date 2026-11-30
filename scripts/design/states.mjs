@@ -581,6 +581,20 @@ export const STATES = {
   "settings+missing+locate": { screen: "Missing files", steps: async (page) => { await openMissing(page); await clickText(page, "Locate…"); } },
   "settings+missing+verdict": { screen: "Missing files", steps: (page) => locate(page, "D:/Downloads/HumbleBundle/FantasyUIKit/Frames_v2") },
   "settings+missing+refused": { screen: "Missing files", steps: (page) => locate(page, "D:/Downloads/HumbleBundle/FantasyUIKit/Frames_v2/ui_frame_silver.png") },
+  // A sub-folder moved by hand (designs 12 §2): two more of Fantasy UI Kit's frames lost with
+  // ui_frame_gold (the window event `ls-moved`), so FantasyUIKit/Frames gets a well of its own —
+  // Locate folder… — and, its new place typed and checked, the verdict on all three before
+  // Relink 2 files (one was saved again on the way: a different file).
+  "settings+missing+folder": { screen: "Missing files", steps: openMovedFolder },
+  "settings+missing+folder+verdict": {
+    screen: "Missing files",
+    steps: async (page) => {
+      await openMovedFolder(page);
+      await clickText(page, "Locate folder…");
+      await page.fill("[data-mf-folder-path]", "D:/Downloads/HumbleBundle/FantasyUIKit/Frames_v2");
+      await clickText(page, "Check");
+    },
+  },
   // The Connect wizard's step 2 with a destination that leaves Assets/: refused under the field,
   // and Connect waits.
   "connect+refused": {
@@ -760,6 +774,14 @@ async function narrowFolders(page) {
 
 async function openMissing(page) {
   await nav("Settings")(page);
+  await clickCss(page, '[data-screen-label="Settings"] [title="Files a scan could not find"]');
+}
+
+/** The missing files with FantasyUIKit/Frames moved: `ls-moved` steps in two more of its frames. */
+async function openMovedFolder(page) {
+  await nav("Settings")(page);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("ls-moved")));
+  await settle(page, 300);
   await clickCss(page, '[data-screen-label="Settings"] [title="Files a scan could not find"]');
 }
 

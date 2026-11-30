@@ -1511,7 +1511,32 @@ input[type=range]{accent-color:#49C9E0}
                           <div style="font-size:9px;letter-spacing:1px;color:#6E7689;font-weight:600;margin-bottom:6px">MISSING FILES <span style="font-weight:400">· a scan could not find these</span></div>
                           <div style="font-size:11px;color:#8A93A6;margin-bottom:9px">Point each at where it is now — the same bytes keep the asset, its tags and its history; a different file is refused. A file moved inside the library is also found by Rescan.</div>
                           <sc-for list="{{ src.missRows }}" as="f" hint-placeholder-count="1">
-                            <div style="display:flex;flex-direction:column;gap:8px;background:#161B26;border:1px solid #2C3547;border-radius:6px;padding:8px 10px">
+                            <!-- A folder of two or more of them: Locate folder…, the verdict on all of them, Relink N files in one step -->
+                            <sc-if value="{{ f.folderHead }}" hint-placeholder-val="{{ false }}">
+                              <div data-mf-folder style="display:flex;flex-direction:column;gap:8px;background:#161B26;border:1px solid #2C3547;border-radius:6px;padding:8px 10px;margin-top:{{ f.folderMt }};margin-bottom:6px">
+                                <div style="display:flex;align-items:center;gap:10px">
+                                  <span style="color:#F2666E;font-size:12px;flex-shrink:0">✕</span>
+                                  <span style="font-size:12px;font-weight:600;color:#E6E9F0;white-space:nowrap">{{ f.folderName }}</span>
+                                  <span style="flex:1;min-width:0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:10px;color:#6E7689;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ f.folderLine }}</span>
+                                  <div onClick="{{ f.onLocateFolder }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">Locate folder…</div>
+                                </div>
+                                <sc-if value="{{ f.fTyping }}" hint-placeholder-val="{{ false }}">
+                                  <div style="display:flex;gap:6px;align-items:center">
+                                    <input data-mf-folder-path value="{{ f.fPath }}" onChange="{{ f.onFPath }}" onKeyDown="{{ f.onFPathKey }}" placeholder="the folder it is in now…" style="flex:1;min-width:0;background:#161B26;border:1px solid #E7B765;box-shadow:0 0 0 2px #FFD98A;border-radius:5px;padding:5px 10px;color:#E6E9F0;font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;outline:none">
+                                    <div onClick="{{ f.onFCheck }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:5px 10px;font-size:11px;white-space:nowrap;opacity:{{ f.fCheckOp }}" style-hover="color:#E6E9F0;border-color:#6E7689">Check</div>
+                                  </div>
+                                  <div style="font-size:11px;color:#8A93A6">{{ f.fNote }}</div>
+                                </sc-if>
+                                <sc-if value="{{ f.fJudged }}" hint-placeholder-val="{{ false }}">
+                                  <div style="font-size:11px;color:{{ f.fVerdictFg }}">{{ f.fVerdict }}</div>
+                                  <div style="display:flex;gap:8px;align-items:center">
+                                    <sc-if value="{{ f.fOk }}" hint-placeholder-val="{{ true }}"><div onClick="{{ f.onFRelink }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap" style-hover="border-color:#E7B765">{{ f.fRelinkLabel }}</div></sc-if>
+                                    <div onClick="{{ f.onFCancel }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ f.fCancelLabel }}</div>
+                                  </div>
+                                </sc-if>
+                              </div>
+                            </sc-if>
+                            <div style="display:flex;flex-direction:column;gap:8px;background:#161B26;border:1px solid #2C3547;border-radius:6px;padding:8px 10px;margin-top:{{ f.wellMt }}">
                               <div style="display:flex;align-items:center;gap:10px">
                                 <span style="color:#F2666E;font-size:12px;flex-shrink:0">✕</span>
                                 <span style="font-size:12px;font-weight:600;color:#E6E9F0;white-space:nowrap">{{ f.name }}</span>
@@ -3187,6 +3212,16 @@ class Component extends DCLogic {
     window.addEventListener('ls-config', e => this.setState({ cfgNotice: e.detail }));
     // A pack's .unitypackage taken away (the window event `ls-archive`, the pack's name): what the engine finds when a never-extracted pack's archive is gone
     window.addEventListener('ls-archive', e => this.setState(x => ({ packArchives: { ...x.packArchives, [e.detail]: 'missing' } })));
+    // A sub-folder moved by hand (the window event `ls-moved`): two more of Fantasy UI Kit's frames went missing with
+    // ui_frame_gold, so FantasyUIKit/Frames holds three missing files — one of them saved again on the way (UI-SPEC §11.1)
+    window.addEventListener('ls-moved', () => this.setState(x => ({ assets: x.assets.some(a => a.id === 201) ? x.assets : [...x.assets, ...this.movedFrames()] })));
+  }
+
+  // The frames `ls-moved` adds beside ui_frame_gold: lost with it from FantasyUIKit/Frames; bronze's bytes changed on the way.
+  movedFrames() {
+    const at = n => ({ path: 'D:/Downloads/HumbleBundle/FantasyUIKit/Frames/' + n + '.png' });
+    const frame = (id, name, hue, edited) => ({ id, type: 'image', name, missing: at(name), edited, pack: 'Fantasy UI Kit', lib: 'Humble', status: 'id', hue, sat: 30, statsShort: '512² · 236 KB', rows: [['Format','PNG'],['Resolution','512 × 512'],['Channels','RGBA'],['Color space','sRGB'],['Size','236 KB']], tags: [{t:'ui',p:'ai',c:95},{t:'frame',p:'ai',c:87}], desc: 'ui frame border fantasy menu', imported: false, license: 'Humble Bundle' });
+    return [frame(201, 'ui_frame_silver', 210, false), frame(202, 'ui_frame_bronze', 28, true)];
   }
 
   componentWillUnmount() {
@@ -5208,19 +5243,58 @@ class Component extends DCLogic {
 
   // A source's missing files (UI-SPEC §11.1 "Missing files"): the chip, and under it each file with
   // Locate… — the path typed (the prototype has no file dialog), then the engine's verdict before
-  // anything is written: Relink only for the same bytes (ADR-0025).
+  // anything is written: Relink only for the same bytes (ADR-0025). A folder holding two or more of them
+  // gets a well of its own before its first file — Locate folder…: where the folder is now, the verdict
+  // on every missing file under it (the same bytes at the same place), then Relink N files in one step.
   missingVals(src) {
     const s = this.state;
-    const lost = s.assets.filter(a => a.missing && a.missing.path.startsWith(src.path + '/'));
+    const relOf = a => a.missing.path.replace(src.path + '/', '');
+    const dirOf = a => { const r = relOf(a); return r.includes('/') ? r.slice(0, r.lastIndexOf('/')) : ''; };
+    const found = s.assets.filter(a => a.missing && a.missing.path.startsWith(src.path + '/'));
+    // A folder's files together, the folders in the order their first file is listed
+    const dirs = [...new Set(found.map(dirOf))];
+    const lost = dirs.flatMap(d => found.filter(a => dirOf(a) === d));
     const mf = s.mf && s.mf.src === src.id ? s.mf : null;
     const set = patch => this.setState(x => ({ mf: { ...x.mf, ...patch } }));
+    const folderVals = (d, files) => {
+      const cur = !!mf && mf.fdir === d, v = cur ? mf.fverdict : null;
+      const leaf = d.split('/').pop();
+      const check = () => {
+        const typed = (mf.fpath || '').trim().replace(/\\/g, '/').replace(/\/$/, '');
+        if (!typed) return;
+        if (!typed.startsWith(src.path + '/')) {
+          set({ fverdict: { ok: false, message: '✕ That folder is outside ' + src.name + "'s folder — Lodestash only points at files inside a library. If the whole library moved, relink the library instead." } });
+          return;
+        }
+        const to = typed.replace(src.path + '/', ''), same = files.filter(a => !a.edited), n = files.length, m = same.length, rest = n - m;
+        set({ fverdict: m > 0
+          ? { ok: true, to, ids: same.map(a => a.id), count: m, message: '◆ ' + m + ' of ' + n + ' missing files under ' + d + ' ' + (m === 1 ? 'is' : 'are') + ' in ' + to + ' with the bytes ' + (m === 1 ? 'it was' : 'they were') + ' catalogued with — ' + (m === 1 ? 'it' : 'each') + ' keeps its tags, favourite, collections and history.' + (rest ? ' ' + rest + ' would stay missing: ' + (rest === 1 ? 'a different file' : 'different files') + '.' : '') + ' Nothing on disk moves.' }
+          : { ok: false, message: '✕ None of the ' + n + ' missing files under ' + d + ' is in that folder with the bytes it was catalogued with: ' + (n === 1 ? 'a different file' : 'different files') + '. A different file is a different asset — nothing would be relinked.' } });
+      };
+      return {
+        folderHead: true, folderName: leaf + '/', folderLine: d + ' · ' + files.length + ' missing files',
+        onLocateFolder: () => { set({ fdir: d, fpath: '', fverdict: null, id: null, path: '', verdict: null }); setTimeout(() => { const f = document.querySelector('[data-mf-folder-path]'); if (f) f.focus(); }, 30); },
+        fTyping: cur && !v, fPath: cur ? mf.fpath : '', onFPath: e => set({ fpath: e.target.value }),
+        onFPathKey: e => { if (e.key === 'Enter') check(); }, onFCheck: check, fCheckOp: cur && mf.fpath.trim() ? 1 : 0.35,
+        fNote: 'The folder dialog is not available here — type the path of the folder ' + leaf + ' is in now.',
+        fJudged: !!v, fOk: !!v && v.ok, fVerdict: v ? v.message : '', fVerdictFg: v && v.ok ? '#8A93A6' : '#F2B84B',
+        fRelinkLabel: v && v.ok ? 'Relink ' + v.count + ' files' : '', fCancelLabel: v && v.ok ? 'Cancel' : 'Close',
+        onFCancel: () => set({ fdir: null, fpath: '', fverdict: null }),
+        onFRelink: () => {
+          this.setState(x => ({ mf: null, assets: x.assets.map(y => v.ids.includes(y.id) ? { ...y, missing: undefined } : y) }));
+          this.toast('✓ ' + v.count + ' files relinked to ' + v.to + ' — the same assets, with their tags and history', '#5BD897');
+        }
+      };
+    };
     return {
       hasMissing: lost.length > 0, missOpen: !!mf && lost.length > 0,
       missLabel: lost.length + ' missing', missChevron: mf ? '▾' : '▸', missBg: mf ? 'rgba(242,184,75,.08)' : 'transparent',
       onMissing: () => this.setState({ mf: mf ? null : { src: src.id, id: null, path: '', verdict: null } }),
-      missRows: lost.map(a => {
+      missRows: lost.map((a, i) => {
+        const d = dirOf(a), group = found.filter(y => dirOf(y) === d);
+        const head = d !== '' && group.length > 1 && group[0].id === a.id;
         const cur = mf && mf.id === a.id, v = cur ? mf.verdict : null;
-        const file = a.missing.path.split('/').pop(), rel = a.missing.path.replace(src.path + '/', '');
+        const file = a.missing.path.split('/').pop(), rel = relOf(a);
         const check = () => {
           const typed = (mf.path || '').trim().replace(/\\/g, '/');
           if (!typed) return;
@@ -5233,8 +5307,9 @@ class Component extends DCLogic {
                 : '✕ That file is outside ' + src.name + "'s folder — Lodestash only points at files inside a library. Add its folder as a library, or relink the whole library if it moved." } });
         };
         return {
-          name: a.name, rel,
-          onLocate: () => { set({ id: a.id, path: '', verdict: null }); setTimeout(() => { const f = document.querySelector('[data-mf-path]'); if (f) f.focus(); }, 30); },
+          ...(head ? folderVals(d, group) : { folderHead: false }),
+          name: a.name, rel, folderMt: i === 0 ? '0px' : '6px', wellMt: i === 0 || head ? '0px' : '6px',
+          onLocate: () => { set({ id: a.id, path: '', verdict: null, fdir: null, fpath: '', fverdict: null }); setTimeout(() => { const f = document.querySelector('[data-mf-path]'); if (f) f.focus(); }, 30); },
           typing: !!cur && !v, path: cur ? mf.path : '', onPath: e => set({ path: e.target.value }),
           onPathKey: e => { if (e.key === 'Enter') check(); }, onCheck: check, checkOp: cur && mf.path.trim() ? 1 : 0.35,
           pathBd: '#E7B765', pathRing: '0 0 0 2px #FFD98A',
