@@ -3661,6 +3661,12 @@ export async function runApp({ ROOT, WEB }) {
     const drawn = await review.locator("figure").evaluateAll((els) => els.map((el) => `${el.querySelector(".cut").textContent}${el.querySelector(".ribbon") ? " ★" : ""}`));
     if (drawn.join() !== `${keeper} ★,${dupe}`) throw new Error(`the pane draws ${drawn}; the engine's keeper is ${keeper}`);
     if ((await page.locator(q("duplicates.group.reason")).textContent()).trim() !== wire.reason) throw new Error("the reason line is not the engine's");
+    // A near group's row says how alike the engine measured it (IDENTIFICATION-AND-SEARCH §8).
+    for (const near of (await api("GET", "/v1/duplicates?kind=near")).groups) {
+      if (typeof near.similarity !== "number" || !near.reason.includes(`${near.similarity}% similar`)) throw new Error(`near group ${near.key} answers similarity ${near.similarity}, reason ${near.reason}`);
+      const line = (await page.locator(`[data-group="${near.kind}:${near.key}"]`).textContent()).replace(/\s+/g, " ");
+      if (!line.includes(`near-identical · ${near.similarity}%`)) throw new Error(`the near row reads "${line.trim()}", not near-identical · ${near.similarity}%`);
+    }
     const row = page.locator(`[data-group="${wire.kind}:${wire.key}"]`);
     // The Library row is each side's own library (asset_detail).
     const libraries = await Promise.all(wire.assets.map(async (a) => (await api("GET", `/v1/assets/${a.id}/detail`)).library.name));

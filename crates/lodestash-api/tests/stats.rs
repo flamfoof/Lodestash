@@ -164,12 +164,18 @@ async fn near_groups_are_by_perceptual_hash() {
     assert_eq!(groups.len(), 1, "{d}");
     assert_eq!(names(&groups[0]), ["g.png", "h.png"]);
     assert_eq!(groups[0]["kind"], "near");
-    assert!(
-        groups[0]["reason"]
-            .as_str()
-            .unwrap()
-            .starts_with("perceptual hash"),
+    // Two bits of 64 apart: 96.875 % alike, said rounded down (IDENTIFICATION-AND-SEARCH §8).
+    assert_eq!(groups[0]["similarity"], 96, "{d}");
+    assert_eq!(
+        groups[0]["reason"], "perceptual hash · 96% similar · same pack",
         "{d}"
+    );
+    let (_, exact) = s.get("/v1/duplicates").await;
+    let exact = exact["groups"].as_array().unwrap();
+    assert!(!exact.is_empty());
+    assert!(
+        exact.iter().all(|g| g["similarity"].is_null()),
+        "an exact group has no percentage: {exact:?}"
     );
 }
 

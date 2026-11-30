@@ -764,6 +764,9 @@ pub struct DupGroup {
     pub cross_pack: bool,
     /// Members, keeper first.
     pub ids: Vec<i64>,
+    /// A near group's members' perceptual hashes, by asset id ([`near_similarity`]); empty for an
+    /// exact group.
+    pub perceptual: Vec<(i64, [u8; 8])>,
 }
 
 /// What a duplicate group's keeper and figures are chosen from, per member.
@@ -802,6 +805,7 @@ pub fn dup_group(hash: String, mut members: Vec<DupMember>) -> Option<DupGroup> 
         cross_pack: members.iter().any(|m| m.package.as_deref() != first_pack),
         ids: members.iter().map(|m| m.id).collect(),
         hash,
+        perceptual: Vec::new(),
     })
 }
 
@@ -819,6 +823,31 @@ pub const NEAR_HAMMING: u32 = 6;
 /// compared — the honest shape for a review screen that pages.
 pub const NEAR_CAP: usize = 4_000;
 
+/// How many of two perceptual hashes' 64 bits differ.
+pub fn hamming(a: &[u8; 8], b: &[u8; 8]) -> u32 {
+    a.iter()
+        .zip(b.iter())
+        .map(|(x, y)| (x ^ y).count_ones())
+        .sum()
+}
+
+/// A near group's similarity, in whole percent (UI-SPEC §5's `near-identical · 96%`;
+/// IDENTIFICATION-AND-SEARCH §8): each member listed against the
+/// keeper by the measure the group was found by — `100 × (64 − d) / 64` for `d` differing bits
+/// of their perceptual hashes — and the least alike member's figure, rounded down, so the number
+/// never says more than the hashes do. `None` for an exact group, or where the keeper's hash is
+/// not known.
+pub fn near_similarity(g: &DupGroup) -> Option<u32> {
+    let of = |id: i64| g.perceptual.iter().find(|(m, _)| *m == id).map(|(_, h)| h);
+    let keeper = of(g.keeper)?;
+    g.ids
+        .iter()
+        .filter(|&&id| id != g.keeper)
+        .filter_map(|&id| of(id))
+        .map(|h| 100 * (64 - hamming(keeper, h)) / 64)
+        .min()
+}
+
 /// The connected groups of `hashes` within [`NEAR_HAMMING`] bits (union-find), each a list of
 /// indices into `hashes` in input order, groups ordered by their first index. Singletons too.
 pub fn near_components(hashes: &[[u8; 8]]) -> Vec<Vec<usize>> {
@@ -831,12 +860,7 @@ pub fn near_components(hashes: &[[u8; 8]]) -> Vec<Vec<usize>> {
     let mut parent: Vec<usize> = (0..hashes.len()).collect();
     for i in 0..hashes.len() {
         for j in i + 1..hashes.len() {
-            let d: u32 = hashes[i]
-                .iter()
-                .zip(hashes[j].iter())
-                .map(|(x, y)| (x ^ y).count_ones())
-                .sum();
-            if d <= NEAR_HAMMING {
+            if hamming(&hashes[i], &hashes[j]) <= NEAR_HAMMING {
                 let (ri, rj) = (root(&parent, i), root(&parent, j));
                 parent[ri] = rj;
             }
@@ -956,7 +980,8 @@ pub fn near_groups(cat: &CatalogReader) -> Result<Vec<DupGroup>, CoreError> {
                 .iter()
                 .filter_map(|&i| members.remove(&rows[i].0 .1))
                 .collect();
-            dup_group(hash, m)
+            let perceptual = g.iter().map(|&i| (rows[i].0 .1, rows[i].1)).collect();
+            dup_group(hash, m).map(|d| DupGroup { perceptual, ..d })
         })
         .collect();
     sort_groups(&mut groups);
@@ -1318,6 +1343,7 @@ mod tests {
             keeper: 1,
             cross_pack: false,
             ids: (1..=n).collect(),
+            perceptual: Vec::new(),
         };
         let mut groups = vec![g("a", 100, 2), g("b", 40, 6), g("c", 200, 2), g("d", 40, 6)];
         sort_groups(&mut groups);
@@ -1327,6 +1353,57 @@ mod tests {
             ["b", "c", "d", "a"],
             "200 each (ties by key), then 100"
         );
+    }
+
+    /// A near group's percentage is the least alike listed member against the keeper, by the
+    /// differing bits of their perceptual hashes, rounded down: 2 bits of 64 is 96 (96.875), not
+    /// 97; a member no longer listed (kept apart) no longer counts; an exact group has none.
+    #[test]
+    fn a_near_groups_similarity_is_its_least_alike_member_against_the_keeper_rounded_down() {
+        let keeper = [0u8; 8];
+        let two_bits = [0b11, 0, 0, 0, 0, 0, 0, 0];
+        let one_bit = [0, 0, 0, 0, 0, 0, 0, 0b1000_0000];
+        let eight_bits = [0xFF, 0, 0, 0, 0, 0, 0, 0];
+        let g = DupGroup {
+            hash: "near".into(),
+            size_bytes: 10,
+            keeper: 1,
+            cross_pack: true,
+            ids: vec![1, 2, 3],
+            perceptual: vec![(3, one_bit), (1, keeper), (2, two_bits)],
+        };
+        assert_eq!(hamming(&keeper, &two_bits), 2);
+        assert_eq!(near_similarity(&g), Some(96), "the least alike: 2 bits");
+        let chained = DupGroup {
+            ids: vec![1, 2, 3, 4],
+            perceptual: [g.perceptual.clone(), vec![(4, eight_bits)]].concat(),
+            ..g.clone()
+        };
+        assert_eq!(
+            near_similarity(&chained),
+            Some(87),
+            "a member joined through another is as far from the keeper as it is (8 bits: 87.5)"
+        );
+        let pair = DupGroup {
+            ids: vec![1, 3],
+            ..g.clone()
+        };
+        assert_eq!(near_similarity(&pair), Some(98), "1 bit: 98.4");
+        let same = DupGroup {
+            ids: vec![1, 2],
+            perceptual: vec![(1, keeper), (2, keeper)],
+            ..g.clone()
+        };
+        assert_eq!(
+            near_similarity(&same),
+            Some(100),
+            "the same hash, other bytes"
+        );
+        let exact = DupGroup {
+            perceptual: Vec::new(),
+            ..g
+        };
+        assert_eq!(near_similarity(&exact), None);
     }
 
     #[test]

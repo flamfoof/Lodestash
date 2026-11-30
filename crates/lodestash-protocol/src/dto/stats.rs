@@ -40,8 +40,15 @@ pub struct DuplicateGroup {
     pub key: String,
     /// exact | near.
     pub kind: String,
-    /// One mono line saying why these are a group, e.g. `byte-identical · different packs`.
+    /// One mono line saying why these are a group, e.g. `byte-identical · different packs` or
+    /// `perceptual hash · 96% similar · same pack`.
     pub reason: String,
+    /// A near group's similarity, in whole percent: the least alike member listed against the
+    /// keeper, `100 × (64 − d) / 64` for `d` differing bits of their 64-bit perceptual hashes,
+    /// rounded down (IDENTIFICATION-AND-SEARCH §8). `null` for an exact group. (Optional in the
+    /// schema; always sent.)
+    #[serde(default)]
+    pub similarity: Option<u32>,
     /// The keeper's size.
     pub size_bytes: i64,
     /// The member to keep: the highest status, then the earliest indexed. It is `assets[0]`.

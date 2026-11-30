@@ -71,7 +71,8 @@
   const plainRow = $derived(rows.find((r) => r.id !== active && r.outcome === null)?.id);
   const decidedRow = $derived(rows.find((r) => r.outcome !== null)?.id);
 
-  const kindLine = (g: Group) => (g.kind === "exact" ? "byte-identical" : "near-identical");
+  /** The row's mono line: `byte-identical`, or `near-identical · 96%` — how alike the engine measured the group (IDENTIFICATION-AND-SEARCH §8). */
+  const kindLine = (g: Group) => (g.kind === "exact" ? "byte-identical" : g.similarity != null ? `near-identical · ${g.similarity}%` : "near-identical");
   const rowId = (id: string) => `${uid}-${id.replace(/[^\w-]/g, "_")}`;
 
   let list = $state<HTMLElement>();

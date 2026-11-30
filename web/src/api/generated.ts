@@ -704,8 +704,18 @@ export interface DuplicateGroup {
   key: string;
   /** exact | near. */
   kind: string;
-  /** One mono line saying why these are a group, e.g. `byte-identical · different packs`. */
+  /**
+   * One mono line saying why these are a group, e.g. `byte-identical · different packs` or
+   * `perceptual hash · 96% similar · same pack`.
+   */
   reason: string;
+  /**
+   * A near group's similarity, in whole percent: the least alike member listed against the
+   * keeper, `100 × (64 − d) / 64` for `d` differing bits of their 64-bit perceptual hashes,
+   * rounded down (IDENTIFICATION-AND-SEARCH §8). `null` for an exact group. (Optional in the
+   * schema; always sent.)
+   */
+  similarity?: number | null;
   /** The keeper's size. */
   size_bytes: number;
 }

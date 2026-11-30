@@ -993,8 +993,10 @@ with Undo; **Merge tags** writes the member's tags the keeper lacks. What the se
 the queue's memory: a row decided here stays with its outcome until the screen is left; one that
 leaves the engine's list with no decision made here (another window) goes. The pane's Library row is
 each side's `asset_detail`. As built beyond the drawing: the queue lists byte-identical groups first,
-then near ones, each by the bytes a removal would free; a near row says `near-identical` without a
-percentage (the engine answers a group, not its distance); `‹ k of N ›` counts the members listed
+then near ones, each by the bytes a removal would free; a near row says `near-identical · N%` and its
+reason `perceptual hash · N% similar`, as drawn — the least alike member against the keeper, by the
+hash bits the group was found by (`DuplicateGroup.similarity`, IDENTIFICATION-AND-SEARCH §8; built
+2026-11-30, [designs 12](superpowers/plans/2026-11-30-v2-designs-12.md) §1); `‹ k of N ›` counts the members listed
 now, so a member kept is no longer among them; a decided row under the cursor says the group is
 reviewed and points at the open ones.
 
