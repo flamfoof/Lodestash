@@ -45,6 +45,13 @@ lodestash-api = { workspace = true }
 # tree through the engine and the API.
 tokio = { workspace = true }
 
+# Linux: the single-instance lock is a D-Bus name, and the plugin unwraps the session bus's
+# address. `--background` and the window ask the bus first, through the same zbus call, and run
+# without the lock where it cannot be reached (`background::session_bus_reachable`). Already in
+# the tree through that plugin: same version, same features.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5"
+
 [dev-dependencies]
 tempfile = { workspace = true }
 # The spawned-process tests read the handshake and `/v1/status`.

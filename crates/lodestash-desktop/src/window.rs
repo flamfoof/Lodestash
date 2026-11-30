@@ -144,8 +144,11 @@ pub fn run() {
     let profile = Profile::from_env();
     let gate = Arc::new(Gate::default());
 
+    // The lock only where it can be taken: on Linux a session bus the plugin can reach, or it
+    // panics on an unusable address (`background::session_bus_reachable`). Without one, a second
+    // launch opens its own window and meets this one at the catalog lock.
     let app = builder(
-        profile.own,
+        profile.own && crate::background::session_bus_reachable(),
         profile.own,
         |app, launch| match on_second_launch(launch, app.get_webview_window(MAIN).is_some()) {
             Wake::Focus | Wake::Open => focus(app),
