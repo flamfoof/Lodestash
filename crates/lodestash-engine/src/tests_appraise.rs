@@ -17,8 +17,6 @@ use crate::types::PersistBatch;
 use crate::writer::{ImportPack, Op};
 use crate::{Engine, EngineConfig, EngineStatus};
 
-const SETTLE: Duration = Duration::from_secs(5);
-
 /// An engine under `root` with the given embedders, and auto-identify as asked. The source
 /// watch is off: these tests say when a scan happens.
 fn engine(root: &Path, auto_identify: bool, models: Models) -> (Engine, EngineConfig) {
@@ -30,7 +28,10 @@ fn engine(root: &Path, auto_identify: bool, models: Models) -> (Engine, EngineCo
         })
         .expect("seed the config");
     let engine = Engine::start_with(cfg.clone(), models);
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     (engine, cfg)
 }
 

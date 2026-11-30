@@ -236,7 +236,10 @@ fn world(root: &Path, dest_subfolder: Option<&str>) -> World {
         )
         .unwrap();
     let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     // No Asset Store cache is looked for: this is not the owner's profile.
     engine.set_unity_cache_roots(Vec::new());
     World {

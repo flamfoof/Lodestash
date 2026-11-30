@@ -35,7 +35,7 @@ pub mod writer;
 
 pub use changes::{ChangedEvent, Origin};
 pub use config_store::ConfigStore;
-pub use engine::{Engine, EngineConfig, EngineReport, EngineStatus, ReadError};
+pub use engine::{Engine, EngineConfig, EngineReport, EngineStatus, ReadError, START_UP_BOUND};
 /// The operation catalog and its wire types, as the engine implements them — so a shell that
 /// calls the engine's operations names their inputs without a dependency of its own.
 pub use lodestash_protocol as protocol;

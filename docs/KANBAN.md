@@ -779,6 +779,17 @@ tracking; these cards track phases).
   whose `.unitypackage` is gone (`ops/library.rs` `unreachable_of`, one look per archive), the
   panel's ARCHIVE and **Retarget…** on `RetargetFlow` unchanged; **a missing file's last-seen time**
   closed on the owner's drawing (PROVENANCE 2026-11-25, correction 2). Open: the plan's *Not done*
+- [x] **V2-Q1** Two flakes' causes found and fixed *(2026-11-30,
+  [plan](superpowers/plans/2026-11-30-v2-flakes.md); merged)*: `tests_watch`'s
+  engine still `Starting` after 5 s on Windows CI — a new engine's `Ready` waits only on its writer
+  creating the catalog (~30 ms, 43 write transactions), stretched past 5 s on a loaded runner. A
+  new catalog is now built in one transaction (`Catalog::create_fresh`: 108 log frames, not 229;
+  one write lock, not 43; DATA-MODEL §13), and every test's start-up wait is the one declared
+  `lodestash_engine::START_UP_BOUND` (15 s, its reason beside it). The app gate's later-reload
+  failure after `staging+running`: any `page.clock` call installs Playwright's fake clock in the
+  whole context for good, and `fresh()`'s `resume()` had put every page of the gate on it from the
+  first state — `staging+running` now runs in a browser context of its own (`ownPage`) and nothing
+  else touches the clock. Open: the plan's *Not done*
 - [x] **V2-B1** UI-SPEC §16.3 Level 1 — the file-copy bridge, no plugin *(2026-11-30,
   [plan](superpowers/plans/2026-11-30-v2-level1-bridge.md),
   [ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md); merged)*:

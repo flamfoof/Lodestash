@@ -17,8 +17,6 @@ use crate::types::PersistBatch;
 use crate::writer::Op;
 use crate::{Engine, EngineConfig, EngineStatus};
 
-const SETTLE: Duration = Duration::from_secs(5);
-
 fn start(root: &Path, models: Models) -> (Engine, EngineConfig) {
     let cfg = EngineConfig::under(root);
     cfg.open_config()
@@ -28,7 +26,10 @@ fn start(root: &Path, models: Models) -> (Engine, EngineConfig) {
         })
         .expect("seed the config");
     let engine = Engine::start_with(cfg.clone(), models);
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     (engine, cfg)
 }
 
@@ -38,7 +39,7 @@ fn restart(cfg: &EngineConfig, models: impl Fn() -> Models) -> Engine {
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     loop {
         let engine = Engine::start_with(cfg.clone(), models());
-        match engine.wait_settled(SETTLE) {
+        match engine.wait_settled(crate::START_UP_BOUND) {
             EngineStatus::Ready => return engine,
             other if std::time::Instant::now() >= deadline => {
                 panic!("the catalog was never released: {other:?}")

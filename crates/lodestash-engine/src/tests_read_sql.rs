@@ -45,7 +45,7 @@ fn wire<T: serde::Serialize>(v: T) -> Value {
 fn start(cfg: &EngineConfig) -> Engine {
     let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
     assert_eq!(
-        engine.wait_settled(Duration::from_secs(5)),
+        engine.wait_settled(crate::START_UP_BOUND),
         EngineStatus::Ready
     );
     // The two paths read on different connections: a catalog still moving under them would be a

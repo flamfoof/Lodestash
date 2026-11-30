@@ -4,7 +4,6 @@
 //! config; every archive is written there.
 
 use std::path::Path;
-use std::time::Duration;
 
 use lodestash_core::catalog::{Catalog, PackageEntryRecord};
 use lodestash_protocol::dto::*;
@@ -140,7 +139,7 @@ fn engine_with_pack(root: &Path, recorded: Vec<PackageEntryRecord>) -> (Engine, 
     }
     let engine = Engine::start_with(cfg, Models::fixed(None, None));
     assert_eq!(
-        engine.wait_settled(Duration::from_secs(5)),
+        engine.wait_settled(crate::START_UP_BOUND),
         EngineStatus::Ready
     );
     (engine, id)

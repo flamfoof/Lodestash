@@ -70,6 +70,56 @@ fn a_missing_catalog_is_created_at_the_current_schema_without_a_backup() {
     assert!(backups(&db).is_empty(), "nothing to back up in a new file");
 }
 
+/// The schema as `sqlite_master` holds it: every object, with the SQL that made it.
+fn schema_of(path: &Path) -> Vec<(String, String, Option<String>)> {
+    let raw = Connection::open(path).expect("raw");
+    let mut stmt = raw
+        .prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name")
+        .expect("prep");
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .expect("schema")
+        .map(|r| r.expect("row"))
+        .collect();
+    rows
+}
+
+/// A new catalog is built in one commit (V2-Q1): the write-ahead log holds each page of the new
+/// file once — 43 commits wrote the schema's pages again on every step, about twice the pages —
+/// and the schema is exactly the one an older catalog reaches step by step. Creating the file is
+/// the one piece of work between a new engine's start and `Ready`.
+#[test]
+fn a_new_catalog_is_built_in_one_commit_and_matches_one_migrated_step_by_step() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let db = dir.path().join("catalog.db");
+    let c = Catalog::open(&db).expect("create");
+    let pages: u64 = c
+        .conn
+        .pragma_query_value(None, "page_count", |r| r.get(0))
+        .expect("page count");
+    let page_size: u64 = c
+        .conn
+        .pragma_query_value(None, "page_size", |r| r.get(0))
+        .expect("page size");
+    // The log as the open left it, before closing checkpoints it away: a 32-byte header, then
+    // frames of a 24-byte header and one page each.
+    let wal = std::fs::metadata(format!("{}-wal", db.display()))
+        .expect("the catalog is in WAL mode")
+        .len();
+    let frames = wal.saturating_sub(32) / (page_size + 24);
+    assert!(
+        frames <= pages,
+        "{frames} pages written to the log for a {pages}-page catalog: more than one commit"
+    );
+    drop(c);
+
+    let stepped = dir.path().join("stepped.db");
+    file_catalog_at(&stepped, MIGRATIONS[0].0);
+    Catalog::open(&stepped).expect("migrate step by step");
+    assert_eq!(user_version(&stepped), SCHEMA_VERSION);
+    assert_eq!(schema_of(&db), schema_of(&stepped));
+}
+
 /// A backup is taken when, and only when, a migration is about to change an existing catalog —
 /// and it is the catalog as it was: the old version, with its rows.
 #[test]

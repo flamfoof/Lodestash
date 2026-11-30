@@ -45,7 +45,10 @@ fn quiet(root: &Path) -> EngineConfig {
 fn started(root: &Path) -> (Engine, EngineConfig) {
     let cfg = quiet(root);
     let engine = Engine::start(cfg.clone());
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     (engine, cfg)
 }
 
@@ -139,7 +142,7 @@ fn a_second_engine_on_the_same_catalog_is_refused() {
     let deadline = std::time::Instant::now() + SETTLE;
     loop {
         let third = Engine::start(cfg.clone());
-        if third.wait_settled(SETTLE) == EngineStatus::Ready {
+        if third.wait_settled(crate::START_UP_BOUND) == EngineStatus::Ready {
             break;
         }
         assert!(
@@ -520,7 +523,10 @@ fn remove_from_library_mirrors_into_the_open_projects_config() {
         })
         .expect("project");
     let engine = Engine::start(cfg.clone());
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     let (_, ids) = seed(&engine, dir.path(), &["drop.png"]);
     let targets = targets_of(&engine, &ids);
     engine
@@ -547,7 +553,10 @@ fn a_corrupt_config_is_reported_by_the_engine_until_dismissed() {
     std::fs::write(cfg.config_path(), b"{\"auto_identify\": fal").unwrap();
 
     let engine = Engine::start(cfg.clone());
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     let report = serde_json::to_value(engine.report()).unwrap();
     assert_eq!(report["state"], "ready");
     let moved = engine.config_recovered().expect("the recovery is reported");
@@ -758,7 +767,10 @@ fn removing_a_root_level_file_excludes_only_that_file() {
         })
         .expect("project");
     let engine = Engine::start(cfg.clone());
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     // In path order: Models/rock.png, other.png, rock.png.
     let (lib_root, ids) = seed(
         &engine,
@@ -1115,7 +1127,7 @@ fn a_catalog_newer_than_this_build_is_refused_untouched() {
         .expect("future schema");
 
     let engine = Engine::start(cfg.clone());
-    match engine.wait_settled(SETTLE) {
+    match engine.wait_settled(crate::START_UP_BOUND) {
         EngineStatus::Failed { code, .. } => assert_eq!(code, "schema_too_new"),
         other => panic!("a newer catalog was opened: {other:?}"),
     }
@@ -1172,7 +1184,10 @@ fn an_unreadable_config_is_in_the_report() {
     // A `config.json` that is there and cannot be read: a directory, on every platform.
     std::fs::create_dir_all(cfg.config_path()).expect("mkdir");
     let engine = Engine::start(cfg);
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
 
     let report = serde_json::to_value(engine.report()).expect("report");
     assert_eq!(report["state"], "ready", "{report}");
@@ -1209,7 +1224,10 @@ fn started_for(catalog: &Path, dirs: &crate::paths::AppDirs) -> (Engine, EngineC
     let mut cfg = EngineConfig::for_catalog(catalog.to_path_buf(), dirs);
     cfg.os_keychain = false;
     let engine = Engine::start(cfg.clone());
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     (engine, cfg)
 }
 

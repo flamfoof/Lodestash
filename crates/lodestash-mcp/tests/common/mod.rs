@@ -420,7 +420,10 @@ impl App {
         std::fs::write(&preview, PNG).unwrap();
 
         let engine = Engine::start_with(cfg, Models::fixed(None, None));
-        assert_eq!(engine.wait_settled(STEP), EngineStatus::Ready);
+        assert_eq!(
+            engine.wait_settled(lodestash_engine::START_UP_BOUND),
+            EngineStatus::Ready
+        );
         engine.set_preview_renderer(Box::new(move |_| Some(preview.clone())));
         let found = lodestash_protocol::dispatch(
             &engine,
