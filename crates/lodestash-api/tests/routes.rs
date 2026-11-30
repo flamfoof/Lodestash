@@ -268,6 +268,7 @@ async fn the_plugin_transport_works_over_http_exactly_as_specified() {
             asset_ids: vec![asset_id],
             dest_subfolder: Some("Wildlife".into()),
             with_dependencies: false,
+            existing: Default::default(),
         }) {
         Ok(lodestash_engine::ops::ImportKickoff::Started { job, .. }) => job,
         _ => panic!("expected a parked job"),

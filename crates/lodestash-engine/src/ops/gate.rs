@@ -23,8 +23,9 @@ use crate::Engine;
 pub(crate) enum Parked {
     /// An export and its checked destination.
     Export(ExportArgs, PathBuf),
-    /// An import (only the assets that were new when it was asked) and its target project.
-    Import(ImportRequest, i64),
+    /// An import (only the assets it was to bring when it was asked), its target project, and
+    /// the staged picks that leave the tray once they are in the project (`import_staged`'s).
+    Import(ImportRequest, i64, Vec<i64>),
     /// A `write_tags` request and the digest its receipt is keyed by.
     TagBatch(TagBatchRequest, String),
     /// A `review_tags` request and its digest (ENGINE-API §8.5).
@@ -116,7 +117,9 @@ impl Engine {
     fn set_going(&self, job: Arc<Job>, parked: Parked) {
         let engine = self.clone();
         match parked {
-            Parked::Import(req, project_id) => self.enqueue_import(job, req, project_id),
+            Parked::Import(req, project_id, unstage) => {
+                self.enqueue_import(job, req, project_id, unstage)
+            }
             Parked::Export(req, dest) => {
                 std::thread::spawn(move || engine.run_export(job, req, dest));
             }

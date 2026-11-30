@@ -362,11 +362,16 @@ pub enum Op {
         dest_subfolder: Option<String>,
     },
     /// Durable import records for an acked request (ENGINE-API §5.3); `changed` counts the rows
-    /// recorded, not the ones the dup-guard caught.
+    /// recorded, not the ones the dup-guard caught. The assets in `replace` take over their
+    /// existing record (an overwrite, or a copy that was gone — §5.4); those in `unstage` that are
+    /// in the project afterwards leave its staging tray, in the same write (UI-SPEC §16.2: the
+    /// completed import clears the tray).
     RecordImports {
         project_id: i64,
         specs: Vec<lodestash_core::catalog::ImportSpec>,
         batch_id: String,
+        replace: Vec<i64>,
+        unstage: Vec<i64>,
     },
     /// Export history for the files an export wrote (FEATURES §7.6).
     RecordExports {
@@ -2591,9 +2596,30 @@ fn run(
             project_id,
             specs,
             batch_id,
-        } => catalog
-            .record_imports(project_id, &specs, &batch_id)
-            .map(|outcomes| WriteResult {
+            replace,
+            unstage,
+        } => {
+            let outcomes = catalog
+                .record_imports_replacing(project_id, &specs, &batch_id, &replace)
+                .map_err(|e| e.to_string())?;
+            // Only what is in the project now leaves the tray: a pick the editor did not report
+            // stays staged, so nothing the person chose silently disappears.
+            if !unstage.is_empty() {
+                if let Some(tray) = catalog
+                    .staging_tray_id(project_id)
+                    .map_err(|e| e.to_string())?
+                {
+                    let landed = catalog
+                        .project_import_paths(&unstage, project_id)
+                        .map_err(|e| e.to_string())?;
+                    for (id, _) in landed {
+                        catalog
+                            .collection_remove_asset(tray, id)
+                            .map_err(|e| e.to_string())?;
+                    }
+                }
+            }
+            Ok(WriteResult {
                 changed: outcomes
                     .iter()
                     .filter(|o| {
@@ -2602,7 +2628,7 @@ fn run(
                     .count(),
                 ..Default::default()
             })
-            .map_err(|e| e.to_string()),
+        }
 
         Op::RecordExports {
             batch_id,
@@ -2885,9 +2911,10 @@ fn undo_export_batch(catalog: &mut Catalog, batch_id: &str) -> Result<WriteResul
     })
 }
 
-/// What batch undo may do about one recorded import file.
-enum ProjectFile {
-    /// Delete this — it resolves inside the project.
+/// What batch undo — or an import's overwrite (ENGINE-API §5.4) — may do about one recorded
+/// import file.
+pub(crate) enum ProjectFile {
+    /// Delete (or replace) this — it resolves inside the project.
     Delete(PathBuf),
     /// Already gone: nothing to delete, and not a failure.
     Gone,
@@ -2902,7 +2929,7 @@ enum ProjectFile {
 /// (`\Users\x`) or drive-relative (`C:f`) path — and `Path::join` then discards the base, so the
 /// delete landed wherever the record pointed. Resolving the parent also stops a link inside the
 /// project from carrying the delete out of it.
-fn project_file(project_root: &Path, dest_path: &str) -> ProjectFile {
+pub(crate) fn project_file(project_root: &Path, dest_path: &str) -> ProjectFile {
     if !lodestash_core::types::is_plain_relative_path(dest_path) {
         return ProjectFile::Refused;
     }

@@ -251,7 +251,7 @@ side-effecting routes are flagged; the server **confirms and sandboxes them rega
 | `list_packages` | `GET /v1/packages` | every pack, unfiltered and unpaged |
 | `unpack_package` | `POST /v1/packages/unpack` | *long-running* → returns `job_id` |
 | `export_asset` | `POST /v1/export` | *side-effecting*; arbitrary **sandboxed** `dest_path`. Typed (`ExportJob`): the export's job — §3 `Job` — whose `result`, once `done`, is `{written, missing, in_pack, unreachable, dest_path, dependencies_included, requested_dependencies, dependencies_added}`. The two skip reasons are apart because their fixes differ: `in_pack` wants the pack extracted, `unreachable` wants the drive back; `missing` is their sum |
-| `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5). Typed (`ImportAnswer`), one of two bodies told apart by `job_id`: **started** — the job (§3 `Job`: `job_id`, `kind`, `state`, `summary`, `progress`, `result`, `error`, `detail`) plus `pipeline_mismatch` when there is something to advise (§5.4; absent otherwise); or **nothing to do** — `{job_id: null, imported_existing: [ids]}` (plus `pipeline_mismatch`) when every asset asked for is already in the project. `import_staged` answers the same type |
+| `import_to_project` | `POST /v1/import` | *side-effecting*; into the **open project** (§5). Typed (`ImportAnswer`), one of three bodies: **started** — the job (§3 `Job`: `job_id`, `kind`, `state`, `summary`, `progress`, `result`, `error`, `detail`) plus `pipeline_mismatch` when there is something to advise, `skipped_existing` / `overwriting` when assets were already in the project (§5.4; each absent when empty); **a choice to make** — `{job_id: null, existing: [ids], new: [ids]}` when asked with `existing: "ask"` and some are there; or **nothing to do** — `{job_id: null, imported_existing: [ids]}` (plus `pipeline_mismatch`) when every asset asked for is already in the project and none is replaced. Input `existing?`: `skip` (default) · `overwrite` · `ask` (§5.4). `import_staged` takes the same `existing?` and answers the same type |
 | `register_project` | `POST /v1/projects/register` | the plugin announces the open editor, or the Connect wizard connects a folder (§5.1) → typed `{project_id, is_active}`. Optional `dest_subfolder` and `color` are set in the same transaction (as `update_project`: absent leaves, `""` clears; a bad one is `invalid_argument` and nothing is registered) |
 | `list_projects` | `GET /v1/projects` | typed: `{projects: [{id, name, project_path, unity_version, pipeline, is_active, last_seen_at, color, dest_subfolder, staged, imported}]}`, active first. `staged` is the live assets in that project's own staging tray; `imported` the live assets that have an import record for it |
 | `stage_asset` / `list_staged` / `import_staged` | `POST` / `GET /v1/stage`, `POST /v1/stage/import` | the shortlist (§6); `stage_asset` answers `{op_id: null, changed, gen}`; removing from it is the UI's (`unstage_assets`, `clear_stage`) |
@@ -627,9 +627,9 @@ are unchanged — the §3 shape plus §8.1's additions — and keep their own fi
   | 504 | `deadline_exceeded` |
 
   A byte route's `416` (a range past the end) and `304` (`If-None-Match`) are transport answers,
-  not error codes (§2 "The byte routes"). **`already_imported` is advisory, not an error** — it is
-  a field in the `200` body of `/v1/import` (§5.4), letting callers warn before duplicating rather
-  than fail. **A malformed
+  not error codes (§2 "The byte routes"). **An asset already in the project is advisory, not an error** —
+  `imported_existing`, `skipped_existing` or `existing` in the answer of `/v1/import` (§5.4), letting
+  callers warn or ask before duplicating rather than fail. **A malformed
   request** — a field missing or of the wrong type, an unknown field where the input refuses one,
   a path parameter that is not a number — is `400 invalid_argument` before the engine sees it; it
   used to be axum's plain-text 400/422 for some routes. **A writer refusal** answers by its kind:
@@ -731,12 +731,14 @@ The plugin runs a **long-poll** loop (on an `EditorApplication.update` / main-th
 GET /v1/import-queue?project_id=2        # long-poll, ~25s, returns [] on timeout
 → 200 [ { "request_id": "req_3a…", "job_id": "imp_9f…",
           "assets": [ /* AssetSummary[] incl. file_url + dependency file_urls */ ],
-          "dest_subfolder": "Wildlife" } ]
+          "dest_subfolder": "Wildlife",
+          "replace": [ { "asset_id": 4822, "dest_path": "Assets/Wildlife/Rock.fbx" } ] } ]
 ```
 
 For each request the plugin (on the main thread): fetches the files, writes them under
 `Assets/<dest_subfolder>/`, calls `AssetDatabase.ImportAsset(...)` / `Refresh()`, then **acks** with
-the real in-project result:
+the real in-project result. `replace` lists the only files already in the project it may write
+over — the copies an `overwrite` import replaces (§5.4); empty, it replaces nothing that is there.
 
 ```http
 POST /v1/import-queue/req_3a…/ack
@@ -746,18 +748,60 @@ POST /v1/import-queue/req_3a…/ack
 → 200 {}
 ```
 
-On ack the core writes an **`import_record`** per asset (provenance + dup-guard, §dup) and flips the
-`import` job to `done`. MCP `get_job_status` / GUI both observe completion the same way.
+On ack the core writes an **`import_record`** per asset (provenance + dup-guard, §5.4) and flips the
+`import` job to `done`, its result `{project_id, recorded, replaced, already_imported, batch_id}`.
+MCP `get_job_status` / GUI both observe completion the same way.
 
 > **Transient vs durable.** The import **queue** is in-memory (job-engine backed); only the
 > **`import_record`** result is persisted. A crash mid-import loses the queue, not the catalog.
 
 ### 5.4 Import advisories (dup-guard & pipeline mismatch)
 Before enqueuing, the core checks `import_record` for `(asset_id, project_id)`:
-- if present and the on-disk `dest_path` still resolves, it returns the asset in an
-  **`already_imported`** advisory list in the `/v1/import` response (HTTP `200` with
-  `{ "imported_existing": [...], "job_id": null }` when *all* assets are already present, or proceeds
-  for the rest). Clients surface "already in project — re-import?" rather than silently duplicating.
+- if present and the on-disk `dest_path` still resolves, the asset is **already in the project**,
+  and the import does what the caller's **`existing`** choice says (below). Clients surface
+  "already in project — re-import?" rather than silently duplicating.
+
+**The choice — `existing`** *(2026-11-30, [tray conflict plan](superpowers/plans/2026-11-30-v2-tray-conflict.md))*.
+`import_to_project` and `import_staged` both take an optional `existing`, one of three:
+
+| `existing` | Assets already in the project | Answer |
+|---|---|---|
+| `skip` *(default — what every import did before the choice existed)* | left alone; the rest are imported | the job, with **`skipped_existing: [ids]`**; or, when nothing is left, `200 {job_id: null, imported_existing: [ids]}` |
+| `overwrite` | their copies are **replaced** — only where that is safe (below); a copy that is not is left, as with `skip` | the job, with **`overwriting: [ids]`** (and `skipped_existing` for any left); or `200 {job_id: null, imported_existing}` when nothing could be replaced and nothing is new |
+| `ask` | nothing starts if any is there | `200 {job_id: null, existing: [ids], new: [ids]}` (`ImportConflict`) — the caller asks again with `skip` or `overwrite`; with none there, it starts as `skip` |
+
+The three bodies with `job_id: null` are one typed answer (`ImportAnswer`): a conflict has
+`existing`, a nothing-to-do has `imported_existing`. The lists are **omitted when empty**, and
+`existing: "skip"` is left off a body that says it, so a client from before the choice sends and
+reads exactly what it did. Both planes take it from the one catalog entry, so an agent can ask
+before it imports; an agent's import is still parked on the approval gate, and its label says how
+many copies it would replace.
+
+- **"Still resolves", as built.** A record counts only while its copy is on disk: the project
+  folder resolves and the file at `dest_path` is there. A copy the person deleted from the project
+  is imported again as new, and the ack replaces its record. When the project folder does not
+  resolve (moved, unplugged) nothing can be shown gone, so every record counts as present — and
+  none as replaceable.
+- **What overwrite may replace — the non-destructive fence.** Only a copy **Lodestash itself put
+  into the project**: the file an earlier import's ack recorded, at its recorded `dest_path`. It must
+  resolve, through its real parent folder, to a regular file inside the project (the same fence
+  batch undo deletes through — not a link, not a folder), and it must not be inside any library's
+  source root or the Unity Asset Store cache, whatever the record says: a library registered over a
+  project's own `Assets/` folder makes its files originals, and an original is never replaced. Roots
+  that cannot be read make nothing replaceable. The queue tells the plugin exactly which files it
+  may write over (`replace`, §5.3); any other file already in the project it must not replace.
+- **The choice covers the closure.** A linked material or texture already in the project follows
+  the same choice as the pick that links it: left by `skip`, replaced (where safe) by `overwrite`.
+- **On ack** a replaced copy's record **takes the new path, GUID, time and batch** — still one row
+  per `(asset_id, project_id)` — so undoing the earlier batch no longer touches that file, and
+  undoing the new one removes it. A replace the editor does not report keeps the old record.
+- **The tray** *(UI-SPEC §16.2)*. `import_staged`'s run takes what is now in the project out of the
+  tray when the editor acks — the picks it reported and the ones that were already there — in the
+  same write as the records. A pick the editor did not report stays staged. A nothing-to-do answer
+  writes nothing, and leaves the tray as it was.
+- **Stopping it.** `cancel_job` on an import the editor has not polled yet takes it out of the queue
+  and ends it `cancelled` — nothing copied, nothing recorded. One already handed out stays: the
+  editor may be copying it, and its ack says what landed.
 
 It also compares the asset's `package.pipeline` (Built-in/URP/HDRP, harvested at ingest — see
 [`DATA-MODEL.md`](DATA-MODEL.md) §12) against the target project's pipeline (reported by the plugin at
@@ -844,7 +888,7 @@ first `register_project` **adopts** that tray rather than orphaning what it hold
 ```http
 GET    /v1/stage                        → the active tray's assets        (list_staged)
 POST   /v1/stage         { "asset_id": 4821 }                             (stage_asset)
-POST   /v1/stage/import                 → 202 { "job_id": "imp_a1…" }     (import_staged, via §5)
+POST   /v1/stage/import  { "existing": "ask" } → 202 { "job_id": "imp_a1…" }  (import_staged, via §5; `existing` §5.4)
 GET    /v1/stage/tray                   → { project, assets, closure }    (staging_tray — UI)
 POST   /v1/stage/add     { "asset_ids": [4821, 5099] }                    (stage_assets — UI)
 POST   /v1/stage/remove  { "asset_ids": [5099] }                          (unstage_assets — UI)
