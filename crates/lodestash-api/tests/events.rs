@@ -101,6 +101,18 @@ impl Frames {
             }
         }
     }
+
+    /// Swallow `changed` events until the feed has been quiet for longer than a publication
+    /// window, so the next one is the test's own write. Opening the app can publish a
+    /// `config_gen` change of its own, and on a slow runner (CI's nightly leg, 2026-11-30) it
+    /// arrives after the feed opens.
+    async fn settle(&mut self) {
+        while self
+            .next_event("changed", Duration::from_millis(600))
+            .await
+            .is_some()
+        {}
+    }
 }
 
 fn generation(res: &axum::http::HeaderMap) -> u64 {
@@ -135,6 +147,7 @@ async fn a_write_is_one_changed_event_and_the_next_read_is_at_least_its_generati
         .await
         .expect("the status, first");
     assert_eq!(status["state"], "ready");
+    feed.settle().await;
 
     let (s, _) = f
         .post(
@@ -193,6 +206,7 @@ async fn creating_a_taxonomy_is_announced() {
     let cookie = common::sign_in(&f).await;
     let mut feed = open(&f).await;
     feed.next_event("status", Duration::from_secs(2)).await;
+    feed.settle().await;
     let before = f.engine.catalog_generation();
     let (s, w) = send(
         f.app(),
