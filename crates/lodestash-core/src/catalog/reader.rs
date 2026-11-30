@@ -74,6 +74,7 @@ reads! {
     fn duplicate_dismissals(&self) -> Result<Vec<(String, String)>>;
     fn embedding_of(&self, asset_id: i64) -> Result<Option<(String, Vec<f32>)>>;
     fn in_pack_entry(&self, asset_id: i64) -> Result<Option<InPackEntry>>;
+    fn pack_entry_locator(&self, asset_id: i64) -> Result<Option<InPackEntry>>;
     fn in_pack_locator(&self, asset_id: i64) -> Result<Option<(String, i64, i64, String)>>;
     fn material_albedo_texture(&self, material_id: i64) -> Result<Option<i64>>;
     fn material_maps(&self, material_id: i64) -> Result<Vec<MaterialMapRow>>;

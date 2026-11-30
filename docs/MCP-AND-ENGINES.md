@@ -324,9 +324,15 @@ wizard, or whose plugin has not polled its queue in the last minute (the plugin'
 [`ENGINE-API.md`](ENGINE-API.md) §5.1), is not sent to the queue: steps 3–4 are done by Lodestash
 itself — it copies the closure into `Assets/<subfolder>/` (fenced away from every library and the
 Asset Store cache, atomically, never over a file it did not put there) and writes the same
-`import_record`, and Unity imports the files on next editor focus (ENGINE-API §5.7). The answer's
+`import_record`, and Unity imports the files on next editor focus (ENGINE-API §5.7). Each new
+file brings its own `.meta`, so its GUID — and the references between the files copied together —
+survive, unless the project already has that GUID; the job's result counts the GUIDs kept, those
+reassigned, and the references nothing in the project answers to (`guids_kept`,
+`guids_reassigned`, `outside`; [ADR-0040](decisions/ADR-0040-level-1-carries-each-files-meta.md)),
+so an agent can say what may need re-pointing. The answer's
 `bridge` (`copy` | `plugin`) tells the agent which happened; the approval gate is the same either
-way. Until the plugin exists, every import is Level 1.
+way. Until the plugin exists — it is 1.1
+([ADR-0039](decisions/ADR-0039-release-1-0-scope.md)) — every import is Level 1.
 
 **If no project is registered**, `import_to_project` returns `409 project_not_registered` with a
 clear "open the Lodestash panel in Unity" message — and the agent **falls back to `export_asset`**
@@ -338,7 +344,8 @@ to a path. This is exactly how "do it from Claude" in [`USER-GUIDE.md`](USER-GUI
   Lodestash core as the broker.
 - **Constraints**: editor must be open/listening; asset import must run on Unity's main thread; large
   binaries travel by path/URL, not inline; **dependency resolution is within a package** (cross-package
-  references are flagged for the user, since GUIDs are reassigned per import). A **render-pipeline
+  references are flagged for the user; a Level 1 copy keeps each file's GUID unless the project
+  already has it, and counts what it could not keep — ENGINE-API §5.5, §5.7). A **render-pipeline
   mismatch** (pack targets Built-in, project runs URP/HDRP) is surfaced as an import advisory, not an
   error — see [`ENGINE-API.md`](ENGINE-API.md) §5.4 and [`DATA-MODEL.md`](DATA-MODEL.md) §12.
 

@@ -26,7 +26,7 @@
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
   import StagingTray from "../features/staging/StagingTray.svelte";
-  import { doneLine, importedLine, runLines, type ConflictChoice, type RunFacts, type TrayRun } from "../features/staging/staging";
+  import { doneLine, importedLine, missedAny, NO_MISSES, runLines, type ConflictChoice, type ImportMisses, type RunFacts, type TrayRun } from "../features/staging/staging";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import RetargetFlow from "./RetargetFlow.svelte";
   import IdentifyScreen from "../screens/IdentifyScreen.svelte";
@@ -686,15 +686,22 @@
   const RUN_HOLD_MS = 1000;
   const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-  /** The import job's result (ENGINE-API §5.3): `{ recorded, replaced, already_imported, batch_id, bridge, unreachable? }`. */
-  async function importResult(job_id: string): Promise<{ recorded?: number; unreachable?: number }> {
+  /**
+   * The import job's result (ENGINE-API §5.3, §5.7): `{ recorded, replaced, already_imported, batch_id, bridge }`, and for a
+   * copy `{ unreachable, left, guids_kept, guids_reassigned, outside }` — the last two are the references it could not keep.
+   */
+  async function importResult(job_id: string): Promise<{ recorded?: number; misses: ImportMisses }> {
     try {
-      const result = (await client.call("get_job_status", { job_id }, { signal: new AbortController().signal })).data.result as { recorded?: unknown; unreachable?: unknown } | null | undefined;
+      const result = (await client.call("get_job_status", { job_id }, { signal: new AbortController().signal })).data.result as Record<string, unknown> | null | undefined;
       const count = (v: unknown) => (typeof v === "number" ? v : undefined);
-      return { recorded: count(result?.recorded), unreachable: count(result?.unreachable) };
+      const n = (key: string) => count(result?.[key]) ?? 0;
+      return {
+        recorded: count(result?.recorded),
+        misses: { unreachable: n("unreachable"), left: n("left"), unkept: n("guids_reassigned") + n("outside") },
+      };
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
-      return {};
+      return { misses: NO_MISSES };
     }
   }
 
@@ -727,8 +734,7 @@
     await pause(RUN_HOLD_MS);
     if (!stillOurs()) return;
     giveWay();
-    const unreachable = result.unreachable ?? 0;
-    toasts.show(importedLine(run.facts.bridge, result.recorded, unreachable, run.into, run.facts.dest), { tone: unreachable > 0 ? "warning" : "success" });
+    toasts.show(importedLine(run.facts.bridge, result.recorded, result.misses, run.into, run.facts.dest), { tone: missedAny(result.misses) ? "warning" : "success" });
   }
 
   /**

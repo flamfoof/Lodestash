@@ -703,6 +703,8 @@ fn add_to_project_without_a_plugin_copies_the_extracted_closure() {
         (&result["recorded"], &result["bridge"]),
         (&4.into(), &"copy".into())
     );
+    // The model's archive entry carries its `asset.meta`: it lands beside the copy (ADR-0040).
+    assert_eq!(result["guids_kept"], 1, "{result}");
     let mut names: Vec<String> = std::fs::read_dir(elsewhere.path().join("Assets/Barrel"))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -712,6 +714,7 @@ fn add_to_project_without_a_plugin_copies_the_extracted_closure() {
         names,
         [
             "Barrel.fbx",
+            "Barrel.fbx.meta",
             "Barrel.mat",
             "Barrel_Trim.mat",
             "T_Barrel.png"

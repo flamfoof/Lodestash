@@ -148,13 +148,16 @@ undoes the run; `fresh` undoes any run a state left.
   Level 1.
 - **No GUIDs at Level 1** — `unity_guid` stays `null`; nothing reads the `.meta` Unity writes
   later. A copied material's texture references are by the pack's GUIDs, which Unity reassigns
-  (ENGINE-API §5.5) — the material may need its textures re-pointed in Unity.
+  (ENGINE-API §5.5) — the material may need its textures re-pointed in Unity. *(Done in R2,
+  [ADR-0040](../../decisions/ADR-0040-level-1-carries-each-files-meta.md),
+  [plan](2026-11-30-r2-level1-guids.md): each file brings its own `.meta` when its GUID is free.)*
 - **The copy is not limited by the heavy-work slots**: a big import pulling many in-pack payloads
   runs on its own thread beside any request-path archive reads.
 - **A project folder that does not exist** fails the job ("not available"); the wizard only
   connects folders that exist, so this is a project moved since.
 - **A copy to overwrite that changes between the answer and the write** (made a link, moved into a
-  library) is left and counted in `left`; the toast does not say `left` apart yet.
+  library) is left and counted in `left`; the toast does not say `left` apart yet. *(It does since
+  R2: [plan](2026-11-30-r2-level1-guids.md).)*
 
 - **The app gate's page clock stays faked after `staging+running`**: Playwright cannot uninstall a
   clock, so `fresh` resumes it and later states run on a fake clock flowing at real speed. One run

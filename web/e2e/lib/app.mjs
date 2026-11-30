@@ -3036,15 +3036,23 @@ export async function runApp({ ROOT, WEB }) {
     // On disk: the two new picks beside the fixture's earlier copy, which Skip existing left as it was.
     const after = fs.readdirSync(dir).sort();
     const added = after.filter((f) => !before.includes(f));
-    if (added.length !== result.recorded || !["Rock_Mossy_03.", "ambience_cave_loop."].every((n) => added.some((f) => f.startsWith(n)))) throw new Error(`the copy added ${JSON.stringify(added)} to ${dir}`);
-    if (added.some((f) => f.endsWith(".meta") || f.endsWith(".lodestash-tmp"))) throw new Error(`the copy left ${JSON.stringify(added)}`);
+    const copies = added.filter((f) => !f.endsWith(".meta"));
+    if (copies.length !== result.recorded || !["Rock_Mossy_03.", "ambience_cave_loop."].every((n) => copies.some((f) => f.startsWith(n)))) throw new Error(`the copy added ${JSON.stringify(added)} to ${dir}`);
+    if (added.some((f) => f.endsWith(".lodestash-tmp"))) throw new Error(`the copy left ${JSON.stringify(added)}`);
+    // ADR-0040: a file whose pack carries its `asset.meta` brings it along — the fixture's lone sound
+    // does, the other entries carry none — so its GUID survives the copy; nothing else gets a .meta.
+    const metas = added.filter((f) => f.endsWith(".meta"));
+    const sound = copies.find((f) => f.startsWith("ambience_cave_loop."));
+    if (metas.join() !== `${sound}.meta` || result.guids_kept !== 1 || result.guids_reassigned !== 0 || result.outside !== 0) throw new Error(`the copy wrote ${JSON.stringify(metas)} beside ${JSON.stringify(copies)}; the import's result is ${JSON.stringify(result)}`);
+    const carried = fs.readFileSync(`${dir}/${sound}.meta`, "utf8");
+    if (!/^fileFormatVersion: 2\nguid: [0-9a-f]{32}\nAudioImporter:/.test(carried)) throw new Error(`the sound's .meta is not its pack's: ${JSON.stringify(carried)}`);
     if (fs.readFileSync(`${dir}/Beaver_LowPoly.fbx`, "utf8") !== "a copy an earlier import left in the project") throw new Error("Skip existing changed the copy already there");
     // The fixture as it was: the run is undone — its files leave the project, its records go.
     const [run] = (await api("GET", `/v1/history/imports?project_id=${project.id}&limit=1`)).batches;
     if (run.file_count !== result.recorded) throw new Error(`the run recorded ${run.file_count} files, the job ${result.recorded}`);
     await api("POST", "/v1/history/imports/undo", { batch_id: run.batch_id });
-    if (fs.readdirSync(dir).sort().join() !== before.join()) throw new Error("undo left the copies in the project");
-    return `asked about Beaver_LowPoly, skipped it, copied ${added.join(", ")} into MyRPG; the tray emptied — "${said}"; undone`;
+    if (fs.readdirSync(dir).sort().join() !== before.join()) throw new Error("undo left the copies (or the carried .meta) in the project");
+    return `asked about Beaver_LowPoly, skipped it, copied ${copies.join(", ")} into MyRPG with ${sound}'s own .meta; the tray emptied — "${said}"; undone`;
   });
 
   await behaviour("view preferences are the engine's: sort, layout, the inspector's width and the page size survive a reload with browser storage emptied", async () => {

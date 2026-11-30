@@ -94,11 +94,33 @@ export function doneLine(bridge: ImportBridge, recorded: number, editor: string)
 }
 
 /**
- * The toast once the run is over: the drawing's *"✓ 4 files → MyRPG / Assets/Imported/"* for a
- * copy — with the picks that could not be read said apart — or what the plugin recorded.
+ * What an import's run could not do (ENGINE-API §5.7): picks whose bytes could not be read, copies
+ * it would not write over, and the GUID references it could not keep (ADR-0040) — a file whose
+ * GUID was already in the project, or a reference nothing in the project answers to.
  */
-export function importedLine(bridge: ImportBridge, recorded: number | undefined, unreachable: number, into: string, dest: string): string {
+export interface ImportMisses {
+  unreachable: number;
+  left: number;
+  unkept: number;
+}
+
+/** Nothing missed: the toast is the drawing's line alone. */
+export const NO_MISSES: ImportMisses = { unreachable: 0, left: 0, unkept: 0 };
+
+/** Any of them: the toast is a warning. */
+export const missedAny = (m: ImportMisses): boolean => m.unreachable + m.left + m.unkept > 0;
+
+/**
+ * The toast once the run is over: the drawing's *"✓ 4 files → MyRPG / Assets/Imported/"* for a
+ * copy — with what it could not do said apart (`ImportMisses`) — or what the plugin recorded.
+ */
+export function importedLine(bridge: ImportBridge, recorded: number | undefined, misses: ImportMisses, into: string, dest: string): string {
   const files = recorded === undefined ? null : plural(recorded, "file");
   const head = bridge === "copy" ? `✓ ${files ?? "Imported"} → ${into} / ${dest}` : `✓ ${files ? `${files} recorded` : "Imported"} → ${into} / ${dest}`;
-  return unreachable > 0 ? `${head} · ${plural(unreachable, "pick")} could not be read` : head;
+  const said = [
+    misses.unreachable > 0 ? `${plural(misses.unreachable, "pick")} could not be read` : null,
+    misses.left > 0 ? `${plural(misses.left, "copy", "copies")} left as ${misses.left === 1 ? "it was" : "they were"}` : null,
+    misses.unkept > 0 ? `${plural(misses.unkept, "reference")} could not be kept — re-point in Unity` : null,
+  ].filter((s) => s !== null);
+  return [head, ...said].join(" · ");
 }

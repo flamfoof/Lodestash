@@ -753,9 +753,14 @@ agent ticks its own card, and no two batches in a wave share a file.
   (M2), one version 1.0.0 and the bundle's metadata (M3), `LICENSE` and third-party notices (M4),
   uninstall and what it leaves (M5), the icon set (S3), an optional sign command from the
   environment (S1's wiring)
-- [ ] **R2** Batch 2 — Unity import correctness: a Level 1 import keeps the references inside what
+- [x] **R2** Batch 2 — Unity import correctness: a Level 1 import keeps the references inside what
   it copies (M6), the tray's result names what it could not carry (S5), ROADMAP and MILESTONES say
-  1.0 ships Level 1 (M7)
+  1.0 ships Level 1 (M7). *As built 2026-11-30 ([plan](superpowers/plans/2026-11-30-r2-level1-guids.md),
+  [ADR-0040](decisions/ADR-0040-level-1-carries-each-files-meta.md)): each new file brings its own
+  `.meta` (beside its source, or its pack's `asset.meta`) unless the project's scanned GUIDs or
+  this run already hold it — `unity_meta.rs`, `file_copy.rs`; the result adds `guids_kept`,
+  `guids_reassigned`, `outside`, and the toast says `left` and the references it could not keep
+  (`importedLine`); `tests_level1_guids.rs` and the app gate's import run prove it.*
 - [ ] **R3** Batch 3 — diagnostics and About: a log file and a panic record (M8), About and Help
   (M9), the release-notes link (S10)
 - [ ] **R4** Batch 4 — first run and media: the ONNX Runtime usable after its in-app download

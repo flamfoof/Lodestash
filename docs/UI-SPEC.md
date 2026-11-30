@@ -2074,7 +2074,10 @@ until the plugin reports it. When the job is done, and the copying line has been
 next editor focus* (the project's editor; for Level 2, *N files recorded*) — and a second later
 the log gives way, what landed has left the tray (the engine takes it out with the records; the
 run's picks stay drawn until then), and a toast says what landed, *✓ N files → <project> /
-Assets/<subfolder>/*, with any pick that could not be read said apart. An import stopped from the
+Assets/<subfolder>/*, with what it could not do said apart after it (a warning toast, R2):
+*· N picks could not be read*, *· N copies left as they were* (copies an overwrite would no
+longer write over, `left`) and *· N references could not be kept — re-point in Unity* (GUIDs it
+could not carry or that nothing in the project answers to, ENGINE-API §5.7). An import stopped from the
 jobs dock ends the log with a muted toast saying what was recorded before it stopped (a copy
 records each file it finished).
 An import from a card or the inspector does not ask: it skips what is there, as before.
@@ -2092,8 +2095,11 @@ other — a wizard-connected project, a plugin gone quiet — is Level 1 (ENGINE
 once per import, as it is set going; the answer's `bridge` says which, and the tray's log and the
 done line follow it (§16.2). Level 1 copies into `Assets/<subfolder>/` fenced away from every
 library and the Asset Store cache, never over a file it did not put there (a same-named file of
-the person's gets `Name 1.ext`), atomically, and writes no `.meta` — Unity makes them on import
-(ENGINE-API §5.7). Its records have no GUID; batch undo (§16.1) removes its files like any run's.
+the person's gets `Name 1.ext`), atomically. Each new file brings its own `.meta` — so its GUID,
+and the references between what was copied together, survive — unless that GUID is already in
+the project; then Unity mints a new one and the toast counts it (ENGINE-API §5.7,
+[ADR-0040](decisions/ADR-0040-level-1-carries-each-files-meta.md)). Its records carry the GUIDs it
+kept; batch undo (§16.1) removes its files, and their `.meta`, like any run's.
 
 ---
 

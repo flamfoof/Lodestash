@@ -120,8 +120,16 @@ filter/search by category.
 
 **Exit criteria:** from Claude/Claude Code, search the catalog and **import an asset into the open
 Unity project** via `import_to_project` (with `export_asset` fallback when no editor is registered);
-from the Unity editor window, browse, stage, and import — with provenance recorded and re-imports
+from the desktop app, browse, stage, and import — with provenance recorded and re-imports
 dup-guarded.
+
+*(1.0 scope, [ADR-0039](decisions/ADR-0039-release-1-0-scope.md), 2026-11-30: **1.0 ships Level 1**
+— Lodestash copies the import into the project itself, each file with its own `.meta` so its GUID
+and the references between the files copied together survive
+([ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md),
+[ADR-0040](decisions/ADR-0040-level-1-carries-each-files-meta.md)). The **Unity plugin** above —
+browsing and staging from the editor window, the queue drained on Unity's main thread — is
+**1.1**, and is no longer a 1.0 exit criterion.)*
 
 ---
 
@@ -218,7 +226,8 @@ Higher-leverage features that build directly on the architecture already in plac
 A user can: add their folders and `.unitypackage`/Asset-Store packs → view models, play audio, view
 textures → search by keyword, tag-filter, and natural language → auto-tag locally (or via Claude) and
 map onto a clean taxonomy → **stage candidates** → and **pull a chosen asset into an open Unity
-project** — both from the desktop UI and from Claude via MCP (`import_to_project`, landing in the open
-editor via the import queue), with **provenance recorded, re-imports dup-guarded, and
-license/attribution surfaced** — entirely on their own PC. (Unreal support is a later-phase addition;
-v1 is Unity-focused.)
+project** — both from the desktop UI and from Claude via MCP (`import_to_project`, copied into the
+project by Lodestash with each file's GUID kept — Level 1; the import queue and its plugin are 1.1),
+with **provenance recorded, re-imports dup-guarded, and license/attribution surfaced** — entirely on
+their own PC. (Unreal support is a later-phase addition; v1 is Unity-focused. The 1.0 scope is
+[ADR-0039](decisions/ADR-0039-release-1-0-scope.md).)

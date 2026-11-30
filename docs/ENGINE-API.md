@@ -876,8 +876,13 @@ which is how §2's 1:1 rule survives a change like this.)*
   binaries travel by `file_url` (path/stream), never inline. Level 1 (§5.7) needs neither: Unity
   imports the copied files on next editor focus.
 - **Dependency resolution is within a package** — cross-package GUID references are flagged for the
-  user (GUIDs are reassigned per import). Same rule as
-  [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §3.
+  user. Same rule as [`MCP-AND-ENGINES.md`](MCP-AND-ENGINES.md) §3.
+- **GUIDs travel with the files copied together.** At Level 1 each new file brings its own `.meta`
+  — and so its GUID — unless that GUID is already in the project (§5.7,
+  [ADR-0040](decisions/ADR-0040-level-1-carries-each-files-meta.md)); only those collisions, and
+  references to files neither copied nor already in the project, are reassigned or left dangling,
+  and the import's result counts both. At Level 2 the plugin's own import decides, and its ack
+  reports the GUIDs.
 
 ### 5.6 Shipped (interim) — cards #2 & queue, 2026-07-27/28
 
@@ -937,12 +942,27 @@ Overwrite / Skip existing (§5.4), the tray and batch undo (§2 `undo_import`) w
   the project, outside the originals); one that no longer passes is left and counted in `left`.
 - **Atomic.** Each file is written to a temp file beside it (a dot-name, which Unity skips; opened
   `create_new`, so never through a link), synced, then moved into place; a failure removes it.
-- **No `.meta`.** Unity generates one for each new file when it imports it; an overwritten copy
-  keeps its own `.meta`, and with it its GUID. `unity_guid` is recorded `null` — GUID capture is
-  Level 2's.
+- **Its own `.meta`, so its GUID survives** *(2026-11-30, R2,
+  [ADR-0040](decisions/ADR-0040-level-1-carries-each-files-meta.md))*. A new file brings the
+  `.meta` it has — beside its source on disk, else its `.unitypackage` entry's `asset.meta` (read
+  for extracted members too; it must name the entry's GUID; up to 4 MiB) — written right after the
+  file under the same fence and the same atomic write, at the `.meta` name the free-name check
+  already proved free. **Only when its GUID is free:** one scan per run reads the `guid:` line of
+  every `.meta` under the project's `Assets/`, `Packages/` and `Library/PackageCache/` (dot-names,
+  `~` folders and links skipped; at most 1,000,000). A GUID present for another file, or carried
+  earlier in the run, is not written again — Unity mints a fresh one — and counts in
+  `guids_reassigned`; a scan that did not finish carries nothing. (The same asset already in the
+  project is the dup-guard's, §5.4.) A file with no `.meta` to bring is copied alone, and Unity
+  makes its `.meta` as before. An overwritten copy keeps its own `.meta`, and with it its GUID.
+  `unity_guid` is recorded: the carried GUID, an overwritten copy's existing one, else `null`.
+  Batch undo removes the `.meta` with its file.
 - **The result:** `{project_id, recorded, replaced, already_imported, batch_id, bridge: "copy",
-  unreachable, left}`. Stop is §5.4's; a write that fails ends the job `error`, what was written
-  before it still recorded.
+  unreachable, left, guids_kept, guids_reassigned, outside}` — `guids_kept` new files whose
+  `.meta` was carried, `guids_reassigned` those left without it, `outside` the distinct GUIDs the
+  copied files reference (a material's textures, a prefab's meshes and scripts, a model's material
+  remaps; Unity's built-ins aside) that nothing in the project answers to after the copy. The
+  tray's toast says `left` and `guids_reassigned + outside` apart (UI-SPEC §16.2). Stop is §5.4's; a
+  write that fails ends the job `error`, what was written before it still recorded.
 
 ---
 
