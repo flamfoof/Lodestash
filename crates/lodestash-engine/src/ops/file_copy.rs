@@ -279,6 +279,17 @@ fn free_name(dir: &Path, name: &str, taken: &mut HashSet<String>) -> Option<Stri
         Some(i) if i > 0 => (&name[..i], &name[i..]),
         _ => (name, ""),
     };
+    // Names already in the folder, without case: a Unity project moves between case-insensitive
+    // (Windows, macOS) and case-sensitive file systems, so `rock.FBX` beside `Rock.fbx` is a
+    // collision everywhere, not only where the file system says so.
+    let present: HashSet<String> = fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().to_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
     (0..=MAX_SUFFIX)
         .map(|n| {
             if n == 0 {
@@ -288,7 +299,10 @@ fn free_name(dir: &Path, name: &str, taken: &mut HashSet<String>) -> Option<Stri
             }
         })
         .find(|candidate| {
-            !taken.contains(&candidate.to_lowercase())
+            let lower = candidate.to_lowercase();
+            !taken.contains(&lower)
+                && !present.contains(&lower)
+                && !present.contains(&format!("{lower}.meta"))
                 && !occupied(&dir.join(candidate))
                 && !occupied(&dir.join(format!("{candidate}.meta")))
         })
