@@ -158,8 +158,14 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   ([V2-T1](superpowers/plans/2026-11-30-v2-tray-conflict.md)); Stats' triangle-share insight and a
   heaviest asset's description, an entry's size before any appraisal, `not_importable` by GUID
   ([designs 8](superpowers/plans/2026-11-30-v2-designs-8.md), V2-D8); UI-SPEC §16.3 Level 1, the
-  file-copy bridge (V2-B1, in review — below).
-- **V2-B1, Level 1 — in review** ([plan](superpowers/plans/2026-11-30-v2-level1-bridge.md),
+  file-copy bridge (V2-B1, below).
+- **Known flakes (2026-11-30), each passed on rerun:** `tests_watch`'s two tests on Windows CI
+  (the engine was still `Starting` after `wait_settled`'s 5 s on a loaded runner,
+  `crates/lodestash-engine/src/tests_watch.rs:38`); the design check's `collections+refused`
+  (being fixed in V2-D9); one app-gate run in five failing a later reload after `staging+running`
+  (the page clock cannot be uninstalled — V2-B1's plan). A rerun that passes is not a fix: each
+  wants its cause found.
+- **V2-B1, Level 1 — merged** ([plan](superpowers/plans/2026-11-30-v2-level1-bridge.md),
   [ADR-0036](decisions/ADR-0036-level-1-copies-into-the-project.md)): the engine now writes into a
   Unity project. With no plugin polling the project (the queue poll is the heartbeat; 60 s), an
   import is copied into `Assets/<subfolder>/` by the engine — fenced away from libraries and the
