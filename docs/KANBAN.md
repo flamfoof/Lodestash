@@ -769,7 +769,7 @@ tracking; these cards track phases).
 ## In Review
 
 - [x] **V2-D7** Designs 7 — four small Library gaps *(2026-11-30,
-  [plan](superpowers/plans/2026-11-30-v2-designs-7.md); on its branch, not merged)*: `/` focuses
+  [plan](superpowers/plans/2026-11-30-v2-designs-7.md); merged)*: `/` focuses
   the search box (a global keymap binding — never from a text field, never behind an overlay);
   the search mode is remembered (`UiPrefs.search_mode`, `get_ui_prefs` / `update_ui_prefs`,
   `ViewPrefs.setSearchMode`); a ranked list row carries Find similar's match chip (`ItemRow`
