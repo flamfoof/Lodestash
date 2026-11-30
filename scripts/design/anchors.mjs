@@ -1495,6 +1495,8 @@ const settingsStorage = {
   "storage.reclaim": { proto: inStorage("Reclaim…"), compare: control },
   "storage.workspace.line": { proto: inStorage("212 MB is not referenced by the catalog · 3 folders left behind", 1), compare: ["type", "color"] },
   "storage.pack": { proto: inStorage("POLYGON - City Pack", 3), compare: ["box", "fill", "edge", "space"] },
+  // A cached pack whose archive has gone offers Retarget… on its row (designs 6 §2; UI-SPEC §11.6): Nature Textures.
+  "storage.retarget": { proto: inStorage("Retarget…"), compare: control },
   // The preview cache's cap (drawn 2026-11-26, designs 3 §3): the limit and its figure, the slider,
   // the usage bar against the cap, what is used and what is free.
   "storage.cap.label": { proto: inCap("Preview cache limit"), compare: ["type", "color"] },

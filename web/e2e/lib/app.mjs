@@ -277,6 +277,10 @@ const REAL_DATA = {
     "packages.pack.missing": { absent: true, why: WHY.archives },
     "packages.pack.retarget": { absent: true, why: WHY.archives },
   },
+  // EXTRACTED PACKS' Retarget… (designs 6 §2): no cached pack of the fixture has lost its archive either.
+  "settings+storage": {
+    "storage.retarget": { absent: true, why: WHY.archives },
+  },
   unity: {
     "unity.card.kind": { ignore: ["color", "borderColor"], why: WHY.packOrder },
   },
@@ -1589,6 +1593,9 @@ export async function runApp({ ROOT, WEB }) {
   }
 
   const tally = [];
+  /** States whose main holds wider content than its box, and how many were looked at. */
+  const spills = [];
+  let swept = 0;
   // A state can be named on its own in LS_APP_ONLY (`library+nomatch`), as `states` names them all.
   for (const { state, reach } of wants("states") ? STATES : STATES.filter((s) => ONLY.includes(s.state))) {
     const anchors = Object.keys(ANCHORS[state]);
@@ -1612,6 +1619,23 @@ export async function runApp({ ROOT, WEB }) {
       }
     }, { budget: 15_000 }); // a page load, a handful of clicks and each write's change event
     tally.push({ state, passed: await measureAnchors(state, reached.ok), of: anchors.length });
+    // Designs 6 §3: what spills sideways out of the shell's main (`overflow: hidden`) is cut off unseen.
+    if (reached.ok) {
+      const spill = await page.evaluate(() => {
+        const main = document.querySelector("main");
+        return main && main.scrollWidth > main.clientWidth ? `${main.scrollWidth} px in ${main.clientWidth}` : null;
+      });
+      if (spill) spills.push(`${state}: ${spill}`);
+      swept++;
+    }
+  }
+  if (wants("states") || STATES.some((s) => ONLY.includes(s.state))) {
+    if (setupError) report.notRun("no state's main holds content wider than its box, on real data", setupError);
+    else
+      await report.check("no state's main holds content wider than its box, on real data", async () => {
+        if (spills.length) throw new Error(spills.join("; "));
+        return `${swept} states swept`;
+      });
   }
 
   /** Every anchor of `state` on the page as it is now, against the contract; how many matched. */
@@ -4519,7 +4543,8 @@ export async function runApp({ ROOT, WEB }) {
   // main, main had a scroll range, and a jump scrolled it under the screen head for good.
   await behaviour("palette: Settings › jumps scroll only Settings' column — the card lands in it, the shell's main never moves and the screen head stays in view", async () => {
     const said = [];
-    for (const [typed, section] of [["watched sources", "sources"], ["storage", "storage"], ["recent imports", "history"]]) {
+    // Designs 6 §1: EXTRACTED PACKS — WORKSPACE has its own jump, found by "workspace", "reclaim" and its name.
+    for (const [typed, section] of [["watched sources", "sources"], ["storage", "storage"], ["workspace", "workspace"], ["reclaim", "workspace"], ["extracted", "workspace"], ["recent imports", "history"]]) {
       await page.keyboard.press("Control+k");
       await paletteField().fill(typed);
       await palette().locator(`[data-command="settings:${section}"]`).click();

@@ -371,12 +371,31 @@ async function measureAll({ label, hash, state, anchors: names, skip }) {
     });
     if (r.ok) passed++;
   }
+  // Designs 6 §3: what spills sideways out of the shell's main (`overflow: hidden`) is cut off
+  // unseen — a control under the next column. Every screen page is swept.
+  if (hash) {
+    const spill = await opened.page.evaluate(() => {
+      const main = document.querySelector("main");
+      return main && main.scrollWidth > main.clientWidth ? `${main.scrollWidth} px in ${main.clientWidth}` : null;
+    });
+    if (spill) spills.push(`${label} (${hash}): ${spill}`);
+    swept++;
+  }
   await opened.page.close();
   return passed;
 }
 
 const passed = [];
+/** Screen pages whose main holds wider content than its box, and how many were looked at. */
+const spills = [];
+let swept = 0;
 for (const page of RUN) passed.push(await measureAll(page));
+if (setupError) report.notRun("no screen page's main holds content wider than its box", setupError);
+else
+  await report.check("no screen page's main holds content wider than its box", async () => {
+    if (spills.length) throw new Error(spills.join("; "));
+    return `${swept} pages swept`;
+  });
 
 // The window floor (ADR-0009): at 900 × 600 nothing in the frame overflows and the rail is the
 // 48 px icon rail; below the floor the frame stops shrinking and the page scrolls instead.
@@ -432,6 +451,30 @@ const FLOOR = [
       if (g.right <= p.left) problems.push("the inspector pushes the grid instead of overlaying it");
       const cards = [...grid.querySelectorAll('[role="gridcell"]')].map((c) => c.getBoundingClientRect());
       if (cards.some((c) => c.width < 150)) problems.push("a card is narrower than its minimum");
+      return problems;
+    },
+  },
+  {
+    // Designs 6 §3: Compare's 700 px column for four leaves the view 528 px at 1440 — the window's
+    // ladder sees a wide window, so the toolbar folds by the view's own width (ADR-0009, 2026-11-30).
+    name: "library+compare+4 at 1440×900: the view is 528 px, its toolbar fits — the hint gone, sort and grid size behind ⋯",
+    hash: "#library-compare-4",
+    viewport: { width: 1440, height: 900 },
+    probe: () => {
+      const q = (name) => document.querySelector(`[data-anchor="${name}"]`);
+      const main = document.querySelector("main");
+      const toolbar = q("library.toolbar");
+      if (!main || !toolbar || !q("compare")) return ["Compare did not render"];
+      const problems = [];
+      const shown = (el) => !!el && el.getBoundingClientRect().width > 0;
+      if (main.clientWidth !== 528) problems.push(`the view is ${main.clientWidth} px, not 528`);
+      if (main.scrollWidth > main.clientWidth) problems.push(`main holds ${main.scrollWidth} px in ${main.clientWidth}`);
+      if (toolbar.scrollWidth > toolbar.clientWidth) problems.push(`toolbar overflows by ${toolbar.scrollWidth - toolbar.clientWidth} px`);
+      const view = q("library.view").getBoundingClientRect();
+      if (view.right > main.getBoundingClientRect().right) problems.push(`the view toggle ends at ${view.right}, under Compare`);
+      if (shown(q("library.hint"))) problems.push("the keyboard hint is still shown");
+      if (shown(q("library.sort")) || shown(q("library.density"))) problems.push("sort or grid size is still in the bar");
+      if (!shown(toolbar.querySelector('[aria-label="Sort and grid size"]'))) problems.push("no ⋯ for sort and grid size");
       return problems;
     },
   },

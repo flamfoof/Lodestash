@@ -823,8 +823,7 @@ Merged into `main` from 2026-11-23 (the v2 merge, `c91cdd1`) to 2026-11-29; `mai
   CAPS split into PREVIEW CACHE (the cap, auto-purge, the preview cache and Clear) and EXTRACTED
   PACKS — WORKSPACE (keep-cached, the workspace and Reclaim…, the cached packs) in the prototype
   and in `SettingsScreen`; `settings+storage` measures both heads and the second card's start.
-  Layout only: no engine, config or stored value changed. Open: Retarget… stays Packages' (the
-  plan's *Not done*)
+  Layout only: no engine, config or stored value changed. Retarget… on the card came in V2-D6
 - [x] **V2-D5** Designs 5 — Settings' subtitle, and the shell's main that scrolled *(2026-11-29,
   [plan](superpowers/plans/2026-11-29-v2-designs-5.md); merged, `af6e3b2`, `1865031`)*: the subtitle names *the
   preview cache and extracted packs* (was *storage caps*) in the prototype, `SettingsScreen` and
@@ -832,6 +831,13 @@ Merged into `main` from 2026-11-23 (the v2 merge, `c91cdd1`) to 2026-11-29; `mai
   visually hidden label positioned against `main` gave it a scroll range), fixed by making
   Settings' column the containing block (`position: relative`), checked by the app gate, and the
   gallery's and app gate's column-only workarounds dropped
+- [x] **V2-D6** Designs 6 — a jump to EXTRACTED PACKS, its Retarget…, and the toolbar under Compare
+  *(2026-11-30, [plan](superpowers/plans/2026-11-30-v2-designs-6.md); merged)*: the
+  palette's *Settings › Extracted packs* (found by workspace / reclaim / extracted) in the app and
+  the prototype, in the app gate's jump check; a cached pack whose archive has gone offers
+  **Retarget…** on its EXTRACTED PACKS row — Packages' own flow (`RetargetFlow`), no new operation
+  — closing V2-D4's open item; the library toolbar folds by the view's width (ADR-0009 amendment),
+  so Compare for four no longer spills it 89 px under the column, checked in both gates
 - [x] **V2-C6** Conform 6 — the last eight deferred states, built to their drawings *(2026-11-25,
   branch `v2/conform-6`, [plan](superpowers/plans/2026-11-25-v2-conform-6.md); merged)*:
   Pack stats at the drawn 620 px (`Dialog size="stats"`, `DialogHead icon`, `Stat size="sm"`,

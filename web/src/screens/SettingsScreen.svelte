@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, type ComponentProps } from "svelte";
-  import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest } from "../api/generated";
+  import type { AgentTool, ApiPreset, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest, WorkspacePack } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
   import { ago, endpointLocality, previewCap, SIZE_DEFAULTS, taggerAnswer, vocabularyPolicy } from "../features/settings/settings";
@@ -17,7 +17,8 @@
    * the endpoint, its presets, a test, and the per-modality consent
    * (ADR-0020: image bytes leave only with their switch on, audio never, a loopback endpoint needs
    * none); PREVIEW CACHE and EXTRACTED PACKS — WORKSPACE (UI-SPEC §11.6's two storage cards: the
-   * cap, auto-purge and Clear; keep-cached, Reclaim… and the packs); ENGINE BRIDGE — what agents can reach,
+   * cap, auto-purge and Clear; keep-cached, Reclaim… and the packs, a pack whose archive has gone
+   * with Retarget…); ENGINE BRIDGE — what agents can reach,
    * confirm before Remove, the first-run screen (bytes to agents are the MCP card's FILE BYTES TO
    * AGENTS since 2026-11-23); AGENT REQUESTS waiting for the
    * person; RECENT IMPORTS AND EXPORTS with their undo.
@@ -69,6 +70,7 @@
     ontest,
     onreclaim,
     onclearpreviews,
+    onretarget,
     onapprove,
     ondeny,
     onundoimport,
@@ -127,6 +129,8 @@
     ontest?: () => void;
     onreclaim?: () => void;
     onclearpreviews?: () => void;
+    /** A cached pack whose archive has gone: **Retarget…** (UI-SPEC §11.6, §15). Busy as `retarget:<id>`. */
+    onretarget?: (pack: WorkspacePack) => void;
     onapprove?: (job: JobRow) => void;
     ondeny?: (job: JobRow) => void;
     onundoimport?: (batch: ImportBatch) => void;
@@ -172,6 +176,8 @@
   });
 
   const isBusy = (key: string) => busy.includes(key);
+  /** The first cached pack whose archive has gone: its Retarget… is the one measured (`storage.retarget`). */
+  const firstMissing = $derived(storage?.packs.find((p) => !p.archive_present)?.id);
 
   // Approve does nothing for a second after the window gains focus or becomes visible — a click
   // aimed at what was in front of it a moment ago is not the person's yes (`focusGuard`).
@@ -407,7 +413,12 @@
               {#snippet control()}<Button size="line" disabled={isBusy("reclaim") || storage.reclaimable_bytes === 0} onclick={() => (asking = { kind: "reclaim" })} data-anchor="storage.reclaim">Reclaim…</Button>{/snippet}
             </SettingRow>
             {#each storage.packs as pack, i (pack.id)}
-              <SettingRow single title={pack.name} line="{plural(pack.files, 'file')} extracted · {pack.keep_cached ? 'kept' : 'evictable'}{pack.archive_present ? '' : ' · archive missing — never reclaimed (Retarget… in Packages)'}" attrs={i === 0 ? { row: "storage.pack" } : {}} />
+              <SettingRow single title={pack.name} line="{plural(pack.files, 'file')} extracted · {pack.keep_cached ? 'kept' : 'evictable'}{pack.archive_present ? '' : ' · archive missing — never reclaimed'}" attrs={i === 0 ? { row: "storage.pack" } : {}}>
+                <!-- Its extracted copy is the only one: Retarget… points it at where the archive is now (Packages' own flow). -->
+                {#snippet control()}
+                  {#if !pack.archive_present}<Button size="line" disabled={isBusy(`retarget:${pack.id}`)} aria-label="Retarget {pack.name}" onclick={() => onretarget?.(pack)} data-anchor={pack.id === firstMissing ? "storage.retarget" : undefined}>Retarget…</Button>{/if}
+                {/snippet}
+              </SettingRow>
             {/each}
           </div>
         {/if}

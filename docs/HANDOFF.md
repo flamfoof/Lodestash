@@ -153,7 +153,7 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
 - **Left by the merged slices**, worth a card each when picked up: a near duplicate group's
   percentage and Compare beyond the Library (conform 1); a folder tile's sub-folder count and the
   match chip on list rows and AI results (conform 3); the palette's tags as `namespace:value`
-  (conform 2), its *Settings › Storage* jump to EXTRACTED PACKS (designs 5) and `/` still unbound
+  (conform 2) and `/` still unbound
   ([palette and drag-in](superpowers/plans/2026-11-23-v2-palette-dropin.md)); a credential per
   agent destination (byte consent); a material's shader ball and an archive's model in the orbit
   viewport (orbit viewport); textured evidence views (MCP asset analysis); the AI result header,

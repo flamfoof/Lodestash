@@ -38,6 +38,8 @@ let server: {
   identified: Set<number>;
   /** What `cloud_run_estimate` answers. */
   estimate: Record<string, unknown>;
+  /** What `storage_usage` answers; unset, the route is not served. */
+  storage?: Record<string, unknown>;
   /** `package_overview`'s rows, and what the file dialog answers (as `picked`). */
   packs: PackageRow[];
   pickedFile: string | null | Reply;
@@ -159,7 +161,7 @@ function respond(req: Sent): Reply | undefined {
     lost.unreachable?.delete(Number(path.split("/")[3]));
     return { json: { op_id: null, changed: 1, gen: ++server.gen } };
   }
-  if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true }, gen };
+  if (path === "/v1/settings") return { json: { m_kb: 1024, l_kb: 4096, xl_kb: 8192, cap_kb: 10240, confirm_before_trash: true, preview_cache_cap_gb: 2, auto_purge_preview_cache: false, cache_extracted: false }, gen };
   if (path === "/v1/traits") return { json: { traits: shelf.traits ?? TRAITS }, gen };
   // The engine's one list of the namespaces a person may write (`get_vocabulary`).
   if (path === "/v1/vocabulary")
@@ -362,6 +364,7 @@ function respond(req: Sent): Reply | undefined {
   if (path === "/v1/system/pick-file") return typeof server.pickedFile === "object" && server.pickedFile !== null ? server.pickedFile : { json: { path: server.pickedFile } };
   if (/^\/v1\/packages\/\d+\/retarget-preview$/.test(path)) return { json: { matched: 40, total: 42 }, gen };
   if (/^\/v1\/packages\/\d+\/retarget$/.test(path)) return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  if (path === "/v1/storage" && server.storage) return { json: server.storage, gen };
   if (path === "/v1/packages/unpack") return { status: 202, json: { job_id: "u1", kind: "unpack", state: "queued", progress: 0, summary: "Extract a pack" } };
   // Projects (UI-SPEC §16.1, §17): the switcher's rows, a registration, a project's prefs, its history.
   if (path === "/v1/projects") return { json: { projects: wire.projects }, gen };
@@ -1278,6 +1281,44 @@ describe("Packages (UI-SPEC §4, §15)", () => {
     await flush();
     expect(net.to("/v1/packages/1/retarget").map((s) => s.body)).toEqual([{ path: "D:/Moved/Forest Pack.unitypackage" }]);
     expect(toasts()).toContain("Forest Pack now points at D:/Moved/Forest Pack.unitypackage");
+  });
+
+  it("Settings' EXTRACTED PACKS offers the same Retarget… on a cached pack whose archive has gone — the same dialog, count and write", async () => {
+    server.storage = {
+      kept_folders: 2, preview_cache_bytes: 0, preview_cache_files: 0, reclaimable_bytes: 0, reclaimable_files: 0, reclaimable_folders: 0,
+      packs: [
+        { id: 2, name: "Medieval Props", files: 4, keep_cached: true, archive_present: true, package_path: "D:/Packs/Medieval Props.unitypackage" },
+        { id: 1, name: "Forest Pack", files: 3, keep_cached: false, archive_present: false, package_path: "D:/Packs/Forest Pack.unitypackage" },
+      ],
+    };
+    await ready();
+    nav("Settings").click();
+    flushSync();
+    await flush();
+    const card = () => document.querySelector<HTMLElement>('[data-screen="settings"] [data-settings="workspace"]')!;
+    expect(card().textContent).toContain("3 files extracted · evictable · archive missing — never reclaimed");
+    expect(card().textContent).not.toContain("Retarget… in Packages");
+    expect([...card().querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Retarget…").map((b) => b.getAttribute("aria-label"))).toEqual(["Retarget Forest Pack"]);
+    // Refused by the app (no window): said, and nothing is counted — no dialog is ever drawn here.
+    server.pickedFile = { status: 503, json: { error: { code: "unavailable", message: "This app has no window to show that on." } } };
+    press(card(), "Retarget Forest Pack");
+    await flush();
+    expect(net.to("/v1/system/pick-file").map((s) => s.body)).toEqual([{ title: "Where is Forest Pack now?", extensions: ["unitypackage"] }]);
+    expect(toasts()).toContain("This app has no window to show that on.");
+    expect(net.to("/v1/packages/1/retarget-preview")).toEqual([]);
+    services.toasts.clear();
+    // Chosen: Packages' question, the count first, the move only on yes.
+    server.pickedFile = "D:/Moved/Forest Pack.unitypackage";
+    press(card(), "Retarget Forest Pack");
+    await flush();
+    const question = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].find((d) => d.textContent?.includes("Point the pack at this archive?"));
+    expect(question()!.textContent).toContain("◆ 40 of 42 entries matched by GUID — 2 would not resolve");
+    press(question()!, "Retarget");
+    await flush();
+    expect(net.to("/v1/packages/1/retarget").map((s) => s.body)).toEqual([{ path: "D:/Moved/Forest Pack.unitypackage" }]);
+    expect(toasts()).toContain("Forest Pack now points at D:/Moved/Forest Pack.unitypackage");
+    // The write moved the catalog: the card is measured again.
+    expect(net.to("/v1/storage").length).toBeGreaterThan(1);
   });
 
   it("a pack never unpacked whose archive is there offers Extract, a job", async () => {

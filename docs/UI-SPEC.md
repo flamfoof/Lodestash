@@ -1460,9 +1460,15 @@ then the *Preview cache* row (`<size> in N files`) with **Clear preview cache**.
 WORKSPACE** (`data-settings="workspace"`): *Keep every extracted pack cached*, the *Workspace* row
 (the unreferenced size and folders, or *nothing to reclaim*) with **Reclaim…** behind the confirm,
 then a row per cached pack, largest first, with its mark (*kept* / *evictable*) and, when its
-archive is gone, *archive missing — never reclaimed (Retarget… in Packages)*: **Retarget…** itself
-is Packages' (§15), not a button on this card. Both cards wait on `storage_usage`; neither stores
-anything the one card did not.
+archive is gone, *archive missing — never reclaimed* and a **Retarget…** button on the row.
+Both cards wait on `storage_usage`; neither stores anything the one card did not.
+
+*As built 2026-11-30 ([designs 6](superpowers/plans/2026-11-30-v2-designs-6.md)):* the row's
+**Retarget…** is Packages' own flow (§15) — the same file dialog (`pick_file`, `.unitypackage`
+only), `retarget_preview`'s GUID count, and `retarget_package` only on the person's yes — not a new
+operation; where the app has no file dialog the refusal is said and nothing is counted. The
+palette has a jump of its own to this card, **Settings › Extracted packs** (found by *workspace*,
+*reclaim*, *extracted*); **Settings › Storage** still lands on PREVIEW CACHE.
 
 ### 11.6b Agent approval prompt (shipped)
 A modal over a dimmed library, warning-bordered: **"An agent is asking to write files"**, the job's
@@ -1598,7 +1604,10 @@ gold where any two differ and dim where all agree; the line *"Gold rows differ; 
 dim."*; then a **Keep** per column, under its pick — **Keep left / Keep right** for two, **Keep this**
 for more — which keeps that pick and **Removes** the others (catalog-only, to the Trash, through
 confirm-before-Trash), said in the line under them. The same pane, at its own width, is the
-duplicate review's (§5).
+duplicate review's (§5). The wider column narrows the view beside it — 648 px for three and 528 px
+for four at a 1440 px window — so the library toolbar folds by the view's width: the hint goes
+under 720 px, sort and grid size go behind `⋯` under 640 px (ADR-0009, amendment 2026-11-30;
+drawn and built in [designs 6](superpowers/plans/2026-11-30-v2-designs-6.md) §3).
 
 **SIMILAR IN YOUR HOARD is redrawn by embedding** (2026-11-23): the heading with *by look* at its
 end (its tooltip: the asset's own embedding — how it looks or sounds, not its tags), three rows,

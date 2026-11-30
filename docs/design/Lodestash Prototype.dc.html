@@ -271,7 +271,14 @@ input[type=range]{accent-color:#49C9E0}
               <sc-if value="{{ showAddAll }}" hint-placeholder-val="{{ false }}">
                 <div onClick="{{ onAddAll }}" title="Copy every asset in this library plus dependencies into the open Unity project" style="cursor:pointer;display:flex;align-items:center;gap:6px;font-size:11px;color:#5BD897;border:1px solid rgba(91,216,151,.45);border-radius:999px;padding:2px 11px;font-weight:600" style-hover="box-shadow:0 0 10px rgba(91,216,151,.3)">⇢ {{ addAllLabel }}</div>
               </sc-if>
-              <div style="margin-left:auto;color:#6E7689;font-size:11px">Space quick-looks · ⤢ full size · ⟡ stage</div>
+              <!-- The toolbar folds by its own width (ADR-0009, amendment 2026-11-30): a wide Compare column (UI-SPEC §13) narrows it — under 720 px the hint goes, under 640 px sort and grid size fold into ⋯ -->
+              <sc-if value="{{ tbHint }}" hint-placeholder-val="{{ true }}">
+                <div style="margin-left:auto;color:#6E7689;font-size:11px">Space quick-looks · ⤢ full size · ⟡ stage</div>
+              </sc-if>
+              <sc-if value="{{ tbNoHint }}" hint-placeholder-val="{{ false }}">
+                <div style="margin-left:auto"></div>
+              </sc-if>
+              <sc-if value="{{ tbFull }}" hint-placeholder-val="{{ true }}">
               <select value="{{ sortBy }}" onChange="{{ setSortBy }}" style="background:#232C3D;border:1px solid #3A465C;border-radius:6px;color:#A7B0C0;font-size:11px;padding:4px 8px;outline:none;cursor:pointer">
                 <option value="default">sort · default</option>
                 <option value="name">sort · name A–Z</option>
@@ -279,6 +286,7 @@ input[type=range]{accent-color:#49C9E0}
                 <option value="sizeAsc">sort · smallest first</option>
                 <option value="tris">sort · tri count</option>
               </select>
+              </sc-if>
               <div onClick="{{ toggleFavOnly }}" title="Show only favorites" style="cursor:pointer;display:flex;align-items:center;gap:6px;padding:5px 11px;border-radius:6px;font-size:12px;border:1px solid {{ favFilterBd }};color:{{ favFilterFg }};background:{{ favFilterBg }};flex-shrink:0" style-hover="border-color:#E7B765">★ Favorites<sc-if value="{{ hasFavs }}" hint-placeholder-val="{{ false }}"><span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:9px;background:#E7B765;color:#171207;border-radius:999px;padding:0 6px;font-weight:700">{{ favCount }}</span></sc-if></div>
               <div style="position:relative;flex-shrink:0">
                 <div onClick="{{ toggleFilterPanel }}" title="Filter by tag, triangles, or file size" style="cursor:pointer;display:flex;align-items:center;gap:6px;padding:5px 11px;border-radius:6px;font-size:12px;border:1px solid {{ filterBd }};color:{{ filterFg }};background:{{ filterBg }}" style-hover="border-color:#6E7689">⚑ Filters<sc-if value="{{ hasActiveFilters }}" hint-placeholder-val="{{ false }}"><span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:9px;background:#E7B765;color:#171207;border-radius:999px;padding:0 6px;font-weight:700">{{ activeFilterCount }}</span></sc-if></div>
@@ -320,11 +328,26 @@ input[type=range]{accent-color:#49C9E0}
                   </div>
                 </sc-if>
               </div>
-              <sc-if value="{{ viewGrid }}" hint-placeholder-val="{{ true }}">
+              <sc-if value="{{ tbGridSizes }}" hint-placeholder-val="{{ true }}">
                 <div style="display:inline-flex;background:#232C3D;border:1px solid #3A465C;border-radius:6px;padding:2px">
                   <sc-for list="{{ gridSizes }}" as="g" hint-placeholder-count="3">
                     <div onClick="{{ g.onClick }}" title="{{ g.title }}" style="cursor:pointer;padding:3px 9px;border-radius:4px;font-size:12px;color:{{ g.fg }};background:{{ g.bg }}">{{ g.glyph }}</div>
                   </sc-for>
+                </div>
+              </sc-if>
+              <!-- Folded: sort and grid size behind ⋯, each list with its current choice checked (the app's Menu) -->
+              <sc-if value="{{ tbFold }}" hint-placeholder-val="{{ false }}">
+                <div style="position:relative;flex-shrink:0">
+                  <div onClick="{{ toggleTbMore }}" title="Sort and grid size" style="cursor:pointer;padding:5px 11px;border-radius:6px;font-size:12px;border:1px solid #3A465C;color:#A7B0C0" style-hover="border-color:#6E7689">⋯</div>
+                  <sc-if value="{{ tbMoreOpen }}" hint-placeholder-val="{{ false }}">
+                    <div onClick="{{ closeTbMore }}" style="position:fixed;inset:0;z-index:49"></div>
+                    <div data-screen-label="Sort and grid size" style="position:absolute;top:34px;right:0;min-width:180px;background:#1E2533;border:1px solid #3A465C;border-radius:8px;box-shadow:0 12px 32px rgba(0,0,0,.55);z-index:50;padding:4px;animation:lsRise .15s ease">
+                      <sc-for list="{{ tbMoreRows }}" as="m" hint-placeholder-count="8">
+                        <sc-if value="{{ m.rule }}" hint-placeholder-val="{{ false }}"><div style="height:1px;background:#2C3547;margin:4px 0"></div></sc-if>
+                        <div onClick="{{ m.onPick }}" style="cursor:pointer;padding:5px 10px;border-radius:5px;font-size:12px;color:#E6E9F0;white-space:nowrap" style-hover="background:#232C3D">{{ m.label }}</div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
                 </div>
               </sc-if>
               <div style="display:inline-flex;background:#232C3D;border:1px solid #3A465C;border-radius:6px;padding:2px">
@@ -1842,6 +1865,9 @@ input[type=range]{accent-color:#49C9E0}
                         <div style="font-size:12px;font-weight:600;color:#E6E9F0">{{ k.name }}</div>
                         <div style="font-size:10px;color:#6E7689">{{ k.line }}</div>
                       </div>
+                      <sc-if value="{{ k.missing }}" hint-placeholder-val="{{ false }}">
+                        <div onClick="{{ k.onRetarget }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;font-size:11px;white-space:nowrap;flex-shrink:0" style-hover="color:#E6E9F0;border-color:#6E7689">Retarget…</div>
+                      </sc-if>
                     </div>
                   </sc-for>
                 </div>
@@ -4071,6 +4097,11 @@ class Component extends DCLogic {
       }
     };
   }
+  // Retarget… — one reach wherever a pack's archive is missing: its line in Packages and its row in EXTRACTED PACKS (UI-SPEC §11.6, §15).
+  retargetPack(pk) {
+    this.setState(x => ({ packArchives: { ...x.packArchives, [pk]: 'ok' } }));
+    this.toast('✓ ' + pk + ' points at its archive again — nothing was re-indexed', '#5BD897');
+  }
   // Settings' cards the app built before they were drawn: CLOUD TAGGING, STORAGE's rows, AGENT REQUESTS, RECENT IMPORTS AND EXPORTS.
   builtSettingsVals() {
     const s = this.state, c = s.cloud, st = s.storage;
@@ -4093,7 +4124,15 @@ class Component extends DCLogic {
       storKeep: tog(st.keep, () => setS({ keep: !st.keep })),
       storWorkLine: st.reclaimMB ? st.reclaimMB + ' MB is not referenced by the catalog · ' + st.leftFolders + ' folders left behind' : 'nothing to reclaim · 4 folders in use',
       storReclaim: () => st.reclaimMB && this.setState({ ask: { kind: 'reclaim' } }), storReclaimOp: st.reclaimMB ? 1 : 0.35,
-      storPacks: [{ name: 'POLYGON - City Pack', line: Object.keys(s.pbExtracted || {}).length + ' files extracted · ' + (st.keep ? 'kept' : 'evictable') }],
+      // Nature Textures' .unitypackage is gone (packArchives): its extracted copy is the only one, never reclaimed, and
+      // the row offers Retarget… — the same reach as its line in Packages (UI-SPEC §11.6, §15)
+      storPacks: [
+        { name: 'POLYGON - City Pack', line: Object.keys(s.pbExtracted || {}).length + ' files extracted · ' + (st.keep ? 'kept' : 'evictable'), missing: false, onRetarget: () => {} },
+        ...(['Nature Textures'].map(pk => {
+          const missing = (s.packArchives[pk] || '') === 'missing';
+          return { name: pk, line: s.assets.filter(a => a.pack === pk).length + ' files extracted · ' + (st.keep ? 'kept' : 'evictable') + (missing ? ' · archive missing — never reclaimed' : ''), missing, onRetarget: () => this.retargetPack(pk) };
+        }))
+      ],
       reqNone: s.requests.length === 0,
       reqRows: s.requests.map(r => ({
         label: r.label, line: 'asked by ' + r.origin,
@@ -4825,6 +4864,8 @@ class Component extends DCLogic {
       { group: 'LIBRARY', glyph: '⌕', label: 'Search the library', hint: '', key: '/', run: () => close({}) },
       { group: 'SETTINGS', glyph: '⚙', label: 'Settings › Watched sources', hint: '', run: () => close({ screen: 'settings' }) },
       { group: 'SETTINGS', glyph: '⚙', label: 'Settings › Model Context Protocol', hint: '', run: () => close({ screen: 'settings' }) },
+      // EXTRACTED PACKS — WORKSPACE has its own jump (UI-SPEC §11.6), found by its words as well as its name
+      { group: 'SETTINGS', glyph: '⚙', label: 'Settings › Extracted packs', keys: 'workspace reclaim storage archive retarget', hint: '', run: () => close({ screen: 'settings' }) },
       { group: 'APP', glyph: '🗀', label: 'Add a folder to the library…', hint: '', run: () => close({ asOpen: true }) },
       { group: 'APP', glyph: '↩', label: 'Undo', hint: '', key: 'Ctrl Z', run: () => close({}) },
       { group: 'APP', glyph: '↪', label: 'Redo', hint: '', key: 'Ctrl Shift Z', run: () => close({}) }
@@ -4834,7 +4875,7 @@ class Component extends DCLogic {
       const tagN = {};
       s.assets.forEach(a => (a.tags || []).forEach(t => { if (t.t.includes(q)) tagN[t.t] = (tagN[t.t] || 0) + 1; }));
       const tags = Object.keys(tagN).sort((a, b) => tagN[b] - tagN[a]).slice(0, 3).map(t => ({ group: 'TAGS', glyph: '⟡', label: this.tagNs(t), hint: tagN[t] + (tagN[t] === 1 ? ' asset' : ' assets'), run: () => close({ screen: 'library', mode: 'tags', query: t }) }));
-      cmds = [...assets, ...tags, ...cmds.filter(c => c.label.toLowerCase().includes(q))];
+      cmds = [...assets, ...tags, ...cmds.filter(c => (c.label + ' ' + (c.keys || '')).toLowerCase().includes(q))];
     } else {
       // with nothing typed: what is always useful, a few of each, nothing disabled
       const seen = {};
@@ -5010,7 +5051,20 @@ class Component extends DCLogic {
       ? libs.map(lib => ({ name: lib, meta: packsOf(lib).length + (packsOf(lib).length === 1 ? ' folder · ' : ' folders · ') + n(lib) + ' assets', onOpen: go([lib]) }))
       : path.length === 1 ? packsOf(path[0]).map(p => ({ name: p, meta: n(path[0], p) + (n(path[0], p) === 1 ? ' asset' : ' assets'), onOpen: go([path[0], p]) })) : [];
     const grid = s.view !== 'list';
+    // The toolbar's own width (the view's, less its 1 px edge): Compare's 700 px column for four leaves it 528 px,
+    // too narrow for every control. It folds as the app's ladder does (ADR-0009, amendment 2026-11-30).
+    const tbW = window.innerWidth - 211 - colW - 1;
+    const tbFold = tbW < 640;
+    const pickSort = v => () => this.setState({ sortBy: v, tbMoreOpen: false });
+    const pickSize = k => () => this.setState({ gridSize: k, tbMoreOpen: false });
+    const tick = (on, label) => (on ? '✓ ' : '') + label;
     return {
+      tbHint: tbW >= 720, tbNoHint: tbW < 720, tbFull: !tbFold, tbFold, tbGridSizes: grid && !tbFold,
+      tbMoreOpen: tbFold && !!s.tbMoreOpen,
+      toggleTbMore: () => this.setState(x => ({ tbMoreOpen: !x.tbMoreOpen })), closeTbMore: () => this.setState({ tbMoreOpen: false }),
+      tbMoreRows: [['default', 'sort · default'], ['name', 'sort · name A–Z'], ['sizeDesc', 'sort · largest first'], ['sizeAsc', 'sort · smallest first'], ['tris', 'sort · tri count']]
+        .map(([v, label]) => ({ rule: false, label: tick((s.sortBy || 'default') === v, label), onPick: pickSort(v) }))
+        .concat(grid ? [['s', 'Compact'], ['m', 'Cozy'], ['l', 'Large']].map(([k, title], i) => ({ rule: i === 0, label: tick((s.gridSize || 'm') === k, 'grid · ' + title.toLowerCase()), onPick: pickSize(k) })) : []),
       viewFolders: on,
       fNarrow: narrow, fTreeWide: on && !narrow, fTreeOver: over,
       fTreeToggle: () => this.setState({ fTreeOpen: !s.fTreeOpen }), fTreeFold: () => this.setState({ fTreeOpen: false }),
@@ -5473,7 +5527,7 @@ class Component extends DCLogic {
         // The sample's cache: Nature Textures' .unitypackage is gone; RPG SFX is indexed in place, never unpacked
         missing: (s.packArchives[pk] || '') === 'missing',
         sealed: (s.packArchives[pk] || '') === 'sealed',
-        onRetarget: () => { this.setState(x => ({ packArchives: { ...x.packArchives, [pk]: 'ok' } })); this.toast('✓ ' + pk + ' points at its archive again — nothing was re-indexed', '#5BD897'); },
+        onRetarget: () => this.retargetPack(pk),
         onExtract: () => { this.setState(x => ({ packArchives: { ...x.packArchives, [pk]: 'ok' } })); this.toast('Extracting ' + pk + ' — it runs in the background', '#49D6C9'); },
         onStats: () => this.setState({ psPack: pk }),
         onBrowse: () => this.setState({ packF: pk, lib: 'all', screen: 'library' })
