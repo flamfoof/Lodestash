@@ -496,7 +496,7 @@ genuine asset with an unrecognised extension is dropped too; the fix there is to
 |---|---|---|
 | FBX / OBJ / DAE / glTF | **glTF/GLB** (cached) | `russimp` (Assimp, BSD) or `FBX2glTF`; runtime only ever renders glTF |
 | Texture2D / DDS / KTX / TGA / PSD | **PNG** (display) | `image` + `image_dds` (BCn) + `psd`; `texture2ddecoder`/`decrunch` for Unity-compressed |
-| EXR / HDR | float → tone-mapped PNG for thumbs; float kept for viewer | `image` (EXR/HDR) |
+| EXR / HDR | float → tone-mapped 8-bit sRGB (extended Reinhard, `raster::tone_map`) for thumbnails and Quick Look's preview alike; an exposure control is later | `image` (`hdr`, `exr` features) |
 | AudioClip / FSB5 | **WAV/OGG** | UnityPy + `python-fsb5` (sidecar); `symphonia` for re-decode |
 | Aseprite / Krita / Paint.NET (`.aseprite`/`.kra`/`.pdn`) | PNG composite + **frame data** | zip-based parse → embedded composite; frames → spritesheet/animation |
 | `.blend` (Blender) | glTF/GLB + embedded thumbnail | read the embedded preview; Blender headless export when full geometry is needed |

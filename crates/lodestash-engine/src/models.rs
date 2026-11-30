@@ -8,7 +8,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256, Sha512};
@@ -271,7 +271,9 @@ pub fn download_clap(progress: Arc<JobProgress>) -> Result<(), String> {
 /// [`download_clap`] into the models folder `root`.
 pub fn download_clap_into(root: &Path, progress: Arc<JobProgress>) -> Result<(), String> {
     progress.total.fetch_add(total(CLAP), Ordering::Relaxed);
-    fetch_all(&root.join("clap"), CLAP, Patience::DOWNLOAD, &progress)
+    fetch_all(&root.join("clap"), CLAP, Patience::DOWNLOAD, &progress)?;
+    installed_now();
+    Ok(())
 }
 
 // ── ONNX Runtime (the native dll `ort` dlopens) ─────────────────────────────────────────────
@@ -279,7 +281,8 @@ pub fn download_clap_into(root: &Path, progress: Arc<JobProgress>) -> Result<(),
 // The version is *strict*: `ort 2.0.0-rc.10` binds ORT **1.22.x** (`ort_sys::ORT_API_VERSION` is
 // 22; an older minor makes ort panic, caught in `*::load`). The runtime lives in a writable data
 // dir and `ORT_DYLIB_PATH` points at it (set in main), so a stock install needs neither a
-// system-wide runtime nor a bundled one.
+// system-wide runtime nor a bundled one. One installed while the app runs is bound to `ort` before
+// anything asks it for a runtime (`use_runtime_in`, `lodestash_ai::runtime`).
 
 const ORT_VERSION: &str = "1.22.1";
 
@@ -383,7 +386,8 @@ fn ort_target(
 
 /// Download the pinned NuGet package ([`ORT_ARCHIVE`]) and install the runtime's DLLs from it
 /// ([`ORT_DLLS`]): the package's SHA-512 first, then each DLL's SHA-256, and nothing gets the
-/// name that is loaded until every one has passed.
+/// name that is loaded until every one has passed. Then it is the runtime this process loads
+/// ([`use_runtime_in`]) — no restart.
 pub fn download_ort(progress: Arc<JobProgress>) -> Result<(), String> {
     let dir = ort_target(
         std::env::consts::OS,
@@ -391,7 +395,41 @@ pub fn download_ort(progress: Arc<JobProgress>) -> Result<(), String> {
         profile_overridden(),
         runtime_dir(),
     )?;
-    install_runtime(&dir, ORT_ARCHIVE, ORT_DLLS, Patience::DOWNLOAD, &progress)
+    install_runtime(&dir, ORT_ARCHIVE, ORT_DLLS, Patience::DOWNLOAD, &progress)?;
+    use_runtime_in(&dir)
+}
+
+/// After a verified install into `dir`: make its runtime the one `ort` loads in this process, and
+/// tell the embedders' holders to try again ([`installs`]).
+///
+/// Before this, nothing had been let ask `ort` for a runtime (`lodestash_ai::runtime::ready`), so
+/// `ort` has not fixed its path yet and the binding takes. `ORT_DYLIB_PATH`, or a runtime beside
+/// the executable, is `ort`'s own choice and is left alone. If another runtime was already bound
+/// in this process, `ort` keeps it: that is an `Err` that says to restart — said, not silent.
+pub fn use_runtime_in(dir: &Path) -> Result<(), String> {
+    use lodestash_ai::runtime::{bind, Binding};
+    let dll = dir.join(lodestash_ai::runtime::DLL_NAME);
+    match bind(&dll) {
+        Binding::Bound | Binding::AlreadyBound => {
+            tracing::info!(dll = %dll.display(), "ONNX Runtime installed and in use");
+        }
+        Binding::ChosenElsewhere => {
+            tracing::info!(
+                dll = %dll.display(),
+                "ONNX Runtime installed; this process loads the one ORT_DYLIB_PATH or the app's \
+                 own folder names"
+            );
+        }
+        Binding::RestartNeeded(other) => {
+            return Err(format!(
+                "the ONNX Runtime is installed, and is used from the next start: this process \
+                 already loads {} — restart Lodestash to use it",
+                other.display()
+            ));
+        }
+    }
+    installed_now();
+    Ok(())
 }
 
 /// Fetch the pinned `archive` into `dir` and take `members` out of it, each checked against its
@@ -529,7 +567,8 @@ fn take_pinned(
 }
 
 /// Point `ort` at the downloaded runtime, unless the user already set `ORT_DYLIB_PATH`. Safe to
-/// call before the first embedder load (ort reads the var when it first dlopens).
+/// call before the first embedder load (ort reads the var when it first dlopens). This is the
+/// start-up half; a runtime installed while the app runs is bound by [`use_runtime_in`].
 ///
 /// The dll is used as it is found. It is checked when it is **installed** ([`extract_pinned`]);
 /// one already on disk is a file in the person's own profile, like the app itself.
@@ -565,7 +604,26 @@ pub fn download_siglip(progress: Arc<JobProgress>) -> Result<(), String> {
 /// [`download_siglip`] into the models folder `root`.
 pub fn download_siglip_into(root: &Path, progress: Arc<JobProgress>) -> Result<(), String> {
     progress.total.fetch_add(total(SIGLIP), Ordering::Relaxed);
-    fetch_all(&root.join("siglip"), SIGLIP, Patience::DOWNLOAD, &progress)
+    fetch_all(&root.join("siglip"), SIGLIP, Patience::DOWNLOAD, &progress)?;
+    installed_now();
+    Ok(())
+}
+
+// ── Installs while the app runs ─────────────────────────────────────────────────────────────
+
+/// How many installs this process has finished: a model, or the runtime. The embedders' holders
+/// ([`crate::appraise::query_spaces`], the writer's idle lane) remember the count they last
+/// resolved at, and try again as soon as it moves — so a model or a runtime downloaded from
+/// Settings is used without a restart, and without waiting out a remembered miss.
+static INSTALLS: AtomicU64 = AtomicU64::new(0);
+
+/// [`INSTALLS`] now.
+pub fn installs() -> u64 {
+    INSTALLS.load(Ordering::Acquire)
+}
+
+pub(crate) fn installed_now() {
+    INSTALLS.fetch_add(1, Ordering::AcqRel);
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -2,6 +2,10 @@
 //! `image`, BCn/DDS via `image_dds`, and flattened PSD via `psd`. Both the thumbnail
 //! generator and the Quick Look viewer route through [`decode`] so format support
 //! never diverges between them (INGESTION.md §3, TECH-STACK.md §1).
+//!
+//! A float picture — Radiance HDR, OpenEXR, a float TIFF — comes out of every entry point
+//! tone-mapped to 8-bit sRGB ([`tone_map`]), since everything downstream (a thumbnail, a
+//! preview, a perceptual hash, an embedding) is a display picture.
 
 use std::io;
 use std::path::Path;
@@ -18,7 +22,7 @@ pub fn decode(path: &Path) -> io::Result<DynamicImage> {
     match ext.to_str() {
         Some("dds") => decode_dds(path),
         Some("psd") => decode_psd_bytes(&std::fs::read(path)?),
-        _ => image::open(path).map_err(invalid),
+        _ => image::open(path).map(displayable).map_err(invalid),
     }
 }
 
@@ -31,7 +35,9 @@ pub fn decode_bytes(bytes: &[u8], ext: Option<&str>) -> io::Result<DynamicImage>
     match ext {
         Some("dds") => decode_dds_bytes(bytes),
         Some("psd") => decode_psd_bytes(bytes),
-        _ => image::load_from_memory(bytes).map_err(invalid),
+        _ => image::load_from_memory(bytes)
+            .map(displayable)
+            .map_err(invalid),
     }
 }
 
@@ -92,9 +98,75 @@ pub fn decode_bytes_bounded(
             limits.max_image_height = Some(max_side);
             limits.max_alloc = Some(max_alloc);
             reader.limits(limits);
-            reader.decode().map_err(invalid)
+            // The limits bound the float buffer; the 8-bit one the tone map adds is a quarter to a
+            // third of it.
+            reader.decode().map(displayable).map_err(invalid)
         }
     }
+}
+
+/// `img` as a display picture: a float one tone-mapped ([`tone_map`]), anything else as it is.
+fn displayable(img: DynamicImage) -> DynamicImage {
+    let (w, h) = (img.width(), img.height());
+    match &img {
+        DynamicImage::ImageRgb32F(f) => DynamicImage::ImageRgba8(tone_map(w, h, f.as_raw(), 3)),
+        DynamicImage::ImageRgba32F(f) => DynamicImage::ImageRgba8(tone_map(w, h, f.as_raw(), 4)),
+        _ => img,
+    }
+}
+
+/// Scene-linear float samples (`channels` 3 or 4 per pixel, row-major) → 8-bit sRGB RGBA.
+///
+/// **Extended Reinhard** per channel, `c · (1 + c/W²) / (1 + c)` (Reinhard et al. 2002, eq. 4),
+/// with the white point `W` the picture's brightest finite channel, never under 1. It takes no
+/// exposure setting, is monotonic and never clips: `W` maps to exactly 1 and every brighter
+/// highlight rolls off below it. A float picture whose values already lie in 0–1 — a mask or a
+/// texture saved as EXR — has `W` = 1, where the curve is the identity, so it previews as itself.
+/// ACES (the Narkowicz fit) was the alternative: a filmic contrast curve with a toe, but it needs
+/// an exposure chosen for it and alters in-range data too, which a preview should not.
+///
+/// Then the sRGB transfer function, since the samples are linear. Negative and NaN read as 0, an
+/// infinite one as the white point; alpha is clamped to 0–1, not tone-mapped.
+pub fn tone_map(width: u32, height: u32, samples: &[f32], channels: usize) -> image::RgbaImage {
+    let white = samples
+        .chunks_exact(channels)
+        .flat_map(|px| &px[..3])
+        .copied()
+        .filter(|c| c.is_finite())
+        .fold(1.0f32, f32::max);
+    let white2 = white * white;
+    let curve = |c: f32| -> u8 {
+        let c = if c.is_nan() || c <= 0.0 {
+            0.0
+        } else {
+            c.min(white)
+        };
+        to_u8(srgb(c * (1.0 + c / white2) / (1.0 + c)))
+    };
+    let mut out = Vec::with_capacity(samples.len() / channels * 4);
+    for px in samples.chunks_exact(channels) {
+        out.extend([curve(px[0]), curve(px[1]), curve(px[2])]);
+        let alpha = if channels == 4 { px[3] } else { 1.0 };
+        out.push(to_u8(if alpha.is_nan() {
+            0.0
+        } else {
+            alpha.clamp(0.0, 1.0)
+        }));
+    }
+    image::RgbaImage::from_raw(width, height, out).expect("width × height RGBA samples")
+}
+
+/// The sRGB transfer function (IEC 61966-2-1), linear 0–1 → encoded 0–1.
+fn srgb(linear: f32) -> f32 {
+    if linear <= 0.003_130_8 {
+        linear * 12.92
+    } else {
+        1.055 * linear.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+fn to_u8(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 
 fn invalid(e: impl ToString) -> io::Error {
@@ -153,6 +225,75 @@ mod tests {
         // Content sniffing when the extension is unknown/absent still finds PNG.
         assert!(decode_bytes(&png, None).is_ok());
         assert!(decode_bytes(b"garbage", Some("png")).is_err());
+    }
+
+    /// A float picture written in `format`, as bytes.
+    fn float_file(img: DynamicImage, format: image::ImageFormat) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        img.write_to(&mut io::Cursor::new(&mut bytes), format)
+            .expect("encode");
+        bytes
+    }
+
+    /// S4: a Radiance HDR — a skybox, typically — decodes, tone-mapped to 8-bit: black stays black,
+    /// the brightest pixel is white, and nothing between clips (16× diffuse white is not 1.0).
+    #[test]
+    fn an_hdr_previews_tone_mapped() {
+        let values = [0.0f32, 0.18, 1.0, 16.0];
+        let hdr = image::Rgb32FImage::from_fn(4, 2, |x, _| {
+            let v = values[x as usize];
+            image::Rgb([v, v, v])
+        });
+        let bytes = float_file(DynamicImage::ImageRgb32F(hdr), image::ImageFormat::Hdr);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sky.hdr");
+        std::fs::write(&path, &bytes).unwrap();
+
+        for img in [
+            decode(&path).expect("hdr decodes from disk"),
+            decode_bytes(&bytes, Some("hdr")).expect("hdr decodes from bytes"),
+            decode_bytes_bounded(&bytes, Some("hdr"), 64, 1 << 20).expect("within bounds"),
+        ] {
+            let rgba = img.as_rgba8().expect("8-bit RGBA, not float");
+            let grey: Vec<u8> = (0..4).map(|x| rgba.get_pixel(x, 0).0[0]).collect();
+            assert_eq!(grey[0], 0, "black stays black");
+            assert_eq!(grey[3], 255, "the brightest pixel is white");
+            assert!(
+                grey[0] < grey[1] && grey[1] < grey[2] && grey[2] < grey[3],
+                "the order of brightness is kept: {grey:?}"
+            );
+            assert!(grey[2] < 230, "diffuse white is not clipped: {grey:?}");
+            assert_eq!(rgba.get_pixel(1, 1).0[3], 255, "opaque");
+        }
+        // The bounds hold for a float picture as for any other.
+        assert!(decode_bytes_bounded(&bytes, Some("hdr"), 2, 1 << 20).is_err());
+        assert!(decode_bytes_bounded(&bytes, Some("hdr"), 64, 16).is_err());
+    }
+
+    /// S4: an OpenEXR decodes, tone-mapped. Values already in 0–1 preview as themselves (only
+    /// sRGB-encoded), alpha is kept, and NaN or infinite samples neither panic nor spread.
+    #[test]
+    fn an_exr_previews_tone_mapped_and_in_range_values_are_kept() {
+        let exr = image::Rgba32FImage::from_fn(4, 4, |x, y| match (x, y) {
+            (0, 0) => image::Rgba([f32::NAN, f32::INFINITY, -1.0, 1.0]),
+            _ => image::Rgba([0.5, 0.0, 1.0, 0.5]),
+        });
+        let bytes = float_file(DynamicImage::ImageRgba32F(exr), image::ImageFormat::OpenExr);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mask.exr");
+        std::fs::write(&path, &bytes).unwrap();
+
+        for img in [
+            decode(&path).expect("exr decodes from disk"),
+            decode_bytes(&bytes, Some("exr")).expect("exr decodes from bytes"),
+            decode_bytes_bounded(&bytes, Some("exr"), 64, 1 << 20).expect("within bounds"),
+        ] {
+            let rgba = img.as_rgba8().expect("8-bit RGBA, not float");
+            // Linear 0.5 is sRGB 0.735: 188 of 255. Alpha is not tone-mapped.
+            assert_eq!(rgba.get_pixel(2, 2).0, [188, 0, 255, 128]);
+            assert_eq!(rgba.get_pixel(0, 0).0, [0, 255, 0, 255]);
+        }
+        assert!(decode_bytes_bounded(&bytes, Some("exr"), 2, 1 << 20).is_err());
     }
 
     #[test]

@@ -188,6 +188,19 @@ DLLs are matched by their whole path in the package, since it holds an `onnxrunt
 win-arm64 and win-x86 too. Only the person's own profile installs it; a process on a `LODESTASH_*`
 override never writes into the person's runtime folder.
 
+**Taken into use without a restart** (R4, [plan](superpowers/plans/2026-12-01-r4-runtime-hdr.md)).
+`ort` reads its runtime's path once per process, the first time anything asks it, and keeps the
+library it opens. With no `ORT_DYLIB_PATH` it falls back to the bare `onnxruntime.dll` on the OS
+search path — which on Windows 11 finds Windows' own `System32\onnxruntime.dll` (1.17), refused as
+too old and kept. So nothing asks `ort` for a runtime until one is **chosen**
+(`lodestash_ai::runtime::ready`): `ORT_DYLIB_PATH` (pointed at an installed runtime at start-up),
+a runtime beside the executable, or one bound after an install. When the download job has
+installed and verified the DLLs it binds them (`models::use_runtime_in`), and the search's and the
+idle lane's embedders try again at once (`models::installs`): AI search and auto-identify start in
+the running app. A runtime only on the OS search path is not used. Were a different runtime
+already bound in the process, the job would end in an error that says to restart, never in
+silence.
+
 **Other platforms — refused, install by hand.** The same package holds Linux (x64, arm64), macOS
 (x64, arm64) and Windows arm64/x86 runtimes (e.g. `runtimes/linux-x64/native/libonnxruntime.so`,
 `runtimes/osx-arm64/native/libonnxruntime.dylib`), so pinning them later is a row each. They are

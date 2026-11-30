@@ -133,10 +133,13 @@ pub(super) fn kick(
 /// and a model is installed, and then every model stage runs off this thread, one slice of each
 /// in flight at a time.
 pub(super) struct IdleLane {
-    /// Resolved once, when the writer starts, and only if auto-identify is on: model files load
-    /// only for a user who opted in, and are borrowed by every slice after that.
+    /// Resolved when the writer starts, and only if auto-identify is on: model files load only
+    /// for a user who opted in, and are borrowed by every slice after that. A space with no model
+    /// is resolved again after an install finishes in this process ([`Self::installs`]).
     embedder: Option<SharedEmbedder>,
     audio_embedder: Option<SharedEmbedder>,
+    /// [`crate::models::installs`] when the embedders were last resolved.
+    installs: u64,
     /// Built by the first audio tag slice, on its worker, and kept: the label vocabulary is one
     /// text pass per label and does not change.
     audio_zero_shot: Arc<OnceLock<Option<Arc<AudioZeroShot>>>>,
@@ -162,6 +165,7 @@ const ENTRY_META_SCAN: usize = 64;
 
 impl IdleLane {
     pub(super) fn new(ctx: &WriterCtx) -> Self {
+        let installs = crate::models::installs();
         let (embedder, audio_embedder) = if ctx.config.read(|c| c.auto_identify) {
             (ctx.models.visual(), ctx.models.audio())
         } else {
@@ -170,11 +174,32 @@ impl IdleLane {
         Self {
             embedder,
             audio_embedder,
+            installs,
             audio_zero_shot: Arc::default(),
             in_flight: Default::default(),
             entry_meta: Arc::default(),
             entry_meta_skip: HashSet::new(),
             tick: 0,
+        }
+    }
+
+    /// A model or the runtime finished installing since the embedders were resolved (Settings'
+    /// downloads, R4): resolve the spaces that have none, so auto-identify starts without a
+    /// restart. Once per install — a load costs seconds.
+    fn pick_up_installs(&mut self, ctx: &WriterCtx) {
+        let installs = crate::models::installs();
+        if installs == self.installs {
+            return;
+        }
+        self.installs = installs;
+        if !ctx.config.read(|c| c.auto_identify) {
+            return;
+        }
+        if self.embedder.is_none() {
+            self.embedder = ctx.models.visual();
+        }
+        if self.audio_embedder.is_none() {
+            self.audio_embedder = ctx.models.audio();
         }
     }
 
@@ -205,6 +230,7 @@ impl IdleLane {
     /// One working turn: a second of backfill on this thread, and a slice of each model stage
     /// sent to its worker.
     pub(super) fn work(&mut self, catalog: &mut Catalog, ctx: &WriterCtx, pump: &AtomicBool) {
+        self.pick_up_installs(ctx);
         // Paused by the person: the lane measures, and identifies nothing (v2 P8 Task 7).
         let identifies = self.identifies() && !ctx.appraise.is_paused();
         let plan = AppraisePlan::idle(identifies);

@@ -45,6 +45,8 @@ impl SiglipEmbedder {
         tokenizer_path: &Path,
         model_id: impl Into<String>,
     ) -> Result<Self, String> {
+        // Not before a runtime is chosen: `ort` would bind to whatever the OS finds (`runtime`).
+        crate::runtime::ready()?;
         // ort *panics* on a missing/incompatible runtime (rc.10 wants ORT 1.22.x); catch it so a
         // bad runtime is a clean Err, not a crashed thread.
         let build = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

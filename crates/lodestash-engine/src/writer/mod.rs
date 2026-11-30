@@ -4687,6 +4687,52 @@ mod tests {
         );
     }
 
+    /// R4 (review M10): the idle lane resolved its embedders once, at the writer's start, so a
+    /// model or runtime downloaded from Settings never reached auto-identify until a restart. It
+    /// resolves a space that has none again after an install finishes — once, not every turn.
+    #[test]
+    fn the_idle_lane_picks_up_what_was_installed_while_it_ran() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = dir.path().join("catalog.db");
+        let mut catalog = Catalog::open(&db).expect("open");
+        catalog.seed_media_types().expect("seed");
+        let resolves = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = |n: &Arc<std::sync::atomic::AtomicUsize>| {
+            let n = n.clone();
+            move || {
+                n.fetch_add(1, Ordering::SeqCst);
+                None
+            }
+        };
+        let (tx, _inbox) = mpsc::sync_channel(4);
+        let ctx = WriterCtx {
+            db_path: db.clone(),
+            tx,
+            jobs: JobRegistry::default(),
+            models: Models::resolving(counted(&resolves), counted(&resolves)),
+            appraise: Default::default(),
+            focus: Default::default(),
+            cache_dir: Some(dir.path().join("cache")),
+            workspace_dir: None,
+            config: Arc::new(ConfigStore::in_memory()),
+            graph_due: AtomicBool::new(false),
+            stop: Arc::default(),
+        };
+        let mut lane = identify::IdleLane::new(&ctx);
+        assert_eq!(resolves.load(Ordering::SeqCst), 2, "both spaces, at start");
+        let pump = AtomicBool::new(false);
+        // Other tests in this binary may finish an "install" too; what matters is that this one
+        // is heard.
+        lane.work(&mut catalog, &ctx, &pump);
+        let before = resolves.load(Ordering::SeqCst);
+        crate::models::installed_now();
+        lane.work(&mut catalog, &ctx, &pump);
+        assert!(
+            resolves.load(Ordering::SeqCst) >= before + 2,
+            "an install is not picked up by the lane"
+        );
+    }
+
     /// The embed and tag lanes run one slice at a time behind an in-flight flag that only the
     /// slice's result landing on the writer used to lower. A worker that panicked, had nothing
     /// to send, or found the writer gone must lower it too, or the lane never runs again.

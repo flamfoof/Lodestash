@@ -40,6 +40,8 @@ impl OnnxTextEmbedder {
         model_id: impl Into<String>,
         dim: usize,
     ) -> Result<Self, String> {
+        // Not before a runtime is chosen: `ort` would bind to whatever the OS finds (`runtime`).
+        crate::runtime::ready()?;
         // ort *panics* if the ONNX Runtime library is missing or a version it doesn't
         // support (rc.10 wants ORT 1.22.x). Catch it so a bad runtime is a clean Err the
         // caller can fall back from, never a crashed embed thread.

@@ -10,6 +10,7 @@ pub mod ollama;
 pub mod onnx;
 pub mod openai;
 pub mod outbound;
+pub mod runtime;
 pub mod siglip;
 pub mod tagger;
 pub mod worker;

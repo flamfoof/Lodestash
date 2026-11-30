@@ -768,8 +768,15 @@ agent ticks its own card, and no two batches in a wave share a file.
   (`importedLine`); `tests_level1_guids.rs` and the app gate's import run prove it.*
 - [ ] **R3** Batch 3 — diagnostics and About: a log file and a panic record (M8), About and Help
   (M9), the release-notes link (S10)
-- [ ] **R4** Batch 4 — first run and media: the ONNX Runtime usable after its in-app download
-  without a restart (M10's fix), HDR and EXR previews (S4)
+- [x] **R4** Batch 4 — first run and media: the ONNX Runtime usable after its in-app download
+  without a restart (M10's fix), HDR and EXR previews (S4). *As built 2026-12-01
+  ([plan](superpowers/plans/2026-12-01-r4-runtime-hdr.md)): the suspicion was real — `ort` fixes its
+  runtime path on first use, and with none chosen it took Windows' own `System32` 1.17 runtime and
+  kept it. Now nothing asks `ort` until a runtime is chosen (`lodestash_ai::runtime::ready`); the
+  download binds the verified DLL (`models::use_runtime_in`) and the embedders retry at once
+  (`models::installs`, the query slot and the idle lane) — `tests/runtime_after_install.rs`. `image`
+  gains `hdr` and `exr`; float pictures are tone-mapped at the decode seam (`raster::tone_map`,
+  extended Reinhard) — `an_hdr_previews_tone_mapped`, `an_exr_previews_…`. The clean-VM proof is R7's.*
 - [ ] **R5** Batch 5 — scale and data safety: the 100k rehearsal (M12), snapshot churn bounded (S9),
   daily catalog backups and an integrity check (S2)
 - [ ] **R6** Batch 6 — words: the user guide and README's install section (M11), the changelog (S6)

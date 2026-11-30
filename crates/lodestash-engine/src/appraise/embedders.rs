@@ -58,9 +58,10 @@ pub fn resolve_audio_embedder() -> Option<Arc<dyn lodestash_ai::embedder::Embedd
 /// "metallic clang". One function, so the grid and the agent planes cannot drift apart again.
 /// Empty when neither model is installed; a space whose model is missing is simply absent.
 ///
-/// Each embedder is resolved once and kept. A miss is retried after [`EMBEDDER_RETRY`], so models
-/// installed while the app runs become searchable without a restart, and a missing model does not
-/// cost a failed load on every query.
+/// Each embedder is resolved once and kept. A miss is retried as soon as this process finishes an
+/// install ([`models::installs`]: a model or the runtime, downloaded from Settings), else after
+/// [`EMBEDDER_RETRY`] — so what is installed while the app runs is searchable without a restart,
+/// and a missing model does not cost a failed load on every query.
 pub fn query_spaces(query: &str) -> Vec<(String, Vec<f32>)> {
     static VISUAL: EmbedderSlot = EmbedderSlot::new();
     static AUDIO: EmbedderSlot = EmbedderSlot::new();
@@ -147,6 +148,18 @@ impl Models {
         }
     }
 
+    /// Whatever these functions resolve, each time they are asked — a test's way to count loads.
+    #[cfg(test)]
+    pub(crate) fn resolving(
+        visual: impl Fn() -> Option<SharedEmbedder> + Send + Sync + 'static,
+        audio: impl Fn() -> Option<SharedEmbedder> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            visual: Arc::new(visual),
+            audio: Arc::new(audio),
+        }
+    }
+
     /// The pixel space (images, models, materials).
     pub fn visual(&self) -> Option<SharedEmbedder> {
         (self.visual)()
@@ -158,21 +171,67 @@ impl Models {
     }
 }
 
-struct EmbedderSlot(std::sync::Mutex<(Option<SharedEmbedder>, Option<std::time::Instant>)>);
+/// One embedder, and when and at which [`models::installs`] it was last tried.
+struct EmbedderSlot(std::sync::Mutex<SlotState>);
+
+struct SlotState {
+    embedder: Option<SharedEmbedder>,
+    tried: Option<(std::time::Instant, u64)>,
+}
 
 impl EmbedderSlot {
     const fn new() -> Self {
-        Self(std::sync::Mutex::new((None, None)))
+        Self(std::sync::Mutex::new(SlotState {
+            embedder: None,
+            tried: None,
+        }))
     }
 
-    /// The loaded embedder, resolving it on first use or once a remembered miss has aged out. The
-    /// lock is held across the load so concurrent first queries wait for one load, not start two.
+    /// The loaded embedder, resolving it on first use, once an install has finished since the last
+    /// miss, or once a remembered miss has aged out. The lock is held across the load so
+    /// concurrent first queries wait for one load, not start two.
     fn get(&self, resolve: fn() -> Option<SharedEmbedder>) -> Option<SharedEmbedder> {
         let mut slot = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        if slot.0.is_none() && slot.1.is_none_or(|t| t.elapsed() >= EMBEDDER_RETRY) {
-            slot.0 = resolve();
-            slot.1 = Some(std::time::Instant::now());
+        let installs = models::installs();
+        let retry = slot
+            .tried
+            .is_none_or(|(at, seen)| seen != installs || at.elapsed() >= EMBEDDER_RETRY);
+        if slot.embedder.is_none() && retry {
+            slot.embedder = resolve();
+            slot.tried = Some((std::time::Instant::now(), installs));
         }
-        slot.0.clone()
+        slot.embedder.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static RESOLVES: AtomicUsize = AtomicUsize::new(0);
+
+    fn nothing_installed() -> Option<SharedEmbedder> {
+        RESOLVES.fetch_add(1, Ordering::SeqCst);
+        None
+    }
+
+    /// R4 (review M10): a miss is remembered — but not past an install. A runtime or a model
+    /// downloaded from Settings is tried on the next query, not a minute later.
+    #[test]
+    fn a_remembered_miss_is_tried_again_once_something_is_installed() {
+        let slot = EmbedderSlot::new();
+        assert!(slot.get(nothing_installed).is_none());
+        assert!(slot.get(nothing_installed).is_none());
+        assert_eq!(RESOLVES.load(Ordering::SeqCst), 1, "a miss is remembered");
+        // An install finishing in this process. (Binding a runtime is `tests/runtime_after_
+        // install.rs`'s, in a process of its own: `ort`'s path is once per process.)
+        models::installed_now();
+        assert!(slot.get(nothing_installed).is_none());
+        assert_eq!(
+            RESOLVES.load(Ordering::SeqCst),
+            2,
+            "an install retries at once"
+        );
     }
 }
