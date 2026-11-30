@@ -264,8 +264,11 @@ mod tests {
         while let Ok(e) = rx.recv_timeout(std::time::Duration::from_millis(200)) {
             events.push(e);
         }
+        // A debounce waiting for quiet publishes once, after the writes stop; a fixed window
+        // publishes during them. Two is the line between the two — not a rate: a loaded CI
+        // runner (macOS, 2026-11-30) managed 3 windows in 300 ms where a workstation manages 15.
         assert!(
-            events.len() >= 5,
+            events.len() >= 2,
             "300 ms of continuous writes over a 20 ms window published {} time(s) — starved",
             events.len()
         );

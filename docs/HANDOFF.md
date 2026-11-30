@@ -95,7 +95,8 @@ v2 has never been built on a Mac — and the Web, Design, gallery and Docs rows 
 runner, where the headless Edge the design contract was measured in is preinstalled. The app gate
 runs on the Windows Rust leg (it reuses that leg's debug binaries) as an **advisory** step: its
 per-check time budgets were set on a workstation and have not met a shared runner. Its first run
-on GitHub, after the 2026-11-30 push (`5e147a6`), failed on every job — §5 has the causes. The environment traps that cost real time — one `CARGO_TARGET_DIR` per worktree, never
+on GitHub, after the 2026-11-30 push (`5e147a6`), failed on every job — §5 has the causes and
+the fixes. The environment traps that cost real time — one `CARGO_TARGET_DIR` per worktree, never
 two — are in CLAUDE.md; the v1 traps that still bite (`git add -A`, `cargo fmt`, a running app
 holding the binary) are [`HANDOFF-V1.md`](HANDOFF-V1.md) §6. Before starting from a board card,
 confirm its claim against the code (CLAUDE.md rule 9).
@@ -124,17 +125,18 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
 
 **Pending:**
 
-- **CI is red.** The first run (2026-11-30, `5e147a6`) failed on every job:
-  - Ubuntu's `cargo fmt --check`: the test `8288087` added
-    (`crates/lodestash-engine/src/config.rs:907`); rustfmt on Linux also cannot resolve the
-    `#[path = "../../tests/common/…"]` modules inside `mod testkit`
-    (`crates/lodestash-mcp/src/main.rs:219`).
-  - Windows and macOS clippy (`-D warnings`, on the runner's newer stable): the deprecated
-    `fetch_update` (`crates/lodestash-engine/src/jobs.rs:166`,
-    `crates/lodestash-engine/src/ops/files.rs:314`) and one `if` guard that returns a bool
-    literal, all in `lodestash-engine`.
-  - The web job's vitest: `web/src/api/client.test.ts:64` (a `Blob` that fails `instanceof Blob`).
-  - The advisory nightly leg: `alsa-sys` needs `libasound2-dev`.
+- **CI's first runs** (2026-11-30) and what they needed — fixed in `15bf62c` and the commit after
+  it; read a red run with `gh run view <id> --log-failed`:
+  - a floating `stable` brought newer clippy deprecations (`fetch_update`) and lints: Rust is now
+    pinned to 1.96.0 in `rust-toolchain.toml` and the CI action ([TECH-STACK](TECH-STACK.md));
+    the nightly leg overrides the pin to keep looking ahead;
+  - `lodestash-mcp`'s testkit `#[path]` resolved through `src/testkit/`, which exists only
+    lexically — Linux refused it; declared at the crate root now;
+  - Linux needs `libasound2-dev` and `pkg-config` (rodio's `alsa-sys`);
+  - CI runs Node 24, as the workstation does; the Blob test checks the value's tag;
+  - two tests were Windows- or workstation-shaped: the export sandbox's `G:/…` paths (a Unix
+    twin added) and the change feed's publication count (the bound is now "more than one", the
+    line between a fixed window and a starving debounce).
 - **P7, what is still open** — the V2-P7 card in [`KANBAN.md`](KANBAN.md) lists each with its
   pointer: the staging tray's conflict and running states (UI-SPEC §16.2); Stats' triangle-share
   insight and a heaviest asset's description (`library_stats`); a prefab's hierarchy and a
@@ -242,7 +244,7 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   layout only, no stored value changed).
 - **A new install caps the preview cache at 2 GB** (was 8), for a small footprint — the cache is
   all regenerable. Only a config that never stored a cap takes the default; an existing profile
-  keeps the cap it has. *Built 2026-11-29* (`8288087`; UI-SPEC §11.6 states the default).
+  keeps the cap it has. *Built 2026-11-29* (`8288087`; UI-SPEC §11.6 states the default; [ADR-0035](decisions/ADR-0035-the-preview-cache-starts-at-2-gb.md)).
 - **`main` and the tag `v1-final` were pushed to `origin`** on 2026-11-30, at the owner's word
   (`db82d98`); pushes still happen only when the owner asks. The push started CI's first run on
   the v2 tree (§4, §5).

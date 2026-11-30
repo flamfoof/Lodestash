@@ -86,7 +86,9 @@ fn normalize(p: &Path) -> String {
 mod tests {
     use super::*;
 
-    /// The sandbox has exactly two jobs: no traversal, and never inside the library.
+    /// The sandbox has exactly two jobs: no traversal, and never inside the library. Windows only:
+    /// `G:/…` is not an absolute path anywhere else (the Unix twin is below).
+    #[cfg(windows)]
     #[test]
     fn dest_sandbox_admits_only_absolute_paths_outside_every_source_root() {
         let roots = vec!["G:/Game_Assets/Synty".to_string(), "C:\\lib".to_string()];
@@ -120,5 +122,36 @@ mod tests {
         );
         // A sibling directory whose name merely starts with a root's name is fine.
         assert!(check_dest("C:/library_exports", &roots).is_ok());
+    }
+
+    /// The same two jobs on Unix paths.
+    #[cfg(not(windows))]
+    #[test]
+    fn dest_sandbox_admits_only_absolute_paths_outside_every_source_root_on_unix() {
+        let roots = vec!["/assets/Synty".to_string(), "/lib/".to_string()];
+
+        assert!(check_dest("/exports/rocks", &roots).is_ok());
+        assert_eq!(
+            check_dest("exports/rocks", &roots).unwrap_err(),
+            SandboxError::Traversal,
+            "relative"
+        );
+        assert_eq!(
+            check_dest("/exports/../../etc", &roots).unwrap_err(),
+            SandboxError::Traversal,
+            "climbing out"
+        );
+        assert_eq!(
+            check_dest("/assets/Synty/Models", &roots).unwrap_err(),
+            SandboxError::InsideLibrary,
+            "under a source root"
+        );
+        assert_eq!(
+            check_dest("/lib/sub", &roots).unwrap_err(),
+            SandboxError::InsideLibrary,
+            "a root written with a trailing slash"
+        );
+        // A sibling directory whose name merely starts with a root's name is fine.
+        assert!(check_dest("/library_exports", &roots).is_ok());
     }
 }

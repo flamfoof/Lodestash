@@ -46,7 +46,9 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev \n            libasound2-dev \n            pkg-config
+            librsvg2-dev \
+            libasound2-dev \
+            pkg-config
 
       # The version is rust-toolchain.toml's pin. A floating `stable` broke CI on 2026-11-30 with
       # lints and deprecations newer than the toolchain the code is developed on.
@@ -174,7 +176,9 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev \n            libasound2-dev \n            pkg-config
+            librsvg2-dev \
+            libasound2-dev \
+            pkg-config
 
       - name: Install Rust nightly
         uses: dtolnay/rust-toolchain@nightly
