@@ -826,6 +826,16 @@ export interface EvidenceText {
   truncated: boolean;
 }
 
+/**
+ * The dup-guard's choice (ENGINE-API §5.4): what an import does with an asset already in the
+ * project — one with an `import_record` there whose file is still on disk. `skip` (the default,
+ * what an import did before the choice existed) leaves them and imports the rest; `overwrite`
+ * replaces the copies Lodestash itself put there — never an original or the Asset Store cache; a
+ * copy not shown to be one is left, as with `skip`; `ask` starts nothing when any is there and
+ * answers which (`ImportConflict`), so the person can choose — with none there it is `skip`.
+ */
+export type ExistingChoice = "skip" | "overwrite" | "ask";
+
 /** `export_asset` ↔ `POST /v1/export`. */
 export interface ExportArgs {
   /** Assets to copy out. */
@@ -1032,8 +1042,11 @@ export interface IdentifyProgress {
   total: number;
 }
 
-/** `import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none. */
-export type ImportAnswer = ImportStarted | ImportSkipped;
+/**
+ * `import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none:
+ * a choice to make (`existing`), or nothing to do (`imported_existing`).
+ */
+export type ImportAnswer = ImportStarted | ImportConflict | ImportSkipped;
 
 /** One import run into a project. */
 export interface ImportBatch {
@@ -1058,6 +1071,20 @@ export interface ImportBatchesArgs {
   limit?: number | null;
   /** Only this project's runs (the limit then counts them alone); omit for every project's. */
   project_id?: number | null;
+}
+
+/**
+ * An import asked with `existing: "ask"` that found assets already in the project: nothing
+ * started. Ask again with `skip` or `overwrite`.
+ */
+export interface ImportConflict {
+  /** The assets asked for that are already in the project. */
+  existing: number[];
+  /** Always `null` — the sign that nothing started. */
+  job_id?: string | null;
+  /** The assets asked for that are not — what `skip` would import. */
+  new: number[];
+  pipeline_mismatch?: PipelineAdvisory[];
 }
 
 /** `import_package_entries` — ⇢ Add to project from the pack browser. */
@@ -1107,6 +1134,12 @@ export interface ImportRequest {
   asset_ids: number[];
   /** Subfolder under `Assets/` to import into (default "Lodestash"). */
   dest_subfolder?: string | null;
+  /**
+   * What to do with assets already in the project (ENGINE-API §5.4): `skip` (default) leaves
+   * them and imports the rest; `overwrite` replaces the copies Lodestash put there; `ask`
+   * starts nothing when any is there and answers which (`ImportConflict`).
+   */
+  existing?: ExistingChoice;
   /** Target project id; omit to use the active editor. */
   project_id?: number | null;
   /** Bring each asset's dependency closure — materials, textures (default true). */
@@ -1127,7 +1160,8 @@ export interface ImportSelection {
 
 /**
  * An import with nothing to do: every asset asked for is already in the project (the
- * dup-guard). No job was made.
+ * dup-guard) and none is to be replaced — the choice was `skip`, or no copy could be overwritten
+ * safely. No job was made.
  */
 export interface ImportSkipped {
   /** The assets asked for, all already imported into that project. */
@@ -1135,6 +1169,15 @@ export interface ImportSkipped {
   /** Always `null` — the sign that nothing started. */
   job_id?: string | null;
   pipeline_mismatch?: PipelineAdvisory[];
+}
+
+/**
+ * `import_staged` ↔ `POST /v1/stage/import` (ENGINE-API §6): the active tray, into the active
+ * project.
+ */
+export interface ImportStagedArgs {
+  /** What to do with staged assets already in the project — as `import_to_project`'s. */
+  existing?: ExistingChoice;
 }
 
 /**
@@ -1148,12 +1191,22 @@ export interface ImportStarted {
   error?: string | null;
   job_id: string;
   kind: string;
+  /**
+   * Assets asked for that are already in the project and whose copies this import replaces
+   * (`overwrite`). Absent when none.
+   */
+  overwriting?: number[];
   /** Absent when there is nothing to advise. */
   pipeline_mismatch?: PipelineAdvisory[];
   /** 0–1; `0` while the amount of work is not known. */
   progress: number;
   /** What the job produced, once `done`; `null` before. */
   result?: unknown;
+  /**
+   * Assets asked for that are already in the project and that this import leaves alone
+   * (`skip`, or an `overwrite` that could not be made safe). Absent when none.
+   */
+  skipped_existing?: number[];
   /** awaiting_approval | queued | running | done | error | cancelled. */
   state: string;
   /** One line saying what the job is. */
@@ -3042,14 +3095,14 @@ export interface Operations {
   register_project: { input: RegisterProjectArgs; output: ProjectRegistered };
   /** Registered Unity editors (path, version, pipeline) and which is active. */
   list_projects: { input: NoInput; output: ProjectList };
-  /** Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), reports assets already imported, or errors if no editor is registered. */
+  /** Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), or errors if no editor is registered. Assets already in the project follow `existing`: skip (default) leaves them and lists them, overwrite replaces only the copies Lodestash put there, ask starts nothing and answers which are there. */
   import_to_project: { input: ImportRequest; output: ImportAnswer };
   /** Add an asset to the active project's staging tray (per-project shortlist). Requires a registered editor. */
   stage_asset: { input: StageArgs; output: WriteAnswer };
   /** List the active project's staged assets (the shortlist before import). */
   list_staged: { input: NoInput; output: unknown };
-  /** Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id. */
-  import_staged: { input: NoInput; output: ImportAnswer };
+  /** Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id. Staged assets already in the project follow `existing`, as in import_to_project; what the editor reports imported leaves the tray. */
+  import_staged: { input: ImportStagedArgs; output: ImportAnswer };
   /** State and progress of a job (awaiting_approval | queued | running | done | error | cancelled). */
   get_job_status: { input: JobArgs; output: JobStatus };
   /** Request cancellation of a job. Idempotent; finished jobs are unaffected. */

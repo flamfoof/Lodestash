@@ -2189,6 +2189,17 @@
       "bytes": false,
       "effect": "gated",
       "input": {
+        "$defs": {
+          "ExistingChoice": {
+            "description": "The dup-guard's choice (ENGINE-API §5.4): what an import does with an asset already in the\nproject — one with an `import_record` there whose file is still on disk. `skip` (the default,\nwhat an import did before the choice existed) leaves them and imports the rest; `overwrite`\nreplaces the copies Lodestash itself put there — never an original or the Asset Store cache; a\ncopy not shown to be one is left, as with `skip`; `ask` starts nothing when any is there and\nanswers which (`ImportConflict`), so the person can choose — with none there it is `skip`.",
+            "enum": [
+              "skip",
+              "overwrite",
+              "ask"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "`import_to_project` ↔ `POST /v1/import` (ENGINE-API §5.2). `project_id` omitted ⇒ the active\neditor.",
         "properties": {
@@ -2206,6 +2217,10 @@
               "string",
               "null"
             ]
+          },
+          "existing": {
+            "$ref": "#/$defs/ExistingChoice",
+            "description": "What to do with assets already in the project (ENGINE-API §5.4): `skip` (default) leaves\nthem and imports the rest; `overwrite` replaces the copies Lodestash put there; `ask`\nstarts nothing when any is there and answers which (`ImportConflict`)."
           },
           "project_id": {
             "description": "Target project id; omit to use the active editor.",
@@ -2231,8 +2246,47 @@
       "name": "import_to_project",
       "output": {
         "$defs": {
+          "ImportConflict": {
+            "description": "An import asked with `existing: \"ask\"` that found assets already in the project: nothing\nstarted. Ask again with `skip` or `overwrite`.",
+            "properties": {
+              "existing": {
+                "description": "The assets asked for that are already in the project.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "job_id": {
+                "description": "Always `null` — the sign that nothing started.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "new": {
+                "description": "The assets asked for that are not — what `skip` would import.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "pipeline_mismatch": {
+                "items": {
+                  "$ref": "#/$defs/PipelineAdvisory"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "existing",
+              "new"
+            ],
+            "type": "object"
+          },
           "ImportSkipped": {
-            "description": "An import with nothing to do: every asset asked for is already in the project (the\ndup-guard). No job was made.",
+            "description": "An import with nothing to do: every asset asked for is already in the project (the\ndup-guard) and none is to be replaced — the choice was `skip`, or no copy could be overwritten\nsafely. No job was made.",
             "properties": {
               "imported_existing": {
                 "description": "The assets asked for, all already imported into that project.",
@@ -2280,6 +2334,14 @@
               "kind": {
                 "type": "string"
               },
+              "overwriting": {
+                "description": "Assets asked for that are already in the project and whose copies this import replaces\n(`overwrite`). Absent when none.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
               "pipeline_mismatch": {
                 "description": "Absent when there is nothing to advise.",
                 "items": {
@@ -2294,6 +2356,14 @@
               },
               "result": {
                 "description": "What the job produced, once `done`; `null` before."
+              },
+              "skipped_existing": {
+                "description": "Assets asked for that are already in the project and that this import leaves alone\n(`skip`, or an `overwrite` that could not be made safe). Absent when none.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
               },
               "state": {
                 "description": "awaiting_approval | queued | running | done | error | cancelled.",
@@ -2355,14 +2425,17 @@
             "$ref": "#/$defs/ImportStarted"
           },
           {
+            "$ref": "#/$defs/ImportConflict"
+          },
+          {
             "$ref": "#/$defs/ImportSkipped"
           }
         ],
-        "description": "`import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none.",
+        "description": "`import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none:\na choice to make (`existing`), or nothing to do (`imported_existing`).",
         "title": "ImportAnswer"
       },
       "path": "/v1/import",
-      "summary": "Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), reports assets already imported, or errors if no editor is registered."
+      "summary": "Import assets — with their dependency closure — into the open Unity project. Returns a job in state 'awaiting_approval' until the desktop owner approves (poll get_job_status), or errors if no editor is registered. Assets already in the project follow `existing`: skip (default) leaves them and lists them, overwrite replaces only the copies Lodestash put there, ask starts nothing and answers which are there."
     },
     {
       "audience": "agent",
@@ -2445,17 +2518,73 @@
       "bytes": false,
       "effect": "gated",
       "input": {
+        "$defs": {
+          "ExistingChoice": {
+            "description": "The dup-guard's choice (ENGINE-API §5.4): what an import does with an asset already in the\nproject — one with an `import_record` there whose file is still on disk. `skip` (the default,\nwhat an import did before the choice existed) leaves them and imports the rest; `overwrite`\nreplaces the copies Lodestash itself put there — never an original or the Asset Store cache; a\ncopy not shown to be one is left, as with `skip`; `ask` starts nothing when any is there and\nanswers which (`ImportConflict`), so the person can choose — with none there it is `skip`.",
+            "enum": [
+              "skip",
+              "overwrite",
+              "ask"
+            ],
+            "type": "string"
+          }
+        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
-        "title": "NoInput",
+        "description": "`import_staged` ↔ `POST /v1/stage/import` (ENGINE-API §6): the active tray, into the active\nproject.",
+        "properties": {
+          "existing": {
+            "$ref": "#/$defs/ExistingChoice",
+            "description": "What to do with staged assets already in the project — as `import_to_project`'s."
+          }
+        },
+        "title": "ImportStagedArgs",
         "type": "object"
       },
       "method": "POST",
       "name": "import_staged",
       "output": {
         "$defs": {
+          "ImportConflict": {
+            "description": "An import asked with `existing: \"ask\"` that found assets already in the project: nothing\nstarted. Ask again with `skip` or `overwrite`.",
+            "properties": {
+              "existing": {
+                "description": "The assets asked for that are already in the project.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "job_id": {
+                "description": "Always `null` — the sign that nothing started.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "new": {
+                "description": "The assets asked for that are not — what `skip` would import.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "pipeline_mismatch": {
+                "items": {
+                  "$ref": "#/$defs/PipelineAdvisory"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "existing",
+              "new"
+            ],
+            "type": "object"
+          },
           "ImportSkipped": {
-            "description": "An import with nothing to do: every asset asked for is already in the project (the\ndup-guard). No job was made.",
+            "description": "An import with nothing to do: every asset asked for is already in the project (the\ndup-guard) and none is to be replaced — the choice was `skip`, or no copy could be overwritten\nsafely. No job was made.",
             "properties": {
               "imported_existing": {
                 "description": "The assets asked for, all already imported into that project.",
@@ -2503,6 +2632,14 @@
               "kind": {
                 "type": "string"
               },
+              "overwriting": {
+                "description": "Assets asked for that are already in the project and whose copies this import replaces\n(`overwrite`). Absent when none.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
+              },
               "pipeline_mismatch": {
                 "description": "Absent when there is nothing to advise.",
                 "items": {
@@ -2517,6 +2654,14 @@
               },
               "result": {
                 "description": "What the job produced, once `done`; `null` before."
+              },
+              "skipped_existing": {
+                "description": "Assets asked for that are already in the project and that this import leaves alone\n(`skip`, or an `overwrite` that could not be made safe). Absent when none.",
+                "items": {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                "type": "array"
               },
               "state": {
                 "description": "awaiting_approval | queued | running | done | error | cancelled.",
@@ -2578,14 +2723,17 @@
             "$ref": "#/$defs/ImportStarted"
           },
           {
+            "$ref": "#/$defs/ImportConflict"
+          },
+          {
             "$ref": "#/$defs/ImportSkipped"
           }
         ],
-        "description": "`import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none.",
+        "description": "`import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none:\na choice to make (`existing`), or nothing to do (`imported_existing`).",
         "title": "ImportAnswer"
       },
       "path": "/v1/stage/import",
-      "summary": "Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id."
+      "summary": "Queue every staged asset for import into the active project. Parks on the human approval gate; returns a job id. Staged assets already in the project follow `existing`, as in import_to_project; what the editor reports imported leaves the tray."
     },
     {
       "audience": "agent",

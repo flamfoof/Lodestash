@@ -5169,6 +5169,30 @@ impl Catalog {
         Ok(out)
     }
 
+    /// The `import_record`s `project_id` holds for `asset_ids`, as `(asset_id, dest_path)` — the
+    /// §5.4 dup-guard's raw material: whether each copy is still on disk is the engine's to ask.
+    pub fn project_import_paths(
+        &self,
+        asset_ids: &[i64],
+        project_id: i64,
+    ) -> Result<Vec<(i64, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT dest_path FROM import_record WHERE asset_id = ?1 AND project_id = ?2")
+            .map_err(|e| CoreError::Catalog(format!("import records prepare: {e}")))?;
+        let mut out = Vec::new();
+        for &aid in asset_ids {
+            let dest: Option<String> = stmt
+                .query_row(params![aid, project_id], |r| r.get(0))
+                .optional()
+                .map_err(|e| CoreError::Catalog(format!("import records query: {e}")))?;
+            if let Some(dest) = dest {
+                out.push((aid, dest));
+            }
+        }
+        Ok(out)
+    }
+
     /// Write the durable `import_record` per asset (ENGINE-API §5.3, the ack outcome). The
     /// `UNIQUE(asset_id, project_id)` dup-guard (DATA-MODEL §9) is enforced by `ON CONFLICT … DO
     /// NOTHING`: a second import of the same asset into the same project is reported
@@ -5185,6 +5209,21 @@ impl Catalog {
         specs: &[ImportSpec],
         batch_id: &str,
     ) -> Result<Vec<ImportOutcome>> {
+        self.record_imports_replacing(project_id, specs, batch_id, &[])
+    }
+
+    /// [`Self::record_imports`], except that the assets in `replace` take over their existing
+    /// record — the new path, GUID, time and batch — instead of being caught by the dup-guard: an
+    /// import that overwrote Lodestash's own copy, or re-imported one whose file was gone
+    /// (ENGINE-API §5.4). Still one row per `(asset_id, project_id)`; the record leaves its old
+    /// batch, so undoing that batch no longer touches the replaced file.
+    pub fn record_imports_replacing(
+        &self,
+        project_id: i64,
+        specs: &[ImportSpec],
+        batch_id: &str,
+        replace: &[i64],
+    ) -> Result<Vec<ImportOutcome>> {
         if let Some(bad) = specs
             .iter()
             .find(|s| !crate::types::is_plain_relative_path(&s.dest_path))
@@ -5197,14 +5236,29 @@ impl Catalog {
         let now = unix_now();
         let mut out = Vec::with_capacity(specs.len());
         for s in specs {
+            let sql = if replace.contains(&s.asset_id) {
+                "INSERT INTO import_record
+                     (asset_id, project_id, source_package_id, dest_path, unity_guid,
+                      with_deps, imported_at, batch_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(asset_id, project_id) DO UPDATE SET
+                     source_package_id = excluded.source_package_id,
+                     dest_path = excluded.dest_path,
+                     unity_guid = excluded.unity_guid,
+                     with_deps = excluded.with_deps,
+                     imported_at = excluded.imported_at,
+                     batch_id = excluded.batch_id"
+            } else {
+                "INSERT INTO import_record
+                     (asset_id, project_id, source_package_id, dest_path, unity_guid,
+                      with_deps, imported_at, batch_id)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(asset_id, project_id) DO NOTHING"
+            };
             let changed = self
                 .conn
                 .execute(
-                    "INSERT INTO import_record
-                         (asset_id, project_id, source_package_id, dest_path, unity_guid,
-                          with_deps, imported_at, batch_id)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                     ON CONFLICT(asset_id, project_id) DO NOTHING",
+                    sql,
                     params![
                         s.asset_id,
                         project_id,
@@ -5218,9 +5272,18 @@ impl Catalog {
                 )
                 .map_err(|e| CoreError::Catalog(format!("import_record insert: {e}")))?;
             out.push(if changed == 1 {
+                // An upsert that updated leaves `last_insert_rowid` alone: read the row's own id.
+                let import_id = self
+                    .conn
+                    .query_row(
+                        "SELECT id FROM import_record WHERE asset_id = ?1 AND project_id = ?2",
+                        params![s.asset_id, project_id],
+                        |r| r.get(0),
+                    )
+                    .map_err(|e| CoreError::Catalog(format!("import_record id: {e}")))?;
                 ImportOutcome::Recorded {
                     asset_id: s.asset_id,
-                    import_id: self.conn.last_insert_rowid(),
+                    import_id,
                 }
             } else {
                 ImportOutcome::AlreadyImported {

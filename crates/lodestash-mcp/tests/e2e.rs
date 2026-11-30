@@ -427,6 +427,102 @@ fn an_import_brings_its_dependencies_by_default_on_both_planes() {
     assert_eq!(queued[&rest_alone], [app.asset], "REST, false");
 }
 
+/// `POST <path>` on the app as a plain REST client: the status and the JSON answer.
+fn rest_post(app: &App, path: &str, body: Value) -> (u16, Value) {
+    let response = ureq::post(&format!("http://127.0.0.1:{}{path}", app.port))
+        .set("Authorization", &format!("Bearer {}", app.token))
+        .set("Content-Type", "application/json")
+        .send_string(&body.to_string())
+        .expect("the request is answered");
+    let status = response.status();
+    (
+        status,
+        serde_json::from_str(&response.into_string().unwrap()).unwrap(),
+    )
+}
+
+/// The dup-guard's choice (ENGINE-API §5.4) is one operation on both planes: once the wall is in
+/// the project, `existing: "ask"` answers the same conflict through the MCP tool and as a raw REST
+/// body — for `import_to_project` and for `import_staged` — and starts nothing on either; left
+/// out, the choice is skip on both, and nothing is left to start.
+#[test]
+fn the_import_choice_answers_the_same_on_both_planes() {
+    let (app, mut mcp) = connected();
+    let (project, _) = app
+        .state
+        .register_project("C:/dev/Game", None, None)
+        .expect("an editor is registered");
+    let wall = json!([app.asset]);
+    let first = body(&mcp.call(
+        "import_to_project",
+        json!({ "asset_ids": wall, "with_dependencies": false }),
+    ))["job_id"]
+        .as_str()
+        .expect("a parked job")
+        .to_string();
+    app.state.approve_job(&first);
+    let until = Instant::now() + STEP;
+    let request = loop {
+        if let Some(r) = app
+            .state
+            .poll_import_queue(project)
+            .expect("the queue")
+            .pop()
+        {
+            break r;
+        }
+        assert!(Instant::now() < until, "never queued");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let (status, acked) = rest_post(
+        &app,
+        &format!("/v1/import-queue/{}/ack", request.request_id),
+        json!({ "imported": [{ "asset_id": app.asset, "dest_path": "Assets/Lodestash/wall.png" }] }),
+    );
+    assert_eq!(status, 200, "{acked}");
+
+    let conflict = json!({ "job_id": null, "existing": [app.asset], "new": [] });
+    let ask = json!({ "asset_ids": wall, "with_dependencies": false, "existing": "ask" });
+    assert_eq!(
+        body(&mcp.call("import_to_project", ask.clone())),
+        &conflict,
+        "MCP"
+    );
+    assert_eq!(
+        rest_post(&app, "/v1/import", ask),
+        (200, conflict.clone()),
+        "REST"
+    );
+
+    assert_eq!(
+        body(&mcp.call("stage_asset", json!({ "asset_id": app.asset })))["changed"],
+        1
+    );
+    let tray_ask = json!({ "existing": "ask" });
+    assert_eq!(
+        body(&mcp.call("import_staged", tray_ask.clone())),
+        &conflict,
+        "MCP, the tray"
+    );
+    assert_eq!(
+        rest_post(&app, "/v1/stage/import", tray_ask),
+        (200, conflict),
+        "REST, the tray"
+    );
+
+    let nothing = json!({ "job_id": null, "imported_existing": [app.asset] });
+    assert_eq!(
+        body(&mcp.call("import_staged", json!({}))),
+        &nothing,
+        "MCP, skip"
+    );
+    assert_eq!(
+        rest_post(&app, "/v1/stage/import", json!({})),
+        (200, nothing),
+        "REST, skip"
+    );
+}
+
 /// A tool's description is a promise to the model. `get_asset_preview` answers the image and
 /// nothing else (v2 spec §7: the app's REST answer is the tool's answer), so its description
 /// must not promise a resource link beside it — and does say where the link is.

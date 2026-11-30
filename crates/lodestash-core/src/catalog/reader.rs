@@ -139,6 +139,7 @@ reads! {
     fn project_counts(&self) -> Result<HashMap<i64, (i64, i64)>>;
     fn active_staging_tray_id(&self) -> Result<Option<i64>>;
     fn already_imported(&self, asset_ids: &[i64], project_id: i64) -> Result<Vec<i64>>;
+    fn project_import_paths(&self, asset_ids: &[i64], project_id: i64) -> Result<Vec<(i64, String)>>;
     fn pipeline_mismatches(
         &self,
         asset_ids: &[i64],

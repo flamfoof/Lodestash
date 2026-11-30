@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { ApiError } from "../api/client";
-  import type { ExportResult } from "../api/generated";
+  import type { ExistingChoice, ExportResult, PipelineAdvisory } from "../api/generated";
   import { frameMutations } from "../data/frame";
   import { exportLine } from "../features/jobs/jobs";
   import { firstPage, libraryMutations, libraryResources, nextPage, pageFor, pagesOf, prevPage, queryArgs, tagFacet, type PageState } from "../data/library";
@@ -10,7 +10,7 @@
   import { stableKey } from "../data/resources";
   import { intentFor, type AssetIntent } from "../features/asset/actions";
   import { thresholdsOf, type AssetSummary, type PackageRef } from "../features/asset/model";
-  import { deviceLabel, engineLabel } from "../features/asset/present";
+  import { destPath, deviceLabel, engineLabel } from "../features/asset/present";
   import CollectionsApp from "./CollectionsApp.svelte";
   import ConfigNotice from "../features/engine/ConfigNotice.svelte";
   import type { Constraints, ShellAxis } from "../features/filters/active";
@@ -26,6 +26,7 @@
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
   import StagingTray from "../features/staging/StagingTray.svelte";
+  import { runLines, type ConflictChoice, type RunFacts, type TrayRun } from "../features/staging/staging";
   import FavoritesScreen from "../screens/FavoritesScreen.svelte";
   import IdentifyScreen from "../screens/IdentifyScreen.svelte";
   import LibraryScreen from "../screens/LibraryScreen.svelte";
@@ -578,21 +579,98 @@
 
   /**
    * Import into the active project (UI-SPEC §16.2, ENGINE-API §5.4): the whole tray is
-   * `import_staged`, anything else `import_to_project`. The answer says what happened — a job the
-   * tray follows, or nothing to do because every asset is already in the project — and carries
-   * the render-pipeline advisory, which is said beside it, never as a refusal.
+   * `import_staged`, anything else `import_to_project`. The answer says what happened — a job, or
+   * nothing to do because every asset is already in the project — and carries the render-pipeline
+   * advisory, which is said beside it, never as a refusal.
+   *
+   * The whole tray first **asks** (`existing: "ask"`): with picks already in the project the tray
+   * shows the conflict panel and waits for the person's answer (`chooseExisting`); otherwise, and
+   * once answered, it shows the run's log while the job runs, and says how it ended.
    */
   async function importInto(ids: readonly number[]) {
     const staged = tray.data?.assets ?? [];
     const wholeTray = staged.length > 0 && staged.length === ids.length && staged.every((a) => ids.includes(a.id));
-    const done = await attempt(() => (wholeTray ? mutations.run(jobs.importStaged, {}) : mutations.run(jobs.importTo, { asset_ids: [...ids] })));
+    if (wholeTray) return importTray("ask");
+    const done = await attempt(() => mutations.run(jobs.importTo, { asset_ids: [...ids] }));
     if (!done) return;
     const answer = done.data;
-    const where = project?.name ?? "the project";
-    if ("imported_existing" in answer) toasts.show(`Already in ${where}: ${plural(answer.imported_existing.length, "asset")} imported before — nothing copied`, { tone: "muted" });
-    else toasts.show(`Importing ${named(ids)} → ${where} — it copies in the background`);
-    for (const advice of answer.pipeline_mismatch ?? [])
-      toasts.show(`${advice.package} is built for ${advice.package_pipeline}; ${where} uses ${advice.project_pipeline} — check its materials after the import`, { tone: "warning" });
+    if ("imported_existing" in answer) toasts.show(`Already in ${where()}: ${plural(answer.imported_existing.length, "asset")} imported before — nothing copied`, { tone: "muted" });
+    else toasts.show(`Importing ${named(ids)} → ${where()} — it copies in the background`);
+    advise(answer.pipeline_mismatch);
+  }
+
+  const where = () => project?.name ?? "the project";
+
+  function advise(advisories: readonly PipelineAdvisory[] | undefined) {
+    for (const advice of advisories ?? [])
+      toasts.show(`${advice.package} is built for ${advice.package_pipeline}; ${where()} uses ${advice.project_pipeline} — check its materials after the import`, { tone: "warning" });
+  }
+
+  /** The tray's import run (UI-SPEC §16.2): the conflict question, or the log of the job it started. */
+  let trayRun = $state<TrayRun | null>(null);
+
+  /** The answer to the conflict panel: import again with it, or (✕) drop the question. */
+  function chooseExisting(choice: ConflictChoice) {
+    if (choice === null) trayRun = null;
+    else void importTray(choice);
+  }
+
+  async function importTray(existing: ExistingChoice) {
+    const counts = tray.data;
+    const done = await attempt(() => mutations.run(jobs.importStaged, { existing }));
+    if (!done) {
+      trayRun = null;
+      return;
+    }
+    const answer = done.data;
+    // An advisory is said once: with the first answer (the question, or the run it started), not
+    // again when the question is answered.
+    if (existing === "ask") advise(answer.pipeline_mismatch);
+    if ("existing" in answer) {
+      trayRun = { phase: "conflict", existing: answer.existing.length, picks: answer.existing.length + answer.new.length };
+      return;
+    }
+    if ("imported_existing" in answer) {
+      trayRun = null;
+      toasts.show(`Already in ${where()}: ${plural(answer.imported_existing.length, "asset")} imported before — nothing copied`, { tone: "muted" });
+      return;
+    }
+    const skipped = answer.skipped_existing?.length ?? 0;
+    const facts: RunFacts = {
+      picks: (counts?.assets.length ?? 0) - skipped,
+      files: counts?.closure.files,
+      skipped,
+      overwriting: answer.overwriting?.length ?? 0,
+      missing: counts?.closure.missing ?? 0,
+      dest: project ? destPath(project) : "Assets/",
+    };
+    trayRun = { phase: "running", lines: runLines(facts) };
+    const into = where();
+    services.follows.follow(answer.job_id, (job) => {
+      if (job.state === "done") void sayImported(job.job_id, facts, into);
+      else {
+        trayRun = null;
+        if (job.state === "error") toasts.show(`The import failed: ${job.error ?? "the app did not say why"}`, { tone: "danger" });
+        else toasts.show(`The import into ${into} was stopped — nothing was recorded`, { tone: "muted" });
+      }
+    });
+  }
+
+  /**
+   * The editor reported the import: the tray goes back to its picks (what landed has left it —
+   * the engine takes it out with the import's records) and the toast says what was recorded.
+   */
+  async function sayImported(job_id: string, facts: RunFacts, into: string) {
+    let recorded: number | undefined;
+    try {
+      // The import job's result: `{ recorded, replaced, already_imported, batch_id }` (ENGINE-API §5.3).
+      const result = (await client.call("get_job_status", { job_id }, { signal: new AbortController().signal })).data.result as { recorded?: number } | null | undefined;
+      recorded = typeof result?.recorded === "number" ? result.recorded : undefined;
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+    }
+    trayRun = null;
+    toasts.show(`✓ ${recorded === undefined ? "Imported" : `${plural(recorded, "file")} recorded`} → ${into} / ${facts.dest}`, { tone: "success" });
   }
 
   /**
@@ -1094,9 +1172,11 @@
     missing={tray.data?.closure.missing ?? 0}
     {project}
     open={trayOpen}
+    run={trayRun}
     onintent={carryOut}
     ondest={setDestination}
     onopen={(next) => (trayOpen = next)}
+    onchoose={chooseExisting}
   />
 {/if}
 

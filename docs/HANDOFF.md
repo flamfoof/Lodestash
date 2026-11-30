@@ -146,7 +146,8 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
     first `changed` event now wait out the app's own start-up change (`718c635`). The nightly leg's `fetch_update` deprecation is allowed at its two
     call sites until the pin passes the rename.
 - **P7, what is still open** — the V2-P7 card in [`KANBAN.md`](KANBAN.md) lists each with its
-  pointer: the staging tray's conflict and running states (UI-SPEC §16.2); Stats' triangle-share
+  pointer (the staging tray's conflict and running states are built on V2-T1's branch, in
+  review — [plan](superpowers/plans/2026-11-30-v2-tray-conflict.md)): Stats' triangle-share
   insight and a heaviest asset's description (`library_stats`); a prefab's hierarchy and a
   script's code inside a pack, and the other rows of
   [Screens F](superpowers/plans/2026-11-22-v2-p7-screens-f.md)'s *API gaps*; UI-SPEC §16.3

@@ -49,6 +49,8 @@ mod tests_entries;
 #[cfg(test)]
 mod tests_folders;
 #[cfg(test)]
+mod tests_import_conflict;
+#[cfg(test)]
 mod tests_pack_import;
 #[cfg(test)]
 mod tests_pack_previews;
@@ -549,6 +551,11 @@ impl Engine {
     fn cancel(&self, id: &str) -> Result<JobStatus, ApiError> {
         let job = self.jobs().get(id).ok_or_else(job_not_found)?;
         job.cancel();
+        // An import has no worker to notice the flag: it waits in the editor's queue. Not yet
+        // handed out, it is taken out and ends now; handed out, the editor's ack still lands it.
+        if job.kind == "import" {
+            self.drop_queued_import(&job);
+        }
         identify::job_status(&job)
     }
 
@@ -794,8 +801,12 @@ impl Operations for Engine {
         self.staged(caller)
     }
 
-    fn import_staged(&self, caller: &Caller, _: NoInput) -> Result<ImportAnswer, ApiError> {
-        typed(self.import_the_tray(caller)?.to_json())
+    fn import_staged(
+        &self,
+        caller: &Caller,
+        input: ImportStagedArgs,
+    ) -> Result<ImportAnswer, ApiError> {
+        typed(self.import_the_tray(caller, input.existing)?.to_json())
     }
 
     fn get_job_status(&self, _: &Caller, input: JobArgs) -> Result<JobStatus, ApiError> {
@@ -817,6 +828,10 @@ impl Operations for Engine {
                         "job_id": r.job_id,
                         "dest_subfolder": r.dest_subfolder,
                         "assets": r.assets.iter().map(discovery::summary_json).collect::<Vec<_>>(),
+                        // The only files already in the project this request may write over.
+                        "replace": r.replace.iter().map(|(asset_id, dest_path)| {
+                            json!({ "asset_id": asset_id, "dest_path": dest_path })
+                        }).collect::<Vec<_>>(),
                     })
                 })
                 .collect(),

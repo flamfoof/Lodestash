@@ -1406,6 +1406,18 @@ pub fn build_all(
         "imports",
         cat.record_imports(project, &specs, "fixture-imports"),
     )?;
+    // The copies those imports left in the project: a record whose file is gone is not "in the
+    // project" (ENGINE-API §5.4), so without them the tray's conflict state could not be reached.
+    for spec in &specs {
+        let copy = project_dir.join(&spec.dest_path);
+        if let Some(dir) = copy.parent() {
+            io(dir, std::fs::create_dir_all(dir))?;
+        }
+        io(
+            &copy,
+            std::fs::write(&copy, b"a copy an earlier import left in the project"),
+        )?;
+    }
 
     Ok(Built {
         cfg,

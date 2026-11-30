@@ -14,6 +14,8 @@
   import Compare, { compareWidth } from "../features/library/Compare.svelte";
   import { intentFor } from "../features/asset/actions";
   import StagingTray from "../features/staging/StagingTray.svelte";
+  import { runLines, type TrayRun } from "../features/staging/staging";
+  import type { ExistingChoice } from "../api/generated";
   import { DEFAULT_VIEW, type LibraryView } from "../features/library/view";
   import { crumbsOf, levelFolders, lineage, parentOf, placeKey, ROOT_KEY, TOP, treeRows, type FolderPlace } from "../features/library/folders";
   import { ASSETS, COLLECTIONS, LIBRARIES, PROJECT, SIZE_THRESHOLDS, TRAITS, folderLevels, nearestTo, shellData, similarTo, stagedFileCount, wavePeaks } from "../fixtures/library";
@@ -65,6 +67,7 @@
     open = null,
     staged = [],
     trayOpen: startTrayOpen = false,
+    importStep = null,
     inspectorWidth: startWidth = 300,
     oninspectorwidth,
     screen = "library",
@@ -143,6 +146,12 @@
     picks?: readonly number[];
     /** Assets in the staging tray when the page loads. */
     staged?: readonly number[];
+    /**
+     * How far the tray's **Import all** has gone when the page loads (UI-SPEC §16.2): pressed, and
+     * asking what to do with the picks already in the project (`conflict`), or answered **Skip
+     * existing** and waiting for the editor (`running`).
+     */
+    importStep?: "conflict" | "running" | null;
     /** An overlay to open once the page is up, the way a person would. */
     open?: "filters" | "folders" | null;
   } = $props();
@@ -395,6 +404,31 @@
   const stagedAssets = $derived(assets.filter((a) => a.staged));
   const closure = $derived(stagedFileCount(stagedAssets));
 
+  // The tray's import run (UI-SPEC §16.2) as the engine would answer it (ENGINE-API §5.4): a pick
+  // with a copy in the project is a conflict to ask about; skip leaves it, overwrite replaces it.
+  // No editor drains the queue here, so the run waits where the app's waits without the plugin.
+  let trayRun = $state<TrayRun | null>(null);
+  function importTray(existing: ExistingChoice) {
+    const there = stagedAssets.filter((a) => a.imported_in.some((r) => r.project_id === project.id)).length;
+    if (existing === "ask" && there > 0) {
+      trayRun = { phase: "conflict", existing: there, picks: stagedAssets.length };
+      return;
+    }
+    const skipped = existing === "overwrite" ? 0 : there;
+    if (stagedAssets.length === skipped) {
+      trayRun = null;
+      say(`Already in ${project.name}: ${skipped} imported before — nothing copied`);
+      return;
+    }
+    const overwriting = existing === "overwrite" ? there : 0;
+    trayRun = { phase: "running", lines: runLines({ picks: stagedAssets.length - skipped, files: closure.files, skipped, overwriting, missing: closure.missing, dest: destPath(project) }) };
+  }
+  untrack(() => {
+    if (importStep === null) return;
+    importTray("ask");
+    if (importStep === "running") importTray("skip");
+  });
+
   function carryOut(intent: AssetIntent) {
     const hit = (a: AssetDetail) => intent.ids.includes(a.id);
     if (intent.action === "quick-look") {
@@ -408,6 +442,8 @@
       say(intent.on ? "★ Added to Favorites" : "Removed from Favorites");
     } else if (intent.action === "stage") {
       assets = assets.map((a) => (hit(a) ? { ...a, staged: intent.on ?? !a.staged } : a));
+    } else if (intent.action === "import" && intent.ids.length === stagedAssets.length && stagedAssets.every(hit)) {
+      importTray("ask");
     } else if (intent.action === "import") {
       const n = intent.ids.length;
       say(`Import ${n} ${n === 1 ? "asset" : "assets"} + linked files → ${project.name}/${destPath(project)}`);
@@ -629,6 +665,8 @@
   onintent={carryOut}
   ondest={(dest_subfolder) => (project = { ...project, dest_subfolder })}
   onopen={(next) => (trayOpen = next)}
+  run={trayRun}
+  onchoose={(choice) => (choice === null ? (trayRun = null) : importTray(choice))}
 />
 
 {#if said}

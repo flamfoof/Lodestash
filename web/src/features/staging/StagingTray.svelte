@@ -1,10 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { Button, DockTab, DotLabel, Input, Text, TextLink, Thumb, Tray, TypeMark } from "../../ui";
+  import { Button, ChoicePanel, DockTab, DotLabel, Input, RunLog, Text, TextLink, Thumb, Tray, TypeMark } from "../../ui";
   import { ACTIONS, intentFor, whyNot, type AssetActionId, type AssetIntent } from "../asset/actions";
   import type { AssetSummary, ProjectRef } from "../asset/model";
   import { destPath, destSubfolder, typeLabel, typeTone } from "../asset/present";
-  import { countLabel, dependencyLine, missingLine } from "./staging";
+  import { conflictLine, countLabel, dependencyLine, missingLine, type ConflictChoice, type TrayRun } from "./staging";
 
   /**
    * The staging tray (UI-SPEC §16.2, FEATURES §7.6): the shortlist built while browsing, docked
@@ -31,6 +31,13 @@
    * and only matters while the tray is empty: a tray with picks in it is always open. Focus
    * follows the swap — into the tray when it opens, back to the tab when it is hidden. `tab`
    * false is for a screen nothing is staged from: there an empty tray draws nothing.
+   *
+   * **The import run** (`run`, owned by whoever imports): while it is asked what to do with picks
+   * already in the project, the tray's actions give way to the amber **conflict** panel —
+   * *"N of these already exist in <project> — …"* → **Overwrite / Skip existing / ✕**, reported
+   * by `onchoose` (✕ is null, and so is Escape inside the tray); once the import runs, to its
+   * **log**, a line per step. Focus goes to **Skip existing** when the question is asked: the
+   * answer that replaces nothing.
    */
   let {
     items,
@@ -39,9 +46,11 @@
     project,
     open = false,
     tab = true,
+    run = null,
     onintent,
     ondest,
     onopen,
+    onchoose,
   }: {
     /** The staged assets, in the tray's order. */
     items: readonly AssetSummary[];
@@ -60,7 +69,24 @@
     ondest?: (dest: string) => void;
     /** The tab was pressed (true), or the empty tray hidden (false). */
     onopen?: (open: boolean) => void;
+    /** The import run the tray shows in place of its actions; null when there is none. */
+    run?: TrayRun | null;
+    /** The answer to the conflict: overwrite, skip existing, or null (✕). */
+    onchoose?: (choice: ConflictChoice) => void;
   } = $props();
+
+  /** Escape inside the tray while it asks is ✕ — the question is the tray's to drop. */
+  function cancelOnEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || run?.phase !== "conflict") return;
+    event.preventDefault();
+    event.stopPropagation();
+    onchoose?.(null);
+  }
+
+  /** The safe answer takes focus when the question is asked. */
+  const safe = (panel: HTMLElement) => {
+    panel.querySelector<HTMLElement>("[data-choice='skip']")?.focus();
+  };
 
   // The two controls that stand in for each other, so focus can follow the swap.
   const at: { tab: HTMLElement | null; hide: HTMLElement | null } = { tab: null, hide: null };
@@ -88,14 +114,14 @@
   const skipped = $derived(missingLine(missing));
   const importLabel = $derived(project ? `Import all → ${project.name}` : "Import all");
 
-  function run(id: AssetActionId) {
+  function act(id: AssetActionId) {
     const intent = intentFor(id, ctx);
     if (intent) onintent?.(intent);
   }
 </script>
 
 {#if items.length > 0}
-  <Tray title="Staging" icon="action-stage" iconBox="8" titleAttrs={{ "data-anchor": "staging.title" }} data-anchor="staging">
+  <Tray title="Staging" icon="action-stage" iconBox="8" titleAttrs={{ "data-anchor": "staging.title" }} data-anchor="staging" onkeydown={cancelOnEscape}>
     {#snippet meta()}
       {#if project}
         <DotLabel label={project.name} dot={project.color ?? undefined} data-anchor="staging.project" dotAttrs={{ "data-anchor": "staging.project.dot" }} />
@@ -103,7 +129,7 @@
       <Text variant="count" aria-live="polite" data-anchor="staging.count">{countLabel(items.length)}</Text>
     {/snippet}
     {#snippet action()}
-      <TextLink tone="dim" hover="danger" size="11" disabled={whyNot("stage", ctx) !== undefined} title={whyNot("stage", ctx) ?? "Unstage everything"} onclick={() => run("stage")} data-anchor="staging.clear">clear</TextLink>
+      <TextLink tone="dim" hover="danger" size="11" disabled={whyNot("stage", ctx) !== undefined} title={whyNot("stage", ctx) ?? "Unstage everything"} onclick={() => act("stage")} data-anchor="staging.clear">clear</TextLink>
     {/snippet}
 
     <ul class="tiles" aria-label="Staged assets" data-anchor="staging.tiles">
@@ -144,17 +170,52 @@
       </div>
     {/if}
 
-    <div class="go">
-      <span class="primary">
-        <Button variant="primary" size="block" disabled={blocked !== undefined} title={blocked ?? importLabel} onclick={() => run("import")} data-anchor="staging.import">
-          {importLabel}
+    {#if run?.phase === "conflict"}
+      <ChoicePanel
+        message={conflictLine(run.existing, run.picks, project?.name ?? "the project")}
+        messageAttrs={{ "data-anchor": "staging.conflict.text" }}
+        data-anchor="staging.conflict"
+        {@attach safe}
+        choices={[
+          {
+            label: "Overwrite",
+            tone: "warning",
+            title: `Replace the copies Lodestash put into ${project?.name ?? "the project"} — never an original`,
+            onclick: () => onchoose?.("overwrite"),
+            attrs: { "data-anchor": "staging.overwrite", "data-choice": "overwrite" },
+          },
+          {
+            label: "Skip existing",
+            tone: "neutral",
+            title: "Import only what is not there yet",
+            onclick: () => onchoose?.("skip"),
+            attrs: { "data-anchor": "staging.skip", "data-choice": "skip" },
+          },
+          {
+            label: "✕",
+            tone: "dismiss",
+            name: "Cancel",
+            title: "Cancel — nothing is imported",
+            onclick: () => onchoose?.(null),
+            attrs: { "data-anchor": "staging.cancel", "data-choice": "cancel" },
+          },
+        ]}
+      />
+    {:else if run?.phase === "running"}
+      <RunLog lines={run.lines} aria-label="Import into {project?.name ?? 'the project'}" data-anchor="staging.log" lineAttrs={{ "data-anchor": "staging.log.line" }} />
+    {:else}
+      <div class="go">
+        <span class="primary">
+          <Button variant="primary" size="block" disabled={blocked !== undefined} title={blocked ?? importLabel} onclick={() => act("import")} data-anchor="staging.import">
+            {importLabel}
+          </Button>
+        </span>
+        <Button icon={ACTIONS.export.icon} iconBox="10" disabled={whyNot("export", ctx) !== undefined} title={whyNot("export", ctx) ?? "Copy these files to a folder you choose — no project needed"} onclick={() => act("export")}>
+          Export to folder…
         </Button>
-      </span>
-      <Button icon={ACTIONS.export.icon} iconBox="10" disabled={whyNot("export", ctx) !== undefined} title={whyNot("export", ctx) ?? "Copy these files to a folder you choose — no project needed"} onclick={() => run("export")}>
-        Export to folder…
-      </Button>
-    </div>
-    <div class="caption"><Text variant="note" center data-anchor="staging.caption">picks + linked files only — never the whole pack</Text></div>
+      </div>
+      <div class="caption"><Text variant="note" center data-anchor="staging.caption">picks + linked files only — never the whole pack</Text></div>
+    {/if}
   </Tray>
 {:else if open}
   <Tray title="Staging" icon="action-stage" iconBox="8" titleAttrs={{ "data-anchor": "staging.title" }} data-anchor="staging" onkeydown={hideOnEscape}>

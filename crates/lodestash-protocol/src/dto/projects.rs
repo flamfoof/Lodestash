@@ -90,10 +90,48 @@ pub struct ImportRequest {
     // the REST body alone read an absent field as false. The operation means true.
     #[serde(default = "yes")]
     pub with_dependencies: bool,
+    /// What to do with assets already in the project (ENGINE-API §5.4): `skip` (default) leaves
+    /// them and imports the rest; `overwrite` replaces the copies Lodestash put there; `ask`
+    /// starts nothing when any is there and answers which (`ImportConflict`).
+    #[serde(default, skip_serializing_if = "ExistingChoice::is_skip")]
+    pub existing: ExistingChoice,
 }
 
 fn yes() -> bool {
     true
+}
+
+/// `import_staged` ↔ `POST /v1/stage/import` (ENGINE-API §6): the active tray, into the active
+/// project.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImportStagedArgs {
+    /// What to do with staged assets already in the project — as `import_to_project`'s.
+    #[serde(default, skip_serializing_if = "ExistingChoice::is_skip")]
+    pub existing: ExistingChoice,
+}
+
+/// The dup-guard's choice (ENGINE-API §5.4): what an import does with an asset already in the
+/// project — one with an `import_record` there whose file is still on disk. `skip` (the default,
+/// what an import did before the choice existed) leaves them and imports the rest; `overwrite`
+/// replaces the copies Lodestash itself put there — never an original or the Asset Store cache; a
+/// copy not shown to be one is left, as with `skip`; `ask` starts nothing when any is there and
+/// answers which (`ImportConflict`), so the person can choose — with none there it is `skip`.
+// The variants carry no doc comments of their own: those would make the schema a `oneOf` of
+// constants rather than the plain string enum both planes and the web types read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExistingChoice {
+    #[default]
+    Skip,
+    Overwrite,
+    Ask,
+}
+
+impl ExistingChoice {
+    /// The default, left off the wire: a body that does not say is a body that skips.
+    pub fn is_skip(&self) -> bool {
+        *self == ExistingChoice::Skip
+    }
 }
 
 /// A render-pipeline advisory (ENGINE-API §5.4): assets of a pack built for one pipeline are
@@ -118,10 +156,33 @@ pub struct ImportStarted {
     /// Absent when there is nothing to advise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pipeline_mismatch: Vec<PipelineAdvisory>,
+    /// Assets asked for that are already in the project and that this import leaves alone
+    /// (`skip`, or an `overwrite` that could not be made safe). Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped_existing: Vec<i64>,
+    /// Assets asked for that are already in the project and whose copies this import replaces
+    /// (`overwrite`). Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overwriting: Vec<i64>,
+}
+
+/// An import asked with `existing: "ask"` that found assets already in the project: nothing
+/// started. Ask again with `skip` or `overwrite`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImportConflict {
+    /// Always `null` — the sign that nothing started.
+    pub job_id: Option<String>,
+    /// The assets asked for that are already in the project.
+    pub existing: Vec<i64>,
+    /// The assets asked for that are not — what `skip` would import.
+    pub new: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pipeline_mismatch: Vec<PipelineAdvisory>,
 }
 
 /// An import with nothing to do: every asset asked for is already in the project (the
-/// dup-guard). No job was made.
+/// dup-guard) and none is to be replaced — the choice was `skip`, or no copy could be overwritten
+/// safely. No job was made.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ImportSkipped {
     /// Always `null` — the sign that nothing started.
@@ -132,11 +193,14 @@ pub struct ImportSkipped {
     pub pipeline_mismatch: Vec<PipelineAdvisory>,
 }
 
-/// `import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none.
+/// `import_to_project` / `import_staged`: a job, or — when `job_id` is `null` — why there is none:
+/// a choice to make (`existing`), or nothing to do (`imported_existing`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum ImportAnswer {
     Started(ImportStarted),
+    // Before `Skipped`: its required `existing` is what tells the two `job_id: null` bodies apart.
+    Conflict(ImportConflict),
     Skipped(ImportSkipped),
 }
 

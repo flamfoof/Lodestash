@@ -8,6 +8,7 @@ import { ASSETS, PROJECT } from "../../fixtures/library";
 import { intentFor, whyNot, type AssetIntent } from "../asset/actions";
 import type { AssetSummary, ProjectRef } from "../asset/model";
 import StagingTray from "./StagingTray.svelte";
+import { runLines, type ConflictChoice, type TrayRun } from "./staging";
 
 let app: ReturnType<typeof mount> | null = null;
 let detach: () => void;
@@ -32,8 +33,9 @@ afterEach(() => {
 });
 
 /** Mount the tray under an owner that keeps the assets and carries out every intent. */
-function render({ staged = [] as number[], project = PROJECT as ProjectRef | null, open = false, tab = true } = {}) {
+function render({ staged = [] as number[], project = PROJECT as ProjectRef | null, open = false, tab = true, run = null as TrayRun | null } = {}) {
   const intents: AssetIntent[] = [];
+  const choices: ConflictChoice[] = [];
   const ondest = vi.fn();
   const owner = $state({
     assets: ASSETS.map((a) => ({ ...a, staged: staged.includes(a.id) })) as AssetSummary[],
@@ -51,6 +53,10 @@ function render({ staged = [] as number[], project = PROJECT as ProjectRef | nul
     project,
     open,
     tab,
+    run,
+    onchoose: (choice: ConflictChoice) => {
+      choices.push(choice);
+    },
     onintent: carryOut,
     ondest,
     // The owner keeps whether the empty tray is open, as it keeps everything else.
@@ -66,7 +72,7 @@ function render({ staged = [] as number[], project = PROJECT as ProjectRef | nul
     carryOut(intentFor("stage", { targets: [target], project })!);
     flushSync();
   };
-  return { intents, ondest, stage, owner, props };
+  return { intents, ondest, stage, owner, props, choices };
 }
 
 const dockTab = () => document.querySelector<HTMLButtonElement>('[data-anchor="staging.tab"]');
@@ -213,6 +219,63 @@ describe("StagingTray", () => {
     expect(ondest).not.toHaveBeenCalled(); // typing is not a write
     field()!.dispatchEvent(new Event("change", { bubbles: true }));
     expect(ondest).toHaveBeenCalledWith("Props/Rocks");
+  });
+});
+
+// The import run (UI-SPEC §16.2): the owner asks the engine, and hands the tray the question or
+// the log; the tray draws it in place of its actions and reports the person's answer.
+describe("StagingTray — the import run", () => {
+  it("asks: the amber sentence with the counts, Overwrite / Skip existing / ✕, and no actions", () => {
+    render({ staged: [1, 2, 8], run: { phase: "conflict", existing: 2, picks: 3 } });
+    const panel = tray()!.querySelector('[data-anchor="staging.conflict"]')!;
+    expect(panel.getAttribute("role")).toBe("group");
+    expect(panel.textContent).toContain("⚠ 2 of these already exist in MyRPG — importing again would replace those files.");
+    expect(["Overwrite", "Skip existing", "✕"].map((t) => !!button(t))).toEqual([true, true, true]);
+    expect(button("✕").getAttribute("aria-label")).toBe("Cancel");
+    expect(button("Import all")).toBeUndefined();
+    expect(button("Export to folder")).toBeUndefined();
+    expect(tray()!.querySelector('[data-anchor="staging.caption"]')).toBeNull();
+  });
+
+  it("each answer is reported, and the safe one has focus when the question is asked", async () => {
+    const { choices } = render({ staged: [1, 2, 8], run: { phase: "conflict", existing: 2, picks: 3 } });
+    await settled();
+    expect(document.activeElement).toBe(button("Skip existing"));
+    button("Overwrite").click();
+    button("Skip existing").click();
+    button("✕").click();
+    expect(choices).toEqual(["overwrite", "skip", null]);
+  });
+
+  it("Escape while it asks is ✕, and does not reach the page's Escape", () => {
+    const page = vi.fn();
+    keymap.bind("Escape", () => page());
+    const { choices } = render({ staged: [1, 2, 8], run: { phase: "conflict", existing: 2, picks: 3 } });
+    key(button("Skip existing"), "Escape");
+    expect(choices).toEqual([null]);
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it("runs: the log's lines in place of the actions, as a polite live region", () => {
+    const lines = runLines({ picks: 1, skipped: 2, overwriting: 0, missing: 0, files: 11, dest: "Assets/Imported/" });
+    render({ staged: [1, 2, 8], run: { phase: "running", lines } });
+    const log = tray()!.querySelector('[data-anchor="staging.log"]')!;
+    expect(log.getAttribute("aria-live")).toBe("polite");
+    expect([...log.children].map((l) => l.textContent)).toEqual([
+      "⟡ resolving 1 pick + linked files",
+      "⟡ skipping 2 already in project",
+      "⟡ waiting for the editor → Assets/Imported/",
+    ]);
+    expect(button("Import all")).toBeUndefined();
+    expect(button("Overwrite")).toBeUndefined();
+  });
+
+  it("with no run, the actions are back", () => {
+    const { props } = render({ staged: [1, 2, 8], run: { phase: "conflict", existing: 2, picks: 3 } });
+    props.run = null;
+    flushSync();
+    expect(button("Import all")).toBeTruthy();
+    expect(tray()!.querySelector('[data-anchor="staging.conflict"]')).toBeNull();
   });
 });
 

@@ -695,12 +695,6 @@ impl Engine {
         if asset_ids.is_empty() {
             return Err("the extraction left no asset to import".into());
         }
-        let already = self
-            .with_reader(|cat| {
-                cat.already_imported(&asset_ids, project_id)
-                    .map_err(core_err)
-            })
-            .unwrap_or_default();
         let kickoff = self
             .import_as(
                 caller,
@@ -709,19 +703,28 @@ impl Engine {
                     project_id: Some(project_id),
                     dest_subfolder: args.dest_subfolder,
                     with_dependencies: args.with_dependencies,
+                    existing: Default::default(),
                 },
             )
             .map_err(|e| e.into_api("nothing to import").message)?;
-        let import_job_id = match kickoff {
-            ImportKickoff::Started { job, .. } => Some(job.id.clone()),
-            ImportKickoff::AllAlreadyImported { .. } => None,
+        // The import's own dup-guard answer (ENGINE-API §5.4), not a second look at the records.
+        let (import_job_id, already) = match kickoff {
+            ImportKickoff::Started {
+                job,
+                skipped_existing,
+                ..
+            } => (Some(job.id.clone()), skipped_existing.len()),
+            ImportKickoff::AllAlreadyImported {
+                imported_existing, ..
+            } => (None, imported_existing.len()),
+            ImportKickoff::Conflict { existing, .. } => (None, existing.len()),
         };
         Ok(EntriesImported {
             project_id,
             entries: all.len(),
             extracted,
-            queued: asset_ids.len().saturating_sub(already.len()),
-            already_imported: already.len(),
+            queued: asset_ids.len().saturating_sub(already),
+            already_imported: already,
             import_job_id,
             not_importable: not_importable.into_iter().map(|g| named(g)).collect(),
             outside,

@@ -853,7 +853,9 @@ ALTER TABLE asset ADD COLUMN license_url TEXT;
 - **`import_record`** is the **durable** outcome of an import (the import *queue* itself is transient,
   job-engine backed — only this result persists). The `UNIQUE(asset_id, project_id)` key is the
   **dup-guard**: before enqueuing, the core checks it and, if the `dest_path` still resolves, surfaces
-  "already imported — re-import?" instead of silently duplicating. It also answers "where did this
+  "already imported — re-import?" instead of silently duplicating. An import that **overwrites**
+  Lodestash's own copy, or re-imports one whose file is gone, updates the row in place (new path,
+  GUID, time and batch) rather than adding one ([`ENGINE-API.md`](ENGINE-API.md) §5.4). It also answers "where did this
   asset come from / where is it used," shown as `imported_in` in `AssetDetail`.
 - **Staging** reuses the existing `collection` machinery, **one staging collection per project**:
   `is_staging=1` rows carry a `project_id` (created empty when a project is registered), so each

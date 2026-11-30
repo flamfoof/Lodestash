@@ -5,7 +5,7 @@
 //! Each fixture names where it was captured. Byte-for-byte agreement with `lodestash-api`'s own
 //! types (the `write_tags` receipt digest depends on it) is proved in `lodestash-api/tests`.
 
-use lodestash_protocol::dto::{AckRequest, ImportRequest, TagBatchRequest};
+use lodestash_protocol::dto::{AckRequest, ImportRequest, ImportStagedArgs, TagBatchRequest};
 use lodestash_protocol::Handshake;
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -100,6 +100,13 @@ fn captured_import_bodies_round_trip() {
         "asset_ids": [4821], "project_id": 2,
         "dest_subfolder": "Wildlife", "with_dependencies": true,
     }));
+    // ENGINE-API §5.4: the dup-guard's choice, said only when it is not the default skip.
+    round_trips::<ImportRequest>(json!({
+        "asset_ids": [4821], "project_id": 2,
+        "dest_subfolder": "Wildlife", "with_dependencies": true, "existing": "overwrite",
+    }));
+    round_trips::<ImportStagedArgs>(json!({ "existing": "ask" }));
+    round_trips::<ImportStagedArgs>(json!({}));
 }
 
 #[test]

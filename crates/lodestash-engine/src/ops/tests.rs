@@ -657,6 +657,7 @@ fn an_import_parks_queues_leases_and_dup_guards() {
         project_id,
         dest_subfolder: None,
         with_dependencies: false,
+        existing: Default::default(),
     };
     assert_eq!(
         engine.import_to_project(&AGENT, mk(None)).unwrap_err().code,
@@ -768,6 +769,7 @@ fn an_import_that_was_answered_is_in_the_queue_when_the_plugin_polls() {
         project_id: Some(pid),
         dest_subfolder: None,
         with_dependencies: true,
+        existing: Default::default(),
     };
     for round in 0..200 {
         // The person's own import: no approval, so it is queued by the time it is answered.
