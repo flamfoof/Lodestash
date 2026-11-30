@@ -15,7 +15,6 @@ use crate::appraise::Models;
 use crate::{Engine, EngineConfig, EngineStatus};
 
 const UI: Caller = Caller::Ui;
-const SETTLE: Duration = Duration::from_secs(5);
 
 const MODEL: i64 = 1;
 const MAT: i64 = 2;
@@ -123,7 +122,10 @@ usemtl Crate\nf 1/1 2/2 3/3\nusemtl Trim\nf 1/1 3/3 4/4\n";
         .refresh_source_health()
         .unwrap();
     let engine = Engine::start_with(cfg.clone(), Models::fixed(None, None));
-    assert_eq!(engine.wait_settled(SETTLE), EngineStatus::Ready);
+    assert_eq!(
+        engine.wait_settled(crate::START_UP_BOUND),
+        EngineStatus::Ready
+    );
     Crate {
         engine,
         archive,

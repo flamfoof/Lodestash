@@ -2,7 +2,7 @@
   "generatedBy": "scripts/design/extract-contract.mjs",
   "prototype": {
     "file": "Lodestash Prototype.dc.html",
-    "sha256": "7dd79f652c3381d3",
+    "sha256": "b2d4ce0dbc1a15bb",
     "runtime": "5de6a1b840537ef0"
   },
   "viewport": {
@@ -7998,7 +7998,7 @@
           "tag": "div",
           "box": {
             "x": 788,
-            "y": 439.5,
+            "y": 386.5,
             "w": 66,
             "h": 22
           },
@@ -8161,12 +8161,12 @@
           }
         },
         "quicklook.map": {
-          "tag": "span",
+          "tag": "div",
           "box": {
-            "x": 350,
-            "y": 253,
-            "w": 160,
-            "h": 12
+            "x": 342,
+            "y": 250,
+            "w": 176,
+            "h": 18.5
           },
           "style": {
             "fontFamily": "Inter",
@@ -8176,16 +8176,16 @@
             "letterSpacing": "normal",
             "textTransform": "none",
             "color": "#6e7689",
-            "background": "transparent",
+            "background": "#0e1117b3",
             "backgroundImage": null,
             "borderWidth": 0,
             "borderColor": null,
-            "radius": 0,
+            "radius": 4,
             "padding": [
-              0,
-              0,
-              0,
-              0
+              2,
+              8,
+              2,
+              8
             ],
             "gap": null,
             "shadow": null,
@@ -8193,12 +8193,12 @@
           }
         },
         "quicklook.map.missing": {
-          "tag": "span",
+          "tag": "div",
           "box": {
-            "x": 350,
-            "y": 298,
-            "w": 133,
-            "h": 12
+            "x": 342,
+            "y": 295,
+            "w": 149,
+            "h": 18.5
           },
           "style": {
             "fontFamily": "Inter",
@@ -8208,16 +8208,16 @@
             "letterSpacing": "normal",
             "textTransform": "none",
             "color": "#6e7689",
-            "background": "transparent",
+            "background": "#0e1117b3",
             "backgroundImage": null,
             "borderWidth": 0,
             "borderColor": null,
-            "radius": 0,
+            "radius": 4,
             "padding": [
-              0,
-              0,
-              0,
-              0
+              2,
+              8,
+              2,
+              8
             ],
             "gap": null,
             "shadow": null,
