@@ -145,6 +145,19 @@ impl Engine {
             .unwrap_or_else(|p| p.into_inner()) = f.map(Arc::new);
     }
 
+    /// `text` embedded into every space this engine's query encoder answers for — the one
+    /// encoder both the agents' `semantic_search` and the Library's AI mode use, so a test's
+    /// stand-in drives both. Empty when no model can encode it.
+    pub(crate) fn embed_query(&self, text: &str) -> Vec<(String, Vec<f32>)> {
+        let encode = self
+            .agents()
+            .query
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        encode.map(|f| f(text)).unwrap_or_default()
+    }
+
     #[cfg(test)]
     pub(crate) fn set_heavy_deadline(&self, d: std::time::Duration) {
         *super::lock(&self.agents().heavy_deadline) = d;

@@ -551,6 +551,19 @@ export const STATES = {
   // not asked yet waits for Enter; AI with no search model says why.
   "library+nomatch": { screen: "Library", steps: async (page) => { await openLibrary(page); await search(page, "filter by", "mossy boulder"); } },
   "library+ai+waiting": { screen: "Library", steps: async (page) => { await openLibrary(page); await clickText(page, "✦ AI"); await search(page, "describe", "pickup sound for rocks"); } },
+  // An AI result (drawn 2026-11-30, plan designs 13): Enter asks, and after the ✦ sieving… the
+  // head reads `✦ N ranked matches for "q"` and each card carries its match — a share of the best
+  // result's (ADR-0037), so the first reads 100%.
+  "library+ai+results": {
+    screen: "Library",
+    steps: async (page) => {
+      await openLibrary(page);
+      await clickText(page, "✦ AI");
+      await search(page, "describe", "mossy rock");
+      await page.press('input[placeholder^="describe"]', "Enter");
+      await settle(page, 1400);
+    },
+  },
   "library+ai+nomodel": {
     screen: "Library",
     steps: async (page) => {

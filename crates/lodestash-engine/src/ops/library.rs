@@ -493,9 +493,19 @@ impl Engine {
                 })
             }
         };
+        let text = args.text.clone().unwrap_or_default();
+        // AI mode's text in every space a model answers for, embedded once and before any read:
+        // as `semantic_search` embeds it, by the same encoder (ADR-0037).
+        let needle = text.trim().to_lowercase();
+        let spaces = if ai && !needle.is_empty() {
+            self.embed_query(&needle)
+        } else {
+            Vec::new()
+        };
         let query = LibraryQuery {
-            text: args.text.clone().unwrap_or_default(),
+            text,
             ai,
+            spaces,
             media_types,
             statuses: statuses(args.statuses.as_deref().unwrap_or_default())?,
             source_ids: args.library_ids.clone().unwrap_or_default(),
@@ -641,11 +651,22 @@ impl Engine {
             cat.consistent(|cat| {
                 let page = crate::read_sql::query(cat, &query, &tiers).map_err(core_err)?;
                 let facts = Facts::of_catalog(cat, &page.ids, &workspace)?;
+                let assets = self.ui_summaries(&facts, cat, &page.ids)?;
+                // A summary is drawn for each id that still has one; its match goes with it.
+                let matches = page.matches.map(|m| {
+                    let of: std::collections::HashMap<i64, Option<f32>> =
+                        page.ids.iter().copied().zip(m).collect();
+                    assets
+                        .iter()
+                        .map(|a| of.get(&a.id).copied().flatten())
+                        .collect()
+                });
                 Ok(AssetPage {
-                    assets: self.ui_summaries(&facts, cat, &page.ids)?,
+                    assets,
                     total: page.total,
                     total_is_lower_bound: page.total_is_lower_bound,
                     next_cursor: page.next.map(|at| encode_cursor(&at, &sig)),
+                    matches,
                 })
             })
             .map_err(core_err)?

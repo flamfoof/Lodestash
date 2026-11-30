@@ -265,6 +265,21 @@ impl Catalog {
         scope: &AssetScope,
         limit: usize,
     ) -> Result<Vec<i64>> {
+        Ok(self
+            .hybrid_search_scoped_scored(query, spaces, scope, limit)?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    /// [`Self::hybrid_search_scoped`] with each id's fused RRF score beside it, best first.
+    pub fn hybrid_search_scoped_scored(
+        &self,
+        query: &str,
+        spaces: &[(&str, &[f32])],
+        scope: &AssetScope,
+        limit: usize,
+    ) -> Result<Vec<(i64, f64)>> {
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -286,7 +301,7 @@ impl Catalog {
                     .collect(),
             );
         }
-        Ok(rrf_fuse(&rankings, 60.0, limit))
+        Ok(crate::fusion::rrf_fuse_scored(&rankings, 60.0, limit))
     }
 
     /// One page of libraries in ascending id after `after`.

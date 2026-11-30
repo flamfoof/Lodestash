@@ -14,7 +14,9 @@
 //! re-blessed for the pack-id fix); `fixture.json` was re-recorded after the snapshot was
 //! deleted, so it guards against regressions only.
 //!
-//! AI mode is not asked: it would load the machine's installed models.
+//! AI mode is not asked here: these engines have no query encoder, so it would rank by name.
+//! (It once loaded the machine's installed models; since ADR-0037 it uses the engine's encoder,
+//! and `ops/tests_ai_match.rs` asks it with a stand-in.)
 
 use std::path::Path;
 use std::time::Duration;

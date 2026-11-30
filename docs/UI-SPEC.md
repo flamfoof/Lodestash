@@ -143,11 +143,14 @@ Below the 900 × 600 floor the frame stops shrinking and the page scrolls. The f
      CLAP for sounds), or the models without the ONNX Runtime they run on, AI mode asks the engine
      nothing and the Library says *"AI search needs a model"*, why, and **Open Settings** — never
      *"Nothing matches"* (the engine would otherwise rank by name under the AI label).
-   - *Not built yet:* AI results' `✦ NN%` match chip (on a card, and on a list row as Find
-     similar's carry it, §2 item 5) and the header's `✦ N ranked matches` (§2 item 2) —
-     `query_assets` answers no score, and AI's order is a fusion of ranks (full-text and each
-     model's nearest), which has no percentage to show until one is defined
-     (IDENTIFICATION-AND-SEARCH §5B; [designs 7](superpowers/plans/2026-11-30-v2-designs-7.md) *Not done*).
+   - **An AI result** reads `✦ N ranked matches for "q"` at the head (§2 item 2), and each card
+     and list row carries its `✦ NN%` match chip as Find similar's do (§2 item 5): the result's
+     share of the best result's fused score, so the best reads 100% — relative, and said so on
+     hover and to a screen reader (*"NN% of the best match"*; IDENTIFICATION-AND-SEARCH §5B,
+     [ADR-0037](decisions/ADR-0037-an-ai-match-is-a-share-of-the-best.md)). An asset only its
+     name matched has no chip; an answer the engine ranked by name has no head and no chips.
+     *(Built 2026-11-30, [designs 13](superpowers/plans/2026-11-30-v2-designs-13.md); contract
+     state `library+ai+results`.)*
 4. **Type tab row** — see §0.3. *(⚖ Resolution: the prototype squeezed 4 category chips inline; the
    real enum has 7 types + All, so the type filter is its own row under the top bar.)*
 5. **Health meter** (min-width 180px, right-aligned group) — label `Identified n / total` (mono) over
@@ -494,7 +497,8 @@ The browse-everything grid. Composition top→bottom:
 
 1. **Unidentified nudge** (when count > 0): slim amber banner — *"N assets are Unidentified —
    invisible to AI search until appraised."* + **Open Identify mode →**. Dismisses for the session.
-2. **Result header row**: result label (`N assets · <library>` or `✦ N ranked matches for "q"`);
+2. **Result header row**: result label (`N assets · <library>` or, for an AI ranking, `✦ N ranked
+   matches for "q"` — N the result's total, *"1 ranked match"* alone; built 2026-11-30, §0.1 item 3);
    active **pack** and **collection** filter chips (gold outline pill with ✕ to clear — activate
    once the P2 packages model / P3 collections exist); hint text
    `Space quick-looks · ⤢ full size · ⟡ stage` (dim, hidden < 1200px); **sort select**
@@ -562,7 +566,8 @@ The browse-everything grid. Composition top→bottom:
      when DESIGN-GUIDELINES won on pixel details under the precedence chain ADR-0023 retired; the
      old `ui/` still draws 1px until it is deleted at v2 P5.)* Thumbnail region (104px, dark
      recess) with: status gem badge (top-right), **pick checkbox** (top-left, appears on
-     hover/when any pick is active), `✦ NN%` AI-match pill (top-left, AI results only),
+     hover/when any pick is active), `✦ NN%` AI-match pill (top-left, ranked results only: an AI result's share of its best,
+     ADR-0037, or Find similar's closeness),
      **S/M/L/XL size badge** (the **letter only** — it sits on the artwork and has nowhere to
      grow; it read `S · 412 KB` until 2026-08-28, which repeated the byte size already in the stat
      line below and could wrap the badge onto a second row over the thumbnail. Exact size on hover,

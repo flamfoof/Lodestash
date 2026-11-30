@@ -69,6 +69,7 @@
     anchored = false,
     stageable = true,
     matches = null,
+    matchesRelative = false,
     onintent,
     onmenu,
     onpack,
@@ -89,8 +90,10 @@
     anchored?: boolean;
     /** Whether cards offer their stage button. */
     stageable?: boolean;
-    /** A ranking's score per asset id (0–1): each card's match chip (Find similar). */
+    /** A ranking's score per asset id (0–1): each card's match chip (Find similar, an AI result). */
     matches?: ReadonlyMap<number, number> | null;
+    /** `matches` are an AI result's shares of its best (ADR-0037), said so on each chip. */
+    matchesRelative?: boolean;
     onintent?: (intent: AssetIntent) => void;
     /** Open the context menu for `asset`: at the pointer (`event`) or at the card (`anchor`). */
     onmenu?: (asset: AssetSummary, at: { event?: MouseEvent; anchor?: HTMLElement }) => void;
@@ -387,6 +390,7 @@
         tabStop={tabStop === asset.id}
         {thresholds}
         match={matches?.get(asset.id)}
+        matchRelative={matchesRelative}
         anchors={!anchored ? undefined : i === 0 ? "first" : i === 1 ? "alt" : asset.id === firstUnknown ? "unknown" : undefined}
         onopen={(event) => open(asset, event)}
         onpick={() => selection.toggle(asset.id)}
@@ -410,6 +414,7 @@
         anchorMissing={anchored && asset.id === firstUnreachable}
         {stageable}
         match={matches?.get(asset.id)}
+        matchRelative={matchesRelative}
         onopen={(event) => open(asset, event)}
         onpick={() => selection.toggle(asset.id)}
         onaction={(id) => emit(id, asset)}

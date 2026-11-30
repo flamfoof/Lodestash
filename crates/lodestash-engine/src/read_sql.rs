@@ -91,6 +91,9 @@ pub struct LibraryQuery {
     pub text: String,
     /// Rank by meaning (falls back to full-text when no model is loaded).
     pub ai: bool,
+    /// With `ai`: the text embedded into every space a model answers for (`Engine::embed_query`).
+    /// Empty: no model can encode it, and the text is ranked by full-text alone.
+    pub spaces: Vec<(String, Vec<f32>)>,
     /// Empty: every media type.
     pub media_types: Vec<MediaType>,
     /// Empty: every status.
@@ -228,14 +231,57 @@ pub fn search_ranks(cat: &CatalogReader, needle: &str) -> Option<HashMap<i64, us
     Some(ids.into_iter().enumerate().map(|(r, id)| (id, r)).collect())
 }
 
-/// AI-mode ranks: full-text fused with the query embedded into every installed text space.
-/// `None` when no local model is installed — the caller then falls back to [`search_ranks`].
-pub fn ai_ranks(cat: &CatalogReader, needle: &str) -> Option<HashMap<i64, usize>> {
-    if needle.is_empty() {
-        return None;
+/// A search's order: each hit's place, best first — and, when it is an AI ranking, each hit's
+/// fused score, which its match is measured from (ADR-0037).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Ranking {
+    /// `asset_id -> position`, best first.
+    pub at: HashMap<i64, usize>,
+    /// `asset_id -> fused RRF score` for an AI ranking; `None` for full-text, which has no match.
+    pub fused: Option<HashMap<i64, f64>>,
+}
+
+impl Ranking {
+    fn by_name(at: HashMap<i64, usize>) -> Self {
+        Self { at, fused: None }
     }
-    let spaces = crate::appraise::query_spaces(needle);
-    if spaces.is_empty() {
+
+    /// The best fused score among `ids` — every row a query keeps, so the filters decide which
+    /// result is the best one. `None` when this is not an AI ranking.
+    pub fn best_among(&self, ids: impl Iterator<Item = i64>) -> Option<f64> {
+        let fused = self.fused.as_ref()?;
+        Some(
+            ids.filter_map(|id| fused.get(&id).copied())
+                .fold(0.0f64, f64::max),
+        )
+    }
+
+    /// The match of each of `page` (ADR-0037): its fused score as a share of `best`
+    /// ([`Self::best_among`]); `None` for an id the ranking did not place (a name match only).
+    /// `None` altogether when this is not an AI ranking.
+    pub fn matches(&self, best: f64, page: &[i64]) -> Option<Vec<Option<f32>>> {
+        let fused = self.fused.as_ref()?;
+        Some(
+            page.iter()
+                .map(|id| {
+                    fused
+                        .get(id)
+                        .map(|&s| lodestash_core::fusion::relative_match(s, best))
+                })
+                .collect(),
+        )
+    }
+}
+
+/// AI-mode ranks: full-text fused with the query embedded into every space in `spaces`
+/// ([`LibraryQuery::spaces`]), each hit with its fused score. `None` when `spaces` is empty — no
+/// model could encode the query; the caller then falls back to [`search_ranks`].
+pub fn ai_ranks(
+    cat: &CatalogReader,
+    needle: &str,
+    spaces: &[(String, Vec<f32>)],
+) -> Option<Ranking> {
+    if needle.is_empty() || spaces.is_empty() {
         return None;
     }
     let borrowed: Vec<(&str, &[f32])> = spaces
@@ -243,18 +289,28 @@ pub fn ai_ranks(cat: &CatalogReader, needle: &str) -> Option<HashMap<i64, usize>
         .map(|(m, v)| (m.as_str(), v.as_slice()))
         .collect();
     const HIT_CAP: usize = 100_000;
-    let ids = cat.hybrid_search(needle, &borrowed, None, HIT_CAP).ok()?;
-    Some(ids.into_iter().enumerate().map(|(r, id)| (id, r)).collect())
+    let fused = cat
+        .hybrid_search_scored(needle, &borrowed, None, HIT_CAP)
+        .ok()?;
+    Some(Ranking {
+        at: fused
+            .iter()
+            .enumerate()
+            .map(|(r, &(id, _))| (id, r))
+            .collect(),
+        fused: Some(fused.into_iter().collect()),
+    })
 }
 
-/// The ranks a query orders and matches by.
-pub fn ranks_for(cat: &CatalogReader, needle: &str, ai: bool) -> Option<HashMap<i64, usize>> {
+/// The ranks `q` orders and matches by, for its lowercased text `needle`.
+pub fn ranks_for(cat: &CatalogReader, needle: &str, q: &LibraryQuery) -> Option<Ranking> {
     if needle.is_empty() {
         None
-    } else if ai {
-        ai_ranks(cat, needle).or_else(|| search_ranks(cat, needle))
+    } else if q.ai {
+        ai_ranks(cat, needle, &q.spaces)
+            .or_else(|| search_ranks(cat, needle).map(Ranking::by_name))
     } else {
-        search_ranks(cat, needle)
+        search_ranks(cat, needle).map(Ranking::by_name)
     }
 }
 
@@ -289,6 +345,8 @@ pub struct IdPage {
     pub total_is_lower_bound: bool,
     /// The last id's place, when more follow.
     pub next: Option<SortPosition>,
+    /// For an AI ranking, each id's match in `ids`' order ([`Ranking::matches`]); `None` otherwise.
+    pub matches: Option<Vec<Option<f32>>>,
 }
 
 /// `items` in order after `after`, at most `limit`, with the total and where the page ends.
@@ -320,7 +378,25 @@ pub fn keyset_page(
         total,
         total_is_lower_bound: false,
         next,
+        matches: None,
     }
+}
+
+/// [`keyset_page`] for a search ranked by `ranking`: the page, with each id's match when the
+/// ranking is an AI one — measured against the best of every row `matched` holds, not this page's.
+fn ranked_page(
+    matched: Vec<(SortPosition, i64)>,
+    ranking: Option<&Ranking>,
+    after: Option<&SortPosition>,
+    limit: usize,
+) -> IdPage {
+    // The best is read before the page is cut: every page of one result shares it.
+    let best = ranking.and_then(|r| r.best_among(matched.iter().map(|(_, id)| *id)));
+    let mut page = keyset_page(matched, after, limit);
+    if let (Some(r), Some(best)) = (ranking, best) {
+        page.matches = r.matches(best, &page.ids);
+    }
+    page
 }
 
 /// Which stored codes parse into one of `wanted` — so SQL compares the codes the catalog really
@@ -426,12 +502,12 @@ pub fn counted_filter(
     filter.tri_ranges = q.filter.tri_buckets.iter().map(|b| b.range()).collect();
     let needle = q.text.trim().to_lowercase();
     if !needle.is_empty() {
-        let ranks = ranks_for(cat, &needle, q.ai);
+        let ranks = ranks_for(cat, &needle, q);
         filter.text = Some(TextMatch {
             needle,
             hits: ranks
                 .as_ref()
-                .map(|m| m.keys().copied().collect())
+                .map(|m| m.at.keys().copied().collect())
                 .unwrap_or_default(),
         });
     }
@@ -465,12 +541,12 @@ pub(crate) fn query_in_sql(
     if !needle.is_empty() {
         // A search: SQL keeps the rows whose name holds the text or that the full-text search
         // hit; their order is by rank, which is Rust's.
-        let ranks = ranks_for(cat, &needle, q.ai);
+        let ranks = ranks_for(cat, &needle, q);
         filter.text = Some(TextMatch {
             needle,
             hits: ranks
                 .as_ref()
-                .map(|m| m.keys().copied().collect())
+                .map(|m| m.at.keys().copied().collect())
                 .unwrap_or_default(),
         });
         let matched: Vec<(SortPosition, i64)> = cat
@@ -480,7 +556,7 @@ pub(crate) fn query_in_sql(
                 let key = k.name_key.unwrap_or_default();
                 let at = sort_position(
                     q.sort,
-                    ranks.as_ref(),
+                    ranks.as_ref().map(|r| &r.at),
                     k.asset_id,
                     key,
                     k.size_bytes,
@@ -489,7 +565,12 @@ pub(crate) fn query_in_sql(
                 (at, k.asset_id)
             })
             .collect();
-        return Ok(keyset_page(matched, q.after.as_ref(), limit));
+        return Ok(ranked_page(
+            matched,
+            ranks.as_ref(),
+            q.after.as_ref(),
+            limit,
+        ));
     }
     let sort = match q.sort {
         // With no text every row ranks last: name order.
@@ -515,6 +596,7 @@ pub(crate) fn query_in_sql(
         total,
         total_is_lower_bound,
         next,
+        matches: None,
     })
 }
 
@@ -534,7 +616,7 @@ pub fn query_in_rust(
     let mut rest = q.filter.clone();
     rest.traits.clear();
     let needle = q.text.trim().to_lowercase();
-    let ranks = ranks_for(cat, &needle, q.ai);
+    let ranks = ranks_for(cat, &needle, q);
     let matched: Vec<(SortPosition, i64)> = keys
         .into_iter()
         .filter(|k| {
@@ -551,13 +633,13 @@ pub fn query_in_rust(
         .filter_map(|k| {
             let search_key = name_key(&k.rel_path);
             let hit = needle.is_empty()
-                || ranks.as_ref().is_some_and(|m| m.contains_key(&k.asset_id))
+                || ranks.as_ref().is_some_and(|m| m.at.contains_key(&k.asset_id))
                 || search_key.contains(&needle);
             hit.then(|| {
                 (
                     sort_position(
                         q.sort,
-                        ranks.as_ref(),
+                        ranks.as_ref().map(|r| &r.at),
                         k.asset_id,
                         search_key,
                         k.size_bytes,
@@ -568,7 +650,12 @@ pub fn query_in_rust(
             })
         })
         .collect();
-    Ok(keyset_page(matched, q.after.as_ref(), q.limit))
+    Ok(ranked_page(
+        matched,
+        ranks.as_ref(),
+        q.after.as_ref(),
+        q.limit,
+    ))
 }
 
 /// One library row as the engine draws and serves it.

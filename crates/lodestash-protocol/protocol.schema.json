@@ -3407,7 +3407,7 @@
             ]
           },
           "mode": {
-            "description": "`tags` (default: full-text) | `ai` (ranked by meaning; full-text when no model is loaded).",
+            "description": "`tags` (default: full-text) | `ai` (ranked by meaning, each result's match in\n`AssetPage.matches`; full-text, with no matches, when no model is loaded).",
             "type": [
               "string",
               "null"
@@ -3823,6 +3823,20 @@
               "$ref": "#/$defs/AssetSummary"
             },
             "type": "array"
+          },
+          "matches": {
+            "description": "Present only when the page is an AI ranking (`mode` `ai` with a model that encoded the\ntext): each of `assets`' match, in its order — its fused score as a share of the best\nfused score of the whole result (every page, under its filters), so the best result is\n`1` and the rest are less, never below `0` (IDENTIFICATION-AND-SEARCH §5B, ADR-0037).\nRelative to this result, not a probability. `null` for an asset the AI ranking did not place (its name matched the text).\nAbsent: not an AI ranking — a Tags search, or AI mode with no model, which ranks by name.",
+            "items": {
+              "format": "float",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "next_cursor": {
             "description": "Pass back for the next page; `null` on the last.",

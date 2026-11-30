@@ -267,7 +267,9 @@ operations! {
         "Search the asset catalog by text; returns asset summaries.";
     semantic_search: GET "/v1/search?mode=ai" (SearchArgs) -> Value, Agent, Read,
         "Find assets by description (\"mossy stone wall\", \"metallic clang\"). Ranks by meaning, \
-         not filename. Errors if no embedding model is loaded.";
+         not filename. Each result's `match` is its share of the first result's score (1 for the \
+         first): relative to this answer, not a probability. Errors if no embedding model is \
+         loaded.";
     list_libraries: GET "/v1/libraries" (ListLibrariesArgs) -> Value, Agent, Read,
         "The libraries in this catalog (id, name, kind, asset_count), paged by cursor. Use an id \
          as source_id for list_assets and the search tools.";

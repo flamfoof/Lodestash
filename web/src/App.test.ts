@@ -258,6 +258,12 @@ function respond(req: Sent): Reply | undefined {
     dropped = null;
     return { json: { jobs } };
   }
+  if (path === "/v1/library/assets" && new URL(req.url, "http://x").searchParams.get("text") === "glowing stone") {
+    // An AI ranking (ADR-0037): each result's share of the best one's, and one found by its name alone.
+    if (!req.url.includes("mode=ai")) return { json: { assets: [], total: 0, next_cursor: null }, gen };
+    const assets = [2, 19, 8].flatMap((id) => page([id]));
+    return { json: { assets, total: assets.length, next_cursor: null, matches: [1, 0.968, null] }, gen };
+  }
   if (path === "/v1/library/assets" && new URL(req.url, "http://x").searchParams.get("text") === "lantern") {
     // No name holds "lantern"; by meaning, the mossy rock is the nearest thing in the hoard.
     const assets = req.url.includes("mode=ai") ? page([2]) : [];
@@ -1217,6 +1223,43 @@ describe("the search box — the Tags / AI toggle with escalation (ADR-0029)", (
     await press(() => button("✦ Ask AI for »lantern«")!.click());
     await services.prefs.flush();
     expect(net.sent.filter((s) => s.method === "PUT" && s.url === "/v1/ui-prefs").map((s) => s.body)).toEqual([{ search_mode: "tags" }, { search_mode: "ai" }]);
+  });
+
+  it("an AI result's head reads its ranked matches, and each card its share of the best (ADR-0037)", async () => {
+    installed = ["siglip", "ort"];
+    await ready();
+    await press(() => mode("AI").click());
+    await type("glowing stone");
+    await enter();
+    expect(names()).toEqual(["Rock_Mossy_03", "Rock_Mossy_L", "rock_pickup_01"]);
+    const head = () => document.querySelector('[data-anchor="library.toolbar.count"]')?.textContent?.trim();
+    expect(head()).toBe('✦ 3 ranked matches for "glowing stone"');
+    const chip = (i: number) => cards()[i].querySelector<HTMLElement>("[data-match]");
+    expect(chip(0)?.textContent).toContain("✦ 100%");
+    expect(chip(0)?.getAttribute("title")).toBe("100% of the best match");
+    expect(chip(0)?.getAttribute("data-anchor")).toBe("card.match");
+    expect(chip(1)?.textContent).toContain("✦ 97%");
+    // Found by its name, not placed by the ranking: no match is claimed.
+    expect(chip(2)).toBeNull();
+
+    // Tags: a substring result is not ranked — the head counts assets, no card carries a chip.
+    await press(() => mode("Tags").click());
+    expect(head()).not.toContain("ranked");
+    expect(document.querySelector("[data-match]")).toBeNull();
+    // …and back to AI, the same ranking, without asking again.
+    await press(() => mode("AI").click());
+    expect(head()).toBe('✦ 3 ranked matches for "glowing stone"');
+    expect(net.to("/v1/library/assets").filter((s) => s.url.includes("text=glowing") && s.url.includes("mode=ai"))).toHaveLength(1);
+  });
+
+  it("an AI answer with no matches — the engine ranked by name — claims no ranking", async () => {
+    installed = ["siglip", "ort"];
+    await ready();
+    await type("lantern");
+    await press(() => button("✦ Ask AI for »lantern«")!.click());
+    expect(names()).toEqual(["Rock_Mossy_03"]);
+    expect(document.querySelector('[data-anchor="library.toolbar.count"]')?.textContent).not.toContain("ranked");
+    expect(document.querySelector("[data-match]")).toBeNull();
   });
 
   it("never stored: Tags, and nothing is written until the mode changes", async () => {

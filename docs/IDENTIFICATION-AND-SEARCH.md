@@ -208,6 +208,21 @@ Two stages, so the embedding does the semantic lift while constraints stay cheap
    the agent planes answer `ai_unavailable` (ENGINE-API §2); so the app does not ask for an AI
    search it cannot get, and says why instead.
 
+   **The match** ([ADR-0037](decisions/ADR-0037-an-ai-match-is-a-share-of-the-best.md)) — the
+   `✦ NN%` on an AI result's card and row (UI-SPEC §2 item 5), and `match` on each of an agent's
+   `semantic_search` results — is a result's **fused RRF score as a share of the best fused score
+   in the same result**: `fused / best`, from 0 to 1, the best exactly 1
+   (`lodestash_core::fusion::relative_match`). "The same result" is every row `query_assets` keeps
+   under its filters, on whichever page the best falls, and the scoped answer of `semantic_search`.
+   The order is by fused score, so the match never rises down it. It is **relative**: it ranks
+   results against each other and certifies none — the best of a poor result reads 100% too — and
+   it is said so (*"NN% of the best match"*; Find similar's chip is a cosine, *"NN% match"*). Only
+   an AI ranking carries it: a Tags search, AI mode answered by name for want of a model, and an
+   asset only its name matched have none. SigLIP's own calibrated reading, `σ(t·cos + b)`, was
+   weighed and set aside — it reads correct game-asset matches near 0%, does not follow the fused
+   order, and has no counterpart for CLAP or full-text; its verified constants are in the ADR. The
+   query is embedded by the engine's one query encoder for both the grid and the agent planes.
+
    **More like this** — the app's *Find similar* (UI-SPEC §2 item 8; `similar_assets`) and the
    agents' `find_similar` — is this path with an asset in place of a sentence: the asset's own
    stored embedding is the query, scored by cosine against the same resident snapshot in that

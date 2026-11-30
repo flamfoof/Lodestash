@@ -13,7 +13,7 @@
   import { nodePlace, placeKey, samePlace, tileMeta, type Crumb, type FolderPlace, type TreeRow } from "../features/library/folders";
   import FolderTree from "../features/library/FolderTree.svelte";
   import type { FolderNode } from "../api/generated";
-  import { stillUnidentified, type SearchView } from "../features/library/search";
+  import { rankedLabel, stillUnidentified, type SearchView } from "../features/library/search";
   import LibraryToolbar from "../features/library/LibraryToolbar.svelte";
   import Pager from "../features/library/Pager.svelte";
   import UnidentifiedBanner from "../features/library/UnidentifiedBanner.svelte";
@@ -118,9 +118,15 @@
     compareOffer = null,
     oncompare,
     matches = null,
+    ranked = null,
   }: {
-    /** A ranking's score per asset id: the cards' match chips (Find similar). */
+    /** A ranking's score per asset id: the cards' match chips (Find similar, an AI result). */
     matches?: ReadonlyMap<number, number> | null;
+    /**
+     * The text an AI ranking answered for, when the page is one (ADR-0037): the head reads
+     * `✦ N ranked matches for "text"` and `matches` are shares of the best result's, said so.
+     */
+    ranked?: string | null;
     /** The bulk bar's ⇔ Compare N: how many, while it is offered (UI-SPEC §13). */
     compareOffer?: number | null;
     oncompare?: () => void;
@@ -415,7 +421,7 @@
     <UnidentifiedBanner count={unidentified} {onidentify} ondismiss={ondismissnudge} />
   {/if}
   <LibraryToolbar
-    label="{count}{countAtLeast ? '+' : ''} {count === 1 && !countAtLeast ? 'asset' : 'assets'} · {scope}"
+    label={ranked !== null ? rankedLabel(count, ranked) : `${count}${countAtLeast ? "+" : ""} ${count === 1 && !countAtLeast ? "asset" : "assets"} · ${scope}`}
     {view}
     {favoriteCount}
     filterCount={filterCount(filters)}
@@ -557,6 +563,7 @@
         layout={view.layout === "list" ? "list" : "grid"}
         {stageable}
         {matches}
+        matchesRelative={ranked !== null}
         anchored
         onintent={dispatch}
         onmenu={(asset: AssetSummary, at) => {

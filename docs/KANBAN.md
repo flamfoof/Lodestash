@@ -768,6 +768,19 @@ tracking; these cards track phases).
 
 ## In Review
 
+- [x] **V2-D13** Designs 13 — AI results carry a match, and the AI result header (HANDOFF §5; V2-ST,
+  ADR-0029) *(2026-11-30, [plan](superpowers/plans/2026-11-30-v2-designs-13.md))*: the match
+  defined first, in IDENTIFICATION-AND-SEARCH §5B and
+  [ADR-0037](decisions/ADR-0037-an-ai-match-is-a-share-of-the-best.md) — a result's fused RRF
+  score as a share of the best result's (`fusion::relative_match`), the best 1; SigLIP's calibrated
+  sigmoid weighed with its constants read from the checkpoint and set aside. Carried on
+  `query_assets` (`AssetPage.matches`, `Ui`: REST only) and on the agents' `semantic_search`
+  (`match` on each result, both MCP transports); the grid's AI mode now embeds through the
+  engine's one query encoder (`Engine::embed_query`, `LibraryQuery::spaces`). Drawn first
+  (`library+ai+results`; `runAI`'s sample measured against its best) and built: the head's
+  `✦ N ranked matches for "q"` and each card's and row's `✦ NN%`, *"NN% of the best match"* in
+  words (`search.ts` `aiMatches`, `rankedLabel`; `MatchPill` `relative`). The DEVIATIONS row
+  retired. Open: the plan's *Not done*
 - [x] **V2-D11** Designs 11 — the orbit viewport's two gaps (HANDOFF §5; the orbit viewport plan's
   *Left open*) *(2026-11-30, [plan](superpowers/plans/2026-11-30-v2-designs-11.md))*: **a material
   on its shader ball**, drawn first (`quicklook+material`, the prototype's `ls-material`) — Quick

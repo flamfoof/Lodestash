@@ -116,6 +116,11 @@ export interface LibraryPage {
   /** `total` is a lower bound: the engine stopped counting past it (ENGINE-API `query_assets`). */
   total_is_lower_bound: boolean;
   next_cursor: string | null;
+  /**
+   * An AI ranking's match per asset, in `assets`' order (ADR-0037; `features/library/search.ts`
+   * `aiMatches`); null when the page is not one — a Tags result, or AI with no model.
+   */
+  matches: (number | null)[] | null;
 }
 
 /**
@@ -155,7 +160,7 @@ export function libraryResources(client: Client) {
     /** The person's named collections — not the staging tray, which `list_collections` also lists. */
     collections: (): ResourceSpec<CollectionCard[]> => through(opResource(client, "list_collections", {}, ["catalog"]), (d) => d.collections.filter((c) => !c.is_staging)),
     page: (args: QueryAssetsArgs): ResourceSpec<LibraryPage> =>
-      through(opResource(client, "query_assets", args, ["catalog", "config"]), (p) => ({ assets: p.assets.map(asSummary), total: p.total, total_is_lower_bound: p.total_is_lower_bound ?? false, next_cursor: p.next_cursor ?? null })),
+      through(opResource(client, "query_assets", args, ["catalog", "config"]), (p) => ({ assets: p.assets.map(asSummary), total: p.total, total_is_lower_bound: p.total_is_lower_bound ?? false, next_cursor: p.next_cursor ?? null, matches: p.matches ?? null })),
     /** One page of one level of the Folders view's tree (`features/library/folders.ts` `levelArgs`). */
     folders: (args: LibraryFoldersArgs) => opResource(client, "library_folders", args, ["catalog", "config"]),
     detail: (id: number): ResourceSpec<AssetDetail> => through(opResource(client, "asset_detail", { id }, ["catalog"]), asDetail),

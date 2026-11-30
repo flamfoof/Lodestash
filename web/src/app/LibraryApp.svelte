@@ -15,7 +15,7 @@
   import ConfigNotice from "../features/engine/ConfigNotice.svelte";
   import type { Constraints, ShellAxis } from "../features/filters/active";
   import { NO_FILTERS, type LibraryFilters } from "../features/filters/filters";
-  import { aiUnavailable, askAi, entered, NO_SEARCH, queryOf, searchFor, searchView, switched, typed, type SearchState } from "../features/library/search";
+  import { aiMatches, aiUnavailable, askAi, entered, NO_SEARCH, queryOf, searchFor, searchView, switched, typed, type SearchState } from "../features/library/search";
   import Inspector from "../features/inspector/Inspector.svelte";
   import Compare, { compareWidth } from "../features/library/Compare.svelte";
   import CommandPalette from "../features/palette/CommandPalette.svelte";
@@ -249,6 +249,8 @@
     const here = new Set(listed.map((a) => a.id));
     return [...listed, ...identify.flipped.filter((a) => !here.has(a.id))];
   });
+  /** An AI ranking's match per asset (ADR-0037): its cards' and rows' `✦ NN%`, and its head. */
+  const ranked = $derived(route === "library" ? aiMatches(searching, result) : null);
   // A total past the engine's count is a lower bound: so is the page count then ("Page 3 / 100+").
   const paged = $derived(pagesOf(result, at, perPage));
 
@@ -1202,6 +1204,8 @@
       loading={base !== null && result === undefined && page.error === null}
       failure={result === undefined ? (page.error?.message ?? null) : null}
       search={searching}
+      matches={ranked}
+      ranked={ranked === null ? null : searching.text}
       onaskai={() => (search = askAi(search))}
       onsettings={() => navigate("settings")}
       onretry={() => void page.refetch()}

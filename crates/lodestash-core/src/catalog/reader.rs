@@ -108,6 +108,13 @@ reads! {
         scope: &AssetScope,
         limit: usize,
     ) -> Result<Vec<i64>>;
+    fn hybrid_search_scoped_scored(
+        &self,
+        query: &str,
+        spaces: &[(&str, &[f32])],
+        scope: &AssetScope,
+        limit: usize,
+    ) -> Result<Vec<(i64, f64)>>;
     fn embedding_snapshot(&self, model_id: &str) -> Result<std::sync::Arc<EmbeddingSnapshot>>;
     fn eligible_for_search(&self, media_type_id: Option<i64>) -> Result<HashSet<i64>>;
     fn media_type_id(&self, code: &str) -> Result<Option<i64>>;
@@ -221,6 +228,13 @@ reads! {
         media_type_id: Option<i64>,
         limit: usize,
     ) -> Result<Vec<i64>>;
+    fn hybrid_search_scored(
+        &self,
+        query: &str,
+        spaces: &[(&str, &[f32])],
+        media_type_id: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<(i64, f64)>>;
 
     // The Library's reads as SQL (`listing.rs`, v2 P8): what replaces the snapshot.
     fn listing_keys(&self, filter: &ListingFilter) -> Result<Vec<ListingKey>>;

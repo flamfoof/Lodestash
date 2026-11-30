@@ -12,7 +12,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use tracing::info;
 
 use crate::error::{CoreError, Result};
-use crate::fusion::rrf_fuse;
+use crate::fusion::rrf_fuse_scored;
 
 /// One crawled file to persist — the crawl→catalog handoff (INGESTION.md §1).
 #[derive(Debug, Clone)]
@@ -7477,6 +7477,22 @@ impl Catalog {
         media_type_id: Option<i64>,
         limit: usize,
     ) -> Result<Vec<i64>> {
+        Ok(self
+            .hybrid_search_scored(query, spaces, media_type_id, limit)?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    /// [`Self::hybrid_search`] with each id's fused RRF score beside it, best first — what an AI
+    /// result's match is measured from (IDENTIFICATION-AND-SEARCH §5B, ADR-0037).
+    pub fn hybrid_search_scored(
+        &self,
+        query: &str,
+        spaces: &[(&str, &[f32])],
+        media_type_id: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<(i64, f64)>> {
         if limit == 0 {
             return Ok(Vec::new());
         }
@@ -7506,7 +7522,7 @@ impl Catalog {
         }
 
         // RRF fuses on rank, so an empty retriever simply contributes nothing (k≈60, §3).
-        Ok(rrf_fuse(&rankings, 60.0, limit))
+        Ok(rrf_fuse_scored(&rankings, 60.0, limit))
     }
 }
 

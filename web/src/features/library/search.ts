@@ -7,7 +7,7 @@
 // own result again without asking the engine twice; a query edited since makes the AI result stale
 // and it is not shown.
 
-import type { ModelsStatus } from "../../api/generated";
+import type { AssetPage, ModelsStatus } from "../../api/generated";
 import type { SearchMode } from "../../app/shell";
 
 export interface SearchState {
@@ -90,6 +90,24 @@ export const searchFor = (text: string): SearchState => ({ mode: "tags", query: 
 export function stillUnidentified(count: number): string | null {
   if (count <= 0) return null;
   return count === 1 ? "1 asset is still Unidentified — it can’t be found yet." : `${count.toLocaleString("en-US")} assets are still Unidentified — they can’t be found yet.`;
+}
+
+/**
+ * An AI result's match per asset id (IDENTIFICATION-AND-SEARCH §5B, ADR-0037) — each card's and
+ * row's `✦ NN%`: its fused score as a share of the best result's, so the best reads 100%. Null
+ * unless `page` is an AI ranking: AI was asked (`view`) and the engine answered `matches` (it
+ * answers none for a Tags search, or for AI with no model, which ranks by name). An asset the
+ * ranking did not place — found by its name alone — has no entry, and no chip.
+ */
+export function aiMatches(view: SearchView, page: { assets: readonly { id: number }[]; matches?: AssetPage["matches"] } | null | undefined): ReadonlyMap<number, number> | null {
+  if (view.kind !== "ai" || !page?.matches) return null;
+  const matches = page.matches;
+  return new Map(page.assets.flatMap((a, i): [number, number][] => (typeof matches[i] === "number" ? [[a.id, matches[i]]] : [])));
+}
+
+/** The result head's label for an AI ranking (UI-SPEC §2 item 2): `✦ 4 ranked matches for "mossy rock"`. */
+export function rankedLabel(count: number, text: string): string {
+  return `✦ ${count.toLocaleString("en-US")} ranked ${count === 1 ? "match" : "matches"} for "${text}"`;
 }
 
 /** The `query`/`mode` the Library's query is built from for `view`; null asks nothing. */

@@ -76,6 +76,9 @@ const LIBRARY: Record<string, LibraryProps> = {
   "#library-paged-last": { paged: "last" },
   "#library-ai-waiting": { mode: "ai", query: "pickup sound for rocks" },
   "#library-ai-nomodel": { mode: "ai", query: "pickup sound for rocks", noModel: true },
+  // `library+ai+results` (designs 13): "mossy rock" asked — the head's `✦ 4 ranked matches`, each
+  // card's match a share of the best one's (ADR-0037)
+  "#library-ai-results": { mode: "ai", query: "mossy rock", asked: true },
   // `library+missing`: the Humble library, where ui_frame_gold's file cannot be reached — the plate;
   // `quicklook+unreachable`: its Quick Look — the panel over the hatched stage
   "#library-missing": { library: "4" },
