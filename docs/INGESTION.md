@@ -56,7 +56,7 @@ publisher/category/package tree:
 
 | OS | Default cache root |
 |---|---|
-| **Windows** | `%APPDATA%\Roaming\Unity\Asset Store-5.x`  (`C:\Users\<you>\AppData\Roaming\Unity\Asset Store-5.x`) |
+| **Windows** | `%APPDATA%\Unity\Asset Store-5.x`  (`C:\Users\<you>\AppData\Roaming\Unity\Asset Store-5.x`) |
 | **macOS** | `~/Library/Unity/Asset Store-5.x` |
 | **Linux** | `~/.local/share/unity3d/Asset Store-5.x` |
 

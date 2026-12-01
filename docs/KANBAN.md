@@ -792,6 +792,14 @@ agent ticks its own card, and no two batches in a wave share a file.
   account-sync tip and the old bytes switch gone; Backups marked `<!-- R5 -->` until R5 lands.
   README's **Install** section; `CHANGELOG.md` with 1.0.0's contents and known limits; HANDOFF
   §3 and §5 point at them. Docs only.)*
+- [ ] **R8** Spec gaps found writing the guide (R6's report, 2026-12-01) — the app falls short of
+  its own spec: (a) no way to mark an asset **Confirmed**, though the lifecycle ends there
+  (DATA-MODEL §8) and the sidebar offers a Confirmed filter; (b) an unavailable library has no
+  banner and no sidebar ✕ (UI-SPEC §11.1, §0.2); (c) appraisal does not follow the screen —
+  `Engine::set_appraise_focus` has no caller outside tests (UI-SPEC §3)
+- [ ] **R9** Agent approvals as specified (R6's report): the approval modal with a per-asset tag
+  diff (UI-SPEC §11.6b) — today a waiting job is a line in the jobs dock and AGENT REQUESTS shows
+  only its label; and a setting for `agent_producer_id` instead of editing `config.json`
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
