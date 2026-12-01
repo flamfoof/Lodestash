@@ -969,6 +969,13 @@ agent ticks its own card, and no two batches in a wave share a file.
   1,238 anchors); nothing to fix. R14's Read-only and own-token path ran on the release over
   `--http`; its stdio side and R18's lane following the switch are the Rust tests', not the
   release gate's.*
+- [ ] **R20** Import undo, export undo and Overwrite never destroy a file the person changed
+  ([pre-release review](reviews/2026-12-01-pre-release-review.md) S1): records keep no size or hash,
+  undo `remove_file`s whatever is at the recorded path and Overwrite replaces it — so an edited copy,
+  or the person's own file now at that name, is lost outside the Recycle Bin
+- [ ] **R21** Agent writes behave as the guide says (pre-release review S2, S3): `add_tag` is an
+  ungated agent write under an upgraded profile's `open` vocabulary, and an agent's
+  `identify_asset` can start a billed cloud tagging run with no approval
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
