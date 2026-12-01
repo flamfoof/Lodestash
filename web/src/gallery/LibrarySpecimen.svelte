@@ -48,6 +48,8 @@
    * `#library-ai-waiting` and `#library-ai-nomodel` (the empty states: a Tags query nothing matches;
    * AI mode with text not asked yet; AI mode with no search model), `#similar-nomodel` and
    * `#similar-none` (Find similar with no model to encode with, and with nothing near).
+   * `#library-unavailable` (KANBAN R8): the Humble library's folder gone — the band over the
+   * Library, the sidebar's ✕, every Humble card's plate.
    * `#library-ai-results` (designs 13): an AI result — the head's `✦ N ranked matches`, each
    * card's match a share of the best one's (ADR-0037).
    * `#library-paged`, `#library-paged-exact`, `#library-paged-last` (designs 2 §21): the sample's
@@ -91,8 +93,14 @@
     pack: startPack = null,
     config = null,
     archiveGone = null,
+    libraryGone = null,
     material = false,
   }: {
+    /**
+     * A library whose folder cannot be reached (KANBAN R8; the prototype's `ls-unavailable`): its
+     * assets are `library_unavailable`, the sidebar marks it, and the Library bands it.
+     */
+    libraryGone?: string | null;
     /**
      * A pack whose .unitypackage is gone (designs 10 §3; the prototype's `ls-archive`): its
      * assets, never extracted, are unreachable — `archive_missing`, the archive the path.
@@ -186,6 +194,8 @@
     tex_0042: [["road", 87], ["asphalt", 78], ["tileable", 70]],
     untitled_scan_08: [["barrel", 91], ["prop", 85], ["wood", 79]],
   };
+  /** Where the unavailable library was declared (`libraryGone`): the prototype's Humble folder. */
+  const GONE_ROOT = "D:/Downloads/HumbleBundle";
   const WHY_FAILED = { stage: "visual_embed", kind: "failed", reason: "the mesh has no faces the model can draw", attempts: 1, failed_at: 0 };
   const appraise = (a: AssetDetail): AssetDetail => ({ ...a, status: "identified", tags: (APPRAISED[a.name] ?? []).map(([t, c]) => ({ namespace: "free", value: t, confidence: c / 100, source: "ai" })) });
   let assets = $state<AssetDetail[]>(
@@ -194,6 +204,11 @@
         .map((a) =>
           archiveGone !== null && a.package?.name === archiveGone && !a.unreachable
             ? { ...a, preview_url: null, unreachable: { why: "archive_missing", path: `C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/${archiveGone}.unitypackage`, library: a.library.name, since: null } }
+            : a,
+        )
+        .map((a) =>
+          libraryGone !== null && a.library.name === libraryGone && !a.unreachable
+            ? { ...a, preview_url: null, unreachable: { why: "library_unavailable", path: `${GONE_ROOT}/${a.name}`, library: a.library.name, since: null } }
             : a,
         )
         .map((a) =>
@@ -212,7 +227,8 @@
   let shell = $state<ShellData>(
     untrack(() => {
       const data = shellData();
-      return { ...data, route: screen, category: startCategory, status: { ...data.status, value: startStatus }, libraries: { ...data.libraries, value: startLibrary }, query: paged === "exact" || paged === "last" ? "music_loop" : startQuery, mode: startMode };
+      const options = data.libraries.options.map((o) => (o.label === libraryGone ? { ...o, unavailable: `${o.label} is unavailable — its folder cannot be reached; its assets are still listed` } : o));
+      return { ...data, route: screen, category: startCategory, status: { ...data.status, value: startStatus }, libraries: { options, value: startLibrary }, query: paged === "exact" || paged === "last" ? "music_loop" : startQuery, mode: startMode };
     }),
   );
   // Find similar (UI-SPEC §2 item 8): the asset the Library is ranked against; ← Library leaves it.
@@ -263,6 +279,12 @@
   let configShown = $state(untrack(() => config));
   let filters = $state<LibraryFilters>(untrack(() => startFilters));
   let nudgeDismissed = $state(false);
+  // The unavailable library's band (UI-SPEC §11.1), until its ✕.
+  let goneDismissed = $state(false);
+  const goneBands = $derived.by(() => {
+    const lib = LIBRARIES.find((l) => l.name === libraryGone);
+    return lib && !goneDismissed ? [{ id: lib.id, name: lib.name, count: assets.filter((a) => a.library.id === lib.id).length, path: GONE_ROOT }] : [];
+  });
   let said = $state<string | null>(null);
   // Quick Look and playback: view state the page's owner keeps (plan P6b: `state/player`).
   let quickLook = $state<number | null>(untrack(() => startQuickLook));
@@ -481,6 +503,10 @@
     } else if (intent.action === "favorite") {
       assets = assets.map((a) => (hit(a) ? { ...a, favorite: intent.on ?? !a.favorite } : a));
       say(intent.on ? "★ Added to Favorites" : "Removed from Favorites");
+    } else if (intent.action === "confirm") {
+      // The person's Confirm (KANBAN R8); un-confirming here goes back to Identified, as an appraised asset's would.
+      assets = assets.map((a) => (hit(a) ? { ...a, status: intent.on ? "confirmed" : "identified" } : a));
+      say(intent.on ? "◆ Confirmed — you checked them" : "Unconfirmed");
     } else if (intent.action === "stage") {
       assets = assets.map((a) => (hit(a) ? { ...a, staged: intent.on ?? !a.staged } : a));
     } else if (intent.action === "import" && intent.ids.length === stagedAssets.length && stagedAssets.every(hit)) {
@@ -666,6 +692,9 @@
     onpage={(dir) => (virtualAt = Math.max(1, Math.min(narrowed ? 2 : 125, virtualAt + dir)))}
     unidentified={shell.badges.identify ?? 0}
     {nudgeDismissed}
+    unavailableLibraries={goneBands}
+    onrelinklibrary={() => say("Settings → WATCHED SOURCES → Relink…, in the app")}
+    ondismissunavailable={() => (goneDismissed = true)}
     {view}
     {filters}
     traitOptions={traitCounts(assets)}

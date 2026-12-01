@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
   import { STATUS_LABEL, type Status } from "./StatusGem.svelte";
@@ -8,7 +9,8 @@
    * the status colour — colour, gem and label together (DESIGN-GUIDELINES §6). With `rule`, the
    * 2 px rule in the same colour, fading to nothing, is drawn under it: the stat block's header.
    * `inline` is the line on its own in a row of other things (a list row's status column): no
-   * space above it. `suffixAttrs` reaches the suffix, `ruleAttrs` the rule.
+   * space above it. `suffixAttrs` reaches the suffix, `ruleAttrs` the rule. `trailing` is drawn at the
+   * line's far end (the inspector's Confirm / Unconfirm).
    */
   let {
     status,
@@ -17,6 +19,7 @@
     inline = false,
     suffixAttrs = {},
     ruleAttrs = {},
+    trailing,
     ...rest
   }: HTMLAttributes<HTMLDivElement> & {
     status: Status;
@@ -25,6 +28,7 @@
     inline?: boolean;
     suffixAttrs?: Record<`data-${string}`, string | undefined>;
     ruleAttrs?: Record<`data-${string}`, string | undefined>;
+    trailing?: Snippet;
   } = $props();
 </script>
 
@@ -32,6 +36,7 @@
   <span><Icon name="status-{status}" size="11" box="11" /></span>
   <span>{STATUS_LABEL[status]}</span>
   {#if suffix}<span class="suffix" {...suffixAttrs}>· {suffix}</span>{/if}
+  {#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
 </div>
 {#if rule}<div class="rule {status}" {...ruleAttrs}></div>{/if}
 
@@ -51,6 +56,12 @@
 
   .suffix {
     color: var(--ls-text-dim);
+  }
+
+  .trailing {
+    display: flex;
+    margin-left: auto;
+    white-space: nowrap;
   }
 
   .rule {

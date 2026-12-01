@@ -75,6 +75,7 @@
     onpack,
     ontag,
     onedge,
+    onviewport,
   }: {
     assets: readonly AssetSummary[];
     selection: Selection;
@@ -106,6 +107,12 @@
      * does inside the page.
      */
     onedge?: (dir: 1 | -1) => boolean;
+    /**
+     * The cells in view of the grid's scroller, in drawn order — told when the page changes, on
+     * every scroll and resize (UI-SPEC §3: appraisal follows the screen). `null`: nothing is laid
+     * out to measure (the caller then counts the whole page as on screen).
+     */
+    onviewport?: (ids: number[] | null) => void;
   } = $props();
 
   let grid = $state<HTMLElement>();
@@ -187,6 +194,38 @@
       if (top !== view.top || height !== view.height) view = { top, height };
       const row = el.querySelector<HTMLElement>('[role="gridcell"]');
       if (row && row.offsetHeight > 0 && row.offsetHeight !== rowHeight) rowHeight = row.offsetHeight;
+    };
+    untrack(measure);
+    const target: HTMLElement | Window = scroller ?? window;
+    target.addEventListener("scroll", measure, { passive: true });
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (scroller) observer?.observe(scroller);
+    return () => {
+      target.removeEventListener("scroll", measure);
+      observer?.disconnect();
+    };
+  });
+
+  // ---- what is on screen (UI-SPEC §3) ----
+
+  $effect(() => {
+    void order; // a new page is a new screen
+    if (!onviewport || !grid) return;
+    const el = grid;
+    const tell = onviewport;
+    const scroller = scrollerOf(el);
+    const measure = () => {
+      const box = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+      if (box.bottom - box.top <= 0) return tell(null);
+      const ids: number[] = [];
+      let laidOut = false;
+      for (const cell of el.querySelectorAll<HTMLElement>('[role="gridcell"][data-id]')) {
+        const r = cell.getBoundingClientRect();
+        if (r.height <= 0) continue;
+        laidOut = true;
+        if (r.bottom > box.top && r.top < box.bottom) ids.push(Number(cell.dataset.id));
+      }
+      tell(laidOut ? ids : null);
     };
     untrack(measure);
     const target: HTMLElement | Window = scroller ?? window;

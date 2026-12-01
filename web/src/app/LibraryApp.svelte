@@ -22,6 +22,7 @@
   import { assetCommand, buildCommands, paletteTags } from "../features/palette/palette";
   import { engineMeshes } from "../features/viewer3d/source";
   import { folderFacets } from "../features/library/folders";
+  import { FocusReporter, focusOf } from "../features/library/focus";
   import { useFolders } from "./folders.svelte";
   import InspectorTab from "../features/inspector/InspectorTab.svelte";
   import type { LibraryView } from "../features/library/view";
@@ -159,6 +160,15 @@
 
   // ---- server data: resources, nothing kept ----
   const counts = useResource(cache, () => reads.counts());
+  /**
+   * The libraries whose folder cannot be reached (UI-SPEC §11.1, §0.2; KANBAN R8) — the engine's
+   * own source check (`list_sources`' `state`): the sidebar marks each, the Library bands each
+   * until it is dismissed for the session.
+   */
+  const sources = useResource(cache, () => reads.sources());
+  const unavailable = $derived(new Map((sources.data?.sources ?? []).filter((s) => s.state === "unavailable").map((s) => [s.id, s])));
+  let bandsDismissed = $state<readonly number[]>([]);
+  const unavailableBands = $derived([...unavailable.values()].filter((s) => !bandsDismissed.includes(s.id)).map((s) => ({ id: s.id, name: s.name, count: s.asset_count, path: s.root_path })));
   const settings = useResource(cache, () => reads.settings());
   const traitLibrary = useResource(cache, () => reads.traits());
   /** The namespaces the person may write a tag in — the engine's one list (`get_vocabulary`). */
@@ -251,6 +261,23 @@
     const here = new Set(listed.map((a) => a.id));
     return [...listed, ...identify.flipped.filter((a) => !here.has(a.id))];
   });
+  /**
+   * Appraisal follows the screen (UI-SPEC §3; KANBAN R8): while the Library is shown, the cards in
+   * view and then the rest of the page go to the engine as its appraisal focus — a moment after the
+   * screen settles (`FocusReporter`), and only when it changed. A UI operation; nothing is written.
+   */
+  const focusReporter = new FocusReporter((focus) => client.call("set_appraise_focus", focus, { signal: new AbortController().signal }));
+  /** The grid's cards in view (`AssetGrid` `onviewport`); null until measured — then the page is. */
+  let onScreen = $state.raw<number[] | null>(null);
+  $effect(() => {
+    if (route !== "library") return;
+    const focus = focusOf(
+      assets.map((a) => a.id),
+      onScreen,
+    );
+    untrack(() => focusReporter.update(focus));
+  });
+  $effect(() => () => focusReporter.dispose());
   /** An AI ranking's match per asset (ADR-0037): its cards' and rows' `✦ NN%`, and its head. */
   const ranked = $derived(route === "library" ? aiMatches(searching, result) : null);
   // A total past the engine's count is a lower bound: so is the page count then ("Page 3 / 100+").
@@ -346,7 +373,15 @@
       status: { value: status, counts: { all: total, unidentified: c?.unidentified ?? 0, identified: c?.identified ?? 0, confirmed: c?.confirmed ?? 0 } },
       libraries: {
         value: library,
-        options: [{ id: "all", label: "All libraries", count: total }, ...(c?.libraries ?? []).map((l) => ({ id: String(l.id), label: l.name, count: l.count }))],
+        options: [
+          { id: "all", label: "All libraries", count: total },
+          ...(c?.libraries ?? []).map((l) => ({
+            id: String(l.id),
+            label: l.name,
+            count: l.count,
+            ...(unavailable.has(l.id) ? { unavailable: `${l.name} is unavailable — its folder cannot be reached; its assets are still listed` } : {}),
+          })),
+        ],
       },
     };
   });
@@ -521,6 +556,14 @@
         const on = intent.on ?? true;
         const done = await attempt(() => mutations.run(writes.favorite, { asset_ids: [...ids], on }));
         if (done) toasts.show(on ? `★ Added ${named(ids)} to Favorites` : `Removed ${named(ids)} from Favorites`);
+        return;
+      }
+      case "confirm": {
+        // The person's Confirm (KANBAN R8): its toast offers Undo by the op the engine logged.
+        const on = intent.on ?? true;
+        const what = named(ids);
+        const done = await attempt(() => mutations.run(writes.confirm, { asset_ids: [...ids], on }));
+        if (done) toasts.show(on ? `◆ Confirmed ${what} — you checked ${ids.length === 1 ? "it" : "them"}` : `Unconfirmed ${what}`, { tone: on ? "gold" : "muted", action: undoable(done.opId) });
         return;
       }
       case "stage": {
@@ -1194,6 +1237,10 @@
       onup={folders.up}
       unidentified={counts.data?.unidentified ?? 0}
       {nudgeDismissed}
+      unavailableLibraries={unavailableBands}
+      onrelinklibrary={() => toSettings("sources")}
+      ondismissunavailable={(id) => (bandsDismissed = [...bandsDismissed, id])}
+      onviewport={(ids) => (onScreen = ids)}
       {view}
       {filters}
       traitOptions={tagCounts}

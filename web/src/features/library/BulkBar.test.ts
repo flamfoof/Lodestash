@@ -124,6 +124,26 @@ describe("BulkBar", () => {
     expect([again.intents[0].ids, again.intents[0].on]).toEqual([[1, 2, 8], false]);
   });
 
+  it("◆ Confirm marks every pick — Unidentified ones too — and on a confirmed set reads and does ◇ Unconfirm (KANBAN R8)", () => {
+    // 1 is confirmed, 2 identified, 5 unidentified: a mixed set is confirmed, all of it.
+    const targets = byId(1, 2, 5);
+    const { intents } = render(targets);
+    const on = bar()!.querySelector<HTMLButtonElement>('[data-bulk-confirm="on"]')!;
+    expect(on.textContent?.trim()).toBe("◆ Confirm");
+    expect(on.title).toBe("Mark the picks Confirmed — you have checked their tags");
+    on.click();
+    expect(intents).toEqual([intentFor("confirm", { targets, project: PROJECT })]);
+    expect([intents[0].ids, intents[0].on]).toEqual([[1, 2, 5], true]);
+    if (app) unmount(app);
+    const confirmed = targets.map((a) => ({ ...a, status: "confirmed" as const }));
+    const again = render(confirmed);
+    expect(bar()!.querySelector('[data-bulk-confirm="on"]')).toBeNull();
+    const off = bar()!.querySelector<HTMLButtonElement>('[data-bulk-confirm="off"]')!;
+    expect(off.textContent?.trim()).toBe("◇ Unconfirm");
+    off.click();
+    expect([again.intents[0].action, again.intents[0].ids, again.intents[0].on]).toEqual(["confirm", [1, 2, 5], false]);
+  });
+
   it("Clear reports and emits no intent", () => {
     const { intents, onclear } = render(byId(1, 2));
     click("Clear");

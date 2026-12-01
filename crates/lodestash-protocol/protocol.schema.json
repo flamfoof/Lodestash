@@ -9545,6 +9545,47 @@
       "effect": "read",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "`set_appraise_focus` (UI-SPEC §3): where the person is looking, so appraisal reaches it\nfirst. Order only: every unidentified asset stays in the queue.",
+        "properties": {
+          "filtered": {
+            "default": [],
+            "description": "The rest of what the person is browsing (the page around the screen), in its own order —\nappraised next. At most 500. Both empty: newest first again.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "visible": {
+            "default": [],
+            "description": "The assets on screen now, in the order they are drawn — appraised first. At most 500.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "title": "AppraiseFocusArgs",
+        "type": "object"
+      },
+      "method": "POST",
+      "name": "set_appraise_focus",
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "An action that answers nothing but that it was done.",
+        "title": "Done",
+        "type": "object"
+      },
+      "path": "/v1/identify/focus",
+      "summary": "Where the person is looking: the assets on screen, then the rest of what they browse, are appraised first. Order only, held in memory; nothing is written."
+    },
+    {
+      "audience": "ui",
+      "bytes": false,
+      "effect": "read",
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "description": "The input of an operation that takes none. An object, so a host may send `{}` (or nothing).",
         "title": "NoInput",
         "type": "object"

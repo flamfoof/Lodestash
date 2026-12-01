@@ -524,6 +524,9 @@ operations! {
         "Resume identification; a backlog pass the pause cut short starts again.";
     set_confirmed: POST "/v1/assets/confirm" (SetConfirmedArgs) -> WriteAnswer, Ui, Write,
         "Mark assets confirmed — the person checked them — or clear that.";
+    set_appraise_focus: POST "/v1/identify/focus" (AppraiseFocusArgs) -> Done, Ui, Read,
+        "Where the person is looking: the assets on screen, then the rest of what they browse, \
+         are appraised first. Order only, held in memory; nothing is written.";
     cloud_run_estimate: GET "/v1/identify/cloud-estimate" (NoInput) -> CloudEstimate, Ui, Read,
         "Whether an Identify run would spend money at the cloud endpoint, and on how many assets.";
 

@@ -220,8 +220,9 @@ input[type=range]{accent-color:#49C9E0}
         <div style="height:1px;background:#2C3547;margin:12px 14px"></div>
         <div style="padding:0 14px 6px;font-size:10px;letter-spacing:1.2px;color:#6E7689;font-weight:600">LIBRARIES</div>
         <sc-for list="{{ libFacets }}" as="f" hint-placeholder-count="5">
-          <div onClick="{{ f.onClick }}" style="cursor:pointer;display:flex;align-items:center;gap:8px;padding:5px 14px;border-left:2px solid {{ f.bl }};color:{{ f.fg }};font-size:12px" style-hover="color:#E6E9F0;background:#1E2533">
+          <div onClick="{{ f.onClick }}" title="{{ f.tip }}" style="cursor:pointer;display:flex;align-items:center;gap:8px;padding:5px 14px;border-left:2px solid {{ f.bl }};color:{{ f.fg }};font-size:12px" style-hover="color:#E6E9F0;background:#1E2533">
             <sc-if value="{{ f.isUnity }}" hint-placeholder-val="{{ false }}"><span style="color:#5BD897;font-size:10px;flex-shrink:0">⬢</span></sc-if>
+            <sc-if value="{{ f.gone }}" hint-placeholder-val="{{ false }}"><span data-lib-gone style="color:#F2666E;font-size:10px;flex-shrink:0">✕</span></sc-if>
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ f.label }}</span>
             <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#6E7689">{{ f.count }}</span>
             <sc-if value="{{ f.removable }}" hint-placeholder-val="{{ false }}"><span onClick="{{ f.onRemove }}" title="Remove from Libraries" style="cursor:pointer;color:#6E7689;font-size:11px;flex-shrink:0" style-hover="color:#F2666E">✕</span></sc-if>
@@ -257,6 +258,15 @@ input[type=range]{accent-color:#49C9E0}
         <!-- LIBRARY -->
         <sc-if value="{{ showLibrary }}" hint-placeholder-val="{{ false }}">
           <div data-screen-label="Library" style="flex:1;min-height:0;display:flex;flex-direction:column">
+            <!-- A library whose folder cannot be reached (UI-SPEC §11.1; KANBAN R8): one band per library, dismissible for the session; the way back is Relink… -->
+            <sc-for list="{{ goneBands }}" as="g" hint-placeholder-count="0">
+              <div data-screen-label="Unavailable library" style="display:flex;align-items:center;gap:10px;flex-shrink:0;padding:7px 16px;font-size:12px;background:rgba(242,102,110,.18);border-bottom:1px solid rgba(242,102,110,.35)">
+                <span style="color:#F2666E">✕</span>
+                <span style="flex:1;color:#E6E9F0"><b>{{ g.name }}</b> is unavailable — {{ g.line }} <span style="font-family:JetBrains Mono,ui-monospace,monospace;font-size:11px;color:#A7B0C0">{{ g.path }}</span></span>
+                <div onClick="{{ g.onRelink }}" title="Point the library at where its folder is now" style="cursor:pointer;color:#F2666E;font-weight:600" style-hover="color:#FFD98A">Relink…</div>
+                <div onClick="{{ g.onDismiss }}" title="Dismiss" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:10px;height:10px;color:#6E7689;font-size:10px" style-hover="color:#E6E9F0">✕</div>
+              </div>
+            </sc-for>
             <sc-if value="{{ showNudge }}" hint-placeholder-val="{{ false }}">
               <div style="display:flex;align-items:center;gap:10px;background:rgba(242,184,75,.07);border-bottom:1px solid rgba(242,184,75,.3);padding:7px 16px;font-size:12px">
                 <span style="color:#F2B84B">?</span>
@@ -398,6 +408,7 @@ input[type=range]{accent-color:#49C9E0}
                 <input value="{{ bulkTag }}" onChange="{{ setBulkTag }}" placeholder="tag name…" style="width:130px;background:#161B26;border:1px solid #3A465C;border-radius:4px;padding:3px 9px;color:#E6E9F0;font-size:12px;outline:none">
                 <div onClick="{{ bulkAdd }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">+ Add tag</div>
                 <div onClick="{{ bulkRemove }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">− Remove tag</div>
+                <div onClick="{{ bulkConfirm }}" title="{{ bulkConfirmTip }}" style="cursor:pointer;color:{{ bulkConfirmFg }};border:1px solid {{ bulkConfirmBd }};border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ bulkConfirmLabel }}</div>
                 <div onClick="{{ bulkStage }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">⟡ Stage all</div>
                 <sc-if value="{{ cmpOffer }}" hint-placeholder-val="{{ false }}"><div onClick="{{ cmpOpenIt }}" title="Side by side in the inspector's column" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ cmpOfferLabel }}</div></sc-if>
                 <div onClick="{{ bulkEditTags }}" title="Every tag on the picks, and on how many" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">✎ Edit tags…</div>
@@ -578,6 +589,7 @@ input[type=range]{accent-color:#49C9E0}
                 <input value="{{ bulkTag }}" onChange="{{ setBulkTag }}" placeholder="tag name…" style="width:130px;background:#161B26;border:1px solid #3A465C;border-radius:4px;padding:3px 9px;color:#E6E9F0;font-size:12px;outline:none">
                 <div onClick="{{ bulkAdd }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">+ Add tag</div>
                 <div onClick="{{ bulkRemove }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">− Remove tag</div>
+                <div onClick="{{ bulkConfirm }}" title="{{ bulkConfirmTip }}" style="cursor:pointer;color:{{ bulkConfirmFg }};border:1px solid {{ bulkConfirmBd }};border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ bulkConfirmLabel }}</div>
                 <div onClick="{{ bulkStage }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">⟡ Stage all</div>
                 <sc-if value="{{ cmpOffer }}" hint-placeholder-val="{{ false }}"><div onClick="{{ cmpOpenIt }}" title="Side by side in the inspector's column" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ cmpOfferLabel }}</div></sc-if>
                 <div onClick="{{ bulkEditTags }}" title="Every tag on the picks, and on how many" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">✎ Edit tags…</div>
@@ -705,6 +717,7 @@ input[type=range]{accent-color:#49C9E0}
                 <input value="{{ bulkTag }}" onChange="{{ setBulkTag }}" placeholder="tag name…" style="width:130px;background:#161B26;border:1px solid #3A465C;border-radius:4px;padding:3px 9px;color:#E6E9F0;font-size:12px;outline:none">
                 <div onClick="{{ bulkAdd }}" style="cursor:pointer;color:#E7B765;border:1px solid rgba(231,183,101,.4);border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="border-color:#E7B765">+ Add tag</div>
                 <div onClick="{{ bulkRemove }}" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">− Remove tag</div>
+                <div onClick="{{ bulkConfirm }}" title="{{ bulkConfirmTip }}" style="cursor:pointer;color:{{ bulkConfirmFg }};border:1px solid {{ bulkConfirmBd }};border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ bulkConfirmLabel }}</div>
                 <sc-if value="{{ cmpOffer }}" hint-placeholder-val="{{ false }}"><div onClick="{{ cmpOpenIt }}" title="Side by side in the inspector's column" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">{{ cmpOfferLabel }}</div></sc-if>
                 <div onClick="{{ bulkEditTags }}" title="Every tag on the picks, and on how many" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">✎ Edit tags…</div>
                 <div onClick="{{ bulkAddToColl }}" title="Add the picks to a collection" style="cursor:pointer;color:#A7B0C0;border:1px solid #3A465C;border-radius:4px;padding:2px 10px;white-space:nowrap" style-hover="color:#E6E9F0;border-color:#6E7689">⟡ Collection…</div>
@@ -2110,7 +2123,7 @@ input[type=range]{accent-color:#49C9E0}
                 <span style="width:9px;height:9px;transform:rotate(45deg);border-radius:2px;background:{{ selTypeColor }};flex-shrink:0"></span>
                 <span style="font-weight:600;font-size:14px;color:{{ selNameColor }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ selName }}</span>
               </div>
-              <div style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:11px;color:{{ selStatusColor }}"><span>{{ selGem }}</span><span>{{ selStatusLabel }}</span><span style="color:#6E7689">· {{ selTypeLabel }}</span></div>
+              <div style="display:flex;align-items:center;gap:6px;margin-top:4px;font-size:11px;color:{{ selStatusColor }}"><span>{{ selGem }}</span><span>{{ selStatusLabel }}</span><span style="color:#6E7689">· {{ selTypeLabel }}</span><span onClick="{{ selConfirm }}" title="{{ selConfirmTip }}" style="margin-left:auto;cursor:pointer;color:{{ selConfirmFg }};white-space:nowrap" style-hover="color:#E6E9F0;text-decoration:underline">{{ selConfirmLabel }}</span></div>
               <div style="height:2px;margin-top:8px;border-radius:2px;background:linear-gradient(90deg, {{ selStatusColor }}, transparent)"></div>
             </div>
 
@@ -3280,6 +3293,8 @@ class Component extends DCLogic {
     window.addEventListener('ls-config', e => this.setState({ cfgNotice: e.detail }));
     // A pack's .unitypackage taken away (the window event `ls-archive`, the pack's name): what the engine finds when a never-extracted pack's archive is gone
     window.addEventListener('ls-archive', e => this.setState(x => ({ packArchives: { ...x.packArchives, [e.detail]: 'missing' } })));
+    // A library's folder gone (the window event `ls-unavailable`, the library's name): what the engine's source check finds when a drive is unplugged (UI-SPEC §11.1)
+    window.addEventListener('ls-unavailable', e => this.setState(x => ({ libsGone: [...new Set([...(x.libsGone || []), e.detail])] })));
     // A material in the Library (the window event `ls-material`): the sample holds none, so the shader ball's state steps one in and no other state moves
     window.addEventListener('ls-material', () => this.addMaterial());
     // A sub-folder moved by hand (the window event `ls-moved`): two more of Fantasy UI Kit's frames went missing with
@@ -4336,6 +4351,15 @@ class Component extends DCLogic {
   // An in-pack asset whose pack's .unitypackage is gone and was never extracted: nothing on this machine holds its bytes.
   // Nature Textures' archive is gone too, but its extracted copy still serves its files (EXTRACTED PACKS), so its assets are reachable.
   archiveGone(a) { return !!a && !a.missing && (this.state.packArchives[a.pack] || '') === 'missing' && a.pack !== 'Nature Textures'; }
+  // A library whose folder cannot be reached (UI-SPEC §11.1): its assets are still listed, their files are not reachable
+  libGone(a) { return !!a && (this.state.libsGone || []).includes(a.lib); }
+  // The person's Confirm (DATA-MODEL §8): `conf` set, or back to what the appraisal earned (`earned`, kept while confirmed)
+  setConfirmed(ids, on) {
+    const n = ids.length;
+    const what = n === 1 ? (this.state.assets.find(a => a.id === ids[0]) || {}).name : n + ' assets';
+    this.setState(s => ({ assets: s.assets.map(a => !ids.includes(a.id) ? a : on ? (a.status === 'conf' ? a : { ...a, earned: a.status, status: 'conf' }) : (a.status !== 'conf' ? a : { ...a, status: a.earned || 'id' })) }));
+    this.toast(on ? '◆ Confirmed ' + what + ' — you checked them · Undo' : 'Unconfirmed ' + what + ' · Undo', on ? '#E7B765' : '#A7B0C0');
+  }
   archivePath(pk) { return 'C:/Users/you/AppData/Roaming/Unity/Asset Store-5.x/' + pk + '.unitypackage'; }
   // Retarget… — one reach wherever a pack's archive is missing: its line in Packages, its row in EXTRACTED PACKS, and Quick Look on an asset it held (UI-SPEC §11.6, §14, §15).
   retargetPack(pk) {
@@ -4788,11 +4812,11 @@ class Component extends DCLogic {
       onStage: e => { e.stopPropagation(); this.stageAsset(a.id); },
       onQl: e => { e.stopPropagation(); this.setState({ selId: a.id }); this.openQl(a.id); },
       // unreachable: the plate over the artwork; the actions that need the bytes inert, with the reason
-      missing: !!a.missing || this.archiveGone(a),
-      missingTip: a.missing ? 'File unavailable — not where the library last saw it. ⤢ to locate it.' : this.archiveGone(a) ? 'File unavailable — its pack\u2019s archive is not where it was. ⤢ to retarget it.' : '',
-      ...(a.missing || this.archiveGone(a) ? { hasThumb: false, isSound: false, stageBd: '#2C3547', stageFg: '#6E7689', onStage: e => { e.stopPropagation(); this.toast('Can\u2019t stage ' + a.name + ' — its file isn\u2019t reachable. ⤢ shows where it was.', '#F2B84B'); } } : {}),
-      stageDeco: a.missing || this.archiveGone(a) ? 'line-through' : 'none',
-      stageTip: a.missing ? 'The file isn\u2019t reachable — ⤢ to locate it' : this.archiveGone(a) ? 'The file isn\u2019t reachable — ⤢ to retarget its pack' : ''
+      missing: !!a.missing || this.archiveGone(a) || this.libGone(a),
+      missingTip: a.missing ? 'File unavailable — not where the library last saw it. ⤢ to locate it.' : this.archiveGone(a) ? 'File unavailable — its pack\u2019s archive is not where it was. ⤢ to retarget it.' : this.libGone(a) ? 'File unavailable — ' + a.lib + '\u2019s folder cannot be reached. ⤢ to relink it.' : '',
+      ...(a.missing || this.archiveGone(a) || this.libGone(a) ? { hasThumb: false, isSound: false, stageBd: '#2C3547', stageFg: '#6E7689', onStage: e => { e.stopPropagation(); this.toast('Can\u2019t stage ' + a.name + ' — its file isn\u2019t reachable. ⤢ shows where it was.', '#F2B84B'); } } : {}),
+      stageDeco: a.missing || this.archiveGone(a) || this.libGone(a) ? 'line-through' : 'none',
+      stageTip: a.missing ? 'The file isn\u2019t reachable — ⤢ to locate it' : this.archiveGone(a) ? 'The file isn\u2019t reachable — ⤢ to retarget its pack' : this.libGone(a) ? 'The file isn\u2019t reachable — ⤢ to relink its library' : ''
     };
   }
 
@@ -5774,8 +5798,11 @@ class Component extends DCLogic {
       label: k === 'all' ? 'All libraries' : k,
       // All libraries counts a pinned virtual library's assets too (the active-filter bar's N)
       count: k === 'all' ? total + (s.unityLibs || []).filter(l => (s.unityPinned || []).includes(l.id) && this.packVirtual(l)).reduce((n, l) => n + l.assets, 0) : s.assets.filter(a => a.lib === k).length,
-      fg: s.lib === k ? '#E6E9F0' : '#A7B0C0',
+      fg: s.lib === k ? '#E6E9F0' : (s.libsGone || []).includes(k) ? '#6E7689' : '#A7B0C0',
       bl: s.lib === k ? '#E7B765' : 'transparent',
+      // An unavailable library (UI-SPEC §0.2, §11.1): a red ✕ before its name, the row dimmed — shape, not colour alone; it still selects
+      gone: (s.libsGone || []).includes(k),
+      tip: (s.libsGone || []).includes(k) ? k + ' is unavailable — its folder cannot be reached; its assets are still listed' : '',
       onClick: () => this.setState({ lib: k, screen: 'library' })
     })).concat((s.unityLibs || []).filter(l => (s.unityPinned || []).includes(l.id)).map(l => {
       const on = s.screen === 'library' && s.lib === l.name;
@@ -6413,6 +6440,16 @@ class Component extends DCLogic {
       cfgDismiss: () => this.setState({ cfgNotice: null }),
       cfgUnreadable: s.cfgNotice === 'unreadable',
       cfgUnreadableWhy: 'config.json: expected value at line 1 column 1',
+      goneBands: (s.libsGone || []).filter(k => !(s.libsGoneDismissed || []).includes(k)).map(k => {
+        const n = s.assets.filter(a => a.lib === k).length;
+        return {
+          name: k,
+          line: n + (n === 1 ? ' asset is' : ' assets are') + ' still listed, but their files cannot be reached.',
+          path: ({ Humble: 'D:/Downloads/HumbleBundle' })[k] || '',
+          onRelink: () => this.toast('Relink library… — point ' + k + ' at its new folder', '#49D6C9'),
+          onDismiss: () => this.setState(x => ({ libsGoneDismissed: [...(x.libsGoneDismissed || []), k] }))
+        };
+      }),
       showNudge: unid.length > 0 && !simSrc,
       unidCount: String(unid.length),
       resultLabel: (s.mode === 'ai' && s.aiResults)
@@ -6441,6 +6478,17 @@ class Component extends DCLogic {
       setBulkTag: e => this.setState({ bulkTag: e.target.value }),
       bulkAdd: () => this.bulkApply(true),
       bulkRemove: () => this.bulkApply(false),
+      // ◆ Confirm on the picks — ◇ Unconfirm when every pick is confirmed already (as Stage all toggles)
+      ...(() => {
+        const all = s.multi.length > 0 && s.multi.every(id => (s.assets.find(a => a.id === id) || {}).status === 'conf');
+        return {
+          bulkConfirmLabel: all ? '◇ Unconfirm' : '◆ Confirm',
+          bulkConfirmFg: all ? '#A7B0C0' : '#E7B765',
+          bulkConfirmBd: all ? '#3A465C' : 'rgba(231,183,101,.4)',
+          bulkConfirmTip: all ? 'Back to the status their appraisal earned' : 'Mark the picks Confirmed — you have checked their tags',
+          bulkConfirm: () => this.setConfirmed(s.multi, !all)
+        };
+      })(),
       bulkStage: () => {
         this.setState(x => ({ stagedBy: { ...(x.stagedBy || {}), [proj.pid]: [...new Set([...((x.stagedBy || {})[proj.pid] || []), ...x.multi])] } }));
         this.toast('⟡ Staged ' + s.multi.length + ' assets → ' + proj.name, '#E7B765');
@@ -6516,6 +6564,11 @@ class Component extends DCLogic {
       selStatusColor: sel ? { unid: '#8A93A6', id: '#5BD897', conf: '#E7B765' }[sel.status] : '#8A93A6',
       selStatusLabel: sel ? { unid: 'Unidentified', id: 'Identified', conf: 'Confirmed' }[sel.status] : '',
       selGem: sel ? { unid: '?', id: '✓', conf: '◆' }[sel.status] : '',
+      // The person's Confirm (DATA-MODEL §8): never an agent's — an approval confirms nothing
+      selConfirmLabel: sel && sel.status === 'conf' ? 'Unconfirm' : '◆ Confirm',
+      selConfirmFg: sel && sel.status === 'conf' ? '#6E7689' : '#E7B765',
+      selConfirmTip: sel && sel.status === 'conf' ? 'Back to the status its appraisal earned' : 'Mark it Confirmed — you have checked its tags',
+      selConfirm: () => sel && this.setConfirmed([sel.id], sel.status !== 'conf'),
       selRows: sel ? sel.rows.map(r => ({ k: r[0], v: r[1] })) : [],
       selChips: sel && !selUnid ? sel.tags.map(t => this.chipOf(t)) : [],
       selNoTraits: !!sel && selUnid,

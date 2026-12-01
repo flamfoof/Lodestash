@@ -36,6 +36,8 @@ let server: {
   outcome: Map<number, { result: string; reason?: string }>;
   /** Assets identified since the test began (their status, as the engine would now answer it). */
   identified: Set<number>;
+  /** Assets the person confirmed since the test began (`set_confirmed`). */
+  confirmed: Set<number>;
   /** What `cloud_run_estimate` answers. */
   estimate: Record<string, unknown>;
   /** What `storage_usage` answers; unset, the route is not served. */
@@ -73,7 +75,7 @@ let shelf: { tags: Map<number, { namespace: string; value: string; source: strin
 const row = (a: (typeof ASSETS)[number]) => ({
   ...a,
   tags: shelf.tags.get(a.id) ?? a.tags,
-  status: server.identified.has(a.id) ? "identified" : a.status,
+  status: server.confirmed.has(a.id) ? "confirmed" : server.identified.has(a.id) ? "identified" : a.status,
   favorite: server.favorites.has(a.id),
   staged: server.staged.has(a.id),
   trashed: server.trashed.has(a.id),
@@ -237,6 +239,10 @@ function respond(req: Sent): Reply | undefined {
   }
   const near = /^\/v1\/library\/similar\/(\d+)$/.exec(path);
   if (near) return { json: { assets: shelf.similar.assets.flatMap((id) => page([id])), embedded: shelf.similar.embedded }, gen };
+  if (path === "/v1/library/assets" && req.url.includes("statuses=confirmed")) {
+    const assets = page([1]);
+    return { json: { assets, total: assets.length, next_cursor: null }, gen };
+  }
   if (path === "/v1/library/assets" && req.url.includes("trash=true")) {
     const assets = ASSETS.filter((a) => server.trashed.has(a.id)).map(row);
     return { json: { assets, total: assets.length, next_cursor: null }, gen };
@@ -298,6 +304,15 @@ function respond(req: Sent): Reply | undefined {
     }
     return { json: { op_id: null, changed: outcomes.filter((o) => o.result === "deleted").length, gen: ++server.gen, outcomes } };
   }
+  // The person's Confirm (KANBAN R8): an undoable op, as the engine logs it.
+  if (path === "/v1/assets/confirm") {
+    const body = req.body as { asset_ids: number[]; on: boolean };
+    for (const id of body.asset_ids) (body.on ? server.confirmed.add(id) : server.confirmed.delete(id));
+    return { json: { op_id: 41, changed: body.asset_ids.length, gen: ++server.gen } };
+  }
+  if (path === "/v1/undo") return { json: { op_id: null, changed: 1, gen: ++server.gen } };
+  // Appraisal follows the screen (UI-SPEC §3): held in the engine's memory; answers nothing.
+  if (path === "/v1/identify/focus") return { json: {} };
   if (path === "/v1/assets/favorite") {
     if (server.failWrites) return server.failWrites;
     const body = req.body as { asset_ids: number[]; on: boolean };
@@ -448,7 +463,7 @@ beforeEach(() => {
   FakeEventSource.reset();
   keymap.reset();
   detachKeys = keymap.attach(window); // as `main.ts` does: the keys are the app's
-  server = { favorites: new Set(), staged: new Set(), gen: 1, failWrites: null, prefs: { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 }, jobs: { active: [], recent: [] }, recovered: null, picked: null, trashed: new Set(), blocked: new Map(), deleted: new Set(), outcome: new Map(), identified: new Set(), estimate: { confirm: false, calls: 0, queued: 0, capped: false }, packs: PACKAGE_ROWS.map((p) => ({ ...p })), pickedFile: null };
+  server = { favorites: new Set(), staged: new Set(), gen: 1, failWrites: null, prefs: { sort: "default", grid_size: "cozy", layout: "grid", inspector_width: 300 }, jobs: { active: [], recent: [] }, recovered: null, picked: null, trashed: new Set(), blocked: new Map(), deleted: new Set(), outcome: new Map(), identified: new Set(), confirmed: new Set(), estimate: { confirm: false, calls: 0, queued: 0, capped: false }, packs: PACKAGE_ROWS.map((p) => ({ ...p })), pickedFile: null };
   net = new FakeFetch();
   net.respond = respond;
   services = createServices({ client: createClient({ fetch: net.fetch }), live: { EventSource: FakeEventSource } });
@@ -2589,5 +2604,83 @@ describe("Compare beyond the Library (UI-SPEC §13; designs 10 §1)", () => {
     keeps[0].click();
     await flush();
     expect(net.to("/v1/assets/trash")).toEqual([]); // asked first
+  });
+});
+
+describe("R8: Confirm, an unavailable library, and appraisal that follows the screen", () => {
+  async function flush() {
+    for (let i = 0; i < 5; i++) {
+      await settle();
+      flushSync();
+    }
+  }
+  const inspector = () => document.querySelector<HTMLElement>('aside[aria-label="Inspector"]');
+  const library = () => document.querySelector<HTMLElement>('[data-screen="library"]')!;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const focusCalls = () => net.to("/v1/identify/focus").map((s) => s.body);
+  const sidebarButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[data-anchor="sidebar"] button')].find((b) => b.textContent?.trim().startsWith(label))!;
+
+  it("the inspector's ◆ Confirm is the person's write, said in a toast whose Undo names the op", async () => {
+    await ready();
+    cards().find((c) => c.textContent?.includes("Rock_Mossy_03"))!.querySelector<HTMLElement>(".open")!.click();
+    await flush();
+    inspector()!.querySelector<HTMLButtonElement>('[data-confirm="on"]')!.click();
+    await flush();
+    expect(net.to("/v1/assets/confirm").map((s) => s.body)).toEqual([{ asset_ids: [2], on: true }]);
+    expect(toasts()).toContain("◆ Confirmed Rock_Mossy_03 — you checked it");
+    // The change feed's re-read shows it confirmed: the line now offers the way back.
+    expect(inspector()!.querySelector('[data-confirm="off"]')).not.toBeNull();
+    const toast = [...document.querySelectorAll<HTMLElement>("[data-toasts] [role='status']")].find((t) => t.textContent?.includes("◆ Confirmed"))!;
+    [...toast.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Undo")!.click();
+    await flush();
+    expect(net.to("/v1/undo").map((s) => s.body)).toEqual([{ op_id: 41 }]);
+  });
+
+  it("an unavailable library is marked in the sidebar and banded in the Library — its Relink… goes to Settings, its ✕ dismisses the band", async () => {
+    lost = { files: [], verdicts: {}, away: true };
+    await ready();
+    await flush();
+    const row = () => [...document.querySelectorAll<HTMLButtonElement>('[data-anchor="sidebar"] button')].find((b) => b.querySelector(".label")?.textContent === "Synty")!;
+    expect(row().classList.contains("unavailable")).toBe(true);
+    expect(row().title).toBe("Synty is unavailable — its folder cannot be reached; its assets are still listed");
+    expect(row().querySelector(".gone")?.textContent).toBe("✕");
+    // The row still selects: filtering to an unavailable library is legitimate.
+    expect(row().disabled).toBe(false);
+    const band = library().querySelector<HTMLElement>('[data-unavailable-library="1"]')!;
+    expect(band.textContent?.replace(/\s+/g, " ")).toContain("Synty is unavailable — 3 assets are still listed, but their files cannot be reached. D:\\Libraries");
+    [...band.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Relink…")!.click();
+    await flush();
+    expect(document.querySelector('[data-screen="settings"]')).not.toBeNull();
+    sidebarButton("Library").click();
+    await flush();
+    library().querySelector<HTMLButtonElement>('[data-unavailable-library="1"] button[aria-label="Dismiss"]')!.click();
+    await flush();
+    expect(library().querySelector('[data-unavailable-library="1"]')).toBeNull();
+    expect(row().classList.contains("unavailable")).toBe(true);
+  });
+
+  it("the Library tells the engine what is on screen once it settles — not on every change — and again when the page changes", async () => {
+    await ready();
+    await flush();
+    expect(focusCalls()).toEqual([]); // debounced: nothing yet
+    await wait(450);
+    // No layout in this window: the whole page counts as on screen.
+    expect(focusCalls()).toEqual([{ visible: [1, 2, 3], filtered: [] }]);
+    // Two quick changes of page are one call, for the page shown last.
+    sidebarButton("Identified").click();
+    await flush();
+    sidebarButton("Confirmed").click();
+    await flush();
+    expect(focusCalls()).toHaveLength(1);
+    await wait(450);
+    expect(focusCalls()).toEqual([
+      { visible: [1, 2, 3], filtered: [] },
+      { visible: [1], filtered: [] },
+    ]);
+    // Another screen does not move it.
+    sidebarButton("Favorites").click();
+    await flush();
+    await wait(450);
+    expect(focusCalls()).toHaveLength(2);
   });
 });

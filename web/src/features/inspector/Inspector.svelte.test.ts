@@ -53,7 +53,7 @@ describe("Inspector — what it shows", () => {
   it("names the asset, its status in words and its type", () => {
     render();
     expect(text(panel().querySelector("h2"))).toBe("Beaver_LowPoly");
-    expect(text(panel().querySelector(".line"))).toBe("Confirmed · Model");
+    expect(text(panel().querySelector(".line"))).toBe("Confirmed · Model Unconfirm");
   });
 
   it("lists the stat block as key/value pairs", () => {
@@ -215,9 +215,39 @@ describe("Inspector — it keeps no copy of the asset (review U3)", () => {
     props.asset = byName("rock_pickup_01");
     flushSync();
     expect(text(panel().querySelector("h2"))).toBe("rock_pickup_01");
-    expect(text(panel().querySelector(".line"))).toBe("Confirmed · Sound");
+    expect(text(panel().querySelector(".line"))).toBe("Confirmed · Sound Unconfirm");
     expect(traitChips()).toEqual(["pickup", "rock", "sfx"]);
     expect(section("Linked files")).toBeNull();
     expect([...section("Traits")!.querySelectorAll(".offers .chip")].map(text)).toEqual(["+ loopable"]);
+  });
+});
+
+describe("Inspector — the person's Confirm (KANBAN R8; DATA-MODEL §8)", () => {
+  it("ends the status line with ◆ Confirm, gold, on an asset not yet confirmed — Identified or not — and sends the confirm intent", () => {
+    for (const name of ["Rock_Mossy_03", "SM_Asset_0117"]) {
+      const asset = byName(name);
+      const { intents } = render(asset);
+      const link = panel().querySelector<HTMLButtonElement>("[data-confirm]")!;
+      expect(link.dataset.confirm).toBe("on");
+      expect(text(link)).toBe("◆ Confirm");
+      expect(link.title).toBe("Mark it Confirmed — you have checked its tags");
+      expect(link.classList.contains("gold")).toBe(true);
+      link.click();
+      expect(intents).toEqual([intentFor("confirm", ctx(asset))]);
+      expect(intents[0].on).toBe(true);
+      unmount(app!);
+      app = null;
+    }
+  });
+
+  it("a confirmed asset's line offers Unconfirm, dim — the way back to what its appraisal earned", () => {
+    const { intents } = render();
+    const link = panel().querySelector<HTMLButtonElement>("[data-confirm]")!;
+    expect(link.dataset.confirm).toBe("off");
+    expect(link.title).toBe("Back to the status its appraisal earned");
+    expect(link.classList.contains("dim")).toBe(true);
+    link.click();
+    expect(intents).toHaveLength(1);
+    expect(intents[0]).toMatchObject({ action: "confirm", ids: [beaver.id], on: false });
   });
 });

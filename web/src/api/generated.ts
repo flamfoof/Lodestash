@@ -200,6 +200,20 @@ export interface AppPlaceArgs {
   place: AppPlace;
 }
 
+/**
+ * `set_appraise_focus` (UI-SPEC §3): where the person is looking, so appraisal reaches it
+ * first. Order only: every unidentified asset stays in the queue.
+ */
+export interface AppraiseFocusArgs {
+  /**
+   * The rest of what the person is browsing (the page around the screen), in its own order —
+   * appraised next. At most 500. Both empty: newest first again.
+   */
+  filtered?: number[];
+  /** The assets on screen now, in the order they are drawn — appraised first. At most 500. */
+  visible?: number[];
+}
+
 /** One asset by id — `get_asset`, `get_asset_preview`, `suggest_tags`, `asset_file`. */
 export interface AssetArgs {
   /** The asset's catalog id. */
@@ -3514,6 +3528,8 @@ export interface Operations {
   resume_identify: { input: NoInput; output: IdentifyProgress };
   /** Mark assets confirmed — the person checked them — or clear that. */
   set_confirmed: { input: SetConfirmedArgs; output: WriteAnswer };
+  /** Where the person is looking: the assets on screen, then the rest of what they browse, are appraised first. Order only, held in memory; nothing is written. */
+  set_appraise_focus: { input: AppraiseFocusArgs; output: Done };
   /** Whether an Identify run would spend money at the cloud endpoint, and on how many assets. */
   cloud_run_estimate: { input: NoInput; output: CloudEstimate };
   /** What appraisal has failed on — per asset and stage, with the reason — newest first. */
@@ -3785,6 +3801,7 @@ export const OPERATIONS = {
   pause_identify: { method: "POST", path: "/v1/identify/pause", audience: "ui", effect: "write", bytes: false },
   resume_identify: { method: "POST", path: "/v1/identify/resume", audience: "ui", effect: "write", bytes: false },
   set_confirmed: { method: "POST", path: "/v1/assets/confirm", audience: "ui", effect: "write", bytes: false },
+  set_appraise_focus: { method: "POST", path: "/v1/identify/focus", audience: "ui", effect: "read", bytes: false },
   cloud_run_estimate: { method: "GET", path: "/v1/identify/cloud-estimate", audience: "ui", effect: "read", bytes: false },
   stage_failures: { method: "GET", path: "/v1/identify/failures", audience: "ui", effect: "read", bytes: false },
   retry_failed_stages: { method: "POST", path: "/v1/identify/retry-failed", audience: "ui", effect: "write", bytes: false },

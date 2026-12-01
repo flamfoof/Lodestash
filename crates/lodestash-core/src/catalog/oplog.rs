@@ -276,6 +276,7 @@ impl Catalog {
     ///   untrash is undone by trashing again and vice versa);
     /// - `create_collection` → deletes the created collection;
     /// - `dismiss_duplicate` → un-keeps (or keeps again) the duplicate group it named;
+    /// - `set_confirmed` → the opposite direction on the assets it changed (`confirm.rs`);
     /// - `set_tags` / `bulk_tag` (recorded before M26) → refused, with the reason: they carry only an
     ///   inverse that could remove or re-attribute another source's tags.
     pub fn revert_op(&mut self, op_id: i64) -> Result<()> {
@@ -285,6 +286,7 @@ impl Catalog {
             "set_trashed" => self.revert_set_trashed(op_id),
             "create_collection" => self.revert_create_collection(op_id),
             "dismiss_duplicate" => self.revert_duplicate_dismissal(op_id, &payload),
+            "set_confirmed" => self.revert_set_confirmed(op_id, &payload),
             "set_tags" | "bulk_tag" => Err(legacy_tag_replay(op_id)),
             other => Err(CoreError::Catalog(format!(
                 "revert_op: no revert registered for op kind {other:?}"
@@ -342,6 +344,7 @@ impl Catalog {
             "set_trashed" => self.redo_set_trashed(op_id, &forward),
             "create_collection" => self.redo_create_collection(op_id, &forward),
             "dismiss_duplicate" => self.redo_duplicate_dismissal(op_id, &forward),
+            "set_confirmed" => self.redo_set_confirmed(op_id, &forward),
             "set_tags" | "bulk_tag" => Err(legacy_tag_replay(op_id)),
             other => Err(CoreError::Catalog(format!(
                 "redo_op: no redo registered for op kind {other:?}"

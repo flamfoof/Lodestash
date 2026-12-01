@@ -1838,19 +1838,16 @@ fn run(
             })
             .map_err(|e| e.to_string()),
 
-        // Per asset, because `set_confirmed`'s un-confirm branch recomputes each row's earned
-        // status from its own embedding/tag/metrics state — there is no set-wide answer to fold.
-        Op::SetConfirmed { ids, on } => {
-            let mut changed = 0usize;
-            for id in ids {
-                catalog.set_confirmed(id, on).map_err(|e| e.to_string())?;
-                changed += 1;
-            }
-            Ok(WriteResult {
+        // The person's Confirm (DATA-MODEL §8): logged for undo with only the assets it changed;
+        // the un-confirm branch recomputes each row's earned status from its own state.
+        Op::SetConfirmed { ids, on } => catalog
+            .set_confirmed_logged(&ids, on)
+            .map(|(changed, op_id)| WriteResult {
                 changed,
+                op_id,
                 ..Default::default()
             })
-        }
+            .map_err(|e| e.to_string()),
 
         Op::RetryStageFailures { ids, stage } => catalog
             .retry_stage_failures(ids.as_deref(), stage)

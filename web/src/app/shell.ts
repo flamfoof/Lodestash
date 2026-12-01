@@ -81,7 +81,17 @@ export interface ShellData {
    */
   device: string | null;
   status: { value: StatusFacet; counts: Record<StatusFacet, number> };
-  libraries: { value: string; options: { id: string; label: string; count: number }[] };
+  /** A library whose folder cannot be reached carries why (`unavailable`, UI-SPEC §0.2, §11.1). */
+  libraries: { value: string; options: LibraryOption[] };
+}
+
+/** One row of the sidebar's LIBRARIES group. */
+export interface LibraryOption {
+  id: string;
+  label: string;
+  count: number;
+  /** Why its folder cannot be reached: the row is drawn unavailable (a red ✕, dimmed). */
+  unavailable?: string;
 }
 
 export interface ShellEvents {

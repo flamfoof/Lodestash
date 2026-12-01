@@ -311,3 +311,65 @@ fn an_in_pack_model_is_not_pulled_again_on_every_idle_turn() {
         "an in-pack model has no vector preview until its pack is extracted"
     );
 }
+
+/// UI-SPEC §3, KANBAN R8: what the person is looking at is appraised first. The Library tells the
+/// engine through `set_appraise_focus` (a UI operation, never a writer command); the next turn's
+/// first slice takes the assets on screen ahead of the newest-first backlog. Twelve clips and a
+/// slice of four: without the focus the two oldest would wait for the third slice.
+#[test]
+fn the_appraise_focus_puts_what_is_on_screen_first() {
+    use lodestash_protocol::dto::AppraiseFocusArgs;
+    use lodestash_protocol::{Caller, Operations};
+
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, cfg) = engine(
+        dir.path(),
+        true,
+        Models::fixed(None, Some(stub_clap("rain"))),
+    );
+    // Nothing is identified until the focus is in: a background turn may come at any second.
+    engine.pause_identify().expect("pause");
+    let names: Vec<String> = (0..12).map(|i| format!("clip_{i:02}.wav")).collect();
+    for name in &names {
+        write_wav(&lib(dir.path()).join(name));
+    }
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "audio")).collect();
+    scan(&engine, dir.path(), &files);
+    let id = |name: &str| asset(&cfg, name).asset_id;
+    let (first, second) = (id("clip_00.wav"), id("clip_01.wav"));
+    assert!(
+        names.iter().all(|n| id(n) >= first),
+        "clip_00 is the oldest: newest-first would reach it last"
+    );
+
+    // The operation, not the engine's own setter (whose name it shares).
+    Operations::set_appraise_focus(
+        &engine,
+        &Caller::Ui,
+        AppraiseFocusArgs {
+            visible: vec![first, second],
+            filtered: Vec::new(),
+        },
+    )
+    .expect("the focus is a read: it always answers");
+    engine.resume_identify().expect("resume");
+    engine.writer().run(Op::IdleTurn).expect("one idle turn");
+
+    let tagged = || -> Vec<i64> {
+        names
+            .iter()
+            .map(|n| id(n))
+            .filter(|a| tags(&cfg, *a).iter().any(|(s, _)| s == CLAP_SOURCE))
+            .collect()
+    };
+    eventually("the first slice of audio tags", || !tagged().is_empty());
+    let got = tagged();
+    assert!(
+        got.contains(&first) && got.contains(&second),
+        "the clips on screen were not in the first slice: {got:?}"
+    );
+    assert!(
+        got.len() < names.len(),
+        "every clip was tagged at once — the slice did not bound the turn"
+    );
+}

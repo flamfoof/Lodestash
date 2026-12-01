@@ -7830,6 +7830,7 @@ pub(crate) fn record_op_in(
 
 mod browse;
 mod collections;
+mod confirm;
 mod dismissals;
 mod excludes;
 mod failures;

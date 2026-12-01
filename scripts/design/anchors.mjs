@@ -97,6 +97,8 @@ const inspector = {
   "inspector.name": { proto: inInspector("Beaver_LowPoly", 1), compare: ["pos", "type", "color"] },
   "inspector.status": { proto: inInspector("Confirmed", 2), compare: ["box", "type", "color", "space"] },
   "inspector.rule": { proto: { ...inInspector("Confirmed", 3), child: 2 }, compare: ["box", "fill", "edge"] },
+  // The person's Confirm at the status line's end (KANBAN R8): Beaver_LowPoly's is the way back.
+  "inspector.confirm": { proto: inInspector("Unconfirm"), compare: ["pos", "type", "color"] },
   "inspector.stat": { proto: inInspector("Format", 2), compare: ["box", "pos", "type", "space"] },
   "inspector.stat.key": { proto: inInspector("Format", 1), compare: ["type", "color"] },
   "inspector.stat.value": { proto: inInspector("FBX", 1), compare: ["type", "color"] },
@@ -189,6 +191,8 @@ const picks = {
   "bulk.tag": { proto: { placeholder: "tag name…" }, compare: ["pos", ...control] },
   "bulk.add": { proto: inLibrary("+ Add tag"), compare: ["pos", ...control] },
   "bulk.remove": { proto: inLibrary("− Remove tag"), compare: control },
+  // ◆ Confirm on the picks (KANBAN R8), between the tag edits and the stage toggle.
+  "bulk.confirm": { proto: inLibrary("◆ Confirm", 1), compare: ["pos", ...control] },
   "bulk.stage": { proto: inLibrary("⟡ Stage all"), compare: ["pos", ...control] },
   "bulk.clear": { proto: inLibrary("✕ Clear"), compare: ["box", "pos", "type", "color"] },
   "card.pick.on": { proto: library["card.pick"].proto, compare: ["box", "pos", "fill", "edge"] },
@@ -1124,6 +1128,23 @@ const libraryMissing = {
   "filterbar.chip.lib": afChip("Humble"),
   "filterbar.prefix": { proto: { text: "lib", within: AF, up: 1 }, compare: ["type", "color"] },
 };
+// A library whose folder cannot be reached (KANBAN R8; UI-SPEC §11.1, §0.2): the band across the
+// Library's top — its mark, the line, the declared path, Relink… and ✕ — over the Unidentified
+// nudge, which starts lower; the sidebar's row, dimmed, with its red ✕; a card's plate.
+const UNAVAILABLE = '[data-screen-label="Unavailable library"]';
+const GONE_ROW = '[title^="Humble is unavailable"]';
+const libraryUnavailable = {
+  "library.unavailable": { proto: { css: UNAVAILABLE }, compare: ["box", "pos", "fill", "space"] },
+  "library.unavailable.mark": { proto: { css: UNAVAILABLE, child: 0 }, compare: ["type", "color"] },
+  "library.unavailable.line": { proto: { css: UNAVAILABLE, child: 1 }, compare: ["type", "color"] },
+  "library.unavailable.path": { proto: { text: "D:/Downloads/HumbleBundle", within: UNAVAILABLE }, compare: ["type", "color"] },
+  "library.unavailable.relink": { proto: { text: "Relink…", within: UNAVAILABLE }, compare: ["pos", "type", "color"] },
+  "library.unavailable.dismiss": { proto: { css: UNAVAILABLE, child: 3 }, compare: ["pos", "color"] },
+  "library.banner": { proto: { text: "Open Identify mode →", up: 1 }, compare: ["box", "pos", "fill", "space"] },
+  "sidebar.library.unavailable": { proto: { css: GONE_ROW }, compare: ["box", "type", "color", "space"] },
+  "sidebar.library.unavailable.mark": { proto: { css: `${GONE_ROW} [data-lib-gone]` }, compare: ["type", "color"] },
+  "card.missing": { proto: { text: "file unavailable", within: LIBRARY, up: 1 }, compare: ["box", "fill"] },
+};
 const quicklookUnreachable = {
   "quicklook.unreachable": { proto: { css: UNREACHABLE }, compare: ["box", "pos", "fill", "space"] },
   "quicklook.unreachable.panel": { proto: { css: UNREACHABLE, child: 0 }, compare: ["box", "pos", "fill", "edge", "space"] },
@@ -1581,6 +1602,8 @@ const inspectorFailed = {
   "inspector.problem": { proto: { text: "Visual search", within: PROBLEMS, up: 3 }, compare: ["box", "pos", "fill", "edge", "space"] },
   "inspector.problem.stage": { proto: { text: "Visual search", within: PROBLEMS, up: 1 }, compare: ["type", "color"] },
   "inspector.problem.retry": { proto: { text: "Retry", within: PROBLEMS }, compare: ["pos", "type", "color"] },
+  // Its status line ends in ◆ Confirm (KANBAN R8): the gold form, on an Unidentified asset.
+  "inspector.confirm": { proto: { text: "◆ Confirm", within: '[data-screen-label="Inspector"]' }, compare: ["pos", "type", "color"] },
 };
 const filtersFailed = {
   "filters.appraisal": { proto: inLibrary("APPRAISAL"), compare: ["pos", "type", "color"] },
@@ -1802,6 +1825,7 @@ export const ANCHORS = {
   "similar+unencoded": similarUnencoded,
   "similar+list": similarList,
   "library+missing": libraryMissing,
+  "library+unavailable": libraryUnavailable,
   "quicklook+unreachable": quicklookUnreachable,
   "quicklook+archive": quicklookArchive,
   "library+folders": libraryFolders,

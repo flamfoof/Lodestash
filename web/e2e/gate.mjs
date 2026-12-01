@@ -125,6 +125,8 @@ const PAGES = [
   screen("library-ai-results", "#library-ai-results", "library+ai+results"),
   screen("library-ai-nomodel", "#library-ai-nomodel", "library+ai+nomodel"),
   screen("library-missing", "#library-missing", "library+missing"),
+  // An unavailable library: the Library's band and the sidebar's ✕ (KANBAN R8; UI-SPEC §11.1, §0.2).
+  screen("library-unavailable", "#library-unavailable", "library+unavailable"),
   screen("quicklook-unreachable", "#quicklook-unreachable", "quicklook+unreachable"),
   screen("quicklook-archive", "#quicklook-archive", "quicklook+archive"),
   screen("staging", "#staging", "staging"),

@@ -418,6 +418,17 @@ export const STATES = {
   // A pack's archive gone (designs 10 §3; UI-SPEC §14): RPG SFX — indexed in place, never extracted
   // — loses its .unitypackage (the window event `ls-archive`), so rock_pickup_01's Quick Look says
   // so, its ARCHIVE in the well, with Retarget… alone.
+  // A library whose folder cannot be reached (UI-SPEC §11.1, §0.2; KANBAN R8): Humble's drive gone
+  // (the window event `ls-unavailable` — the engine's source check is what reaches it in the app).
+  // The Library's band over the Unidentified nudge, the sidebar's ✕ and dimmed row, the cards' plate.
+  "library+unavailable": {
+    screen: "Unavailable library",
+    steps: async (page) => {
+      await openLibrary(page);
+      await page.evaluate((lib) => window.dispatchEvent(new CustomEvent("ls-unavailable", { detail: lib })), "Humble");
+      await settle(page, 300);
+    },
+  },
   "quicklook+archive": {
     screen: "Unreachable file",
     steps: async (page) => {

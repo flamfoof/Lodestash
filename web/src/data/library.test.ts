@@ -157,6 +157,7 @@ describe("answers are narrowed where they enter the UI", () => {
     const writes = libraryMutations(client);
     expect(Object.fromEntries(Object.entries(writes).map(([k, w]) => [k, w.name]))).toEqual({
       favorite: "set_favorite",
+      confirm: "set_confirmed",
       remove: "trash_assets",
       restore: "restore_assets",
       tag: "tag_assets",
