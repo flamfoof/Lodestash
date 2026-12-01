@@ -107,16 +107,20 @@ pub enum Op {
     /// connection — and it is a `stat` per source **root**, not per asset, so it stays cheap enough
     /// to run on open and after every scan.
     RefreshSourceHealth,
-    /// Undo one **export** run (FEATURES §7.1): delete the files it copied out, then forget it.
+    /// Undo one **export** run (FEATURES §7.1): send the files it copied out to the recycle bin,
+    /// then forget it.
     ///
-    /// Destructive, and the only delete in the app that touches files the *user* chose the location
-    /// of — so it is fenced to exactly the names the run recorded, under exactly the folder it
-    /// recorded, and never anywhere near a library root.
+    /// The only removal in the app that touches files the *user* chose the location of — so it is
+    /// fenced to exactly the names the run recorded, under exactly the folder it recorded, never
+    /// anywhere near a library root, and only for a file still exactly as the run wrote it
+    /// (ADR-0046).
     UndoExportBatch {
         batch_id: String,
         /// The Unity Asset Store cache's roots: fenced like a library root (the catalog's are read
         /// on the writer, at the moment of the delete).
         cache_roots: Vec<PathBuf>,
+        /// Where a removed copy goes — Delete's bin ([`crate::recycle`]), never `remove_file`.
+        bin: std::sync::Arc<dyn crate::recycle::RecycleBin>,
     },
     /// Point a source at a new root (UI-SPEC §11.1). The drive came back under a different letter,
     /// the folder moved, the library was copied to a bigger disk.
@@ -386,15 +390,18 @@ pub enum Op {
     RecordExports {
         batch_id: String,
         dest_path: String,
-        files: Vec<(Option<i64>, String)>,
+        /// `(asset_id, file_name, what was written)` — the fingerprint undo judges (M44).
+        files: Vec<(Option<i64>, String, Option<crate::written::Fingerprint>)>,
     },
-    /// Undo one import batch (UI-SPEC §16.1): delete the batch's copied files from the project
-    /// and its import_record rows — catalog assets are never touched. Runs on this thread like
-    /// every catalog write (ADR-0002).
+    /// Undo one import batch (UI-SPEC §16.1): send the batch's copied files that are still as it
+    /// wrote them to the recycle bin and forget their import_record rows — catalog assets are
+    /// never touched (ADR-0046). Runs on this thread like every catalog write (ADR-0002).
     UndoImportBatch {
         batch_id: String,
         /// The Unity Asset Store cache's roots — see [`Op::UndoExportBatch`].
         cache_roots: Vec<PathBuf>,
+        /// Where a removed copy goes — see [`Op::UndoExportBatch`].
+        bin: std::sync::Arc<dyn crate::recycle::RecycleBin>,
     },
 
     /// Undo one logged mutation (UI-SPEC §2 Ctrl/Cmd-Z, DESIGN-GUIDELINES §7 L5).
@@ -2120,7 +2127,8 @@ fn run(
         Op::UndoExportBatch {
             batch_id,
             cache_roots,
-        } => undo_export_batch(catalog, &batch_id, &cache_roots),
+            bin,
+        } => undo_export_batch(catalog, &batch_id, &cache_roots, bin.as_ref()),
 
         Op::RelinkSource {
             source_id,
@@ -2874,7 +2882,8 @@ fn run(
         Op::UndoImportBatch {
             batch_id,
             cache_roots,
-        } => undo_import_batch(catalog, &batch_id, &cache_roots),
+            bin,
+        } => undo_import_batch(catalog, &batch_id, &cache_roots, bin.as_ref()),
 
         Op::DeleteCategory { id } => catalog
             .delete_category(id)
@@ -3064,11 +3073,86 @@ fn run(
     done.map_err(Refusal::Failed)
 }
 
-/// Delete what one export run wrote, then forget the run (FEATURES §7.1).
+/// What an undo kept beyond the originals (ADR-0046): carried in [`WriteResult::report`], read
+/// back into `UndoneBatch`. Each kept file keeps its record, so the run stays listed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UndoKept {
+    /// Changed since Lodestash wrote it: edited, or another file now at that name.
+    pub changed: usize,
+    /// Recorded before M44, with nothing to tell whether it changed.
+    pub unverified: usize,
+    /// Its volume has no recycle bin, and nothing falls back to unlinking it.
+    pub no_bin: usize,
+}
+
+impl UndoKept {
+    fn report(self, out: &mut WriteResult) {
+        out.report = serde_json::to_value(self).ok();
+    }
+}
+
+/// What became of one recorded file an undo reached.
+enum Removal {
+    /// In the recycle bin.
+    Removed,
+    /// Already gone.
+    Gone,
+    /// Left where it is, with its record.
+    Kept,
+    /// Should have gone and could not (in use, no permission, unreadable).
+    Failed,
+}
+
+/// Undo's one removal (ADR-0046): the file goes to `bin` — never `remove_file` — and only when it
+/// is still exactly what Lodestash wrote there. A file that changed, a record from before M44 and
+/// a volume with no recycle bin keep the file, counted in `kept`.
+fn remove_if_unchanged(
+    abs: &Path,
+    recorded: Option<&crate::written::Fingerprint>,
+    bin: &dyn crate::recycle::RecycleBin,
+    kept: &mut UndoKept,
+) -> Removal {
+    use crate::recycle::RecycleError;
+    use crate::written::Verdict;
+    match crate::written::judge(abs, recorded) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Removal::Gone,
+        Err(e) => {
+            tracing::warn!(path = %abs.display(), %e, "undo could not read a file to judge it");
+            Removal::Failed
+        }
+        Ok(Verdict::Unrecorded) => {
+            tracing::info!(path = %abs.display(), "undo kept a file recorded before its fingerprint was");
+            kept.unverified += 1;
+            Removal::Kept
+        }
+        Ok(Verdict::Changed) => {
+            tracing::info!(path = %abs.display(), "undo kept a file that changed since Lodestash wrote it");
+            kept.changed += 1;
+            Removal::Kept
+        }
+        Ok(Verdict::Unchanged) => match bin.recycle(abs) {
+            Ok(()) => {
+                tracing::info!(path = %abs.display(), "undo moved a copy to the recycle bin");
+                Removal::Removed
+            }
+            Err(RecycleError::NoBin(why)) => {
+                tracing::info!(path = %abs.display(), %why, "undo kept a copy: its volume has no recycle bin");
+                kept.no_bin += 1;
+                Removal::Kept
+            }
+            Err(RecycleError::Failed(why)) => {
+                tracing::warn!(path = %abs.display(), %why, "undo could not move a copy to the recycle bin");
+                Removal::Failed
+            }
+        },
+    }
+}
+
+/// Undo what one export run wrote, then forget the run (FEATURES §7.1).
 ///
-/// Every delete here is a file **this app created**, in a folder the user pointed it at, named in
-/// the record the run wrote. That is a narrower promise than it sounds, so it is enforced rather
-/// than assumed — four fences, each for a way this could reach a file it has no business touching:
+/// Every file here is one **this app created**, in a folder the user pointed it at, named in the
+/// record the run wrote. That is a narrower promise than it sounds, so it is enforced rather than
+/// assumed — five fences, each for a way this could reach a file it has no business touching:
 ///
 /// - `file_name` must be a **bare name**: no separators, no `..`, no absolute path. A record with a
 ///   path in it could otherwise walk out of the destination folder.
@@ -3076,20 +3160,25 @@ fn run(
 /// - the destination must still pass the export sandbox — re-checked **now**, not trusted from
 ///   export time, because a library source may have been added over that folder since — and the
 ///   file, **resolved**, must not lie inside a library root or the Unity Asset Store cache
-///   (`sandbox::inside_any`): a folder link must not carry the delete into one. Such a file is
+///   (`sandbox::inside_any`): a folder link must not carry the removal into one. Such a file is
 ///   **kept**, its record too, so the run stays listed (V2-S1).
-/// - only files, never directories, and a missing file counts as already-undone rather than failed.
+/// - only a regular file **still exactly as the run wrote it** — its recorded length and BLAKE3
+///   (M44) — is removed, and it goes to the recycle bin `bin`, never unlinked (ADR-0046). One that
+///   changed, one recorded before M44, and one on a volume with no recycle bin are kept with their
+///   records and counted in the report ([`UndoKept`]).
+/// - a missing file counts as already-undone rather than failed.
 ///
-/// The originals are never in scope: an export copies, so undo deletes copies. The library is not
+/// The originals are never in scope: an export copies, so undo removes copies. The library is not
 /// touched, and no asset row changes — the non-destructive invariant covers this the same way it
 /// covers everything else.
 fn undo_export_batch(
     catalog: &mut Catalog,
     batch_id: &str,
     cache_roots: &[PathBuf],
+    bin: &dyn crate::recycle::RecycleBin,
 ) -> Result<WriteResult, String> {
     let files = catalog
-        .export_batch_files(batch_id)
+        .export_batch_written(batch_id)
         .map_err(|e| e.to_string())?;
     if files.is_empty() {
         return Err("that export is no longer in the history".into());
@@ -3106,7 +3195,10 @@ fn undo_export_batch(
     let mut refused = 0usize;
     let mut failed = 0usize;
     let mut kept: Vec<(String, String)> = Vec::new();
-    for (dest_path, file_name) in &files {
+    let mut originals_kept = 0usize;
+    let mut also_kept = UndoKept::default();
+    for file in &files {
+        let (dest_path, file_name) = &file.place;
         let bare = Path::new(file_name);
         let named_once = bare.components().count() == 1
             && !file_name.contains('/')
@@ -3124,7 +3216,8 @@ fn undo_export_batch(
         let dest = match crate::sandbox::check_dest(dest_path, &roots) {
             Ok(dest) => dest,
             Err(crate::sandbox::SandboxError::InsideLibrary) => {
-                kept.push((dest_path.clone(), file_name.clone()));
+                kept.push(file.place.clone());
+                originals_kept += 1;
                 continue;
             }
             Err(_) => {
@@ -3137,7 +3230,7 @@ fn undo_export_batch(
             refused += 1;
             continue;
         }
-        // Resolved, so a link cannot carry the delete into a library root or the cache.
+        // Resolved, so a link cannot carry the removal into a library root or the cache.
         let abs = match dest.canonicalize() {
             Ok(real) => real.join(bare),
             // The folder is gone, so the copy is: what undo wanted.
@@ -3152,36 +3245,39 @@ fn undo_export_batch(
         };
         if crate::sandbox::inside_any(&abs, &originals) {
             tracing::info!(path = %abs.display(), "export undo kept a file inside a library root or the Asset Store cache");
-            kept.push((dest_path.clone(), file_name.clone()));
+            kept.push(file.place.clone());
+            originals_kept += 1;
             continue;
         }
-        match std::fs::metadata(&abs) {
-            Ok(m) if m.is_file() => match std::fs::remove_file(&abs) {
-                Ok(()) => removed += 1,
-                Err(_) => failed += 1,
-            },
-            Ok(_) => refused += 1,
+        if std::fs::symlink_metadata(&abs).is_ok_and(|m| m.is_dir()) {
+            refused += 1;
+            continue;
+        }
+        match remove_if_unchanged(&abs, file.written.as_ref(), bin, &mut also_kept) {
             // Already gone is the outcome undo wanted, not an error.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => removed += 1,
-            Err(_) => failed += 1,
+            Removal::Removed | Removal::Gone => removed += 1,
+            Removal::Kept => kept.push(file.place.clone()),
+            Removal::Failed => failed += 1,
         }
     }
 
-    // Forgotten only once the files are dealt with. A run left half-deleted keeps its record, so
-    // the user can see it and try again rather than losing track of the copies still out there.
-    // A kept file keeps its record: it is still there, and the run stays listed.
+    // Forgotten only once the files are dealt with. A run left half-done keeps its record, so the
+    // user can see it and try again rather than losing track of the copies still out there. A
+    // kept file keeps its record: it is still there, and the run stays listed.
     if failed == 0 {
         catalog
             .forget_export_batch(batch_id, &kept)
             .map_err(|e| e.to_string())?;
     }
-    Ok(WriteResult {
+    let mut out = WriteResult {
         changed: removed,
         failed,
         refused,
-        kept: kept.len(),
+        kept: originals_kept,
         ..Default::default()
-    })
+    };
+    also_kept.report(&mut out);
+    Ok(out)
 }
 
 /// What batch undo — or an import's overwrite (ENGINE-API §5.4) — may do about one recorded
@@ -3230,22 +3326,27 @@ pub(crate) fn project_file(project_root: &Path, dest_path: &str) -> ProjectFile 
     }
 }
 
-/// Undo one import batch (UI-SPEC §16.1; ENGINE-API §2 `undo_import`): delete the files it copied
-/// into the project, then forget its records — catalog assets are never touched. Each file is
-/// fenced twice: to the project ([`project_file`]), and away from every original — a file that
-/// resolves inside a library source root (one registered over the project's own `Assets/`, say) or
-/// the Unity Asset Store cache is **kept**, with its `.meta` and its record, and counted in `kept`
-/// (V2-S1; the fence overwrite holds to in `Engine::standing`). Roots that cannot be read refuse
-/// the whole undo. Runs on the writer thread, over the writer's connection.
+/// Undo one import batch (UI-SPEC §16.1; ENGINE-API §2 `undo_import`): send the files it copied
+/// into the project to the recycle bin, then forget their records — catalog assets are never
+/// touched. Each file is fenced three times: to the project ([`project_file`]); away from every
+/// original — a file that resolves inside a library source root (one registered over the
+/// project's own `Assets/`, say) or the Unity Asset Store cache is **kept**, with its `.meta` and
+/// its record, and counted in `kept` (V2-S1; the fence overwrite holds to in `Engine::standing`);
+/// and to what the import wrote — only a regular file with its recorded length and BLAKE3 (M44)
+/// goes, to `bin`, never unlinked, its `.meta` after it (ADR-0046). A file the person changed, one
+/// recorded before M44 and one on a volume with no recycle bin are kept, `.meta` and record with
+/// them, and counted in the report ([`UndoKept`]). Roots that cannot be read refuse the whole
+/// undo. Runs on the writer thread, over the writer's connection.
 fn undo_import_batch(
     catalog: &Catalog,
     batch_id: &str,
     cache_roots: &[PathBuf],
+    bin: &dyn crate::recycle::RecycleBin,
 ) -> Result<WriteResult, String> {
     // Through the writer's own connection: this used to open a raw one, without the catalog's
     // pragmas or busy timeout (review R5).
     let files = catalog
-        .import_batch_files(batch_id)
+        .import_batch_written(batch_id)
         .map_err(|e| e.to_string())?;
     // Read now, on the writer: a library added over the project since the import counts. With no
     // roots the fence admits everything, so an unreadable list refuses the undo whole.
@@ -3254,22 +3355,25 @@ fn undo_import_batch(
     })?;
     let originals = crate::sandbox::originals(roots, cache_roots);
 
-    // Delete the copied files first, while the paths are still known — the records go only
+    // Deal with the copied files first, while the paths are still known — the records go only
     // after the files, and only when none is left behind. A missing file counts as refused
     // (already gone), an error as failed.
     let mut failed = 0usize;
     let mut refused = 0usize;
-    // Files this undo deleted — what `UndoneBatch.changed` says (designs 9 B2): it used to be the
-    // records forgotten, which counts a file already gone twice and one deleted in a half-finished
+    // Files this undo removed — what `UndoneBatch.changed` says (designs 9 B2): it used to be the
+    // records forgotten, which counts a file already gone twice and one removed in a half-finished
     // undo not at all.
     let mut removed = 0usize;
     let mut kept: Vec<(String, String)> = Vec::new();
+    let mut originals_kept = 0usize;
+    let mut also_kept = UndoKept::default();
     // Each project root resolved once. A root that does not resolve — the project moved, its
     // drive is unplugged — gives nothing to judge a path against: the undo is refused whole and
     // its records kept, rather than every file counted "already gone" and the batch forgotten.
     let mut roots: std::collections::HashMap<&str, PathBuf> = std::collections::HashMap::new();
-    for (project_path, _) in &files {
-        if !roots.contains_key(project_path.as_str()) {
+    for file in &files {
+        let project_path = file.place.0.as_str();
+        if !roots.contains_key(project_path) {
             let real = Path::new(project_path).canonicalize().map_err(|e| {
                 format!(
                     "the project folder {project_path} is not available ({e}) — nothing was undone"
@@ -3278,7 +3382,8 @@ fn undo_import_batch(
             roots.insert(project_path, real);
         }
     }
-    for (project_path, dest_path) in &files {
+    for file in &files {
+        let (project_path, dest_path) = &file.place;
         match project_file(&roots[project_path.as_str()], dest_path) {
             ProjectFile::Refused => {
                 tracing::warn!(%project_path, %dest_path, "import undo refused a path outside the project");
@@ -3294,24 +3399,31 @@ fn undo_import_batch(
             }
             ProjectFile::Delete(abs) if crate::sandbox::inside_any(&abs, &originals) => {
                 tracing::info!(path = %abs.display(), "import undo kept a file inside a library root or the Asset Store cache");
-                kept.push((project_path.clone(), dest_path.clone()));
+                kept.push(file.place.clone());
+                originals_kept += 1;
             }
-            ProjectFile::Delete(abs) => match std::fs::remove_file(&abs) {
-                Ok(()) => {
-                    removed += 1;
-                    // Unity's import sidecar, if it exists — leaving it would half-undo the import.
-                    let _ = std::fs::remove_file(PathBuf::from(format!("{}.meta", abs.display())));
+            ProjectFile::Delete(abs) => {
+                match remove_if_unchanged(&abs, file.written.as_ref(), bin, &mut also_kept) {
+                    Removal::Removed => {
+                        removed += 1;
+                        // Unity's import sidecar follows its file — leaving it would half-undo
+                        // the import. To the same bin; one that will not go is only logged.
+                        let meta = PathBuf::from(format!("{}.meta", abs.display()));
+                        if std::fs::symlink_metadata(&meta).is_ok_and(|m| m.is_file()) {
+                            if let Err(why) = bin.recycle(&meta) {
+                                tracing::warn!(path = %meta.display(), ?why, "import undo left a .meta behind");
+                            }
+                        }
+                    }
+                    Removal::Gone => refused += 1,
+                    Removal::Kept => kept.push(file.place.clone()),
+                    Removal::Failed => failed += 1,
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => refused += 1,
-                Err(e) => {
-                    tracing::warn!(path = %abs.display(), %e, "import undo could not delete a file");
-                    failed += 1;
-                }
-            },
+            }
         }
     }
 
-    // Forgotten only once the files are dealt with, like an export's: a batch left half-deleted
+    // Forgotten only once the files are dealt with, like an export's: a batch left half-done
     // keeps its records, so it stays listed and can be undone again. A kept file keeps its record
     // too: its copy is still in the project, which the dup-guard must go on seeing.
     if failed == 0 {
@@ -3319,13 +3431,15 @@ fn undo_import_batch(
             .forget_import_batch(batch_id, &kept)
             .map_err(|e| e.to_string())?;
     }
-    Ok(WriteResult {
+    let mut out = WriteResult {
         changed: removed,
         failed,
         refused,
-        kept: kept.len(),
+        kept: originals_kept,
         ..Default::default()
-    })
+    };
+    also_kept.report(&mut out);
+    Ok(out)
 }
 
 /// Mint a pack's in-pack assets (M14 surgical indexing): classify the recorded locators by
@@ -4097,19 +4211,21 @@ mod tests {
 
         let mut c = Catalog::open_in_memory().expect("open");
         let out_s = out.to_string_lossy().to_string();
+        let copy = Some(crate::written::of_bytes(b"copy"));
         c.record_exports(
             "batch-1",
             &out_s,
             &[
-                (None, "rock.fbx".to_string()),
-                (None, "gone.fbx".to_string()),
+                (None, "rock.fbx".to_string(), copy.clone()),
+                (None, "gone.fbx".to_string(), copy.clone()),
                 // A record that tries to climb out. Nothing writes one — this is the fence's job.
-                (None, "../outside.txt".to_string()),
+                (None, "../outside.txt".to_string(), copy.clone()),
             ],
         )
         .expect("record");
+        let bin = crate::recycle::FolderBin(dir.path().join("bin"));
 
-        let r = undo_export_batch(&mut c, "batch-1", &[]).expect("undo");
+        let r = undo_export_batch(&mut c, "batch-1", &[], &bin).expect("undo");
         assert_eq!(
             r.changed, 2,
             "the real copy and the already-missing one both count as undone"
@@ -4119,7 +4235,12 @@ mod tests {
             "the traversing record was followed instead of refused"
         );
         assert_eq!(r.failed, 0);
-        assert!(!out.join("rock.fbx").exists(), "the copy was not deleted");
+        assert!(!out.join("rock.fbx").exists(), "the copy was not removed");
+        assert_eq!(
+            bin_names(&bin),
+            ["rock.fbx"],
+            "to the recycle bin, never unlinked"
+        );
         assert!(
             dir.path().join("outside.txt").exists(),
             "undo escaped the destination folder"
@@ -4138,11 +4259,15 @@ mod tests {
         c.record_exports(
             "batch-2",
             &lib.to_string_lossy(),
-            &[(None, "inside.fbx".to_string())],
+            &[(
+                None,
+                "inside.fbx".to_string(),
+                Some(crate::written::of_bytes(b"library file")),
+            )],
         )
         .expect("record");
 
-        let r = undo_export_batch(&mut c, "batch-2", &[]).expect("undo");
+        let r = undo_export_batch(&mut c, "batch-2", &[], &bin).expect("undo");
         assert_eq!(r.kept, 1, "undo deleted inside a library source root");
         assert_eq!((r.changed, r.refused, r.failed), (0, 0, 0));
         assert!(
@@ -4156,7 +4281,7 @@ mod tests {
         );
 
         // An unknown batch is an error, not a silent no-op that reads as success.
-        assert!(undo_export_batch(&mut c, "no-such-batch", &[]).is_err());
+        assert!(undo_export_batch(&mut c, "no-such-batch", &[], &bin).is_err());
     }
 
     /// The export undo's originals fence is judged where the file **resolves** (V2-S1): a
@@ -4191,17 +4316,27 @@ mod tests {
         c.record_exports(
             "batch",
             &link.to_string_lossy(),
-            &[(None, "rock.fbx".to_string())],
+            &[(
+                None,
+                "rock.fbx".to_string(),
+                Some(crate::written::of_bytes(b"library file")),
+            )],
         )
         .expect("record");
         c.record_exports(
             "batch",
             &cache.to_string_lossy(),
-            &[(None, "tree.fbx".to_string())],
+            &[(
+                None,
+                "tree.fbx".to_string(),
+                Some(crate::written::of_bytes(b"store file")),
+            )],
         )
         .expect("record");
+        let bin = crate::recycle::FolderBin(dir.path().join("bin"));
 
-        let r = undo_export_batch(&mut c, "batch", std::slice::from_ref(&cache)).expect("undo");
+        let r =
+            undo_export_batch(&mut c, "batch", std::slice::from_ref(&cache), &bin).expect("undo");
         assert_eq!((r.kept, r.changed, r.failed), (2, 0, 0), "{:?}", r.kept);
         assert_eq!(
             std::fs::read(lib.join("rock.fbx")).expect("r"),
@@ -4212,6 +4347,7 @@ mod tests {
             b"store file"
         );
         assert_eq!(c.export_batch_files("batch").expect("history").len(), 2);
+        assert!(bin_names(&bin).is_empty(), "nothing went to the bin");
     }
 
     /// The export undo's "never inside a library root" fence needs the roots. When they cannot
@@ -4230,7 +4366,11 @@ mod tests {
         c.record_exports(
             "batch",
             &lib.to_string_lossy(),
-            &[(None, "inside.fbx".to_string())],
+            &[(
+                None,
+                "inside.fbx".to_string(),
+                Some(crate::written::of_bytes(b"library file")),
+            )],
         )
         .expect("record");
         // The roots query now fails; the export history still reads.
@@ -4243,8 +4383,9 @@ mod tests {
             "the fixture must break the query"
         );
 
+        let bin = crate::recycle::FolderBin(dir.path().join("bin"));
         assert!(
-            undo_export_batch(&mut c, "batch", &[]).is_err(),
+            undo_export_batch(&mut c, "batch", &[], &bin).is_err(),
             "the undo ran without knowing the library roots"
         );
         assert!(
@@ -4259,7 +4400,9 @@ mod tests {
     }
 
     /// A file catalog with one project registered at `project` and `dest_paths` recorded as the
-    /// import batch `batch` — inserted raw, the way a build without the ack fence stored them.
+    /// import batch `batch` — inserted raw, the way a build without the ack fence stored them,
+    /// each with the fingerprint of what is at its path now (M44): as written, until a test
+    /// changes it.
     fn import_batch(dir: &Path, project: &Path, dest_paths: &[&str]) -> Catalog {
         let db = dir.join("catalog.db");
         let mut c = Catalog::open(&db).expect("open");
@@ -4291,15 +4434,53 @@ mod tests {
             .collect::<Result<_, _>>()
             .expect("id rows");
         for (asset_id, dest) in assets.iter().zip(dest_paths) {
+            let written = crate::written::of_regular_file(&project.join(dest));
             raw.execute(
                 "INSERT INTO import_record
-                     (asset_id, project_id, dest_path, with_deps, imported_at, batch_id)
-                     VALUES (?1, ?2, ?3, 1, 0, 'batch')",
-                rusqlite::params![asset_id, project_id, dest],
+                     (asset_id, project_id, dest_path, with_deps, imported_at, batch_id,
+                      written_size, written_hash)
+                     VALUES (?1, ?2, ?3, 1, 0, 'batch', ?4, ?5)",
+                rusqlite::params![
+                    asset_id,
+                    project_id,
+                    dest,
+                    written.as_ref().map(|w| w.size as i64),
+                    written.as_ref().map(|w| w.blake3.clone()),
+                ],
             )
             .expect("import record");
         }
         c
+    }
+
+    /// What a test's folder bin holds, by original name (`FolderBin` prefixes a uuid), sorted.
+    fn bin_names(bin: &crate::recycle::FolderBin) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&bin.0)
+            .map(|d| {
+                d.filter_map(|e| e.ok())
+                    .map(|e| {
+                        let n = e.file_name().to_string_lossy().into_owned();
+                        n.split_once('-')
+                            .map(|(_, rest)| rest.to_string())
+                            .unwrap_or(n)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    /// A bin that refuses one file name as failed (in use) and takes the rest into a folder.
+    struct FailsOn(&'static str, crate::recycle::FolderBin);
+
+    impl crate::recycle::RecycleBin for FailsOn {
+        fn recycle(&self, path: &Path) -> Result<(), crate::recycle::RecycleError> {
+            if path.file_name().is_some_and(|n| n == self.0) {
+                return Err(crate::recycle::RecycleError::Failed("in use".into()));
+            }
+            self.1.recycle(path)
+        }
     }
 
     /// `path` without its drive — `\Users\x\f` on Windows. `Path::is_absolute` is false for that
@@ -4336,7 +4517,8 @@ mod tests {
                 "Assets/../../outside.txt",
             ],
         );
-        let r = undo_import_batch(&c, "batch", &[]).expect("undo");
+        let bin = crate::recycle::FolderBin(dir.path().join("bin"));
+        let r = undo_import_batch(&c, "batch", &[], &bin).expect("undo");
         assert!(
             outside.exists(),
             "undo deleted a file outside the project ({rooted:?})"
@@ -4350,6 +4532,11 @@ mod tests {
         assert!(
             !project.join("Assets").join("Good.png.meta").exists(),
             "its Unity sidecar was left behind"
+        );
+        assert_eq!(
+            bin_names(&bin),
+            ["Good.png", "Good.png.meta"],
+            "both to the recycle bin, never unlinked"
         );
         assert!(
             c.import_batch_files("batch").expect("records").is_empty(),
@@ -4388,7 +4575,8 @@ mod tests {
         assert!(link.join("keep.txt").exists(), "the link resolves");
 
         let c = import_batch(dir.path(), &project, &["Assets/Linked/keep.txt"]);
-        let r = undo_import_batch(&c, "batch", &[]).expect("undo");
+        let bin = crate::recycle::FolderBin(dir.path().join("bin"));
+        let r = undo_import_batch(&c, "batch", &[], &bin).expect("undo");
         assert!(
             elsewhere.join("keep.txt").exists(),
             "undo followed a link out of the project and deleted there"
@@ -4397,23 +4585,29 @@ mod tests {
     }
 
     /// The records go only once the files are dealt with. A batch with a file that could not be
-    /// deleted keeps its records, so it stays listed and can be undone again — they used to be
+    /// removed keeps its records, so it stays listed and can be undone again — they used to be
     /// forgotten whatever happened, which the comment above the loop said could not happen.
     #[test]
     fn an_import_undo_that_could_not_finish_keeps_its_records() {
         let dir = tempfile::tempdir().expect("tmp");
         let project = dir.path().join("proj");
-        // A directory where a file was recorded: `remove_file` fails on it, and not as "missing".
-        std::fs::create_dir_all(project.join("Assets").join("Stuck.png")).expect("mkdir");
+        std::fs::create_dir_all(project.join("Assets")).expect("mkdir");
+        // A copy the bin will not take (in use): it fails, and not as "missing".
+        std::fs::write(project.join("Assets").join("Stuck.png"), b"copy").expect("w");
         std::fs::write(project.join("Assets").join("Good.png"), b"copy").expect("w");
         let c = import_batch(
             dir.path(),
             &project,
             &["Assets/Good.png", "Assets/Stuck.png"],
         );
+        let bin = FailsOn(
+            "Stuck.png",
+            crate::recycle::FolderBin(dir.path().join("bin")),
+        );
 
-        let r = undo_import_batch(&c, "batch", &[]).expect("undo");
+        let r = undo_import_batch(&c, "batch", &[], &bin).expect("undo");
         assert_eq!(r.failed, 1, "the stuck entry is reported as failed");
+        assert!(project.join("Assets").join("Stuck.png").exists());
         assert!(!project.join("Assets").join("Good.png").exists());
         assert_eq!(
             r.changed, 1,
@@ -4433,8 +4627,198 @@ mod tests {
             &dir.path().join("no-such-project"),
             &["Assets/Good.png"],
         );
-        assert!(undo_import_batch(&gone, "batch", &[]).is_err());
+        assert!(undo_import_batch(&gone, "batch", &[], &bin).is_err());
         assert_eq!(gone.import_batch_files("batch").expect("records").len(), 1);
+    }
+
+    /// What undo's report said it kept beyond the originals (ADR-0046).
+    fn also_kept(r: &WriteResult) -> UndoKept {
+        r.report
+            .clone()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .expect("an undo reports what it kept")
+    }
+
+    /// R20 (ADR-0046): import undo removes a copy only while it is exactly what the import wrote,
+    /// and then to the recycle bin with its `.meta`. A copy edited since (Unity rewrote a
+    /// material), the person's own file now at that name, and a record from before M44 are kept —
+    /// file, `.meta` and record — and said apart; a second undo keeps them again.
+    #[test]
+    fn import_undo_removes_only_unchanged_copies_to_the_bin_and_keeps_the_rest() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let project = dir.path().join("proj");
+        let assets = project.join("Assets").join("Lodestash");
+        std::fs::create_dir_all(&assets).expect("mkdir");
+        for name in ["Rock.fbx", "Moss.mat", "Theirs.png", "Old.png"] {
+            std::fs::write(assets.join(name), b"as imported").expect("w");
+            std::fs::write(assets.join(format!("{name}.meta")), b"guid: x").expect("w");
+        }
+        let c = import_batch(
+            dir.path(),
+            &project,
+            &[
+                "Assets/Lodestash/Rock.fbx",
+                "Assets/Lodestash/Moss.mat",
+                "Assets/Lodestash/Theirs.png",
+                "Assets/Lodestash/Old.png",
+            ],
+        );
+        // Edited in Unity since: the same name, other bytes.
+        std::fs::write(assets.join("Moss.mat"), b"as imported, then tweaked").expect("w");
+        // The copy deleted and the person's own file put at its name.
+        std::fs::remove_file(assets.join("Theirs.png")).expect("rm");
+        std::fs::write(assets.join("Theirs.png"), b"their own picture").expect("w");
+        // Recorded before M44: no fingerprint.
+        rusqlite::Connection::open(dir.path().join("catalog.db"))
+            .expect("raw")
+            .execute(
+                "UPDATE import_record SET written_size = NULL, written_hash = NULL
+                  WHERE dest_path = 'Assets/Lodestash/Old.png'",
+                [],
+            )
+            .expect("an old record");
+        let bin = crate::recycle::FolderBin(dir.path().join("bin"));
+
+        let r = undo_import_batch(&c, "batch", &[], &bin).expect("undo");
+        assert_eq!((r.changed, r.refused, r.failed, r.kept), (1, 0, 0, 0));
+        assert_eq!(
+            also_kept(&r),
+            UndoKept {
+                changed: 2,
+                unverified: 1,
+                no_bin: 0
+            }
+        );
+        assert_eq!(bin_names(&bin), ["Rock.fbx", "Rock.fbx.meta"]);
+        assert_eq!(
+            std::fs::read(assets.join("Moss.mat")).expect("kept"),
+            b"as imported, then tweaked"
+        );
+        assert_eq!(
+            std::fs::read(assets.join("Theirs.png")).expect("kept"),
+            b"their own picture"
+        );
+        assert_eq!(
+            std::fs::read(assets.join("Old.png")).expect("kept"),
+            b"as imported"
+        );
+        for name in ["Moss.mat", "Theirs.png", "Old.png"] {
+            assert!(
+                assets.join(format!("{name}.meta")).exists(),
+                "{name}'s .meta follows its file's verdict: kept"
+            );
+        }
+        let mut left: Vec<String> = c
+            .import_batch_files("batch")
+            .expect("records")
+            .into_iter()
+            .map(|(_, d)| d)
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "Assets/Lodestash/Moss.mat",
+                "Assets/Lodestash/Old.png",
+                "Assets/Lodestash/Theirs.png"
+            ],
+            "a kept file keeps its record: the run stays listed"
+        );
+
+        let again = undo_import_batch(&c, "batch", &[], &bin).expect("again");
+        assert_eq!((again.changed, again.failed), (0, 0));
+        assert_eq!(also_kept(&again).changed + also_kept(&again).unverified, 3);
+        assert_eq!(bin_names(&bin).len(), 2, "nothing more went");
+    }
+
+    /// A volume with no recycle bin keeps the copy, `.meta` and record with it — nothing falls back
+    /// to unlinking (ADR-0046, as Delete, ADR-0027).
+    #[test]
+    fn import_undo_keeps_a_copy_when_there_is_no_recycle_bin() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let project = dir.path().join("proj");
+        std::fs::create_dir_all(project.join("Assets")).expect("mkdir");
+        std::fs::write(project.join("Assets").join("Rock.fbx"), b"copy").expect("w");
+        std::fs::write(project.join("Assets").join("Rock.fbx.meta"), b"guid").expect("w");
+        let c = import_batch(dir.path(), &project, &["Assets/Rock.fbx"]);
+
+        let r = undo_import_batch(&c, "batch", &[], &crate::recycle::NoBin).expect("undo");
+        assert_eq!((r.changed, r.failed), (0, 0));
+        assert_eq!(also_kept(&r).no_bin, 1);
+        assert!(project.join("Assets").join("Rock.fbx").exists());
+        assert!(project.join("Assets").join("Rock.fbx.meta").exists());
+        assert_eq!(c.import_batch_files("batch").expect("records").len(), 1);
+    }
+
+    /// R20 for an export (ADR-0046): the same four cases in a folder the person chose — and a
+    /// volume with no recycle bin.
+    #[test]
+    fn export_undo_removes_only_unchanged_copies_to_the_bin_and_keeps_the_rest() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("mkdir");
+        for name in ["rock.fbx", "moss.mat", "theirs.png", "old.png"] {
+            std::fs::write(out.join(name), b"as exported").expect("w");
+        }
+        let fp = Some(crate::written::of_bytes(b"as exported"));
+        let mut c = Catalog::open_in_memory().expect("open");
+        c.record_exports(
+            "batch",
+            &out.to_string_lossy(),
+            &[
+                (None, "rock.fbx".to_string(), fp.clone()),
+                (None, "moss.mat".to_string(), fp.clone()),
+                (None, "theirs.png".to_string(), fp.clone()),
+                (None, "old.png".to_string(), None),
+            ],
+        )
+        .expect("record");
+        std::fs::write(out.join("moss.mat"), b"as exported, then tweaked").expect("w");
+        std::fs::remove_file(out.join("theirs.png")).expect("rm");
+        std::fs::write(out.join("theirs.png"), b"their own").expect("w");
+        let bin = crate::recycle::FolderBin(dir.path().join("bin"));
+
+        let r = undo_export_batch(&mut c, "batch", &[], &bin).expect("undo");
+        assert_eq!((r.changed, r.refused, r.failed, r.kept), (1, 0, 0, 0));
+        assert_eq!(
+            also_kept(&r),
+            UndoKept {
+                changed: 2,
+                unverified: 1,
+                no_bin: 0
+            }
+        );
+        assert_eq!(bin_names(&bin), ["rock.fbx"]);
+        assert_eq!(
+            std::fs::read(out.join("moss.mat")).expect("kept"),
+            b"as exported, then tweaked"
+        );
+        assert_eq!(
+            std::fs::read(out.join("theirs.png")).expect("kept"),
+            b"their own"
+        );
+        assert_eq!(
+            std::fs::read(out.join("old.png")).expect("kept"),
+            b"as exported"
+        );
+        assert_eq!(
+            c.export_batch_files("batch").expect("history").len(),
+            3,
+            "the kept files keep their records"
+        );
+
+        // No recycle bin on the volume: kept, as Delete keeps it.
+        std::fs::write(out.join("tree.fbx"), b"as exported").expect("w");
+        c.record_exports(
+            "batch-2",
+            &out.to_string_lossy(),
+            &[(None, "tree.fbx".to_string(), fp)],
+        )
+        .expect("record");
+        let r = undo_export_batch(&mut c, "batch-2", &[], &crate::recycle::NoBin).expect("undo");
+        assert_eq!((r.changed, also_kept(&r).no_bin), (0, 1));
+        assert!(out.join("tree.fbx").exists());
+        assert_eq!(c.export_batch_files("batch-2").expect("history").len(), 1);
     }
 
     /// `n` queued `ExtractPackage` jobs. The reply receivers come back with them: dropping one

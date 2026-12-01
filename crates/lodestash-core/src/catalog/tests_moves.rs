@@ -184,11 +184,13 @@ fn every_kind_of_user_data_keeps_a_duplicate_from_being_taken_over() {
                 dest_path: "Assets/a.png".into(),
                 unity_guid: None,
                 with_deps: false,
+                written: None,
+                meta_written: None,
             };
             c.record_imports(project, &[spec], "batch").expect("import");
         }),
         ("an export record", |c, d| {
-            c.record_exports("batch", "C:/out", &[(Some(d), "a.png".to_string())])
+            c.record_exports("batch", "C:/out", &[(Some(d), "a.png".to_string(), None)])
                 .expect("export");
         }),
         ("a manual category", |c, d| {

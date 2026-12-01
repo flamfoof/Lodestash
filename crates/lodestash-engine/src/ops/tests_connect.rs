@@ -147,6 +147,8 @@ fn recent_imports_keeps_to_one_project_when_asked() {
             dest_path: format!("Assets/Imported/{id}.png"),
             unity_guid: None,
             with_deps: false,
+            written: None,
+            meta_written: None,
         };
         c.record_imports(a, &[spec(ids[0])], "run-a").unwrap();
         for (i, id) in ids[1..].iter().enumerate() {

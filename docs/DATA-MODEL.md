@@ -902,6 +902,10 @@ CREATE TABLE import_record (
   with_deps         INTEGER NOT NULL DEFAULT 1,
   imported_at       INTEGER NOT NULL,
   batch_id          TEXT,                 -- groups one tray/queue run; powers "Recent exports" + batch undo (UI-SPEC.md §16)
+  written_size      INTEGER,              -- M44: length of what Lodestash wrote at dest_path (NULL: before M44)
+  written_hash      TEXT,                 -- M44: its BLAKE3, hex — undo/Overwrite act only while it still matches
+  meta_size         INTEGER,              -- M44: the .meta a Level 1 copy carried (NULL: none written)
+  meta_hash         TEXT,                 -- M44: its BLAKE3, hex
   UNIQUE(asset_id, project_id)            -- dup-guard key ("already imported?")
 );
 CREATE INDEX idx_import_project ON import_record(project_id);
@@ -964,6 +968,18 @@ ALTER TABLE asset ADD COLUMN license_url TEXT;
   Asset Store cache is **kept**, its `.meta` and its record with it (the copy is still in the
   project, which the dup-guard must go on seeing), and the answer counts it in `kept`. The roots
   are read when the undo runs; when they cannot be read the undo is refused whole.
+  **And it never removes a file the person changed, nor removes anything for good**
+  ([ADR-0046](decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md), M44): each record keeps what was written —
+  `written_size` / `written_hash`, the length and BLAKE3 (§5's content hash) of the Level 1
+  copy's bytes as they were written, or of what was at the acked path when the plugin acked, and
+  `meta_size` / `meta_hash` for a `.meta` the copy carried. Undo removes a file only while it is a
+  regular file with both, and sends it — then its `.meta` — to the recycle bin through Delete's
+  seam, never `remove_file`. A file that changed (edited, or another file now at that name), a
+  record from before M44 (no fingerprint: nothing can show it unchanged), and a volume with no
+  recycle bin are **kept**, `.meta` and record with them, and counted apart (`kept_changed`,
+  `kept_unverified`, `kept_no_bin`). The `.meta` follows its file's verdict; its own fingerprint
+  is recorded, not judged (Unity rewrites `.meta`s routinely). An overwrite takes the new
+  fingerprint onto the record with its new path, GUID and batch.
 **Delete is the one destructive exception, and it is recoverable**
 ([ADR-0027](decisions/ADR-0027-remove-and-delete.md), 2026-11-19): it moves the file to the OS
 recycle bin and never unlinks it; a file put back there is found by the next scan as the same
@@ -1043,6 +1059,7 @@ table — which also keeps the two verbs apart the way UI-SPEC §16.2 does (**Im
 | `dest_path` | the absolute folder the run wrote into |
 | `file_name` | **one row per file written**, because undo deletes files and a dependency closure turns one pick into several |
 | `exported_at` | unix seconds |
+| `written_size`, `written_hash` | M44: the length and BLAKE3 of the copy as it landed, read back after the write — what undo judges ([ADR-0046](decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md)); `NULL` for a run recorded before M44 |
 
 Rows are written from what was **actually copied**, never from what was requested: an export skips
 in-pack and unreachable picks and a cancelled run stops part-way, so a history built from the
@@ -1057,8 +1074,11 @@ folder that was legal to export into may since have become a library source root
 roots cannot be read the undo is refused — with no roots the sandbox admits every folder. The file is
 also judged where it **resolves**: one a link carries inside a library root, or inside the Unity
 Asset Store cache, is kept like one spelt there (V2-S1). A kept file keeps its record, and the
-answer counts it in `kept`. A missing file counts as already-undone; a run that could not finish
-keeps its record, so copies still on disk stay findable.
+answer counts it in `kept`. Past those fences a copy goes only while it is still what the run wrote
+(`written_size`/`written_hash`), and then to the recycle bin; a changed one, one recorded before
+M44 and one on a volume with no bin are kept with their records, as an import's are (§9,
+[ADR-0046](decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md)). A missing file counts as already-undone; a run that could
+not finish keeps its record, so copies still on disk stay findable.
 
 ---
 
@@ -1401,7 +1421,8 @@ transaction, in order, on open.
   build's M39. After migrating, `open` checks the columns a version promises (`EXPECTED_COLUMNS`
   in `catalog/mod.rs` — M39's `bone_count` and `color_space`, M40's `package_entry.color_space`
   and `package.entry_meta_version`, M41's `asset.name_key`, M43's `package_entry.width_px`,
-  `height_px` and `duration_ms`) with `pragma_table_info` and adds any
+  `height_px` and `duration_ms`, M44's `import_record.written_size`, `written_hash`, `meta_size`,
+  `meta_hash` and `export_record.written_size`, `written_hash`) with `pragma_table_info` and adds any
   that are missing exactly as the step declares them (M41's with its index), under the write lock.
   Only nullable or defaulted columns are listed, so the repair changes no row's data and takes no
   backup; the rows it leaves behind are still behind `METRICS_VERSION` (re-measured as M39
@@ -1431,6 +1452,7 @@ Shipped so far:
 | **M41** | The Library's name key, stored ([read-model plan](superpowers/plans/2026-11-22-v2-p8-read-model.md), step 8): `asset.name_key` (TEXT) — the primary file's stem (the whole path when it has none) lowercased by Unicode's rules (`catalog::name_key`; SQLite's `lower()` folds ASCII only, so the key is computed in Rust) — and `idx_asset_name_key`. Written by every writer of a primary file's path: `record_crawl`'s insert, the in-pack mint, and `moves.rs`'s repoint and supersede (`set_name_key`). **A column and an index; no row changes.** Every asset existing before is `NULL`, and the writer backfills 5,000 keys per quiet second (`Catalog::backfill_name_keys`, resumable: `NULL` is the bookmark; it moves no generation, since no answer changes); until no library row is left without a key (`name_keys_complete`, answered by the same index) the Library's reads order in Rust as before. Backed up before migrating |
 | **M42** | An agent's tag review decisions, kept ([MCP analysis port plan](superpowers/plans/2026-11-23-v2-mcp-analysis-port.md); ENGINE-API §8.5): `tag_review(id, op_id, asset_id → asset ON DELETE CASCADE, namespace, value, source, action CHECK accept\|reject, reason, reviewer, reviewed_revision, created_at)` and `idx_tag_review_asset(asset_id, id)`. One row per decision of a committed `review_tags` review, written in the review's own transaction with its `tag_batch` history row and its `tag_request` receipt. `source` is the reviewed association's producer, `reviewer` the reviewing host's (`ai:<agent_producer_id>`) — the association's provenance is never rewritten. `reviewed_revision` is the asset's annotation revision **after** the review, so a read says whether the decision still describes the asset (`get_asset`'s `tag_reviews[].matches_current_revision`). `op_id` is not a foreign key: the history tail is pruned and the decision outlives it; a review that was undone is not read back (and is again once redone). Not a suppression rule: nothing stops identification proposing a rejected term again. **A new table; no row changes.** Listed in `EXPECTED_TABLES`, so a catalog at v42 without it is refused by a reader and repaired by a writing open. Backed up before migrating |
 | **M43** | A pack entry's picture size and sound length ([designs 8](superpowers/plans/2026-11-30-v2-designs-8.md) §3; §7 "An entry's picture size and sound length"): `package_entry.width_px`, `height_px`, `duration_ms` (INTEGER) — what the entry's payload header says, read as the manifest read streams past it. **Columns only; no row changes.** `ENTRY_META_VERSION` becomes `2`, so every pack recorded before is behind and the background lane re-reads its archive once (M40's catch-up, which now also reads a pack of sounds). Listed in `EXPECTED_COLUMNS`. Backed up before migrating |
+| **M44** | What Lodestash wrote, so undo and Overwrite can tell its unchanged copy from a file the person changed ([R20 plan](superpowers/plans/2026-12-01-r20-undo-keeps-changes.md), [ADR-0046](decisions/ADR-0046-undo-and-overwrite-keep-what-you-changed.md); §9, §9.1): `import_record.written_size`, `written_hash`, `meta_size`, `meta_hash` and `export_record.written_size`, `written_hash` — a file's length (INTEGER) and BLAKE3 (TEXT, hex). **Columns only; no row changes.** Every record from before is `NULL`: undo keeps its file and Overwrite leaves it, since nothing can show it is still Lodestash's copy. Listed in `EXPECTED_COLUMNS` — a re-added column is `NULL`, which is what such a record is. Backed up before migrating |
 | **M38** | `exact_tag` patterns carry their namespace (v2 P7 API gaps 3; §4; ENGINE-API §2 `add_rule`). An `exact_tag` rule is compared with `tag.norm_name` (`free:rock`), and the Mapping tab used to store the bare value (`rock`), which never matched. **Data step only, in Rust** (`m38_exact_tag_namespaces`, inside the step's transaction): every `exact_tag` pattern is rewritten by the same function `Catalog::add_rule` uses, so the two cannot disagree — normalised as a tag is (`normalize_tag`: Unicode lower case, `_`/`.` as spaces, any run of whitespace as one space); a namespaced pattern has both halves normalised (`Material:Metal_Plate` → `material:metal plate`), and a bare one is given the namespace of the tag stored under that value — the most used when several namespaces carry it, then by name — or `free` when none does. A pattern that normalises to nothing is left as it was; no other column and no assignment changes (the next Apply uses the new form). The step was SQL until review-fixes-1 (ASCII-only `lower()`, tabs kept, namespaced patterns skipped); it had run on test catalogs only, so it was corrected in place rather than followed by a corrective step. Backed up before migrating |
 | **M37** | "Nothing to draw" is not a failure (v2 P8; §8.1): `asset_stage_failure.kind` gains `nothing_to_draw`. SQLite cannot widen a `CHECK`, so the table is rebuilt — same columns, key and index. **Data step:** the preview and visual-embed rows a model with no mesh produced — `failed` "the model has no geometry to draw", or `unreadable` "the model could not be loaded: no triangle meshes in file" — become `nothing_to_draw`; the metrics row for that load error is dropped (the asset is measured again: no triangles). Every other row is kept as it was. Backed up before migrating |
 | **M36** | Duplicate groups the person kept (v2 P8 Task 8; §5 "Keep both"): `duplicate_dismissal(kind, member_key, dismissed_at)`, primary key `(kind, member_key)` — `member_key` is the group's asset ids, sorted. A new table; no row changes. Backed up before migrating |

@@ -224,9 +224,10 @@ pub struct BatchArgs {
 pub struct UndoneBatch {
     /// Always `null`: undoing a run is not itself undoable.
     pub op_id: Option<i64>,
-    /// Files this undo removed from the project or the export folder. An export's file that was
-    /// already gone counts here (gone is what undo wanted); an import's counts in `refused`.
-    /// Records are not counted: a run whose files are dealt with is forgotten whole.
+    /// Files this undo moved to the recycle bin from the project or the export folder — each
+    /// still exactly as the run wrote it (ADR-0046). An export's file that was already gone counts
+    /// here (gone is what undo wanted); an import's counts in `refused`. Records are not counted:
+    /// a run whose files are dealt with is forgotten whole.
     pub changed: usize,
     pub gen: u64,
     /// Files left alone: no longer there, or outside the folder the run recorded.
@@ -238,6 +239,21 @@ pub struct UndoneBatch {
     /// listed. Absent from an answer older than it: read as 0.
     #[serde(default)]
     pub kept: usize,
+    /// Files left on disk because they changed since Lodestash wrote them — edited (in Unity,
+    /// say), or another file now at that name (ADR-0046). Their records stay. Absent from an
+    /// answer older than it: read as 0.
+    #[serde(default)]
+    pub kept_changed: usize,
+    /// Files left on disk because they were recorded before this version kept what it wrote, so
+    /// Lodestash cannot tell whether they changed (ADR-0046). Their records stay. Absent from an
+    /// answer older than it: read as 0.
+    #[serde(default)]
+    pub kept_unverified: usize,
+    /// Files left on disk because their drive has no recycle bin — undo never removes a file
+    /// for good (ADR-0046, as Delete, ADR-0027). Their records stay. Absent from an answer older
+    /// than it: read as 0.
+    #[serde(default)]
+    pub kept_no_bin: usize,
 }
 
 /// `approval_preview` (UI-SPEC §11.6b; ENGINE-API §2 "Server-side confirmation"): what a request

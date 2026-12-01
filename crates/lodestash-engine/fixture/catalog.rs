@@ -1488,6 +1488,8 @@ pub fn build_all(
             dest_path: format!("Assets/{PROJECT_DEST}/{}.{}", r.name, r.ext),
             unity_guid: None,
             with_deps: false,
+            written: None,
+            meta_written: None,
         })
         .collect();
     core(

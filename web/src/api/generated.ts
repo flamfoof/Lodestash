@@ -3291,9 +3291,10 @@ export type UiSort = "default" | "name" | "size_desc" | "size_asc" | "tris";
 /** What an undo of a run did to the files it had copied. */
 export interface UndoneBatch {
   /**
-   * Files this undo removed from the project or the export folder. An export's file that was
-   * already gone counts here (gone is what undo wanted); an import's counts in `refused`.
-   * Records are not counted: a run whose files are dealt with is forgotten whole.
+   * Files this undo moved to the recycle bin from the project or the export folder — each
+   * still exactly as the run wrote it (ADR-0046). An export's file that was already gone counts
+   * here (gone is what undo wanted); an import's counts in `refused`. Records are not counted:
+   * a run whose files are dealt with is forgotten whole.
    */
   changed: number;
   /** Files that should have gone and could not (in use, no permission). */
@@ -3305,6 +3306,24 @@ export interface UndoneBatch {
    * listed. Absent from an answer older than it: read as 0.
    */
   kept?: number;
+  /**
+   * Files left on disk because they changed since Lodestash wrote them — edited (in Unity,
+   * say), or another file now at that name (ADR-0046). Their records stay. Absent from an
+   * answer older than it: read as 0.
+   */
+  kept_changed?: number;
+  /**
+   * Files left on disk because their drive has no recycle bin — undo never removes a file
+   * for good (ADR-0046, as Delete, ADR-0027). Their records stay. Absent from an answer older
+   * than it: read as 0.
+   */
+  kept_no_bin?: number;
+  /**
+   * Files left on disk because they were recorded before this version kept what it wrote, so
+   * Lodestash cannot tell whether they changed (ADR-0046). Their records stay. Absent from an
+   * answer older than it: read as 0.
+   */
+  kept_unverified?: number;
   /** Always `null`: undoing a run is not itself undoable. */
   op_id?: number | null;
   /** Files left alone: no longer there, or outside the folder the run recorded. */

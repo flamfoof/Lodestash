@@ -310,6 +310,8 @@ fn copy_then_delete_across_two_rescans_keeps_the_tagged_identity() {
                 dest_path: "Assets/rock.png".into(),
                 unity_guid: None,
                 with_deps: false,
+                written: None,
+                meta_written: None,
             }],
             "batch-1",
         )

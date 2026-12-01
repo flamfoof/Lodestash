@@ -268,12 +268,12 @@ until a certificate exists, Level 1 ships and the Unity plugin is 1.1. The relea
   (the owner's steps — agents never touch the real profile): close Lodestash; copy the catalog
   folder (`%APPDATA%/Lodestash`: the catalog with its `-wal`/`-shm`) and `config.json` somewhere
   outside the app's backup rotation; keep the current v1 release exe aside; build with
-  `bun run release`; make the first launch the window, so the one-way upgrade (v31 → v43, its
+  `bun run release`; make the first launch the window, so the one-way upgrade (v31 → v44 since R20, its
   `.v31.bak` kept permanently — DATA-MODEL §13) happens in view. Any MCP host registered as
   `lodestash-desktop --mcp` must be re-registered as `lodestash-mcp`. **Do that before the first
   v2 launch, not after** ([pre-release review](reviews/2026-12-01-pre-release-review.md) S4): v1
   does not refuse a newer catalog, and v1's `--mcp` opens it headless — a host or shortcut still
-  pointing at the v1 exe would write v1 code into the upgraded v43 catalog. So: remove or
+  pointing at the v1 exe would write v1 code into the upgraded v44 catalog. So: remove or
   re-point every MCP host registration and shortcut that names the v1 exe, and rename the
   kept-aside v1 exe (e.g. `lodestash-desktop.v1.exe.bak`) so nothing launches it by accident.
 - **A normal launch takes over a `--background` instance** — the review's option (c): on the

@@ -45,7 +45,8 @@ pub(crate) struct QueueEntry {
     pub(super) dest_subfolder: Option<String>,
     /// The copies already in the project this request may write over (ENGINE-API §5.4
     /// `overwrite`), as `(asset_id, dest_path)`: each Lodestash's own recorded file, inside the
-    /// project and outside every library root and the Asset Store cache.
+    /// project and outside every library root and the Asset Store cache, and still exactly as it
+    /// was written (ADR-0046).
     pub(super) replace: Vec<(i64, String)>,
     /// Assets whose existing record the ack replaces rather than keeps: `replace`'s, and those
     /// whose recorded copy was gone from the project.
@@ -59,6 +60,14 @@ pub(crate) struct QueueEntry {
     /// polls twice before acking (a retry, a domain reload, a dropped response) would otherwise
     /// copy the files into `Assets/` twice — the dup-guard stops only the duplicate *record*.
     leased_until: Option<std::time::Instant>,
+}
+
+/// One file that landed in a project, with what was written there (M44, ADR-0046): a Level 1
+/// copy's own bytes and carried `.meta`, or what the plugin left at the acked path.
+pub(super) struct LandedFile {
+    pub(super) ack: AckAsset,
+    pub(super) written: Option<crate::written::Fingerprint>,
+    pub(super) meta_written: Option<crate::written::Fingerprint>,
 }
 
 /// A pending import the plugin drains on Unity's main thread (ENGINE-API §5.3).
@@ -377,8 +386,10 @@ impl Engine {
     ///
     /// **Replaceable** is the non-destructive fence for `overwrite`: the recorded `dest_path` —
     /// written by Lodestash's own import — resolves to a regular file inside the project (the
-    /// fence batch undo uses), and that file is not in any library source root or the Asset
-    /// Store cache. Roots that cannot be read make nothing replaceable.
+    /// fence batch undo uses), that file is not in any library source root or the Asset Store
+    /// cache, and it is still exactly what the import wrote — its recorded length and BLAKE3 (M44,
+    /// ADR-0046). A copy the person changed, or one recorded before M44, is in the project and
+    /// never replaced. Roots that cannot be read make nothing replaceable.
     pub(crate) fn standing(
         &self,
         project_id: i64,
@@ -386,7 +397,7 @@ impl Engine {
     ) -> Result<Standing, ApiError> {
         let (records, project_path, roots) = self.with_reader(|cat| {
             let records = cat
-                .project_import_paths(asset_ids, project_id)
+                .project_import_written(asset_ids, project_id)
                 .map_err(core_err)?;
             let path = cat
                 .list_projects()
@@ -410,7 +421,7 @@ impl Engine {
             }
         };
         for &id in asset_ids {
-            let Some((_, dest)) = records.iter().find(|(a, _)| *a == id) else {
+            let Some((_, dest, written)) = records.iter().find(|(a, _, _)| *a == id) else {
                 out.new.push(id);
                 continue;
             };
@@ -436,7 +447,11 @@ impl Engine {
                         let safe = meta.file_type().is_file()
                             && originals
                                 .as_ref()
-                                .is_some_and(|o| !crate::sandbox::inside_any(&abs, o));
+                                .is_some_and(|o| !crate::sandbox::inside_any(&abs, o))
+                            // Read last: only a copy that passed every other fence is hashed.
+                            && crate::written::judge(&abs, written.as_ref()).is_ok_and(|v| {
+                                v == crate::written::Verdict::Unchanged
+                            });
                         if safe {
                             out.replaceable.push((id, dest.clone()));
                         } else {
@@ -718,11 +733,42 @@ impl Engine {
         let origin = job
             .as_ref()
             .map_or(crate::changes::Origin::Agent, |j| j.origin);
-        let result = self.record_landed(&entry, &imported, origin, ImportBridge::Plugin)?;
+        let landed = self.as_landed(entry.project_id, imported);
+        let result = self.record_landed(&entry, &landed, origin, ImportBridge::Plugin)?;
         if let Some(job) = job {
             job.finish(result);
         }
         Ok(())
+    }
+
+    /// What the plugin acked, each file fingerprinted where it landed (M44, ADR-0046): the plugin
+    /// wrote it, so what is at `dest_path` now is what undo and Overwrite later judge. A file that
+    /// cannot be read there — the project gone, a path that leaves it — is recorded without one,
+    /// and is then never removed nor replaced.
+    fn as_landed(&self, project_id: i64, imported: Vec<AckAsset>) -> Vec<LandedFile> {
+        let root = self
+            .with_reader(|cat| cat.list_projects().map_err(core_err))
+            .ok()
+            .and_then(|ps| ps.into_iter().find(|p| p.id == project_id))
+            .and_then(|p| Path::new(&p.project_path).canonicalize().ok());
+        imported
+            .into_iter()
+            .map(|ack| {
+                let written = root.as_ref().and_then(|root| {
+                    match crate::writer::project_file(root, &ack.dest_path) {
+                        crate::writer::ProjectFile::Delete(abs) => {
+                            crate::written::of_regular_file(&abs)
+                        }
+                        _ => None,
+                    }
+                });
+                LandedFile {
+                    ack,
+                    written,
+                    meta_written: None,
+                }
+            })
+            .collect()
     }
 
     /// Write what landed in the project — the plugin's ack, or a Level 1 copy's files — as the
@@ -732,23 +778,28 @@ impl Engine {
     pub(super) fn record_landed(
         &self,
         entry: &QueueEntry,
-        imported: &[AckAsset],
+        imported: &[LandedFile],
         origin: crate::changes::Origin,
         bridge: ImportBridge,
     ) -> Result<Value, ApiError> {
-        let ids: Vec<i64> = imported.iter().map(|a| a.asset_id).collect();
+        let ids: Vec<i64> = imported.iter().map(|a| a.ack.asset_id).collect();
         let rows = self.with_reader(|cat| cat.asset_summaries(&ids).map_err(core_err))?;
         let specs: Vec<ImportSpec> = imported
             .iter()
-            .map(|a| ImportSpec {
-                asset_id: a.asset_id,
-                source_package_id: rows
-                    .iter()
-                    .find(|r| r.id == a.asset_id)
-                    .and_then(|r| r.package_id),
-                dest_path: a.dest_path.clone(),
-                unity_guid: a.unity_guid.clone(),
-                with_deps: entry.with_deps,
+            .map(|landed| {
+                let a = &landed.ack;
+                ImportSpec {
+                    asset_id: a.asset_id,
+                    source_package_id: rows
+                        .iter()
+                        .find(|r| r.id == a.asset_id)
+                        .and_then(|r| r.package_id),
+                    dest_path: a.dest_path.clone(),
+                    unity_guid: a.unity_guid.clone(),
+                    with_deps: entry.with_deps,
+                    written: landed.written.clone(),
+                    meta_written: landed.meta_written.clone(),
+                }
             })
             .collect();
         let batch_id = format!("imp-{}", entry.job_id);

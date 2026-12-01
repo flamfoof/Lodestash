@@ -399,6 +399,22 @@ fn skip_and_overwrite_hold_to_what_is_there() {
     let batch = job["result"]["batch_id"].as_str().unwrap();
     assert_eq!(w.batch_files(batch), ["Assets/Lodestash/Moss 1.png"]);
 
+    // Overwrite never replaces a copy the person changed (R20, ADR-0046): it stays in the
+    // project, and with nothing else asked for, nothing starts.
+    let over = w.import(&["Rock"], false, ExistingChoice::Overwrite);
+    assert!(
+        matches!(&over, ImportAnswer::Skipped(s) if s.imported_existing == vec![w.id("Rock")]),
+        "{over:?}"
+    );
+    assert_eq!(
+        w.file("Assets/Lodestash/Rock.png").as_deref(),
+        Some("edited in Unity"),
+        "a changed copy is never replaced"
+    );
+
+    // As Lodestash wrote it again, and the library's file updated since: replaced in place.
+    fs::write(w.project.join("Assets/Lodestash/Rock.png"), "rock bytes").unwrap();
+    fs::write(w.lib.join("Rock.png"), "rock bytes, updated").unwrap();
     let over = w.import(&["Rock"], false, ExistingChoice::Overwrite);
     let ImportAnswer::Started(o) = &over else {
         panic!("{over:?}")
@@ -413,7 +429,7 @@ fn skip_and_overwrite_hold_to_what_is_there() {
     );
     assert_eq!(
         w.file("Assets/Lodestash/Rock.png").as_deref(),
-        Some("rock bytes"),
+        Some("rock bytes, updated"),
         "replaced in place"
     );
     assert_eq!(
@@ -457,6 +473,93 @@ fn undo_of_a_level_1_batch_removes_its_copies() {
     );
     let again = w.imported(&["Moss"], false, ExistingChoice::Skip);
     assert_eq!(again["result"]["recorded"], 1);
+    assert_eq!(
+        binned(&w),
+        ["Moss.png", "Moss.png.meta", "Mossy.mat"],
+        "to the engine's recycle bin, never unlinked"
+    );
+}
+
+/// What the engine's (folder) recycle bin holds, by original name, sorted — a test's engine never
+/// reaches the real bin (`EngineConfig::under`).
+fn binned(w: &World) -> Vec<String> {
+    let crate::recycle::Recycle::Folder(bin) = &w.cfg.recycle else {
+        panic!("a test's engine has a folder bin")
+    };
+    let mut names: Vec<String> = fs::read_dir(bin)
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .map(|e| {
+                    let n = e.file_name().to_string_lossy().into_owned();
+                    n.split_once('-').map(|(_, r)| r.to_string()).unwrap_or(n)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// R20 (ADR-0046): a Level 1 copy records what it wrote (M44); undo then sends the copy still as
+/// written to the recycle bin and keeps the one Unity rewrote since — file, `.meta` and record —
+/// said apart in `kept_changed`.
+#[test]
+fn undo_of_a_level_1_batch_keeps_a_copy_changed_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let w = world(dir.path(), None);
+    let job = w.imported(&["Mossy"], true, ExistingChoice::Skip);
+    let batch = job["result"]["batch_id"].as_str().unwrap().to_string();
+    let c = lodestash_core::catalog::Catalog::open(&w.cfg.catalog).unwrap();
+    let recorded = c.import_batch_written(&batch).unwrap();
+    assert_eq!(recorded.len(), 2);
+    for r in &recorded {
+        assert_eq!(
+            r.written,
+            crate::written::of_regular_file(&w.project.join(&r.place.1)),
+            "{} recorded as written",
+            r.place.1
+        );
+    }
+    drop(c);
+    // The material, rewritten as Unity rewrites one it upgrades; its .meta with it.
+    fs::write(
+        w.project.join("Assets/Lodestash/Mossy.mat"),
+        "material yaml, upgraded",
+    )
+    .unwrap();
+    fs::write(w.project.join("Assets/Lodestash/Mossy.mat.meta"), "guid: 3").unwrap();
+
+    let undone = w
+        .engine
+        .undo_import(
+            &UI,
+            BatchArgs {
+                batch_id: batch.clone(),
+            },
+        )
+        .expect("undone");
+    assert_eq!(
+        (
+            undone.changed,
+            undone.kept,
+            undone.kept_changed,
+            undone.failed
+        ),
+        (1, 0, 1, 0),
+        "{undone:?}"
+    );
+    assert_eq!(serde_json::to_value(&undone).unwrap()["kept_changed"], 1);
+    assert_eq!(
+        w.file("Assets/Lodestash/Mossy.mat").as_deref(),
+        Some("material yaml, upgraded")
+    );
+    assert_eq!(
+        w.file("Assets/Lodestash/Mossy.mat.meta").as_deref(),
+        Some("guid: 3"),
+        "the .meta follows its file: kept"
+    );
+    assert_eq!(binned(&w), ["Moss.png"]);
+    assert_eq!(w.batch_files(&batch), ["Assets/Lodestash/Mossy.mat"]);
 }
 
 /// Stop lands between two files: the file being written is finished, nothing after it starts,

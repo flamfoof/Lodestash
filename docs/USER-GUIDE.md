@@ -327,8 +327,10 @@ already exist in <project> — importing again would replace those files."*
 
 - **Skip existing** imports only what is not there yet. It is the safe answer and has the focus.
 - **Overwrite** replaces those copies. It only ever replaces copies Lodestash itself put into the
-  project, never one of your originals. An overwritten copy keeps the `.meta` Unity already has,
-  with your import settings.
+  project and that are still exactly as it wrote them. A copy you changed since — a material you
+  tweaked in Unity, say — or your own file now under that name is left as it is, and so is one of
+  your originals. An overwritten copy keeps the `.meta` Unity already has, with your import
+  settings.
 - **✕** cancels: nothing is imported.
 
 An import from the right-click menu or the inspector does not ask. It skips what is already there.
@@ -341,7 +343,7 @@ it could not do is added to the same message, as a warning:
 - **N picks could not be read**: the file is missing, or the pack it came from has moved
   ([Troubleshooting](#troubleshooting)).
 - **N copies left as they were**: during an Overwrite, copies Lodestash could no longer prove were
-  its own. They were left alone.
+  its own, or that changed since it wrote them. They were left alone.
 - **N references could not be kept — re-point in Unity**: something in what you copied points at
   a file Unity will not find. Either the reference points at a file you did not copy (say, a
   material's texture you did not import), or a copied file's GUID was already used by a different
@@ -352,9 +354,22 @@ it could not do is added to the same message, as a warning:
 ### Undo an import
 
 **↩ undo** under *RECENT EXPORTS* in the project menu, or **↩ Undo** in **Settings → RECENT
-IMPORTS AND EXPORTS**, removes the files that import copied, `.meta` files included, after asking.
-Your library is not changed. A file that turns out to be one of your originals inside a library
-is never removed. The message says how many were kept.
+IMPORTS AND EXPORTS** asks first, then moves the files that import copied to the Recycle Bin,
+`.meta` files included. Nothing is deleted for good: you can restore a file from the Recycle Bin.
+Undoing an export works the same way. Your library is not changed.
+
+Undo only removes a file that is still exactly as Lodestash wrote it. It keeps, and the message
+says how many of each:
+
+- **kept because they changed**: you edited the file since (in Unity, Unity's own upgrades
+  included), or your own file now has that name;
+- **kept — written before this version**: the import ran before Lodestash recorded what it wrote,
+  so it can't tell whether you changed the file;
+- **kept — no Recycle Bin on that drive**: undo never deletes a file for good;
+- **kept (an original in a library)**: a file that turns out to be one of your originals.
+
+A kept file stays with its `.meta`, and the import stays in the list. Delete a kept file yourself
+in Unity if you no longer want it.
 
 ---
 
