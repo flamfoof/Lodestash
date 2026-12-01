@@ -219,10 +219,14 @@ and MCP over HTTP ([transport](superpowers/plans/2026-11-22-v2-p8-mcp-http.md),
   handoff; designs 12 §4 — runs on Linux under a display and a session bus, CI's advisory step).
 - **The contract gate's steps 2 and 3** — a screenshot baseline and a side-by-side report — are
   not built (spec §10.4 *As built*).
-- **Release 1.0** — the board's Release lane in [`KANBAN.md`](KANBAN.md). R1–R4 and R6 are
-  done; the release words exist (R6: the user guide, README's Install, `CHANGELOG.md`). The
-  guide's *Backups* paragraph is marked `<!-- R5 -->` until R5's daily backups land. Left: R5, and
-  R7 — the owner's clean-VM run, rehearsal and publishing.
+- **Release 1.0** — the board's Release lane in [`KANBAN.md`](KANBAN.md). Every agent card is
+  done (R1–R6, R8–R19, 2026-11-30 → 2026-12-01): the installer and notices, Level 1 with GUIDs,
+  logs and ABOUT, the runtime after download, scale and daily backups, the user words, the spec
+  gaps, approvals, appraisal pace, one encode, agent safety, the model-change re-index, the load
+  flakes, the model docs, the AI bugs. The current build is §3's `1.0.0-86184d2`, smoke-tested on
+  its own binaries (R19). **Left: R7, the owner's** — install, launch and uninstall on a clean
+  Windows VM; the first launch on the real profile after the backups in §6; confirm the MIT
+  licence (ADR-0039); then publish. CI is paused until then (§4).
 - **The owner's**: Codex registration and the ten-model pilot
   ([MCP-ASSET-ANALYSIS](MCP-ASSET-ANALYSIS.md)); the first launch on the real profile (§6); the
   open questions in §6.
