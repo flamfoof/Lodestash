@@ -156,11 +156,15 @@ pub(super) fn kick(
 /// and a model is installed, and then every model stage runs off this thread, one slice of each
 /// in flight at a time.
 pub(super) struct IdleLane {
-    /// Resolved when the writer starts, and only if auto-identify is on: model files load only
-    /// for a user who opted in, and are borrowed by every slice after that. A space with no model
-    /// is resolved again after an install finishes in this process ([`Self::installs`]).
+    /// Resolved while auto-identify is on, and only then: model files load only for a user who
+    /// opted in, and are borrowed by every slice after that. The switch is read at every working
+    /// turn ([`Self::follow_settings`], KANBAN R18): turned off, the embedders are let go and the
+    /// lane only measures from that turn; turned on, they are resolved at that turn. A space with
+    /// no model is resolved again after an install finishes in this process ([`Self::installs`]).
     embedder: Option<SharedEmbedder>,
     audio_embedder: Option<SharedEmbedder>,
+    /// The `auto_identify` the embedders were last resolved (or let go) under.
+    auto_identify: bool,
     /// [`crate::models::installs`] when the embedders were last resolved.
     installs: u64,
     /// Built by the first audio tag slice, on its worker, and kept: the label vocabulary is one
@@ -356,7 +360,8 @@ const ENTRY_META_SCAN: usize = 64;
 impl IdleLane {
     pub(super) fn new(ctx: &WriterCtx) -> Self {
         let installs = crate::models::installs();
-        let (embedder, audio_embedder) = if ctx.config.read(|c| c.auto_identify) {
+        let auto_identify = ctx.config.read(|c| c.auto_identify);
+        let (embedder, audio_embedder) = if auto_identify {
             (ctx.models.visual(), ctx.models.audio())
         } else {
             (None, None)
@@ -364,6 +369,7 @@ impl IdleLane {
         Self {
             embedder,
             audio_embedder,
+            auto_identify,
             installs,
             audio_zero_shot: Arc::default(),
             image_zero_shot: Arc::default(),
@@ -377,10 +383,10 @@ impl IdleLane {
     }
 
     /// KANBAN R15 (ADR-0045): one window of each space's re-queue for the model its embedder
-    /// loads — at engine start, and after an install brings a space its first model (the lane
-    /// resolves it in [`Self::pick_up_installs`]). A space whose walk is done for this model, by
-    /// this run or an earlier one (`catalog_meta`), costs nothing. Only while the lane
-    /// identifies: a re-queue nothing will work through would only demote the library.
+    /// loads — at engine start, and after an install or the auto-identify switch brings a space its
+    /// first model (the lane resolves it in [`Self::follow_settings`]). A space whose walk is done
+    /// for this model, by this run or an earlier one (`catalog_meta`), costs nothing. Only while
+    /// the lane identifies: a re-queue nothing will work through would only demote the library.
     fn requeue_for_models(&mut self, catalog: &mut Catalog) {
         requeue_spaces(
             catalog,
@@ -413,17 +419,37 @@ impl IdleLane {
         }
     }
 
-    /// A model or the runtime finished installing since the embedders were resolved (Settings'
-    /// downloads, R4): resolve the spaces that have none, so auto-identify starts without a
-    /// restart. Once per install — a load costs seconds.
-    fn pick_up_installs(&mut self, ctx: &WriterCtx) {
+    /// Follow the settings and the installs, at the top of every working turn — never on a
+    /// skipped tick, so this costs one config read a turn:
+    ///
+    /// - **Auto-identify switched off** since the last turn (KANBAN R18): let the embedders go.
+    ///   The lane measures from this turn on and starts no model slice; a slice already out with
+    ///   a worker finishes and is stored, as a pause leaves it.
+    /// - **Switched on**: resolve each space that has no embedder, now — the person need not
+    ///   restart. With no model installed that resolves nothing, once, until an install.
+    /// - **A model or the runtime finished installing** (Settings' downloads, R4) while it is on:
+    ///   resolve the spaces that have none, so auto-identify starts without a restart.
+    ///
+    /// A load costs seconds, so it happens once per switch or install, never every turn.
+    fn follow_settings(&mut self, ctx: &WriterCtx) {
+        let auto_identify = ctx.config.read(|c| c.auto_identify);
         let installs = crate::models::installs();
-        if installs == self.installs {
+        let switched = auto_identify != self.auto_identify;
+        if !switched && installs == self.installs {
             return;
         }
+        self.auto_identify = auto_identify;
         self.installs = installs;
-        if !ctx.config.read(|c| c.auto_identify) {
+        if !auto_identify {
+            if switched {
+                tracing::info!("auto-identify switched off: the background lane only measures");
+            }
+            self.embedder = None;
+            self.audio_embedder = None;
             return;
+        }
+        if switched {
+            tracing::info!("auto-identify switched on: the background lane identifies");
         }
         if self.embedder.is_none() {
             self.embedder = ctx.models.visual();
@@ -462,7 +488,7 @@ impl IdleLane {
     /// One working turn: a second of backfill on this thread, and a slice of each model stage
     /// sent to its worker.
     pub(super) fn work(&mut self, catalog: &mut Catalog, ctx: &WriterCtx, pump: &AtomicBool) {
-        self.pick_up_installs(ctx);
+        self.follow_settings(ctx);
         // Paused by the person: the lane measures, and identifies nothing (v2 P8 Task 7).
         let identifies = self.identifies() && !ctx.appraise.is_paused();
         // A model this library was not identified with: queue what it must re-do, a window a

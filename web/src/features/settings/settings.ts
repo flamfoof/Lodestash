@@ -44,6 +44,16 @@ export function endpointLocality(url: string | null | undefined): { local: boole
 }
 
 /**
+ * What **Test** sends to a remote endpoint, said before it is pressed (KANBAN R18): the engine's
+ * `probe` posts a generated 256 px picture with the tagging prompt — not text alone. The picture is
+ * never one of the person's files, so it goes whatever *Allow image bytes* says (ADR-0020 is about
+ * their bytes).
+ */
+export function testTitle(host: string): string {
+  return `Sends one request to ${host}: the tagging prompt and a generated 256 px sample picture (a red disc) — never one of your files, so it goes even with image bytes not allowed`;
+}
+
+/**
  * CLOUD TAGGING's Test, answered (designs 2 §16): `Answered from <host:port>: <reply>`, and — an
  * endpoint on this machine — that nothing needed a permission (ADR-0020); or the engine's error.
  */

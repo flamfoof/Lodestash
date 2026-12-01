@@ -1,5 +1,6 @@
 //! The cloud tag stage: one OpenAI-compatible request per asset, behind the egress gate, with
-//! backoff, a per-run cap and a local fallback (AI-PIPELINE §5).
+//! backoff, a per-run cap and — only when a local VLM is configured — a local fallback
+//! (AI-PIPELINE §5.1). Without one, a failed asset stays queued and the pass stops.
 use lodestash_core::catalog::{Catalog, StageKey};
 
 use super::fault::{note, StageFault};
@@ -64,8 +65,9 @@ pub fn drain_api_tags(
     // so a mis-scoped run on a paid endpoint can't run away. `0` = uncapped (a local/free endpoint).
     let mut tagged: u32 = 0;
     // Once a *hard* error proves the endpoint is unusable (bad key/quota/non-vision model), stop
-    // hammering it for the rest of the pass — every remaining asset would fail the same way. If a
-    // local fallback exists we use it for the remainder; if not, we've already stopped (see below).
+    // hammering it for the rest of the pass — every remaining asset would fail the same way. Set
+    // only when a local VLM fallback exists, which then tags the remainder; without one the pass
+    // has already stopped at that asset (the error arm below).
     let mut api_dead = false;
     // The asset the last turn of the loop worked on.
     let mut last: Option<i64> = None;
@@ -207,9 +209,21 @@ pub fn drain_api_tags(
                                 fb.tag(&input, None).tags,
                             )
                         }
-                        // No local model to fall back to: leave this asset **dirty** (never mark it
-                        // done-with-no-tags) and stop the pass. The next run resumes here.
+                        // No local VLM to fall back to (KANBAN R18): write nothing — never
+                        // file-name tags, never done-with-no-tags — and stop the pass, so a dead
+                        // key costs one request, not the queue. A hard error is the asset's
+                        // recorded failure (ADR-0028), which the person sees and retries; the
+                        // rest of the queue is untouched. A throttle that outlasted its retries
+                        // is not the asset's fault: no record, so the next run resumes here.
                         _ => {
+                            if let ApiError::Hard(why) = &err {
+                                note(
+                                    cat,
+                                    job.asset_id,
+                                    StageKey::Tags,
+                                    &StageFault::failed(cloud_failure(why, &cfg.api_key)),
+                                );
+                            }
                             tracing::warn!(%err, "api tagger failed and no local fallback; asset stays queued, stopping run");
                             return;
                         }
@@ -234,6 +248,17 @@ pub fn drain_api_tags(
             progress.done.fetch_add(1, Ordering::Relaxed);
         }
     }
+}
+
+/// The one line a failed endpoint call records against its asset (ADR-0028): what the endpoint
+/// said, with the key cut out should a provider echo it back in its error body.
+fn cloud_failure(why: &str, api_key: &str) -> String {
+    let why = if api_key.is_empty() {
+        why.to_string()
+    } else {
+        why.replace(api_key, "<the key>")
+    };
+    format!("the tagging endpoint failed: {why}")
 }
 
 /// Outcome of one asset's API tagging after backoff/retry.

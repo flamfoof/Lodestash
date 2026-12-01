@@ -3,7 +3,7 @@
   import type { AgentDestination, AgentTool, ApiPreset, AppInfo, AppPlace, BridgeStatus, ExportBatch, ImportBatch, JobRow, McpServerStatus, ModelRow, ModelsStatus, PreviewQuality, Settings, SourceExcludeRow, SourceRow, StorageUsage, TaggerTest, WorkspacePack } from "../api/generated";
   import { deviceLabel, formatBytes } from "../features/asset/present";
   import { plural } from "../features/packages/packages";
-  import { ago, endpointLocality, previewCap, SIZE_DEFAULTS, taggerAnswer, vocabularyPolicy, type DestinationTokenAction } from "../features/settings/settings";
+  import { ago, endpointLocality, previewCap, SIZE_DEFAULTS, taggerAnswer, testTitle, vocabularyPolicy, type DestinationTokenAction } from "../features/settings/settings";
   import { modelLine } from "../features/settings/models";
   import SizeTrack from "../features/settings/SizeTrack.svelte";
   import { focusGuard } from "../features/settings/focusGuard";
@@ -386,7 +386,7 @@
             </div>
             <div class="line spaced">
               <Button size="line" type="submit" disabled={isBusy("settings")} data-anchor="cloud.save">Save endpoint</Button>
-              <Button size="line" disabled={isBusy("test")} onclick={() => ontest?.()} title={where && !where.local ? `Sends one short text request to ${where.host}` : undefined} data-anchor="cloud.test">Test{where && !where.local ? " (sends a request)" : ""}</Button>
+              <Button size="line" disabled={isBusy("test")} onclick={() => ontest?.()} title={where && !where.local ? testTitle(where.host) : undefined} data-anchor="cloud.test">Test{where && !where.local ? " (sends a request)" : ""}</Button>
               {#if tagger}
                 <span data-tagger={tagger.ok ? "ok" : "error"}><Text variant={tagger.ok ? "explain" : "explain-warning"} data-anchor="cloud.answer">{taggerAnswer(tagger)}</Text></span>
               {/if}

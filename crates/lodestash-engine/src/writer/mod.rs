@@ -1490,8 +1490,8 @@ fn writer_main(
     mark_committed(&changes, &catalog, before, Origin::Background);
 
     // The backlog lane (ADR-0008, ADR-0014): what this thread does with a quiet second. It
-    // resolves the embedders once, here — model files load at startup, and only when the user
-    // opted into automatic identification.
+    // resolves the embedders here when the user has automatic identification on, and again only
+    // when that switch or an install changes (`IdleLane::follow_settings`, KANBAN R18).
     let mut lane = identify::IdleLane::new(&ctx);
     // Test/CI escape hatch: the backlog lane is CPU-heavy (each model render is a decimate +
     // 4-view raster), and an e2e run that launches the app dozens of times would otherwise grind

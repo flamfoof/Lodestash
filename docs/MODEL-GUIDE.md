@@ -3,6 +3,8 @@
 > Last reviewed: 2026-12-01 against Lodestash 1.0 (KANBAN R17,
 > [plan](superpowers/plans/2026-12-01-r17-model-docs.md)): every claim in the box below was checked
 > against the code. Below the box, anything not marked **1.0** is the design for later releases.
+> KANBAN R18 ([plan](superpowers/plans/2026-12-01-r18-ai-bugs.md)) changed what a failed cloud
+> request leaves and what **Test** is said to send; step 7–8 of the cloud set-up follow it.
 
 > **In 1.0 — what you get, and what to do**
 >
@@ -140,15 +142,20 @@ OpenAI unless you type OpenAI's address yourself.
    never logged. Once saved, the field reads *stored — type to replace*; **Forget the key** deletes
    it. A local server usually accepts any non-empty key.
 6. **MOST ASSETS PER RUN** — the cap above. Then **Save endpoint**.
-7. **Test** sends one request with a generated sample picture (a red disc, never one of your
-   assets) and shows the model's reply or the exact error, so a wrong address, a model that cannot
-   see pictures or a dead key shows up before a real run.
+7. **Test** sends one request with a generated 256 px sample picture (a red disc, never one of
+   your assets) and the tagging instructions, and shows the model's reply or the exact error, so a
+   wrong address, a model that cannot see pictures or a dead key shows up before a real run. The
+   sample picture goes even with *Allow image bytes* off, because it is not yours.
 8. Run it from the **Identify** screen (**✦ Identify all**, or **✦ Appraise** on one library), or
    pick assets and choose **Identify**. Each run is a job in the jobs dock, where **Stop** ends it
-   at the next asset. **Run Test first:** in 1.0, an asset the endpoint fails on (or keeps
-   throttling) is tagged from its file name instead and counts as done, and after a hard error — a
-   wrong key, a spent quota — the rest of that run is tagged that way without asking the endpoint
-   again. To send such assets again, pick them and choose **Re-identify**.
+   at the next asset. **If the endpoint fails**, nothing is tagged in its place (never from the
+   file name) and the asset stays waiting:
+   - a hard error — a wrong key, a spent quota, a model that refuses pictures — **ends the run** at
+     the asset it happened on, after one request. That asset shows *stage failed* with the
+     endpoint's words (Identify screen, or the asset's APPRAISAL PROBLEMS); fix the setting, run
+     again for the rest, and **Retry failed** (or **Re-identify** the asset) to send it again;
+   - a throttle (*too many requests*) is waited out and retried four times; if it still will not
+     answer, the run ends there and the next run starts with that asset.
 
 ### What cloud tagging sends (1.0)
 

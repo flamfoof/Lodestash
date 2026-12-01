@@ -54,10 +54,12 @@ because appraisal is a background job ([ADR-0008](decisions/ADR-0008-appraisal-i
 With it off, the background lane runs only the stages that need no model (technical facets,
 dependency graph, vector previews, status promotion); embeddings and tags run when someone kicks a
 pass (below), which runs every stage in one pass (§2.2). With it on, new unidentified assets are
-also identified in the background as they appear. **The lane reads the switch when the writer
-starts** (`IdleLane::new` resolves the embedders only if it is on), and again only after a model
-install (`IdleLane::pick_up_installs`): in 1.0 a change of the switch reaches the background at the
-next start — a gap, recorded on KANBAN R17, that the USER-GUIDE tells the person about.
+also identified in the background as they appear. **The lane reads the switch at every working
+turn** (`IdleLane::follow_settings`, KANBAN R18): switched off, it lets its embedders go and only
+measures from that turn (a slice already out with a worker finishes and is stored); switched on, it
+resolves the models at that turn — once per switch, or per install while it is on, never every turn,
+since a load costs seconds. No restart. A `config.json` saved before the key existed loads it **on**,
+the documented default (`#[serde(default = "default_true")]`; before R18 a missing key read as off).
 
 This matters most for in-pack libraries (DATA-MODEL §7 / M14): importing a pack
 mints thousands of dirty assets at once, and embedding them all at full speed would peg a core for
@@ -90,7 +92,7 @@ is what raises a flag, which pass reads the queues, and what it reads first. Fou
   the scope's. While the person has paused identification, a kick is refused.
 - **The idle lane** — the writer's quiet ticks (`IdleLane::tick` → `IdleLane::work`,
   `AppraisePlan::idle`, `Scope::All`): the model-free stages always, and every stage when the lane
-  identifies (auto-identify on at start and a model resolved, above), at the polite or brisk pace
+  identifies (auto-identify on at that turn and a model resolved, above), at the polite or brisk pace
   (§2.2, ADR-0042). It never tags through an endpoint: with cloud tagging configured its generic
   tag stage does not run at all (`appraise::cloud_configured` in the lane's `offload`), so pictures
   and models wait for a kick; CLAP's audio tags go on.
@@ -516,14 +518,26 @@ throttle hard — Gemini free is on the order of ~15 requests/minute. A naive ti
   dirty and a per-run **failure count** surfaces in the job tray. Either way the asset is never left
   looking complete-with-no-tags — the whole point of `confirmed` vs `identified` (DATA-MODEL §8)
   depends on "untagged" meaning "not yet done," not "silently failed."
-  **1.0 falls short of this** (found by KANBAN R17, not fixed there): `tag_stage` always passes the
-  local tagger as the fallback, and with no Ollama model configured that is the file-name tagger
-  (`local_tagger` → `FilenameTagger`), so the leave-dirty arm never runs. A failed or
-  throttled-out asset gets file-name tags and is finished, and after a hard error the rest of the
-  run is tagged that way uncapped (`api_dead`). MODEL-GUIDE tells the person to Test first.
+  The fallback is the Ollama VLM and nothing else (`local_fallback`, KANBAN R18): **not the file-name
+  tagger**, which reads no pixels — before R18 it was the fallback whenever no Ollama model was
+  set, so a failed asset was finished with its name's words and, after a hard error (`api_dead`),
+  so was the rest of the run, without the endpoint and outside the cap. **Not SigLIP's zero-shot
+  either:** its proposals ride with a tagger's result under their own producer, and on their own
+  they do not finish an asset the person asked a cloud model about. With no VLM:
+  - a **hard error** records a `tags` failure of kind `failed` against that asset (ADR-0028; the
+    endpoint's words, the key cut out should the provider echo it) and **ends the run** there — a
+    dead key costs one request, not the queue. The asset keeps `tags_dirty`; it leaves the queue
+    until the person retries it or re-identifies it, and the Identify screen and the asset's
+    APPRAISAL PROBLEMS show why;
+  - a **throttle that outlasts its retries** records nothing (it is not the asset's fault): the
+    asset stays queued, the run ends, and the next run starts with it.
+
+  In 1.0 Settings offers no Ollama model, so this is every cloud run's behaviour.
 - **Connection test + vision preflight.** The CLOUD card exposes a **Test** action that runs the
-  tagger against one generated sample image (a red disc on white, `probe_image` — never one of the
-  person's assets) and shows the raw result or the raw error. This is the
+  tagger against one generated sample image (a 256 px red disc on white, `probe_image` — never one
+  of the person's assets) with the tagging prompt, and shows the raw result or the raw error. The
+  picture is not the person's bytes, so `remote_image_bytes` is not asked (ADR-0020); its tooltip
+  says what goes (`testTitle`). This is the
   single cheapest fix for the #1 failure mode — a wrong base_url, a non-vision model id, or a dead key
   produces *nothing* from a bulk run with no signal. Test surfaces it in one click before any spend or
   any large pass.

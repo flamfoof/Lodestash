@@ -42,6 +42,18 @@ pub fn local_tagger(cfg: &AppConfig, teach: &[TeachTrait]) -> Box<dyn Tagger> {
     }
 }
 
+/// What may stand in for the endpoint on an asset it failed (AI-PIPELINE §5.1 *Local fallback on
+/// failure*): the local Ollama VLM when one is configured, and nothing else. **Not the file-name
+/// tagger** (KANBAN R18): it reads no pixels, so finishing a failed asset with it answers a request
+/// for a vision model's tags with the asset's name — and, once the endpoint proved dead, did so for
+/// every asset left in the run without calling anyone. With no Ollama model the failed asset stays
+/// queued, its failure recorded. Not the SigLIP zero-shot either: its proposals ride along with a
+/// tagger's result under their own producer; on their own they do not finish an asset the person
+/// asked a cloud model about.
+pub fn local_fallback(cfg: &AppConfig, teach: &[TeachTrait]) -> Option<Box<dyn Tagger>> {
+    cfg.tagger_model.is_some().then(|| local_tagger(cfg, teach))
+}
+
 /// Is cloud tagging switched on, with a key and a model to call?
 pub fn cloud_configured(cfg: &AppConfig) -> bool {
     cfg.api_tagging_enabled && !cfg.api_key.is_empty() && cfg.api_model.is_some()
@@ -59,7 +71,8 @@ pub fn cloud_tagger(cfg: &AppConfig, teach: &[TeachTrait]) -> Option<OpenAiTagge
 }
 
 /// The generic tag stage of a pass, inline: through the endpoint when one is configured, with
-/// the local tagger as its fallback; otherwise the local tagger alone.
+/// the local Ollama VLM as its fallback when there is one ([`local_fallback`]); otherwise the
+/// local tagger alone.
 ///
 /// Nothing queued → no tagger is built. Building one encodes the **whole** zero-shot label
 /// vocabulary (67 labels, one SigLIP text pass each), and that used to happen on every pass —
@@ -76,21 +89,19 @@ pub(super) fn tag_stage(cat: &mut Catalog, scope: &Scope, env: &Env<'_>, budget:
         .embedder
         .clone()
         .and_then(|e| ImageZeroShot::new(e, &teach));
-    // Built either way: on its own when no endpoint is configured, or as the cloud drain's
-    // per-asset fallback (AI-PIPELINE §5.1 "Local fallback on failure").
-    let local = local_tagger(env.config, &teach);
     match cloud_tagger(env.config, &teach) {
         // Cloud tagging goes through `drain_api_tags`, **not** `drain_tags`. `drain_tags` →
         // `compute_tags` passes `image: None` (the two-phase shape expects `caption()` to carry
         // the picture) and `OpenAiTagger` has no `caption()`, so that path made no HTTP request
         // at all and wrote an empty tag set that cleared `tags_dirty` — assets marked done, never
         // seen by any model. `drain_api_tags` passes the image, honours `Retry-After`, falls
-        // back to the local model on a hard error, and caps the run.
+        // back to a local VLM on a hard error when one is configured, else leaves the asset
+        // queued and stops, and caps the run.
         Some(api) => drain_api_tags(
             cat,
             env.config,
             &api,
-            Some(local.as_ref()),
+            local_fallback(env.config, &teach).as_deref(),
             zero_shot.as_ref(),
             env.config.api_max_per_run,
             env.workspace_dir,
@@ -101,7 +112,7 @@ pub(super) fn tag_stage(cat: &mut Catalog, scope: &Scope, env: &Env<'_>, budget:
         ),
         None => drain_tags(
             cat,
-            local.as_ref(),
+            local_tagger(env.config, &teach).as_ref(),
             zero_shot.as_ref(),
             scope,
             env.workspace_dir,

@@ -511,10 +511,13 @@ pub struct AppConfig {
     /// (AI-PIPELINE section 2). `None` = tag from the asset's name alone.
     #[serde(default)]
     pub tagger_vision_model: Option<String>,
-    /// Run identification (SigLIP/CLAP embeddings + local-LLM tagging) automatically when new
-    /// unidentified assets appear. **Default off** — identification is CPU-heavy (models run on
-    /// CPU here), so it is a manual action unless the user opts into auto (AI-PIPELINE §2).
-    #[serde(default)]
+    /// Identify (SigLIP/CLAP embeddings and tags) in the background as unidentified assets
+    /// appear (AI-PIPELINE §2). **Default on** (ADR-0008: appraisal is a background job) — and
+    /// a `config.json` saved before the key existed loads it on too (`default_true`): a bare
+    /// `#[serde(default)]` read the missing key as `false`, so an upgraded profile silently never
+    /// appraised (KANBAN R18). The idle lane reads it at every working turn, so a change takes
+    /// effect without a restart.
+    #[serde(default = "default_true")]
     pub auto_identify: bool,
     /// Opt-in cloud/remote tagging over the OpenAI-compatible vision shape (AI-PIPELINE §5). When
     /// on **and** a key + model are set, the visual tag pass uses the API instead of the local
@@ -921,6 +924,58 @@ mod tests {
             saved.preview_cache_cap_gb, 8,
             "a stored cap is never replaced by the default"
         );
+    }
+
+    /// KANBAN R18: a `config.json` saved before `auto_identify` existed has no key, and the
+    /// field's bare `#[serde(default)]` loaded it **off** — though the default is on (ADR-0008).
+    /// An upgraded profile then never appraised in the background, and nothing said so.
+    #[test]
+    fn a_config_without_the_auto_identify_key_loads_it_on() {
+        let mut json = serde_json::to_value(AppConfig::default()).unwrap();
+        json.as_object_mut().unwrap().remove("auto_identify");
+        let old: AppConfig = serde_json::from_value(json.clone()).unwrap();
+        assert!(old.auto_identify, "a missing key loaded as off");
+        json["auto_identify"] = serde_json::json!(false);
+        let off: AppConfig = serde_json::from_value(json).unwrap();
+        assert!(!off.auto_identify, "a stored off is never replaced");
+    }
+
+    /// The same mistake, for every switch: each `bool` setting a file leaves out loads as what
+    /// [`AppConfig::default`] gives a new install, and each one the file has is kept. A new switch
+    /// whose serde default disagrees with `Default` fails here.
+    #[test]
+    fn every_switch_missing_from_the_file_loads_as_its_default() {
+        let defaults = serde_json::to_value(AppConfig::default()).unwrap();
+        let switches: Vec<String> = defaults
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(_, v)| v.is_boolean())
+            .map(|(k, _)| k.clone())
+            .collect();
+        assert!(
+            switches.len() >= 10,
+            "the walk found too few switches: {switches:?}"
+        );
+        let load = |json: serde_json::Value| {
+            serde_json::to_value(serde_json::from_value::<AppConfig>(json).unwrap()).unwrap()
+        };
+        for key in &switches {
+            let default = defaults[key].as_bool().unwrap();
+            let mut json = defaults.clone();
+            json.as_object_mut().unwrap().remove(key);
+            assert_eq!(
+                load(json.clone())[key],
+                default,
+                "{key}: a missing key loaded as the other answer"
+            );
+            json[key] = serde_json::json!(!default);
+            assert_eq!(
+                load(json)[key],
+                !default,
+                "{key}: a stored answer was replaced"
+            );
+        }
     }
 
     #[test]

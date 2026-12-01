@@ -57,6 +57,8 @@ extern crate self as lodestash_engine;
 #[cfg(test)]
 mod tests_appraise;
 #[cfg(test)]
+mod tests_auto_identify;
+#[cfg(test)]
 mod tests_engine;
 #[cfg(test)]
 mod tests_facets;

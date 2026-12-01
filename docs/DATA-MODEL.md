@@ -850,7 +850,7 @@ Now **a stage that cannot do its work records that, and writes nothing else**:
 |---|---|---|
 | `unreachable` | The bytes are not where the catalog says: the library folder, the file, or the package archive is not there | a scan of the library is recorded, or the health check (§10, `refresh_source_health`) finds a library folder that was away |
 | `unreadable` | The bytes are there and cannot be used: undecodable, unparseable, too large to pull out of their package (256 MiB) | the file's bytes change, or its package is extracted |
-| `failed` | The stage's own machinery failed: an embedder that answered no vector, a render that produced nothing | the file's bytes change |
+| `failed` | The stage's own machinery failed: an embedder that answered no vector, a render that produced nothing, a cloud tagging endpoint that answered a hard error (a wrong key, a spent quota — AI-PIPELINE §5.1, KANBAN R18; a throttle is not recorded) | the file's bytes change |
 | `nothing_to_draw` | **Not an error** (M37): a model with no mesh — an animation clip, a skeleton, an empty scene — has nothing for the preview or visual-embed stage to draw. Recorded so the stage does not ask again; left out of `failed_assets`, the per-stage counts, the failure list, a card's `failed_stages`, the `failed` filter and a retry of *all* | the file's bytes change, or the person names the asset in a retry |
 
 Every kind also goes when the stage later succeeds, when the person identifies **that asset**

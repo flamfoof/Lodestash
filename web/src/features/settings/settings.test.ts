@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { previewCap, taggerAnswer } from "./settings";
+import { previewCap, taggerAnswer, testTitle } from "./settings";
+
+describe("testTitle — what CLOUD TAGGING's Test sends to a remote endpoint (KANBAN R18)", () => {
+  it("says a picture goes, not text alone, and that it is not one of the person's files", () => {
+    const title = testTitle("api.example.com");
+    expect(title).toContain("api.example.com");
+    expect(title).toContain("256 px sample picture");
+    expect(title).toContain("never one of your files");
+    expect(title).not.toContain("text request");
+  });
+});
 
 describe("taggerAnswer — CLOUD TAGGING's Test, answered (designs 2 §16)", () => {
   it("names the endpoint's host and port, the reply, and that a loopback endpoint needed no permission", () => {

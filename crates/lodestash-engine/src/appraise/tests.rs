@@ -116,8 +116,9 @@ fn catalog_with_image(dir: &std::path::Path, name: &str) -> (Catalog, i64) {
 
 /// The attribution defect S04 exists for: a cloud pass that fell back to the local model stored
 /// the local model's tags under the **cloud** model's id. The endpoint here is a closed local
-/// port, so the attempt fails hard at once and the filename tagger substitutes — and its tags
-/// land under its own producer and model, with nothing claimed for the endpoint.
+/// port, so the attempt fails hard at once and the fallback substitutes — and its tags land under
+/// its own producer and model, with nothing claimed for the endpoint. The file-name tagger stands
+/// in here for the local VLM, the only fallback a pass hands the drain (`local_fallback`, R18).
 #[test]
 fn a_fallback_is_credited_to_the_fallback_not_the_failed_endpoint() {
     let dir = tempfile::tempdir().expect("tmp");

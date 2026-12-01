@@ -234,9 +234,9 @@ to one exact version and checked before it is used: the exact files, sizes and d
 **No restart is needed.** Once a download finishes, AI search and appraisal start using it, and the
 backlog is appraised (with **Auto-identify new files** on, the same switch as the setup panel's
 *Appraise new assets on this machine*). If a runtime download ever ends with *restart Lodestash to
-use it*, do that. In 1.0 the background appraisal reads **Auto-identify new files** when Lodestash
-starts: after you switch it on or off, restart Lodestash for the background to follow. The ✦
-buttons work either way.
+use it*, do that. Switching **Auto-identify new files** takes effect within a few seconds, with no
+restart: off, the background stops identifying (it still measures new files); on, it loads the
+models and starts. The ✦ buttons work either way.
 
 **A new model looks at the whole library again by itself.** When an update brings a new version
 of SigLIP or CLAP, or you download one after your library was appraised without it (tagged by file
@@ -262,7 +262,10 @@ OpenAI-compatible vision endpoint for tags. That needs two separate choices: **C
 and **Allow image bytes to leave this machine** for a remote endpoint. Audio never leaves. An
 endpoint on your own PC needs no permission. AI search itself always stays local. While cloud
 tagging is on, the background appraisal stops tagging everything but sounds, so nothing is sent
-unless you click a ✦ or **Identify**. Setting it up, the cost controls, and exactly what one
+unless you click a ✦ or **Identify**. **Test** sends the endpoint one generated sample picture, never
+one of your files. If the endpoint fails during a run, nothing is tagged in its place: a wrong key
+or a spent quota ends the run and marks that one asset *stage failed*, and the rest stay waiting
+for the next run. Setting it up, the cost controls, and exactly what one
 request sends: [Model Guide → cloud tagging](MODEL-GUIDE.md#setting-up-cloud-tagging-10-no-openai-account-required).
 
 ---

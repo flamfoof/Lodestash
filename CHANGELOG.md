@@ -33,9 +33,13 @@ The first release. Windows x64, MIT licence.
   first. A new model version, or a model downloaded after the library was appraised without it,
   re-does the library in the background by itself (Settings says *re-indexing N assets*), and never
   touches your own or an agent's tags. You mark the assets whose tags you have checked *Confirmed*
-  (undoable); no agent can.
+  (undoable); no agent can. *Auto-identify new files* (on by default, also for a profile saved
+  before the switch existed) takes effect as you switch it, with no restart.
   Cloud tagging through an
-  OpenAI-compatible endpoint is available and off unless you turn it on.
+  OpenAI-compatible endpoint is available and off unless you turn it on. **Test** sends it one
+  generated sample picture, never your files. If the endpoint fails, nothing is tagged in its
+  place: a wrong key ends the run after one request and marks that asset *stage failed*, and the
+  rest wait for the next run.
 - **Into Unity, Level 1**: connect a project, stage assets, and *Import all*. Lodestash copies the
   picks and the files they need into `Assets/<your folder>/`. Each file brings its own `.meta`, so
   references between the files copied together still work in Unity. It never writes over a file it

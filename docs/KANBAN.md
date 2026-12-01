@@ -927,6 +927,21 @@ agent ticks its own card, and no two batches in a wave share a file.
   *Uninstall*. Found, not fixed: the Auto-identify switch reaches the background only at the next
   start (`IdleLane::new`); a failed cloud asset is finished with file-name tags (`FilenameTagger` as
   the fallback), uncapped after a hard error; Test's tooltip says "text request".*
+- [x] **R18** The three AI bugs R17 found: the Auto-identify switch reaches the background without a
+  restart, and a profile saved before the key loads it on; a failed cloud asset is left queued, never
+  tagged by its file name; Test's tooltip says it sends a picture *(as built 2026-12-01,
+  [plan](superpowers/plans/2026-12-01-r18-ai-bugs.md)): the idle lane reads `auto_identify` at every
+  working turn (`IdleLane::follow_settings`, replacing `pick_up_installs`) — off lets its embedders
+  go, on resolves them once — tested both ways through the real writer
+  (`tests_auto_identify.rs`); `auto_identify` is `#[serde(default = "default_true")]`, and a test
+  walks every `bool` in `AppConfig` for a serde default that disagrees with `Default` (none other
+  did). The cloud drain's fallback is the Ollama VLM only (`local_fallback`); with none, a hard
+  error records a `tags` failure (ADR-0028, the key redacted) and ends the run after one request, a
+  throttle that outlasts its retries records nothing and ends the run, and nothing is written in a
+  failed asset's place — no file-name tags, no zero-shot alone (`appraise/tests_cloud.rs`, a
+  loopback endpoint). Test's tooltip is `testTitle`, with a DEVIATIONS row. Docs: AI-PIPELINE §2,
+  §5.1 (R17's recorded gap removed), DATA-MODEL §8.1, MODEL-GUIDE's cloud steps, USER-GUIDE §5,
+  CHANGELOG.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
