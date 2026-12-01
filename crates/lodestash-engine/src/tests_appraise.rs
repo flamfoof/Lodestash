@@ -329,6 +329,10 @@ fn the_appraise_focus_puts_what_is_on_screen_first() {
     );
     // Nothing is identified until the focus is in: a background turn may come at any second.
     engine.pause_identify().expect("pause");
+    // Someone is using the app, however long this takes: the lane's slices are its polite four
+    // (ADR-0042), which is what bounds the turn below.
+    engine.activity().set_quiet_after(Duration::from_secs(3600));
+    engine.note_request("query_assets", false);
     let names: Vec<String> = (0..12).map(|i| format!("clip_{i:02}.wav")).collect();
     for name in &names {
         write_wav(&lib(dir.path()).join(name));
@@ -371,5 +375,68 @@ fn the_appraise_focus_puts_what_is_on_screen_first() {
     assert!(
         got.len() < names.len(),
         "every clip was tagged at once — the slice did not bound the turn"
+    );
+}
+
+/// KANBAN R10 (ADR-0042). While nobody has asked the app anything for `pace::QUIET_AFTER`, the
+/// idle lane works every short tick in large slices; the first request puts it back on its
+/// polite duty cycle **within a bounded time**: the slice in flight stops at its next asset and
+/// stores what it finished, and from then on the lane takes at most one small slice per turn,
+/// one turn in four quiet seconds.
+///
+/// Every wait is declared: the brisk lane's first vectors (at most four seconds, `eventually`)
+/// and the two looks after someone asks (half a second, then two more).
+#[test]
+fn the_idle_lane_hurries_while_nobody_asks_and_backs_off_when_someone_does() {
+    use crate::appraise::testkit::slow_siglip;
+    const PICTURES: usize = 300;
+    // A picture takes 10 ms to "infer": a brisk slice of 32 is in flight for a third of a second,
+    // and a lane that kept hurrying would store ~100 vectors a second.
+    let dir = tempfile::tempdir().expect("tmp");
+    let (engine, cfg) = engine(
+        dir.path(),
+        true,
+        Models::fixed(Some(slow_siglip(Duration::from_millis(10))), None),
+    );
+    // Someone is here while the library is made: the lane is polite.
+    engine.activity().set_quiet_after(Duration::from_secs(3600));
+    engine.note_request("query_assets", false);
+    let names: Vec<String> = (0..PICTURES).map(|i| format!("p_{i:03}.png")).collect();
+    for name in &names {
+        write_png(&lib(dir.path()).join(name));
+    }
+    let files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "image")).collect();
+    scan(&engine, dir.path(), &files);
+    let raw = rusqlite::Connection::open(&cfg.catalog).expect("raw");
+    let vectors = || -> usize {
+        raw.query_row("SELECT COUNT(*) FROM asset_embedding", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .expect("count") as usize
+    };
+
+    // Nobody: the lane hurries. Polite, it would store eight in its first four seconds.
+    engine.activity().set_quiet_after(Duration::ZERO);
+    eventually("the brisk lane's vectors", || vectors() >= 40);
+
+    // Someone asks something.
+    engine.activity().set_quiet_after(Duration::from_secs(3600));
+    engine.note_request("query_assets", false);
+    let at_request = vectors();
+    std::thread::sleep(Duration::from_millis(500));
+    let settled = vectors();
+    std::thread::sleep(Duration::from_secs(2));
+    let later = vectors();
+    assert!(
+        settled - at_request <= 32,
+        "the slice in flight did not stop at its next asset: {at_request} → {settled} in 0.5 s"
+    );
+    assert!(
+        later - settled <= 8,
+        "the lane kept hurrying once someone asked: {settled} → {later} in 2 s"
+    );
+    assert!(
+        later < PICTURES,
+        "everything was embedded: nothing was slowed"
     );
 }

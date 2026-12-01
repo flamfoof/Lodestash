@@ -1,7 +1,10 @@
 # AI Tagging & Embeddings
 
-> Last reviewed: 2026-11-19 (§2.2 added: the appraisal plan, its stage order and what the idle
-> lane runs — v2 plan Task 2.5, [ADR-0026](decisions/ADR-0026-one-appraisal-plan-and-a-stage-owns-its-media.md))
+> Last reviewed: 2026-12-01 (§2, §2.2: the background lane's two paces — polite while someone
+> uses the app, brisk while nobody does — KANBAN R10,
+> [ADR-0042](decisions/ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md)). 2026-11-19:
+> §2.2 added: the appraisal plan, its stage order and what the idle lane runs — v2 plan Task 2.5,
+> [ADR-0026](decisions/ADR-0026-one-appraisal-plan-and-a-stage-owns-its-media.md)
 
 How assets are auto-identified (tags) and made semantically searchable (embeddings), with a clean
 **local ↔ online-API** switch. Embeddings power the "search by description" that makes retrieval fast,
@@ -50,8 +53,12 @@ status promotion); embeddings and tags run when the user presses **Identify**, w
 stage in one pass (§2.2). With it on, new unidentified assets are also identified in the background
 as they appear. This matters most for in-pack libraries (DATA-MODEL §7 / M14): importing a pack
 mints thousands of dirty assets at once, and embedding them all at full speed would peg a core for
-minutes — the background lane takes one second in four
-([ADR-0014](decisions/ADR-0014-the-backlog-lane-is-duty-cycled.md)).
+minutes — so **while someone is using the app** the background lane takes one second in four
+([ADR-0014](decisions/ADR-0014-the-backlog-lane-is-duty-cycled.md)). **While nobody is** — no
+request from the window or an agent for 30 s — it hurries: a turn every 50 ms and slices of 32,
+each of which gives up at its next asset the moment anyone asks anything
+([ADR-0042](decisions/ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md); §2.2). A first
+appraisal of 100k assets went from ~19.5 h to the time IDENTIFICATION-AND-SEARCH §9 records.
 
 **The manual pass has three scopes** (the stages always run over whatever is `embedding_dirty`/
 `tags_dirty`, so a scope simply re-flags the subset it wants redone before the pass):
@@ -238,7 +245,7 @@ dependency queue has run dry.
 | ✦ Identify all, per-card ✦ | `All` (the card's asset is flagged first, and the focus order — UI-SPEC §3 — puts what is on screen first) | all | 20 s per stage; 64 assets through the tag stage, 48 clips through the audio tag stage |
 | `identify_asset(ids)` (ENGINE-API §2) | `Assets(ids)` | all | the same |
 | the background lane, `auto_identify` off or no model installed | `All` | metrics, dependencies, previews, promote | one second for the whole pass |
-| the background lane, `auto_identify` on and a model installed | `All` | all | one second for the inline stages; the model stages are sliced off the writer |
+| the background lane, `auto_identify` on and a model installed | `All` | all | one second for the inline stages; the model stages are sliced off the writer — 8 and 4 a slice while someone uses the app, 32 while nobody does (below) |
 
 Budgets are tested **before every unit of work**, never per batch
 ([ADR-0013](decisions/ADR-0013-inference-off-the-writer.md)). A kick's clock is per stage, so one
@@ -270,6 +277,25 @@ the queue, hands the compute to a worker thread, and stores the result when it c
 slice of each stage in flight at a time (ADR-0013; the audio stages too, since ADR-0026). A kick
 runs every stage inline: there the user asked and is watching a bar. The lane never tags through an
 endpoint (§5.1).
+
+**The lane has two paces** ([ADR-0042](decisions/ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md),
+`crate::pace`). *Polite* while someone has asked the app anything in the last 30 s
+(`pace::QUIET_AFTER`): one working turn in four quiet seconds, slices of 8 vectors and 4 tag
+sets, each run to its end — ADR-0014 as it was. *Brisk* while nobody has: a working turn whenever
+the writer has been asked nothing for 50 ms (`pace::BRISK_TICK`), slices of 32, and every brisk
+slice asks before each asset whether anyone has asked anything since it began; the first request
+stops it there (what it finished is stored, the rest stays queued), and the lane is polite again
+from that turn. *Asked anything* is a `/v1` operation the adapter dispatched for the window or an
+agent — not a read the window makes only because the change feed said the catalog moved (it says
+so, ENGINE-API §1), not the Library's focus report, not the Unity plugin's poll; otherwise the
+lane's own writes would slow it. The order is the focus order either way (UI-SPEC §3): the pace
+changes how much is done, never what comes first. Every slice, of either pace, also stops for the
+person's pause.
+
+**A kick counts its job by the assets each unit finished**, read by primary key
+(`Catalog::identify_pending_among`), and squares the count with the backlog once per stage — it
+used to count the whole backlog after every unit, 58–103 ms at 100k assets, most of a kick's time
+per vector. A slice's vectors are stored in one transaction (`Catalog::upsert_embeddings`).
 
 **A model still inside its package gets no vector preview, and is not asked for one.** Its bytes
 have no stable path to key a preview on, so it joins the preview queue when its pack is extracted.

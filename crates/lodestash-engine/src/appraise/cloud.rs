@@ -64,6 +64,8 @@ pub fn drain_api_tags(
     // hammering it for the rest of the pass — every remaining asset would fail the same way. If a
     // local fallback exists we use it for the remainder; if not, we've already stopped (see below).
     let mut api_dead = false;
+    // The asset the last turn of the loop worked on.
+    let mut last: Option<i64> = None;
     loop {
         if progress.is_cancelled() || ctl.stop() {
             return;
@@ -82,8 +84,10 @@ pub fn drain_api_tags(
             if progress.is_cancelled() || ctl.stop() {
                 return;
             }
-            // A unit of the last asset is stored (or recorded failed): count it.
-            ctl.unit_done(cat, scope);
+            // A unit of the last asset is stored (or recorded failed): count it. (The pass's last
+            // asset is counted when the stage ends, `PassCtl::stage_done`.)
+            ctl.unit_done(cat, last.as_slice());
+            last = Some(job.asset_id);
             // Budget cap reached — stop and leave the remaining assets queued for the next run.
             if max_assets != 0 && tagged >= max_assets {
                 tracing::info!(

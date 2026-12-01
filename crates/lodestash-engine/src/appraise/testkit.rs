@@ -15,6 +15,9 @@ pub struct StubEmbedder {
     model: &'static str,
     /// `Some`: this is the audio tower, and every clip embeds as this text.
     sounds_like: Option<String>,
+    /// How long each picture takes — a stand-in for inference, where a test needs a slice to be
+    /// in flight long enough to interrupt.
+    per_image: std::time::Duration,
 }
 
 /// Wide enough that two different words do not share a bucket.
@@ -52,6 +55,9 @@ impl Embedder for StubEmbedder {
     }
 
     fn embed_image(&self, _img: &image::RgbaImage) -> Vec<f32> {
+        if !self.per_image.is_zero() {
+            std::thread::sleep(self.per_image);
+        }
         self.embed_text("a picture")
     }
 
@@ -76,6 +82,16 @@ pub fn stub_siglip() -> SharedEmbedder {
     Arc::new(StubEmbedder {
         model: "stub-siglip",
         sounds_like: None,
+        per_image: std::time::Duration::ZERO,
+    })
+}
+
+/// [`stub_siglip`], taking `per_image` for every picture.
+pub fn slow_siglip(per_image: std::time::Duration) -> SharedEmbedder {
+    Arc::new(StubEmbedder {
+        model: "stub-siglip",
+        sounds_like: None,
+        per_image,
     })
 }
 
@@ -85,6 +101,7 @@ pub fn stub_clap(label: &str) -> SharedEmbedder {
     Arc::new(StubEmbedder {
         model: "stub-clap",
         sounds_like: Some(label.to_string()),
+        per_image: std::time::Duration::ZERO,
     })
 }
 

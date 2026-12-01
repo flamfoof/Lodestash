@@ -6,7 +6,9 @@
 - **Amended by:** [ADR-0016](ADR-0016-coalesced-change-publication.md) (how the lane's results reach
   the shell) and [ADR-0026](ADR-0026-one-appraisal-plan-and-a-stage-owns-its-media.md) (what the
   duty cycle gates: the model-free backfills, and four model stages each behind its own in-flight
-  flag)
+  flag), and by [ADR-0042](ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md) (the duty
+  cycle holds while someone is using the app; while nobody has asked anything for 30 s the lane
+  works every 50 ms and backs off at the next request)
 
 ## Context
 

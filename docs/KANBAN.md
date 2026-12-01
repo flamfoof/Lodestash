@@ -820,10 +820,19 @@ agent ticks its own card, and no two batches in a wave share a file.
 - [ ] **R9** Agent approvals as specified (R6's report): the approval modal with a per-asset tag
   diff (UI-SPEC §11.6b) — today a waiting job is a line in the jobs dock and AGENT REQUESTS shows
   only its label; and a setting for `agent_producer_id` instead of editing `config.json`
-- [ ] **R10** First appraisal at 100k takes about 19.5 h (R5's measurement, IDENTIFICATION-AND-SEARCH
+- [x] **R10** First appraisal at 100k takes about 19.5 h (R5's measurement, IDENTIFICATION-AND-SEARCH
   §9): the idle lane embeds about 1.5 vectors/s per space (8 assets every 4 s by design), and a kick
   spends 58 ms per unit re-counting the backlog for its progress bar. Raise the idle lane's pace
   while the machine is idle, count the backlog incrementally, and re-measure
+  *(as built 2026-12-01, [plan](superpowers/plans/2026-12-01-r10-appraisal-pace.md),
+  [ADR-0042](decisions/ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md)): two paces
+  (`crate::pace`) — ADR-0014's duty cycle while someone has asked the app anything in the last 30 s
+  (`Engine::note_request`, called by the router; a refetch the web marks `x-lodestash-cause: feed`,
+  the focus report and the plugin poll do not count), and while nobody has, a turn every 50 ms
+  with slices of 32 that stop at their next asset when someone asks. A kick counts its job by each
+  unit's assets (`Catalog::identify_pending_among`), a slice's vectors go in one transaction
+  (`upsert_embeddings`), the picture zero-shot is kept between tag slices. 100k with the stand-ins:
+  19.5 h → ~16 min while nobody uses the app (polite pace unchanged); kick vectors 2.6 → 181–209/s.*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

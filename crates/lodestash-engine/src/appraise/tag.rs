@@ -472,6 +472,7 @@ pub fn drain_tags(
         let slots = slot_textures_for(&jobs, |id| {
             cat.model_slot_texture_paths(id, workspace_dir).ok()
         });
+        let ids: Vec<i64> = jobs.iter().map(|j| j.asset_id).collect();
         let done = compute_tags(jobs, tagger, zero_shot, workspace_dir, cache_dir, &slots);
         if progress.is_cancelled() {
             return;
@@ -489,7 +490,7 @@ pub fn drain_tags(
         progress
             .done
             .fetch_add(done.len() as u64, Ordering::Relaxed);
-        ctl.unit_done(cat, scope);
+        ctl.unit_done(cat, &ids);
         if n < room {
             break;
         }

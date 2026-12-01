@@ -108,6 +108,20 @@ export interface ClientOptions {
   operations?: Readonly<Record<string, OperationSpec>>;
 }
 
+/**
+ * The header a read carries when the change feed caused it (`markFeed`): the window keeping up
+ * with the catalog, not the person using the app — the app's backlog lane hurries only while
+ * nobody is (ENGINE-API §1, KANBAN R10).
+ */
+export const CAUSE_HEADER = "x-lodestash-cause";
+
+const feedSignals = new WeakSet<AbortSignal>();
+
+/** Mark a request's signal: the request is a refetch the change feed caused (`CAUSE_HEADER`). */
+export function markFeed(signal: AbortSignal): void {
+  feedSignals.add(signal);
+}
+
 /** The header every read answer carries: the catalog generation it reflects. */
 export const GEN_HEADER = "x-lodestash-gen";
 
@@ -153,6 +167,7 @@ export function createClient(options: ClientOptions = {}): Client {
     if (signal.aborted) throw aborted();
     const target = opts.query ? onWire("request", () => toRequest("GET", path, opts.query ?? {})).target : path;
     const headers: Record<string, string> = { accept: opts.bytes ? "*/*" : "application/json" };
+    if (feedSignals.has(signal)) headers[CAUSE_HEADER] = "feed";
     const init: RequestInit = { method, credentials: "same-origin", signal, headers };
     if (opts.body !== undefined) {
       headers["content-type"] = "application/json";

@@ -614,6 +614,21 @@ impl Engine {
             *f = focus;
         }
     }
+
+    /// An adapter dispatched `op` for a caller (the person's window, an agent). Unless it is one
+    /// nobody made by hand — `feed`: the client re-asked because the change feed said the catalog
+    /// moved; or a heartbeat ([`crate::pace::NOT_ACTIVITY`]) — it is someone using the app, and the
+    /// backlog lane goes back to its polite pace at once (KANBAN R10, [`crate::pace`]).
+    pub fn note_request(&self, op: &str, feed: bool) {
+        if crate::pace::is_activity(op, feed) {
+            self.inner.appraise.activity.note();
+        }
+    }
+
+    /// When someone last used the app, and the backlog lane's pace that follows from it.
+    pub fn activity(&self) -> &crate::pace::Activity {
+        &self.inner.appraise.activity
+    }
 }
 
 /// The MCP server's supervisor for an engine on `cfg`. Its token rests in the OS credential store

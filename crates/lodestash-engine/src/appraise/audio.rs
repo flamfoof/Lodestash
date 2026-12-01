@@ -126,11 +126,12 @@ pub fn drain_audio_embeddings(
             if ctl.stop() {
                 break 'queue; // Stop or Pause: the rest stays queued
             }
+            let id = job.asset_id;
             let done = compute_audio_embeddings(vec![job], emb, workspace_dir);
             if store_embeddings(cat, emb.model_id(), &done) < done.len() {
                 break 'queue; // a write failed — it logged, and the queue is durable
             }
-            ctl.unit_done(cat, scope);
+            ctl.unit_done(cat, &[id]);
             total += 1;
         }
         if n < BATCH {
@@ -225,6 +226,7 @@ pub fn drain_audio_tags(
                 tracing::debug!("audio tag pass hit its time budget");
                 return;
             }
+            let id = job.asset_id;
             let done = compute_audio_tags(vec![job], zero_shot, workspace_dir);
             // Finished by the write, not by a tag count: a clip the model said nothing about
             // stores an empty set and is done.
@@ -232,7 +234,7 @@ pub fn drain_audio_tags(
                 return;
             }
             progress.done.fetch_add(1, Ordering::Relaxed);
-            ctl.unit_done(cat, scope);
+            ctl.unit_done(cat, &[id]);
             tagged += 1;
         }
         if n < BATCH {

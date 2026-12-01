@@ -111,6 +111,25 @@ describe("the resource cache", () => {
     expect(net.sent.at(-1)!.url).toBe("/v1/assets/2");
   });
 
+  it("says a refetch the feed caused is the feed's, and a person's own read is not (KANBAN R10)", async () => {
+    const cause = (i: number) => (net.sent[i].init.headers as Record<string, string>)["x-lodestash-cause"];
+    net.respond = () => ({ json: {}, gen: 4 });
+    const shown = show(() => asset(1));
+    await settle();
+    expect(cause(0)).toBeUndefined();
+    net.respond = () => ({ json: {}, gen: 5 });
+    await cache.applyChanged({ catalog_gen: 5, jobs_gen: 0, config_gen: 0, origins: ["background"] });
+    expect(cause(1)).toBe("feed");
+    await cache.revalidateActive();
+    expect(cause(2)).toBe("feed");
+    await shown.refetch();
+    expect(cause(3)).toBeUndefined();
+    // A write's own invalidation follows the person, not the feed.
+    net.respond = () => ({ json: {}, gen: 9 });
+    await cache.invalidate(["catalog"], { gen: 9 });
+    expect(cause(4)).toBeUndefined();
+  });
+
   it("leaves a catalog resource alone when it already reflects the event's generation", async () => {
     net.respond = () => ({ json: {}, gen: 9 });
     show(() => asset(1));
