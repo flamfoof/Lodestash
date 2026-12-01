@@ -147,7 +147,10 @@ pub enum ViewMode {
     List,
 }
 
+/// A field the file leaves out takes [`ViewPrefs::default`]'s value (`#[serde(default)]` on the
+/// struct), so a config written before a field existed loads whole rather than being set aside.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ViewPrefs {
     pub thumb_size: f32,
     pub sort_by: SortBy,
@@ -438,7 +441,11 @@ fn default_volume() -> f32 {
     0.5
 }
 
+/// Any key the file leaves out takes [`AppConfig::default`]'s value (`#[serde(default)]` on the
+/// struct; a field's own `default = "…"` still wins), so a config written by an older build loads
+/// with what it has rather than being set aside whole for one missing key.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppConfig {
     /// Name of the project that was open when the app last closed.
     pub last_project_name: Option<String>,
@@ -974,6 +981,60 @@ mod tests {
                 load(json)[key],
                 !default,
                 "{key}: a stored answer was replaced"
+            );
+        }
+    }
+
+    /// A `view` that leaves out any of its fields — `thumb_size`, `sort_by`, `sort_asc`, `mode`,
+    /// `page_size` — loads with that field's default and keeps the rest. Before, the three without
+    /// a serde default made the whole file fail to parse, so the config was set aside and every
+    /// setting in it went back to its default on an upgrade.
+    #[test]
+    fn a_view_missing_any_field_loads_the_rest() {
+        let full = serde_json::to_value(AppConfig::default()).unwrap();
+        let fields: Vec<String> = full["view"].as_object().unwrap().keys().cloned().collect();
+        for field in &fields {
+            let mut json = full.clone();
+            json["view"].as_object_mut().unwrap().remove(field);
+            json["auto_identify"] = serde_json::json!(false);
+            let loaded: AppConfig = serde_json::from_value(json)
+                .unwrap_or_else(|e| panic!("a view without `{field}` failed to load: {e}"));
+            assert!(!loaded.auto_identify, "the rest of the file was not kept");
+        }
+        let mut json = full;
+        json.as_object_mut().unwrap().remove("view");
+        let loaded: AppConfig = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded.view.thumb_size, ViewPrefs::default().thumb_size);
+    }
+
+    /// Every top-level key, left out one at a time: the file still loads, and keeps the rest.
+    #[test]
+    fn a_config_missing_any_top_level_key_loads_the_rest() {
+        let full = serde_json::to_value(AppConfig::default()).unwrap();
+        let keys: Vec<String> = full.as_object().unwrap().keys().cloned().collect();
+        assert!(keys.len() >= 20, "the walk found too few keys: {keys:?}");
+        for key in &keys {
+            let mut json = full.clone();
+            json.as_object_mut().unwrap().remove(key);
+            let marker = if key == "volume" {
+                "watch_sources"
+            } else {
+                "volume"
+            };
+            let kept = if marker == "volume" {
+                serde_json::json!(0.25)
+            } else {
+                serde_json::json!(!full["watch_sources"].as_bool().unwrap())
+            };
+            json[marker] = kept.clone();
+            let loaded = serde_json::to_value(
+                serde_json::from_value::<AppConfig>(json)
+                    .unwrap_or_else(|e| panic!("a config without `{key}` failed to load: {e}")),
+            )
+            .unwrap();
+            assert_eq!(
+                loaded[marker], kept,
+                "without `{key}`, the rest of the file was not kept"
             );
         }
     }
