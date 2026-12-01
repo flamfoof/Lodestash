@@ -405,7 +405,7 @@ What the numbers say:
   keeps ADR-0014's pace while someone uses the app and hurries while nobody does. **Budget:** a
   first appraisal of 100k assets in **under 3 h** on this machine with the stand-in embedders —
   so that the work around inference is never what a person waits for. It takes ~16 min.
-- **With real models the time is inference's.** The repo has no CPU timing for SigLIP 2 So400m or
+- **With real models the time is inference's.** The repo has no CPU timing for SigLIP 2 base (1.0's model) or
   CLAP on this machine; AI-PIPELINE §7 puts SigLIP-B at a few ms an image and CLAP at tens of ms a
   clip on a GPU, CPU 10–20× slower, and a 3D model at ~17 s for four views (`appraise/embed.rs`).
   Until R13 each picture was encoded twice (its vector, then the zero-shot tags on a 384 px

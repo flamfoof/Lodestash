@@ -911,6 +911,22 @@ agent ticks its own card, and no two batches in a wave share a file.
   `tests_appraise::the_appraise_focus_puts_what_is_on_screen_first` and another engine test fail
   under load on `main` itself. Find each cause (a bound, a shared cache, a file handle still open
   on Windows) and fix it; CI is paused, so the local suite is the only check
+- [x] **R17** The model docs a 1.0 user reads match the app (R6, *Not done*): MODEL-GUIDE and
+  AI-MODELS-BY-GPU checked against 1.0, each with an "In 1.0" box and the design marked as later;
+  USER-GUIDE §5 links them; AI-PIPELINE §2's v1 "three scopes" rewritten; README's doc map says who
+  each doc is for *(as built 2026-12-01, [plan](superpowers/plans/2026-12-01-r17-model-docs.md);
+  docs only): the boxes say one CPU set (`models_status`' `device`, no execution provider), the
+  pinned sizes (412 / 163 / 121 MB), no restart after a download (`use_runtime_in`), the re-queue
+  (ADR-0045), first-appraisal time as IDENTIFICATION-AND-SEARCH §9 measured and estimated it, which
+  media SigLIP tags (`zero_shot_reads_vector`), and exactly what a cloud request carries
+  (`build_prompt`, `drain_api_tags`); GPU tiers, WD, PANNs/YAMNet, Whisper and Ollama-in-Settings
+  marked not in 1.0. AI-PIPELINE §2 now scopes v2's work by the kick (`identify_backlog`,
+  `identify_asset`), the idle lane (`IdleLane::work`), the focus (`set_appraise_focus`) and the
+  re-queue (`requeue_spaces`); `flag_identify_all` / `flag_identify_untagged` are named as having no
+  caller. Also fixed: ENGINE-API's stale `download_model` row, §9's model name, models' size in
+  *Uninstall*. Found, not fixed: the Auto-identify switch reaches the background only at the next
+  start (`IdleLane::new`); a failed cloud asset is finished with file-name tags (`FilenameTagger` as
+  the fallback), uncapped after a hard error; Test's tooltip says "text request".*
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 

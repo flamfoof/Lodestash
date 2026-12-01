@@ -71,7 +71,7 @@ confirmation page has a box, **Delete the application data**, which starts **unt
 
 | Where | What it holds |
 |---|---|
-| `%APPDATA%\Lodestash` | `catalog.db` and its backups (your tags, favourites, collections and import history), `config.json` (your settings), `models\` (the AI models, about 560 MB), `runtime\` (the ONNX Runtime) |
+| `%APPDATA%\Lodestash` | `catalog.db` and its backups (your tags, favourites, collections and import history), `config.json` (your settings), `models\` (the AI models, about 575 MB), `runtime\` (the ONNX Runtime) |
 | `%LOCALAPPDATA%\Lodestash` | `thumbs\` (the preview cache), `workspace\` (files extracted from packs), `logs\`, `engine.json` |
 | Windows Credential Manager | `api_key.Lodestash` (a cloud tagging key, if you saved one), `mcp_http_token.Lodestash` (the MCP access token) and one `mcp_destination_token.<id>.Lodestash` for each agent destination you gave its own token |
 | `%APPDATA%\dev.flamfoof.lodestash` and `%LOCALAPPDATA%\dev.flamfoof.lodestash` | the window's remembered size and its WebView2 data |
@@ -221,19 +221,22 @@ Tagging and AI search run on your PC with local models. You download them once, 
 
 | Row | What it does | Download |
 |---|---|---|
-| **SigLIP 2 — visual search + tagging** | finds and tags pictures, textures and models (from their renders) | about 412 MB |
+| **SigLIP 2 — visual search + tagging** | finds pictures, textures, sprites, materials and 3D models (from rendered views); tags pictures, textures and sprites | about 412 MB |
 | **CLAP — audio search + tagging** | finds and tags sounds | about 163 MB |
 | **ONNX Runtime (native library)** | the engine both models run on | about 121 MB (about 12 MB of it is kept) |
 
 Click **Download** on each row. A download is a job in the jobs dock at the bottom left of the
 window, where **Stop** cancels it. You need the ONNX Runtime and at least one of the models. The
 models come from Hugging Face and the runtime from Microsoft's NuGet package. Each download is pinned
-to one exact version and checked before it is used.
+to one exact version and checked before it is used: the exact files, sizes and digests are in
+[AI-MODELS-BY-GPU](AI-MODELS-BY-GPU.md#what-the-app-itself-downloads--pinned).
 
 **No restart is needed.** Once a download finishes, AI search and appraisal start using it, and the
 backlog is appraised (with **Auto-identify new files** on, the same switch as the setup panel's
 *Appraise new assets on this machine*). If a runtime download ever ends with *restart Lodestash to
-use it*, do that.
+use it*, do that. In 1.0 the background appraisal reads **Auto-identify new files** when Lodestash
+starts: after you switch it on or off, restart Lodestash for the background to follow. The ✦
+buttons work either way.
 
 **A new model looks at the whole library again by itself.** When an update brings a new version
 of SigLIP or CLAP, or you download one after your library was appraised without it (tagged by file
@@ -250,12 +253,17 @@ identify anything (✦), the rest of the library joins the backlog for **✦ Ide
 
 In 1.0 the models run on the **CPU** (the top bar's pill reads `local · CPU`). There is one model
 set, so the identify profile has no GPU tiers yet. Appraising a large library takes a while, and it
-is fine to leave it running.
+is fine to leave it running: the [Model Guide](MODEL-GUIDE.md)'s first box says what each model
+tags and roughly how long a first appraisal takes. The GPU tiers planned for later are in
+[AI-MODELS-BY-GPU](AI-MODELS-BY-GPU.md).
 
 **Cloud tagging is off unless you turn it on.** *Settings → CLOUD TAGGING* can send assets to an
 OpenAI-compatible vision endpoint for tags. That needs two separate choices: **Cloud tagging** on,
 and **Allow image bytes to leave this machine** for a remote endpoint. Audio never leaves. An
-endpoint on your own PC needs no permission. AI search itself always stays local.
+endpoint on your own PC needs no permission. AI search itself always stays local. While cloud
+tagging is on, the background appraisal stops tagging everything but sounds, so nothing is sent
+unless you click a ✦ or **Identify**. Setting it up, the cost controls, and exactly what one
+request sends: [Model Guide → cloud tagging](MODEL-GUIDE.md#setting-up-cloud-tagging-10-no-openai-account-required).
 
 ---
 

@@ -17,7 +17,7 @@ Lodestash-branded model service tuned for game-asset tagging.
 
 The app's `ApiTagger` already speaks the **OpenAI-compatible** chat+vision shape
 ([`AI-PIPELINE.md`](AI-PIPELINE.md) §5). A hosted service is therefore just **another Endpoint URL +
-key** in the *Settings ▸ AI · IDENTIFY (CLOUD)* card — no client code required to consume it. If the
+key** in the *Settings → CLOUD TAGGING* card — no client code required to consume it. If the
 hosted service exposes a standard `/chat/completions` (or `/v1`) vision route, today's build works
 against it unchanged.
 

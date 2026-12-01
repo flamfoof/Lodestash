@@ -49,12 +49,17 @@ come from the **same model**.
 
 **Identification is a switch; measuring is not.** Both embeddings (SigLIP/CLAP) and local-LLM
 tagging run on the CPU here, so they run in the background only while `config.auto_identify`
-(Settings ▸ AI · IDENTIFY) is on — it is on for a fresh install, because appraisal is a background
-job ([ADR-0008](decisions/ADR-0008-appraisal-is-a-background-job.md)). With it off, the background
-lane runs only the stages that need no model (technical facets, dependency graph, vector previews,
-status promotion); embeddings and tags run when the user presses **Identify**, which runs every
-stage in one pass (§2.2). With it on, new unidentified assets are also identified in the background
-as they appear. This matters most for in-pack libraries (DATA-MODEL §7 / M14): importing a pack
+(Settings → IDENTIFY PROFILE, *Auto-identify new files*) is on — it is on for a fresh install,
+because appraisal is a background job ([ADR-0008](decisions/ADR-0008-appraisal-is-a-background-job.md)).
+With it off, the background lane runs only the stages that need no model (technical facets,
+dependency graph, vector previews, status promotion); embeddings and tags run when someone kicks a
+pass (below), which runs every stage in one pass (§2.2). With it on, new unidentified assets are
+also identified in the background as they appear. **The lane reads the switch when the writer
+starts** (`IdleLane::new` resolves the embedders only if it is on), and again only after a model
+install (`IdleLane::pick_up_installs`): in 1.0 a change of the switch reaches the background at the
+next start — a gap, recorded on KANBAN R17, that the USER-GUIDE tells the person about.
+
+This matters most for in-pack libraries (DATA-MODEL §7 / M14): importing a pack
 mints thousands of dirty assets at once, and embedding them all at full speed would peg a core for
 minutes — so **while someone is using the app** the background lane takes one second in four
 ([ADR-0014](decisions/ADR-0014-the-backlog-lane-is-duty-cycled.md)). **While nobody is** — no
@@ -63,20 +68,52 @@ each of which gives up at its next asset the moment anyone asks anything
 ([ADR-0042](decisions/ADR-0042-the-backlog-lane-hurries-when-nobody-is-there.md); §2.2). A first
 appraisal of 100k assets went from ~19.5 h to the time IDENTIFICATION-AND-SEARCH §9 records.
 
-**The manual pass has three scopes** (the stages always run over whatever is `embedding_dirty`/
-`tags_dirty`, so a scope simply re-flags the subset it wants redone before the pass):
+**How v2 decides what is appraised, and in what order.** The stages always work over what is
+queued — `embedding_dirty` / `tags_dirty` and the model-free stages' own queues — so the question
+is what raises a flag, which pass reads the queues, and what it reads first. Four things answer it
+(KANBAN R17 rewrote this list from v1's three manual scopes):
 
-- **Run on New** — the default; no re-flag. A freshly minted asset is dirty until first processed, so
-  this drains only assets that have never been through identification.
-- **Run on Unidentified** — re-flags every live asset with **no tag** (`flag_identify_untagged`):
-  ones that failed to tag or were never tagged. Superset of New.
-- **Full Run** — re-flags the whole live library (`flag_identify_all`): redo everything. A model
-  upgrade does not need it: what a new model must re-do is re-queued by itself (§2.2,
-  [ADR-0045](decisions/ADR-0045-a-model-change-requeues-the-library.md)).
+- **The kick** — a pass someone asked for, run inline on the writer under a job
+  (`writer::identify::kick`, `AppraisePlan::kick`, every stage). Three ways in:
+  - **✦ Identify all (N)** on the Identify screen: `identify_backlog {}` → `Op::IdentifyBacklog`,
+    `Scope::All`. It raises nothing; it drains what is queued.
+  - A library's **✦ Appraise** there: `identify_backlog {library_id}` reads that library's
+    unidentified ids (`backlog` in `ops/identify.rs`) and runs `Op::IdentifyIds` over them,
+    `Scope::Assets`.
+  - **Identify** / **Re-identify** on picked assets (`features/asset/actions.ts`), and an agent's
+    `identify_asset(ids)`: `Op::IdentifyIds` flags each asset (`Catalog::mark_for_identify`) and
+    confines every stage to `Scope::Assets(ids)`. This is the only way a person re-does an asset
+    that is already identified.
 
-Right-clicking assets in the grid offers **Identify selected** (`flag_identify_assets`), scoping the
-pass to that selection. AI tags are written `source='ai:<producer>'` ([ADR-0017](decisions/ADR-0017-producer-scoped-atomic-tag-batches.md)), so any re-run replaces only that producer's tags and
-never the user's own.
+  An Identify-screen kick on an endpoint that may bill asks first (`cloud_run_estimate`, §5.1).
+  Every kick first finishes any model re-queue walk (below): the walk is the library's, the pass
+  the scope's. While the person has paused identification, a kick is refused.
+- **The idle lane** — the writer's quiet ticks (`IdleLane::tick` → `IdleLane::work`,
+  `AppraisePlan::idle`, `Scope::All`): the model-free stages always, and every stage when the lane
+  identifies (auto-identify on at start and a model resolved, above), at the polite or brisk pace
+  (§2.2, ADR-0042). It never tags through an endpoint: with cloud tagging configured its generic
+  tag stage does not run at all (`appraise::cloud_configured` in the lane's `offload`), so pictures
+  and models wait for a kick; CLAP's audio tags go on.
+- **The focus** (KANBAN R8; UI-SPEC §3) — order, never scope. The Library reports the cards in view,
+  then the rest of the page, 400 ms after it settles (`features/library/focus.ts`) through
+  `set_appraise_focus`, each tier cut to `FOCUS_CAP` (500). Every pass — kick or lane — re-reads it
+  first (`Catalog::set_appraise_focus` in `writer::identify::appraise`), and the queue reads take
+  the focused assets first. It is not activity: reporting it does not slow the lane (`pace::NOT_ACTIVITY`).
+- **The re-queue** (KANBAN R15; [ADR-0045](decisions/ADR-0045-a-model-change-requeues-the-library.md))
+  — the one library-wide re-flag. When a space's model is one the library was not walked for, the
+  writer raises `embedding_dirty` / `tags_dirty` on what that model must re-do
+  (`requeue_spaces`, `Catalog::requeue_window`, 5,000 ids a transaction): the lane one window a
+  working turn while it identifies, a kick the whole walk first (§2.2).
+
+**What v1 had and v2 does not.** *Run on New*, *Run on Unidentified*, *Full Run* and right-click
+*Identify selected* re-flagged a subset before a manual pass (`flag_identify_untagged`,
+`flag_identify_all`, `flag_identify_assets`). Those functions remain in `lodestash-core` with no
+caller outside its tests, and the writer's `Op::IdentifyAll` / `Op::IdentifyOne` are sent only by
+tests. Nothing in v2 re-flags the whole library on request: a model change re-queues by itself, and
+an asset is re-done by picking it and choosing **Re-identify**.
+
+AI tags are written `source='ai:<producer>'` ([ADR-0017](decisions/ADR-0017-producer-scoped-atomic-tag-batches.md)),
+so any re-run replaces only that producer's tags and never the user's own.
 
 ```rust
 trait Tagger {
@@ -286,8 +323,9 @@ dependency queue has run dry.
 
 | Caller | Scope | Stages | Budget |
 |---|---|---|---|
-| ✦ Identify all, per-card ✦ | `All` (the card's asset is flagged first, and the focus order — UI-SPEC §3 — puts what is on screen first) | all | 20 s per stage; 64 assets through the tag stage, 48 clips through the audio tag stage |
-| `identify_asset(ids)` (ENGINE-API §2) | `Assets(ids)` | all | the same |
+| ✦ Identify all (`identify_backlog`) | `All` (the focus order — UI-SPEC §3 — puts what is on screen first) | all | 20 s per stage; 64 assets through the tag stage, 48 clips through the audio tag stage; a cloud tag stage by `api_max_per_run` |
+| a library's ✦ Appraise (`identify_backlog {library_id}`) | `Assets` — that library's unidentified ids | all | the same |
+| Identify / Re-identify on picked assets, an agent's `identify_asset(ids)` (ENGINE-API §2) | `Assets(ids)`, each flagged first | all | the same |
 | the background lane, `auto_identify` off or no model installed | `All` | metrics, dependencies, previews, promote | one second for the whole pass |
 | the background lane, `auto_identify` on and a model installed | `All` | all | one second for the inline stages; the model stages are sliced off the writer — 8 and 4 a slice while someone uses the app, 32 while nobody does (below) |
 
@@ -351,6 +389,14 @@ tags — still pull it, once each.
 
 ## 3. Per-modality defaults
 
+> **In 1.0** ([ADR-0039](decisions/ADR-0039-release-1-0-scope.md) §7) the table below is the
+> target, not the build: one CPU model set — SigLIP 2 **base** (768-d, uint8) and CLAP, through the
+> ONNX Runtime with no GPU execution provider (§4) — and tags from SigLIP / CLAP zero-shot, file
+> names, and an opt-in endpoint (§5). No WD tagger, YAMNet/PANNs or Whisper; the Ollama tagger
+> exists in the engine with no control in Settings. What a user reads about it:
+> [MODEL-GUIDE](MODEL-GUIDE.md) and [AI-MODELS-BY-GPU](AI-MODELS-BY-GPU.md), each with an "In 1.0"
+> box (KANBAN R17).
+
 | Modality | Embedding (local, always) | Tags (local default / API option) |
 |---|---|---|
 | **Image / texture** | **SigLIP 2 So400m** (768-d; ViT-B fallback on weak CPUs) | **WD-EVA02-Large-v3** (ONNX, dense multi-label) **+ SigLIP zero-shot** over the controlled/teaching vocab (§2.1) / Ollama VLM caption / OpenAI-compatible vision JSON (opt-in). Textures: embed the **albedo** channel; detect other maps by filename and merge as one material. |
@@ -368,7 +414,8 @@ tags — still pull it, once each.
   vehicle"; it does **not** capture PBR detail, topology, rig, or interior geometry — read those from
   the file as structured tags.
 - **Audio has no direct cloud-audio path in the default provider** — local CLAP/PANNs/Whisper produce
-  the description; the API (if enabled) only normalizes/enriches the resulting **text** tags.
+  the description; the API (if enabled) only normalizes/enriches the resulting **text** tags. *In
+  1.0 not even that: nothing about a clip reaches the endpoint (§5).*
 - **Native-3D similarity upgrade path**: OpenShape (CLIP-aligned 3D embeddings) can later supplement
   multiview for shape-similarity that survives render/texture differences — it drops into the same
   vector space. Served by the optional Python sidecar if added.
@@ -379,7 +426,7 @@ tags — still pull it, once each.
 
 | Path | Runtime | Use |
 |---|---|---|
-| Discrete encoders/taggers (SigLIP 2, WD, CLAP, YAMNet) | **ONNX Runtime via `ort`** (CUDA / DirectML / CPU EPs) | Primary local inference; fast, small footprint, no Python |
+| Discrete encoders/taggers (SigLIP 2, WD, CLAP, YAMNet) | **ONNX Runtime via `ort`** (CUDA / DirectML / CPU EPs; **1.0: CPU only**, no EP configured) | Primary local inference; fast, small footprint, no Python |
 | Rust-native embeddings | **candle** / `FastEmbed` / `EmbedAnything` | Alternative to ort; pure-Rust single binary |
 | Vision-LLM captions | **Ollama** (HTTP): moondream2 (low-VRAM), Llama 3.2-Vision, Qwen-VL | Rich free-form descriptions, offline |
 | Speech | **`whisper-rs`** / whisper.cpp | Transcribe detected speech → searchable text + "voice" tag |
@@ -390,9 +437,10 @@ tags — still pull it, once each.
 
 ## 5. Online API option (opt-in; OpenAI-compatible wire format)
 
-API tagging is **opt-in enrichment, never required** — the local Ollama VLM path already tags
-images/3D/material/font offline for free, so the cloud path exists only to buy better tags when a
-user wants to spend for them.
+API tagging is **opt-in enrichment, never required** — the local path already tags offline for
+free (in 1.0: SigLIP zero-shot on pictures and file names on everything else; the Ollama VLM path
+has no control in Settings, §3), so the cloud path exists only to buy better tags when a user wants
+to spend for them.
 
 **"OpenAI-compatible" names a wire format, not a vendor account.** The `ApiTagger` speaks the
 `POST /chat/completions` + base64 `image_url` shape, so it is provider-agnostic by construction: an
@@ -405,11 +453,11 @@ no card); a local server URL is a first-class alternative. Claude's native Messa
 different request shape and lands later as a second impl behind the same `ApiTagger` trait for users
 who specifically want Anthropic.
 
-**Endpoint presets (UI spec).** Because the raw base_url reads as "insert OpenAI key" to a new user —
-the exact opposite of the truth — the CLOUD settings card presents a **preset picker**, not a bare
-URL field: `Local server · Gemini (free) · Groq (free) · OpenRouter · Custom…`. Selecting a preset
-fills `base_url` and hints a sensible vision-model id; **Custom** exposes the raw field for power
-users. This is pure client wiring over the same `base_url` the tagger already accepts — no backend or
+**Endpoint presets.** Because the raw base_url reads as "insert OpenAI key" to a new user — the
+exact opposite of the truth — Settings → CLOUD TAGGING puts a row of **presets** over the ENDPOINT
+field: `Local server · Gemini (free) · Groq (free) · OpenRouter` (`openai::PRESETS`, served by
+`api_presets`). A click fills the field, and the MODEL field's hint names a sensible kind of vision
+model; the field stays editable for any other OpenAI-compatible URL. This is pure client wiring over the same `base_url` the tagger already accepts — no backend or
 trait change — and it is the primary lever that makes the free/local paths discoverable. See
 [`MODEL-GUIDE.md`](MODEL-GUIDE.md).
 
@@ -418,12 +466,13 @@ trait change — and it is the primary lever that makes the free/local paths dis
 > `POST {base_url}/chat/completions` with the image as a base64 `image_url` content block and the
 > shared instruction prefix reused across the batch (prompt-cacheable where the provider supports it).
 > For Anthropic specifically, the bundled **`claude-api`** skill is the reference. Cost-sensible
-> defaults: a small/flash model for bulk; **scoped runs** (Unidentified/Selected only) and a per-run
-> asset cap keep spend bounded; a Batches path (~50% cost) is a later add.
+> defaults: a small/flash model for bulk; **scoped runs** (one library, or picked assets — §2) and a
+> per-run asset cap keep spend bounded; a Batches path (~50% cost) is a later add.
 
 The provider is abstracted (`ApiTagger`), so Claude-native / others are drop-in alternatives. Audio
 has **no cloud path** in any provider (§5, above): it goes through the local CLAP/Whisper
-description pre-step regardless, and the API only ever enriches text.
+description pre-step regardless, and the API only ever enriches text — in 1.0 not even that: the
+generic tag queue the endpoint drains never holds a clip (§2.2), so nothing about one reaches it.
 
 ### 5.0 What may leave this machine (v1 plan S10, [ADR-0020](decisions/ADR-0020-egress-is-a-parsed-endpoint-and-a-per-modality-consent.md))
 
@@ -467,15 +516,21 @@ throttle hard — Gemini free is on the order of ~15 requests/minute. A naive ti
   dirty and a per-run **failure count** surfaces in the job tray. Either way the asset is never left
   looking complete-with-no-tags — the whole point of `confirmed` vs `identified` (DATA-MODEL §8)
   depends on "untagged" meaning "not yet done," not "silently failed."
+  **1.0 falls short of this** (found by KANBAN R17, not fixed there): `tag_stage` always passes the
+  local tagger as the fallback, and with no Ollama model configured that is the file-name tagger
+  (`local_tagger` → `FilenameTagger`), so the leave-dirty arm never runs. A failed or
+  throttled-out asset gets file-name tags and is finished, and after a hard error the rest of the
+  run is tagged that way uncapped (`api_dead`). MODEL-GUIDE tells the person to Test first.
 - **Connection test + vision preflight.** The CLOUD card exposes a **Test** action that runs the
-  tagger against one bundled sample image and shows the raw result or the raw error. This is the
+  tagger against one generated sample image (a red disc on white, `probe_image` — never one of the
+  person's assets) and shows the raw result or the raw error. This is the
   single cheapest fix for the #1 failure mode — a wrong base_url, a non-vision model id, or a dead key
   produces *nothing* from a bulk run with no signal. Test surfaces it in one click before any spend or
   any large pass.
-- **Budget guard.** Scoped runs (New/Unidentified/Selected) already bound *what* is tagged; on top of
+- **Budget guard.** Scoped runs (a library, picked assets — §2) already bound *what* is tagged; on top of
   that a **hard per-run asset cap** and, for any **non-free preset**, a pre-run confirm showing
   *N assets ≈ M API calls* (and an est. cost line when the provider's pricing is known) prevent a
-  mis-clicked **Full Run** on a paid endpoint from becoming a surprise bill. Free/local presets skip
+  mis-clicked **✦ Identify all** on a paid endpoint from becoming a surprise bill. Free/local presets skip
   the confirm. *N* is the generic tag queue the drain walks — audio is not in it (§2.2) — and when
   it cannot be counted the estimate is an **error**, never `0`: a zero reads as "this run costs
   nothing".

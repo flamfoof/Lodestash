@@ -142,14 +142,22 @@ manual two-process form, are in
 
 ## Documentation map
 
+**For users** — written for a person running Lodestash 1.0, and checked against the app:
+
 | Doc | Contents |
 |---|---|
 | [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) | **Start here, as a user:** the 1.0 guide — install (and SmartScreen), uninstall, first run, search, local AI, Unity Level 1 imports, packs, Remove vs Delete, agents (MCP), your data, troubleshooting |
+| [`docs/MODEL-GUIDE.md`](docs/MODEL-GUIDE.md) | Which AI models do what, and how to set up cloud tagging: its first box is 1.0 (one CPU model set, how long a first appraisal takes, what a cloud request sends); the rest is the design for later |
+| [`docs/AI-MODELS-BY-GPU.md`](docs/AI-MODELS-BY-GPU.md) | The models and runtime the app downloads, pinned to exact bytes; its first box says what 1.0 runs (CPU only, no tiers). The per-VRAM tiers below it are the design for later — contributor material |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed between versions, and 1.0's known limits |
+
+**For contributors** — the design specs, decisions, boards and plans. They describe the design, which is more than 1.0 ships; where a spec and the code differ, the spec is the target and the difference is a bug or a card:
+
+| Doc | Contents |
+|---|---|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture as built (v2): the two deliverables, crates, threads, data flow, the language decision & alternatives |
 | [`docs/INGESTION.md`](docs/INGESTION.md) | Import pipeline, Unity formats (primary), Unreal formats (planned), viewers/players, thumbnailing |
 | [`docs/AI-PIPELINE.md`](docs/AI-PIPELINE.md) | Tagging & embeddings per modality; local-vs-API abstraction |
-| [`docs/MODEL-GUIDE.md`](docs/MODEL-GUIDE.md) | **User guide:** friendly "which model should I pick?" by asset type (image / 3D / audio) and local-vs-cloud |
-| [`docs/AI-MODELS-BY-GPU.md`](docs/AI-MODELS-BY-GPU.md) | **User guide:** which local AI models to run per GPU VRAM tier (CPU / 4 / 6 / 8 / 12 / 16 / 24 GB / cloud) |
 | [`docs/SELF-HOSTED-PROVIDER.md`](docs/SELF-HOSTED-PROVIDER.md) | **Separate/future spec stub:** a hosted Lodestash inference subscription (the cloud card already works with any OpenAI-compatible host) |
 | [`docs/DESIGN-GUIDELINES.md`](docs/DESIGN-GUIDELINES.md) | **Design system** for devs & designers — dark-mode JRPG theme, tokens, components, icons (+ live [`design/Lodestash Prototype.dc.html`](docs/design/Lodestash%20Prototype.dc.html), [`design/icons/`](docs/design/icons/)) |
 | [`docs/UI-SPEC.md`](docs/UI-SPEC.md) | **UI functional spec** — every screen/overlay (shell, onboarding, Library, Identify, Packages, Unity Assets, Duplicates, Collections, Trash, Stats, Vocabulary (Traits + Mapping), Settings, inspector, Quick Look, staging/import), normalized from the design prototype with resolved inconsistencies |
