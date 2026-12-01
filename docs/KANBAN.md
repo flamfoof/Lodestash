@@ -986,6 +986,10 @@ agent ticks its own card, and no two batches in a wave share a file.
 - [ ] **R21** Agent writes behave as the guide says (pre-release review S2, S3): `add_tag` is an
   ungated agent write under an upgraded profile's `open` vocabulary, and an agent's
   `identify_asset` can start a billed cloud tagging run with no approval
+- [ ] **R22** Export to folder never replaces a file already there (R20's report, ADR-0046's *Not
+  done*): `copy_files` still overwrites a same-named file in the destination folder, a destructive
+  write of the person's own file outside the Recycle Bin. Take the next free name instead, as Level 1
+  does (`free_name`), and say so in the toast
 - [ ] **R7** The owner's: the clean-VM run (M10), the real-profile rehearsal (M13), the Codex pilot
   (S8), then publishing
 
